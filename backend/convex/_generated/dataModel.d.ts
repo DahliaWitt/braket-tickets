@@ -366,7 +366,8 @@ export type DataModel = {
         | "payout"
         | "resale_available"
         | "auth"
-        | "resale_sold";
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveries">;
       _creationTime: number;
@@ -413,7 +414,8 @@ export type DataModel = {
         | "payout"
         | "resale_available"
         | "auth"
-        | "resale_sold";
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveryFailures">;
       _creationTime: number;

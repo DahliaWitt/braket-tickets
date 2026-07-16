@@ -3995,7 +3995,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         boolean
@@ -4023,7 +4024,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         null
@@ -4046,7 +4048,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         null
@@ -4278,7 +4281,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
           subject: string;
           text?: string;
@@ -4315,7 +4319,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
           subject: string;
           text?: string;
