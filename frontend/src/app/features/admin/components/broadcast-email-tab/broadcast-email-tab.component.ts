@@ -150,6 +150,13 @@ export class BroadcastEmailTabComponent {
   readonly broadcastExceedsCap = computed(
     () => this.broadcastAudience()?.exceedsCap ?? false,
   );
+  /** Human-readable breakdown of who a broadcast reaches. */
+  readonly broadcastAudienceLabel = computed(() =>
+    this.includeExternalTicketHolders() && this.importedReachableCount() > 0
+      ? 'ticket holders + guests + external'
+      : 'ticket holders + guests',
+  );
+
   readonly importedReachableCount = computed(
     () => this.broadcastAudience()?.importedReachableCount ?? 0,
   );

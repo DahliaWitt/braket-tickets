@@ -104,7 +104,7 @@ export class AdminApplicationsTableComponent {
     const query = this.searchQuery();
     return query
       ? `no results for “${query}”`
-      : `no ${this.tableType()} applications found`;
+      : `no ${this.tableType()} applications right now`;
   });
 
   readonly filteredApplications = computed<Application[]>(() => {

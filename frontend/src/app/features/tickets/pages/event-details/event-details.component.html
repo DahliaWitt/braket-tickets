@@ -110,7 +110,7 @@
         <div class="grid items-start gap-8 md:grid-cols-[300px_1fr]">
           <!-- Poster -->
           <div
-            class="group relative aspect-4/5 max-h-[300px] w-full overflow-hidden rounded-lg border border-border bg-muted shadow-2xl md:max-h-none"
+            class="group relative aspect-4/5 max-h-[300px] w-full overflow-hidden rounded-lg border border-border bg-muted md:max-h-none"
           >
             @if (evt.posterUrl) {
               <img
@@ -188,7 +188,7 @@
                 </div>
               }
               <div
-                class="flex flex-wrap items-center gap-4 font-mono text-sm text-muted-foreground"
+                class="flex flex-col gap-2 font-mono text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-4"
               >
                 <span class="flex items-center gap-2">
                   <z-icon zType="calendar" class="text-primary" />
@@ -196,7 +196,6 @@
                   {{ evt.date | eventDate: 'shortTime'
                   }}{{ evt.endDate | eventEndTime: evt.date }}
                 </span>
-                <span class="h-1 w-1 rounded-full bg-muted"></span>
                 <span class="flex items-center gap-2 tracking-wider uppercase">
                   <z-icon zType="map-pin" class="text-primary" />
                   {{ evt.location || 'Secret Location' }}
@@ -208,7 +207,7 @@
               <p
                 class="leading-relaxed whitespace-pre-line text-card-foreground/80"
               >
-                {{ evt.description || 'No description provided.' }}
+                {{ evt.description || 'no description yet.' }}
               </p>
             </div>
 
@@ -359,7 +358,7 @@
                     (click)="openPaymentSidebar()"
                     [zDisabled]="isPaymentSidebarOpen()"
                     data-testid="get-tickets-button"
-                    class="flex-1 border-none bg-primary px-8 py-4 font-display text-sm tracking-wider uppercase shadow-[0_0_20px_-5px_hsl(var(--primary)/0.4)] hover:bg-primary/90 md:w-auto md:flex-none"
+                    class="flex-1 border-none bg-primary px-8 py-4 font-display text-sm tracking-wider uppercase hover:bg-primary/90 md:w-auto md:flex-none"
                   >
                     @if (isPaymentSidebarOpen()) {
                       Ordering...

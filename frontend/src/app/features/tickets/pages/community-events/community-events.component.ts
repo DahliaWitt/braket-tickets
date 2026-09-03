@@ -68,7 +68,7 @@ import {queryLoadState} from '@/utils/resource';
                       data-testid="community-picker-card"
                       [routerLink]="['/events']"
                       [queryParams]="{community: community._id}"
-                      class="group animate-in fade-in slide-in-from-bottom-8 space-y-4 rounded-lg border border-border bg-card p-6 transition-[transform,border-color] duration-300 hover:border-primary/60 motion-safe:hover:scale-[1.01]"
+                      class="group animate-in fade-in slide-in-from-bottom-8 space-y-4 bg-card/40 p-6 transition-colors duration-300 hover:bg-card/70"
                       [style.animation-delay]="i * 75 + 'ms'"
                       [style.animation-fill-mode]="'backwards'"
                       [attr.aria-label]="'View events for ' + community.name"

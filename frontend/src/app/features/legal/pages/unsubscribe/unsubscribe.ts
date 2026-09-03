@@ -53,8 +53,8 @@ import {
               Invalid unsubscribe link
             </p>
             <p class="text-sm text-muted-foreground">
-              This link may have expired or already been used. Sign in to manage
-              your preferences, or contact support if you need help.
+              this link has expired or already been used. sign in to manage your
+              preferences, or reach out if you're stuck.
             </p>
             <a
               routerLink="/account"

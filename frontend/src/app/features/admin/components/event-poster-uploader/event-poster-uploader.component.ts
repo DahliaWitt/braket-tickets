@@ -153,7 +153,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
         <div class="space-y-2">
           <span
             class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-            >Replace Flyer</span
+            >{{ currentPosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
           >
           <div class="flex items-center gap-4">
             <label

@@ -423,7 +423,7 @@
 
   /* Frosted glass panel — translucent surface over waterfall texture */
   .glass-panel {
-    background-color: hsl(var(--card) / 0.5);
+    background-color: hsl(var(--card) / 0.72);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }

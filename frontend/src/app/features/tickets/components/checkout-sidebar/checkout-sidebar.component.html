@@ -68,7 +68,7 @@
 
           <div class="space-y-2">
             <div
-              class="group rounded-sm border border-border bg-card focus-within:border-secondary/50 focus-within:shadow-[0_0_15px_-5px_hsl(var(--secondary)/0.3)]"
+              class="group rounded-sm border border-border bg-card focus-within:border-secondary/50"
             >
               <input
                 id="guest-sidebar-email"
@@ -97,7 +97,7 @@
             data-testid="guest-sidebar-continue"
             (click)="submitGuestEmail()"
             [zDisabled]="guestEmailForm().invalid()"
-            class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase shadow-[0_0_20px_-5px_hsl(var(--primary)/0.4)] hover:bg-primary/90"
+            class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase hover:bg-primary/90"
           >
             Continue
           </z-button>
@@ -216,9 +216,6 @@
                 [class.pointer-events-none]="checkoutLocked()"
                 [class.opacity-60]="checkoutLocked()"
                 [class.border-secondary]="selectedTier() === 'regular'"
-                [class.shadow-[0_0_15px_-5px_hsl(var(--secondary)/0.15)]]="
-                  selectedTier() === 'regular'
-                "
                 [class.border-border]="selectedTier() !== 'regular'"
               >
                 <div class="mb-1 flex items-center justify-between">
@@ -250,9 +247,6 @@
                 [class.pointer-events-none]="checkoutLocked()"
                 [class.opacity-60]="checkoutLocked()"
                 [class.border-primary]="selectedTier() === 'supporter'"
-                [class.shadow-[0_0_15px_-5px_hsl(var(--primary)/0.15)]]="
-                  selectedTier() === 'supporter'
-                "
                 [class.border-border]="selectedTier() !== 'supporter'"
               >
                 <div class="mb-1 flex items-start justify-between">
@@ -353,9 +347,6 @@
                   [class.pointer-events-none]="checkoutLocked()"
                   [class.opacity-60]="checkoutLocked()"
                   [class.border-success]="selectedTier() === 'notaflof'"
-                  [class.shadow-[0_0_15px_-5px_hsl(var(--success)/0.15)]]="
-                    selectedTier() === 'notaflof'
-                  "
                   [class.border-border]="selectedTier() !== 'notaflof'"
                 >
                   <div class="mb-1 flex items-center justify-between">
@@ -540,7 +531,7 @@
               <z-button
                 data-testid="checkout-amount-invalid-cta"
                 [zDisabled]="true"
-                class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase opacity-60 shadow-[0_0_20px_-5px_hsl(var(--primary)/0.4)]"
+                class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase opacity-60"
               >
                 Continue to Secure Checkout
               </z-button>
@@ -581,7 +572,7 @@
                 data-testid="checkout-free-ticket"
                 (click)="freeTicketClaimed.emit()"
                 [zDisabled]="isGuest() && !termsAccepted()"
-                class="w-full border-none bg-success py-6 font-display tracking-widest text-success-foreground uppercase shadow-[0_0_20px_-5px_hsl(var(--success)/0.4)] hover:bg-success/90"
+                class="w-full border-none bg-success py-6 font-display tracking-widest text-success-foreground uppercase hover:bg-success/90"
               >
                 GET TICKET
               </z-button>

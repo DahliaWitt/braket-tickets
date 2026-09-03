@@ -11,7 +11,7 @@ import {
   imports: [],
   template: `
     <div
-      class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border p-12 text-center"
+      class="flex flex-col items-center justify-center gap-2 rounded-lg border border-border bg-muted/20 p-12 text-center"
       [attr.role]="isStatus() ? 'status' : null"
       [attr.aria-live]="isStatus() ? 'polite' : null"
       [attr.aria-label]="ariaLabel() || null"

@@ -48,7 +48,7 @@
       } @else if (unresolvedCommunitySlug()) {
         <div class="flex min-w-0 items-center gap-4">
           <h1
-            class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             Community not found
           </h1>
@@ -76,7 +76,7 @@
         }
         <div class="flex min-w-0 items-center gap-4">
           <h1
-            class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             {{ name }}
           </h1>
@@ -278,7 +278,7 @@
               z-button
               zType="default"
               (click)="openCreateDialog()"
-              class="shrink-0 self-start md:self-center"
+              class="shrink-0 self-start font-mono text-2xs tracking-widest uppercase md:self-center"
             >
               <z-icon zType="plus" class="mr-2 h-4 w-4" />
               create link
@@ -354,6 +354,7 @@
               zSize="sm"
               data-testid="magic-links-filter-active"
               (click)="linksFilter.set('active')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Active
             </button>
@@ -364,6 +365,7 @@
               zSize="sm"
               data-testid="magic-links-filter-past"
               (click)="linksFilter.set('past')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Past
               @if (pastLinksCount() > 0) {
@@ -418,7 +420,7 @@
 
             <!-- Desktop Table View -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead
@@ -461,7 +463,7 @@
                       class="transition-colors hover:bg-muted/30"
                       data-testid="magic-link-active-row"
                     >
-                      <td class="max-w-0 p-5 align-middle">
+                      <td class="w-[40%] max-w-0 p-5 align-middle">
                         <span
                           class="block truncate font-display font-bold tracking-wide text-foreground"
                           data-testid="magic-link-label"
@@ -842,7 +844,7 @@
           } @else {
             <!-- Past Links Desktop Table -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead

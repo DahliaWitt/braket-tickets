@@ -58,7 +58,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
             z-button
             zType="ghost"
             (click)="openInviteDialog()"
-            class="w-full sm:w-auto"
+            class="w-full font-mono text-2xs tracking-widest uppercase sm:w-auto"
             data-testid="invite-admin-btn"
           >
             <z-icon zType="user-plus" class="mr-2" />
@@ -67,7 +67,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
           <a
             routerLink="/admin/communities/new"
             z-button
-            class="w-full sm:w-auto"
+            class="w-full font-mono text-2xs tracking-widest uppercase sm:w-auto"
             data-testid="create-community-btn"
           >
             <z-icon zType="plus" class="mr-2" />
@@ -78,7 +78,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 
       <!-- Desktop Table View -->
       <div
-        class="hidden overflow-hidden rounded-lg border border-border bg-card shadow-2xl md:block"
+        class="hidden overflow-hidden rounded-lg border border-border bg-card md:block"
       >
         <table class="w-full border-collapse text-left">
           <thead class="border-b border-border bg-muted">
@@ -155,41 +155,43 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                       }}</bra-status-badge
                     >
                   </td>
-                  <td class="px-6 py-4 text-right">
-                    <a
-                      [routerLink]="['/community-admin/pending']"
-                      [queryParams]="{
-                        community: community.slug ?? community._id,
-                      }"
-                      z-button
-                      zType="ghost"
-                      zSize="sm"
-                      class="font-mono text-2xs tracking-widest text-foreground uppercase"
-                      data-testid="manage-community-btn"
-                    >
-                      Manage
-                    </a>
-                    <a
-                      [routerLink]="[
-                        '/admin/communities',
-                        community._id,
-                        'edit',
-                      ]"
-                      z-button
-                      zType="ghost"
-                      zSize="sm"
-                      class="text-muted-foreground hover:bg-muted hover:text-foreground"
-                      data-testid="edit-community-btn"
-                    >
-                      <z-icon zType="pencil" class="mr-2" />
-                      Edit
-                    </a>
+                  <td class="px-6 py-4">
+                    <div class="flex items-center justify-end gap-2">
+                      <a
+                        [routerLink]="['/community-admin/pending']"
+                        [queryParams]="{
+                          community: community.slug ?? community._id,
+                        }"
+                        z-button
+                        zType="ghost"
+                        zSize="sm"
+                        class="font-mono text-2xs tracking-widest text-foreground uppercase"
+                        data-testid="manage-community-btn"
+                      >
+                        Manage
+                      </a>
+                      <a
+                        [routerLink]="[
+                          '/admin/communities',
+                          community._id,
+                          'edit',
+                        ]"
+                        z-button
+                        zType="outline"
+                        zSize="sm"
+                        class="font-mono text-2xs tracking-widest uppercase"
+                        data-testid="edit-community-btn"
+                      >
+                        <z-icon zType="pencil" class="mr-2" />
+                        Edit
+                      </a>
+                    </div>
                   </td>
                 </tr>
               } @empty {
                 <tr>
                   <td colspan="4" class="p-0">
-                    <app-empty-state title="No communities found" />
+                    <app-empty-state title="no communities yet" />
                   </td>
                 </tr>
               }
@@ -234,7 +236,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
           ) {
             <z-card
               [class]="
-                'animate-in fade-in slide-in-from-bottom-8 border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01] ' +
+                'animate-in fade-in slide-in-from-bottom-8 border-border bg-card/80 transition-transform duration-300 ' +
                 (i === 0
                   ? 'delay-75'
                   : i === 1
@@ -305,8 +307,8 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
                   <a
                     [routerLink]="['/admin/communities', community._id, 'edit']"
                     z-button
-                    zType="default"
-                    class="flex-1"
+                    zType="outline"
+                    class="flex-1 font-mono text-2xs tracking-widest uppercase"
                     data-testid="edit-community-btn"
                   >
                     <z-icon zType="pencil" class="mr-2" />
@@ -316,7 +318,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
               </div>
             </z-card>
           } @empty {
-            <app-empty-state title="No communities found" />
+            <app-empty-state title="no communities yet" />
           }
         }
       </div>

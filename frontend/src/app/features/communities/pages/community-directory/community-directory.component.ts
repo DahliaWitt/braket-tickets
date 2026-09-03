@@ -153,14 +153,14 @@ type CommunityListItem = FunctionReturnType<
                   @if (community.description) {
                     <p
                       data-testid="community-description"
-                      class="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-relaxed text-muted-foreground/80"
+                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground/80"
                     >
                       {{ community.description }}
                     </p>
                   } @else {
                     <p
                       data-testid="community-description-fallback"
-                      class="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-relaxed text-muted-foreground italic"
+                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
                     >
                       {{ fallbackDescription }}
                     </p>
@@ -170,8 +170,6 @@ type CommunityListItem = FunctionReturnType<
                   <p class="mono-label truncate text-xs text-muted-foreground">
                     {{ community.website }}
                   </p>
-                } @else {
-                  <div aria-hidden="true" class="h-[1.125rem]"></div>
                 }
 
                 <div class="mt-auto flex items-center justify-between gap-2">

@@ -152,7 +152,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
                         [priority]="first"
                         ngSrcset="320w, 640w, 1024w"
                         sizes="(min-width: 1024px) 224px, (min-width: 768px) 192px, 100vw"
-                        class="object-contain"
+                        class="object-cover"
                       />
                     </div>
                   }

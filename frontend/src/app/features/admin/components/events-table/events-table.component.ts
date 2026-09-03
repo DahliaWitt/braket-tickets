@@ -53,7 +53,7 @@ type RouteQueryParams = Readonly<
         zType="default"
         (click)="openCreateEventDialog()"
         data-testid="create-event"
-        class="border-none bg-primary shadow-[0_0_15px_-3px_hsl(var(--primary)/0.4)] hover:bg-primary/90"
+        class="border-none bg-primary font-mono text-2xs tracking-widest uppercase hover:bg-primary/90"
       >
         Create Event
       </button>
@@ -61,7 +61,7 @@ type RouteQueryParams = Readonly<
 
     <!-- Desktop Table View -->
     <div
-      class="hidden overflow-hidden rounded-lg border border-border/50 bg-card shadow-2xl md:block"
+      class="hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
     >
       <table class="w-full border-collapse text-left">
         <thead class="mono-label bg-muted/50 text-xs text-muted-foreground">
@@ -199,7 +199,7 @@ type RouteQueryParams = Readonly<
             } @empty {
               <tr>
                 <td colspan="5" class="p-0">
-                  <app-empty-state title="NO EVENTS FOUND" />
+                  <app-empty-state title="no events yet — go make some noise" />
                 </td>
               </tr>
             }
@@ -322,7 +322,7 @@ type RouteQueryParams = Readonly<
             </div>
           </z-card>
         } @empty {
-          <app-empty-state title="NO EVENTS FOUND" />
+          <app-empty-state title="no events yet — go make some noise" />
         }
       }
     </div>

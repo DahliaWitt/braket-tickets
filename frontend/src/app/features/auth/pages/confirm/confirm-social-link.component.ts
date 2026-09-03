@@ -71,7 +71,7 @@ const LINK_CONFIRM_RETRY_DELAYS_MS = [0, 500, 1000, 2000, 4000] as const;
       class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
     >
       <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border shadow-2xl"
+        class="animate-fade-in relative z-10 w-full max-w-md border-border"
       >
         <div class="space-y-6 p-6 text-center">
           @switch (state()) {

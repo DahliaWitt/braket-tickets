@@ -93,6 +93,9 @@ function formatTimestampFull(ms: number): string {
       </div>
 
       <!-- Table -->
+      <p class="mono-label text-2xs text-muted-foreground sm:hidden">
+        scroll sideways for more columns
+      </p>
       <div
         class="overflow-x-auto rounded-lg border border-border/60"
         role="region"
@@ -114,7 +117,7 @@ function formatTimestampFull(ms: number): string {
               </th>
               @if (showEmailColumn()) {
                 <th
-                  class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                  class="hidden px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase sm:table-cell"
                 >
                   Email
                 </th>
@@ -187,7 +190,7 @@ function formatTimestampFull(ms: number): string {
                   </td>
                   @if (showEmailColumn()) {
                     <td
-                      class="max-w-[220px] truncate px-4 py-3 font-mono text-xs text-muted-foreground"
+                      class="hidden max-w-[220px] truncate px-4 py-3 font-mono text-xs text-muted-foreground sm:table-cell"
                       [title]="row.email"
                     >
                       {{ row.email }}

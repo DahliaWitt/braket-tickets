@@ -73,6 +73,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
             type="button"
             z-button
             zType="outline"
+            class="font-mono text-2xs tracking-widest uppercase"
             data-testid="create-trust-link"
             (click)="openCreateDialog()"
           >
@@ -139,7 +140,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
         } @else {
           <!-- Desktop Table -->
           <div
-            class="hidden overflow-hidden rounded-lg border border-border/50 bg-card shadow-2xl md:block"
+            class="hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
           >
             <div class="overflow-x-auto">
               <table class="min-w-full border-collapse text-left">

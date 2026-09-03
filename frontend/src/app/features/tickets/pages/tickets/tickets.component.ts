@@ -219,7 +219,6 @@ interface TicketResaleInfo {
 
                 <div class="flex flex-col items-center py-6">
                   <div
-                    class="shadow-[0_0_15px_hsl(var(--success)/0.2)]"
                     [class.opacity-50]="
                       getResaleInfo(ticket._id)?.status === 'listed' ||
                       getResaleInfo(ticket._id)?.status === 'pending'
@@ -546,8 +545,8 @@ interface TicketResaleInfo {
               } @else {
                 <div class="md:col-span-2">
                   <app-empty-state
-                    title="No tickets found"
-                    description="You haven't purchased any tickets yet."
+                    title="no tickets yet"
+                    description="your next night out isn't on the books yet. go find one."
                   >
                     <z-button
                       routerLink="/"

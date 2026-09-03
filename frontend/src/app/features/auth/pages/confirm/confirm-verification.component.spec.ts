@@ -163,7 +163,7 @@ describe('ConfirmVerificationComponent', () => {
     expect(authServiceMock.confirmVerification).not.toHaveBeenCalled();
     expect(component.state()).toBe('error');
     expect(component.error()).toBe(
-      'Verification did not create a signed-in session.',
+      "verified, but we couldn't sign you in. try logging in.",
     );
     expect(routerMock.navigateByUrl).not.toHaveBeenCalled();
   });

@@ -33,7 +33,7 @@
     (click)="setMemberFilter('shared')"
     data-testid="filter-shared"
     [class]="
-      'border-primary/30 font-mono text-xs tracking-widest' +
+      'font-mono text-xs tracking-widest' +
       (memberFilter() === 'shared'
         ? ' border-none bg-primary text-primary-foreground hover:bg-primary/90'
         : '')
@@ -254,6 +254,12 @@
                   >
                     REJECT
                   </button>
+                } @else {
+                  <span
+                    class="font-mono text-2xs text-muted-foreground"
+                    aria-hidden="true"
+                    >—</span
+                  >
                 }
               </div>
             </td>
@@ -432,6 +438,12 @@
               >
                 REJECT
               </button>
+            } @else {
+              <span
+                class="font-mono text-2xs text-muted-foreground"
+                aria-hidden="true"
+                >—</span
+              >
             }
           </div>
         </div>

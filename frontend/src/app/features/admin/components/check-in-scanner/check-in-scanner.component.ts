@@ -32,7 +32,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
     >
       <z-card
         [zTitle]="'Scanner'"
-        class="ph-no-capture border-border bg-card/60 shadow-2xl backdrop-blur-sm"
+        class="ph-no-capture border-border bg-card/60 backdrop-blur-sm"
       >
         <div class="space-y-4">
           <div
