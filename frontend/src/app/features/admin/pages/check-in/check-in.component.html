@@ -120,7 +120,7 @@
                   role="tablist"
                   tabindex="0"
                   aria-label="Attendee lists"
-                  class="flex rounded-xl border border-border/50 bg-muted/40 p-1 backdrop-blur-sm dark:bg-background/80"
+                  class="flex rounded-lg border border-border/50 bg-muted/40 p-1 backdrop-blur-sm dark:bg-background/80"
                   (keydown.arrowleft)="activeTab.set('tickets')"
                   (keydown.arrowright)="activeTab.set('guests')"
                 >
@@ -226,7 +226,7 @@
                     <div class="animate-pulse space-y-3" aria-hidden="true">
                       @for (i of [1, 2, 3]; track i) {
                         <div
-                          class="flex items-center justify-between rounded-xl border border-border/40 bg-muted/20 p-4"
+                          class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
                         >
                           <div class="flex-1 space-y-2 pr-4">
                             <z-skeleton class="h-4 w-1/2" />
@@ -245,7 +245,7 @@
                     let rowIndex = $index
                   ) {
                     <div
-                      class="group flex items-center justify-between rounded-xl border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                      class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
                       data-testid="buyer-entry"
                     >
                       <div class="min-w-0 flex-1 overflow-hidden pr-4">
@@ -261,7 +261,7 @@
                             }}
                           </p>
                           <span
-                            class="shrink-0 rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-[8px] font-black text-primary uppercase"
+                            class="shrink-0 rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-primary uppercase"
                             >{{ ticket.tier }}</span
                           >
                         </div>
@@ -291,7 +291,7 @@
                               />
                             </svg>
                             <p
-                              class="font-mono text-[9px] text-muted-foreground uppercase"
+                              class="font-mono text-2xs text-muted-foreground uppercase"
                             >
                               {{ ticket._id.slice(0, 12) }}...
                             </p>
@@ -311,7 +311,7 @@
                             [attr.aria-label]="
                               ticketCheckInLabel(ticket, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-black text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                           >
                             Check-in
                           </button>
@@ -335,11 +335,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-black tracking-tighter uppercase"
+                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
                                   >Verified</span
                                 >
                               </div>
-                              <span class="font-mono text-[8px] opacity-60">{{
+                              <span class="font-mono text-2xs opacity-60">{{
                                 ticketCheckedInAt(ticket) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -365,7 +365,7 @@
                           </div>
                         } @else {
                           <span
-                            class="rounded-lg border border-border bg-muted px-3 py-1.5 font-mono text-[9px] text-muted-foreground uppercase"
+                            class="rounded-lg border border-border bg-muted px-3 py-1.5 font-mono text-2xs text-muted-foreground uppercase"
                           >
                             {{ ticket.status }}
                           </span>
@@ -380,7 +380,7 @@
                   importedEntries().length === 0
                 ) {
                   <div
-                    class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/10 px-4 py-12"
+                    class="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-4 py-12"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -424,7 +424,7 @@
                       data-testid="imported-source-counts"
                     >
                       <span
-                        class="font-mono text-[9px] tracking-[0.2em] text-muted-foreground uppercase"
+                        class="font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
                         >external at the door</span
                       >
                       @for (
@@ -449,7 +449,7 @@
                       let importedRow = $index
                     ) {
                       <div
-                        class="group flex items-center justify-between rounded-xl border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                        class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
                         data-testid="imported-entry"
                       >
                         <div class="min-w-0 flex-1 overflow-hidden pr-4">
@@ -460,7 +460,7 @@
                               {{ entry.name }}
                             </p>
                             <span
-                              class="shrink-0 rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-[8px] tracking-widest text-foreground uppercase"
+                              class="shrink-0 rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
                               data-testid="imported-source-badge"
                               >{{ entry.sourceLabel }}</span
                             >
@@ -475,7 +475,7 @@
                             }
                             @if (entry.externalRef) {
                               <p
-                                class="truncate font-mono text-[9px] text-muted-foreground uppercase"
+                                class="truncate font-mono text-2xs text-muted-foreground uppercase"
                               >
                                 {{ entry.externalRef }}
                               </p>
@@ -492,7 +492,7 @@
                               [attr.aria-label]="
                                 importedCheckInLabel(entry, importedRow)
                               "
-                              class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-black text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                              class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                             >
                               Check-in
                             </button>
@@ -515,11 +515,11 @@
                                   <polyline points="20 6 9 17 4 12" />
                                 </svg>
                                 <span
-                                  class="font-mono text-2xs font-black tracking-tighter uppercase"
+                                  class="font-mono text-2xs font-bold tracking-tighter uppercase"
                                   >Checked In</span
                                 >
                               </div>
-                              <span class="font-mono text-[8px] opacity-60">{{
+                              <span class="font-mono text-2xs opacity-60">{{
                                 importedCheckedInAt(entry) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -542,7 +542,7 @@
                     <div class="animate-pulse space-y-3" aria-hidden="true">
                       @for (i of [1, 2, 3]; track i) {
                         <div
-                          class="flex items-center justify-between rounded-xl border border-border/40 bg-muted/20 p-4"
+                          class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
                         >
                           <div class="flex-1 space-y-2 pr-4">
                             <z-skeleton class="h-4 w-1/2" />
@@ -561,7 +561,7 @@
                     let rowIndex = $index
                   ) {
                     <div
-                      class="group flex items-center justify-between rounded-xl border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
+                      class="group flex items-center justify-between rounded-lg border border-border/40 bg-muted/40 p-4 transition-all hover:border-border/60 hover:bg-muted/20 dark:bg-muted"
                       data-testid="buyer-entry"
                     >
                       <div class="min-w-0 flex-1 overflow-hidden pr-4">
@@ -572,7 +572,7 @@
                             {{ guest.name }}
                           </p>
                           <span
-                            class="shrink-0 rounded-full border border-secondary/30 bg-secondary/5 px-1.5 py-0.5 font-mono text-[8px] font-black text-secondary uppercase"
+                            class="shrink-0 rounded-full border border-secondary/30 bg-secondary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-secondary uppercase"
                             >{{ guest.type }}</span
                           >
                         </div>
@@ -619,7 +619,7 @@
                             [attr.aria-label]="
                               guestCheckInLabel(guest, rowIndex)
                             "
-                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-black text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
+                            class="min-h-[44px] rounded-lg bg-foreground px-4 py-3 font-mono text-2xs font-bold text-background uppercase shadow-lg transition-all hover:bg-foreground/90 active:scale-95 active:shadow-none disabled:opacity-50"
                           >
                             Check-in
                           </button>
@@ -642,11 +642,11 @@
                                 <polyline points="20 6 9 17 4 12" />
                               </svg>
                               <span
-                                class="font-mono text-2xs font-black tracking-tighter uppercase"
+                                class="font-mono text-2xs font-bold tracking-tighter uppercase"
                                 >Checked In</span
                               >
                             </div>
-                            <span class="font-mono text-[8px] opacity-60">{{
+                            <span class="font-mono text-2xs opacity-60">{{
                               guestCheckedInAt(guest) | eventDate: 'HH:mm'
                             }}</span>
                           </div>
@@ -657,7 +657,7 @@
                 }
                 @if (!isLoadingGuests() && filteredGuests().length === 0) {
                   <div
-                    class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/10 px-4 py-12"
+                    class="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-4 py-12"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -694,12 +694,11 @@
   } @else {
     <div
       data-testid="event-empty-state"
-      class="mt-12 flex flex-col items-center justify-center space-y-6 rounded-2xl border border-dashed border-border bg-muted/20 p-12 text-center"
+      class="mt-12 flex flex-col items-center justify-center space-y-6 rounded-lg border border-dashed border-border bg-muted/20 p-12 text-center"
     >
       <div
-        class="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-border bg-muted"
+        class="relative flex h-20 w-20 items-center justify-center rounded-lg border border-border bg-muted"
       >
-        <div class="absolute inset-0 rounded-full bg-primary/20 blur-2xl"></div>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="32"

@@ -68,7 +68,7 @@ import {queryLoadState} from '@/utils/resource';
                       data-testid="community-picker-card"
                       [routerLink]="['/events']"
                       [queryParams]="{community: community._id}"
-                      class="group animate-in fade-in slide-in-from-bottom-8 space-y-4 rounded-xl border border-border bg-card p-6 transition-[transform,border-color] duration-300 hover:border-primary/60 motion-safe:hover:scale-[1.01]"
+                      class="group animate-in fade-in slide-in-from-bottom-8 space-y-4 rounded-lg border border-border bg-card p-6 transition-[transform,border-color] duration-300 hover:border-primary/60 motion-safe:hover:scale-[1.01]"
                       [style.animation-delay]="i * 75 + 'ms'"
                       [style.animation-fill-mode]="'backwards'"
                       [attr.aria-label]="'View events for ' + community.name"
@@ -110,7 +110,7 @@ import {queryLoadState} from '@/utils/resource';
                   <a
                     data-testid="community-picker-empty-home"
                     routerLink="/"
-                    class="mt-2 inline-flex min-h-6 items-center font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                    class="mt-2 inline-flex min-h-6 items-center font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                   >
                     &larr; back home
                   </a>
@@ -148,7 +148,7 @@ import {queryLoadState} from '@/utils/resource';
             </div>
             <div class="grid gap-6 md:grid-cols-2">
               <div
-                class="h-[400px] overflow-hidden rounded-xl border border-border bg-card"
+                class="h-[400px] overflow-hidden rounded-lg border border-border bg-card"
               >
                 <z-skeleton class="h-1/2 w-full rounded-none" />
                 <div class="space-y-4 p-6">
@@ -165,7 +165,7 @@ import {queryLoadState} from '@/utils/resource';
                 </div>
               </div>
               <div
-                class="hidden h-[400px] overflow-hidden rounded-xl border border-border bg-card md:block"
+                class="hidden h-[400px] overflow-hidden rounded-lg border border-border bg-card md:block"
               >
                 <z-skeleton class="h-1/2 w-full rounded-none" />
                 <div class="space-y-4 p-6">
@@ -230,7 +230,7 @@ import {queryLoadState} from '@/utils/resource';
                 <a
                   data-testid="community-events-empty-browse"
                   routerLink="/events"
-                  class="mt-2 inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                  class="mt-2 inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                 >
                   browse other communities
                   <span aria-hidden="true">&rarr;</span>

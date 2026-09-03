@@ -14,9 +14,7 @@ import {toast} from 'ngx-sonner';
 import {readInputValue} from '@ui/utils/dom-event';
 
 export type PublishedEvent =
-  | {mode: 'skip'}
-  | {mode: 'now'}
-  | {mode: 'scheduled'; scheduledFor: number};
+  {mode: 'skip'} | {mode: 'now'} | {mode: 'scheduled'; scheduledFor: number};
 
 function formatLocalDateInput(date: Date): string {
   const year = date.getFullYear();
@@ -53,7 +51,7 @@ function parseLocalDateInput(value: string): Date | null {
   template: `
     @if (isOpen()) {
       <div
-        class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
         tabindex="0"
         (click)="closeFromBackdropClick($event)"
         (keydown.enter)="closeFromBackdropKey($event)"
@@ -65,23 +63,23 @@ function parseLocalDateInput(value: string): Date | null {
         data-testid="publish-dialog-overlay"
       >
         <div
-          class="bg-card border border-border rounded-xl p-6 max-w-md w-full space-y-5"
+          class="w-full max-w-md space-y-5 rounded-lg border border-border bg-card p-6"
           data-testid="publish-dialog"
         >
           <h2
             id="publish-dialog-title"
-            class="font-display text-xl uppercase tracking-widest text-foreground"
+            class="font-display text-xl tracking-widest text-foreground uppercase"
           >
             Publish this event?
           </h2>
 
-          <div class="border border-border rounded-lg p-4 space-y-3">
-            <p class="text-xs mono-label text-muted-foreground">
+          <div class="space-y-3 rounded-lg border border-border p-4">
+            <p class="mono-label text-xs text-muted-foreground">
               Send announcement email
             </p>
 
             <label
-              class="flex items-center gap-3 cursor-pointer"
+              class="flex cursor-pointer items-center gap-3"
               data-testid="announcement-skip-label"
             >
               <input
@@ -96,7 +94,7 @@ function parseLocalDateInput(value: string): Date | null {
             </label>
 
             <label
-              class="flex items-center gap-3 cursor-pointer"
+              class="flex cursor-pointer items-center gap-3"
               data-testid="announcement-now-label"
             >
               <input
@@ -111,7 +109,7 @@ function parseLocalDateInput(value: string): Date | null {
             </label>
 
             <label
-              class="flex items-center gap-3 cursor-pointer"
+              class="flex cursor-pointer items-center gap-3"
               data-testid="announcement-scheduled-label"
             >
               <input
@@ -126,22 +124,22 @@ function parseLocalDateInput(value: string): Date | null {
             </label>
 
             @if (announcementChoice() === 'scheduled') {
-              <div class="pl-7 space-y-2">
+              <div class="space-y-2 pl-7">
                 <input
                   type="date"
                   [value]="scheduledDateIso()"
                   (change)="onScheduledDateChange($event)"
-                  class="border border-border rounded px-3 py-2 text-sm text-foreground w-full font-mono"
+                  class="w-full rounded border border-border px-3 py-2 font-mono text-sm text-foreground"
                   data-testid="schedule-date"
                 />
                 <input
                   type="time"
                   [value]="scheduledTime()"
                   (input)="onScheduledTimeChange($event)"
-                  class="border border-border rounded px-3 py-2 text-sm text-foreground w-full font-mono"
+                  class="w-full rounded border border-border px-3 py-2 font-mono text-sm text-foreground"
                   data-testid="schedule-time"
                 />
-                <p class="text-xs text-muted-foreground font-mono">
+                <p class="font-mono text-xs text-muted-foreground">
                   Timezone: {{ userTimezone }}
                 </p>
               </div>
@@ -150,12 +148,12 @@ function parseLocalDateInput(value: string): Date | null {
 
           @if (announcementChoice() !== 'skip') {
             @if (recipientCount.isLoading()) {
-              <p class="text-sm text-muted-foreground font-mono animate-pulse">
+              <p class="animate-pulse font-mono text-sm text-muted-foreground">
                 Counting opted-in members...
               </p>
             } @else {
               <p
-                class="text-sm text-muted-foreground font-mono"
+                class="font-mono text-sm text-muted-foreground"
                 data-testid="recipient-count"
               >
                 {{ recipientCount.data()?.count ?? 0 }} opted-in member{{
@@ -166,12 +164,12 @@ function parseLocalDateInput(value: string): Date | null {
             }
           }
 
-          <div class="flex gap-3 justify-end">
+          <div class="flex justify-end gap-3">
             <button
               type="button"
               (click)="isOpen.set(false)"
               data-testid="publish-dialog-cancel"
-              class="px-4 py-2 text-sm text-muted-foreground hover:text-foreground border border-border rounded-lg"
+              class="rounded-lg border border-border px-4 py-2 text-sm text-muted-foreground hover:text-foreground"
             >
               Cancel
             </button>
@@ -179,7 +177,7 @@ function parseLocalDateInput(value: string): Date | null {
               type="button"
               (click)="confirmPublish()"
               data-testid="publish-dialog-confirm"
-              class="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary/90"
+              class="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary/90"
             >
               Publish →
             </button>

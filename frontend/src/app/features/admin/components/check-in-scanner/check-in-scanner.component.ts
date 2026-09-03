@@ -36,7 +36,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
       >
         <div class="space-y-4">
           <div
-            class="group relative aspect-square overflow-hidden rounded-xl border border-border bg-black shadow-inner dark:bg-black"
+            class="group relative aspect-square overflow-hidden rounded-lg border border-border bg-black shadow-inner dark:bg-black"
           >
             <video
               #videoElement
@@ -54,7 +54,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
               >
                 <button
                   type="button"
-                  class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-muted shadow-lg transition-transform active:scale-95"
+                  class="mb-4 flex h-16 w-16 items-center justify-center rounded-lg border border-border bg-muted shadow-lg transition-transform active:scale-95"
                   (click)="startScanning()"
                   aria-label="Start QR code scanning"
                 >
@@ -97,7 +97,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
               >
                 <div class="absolute inset-0 flex items-center justify-center">
                   <div
-                    class="relative h-2/3 w-2/3 rounded-2xl border border-white/20"
+                    class="relative h-2/3 w-2/3 rounded-lg border border-white/20"
                   >
                     <div
                       class="absolute top-0 left-0 h-8 w-8 rounded-tl-lg border-t-4 border-l-4 border-primary"
@@ -156,7 +156,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   : 'Enable scanner sounds'
               "
               (click)="soundToggleRequested.emit()"
-              class="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-[10px] tracking-[0.18em] text-muted-foreground uppercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+              class="inline-flex min-h-9 items-center gap-2 rounded-full border border-border/70 bg-muted/25 px-3 py-1.5 font-mono text-2xs tracking-[0.18em] text-muted-foreground uppercase transition-colors hover:border-border hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -189,7 +189,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 data-testid="enable-sound-button"
                 aria-label="Enable scanner sounds"
                 (click)="soundEnableRequested.emit()"
-                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-[10px] tracking-[0.18em] text-primary/80 uppercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-[0.18em] text-primary/80 uppercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
               >
                 Tap for Sound
               </button>
@@ -227,7 +227,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                     {{ cameraError() }}
                   </p>
                   <p
-                    class="text-2xs leading-relaxed text-destructive-text/80 uppercase"
+                    class="text-2xs leading-relaxed text-destructive-text uppercase"
                   >
                     Check browser camera permission, close other apps using the
                     camera, then try again.
@@ -244,8 +244,8 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 data-testid="scan-result"
                 [class]="
                   lastResult()?.success
-                    ? 'animate-in zoom-in-95 rounded-xl border border-success/30 bg-success/5 p-5 duration-200'
-                    : 'animate-in zoom-in-95 rounded-xl border border-destructive/30 bg-destructive/5 p-5 duration-200'
+                    ? 'animate-in zoom-in-95 rounded-lg border border-success/30 bg-success/5 p-5 duration-200'
+                    : 'animate-in zoom-in-95 rounded-lg border border-destructive/30 bg-destructive/5 p-5 duration-200'
                 "
               >
                 <div class="mb-4 flex items-center justify-between">
@@ -271,7 +271,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                       </div>
                       <div>
                         <span
-                          class="block font-mono text-sm font-black tracking-tighter text-success uppercase"
+                          class="block font-mono text-sm font-bold tracking-tighter text-success uppercase"
                           >VALID</span
                         >
                         <span
@@ -301,7 +301,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                       </div>
                       <div>
                         <span
-                          class="block font-mono text-sm font-black tracking-tighter text-destructive-text uppercase"
+                          class="block font-mono text-sm font-bold tracking-tighter text-destructive-text uppercase"
                           >INVALID</span
                         >
                         <span
@@ -346,7 +346,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   >
                     <div class="flex flex-col">
                       <span
-                        class="mb-1 font-mono text-[9px] tracking-[0.2em] text-muted-foreground uppercase"
+                        class="mb-1 font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
                         >Name</span
                       >
                       <span class="truncate font-bold text-foreground">{{
@@ -361,17 +361,17 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                     >
                       <div class="flex flex-col">
                         <span
-                          class="mono-label mb-1 text-[9px] text-muted-foreground"
+                          class="mono-label mb-1 text-2xs text-muted-foreground"
                           >Tier</span
                         >
                         <span
-                          class="font-mono text-xs font-black text-primary uppercase"
+                          class="font-mono text-xs font-bold text-primary uppercase"
                           >{{ t.tier }}</span
                         >
                       </div>
                       <div class="flex flex-col items-end">
                         <span
-                          class="mono-label mb-1 text-[9px] text-muted-foreground"
+                          class="mono-label mb-1 text-2xs text-muted-foreground"
                           >Ticket ID</span
                         >
                         <span
@@ -395,11 +395,11 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                   >
                     <div class="flex flex-col">
                       <span
-                        class="mb-1 font-mono text-[9px] tracking-[0.2em] text-muted-foreground uppercase"
+                        class="mb-1 font-mono text-2xs tracking-[0.2em] text-muted-foreground uppercase"
                         >Name</span
                       >
                       <span
-                        class="truncate text-2xl leading-tight font-black text-foreground"
+                        class="truncate text-2xl leading-tight font-bold text-foreground"
                         data-testid="scan-result-imported-name"
                         >{{ m.name }}</span
                       >
@@ -409,7 +409,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                     >
                       <div class="flex flex-col">
                         <span
-                          class="mono-label mb-1 text-[9px] text-muted-foreground"
+                          class="mono-label mb-1 text-2xs text-muted-foreground"
                           >Source</span
                         >
                         <span
@@ -420,11 +420,11 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                       </div>
                       <div class="flex flex-col items-end">
                         <span
-                          class="mono-label mb-1 text-[9px] text-muted-foreground"
+                          class="mono-label mb-1 text-2xs text-muted-foreground"
                           >Ticket Type</span
                         >
                         <span
-                          class="font-mono text-xs font-black text-primary uppercase"
+                          class="font-mono text-xs font-bold text-primary uppercase"
                           data-testid="scan-result-imported-type"
                           >{{ m.ticketTypeLabel || 'external ticket' }}</span
                         >

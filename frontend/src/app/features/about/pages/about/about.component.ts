@@ -90,18 +90,18 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
               For the full details, read our
               <a
                 routerLink="/privacy"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Privacy Policy</a
               >
               and
               <a
                 routerLink="/terms"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Terms of Service</a
               >. If something feels off, reach out via our
               <a
                 routerLink="/support"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Support</a
               >
               page.

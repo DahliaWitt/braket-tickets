@@ -101,7 +101,7 @@
           </h2>
           <a
             routerLink="/communities"
-            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
           >
             Browse All &rarr;
           </a>
@@ -146,7 +146,7 @@
           </h2>
           <a
             routerLink="/events"
-            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
           >
             Browse All &rarr;
           </a>
@@ -335,7 +335,7 @@
           </h2>
           <a
             routerLink="/communities"
-            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+            class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
           >
             Find More &rarr;
           </a>
@@ -446,7 +446,7 @@
                     <a
                       [routerLink]="['/vetting', entry.routeParam]"
                       data-testid="dashboard-community-resubmit"
-                      class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                      class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                     >
                       Revise &rarr;
                     </a>
@@ -460,7 +460,7 @@
           <button
             type="button"
             (click)="showAllCommunities.set(true)"
-            class="px-1 py-2 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+            class="px-1 py-2 font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
           >
             Show All &rarr;
           </button>
@@ -476,7 +476,7 @@
             </h2>
             <a
               routerLink="/communities"
-              class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+              class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
             >
               Browse All &rarr;
             </a>
@@ -525,7 +525,7 @@
             @if (showBrowseAll()) {
               <a
                 routerLink="/events"
-                class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
               >
                 Browse All &rarr;
               </a>
@@ -624,7 +624,7 @@
                       <a
                         [routerLink]="['/events', event._id]"
                         data-testid="dashboard-view-event"
-                        class="inline-flex min-h-6 items-center font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                        class="inline-flex min-h-6 items-center font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                         [attr.aria-label]="'View event ' + event.title"
                       >
                         View Event &rarr;

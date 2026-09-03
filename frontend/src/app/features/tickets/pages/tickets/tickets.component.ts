@@ -79,7 +79,7 @@ interface TicketResaleInfo {
                   class="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary"
                 ></span>
                 <span
-                  class="font-mono text-[8px] tracking-widest text-secondary uppercase"
+                  class="font-mono text-2xs tracking-widest text-secondary-text uppercase"
                   >Refreshing</span
                 >
               </span>
@@ -156,7 +156,7 @@ interface TicketResaleInfo {
                   <div class="flex w-full items-start justify-between">
                     <div>
                       <div
-                        class="font-display tracking-wide text-secondary uppercase"
+                        class="font-display tracking-wide text-secondary-text uppercase"
                         data-testid="ticket-event-title"
                       >
                         {{ ticket.resolvedEvent?.title }}
@@ -298,7 +298,7 @@ interface TicketResaleInfo {
                               </p>
                             </div>
                             <p
-                              class="ml-6 font-mono text-2xs tracking-widest text-primary/60 uppercase"
+                              class="ml-6 font-mono text-2xs tracking-widest text-primary uppercase"
                             >
                               {{ getResaleQueueCount(ticket.eventId) }}
                               listing{{
@@ -321,7 +321,7 @@ interface TicketResaleInfo {
                                 class="mt-0.5 shrink-0 text-info-text"
                               />
                               <p
-                                class="font-mono text-xs leading-relaxed text-info-text/80"
+                                class="font-mono text-xs leading-relaxed text-info-text"
                               >
                                 Your ticket is queued for resale. It becomes
                                 available for purchase when the event sells out.
@@ -394,7 +394,7 @@ interface TicketResaleInfo {
                       <!-- State B: Eligible to list for resale -->
                       @if (resaleConfirmationTicketId() === ticket._id) {
                         <div
-                          class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-xl border border-primary/30 bg-primary/10 p-4 text-left duration-200"
+                          class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
                           data-testid="resale-confirmation-panel"
                           role="region"
                           aria-label="Confirm resale listing"
@@ -534,12 +534,12 @@ interface TicketResaleInfo {
             } @empty {
               @if (showTicketsSkeleton()) {
                 <div
-                  class="h-64 overflow-hidden rounded-xl border border-border bg-card/80"
+                  class="h-64 overflow-hidden rounded-lg border border-border bg-card/80"
                 >
                   <z-skeleton class="h-full w-full rounded-none opacity-50" />
                 </div>
                 <div
-                  class="hidden h-64 overflow-hidden rounded-xl border border-border bg-card/80 md:block"
+                  class="hidden h-64 overflow-hidden rounded-lg border border-border bg-card/80 md:block"
                 >
                   <z-skeleton class="h-full w-full rounded-none opacity-50" />
                 </div>

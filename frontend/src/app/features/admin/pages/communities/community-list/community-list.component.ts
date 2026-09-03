@@ -78,7 +78,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 
       <!-- Desktop Table View -->
       <div
-        class="hidden overflow-hidden rounded-xl border border-border bg-card shadow-2xl md:block"
+        class="hidden overflow-hidden rounded-lg border border-border bg-card shadow-2xl md:block"
       >
         <table class="w-full border-collapse text-left">
           <thead class="border-b border-border bg-muted">
@@ -204,7 +204,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
           @for (i of [1, 2, 3]; track i) {
             <div
               data-testid="mobile-skeleton-card"
-              class="space-y-4 rounded-xl border border-border bg-card/80 p-6"
+              class="space-y-4 rounded-lg border border-border bg-card/80 p-6"
             >
               <div class="flex items-start justify-between gap-2">
                 <div class="space-y-1">

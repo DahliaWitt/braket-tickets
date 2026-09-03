@@ -45,7 +45,7 @@ import {
             [attr.data-testid]="testid() + '-main'"
           >
             {{ soldCount() }}
-            <span class="text-2xl text-muted-foreground/60">/</span>
+            <span class="text-2xl text-muted-foreground">/</span>
             {{ totalTickets() }}
           </p>
         </div>
@@ -106,7 +106,7 @@ import {
           <span class="text-destructive-text">sold out</span>
         }
         @if (heldCount() > 0) {
-          <span class="text-muted-foreground/60 select-none" aria-hidden="true"
+          <span class="text-muted-foreground select-none" aria-hidden="true"
             >·</span
           >
           <span class="text-secondary-text">
@@ -122,7 +122,7 @@ import {
            external (imported) entries exist. -->
       @if (externalCount() > 0) {
         <p
-          class="font-mono text-2xs tracking-widest text-muted-foreground/70 uppercase tabular-nums"
+          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase tabular-nums"
           [attr.data-testid]="testid() + '-external'"
         >
           + {{ externalCount() }} external · {{ combinedTotal() }} total

@@ -61,7 +61,7 @@ type RouteQueryParams = Readonly<
 
     <!-- Desktop Table View -->
     <div
-      class="hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+      class="hidden overflow-hidden rounded-lg border border-border/50 bg-card shadow-2xl md:block"
     >
       <table class="w-full border-collapse text-left">
         <thead class="mono-label bg-muted/50 text-xs text-muted-foreground">
@@ -212,7 +212,7 @@ type RouteQueryParams = Readonly<
     <div class="space-y-4 md:hidden">
       @if (isLoading()) {
         @for (i of [1, 2, 3]; track i) {
-          <z-skeleton class="h-48 w-full rounded-xl bg-card/80" />
+          <z-skeleton class="h-48 w-full rounded-lg bg-card/80" />
         }
       } @else {
         @for (event of events(); track event._id; let i = $index) {

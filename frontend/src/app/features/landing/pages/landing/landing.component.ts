@@ -125,7 +125,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
                 <a
                   routerLink="/events"
                   data-testid="browse-all-events"
-                  class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                  class="font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                 >
                   Browse All →
                 </a>
@@ -226,7 +226,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
             </div>
             <a
               routerLink="/communities"
-              class="inline-flex min-h-6 flex-shrink-0 items-center font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+              class="inline-flex min-h-6 flex-shrink-0 items-center font-mono text-2xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
             >
               All →
             </a>

@@ -172,7 +172,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
                 type="button"
                 data-testid="poster-clear-btn"
                 (click)="clearFile(); $event.stopPropagation()"
-                class="font-mono text-xs text-destructive-text uppercase hover:text-destructive-text/80"
+                class="font-mono text-xs text-destructive-text uppercase hover:text-destructive-text"
                 aria-label="Cancel file upload"
               >
                 [ cancel ]

@@ -160,7 +160,7 @@ type CommunityListItem = FunctionReturnType<
                   } @else {
                     <p
                       data-testid="community-description-fallback"
-                      class="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-relaxed text-muted-foreground/60 italic"
+                      class="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-relaxed text-muted-foreground italic"
                     >
                       {{ fallbackDescription }}
                     </p>
@@ -180,7 +180,7 @@ type CommunityListItem = FunctionReturnType<
                     [routerLink]="['/events']"
                     [queryParams]="{community: community.slug}"
                     [attr.aria-label]="'View events for ' + community.name"
-                    class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                    class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                   >
                     View Events
                     <span aria-hidden="true">&rarr;</span>
@@ -243,7 +243,7 @@ type CommunityListItem = FunctionReturnType<
                             [attr.aria-label]="
                               'Revise application for ' + community.name
                             "
-                            class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                            class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                           >
                             Revise
                             <span aria-hidden="true">&rarr;</span>
@@ -258,7 +258,7 @@ type CommunityListItem = FunctionReturnType<
                           community.slug ?? community._id,
                         ]"
                         [attr.aria-label]="'Apply to ' + community.name"
-                        class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+                        class="inline-flex min-h-6 items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors hover:text-foreground"
                       >
                         Apply
                         <span aria-hidden="true">&rarr;</span>
@@ -278,7 +278,7 @@ type CommunityListItem = FunctionReturnType<
           >
             <a
               routerLink="/"
-              class="mt-2 inline-flex min-h-6 items-center font-mono text-sm tracking-widest text-primary uppercase transition-colors hover:text-primary/80"
+              class="mt-2 inline-flex min-h-6 items-center font-mono text-sm tracking-widest text-primary uppercase transition-colors hover:text-foreground"
             >
               &larr; back home
             </a>
