@@ -13,6 +13,7 @@ import {scheduleBroadcastCatchup} from '../../lib/broadcast_catchup';
 import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
+import {generateTicketScanCode} from '../../lib/ticket_scan_codes';
 import {executeStoredProcessorRefund} from '../payments/refund_processing';
 import {generateStripeIdempotencyKey} from '../payments/refunds';
 import {appendFinancialEvent} from '../orders/financial_events';
@@ -597,6 +598,7 @@ async function applyResaleTicketTransfer(
     orderId: order._id,
     status: 'valid',
     tier: sellerTicket.tier,
+    qrCode: generateTicketScanCode(),
   });
   await ctx.db.patch(
     'tickets',

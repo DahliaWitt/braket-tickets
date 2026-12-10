@@ -353,12 +353,9 @@ export class CheckInComponent implements OnInit {
   }
 
   /** Check in a ticket from the manual list. */
-  async checkInTicket(scanData: string): Promise<void> {
-    await this.checkInService.checkIn(
-      scanData,
-      this.selectedEventId() ?? undefined,
-    );
-    this.applyManualCheckInResult('ticket', scanData, this.lastResult());
+  async checkInTicket(ticketId: string): Promise<void> {
+    await this.checkInService.checkInTicket(ticketId);
+    this.applyManualCheckInResult('ticket', ticketId, this.lastResult());
   }
 
   /** Ask for confirmation before undoing a native ticket check-in. */

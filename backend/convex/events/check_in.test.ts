@@ -195,6 +195,133 @@ describe('ticketCheckIn.checkIn', () => {
       vi.useRealTimers();
     });
 
+    it('checks in a ticket by scan token', async () => {
+      vi.useFakeTimers();
+      const t = convexTest();
+
+      const adminId = await createRootAdmin(t, {name: 'Admin'});
+      const attendeeId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Attendee', email: 'attendee@example.com'},
+      );
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Test Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Test Event',
+        date: '2026-01-01',
+        location: 'Test Venue',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: attendeeId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+
+      const ticket = await t.run(async (ctx) =>
+        ctx.db.get('tickets', ticketId),
+      );
+      if (!ticket?.qrCode) throw new Error('seed ticket missing scan token');
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const result = await asAdmin.mutation(api.events.check_in.checkIn, {
+        ticketQrCode: ticket.qrCode,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.ticket?.status).toBe('used');
+      await finishAllScheduledFunctions(t);
+      vi.useRealTimers();
+    });
+
+    it('rejects a legacy ticket-id QR once the ticket carries a scan token', async () => {
+      const t = convexTest();
+
+      const adminId = await createRootAdmin(t, {name: 'Admin'});
+      const attendeeId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Attendee', email: 'attendee@example.com'},
+      );
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Test Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Test Event',
+        date: '2026-01-01',
+        location: 'Test Venue',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: attendeeId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const result = await asAdmin.mutation(api.events.check_in.checkIn, {
+        ticketQrCode: ticketId,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Ticket QR Code has been replaced');
+    });
+
+    it('accepts a legacy ticket-id QR for a ticket without a scan token', async () => {
+      vi.useFakeTimers();
+      const t = convexTest();
+
+      const adminId = await createRootAdmin(t, {name: 'Admin'});
+      const attendeeId = await t.mutation(
+        api.testing.users.createUserDirectly,
+        {name: 'Attendee', email: 'attendee@example.com'},
+      );
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Test Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Test Event',
+        date: '2026-01-01',
+        location: 'Test Venue',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: attendeeId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+      await t.run(async (ctx) =>
+        ctx.db.patch('tickets', ticketId, {qrCode: undefined}),
+      );
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const result = await asAdmin.mutation(api.events.check_in.checkIn, {
+        ticketQrCode: ticketId,
+      });
+
+      expect(result.success).toBe(true);
+      await finishAllScheduledFunctions(t);
+      vi.useRealTimers();
+    });
+
     it('rejects already used ticket', async () => {
       const t = convexTest();
 

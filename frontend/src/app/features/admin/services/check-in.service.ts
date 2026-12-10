@@ -95,19 +95,29 @@ export class CheckInService {
     const {ticketId, guestId} = parsed;
     if (!ticketId && !guestId) return;
 
+    await this.runCheckIn(
+      ticketId
+        ? {ticketQrCode: ticketId, ...(eventId ? {eventId} : {})}
+        : {guestId: guestId as Id<'guests'>, ...(eventId ? {eventId} : {})},
+    );
+  }
+
+  /** Check in a ticket directly by ID (from the ticket roster tap). */
+  async checkInTicket(ticketId: string): Promise<void> {
+    if (!ticketId) return;
+    await this.runCheckIn({ticketId});
+  }
+
+  private async runCheckIn(
+    args: FunctionArgs<typeof api.events.check_in.checkIn>,
+  ): Promise<void> {
+    if (this.isProcessing()) return;
+
     this.isProcessing.set(true);
     this.lastResult.set(null);
 
     try {
-      const res = await (ticketId
-        ? this.convex.mutation(api.events.check_in.checkIn, {
-            ticketId: ticketId,
-            ...(eventId ? {eventId} : {}),
-          })
-        : this.convex.mutation(api.events.check_in.checkIn, {
-            guestId: guestId as Id<'guests'>,
-            ...(eventId ? {eventId} : {}),
-          }));
+      const res = await this.convex.mutation(api.events.check_in.checkIn, args);
 
       this.lastResult.set(res);
 

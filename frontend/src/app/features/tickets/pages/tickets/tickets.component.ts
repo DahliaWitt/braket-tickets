@@ -28,6 +28,7 @@ import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import type {FunctionArgs} from 'convex/server';
 import {injectQuery, injectQueries, skipToken} from 'convex-angular';
+import {ticketQrPayload} from '@shared/domain/ticket-qr';
 
 import {type Ticket} from '../../models/ticket.model';
 import {type BatchAvailability} from '@/features/admin/services/events.service';
@@ -225,7 +226,7 @@ interface TicketResaleInfo {
                       getResaleInfo(ticket._id)?.status === 'pending'
                     "
                   >
-                    <app-qr [data]="ticket._id" class="block" />
+                    <app-qr [data]="ticketQrData(ticket)" class="block" />
                   </div>
                   <div
                     class="mt-4 flex min-w-0 items-center gap-2 overflow-hidden text-muted-foreground"
@@ -696,6 +697,11 @@ export class TicketsComponent {
   /** Get resale info for a specific ticket */
   getResaleInfo(ticketId: string): TicketResaleInfo | undefined {
     return this.resaleMap().get(ticketId);
+  }
+
+  /** QR payload for a ticket, matching the backend PDF generator. */
+  ticketQrData(ticket: Ticket): string {
+    return ticketQrPayload(ticket._id, ticket.qrCode);
   }
 
   /** Check if resale is enabled for a ticket's event */

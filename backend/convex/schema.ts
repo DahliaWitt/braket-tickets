@@ -433,7 +433,13 @@ const schemaTables = {
      */
     tier: tierValidator,
 
-    qrCode: v.optional(v.string()), // Data URL or text content
+    /**
+     * Opaque scan token encoded into the ticket QR payload. Rotated when a
+     * ticket changes hands (transfer) so previously downloaded PDFs stop
+     * scanning at the door. Older tickets may not have one; the scanner falls
+     * back to the ticket id until a token is assigned.
+     */
+    qrCode: v.optional(v.string()),
     checkedInAt: v.optional(v.number()), // Timestamp
     checkedInBy: v.optional(v.id('users')), // Admin who checked in
     rosterAttendeeName: v.optional(v.string()),
@@ -449,6 +455,7 @@ const schemaTables = {
     .index('by_event_status', ['eventId', 'status'])
     .index('by_user_event', ['userId', 'eventId'])
     .index('by_order', ['orderId'])
+    .index('by_qrCode', ['qrCode'])
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
     // Used by getRecentCheckIns and getEventCheckInPostMortem.

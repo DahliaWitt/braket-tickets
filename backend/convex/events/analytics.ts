@@ -78,6 +78,11 @@ export type RosterRow = {
 // door counts are derived separately from importedTicketHolders and surfaced via
 // the management summary's per-source breakdown. Keep new check-in writers off
 // this counter unless they represent native tickets.
+//
+// `checkIn` now accepts `ticketQrCode` and resolves it through the `by_qrCode`
+// index before falling back to the ticket id. That changes how a native ticket
+// is found, not what the counter means: a successful native check-in still
+// increments `events.checkedInCount` exactly once.
 // LINT.ThenChange("./check_in.ts")
 // ---------------------------------------------------------------------------
 

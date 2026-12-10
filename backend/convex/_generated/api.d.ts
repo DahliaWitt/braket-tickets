@@ -1039,7 +1039,12 @@ export declare const api: {
       checkIn: FunctionReference<
         "mutation",
         "public",
-        { eventId?: string; guestId?: string; ticketId?: string },
+        {
+          eventId?: string;
+          guestId?: string;
+          ticketId?: string;
+          ticketQrCode?: string;
+        },
         {
           guest?: {
             _creationTime: number;

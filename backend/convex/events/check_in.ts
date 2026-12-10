@@ -11,6 +11,10 @@ import {
 export const checkIn = mutation({
   args: {
     ticketId: v.optional(v.string()),
+    // The scanned QR payload. New tickets carry an opaque scan token, so the
+    // payload is `TICKET:<token>`; the handler resolves it through `by_qrCode`
+    // and falls back to the ticket id for tickets created before tokens.
+    ticketQrCode: v.optional(v.string()),
     guestId: v.optional(v.string()),
     // The scanned event context. Required for the external-ticket fallback:
     // when native ticket/guest resolution fails, the raw payload is exact-

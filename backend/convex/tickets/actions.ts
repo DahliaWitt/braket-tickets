@@ -24,19 +24,23 @@ import {
   type EmailAttachment,
 } from '../lib/email_delivery_wrapper';
 import {eventStartInstantMs} from '@shared/event-time';
+import {ticketQrPayload} from '@shared/domain/ticket-qr';
 
 type TicketPdfEvent = Pick<Doc<'events'>, 'date' | 'title' | 'location'>;
-type TicketPdfTicket = Pick<Doc<'tickets'>, '_id'>;
+type TicketPdfTicket = Pick<Doc<'tickets'>, '_id' | 'qrCode'>;
 async function buildTicketPdfData(args: {
   event: TicketPdfEvent;
   ticket: TicketPdfTicket;
   attendeeName: string;
   promoterName: string;
 }): Promise<{pdfData: TicketPdfData; qrCodeDataUrl: string}> {
-  const qrCodeDataUrl = await QRCode.toDataURL(`TICKET:${args.ticket._id}`, {
-    margin: 1,
-    color: {dark: '#000000', light: '#FFFFFF'},
-  });
+  const qrCodeDataUrl = await QRCode.toDataURL(
+    ticketQrPayload(args.ticket._id, args.ticket.qrCode),
+    {
+      margin: 1,
+      color: {dark: '#000000', light: '#FFFFFF'},
+    },
+  );
 
   return {
     qrCodeDataUrl,

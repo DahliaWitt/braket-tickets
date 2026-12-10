@@ -109,6 +109,15 @@ function getScanSource(isEditor: boolean): CheckInScanSource {
   return isEditor ? 'admin-ui' : 'door-scanner';
 }
 
+type TicketScanResolution =
+  | {
+      success: true;
+      ticketId?: Id<'tickets'>;
+      ticket?: Doc<'tickets'>;
+      staleTicketIdQr: boolean;
+    }
+  | {success: false; response: CheckInResult};
+
 function failCheckIn(args: {
   message: string;
   ticket?: TicketResult;
@@ -122,6 +131,93 @@ function failCheckIn(args: {
     ...(args.guest ? {guest: args.guest} : {}),
     ...(args.imported ? {imported: args.imported} : {}),
   };
+}
+
+/**
+ * Resolve a scanned ticket payload to a ticket row.
+ *
+ * The scanner sends the QR payload as `ticketQrCode`. New tickets carry an
+ * opaque scan token (`tkt_...`), so the payload is `TICKET:<token>` and
+ * resolves through the `by_qrCode` index. Tickets created before scan tokens
+ * existed have no `qrCode`, so the payload is `TICKET:<ticketId>` and resolves
+ * through `normalizeId`.
+ *
+ * `staleTicketIdQr` is true when the payload was the legacy ticket-id form but
+ * the ticket now carries a scan token, which means the attendee is holding a
+ * PDF from before the token was assigned. The caller refuses it with a
+ * directed message.
+ */
+async function resolveTicketScan(
+  ctx: MutationCtx,
+  args: {ticketId?: string; ticketQrCode?: string},
+): Promise<TicketScanResolution> {
+  if (args.ticketQrCode) {
+    const scanCode = args.ticketQrCode.trim();
+    if (!scanCode) {
+      return {
+        success: false,
+        response: failCheckIn({message: 'Invalid Ticket QR Code'}),
+      };
+    }
+
+    const ticketByScanCode = await ctx.db
+      .query('tickets')
+      .withIndex('by_qrCode', (q) => q.eq('qrCode', scanCode))
+      .unique();
+    if (ticketByScanCode) {
+      return {
+        success: true,
+        ticketId: ticketByScanCode._id,
+        ticket: ticketByScanCode,
+        staleTicketIdQr: false,
+      };
+    }
+
+    const legacyTicketId = ctx.db.normalizeId('tickets', scanCode);
+    if (!legacyTicketId) {
+      return {
+        success: false,
+        response: failCheckIn({message: 'Invalid Ticket QR Code'}),
+      };
+    }
+
+    const legacyTicket = await ctx.db.get('tickets', legacyTicketId);
+    if (!legacyTicket) {
+      return {
+        success: false,
+        response: failCheckIn({message: 'Ticket not found'}),
+      };
+    }
+
+    return {
+      success: true,
+      ticketId: legacyTicketId,
+      ticket: legacyTicket,
+      staleTicketIdQr: legacyTicket.qrCode !== undefined,
+    };
+  }
+
+  if (args.ticketId) {
+    const ticketId = ctx.db.normalizeId('tickets', args.ticketId);
+    if (!ticketId) {
+      return {
+        success: false,
+        response: failCheckIn({message: 'Invalid Ticket QR Code'}),
+      };
+    }
+
+    const ticket = await ctx.db.get('tickets', ticketId);
+    if (!ticket) {
+      return {
+        success: false,
+        response: failCheckIn({message: 'Ticket not found'}),
+      };
+    }
+
+    return {success: true, ticketId, ticket, staleTicketIdQr: false};
+  }
+
+  return {success: true, staleTicketIdQr: false};
 }
 
 async function loadCheckInAuthorization(
@@ -253,6 +349,7 @@ export async function checkIn(
   ctx: MutationCtx,
   args: {
     ticketId?: string;
+    ticketQrCode?: string;
     guestId?: string;
     eventId?: string;
   },
@@ -260,9 +357,6 @@ export async function checkIn(
   const user = await requireUser(ctx);
   const userId = user._id;
 
-  const ticketId = args.ticketId
-    ? ctx.db.normalizeId('tickets', args.ticketId)
-    : null;
   const guestId = args.guestId
     ? ctx.db.normalizeId('guests', args.guestId)
     : null;
@@ -271,9 +365,9 @@ export async function checkIn(
     : null;
 
   // The raw payload for the external fallback: the scanner sends the barcode as
-  // `ticketId` (its default for non-prefixed payloads), so prefer that; fall
-  // back to the `guestId` raw string if that path was taken instead.
-  const rawPayload = args.ticketId ?? args.guestId ?? null;
+  // `ticketQrCode` (its default for non-prefixed payloads), so prefer that;
+  // fall back to the `guestId` raw string if that path was taken instead.
+  const rawPayload = args.ticketQrCode ?? args.ticketId ?? args.guestId ?? null;
 
   const tryFallback = async (): Promise<CheckInResult | null> => {
     if (rawPayload === null) return null;
@@ -284,14 +378,13 @@ export async function checkIn(
     });
   };
 
-  if (args.ticketId && !ticketId) {
+  const ticketScan = await resolveTicketScan(ctx, args);
+  if (!ticketScan.success) {
     // A non-normalizable payload is today's "any non-prefixed string is a
     // candidate ticket id" case — try the external fallback before rejecting.
     const fallback = await tryFallback();
     if (fallback) return fallback;
-    return failCheckIn({
-      message: 'Invalid Ticket QR Code',
-    });
+    return ticketScan.response;
   }
 
   if (args.guestId && !guestId) {
@@ -302,15 +395,8 @@ export async function checkIn(
     });
   }
 
-  if (ticketId) {
-    const ticket = await ctx.db.get('tickets', ticketId);
-    if (!ticket) {
-      const fallback = await tryFallback();
-      if (fallback) return fallback;
-      return failCheckIn({
-        message: 'Ticket not found',
-      });
-    }
+  if (ticketScan.ticket && ticketScan.ticketId) {
+    const {ticketId, ticket, staleTicketIdQr} = ticketScan;
 
     const authorization = await loadCheckInAuthorization(ctx, {
       userId,
@@ -322,6 +408,13 @@ export async function checkIn(
     if (!authorization.success) return authorization.response;
 
     const {event, auditSource} = authorization;
+
+    if (staleTicketIdQr) {
+      return failCheckIn({
+        message:
+          'Ticket QR Code has been replaced. Ask the attendee to open their latest ticket.',
+      });
+    }
 
     if (!isValidTicketStatus(ticket.status)) {
       return failCheckIn({

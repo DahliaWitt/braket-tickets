@@ -1728,6 +1728,7 @@ export type DataModel = {
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_guestSession_event: ["guestSessionId", "eventId", "_creationTime"];
       by_order: ["orderId", "_creationTime"];
+      by_qrCode: ["qrCode", "_creationTime"];
       by_user: ["userId", "_creationTime"];
       by_user_event: ["userId", "eventId", "_creationTime"];
     };

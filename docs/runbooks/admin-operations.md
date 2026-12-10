@@ -35,7 +35,9 @@ Jump to:
 
 ## Diagnose a failed check-in
 
-The door and admin flows both use `events/check_in.checkIn`. The mutation accepts either `ticketId` or `guestId`.
+The door and admin flows both use `events/check_in.checkIn`. The mutation accepts `ticketQrCode` (the scanned QR payload), `ticketId` (a direct id from the manual roster), or `guestId`.
+
+`ticketQrCode` resolves through the `tickets.by_qrCode` index first, then falls back to the ticket id for tickets created before scan tokens existed. `ticketId` skips the token lookup and is used by the manual roster tap.
 
 These are the current check-in failure messages:
 
@@ -45,7 +47,10 @@ These are the current check-in failure messages:
 - `Guest ticket not found`
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
+- `Ticket QR Code has been replaced. Ask the attendee to open their latest ticket.`
 - `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
+
+`Ticket QR Code has been replaced` means the attendee scanned a PDF generated before the ticket's scan token was assigned. The ticket is still valid; ask them to open `/tickets` and scan the on-screen QR.
 
 `Ticket not found` and `Guest ticket not found` are returned uniformly when
 either the record truly does not exist, the caller lacks scan authority for
