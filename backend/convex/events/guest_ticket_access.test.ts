@@ -1,13 +1,9 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {internal} from '../_generated/api';
 import {requireGuestTicketSendAccess} from './_impl/guest_ticket_access';
 
 describe('guest ticket access helpers', () => {
   const runQuery = vi.fn();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   it('authorizes guest ticket sends with event admin access for the guest event', async () => {
     const guest = {

@@ -53,8 +53,6 @@ describe('AdminCommunityEditorComponent', () => {
   let routeQueryParamMap$: BehaviorSubject<ParamMap>;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-
     authServiceMock = {
       currentUser: signal(null),
       userRole: signal('user'),

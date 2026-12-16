@@ -95,7 +95,6 @@ describe('AuditLogTableComponent', () => {
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

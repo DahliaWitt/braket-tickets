@@ -28,6 +28,7 @@ frontend/playwright-report/
 
 # Code quality reports
 reports/
+.vitest/
 coverage/
 frontend/coverage/
 frontend/test-results/

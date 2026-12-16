@@ -12,17 +12,19 @@ packages:
   # Shared packages (if any are added in the future)
   - 'shared/*'
 
-# Single-source version pins for auth protocol packages.
-# The better-auth client (frontend) and server (backend) speak the same wire
-# protocol and MUST stay on the exact same version — a partial bump silently
-# splits the client/server auth protocol. @convex-dev/better-auth is the Convex
-# adapter and peer-requires better-auth >=1.7.25 <1.8.0, so it moves in lockstep.
-# Both packages live only in backend/ and frontend/; reference via "catalog:".
-# Bump both versions here in one place. Renovate's "auth" group updates the
-# catalog entries together so client, server, and adapter never drift.
+# Single-source version pins for lockstep packages:
+# - better-auth (frontend/backend) and @convex-dev/better-auth speak the same
+#   wire protocol and move in lockstep (@convex-dev/better-auth peer-requires
+#   better-auth >=1.7.25 <1.8.0). Renovate's "auth" group updates them together.
+# - vitest (root/frontend/backend) and @vitest/coverage-v8 (frontend/backend)
+#   must stay on the exact same version because @vitest/coverage-v8 pins an
+#   exact peer dependency on vitest. Renovate groups both in
+#   "development-minor-patch".
 catalog:
   '@convex-dev/better-auth': ^0.13.0
+  '@vitest/coverage-v8': ^5.1.2
   better-auth: 1.7.30
+  vitest: ^5.1.2
 
 # Temporary security overrides:
 # Reason: upstream packages still resolve hono@4.11.4 as of April 13, 2026.
@@ -33,7 +35,7 @@ catalog:
 # The `name@^MAJOR` overrides (basic-ftp, body-parser, brace-expansion,
 # browserslist, compression, dompurify, fast-uri, handlebars, ip-address,
 # js-yaml, launch-editor, lodash, nanoid, piscina, shell-quote, source-map-js,
-# undici, vite, zod) pin transitive deps to the patched release within the
+# undici, zod) pin transitive deps to the patched release within the
 # major their parents already accept, as of November 5, 2026. Remove each one
 # once `pnpm why <name>` shows parents resolving the patched version unaided.
 # Recheck with: pnpm audit
@@ -67,13 +69,11 @@ overrides:
   'source-map-js@^1': 1.2.2
   'undici@^6': 6.29.1
   'undici@^7': 7.30.1
-  'vite@^7': 7.3.7
-  'vite@^8': 8.3.8
   'zod@^4': 4.6.7
 
 peerDependencyRules:
   allowedVersions:
-    '@codecov/vite-plugin>vite': '7'
+    '@codecov/vite-plugin>vite': '8'
 
 # Explicit dependency lifecycle script policy (pnpm v12 blocks all dependency
 # build scripts by default). Keep false for packages that already ship prebuilt

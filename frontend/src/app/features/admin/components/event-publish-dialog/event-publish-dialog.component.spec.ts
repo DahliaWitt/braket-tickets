@@ -47,7 +47,6 @@ describe('EventPublishDialogComponent', () => {
   let harness: EventPublishDialogComponentHarness;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     vi.spyOn(toast, 'error').mockImplementation(() => '');
 
     await TestBed.configureTestingModule({

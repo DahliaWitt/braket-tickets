@@ -18,7 +18,6 @@ vi.mock('../lib/better_auth_adapter', async () => {
 
 describe('auth_sync', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     adapterFindManyMock.mockResolvedValue([]);
   });
 
