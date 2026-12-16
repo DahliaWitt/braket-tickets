@@ -66,7 +66,7 @@
     "convex-test": "^0.0.76",
     "eslint": "^10.16.0",
     "tsx": "^4.23.16",
-    "typescript": "~6.0.3",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
     "vite": "^8.4.2",
     "vitest": "^4.1.9",
     "vitest-mock-extended": "^4.0.0"
