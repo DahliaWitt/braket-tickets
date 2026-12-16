@@ -1,0 +1,114 @@
+# yaml-language-server: $schema=https://docs.mergify.com/mergify-configuration-schema.json
+
+merge_protections_settings:
+  reporting_method: check-runs
+  # Keep protection details in the GitHub check run instead of posting a
+  # noisy comment on every PR.
+  post_comment: false
+  # Auto-queue only Renovate's 5 safe minor/patch groups. Human and agent PRs
+  # enter the queue via Mergify's PR checkbox or `@mergifyio queue`.
+  auto_merge_conditions:
+    - base = develop
+    - author = renovate[bot]
+    - or:
+        - head = renovate/production-minor-patch
+        - head = renovate/development-minor-patch
+        - head = renovate/angular
+        - head = renovate/observability
+        - head = renovate/actions-minor-patch
+    - label != in-progress
+    - -draft
+    - -conflict
+
+merge_protections:
+  - name: Require maintainer approval for external pull requests
+    description: >-
+      External and fork pull requests need an approving review from a repository
+      maintainer before entering the merge queue or merging.
+    if:
+      - or:
+          - base = develop
+          - base = main
+      - or:
+          - from-fork
+          - and:
+              - author != DahliaWitt
+              - author != renovate[bot]
+    success_conditions:
+      - '#approved-reviews-by >= 1'
+
+  - name: Block merges while changes are requested or work is in progress
+    description: >-
+      Do not queue or merge pull requests with requested changes, draft status,
+      merge conflicts, or the in-progress label.
+    if:
+      - or:
+          - base = develop
+          - base = main
+    success_conditions:
+      - '#changes-requested-reviews-by = 0'
+      - label != in-progress
+      - -draft
+      - -conflict
+
+commands_restrictions:
+  queue:
+    conditions:
+      - sender-permission >= write
+  requeue:
+    conditions:
+      - sender-permission >= write
+  dequeue:
+    conditions:
+      - sender-permission >= write
+
+merge_queue:
+  mode: serial
+  # Up to 5 speculative checks in parallel (Mergify default); GitHub Actions
+  # queues any jobs past the public-repo 20-job concurrency ceiling.
+  max_parallel_checks: 5
+  reset_on_external_merge: always
+  queued_label: queued
+  dequeued_label: dequeued
+  status_comments: outcomes
+  # Posts a checkbox on each PR so maintainers can queue it in one click.
+  queue_controls_comment: true
+
+# Preview feature: auto-resolve structural conflicts (pnpm-lock.yaml, package.json,
+# TS/JS/CSS/JSON/Markdown/workflows/Dockerfiles). Real overlapping edits still conflict.
+conflict_resolvers:
+  - auto: true
+
+queue_rules:
+  - name: develop
+    # Injects develop's GitHub required status checks and review rules into both
+    # queue entry and final merge checks.
+    branch_protection_injection_mode: queue
+    # Keep develop history aligned with the Release Please contract
+    # (see docs/runbooks/deployment-ci.md). main promotions stay manual merge commits.
+    merge_method: squash
+    commit_message_format:
+      title: pr-title
+      body: empty
+    # Queue single PRs right away (min: 1) and batch up to 5 PRs per CI run
+    # during bursts; Mergify bisects automatically if a batch fails.
+    batch_size:
+      min: 1
+      max: 5
+    batch_max_wait_time: 1 min
+    queue_conditions:
+      - base = develop
+      - -draft
+      - -conflict
+      - label != in-progress
+      - '#changes-requested-reviews-by = 0'
+      - or:
+          - and:
+              - -from-fork
+              - or:
+                  - author = DahliaWitt
+                  - author = renovate[bot]
+          - '#approved-reviews-by >= 1'
+    # Empty merge_conditions inherits queue_conditions and injected branch
+    # protection checks on the temporary queue draft PR.
+    merge_conditions: []

@@ -70,6 +70,7 @@
     "@convex-dev/eslint-plugin": "^6.0.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.7",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "angular-eslint": "^22.7.0",
     "chokidar": "^5.0.0",
     "convex": "1.51.2",
@@ -86,7 +87,7 @@
     "tree-kill": "^1.2.2",
     "ts-morph": "^28.0.0",
     "tsx": "^4.23.16",
-    "typescript": "~6.0.3",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
     "vitest": "^4.1.9"
@@ -132,5 +133,5 @@
       }
     }
   },
-  "packageManager": "pnpm@9.15.0"
+  "packageManager": "pnpm@9.15.9"
 }

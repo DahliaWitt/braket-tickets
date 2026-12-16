@@ -1,0 +1,177 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommitTypeAll(chore)",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "timezone": "America/Los_Angeles",
+  "schedule": ["before 9am on monday"],
+  "assignees": ["DahliaWitt"],
+  "labels": ["dependencies"],
+  "semanticCommits": "enabled",
+  "semanticCommitScope": "deps",
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 0,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "automerge": false,
+  "vulnerabilityAlerts": {
+    "description": "Security advisories bypass cooldown and schedule so CVE patches open immediately.",
+    "labels": ["dependencies"],
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "packageRules": [
+    {
+      "description": "Shorter 3-day cooldown for patch updates.",
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Longer 21-day cooldown and Dependency Dashboard approval for all major updates.",
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "21 days",
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "Ignore act Dockerfile (tracks floating :act-latest) and local-only runner compose image (braket-runner:latest).",
+      "matchFileNames": [".github/act/Dockerfile", "infra/runner/compose.yml"],
+      "enabled": false
+    },
+    {
+      "description": "Temporary CVE floor pins in pnpm.overrides are audited and pruned manually (see pnpm-workspace.yaml).",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["pnpm.overrides"],
+      "enabled": false
+    },
+    {
+      "description": "Keep @types/node aligned with the Node 22 LTS pinned in .nvmrc.",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Step Node.js major versions manually in .nvmrc when adopting the next Active LTS.",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Label npm updates with javascript.",
+      "matchManagers": ["npm"],
+      "addLabels": ["javascript"]
+    },
+    {
+      "description": "Use deps-dev commit scope for devDependencies.",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "semanticCommitScope": "deps-dev"
+    },
+    {
+      "description": "Catch-all group for production minor/patch npm updates; auto-queued by Mergify via branch name once CI passes.",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "production-minor-patch"
+    },
+    {
+      "description": "Catch-all group for development minor/patch npm updates; auto-queued by Mergify via branch name once CI passes.",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development-minor-patch"
+    },
+    {
+      "description": "Group Angular ecosystem minor/patch updates together; auto-queued by Mergify via branch name once CI passes. Majors stay on the Dependency Dashboard for manual ng update.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "@angular/*",
+        "@angular-devkit/*",
+        "angular-eslint",
+        "ngx-markdown"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "angular",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Group Convex ecosystem minor/patch updates together (also keeps ops/Dockerfile Convex CLI in sync); requires manual sign-off.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "convex",
+        "convex-*",
+        "@convex-dev/*",
+        "@djpanda/convex-authz"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "convex",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Group auth protocol packages together (must appear after convex so @convex-dev/better-auth stays in lockstep with better-auth in pnpm-workspace.yaml catalog); requires manual sign-off.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "better-auth",
+        "@convex-dev/better-auth",
+        "@better-auth/*",
+        "@auth/*"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "auth"
+    },
+    {
+      "description": "Group Stripe SDK minor/patch updates together; requires manual sign-off for payment dependencies.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["stripe", "@stripe/*"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "stripe"
+    },
+    {
+      "description": "Group observability minor/patch updates together; auto-queued by Mergify via branch name once CI passes.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@sentry/*", "@codecov/*", "codecov"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "observability",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Group Storybook minor/patch updates together; kept manual while Storybook CI is disabled on Angular 22.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["storybook", "@storybook/*"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "storybook"
+    },
+    {
+      "description": "GitHub Actions: monthly schedule, ci scope and label.",
+      "matchManagers": ["github-actions"],
+      "schedule": ["before 10am on the first day of the month"],
+      "semanticCommitScope": "ci",
+      "addLabels": ["ci"]
+    },
+    {
+      "description": "Group GitHub Actions minor/patch/digest updates together; auto-queued by Mergify via branch name once CI passes.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "actions-minor-patch"
+    },
+    {
+      "description": "Dockerfiles (ops/Dockerfile and infra/runner/Dockerfile): monthly schedule, ci scope, docker label.",
+      "matchManagers": ["dockerfile"],
+      "schedule": ["before 10am on the first day of the month"],
+      "semanticCommitScope": "ci",
+      "addLabels": ["docker"]
+    },
+    {
+      "description": "Block Docker node major bumps; step manually to the next even Active LTS line.",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}
