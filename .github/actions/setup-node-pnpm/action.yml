@@ -1,9 +1,19 @@
 name: 'Setup pnpm + Node'
 description: >-
   Install pnpm (version from the root package.json "packageManager" field) and
-  the .nvmrc Node version, restoring the pnpm store cache. For the ephemeral
-  GitHub-hosted CI jobs; the self-hosted e2e job keeps its own uncached inline
-  setup because its persistent warm disk beats a cache download.
+  the .nvmrc Node version, then restore the pnpm store cache without saving it.
+  Callers that persist the store (default-branch build job) pass the exported
+  outputs to actions/cache/save after pnpm install.
+outputs:
+  store-path:
+    description: 'Resolved pnpm store directory path'
+    value: ${{ steps.pnpm-info.outputs.store-path }}
+  cache-key:
+    description: 'Primary cache key used for the pnpm store'
+    value: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
+  cache-hit:
+    description: 'Whether an exact pnpm store cache hit occurred'
+    value: ${{ steps.pnpm-cache.outputs.cache-hit }}
 runs:
   using: 'composite'
   steps:
@@ -13,4 +23,23 @@ runs:
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: '.nvmrc'
-        cache: 'pnpm'
+    - name: Resolve pnpm store info
+      id: pnpm-info
+      shell: bash
+      run: |
+        set -euo pipefail
+        store_path="$(pnpm store path --silent)"
+        pnpm_version="$(pnpm --version)"
+        pnpm_major="${pnpm_version%%.*}"
+        {
+          echo "store-path=${store_path}"
+          echo "major=${pnpm_major}"
+        } >> "$GITHUB_OUTPUT"
+    - name: Restore pnpm store cache
+      id: pnpm-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pnpm-info.outputs.store-path }}
+        key: pnpm-store-${{ runner.os }}-v${{ steps.pnpm-info.outputs.major }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-v${{ steps.pnpm-info.outputs.major }}-
