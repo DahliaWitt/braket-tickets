@@ -57,7 +57,7 @@
     "@tiptap/extension-text": "3.35.2",
     "@tiptap/html": "3.35.2",
     "@types/fontkit": "2.0.9",
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.18",
@@ -66,10 +66,10 @@
     "convex-test": "^0.0.76",
     "eslint": "^10.16.0",
     "tsx": "^4.23.16",
-    "typescript": "~6.0.3",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
     "vite": "^8.4.2",
     "vitest": "^4.1.9",
-    "vitest-mock-extended": "^4.0.0"
+    "vitest-mock-extended": "^6.0.0"
   },
-  "packageManager": "pnpm@9.15.0"
+  "packageManager": "pnpm@12.23.0"
 }

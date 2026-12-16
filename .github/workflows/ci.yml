@@ -79,15 +79,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Unit tests (frontend)
         working-directory: ./frontend
-        # Frontend's package script already includes a `--` shim for forwarding args through `sh -c`,
-        # so coverage flags must be passed with `pnpm test -- --coverage ...`.
-        run: pnpm test -- --coverage
+        # Pass --coverage directly without a `--` separator: pnpm v12 forwards
+        # a literal `--` to vitest, which would treat `--coverage` as a file filter.
+        run: pnpm test --coverage
         env:
           CONVEX_URL: https://placeholder.convex.cloud
       - name: Unit tests (convex)
         # Coverage, JSON reporter, and outputFile are configured in backend/vitest.config.ts
-        # when CI=true. No extra flags needed — just `--` to forward `--coverage` through pnpm.
-        run: pnpm test:convex -- --coverage
+        # when CI=true. Pass --coverage directly without `--` (see frontend step above).
+        run: pnpm test:convex --coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
         if: always()
@@ -181,6 +181,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm + Node
+        id: setup-pnpm
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
         # Installs every workspace package (frontend included) from the root lockfile.
@@ -189,6 +190,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
+      - name: Save pnpm store cache
+        # Persist the store from one job on default-branch pushes only. PR runs
+        # stay restore-only so PR-scoped stores do not cross GitHub's 10 GB
+        # cache cap and evict the develop baseline or Playwright cache, and
+        # saving from one job avoids multi-job compression races on pushes.
+        if: >-
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') &&
+          steps.setup-pnpm.outputs.cache-hit != 'true' &&
+          steps.setup-pnpm.outputs.cache-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup-pnpm.outputs.store-path }}
+          key: ${{ steps.setup-pnpm.outputs.cache-key }}
       - name: Enable Angular build cache on CI
         # The Angular CLI disables its build cache when it detects CI. Enable it
         # at runtime for this job only — a global angular.json setting would also
@@ -252,12 +267,6 @@ jobs:
 
   storybook:
     name: Build Storybook
-    # Disabled: broken by Angular 22. See docs/runbooks/deployment-ci.md
-    # (Storybook job disabled) for rationale and re-enable steps.
-    # "Build Storybook" was also removed from the develop/main required status
-    # checks (2026-07-08). When re-enabling this job, re-add the required check
-    # with the gh api command in the runbook section.
-    if: false
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -326,8 +335,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm

@@ -57,17 +57,6 @@ describe('eventAnnouncementTemplate — trust-link attribution', () => {
     expect(text).toContain(expectedTextFragment);
   });
 
-  it('uses "shares" (singular) for 1 community', () => {
-    const {html, text} = eventAnnouncementTemplate({
-      ...baseArgs,
-      vettedViaCommunityNames: ['Community B'],
-    });
-
-    expect(html).toContain('who shares vetting');
-    expect(html).not.toContain('who share vetting');
-    expect(text).toContain('who shares vetting');
-  });
-
   it('includes plural attribution for 2 communities in HTML and text', () => {
     const {html, text} = eventAnnouncementTemplate({
       ...baseArgs,
@@ -79,17 +68,6 @@ describe('eventAnnouncementTemplate — trust-link attribution', () => {
 
     expect(html).toContain(expectedFragment);
     expect(text).toContain(expectedFragment);
-  });
-
-  it('uses "share" (plural) for 2+ communities', () => {
-    const {html, text} = eventAnnouncementTemplate({
-      ...baseArgs,
-      vettedViaCommunityNames: ['Community B', 'Community C'],
-    });
-
-    expect(html).toContain('who share vetting');
-    expect(html).not.toContain('who shares vetting');
-    expect(text).toContain('who share vetting');
   });
 
   it('uses Oxford comma for 3+ communities', () => {

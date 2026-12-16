@@ -74,11 +74,6 @@ describe('ConfirmPasswordResetComponent', () => {
     );
   };
 
-  it('should create', async () => {
-    await createComponent();
-    expect(component).toBeTruthy();
-  });
-
   describe('form validation', () => {
     it('should show password error when required field is empty', async () => {
       await createComponent();

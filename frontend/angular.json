@@ -20,7 +20,12 @@
           "options": {
             "allowedCommonJsDependencies": ["qrcode"],
             "browser": "src/main.ts",
-            "externalDependencies": ["canvg", "dompurify", "html2canvas"],
+            "externalDependencies": [
+              "apexcharts/ssr",
+              "canvg",
+              "dompurify",
+              "html2canvas"
+            ],
             "tsConfig": "tsconfig.app.json",
             "assets": [
               {
@@ -56,12 +61,6 @@
                 },
                 {
                   "type": "bundle",
-                  "name": "apexcharts-ssr-esm",
-                  "maximumWarning": "550kB",
-                  "maximumError": "650kB"
-                },
-                {
-                  "type": "bundle",
                   "name": "jspdf-es-min",
                   "maximumWarning": "450kB",
                   "maximumError": "500kB"
@@ -84,12 +83,6 @@
                 {
                   "type": "bundle",
                   "name": "apexcharts-esm",
-                  "maximumWarning": "550kB",
-                  "maximumError": "650kB"
-                },
-                {
-                  "type": "bundle",
-                  "name": "apexcharts-ssr-esm",
                   "maximumWarning": "550kB",
                   "maximumError": "650kB"
                 },
@@ -191,26 +184,22 @@
           }
         },
         "storybook": {
-          "builder": "@storybook/angular:start-storybook",
+          "builder": "@storybook/angular-vite:start-storybook",
           "options": {
             "configDir": ".storybook",
             "browserTarget": "frontend:build:development",
             "styles": ["src/styles.css"],
-            "compodoc": true,
-            "compodocArgs": ["-e", "json", "-d", ".storybook"],
-            "experimentalZoneless": true,
+            "zoneless": true,
             "port": 6006
           }
         },
         "build-storybook": {
-          "builder": "@storybook/angular:build-storybook",
+          "builder": "@storybook/angular-vite:build-storybook",
           "options": {
             "configDir": ".storybook",
             "browserTarget": "frontend:build:development",
             "styles": ["src/styles.css"],
-            "compodoc": true,
-            "compodocArgs": ["-e", "json", "-d", ".storybook"],
-            "experimentalZoneless": true,
+            "zoneless": true,
             "outputDir": "storybook-static"
           }
         }

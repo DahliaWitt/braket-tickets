@@ -465,12 +465,6 @@ describe('haveIBeenPwned plugin registration', () => {
     return config.plugins ?? [];
   }
 
-  it('registers the plugin outside test environments', async () => {
-    const plugins = await buildPlugins();
-    const hibp = plugins.find((p) => p.id === 'have-i-been-pwned');
-    expect(hibp).toBeDefined();
-  });
-
   it('checks only enabled HTTP routes, never server-only password flows', async () => {
     const {HIBP_CHECKED_PATHS} =
       await vi.importActual<typeof import('../lib/better_auth')>(

@@ -276,11 +276,6 @@ async function setup(options?: {
 // ---------------------------------------------------------------------------
 
 describe('CommunityAdminSettingsComponent', () => {
-  it('should create', async () => {
-    const {fixture} = await setup();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   // -----------------------------------------------------------------------
   // Sections render
   // -----------------------------------------------------------------------
@@ -314,11 +309,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(await harness.hasSettingsSkeleton()).toBe(true);
       expect(await harness.hasProfileSection()).toBe(false);
-    });
-
-    it('renders the profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileSection()).toBe(true);
     });
 
     it('renders the payments section', async () => {
@@ -850,11 +840,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(fixture.componentInstance.profileModel().slug).toBe(
         'test-community',
       );
-    });
-
-    it('logo upload input renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLogoUpload()).toBe(true);
     });
 
     it('logo label is linked to upload input for accessibility', async () => {

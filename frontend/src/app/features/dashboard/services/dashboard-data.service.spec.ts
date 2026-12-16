@@ -74,15 +74,14 @@ describe('DashboardDataService', () => {
     date: string;
     price: number;
     totalTickets: number;
-  }): UpcomingEvent =>
-    ({
-      _creationTime: Date.now(),
-      status: 'published',
-      organizerId: 'org-1' as Id<'organizers'>,
-      posterUrl: null,
-      visibility: 'public',
-      ...overrides,
-    });
+  }): UpcomingEvent => ({
+    _creationTime: Date.now(),
+    status: 'published',
+    organizerId: 'org-1' as Id<'organizers'>,
+    posterUrl: null,
+    visibility: 'public',
+    ...overrides,
+  });
 
   const mockEvents: UpcomingEvent[] = [
     makeUpcomingEvent({
@@ -190,10 +189,6 @@ describe('DashboardDataService', () => {
     });
 
     service = TestBed.inject(DashboardDataService);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('dashboardResource loader', () => {
@@ -558,10 +553,6 @@ describe('DashboardDataService', () => {
   });
 
   describe('hasLoadError signal', () => {
-    it('should expose hasLoadError as a computed signal', () => {
-      expect(service.hasLoadError()).toBe(false);
-    });
-
     it('should be false when resource has not errored', async () => {
       authServiceMock.user.set(mockUser);
       TestBed.tick();

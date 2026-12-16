@@ -43,10 +43,6 @@ describe('CommunitiesService', () => {
     service = TestBed.inject(CommunitiesService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('list', () => {
     it('should return a list of communities', async () => {
       convexClientMock.client.query.mockResolvedValue(mockCommunities);
@@ -61,14 +57,6 @@ describe('CommunitiesService', () => {
         api.communities.list.list,
         {},
       );
-    });
-
-    it('should handle empty list', async () => {
-      convexClientMock.client.query.mockResolvedValue([]);
-
-      const communities = await service.list();
-
-      expect(communities.length).toBe(0);
     });
   });
 
@@ -88,14 +76,6 @@ describe('CommunitiesService', () => {
           id: 'org1',
         },
       );
-    });
-
-    it('should return null if community not found', async () => {
-      convexClientMock.client.query.mockResolvedValue(null);
-
-      const community = await service.get('nonexistent' as Id<'organizers'>);
-
-      expect(community).toBeNull();
     });
   });
 

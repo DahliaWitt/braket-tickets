@@ -16,6 +16,8 @@ Source of truth:
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/mergify.yml`
+- `.github/renovate.json`
 - `ops/docker-compose.yml`
 
 Jump to:
@@ -23,6 +25,7 @@ Jump to:
 - [Fix a failing CI job](#fix-a-failing-ci-job)
 - [Fix Release Please automation](#fix-release-please-automation)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
+- [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [Check self-hosted runner capacity](#check-self-hosted-runner-capacity)
 - [Explain why a deploy was skipped](#explain-why-a-deploy-was-skipped)
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
@@ -36,7 +39,7 @@ Jump to:
 
 | Workflow                   | Trigger                                                                                    | Jobs                                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook` (currently disabled, see below), `e2e-check`, conditional `e2e`        |
+| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e`                                        |
 | `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                                  |
 | `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-observability`, `record-deployment`, `publish-release` |
 | `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `deploy-observability-dev`, `record-deployment`    |
@@ -55,11 +58,11 @@ When troubleshooting automatic deploys, start from the parent `CI` run on the br
 
 `e2e` moved to hosted runners (2026-07-08) because the shared 16-core Whiterose host could fit only ~2 concurrent E2E jobs before saturating: each job draws ~9 cores (Convex local backend ~3, browsers ~5 with WebKit heaviest, node ~1), so a batch of PRs oversubscribed the host and the app-under-test returned `503`s, plus the pool's shared `PLAYWRIGHT_BROWSERS_PATH` volume caused a browser-GC race across Playwright versions. Hosted runners give each E2E job an isolated 4 vCPU / 16 GB with up to 20 in parallel — slower per run than the idle self-hosted box, but no cross-job contention and no shared-volume race. On 4 vCPU the job runs `PW_WORKERS=2`, leaving CPU for the local Convex backend; four browser workers caused backend function timeouts, `503`s, and session-initialization retries under load.
 
-Hosted runners are ephemeral, so jobs restore caches explicitly: the shared composite action [`.github/actions/setup-node-pnpm`](../../.github/actions/setup-node-pnpm/action.yml) installs pnpm plus the `.nvmrc` Node version and restores the pnpm store (`actions/setup-node` with `cache: pnpm`); the `build` and `e2e` jobs restore the Angular build cache at `frontend/.angular/cache` via `actions/cache`, and `e2e` also caches the Playwright browsers (`~/.cache/ms-playwright`, keyed on the resolved Playwright version). The Angular CLI disables its build cache when it detects CI, so the `build` and `e2e` jobs enable it at runtime with `ng config cli.cache.environment all` — scoped to those jobs on purpose; a global `angular.json` setting would also switch the self-hosted deploy builds to persistent incremental caching on the Whiterose disk.
+Hosted runners are ephemeral, so jobs restore caches explicitly. The shared composite action [`.github/actions/setup-node-pnpm`](../../.github/actions/setup-node-pnpm/action.yml) installs pnpm plus the `.nvmrc` Node version, resolves the pnpm store path and pnpm major version dynamically, and restores the store via `actions/cache/restore` without saving it, using the key `pnpm-store-<os>-v<major>-<lockfile-hash>`. Only the `build` job persists the pnpm store with `actions/cache/save` after `pnpm install --frozen-lockfile`, gated on `push` events to `develop` or `main` when the primary key misses. Keeping PR runs restore-only stops PR-scoped pnpm stores from crossing GitHub's 10 GB cache cap and evicting the `develop` baseline or Playwright browser cache, and saving from one job removes the multi-job cache save race on pushes. The `build` and `e2e` jobs also restore the Angular build cache at `frontend/.angular/cache` via `actions/cache`, and `e2e` caches Playwright browsers at `~/.cache/ms-playwright` keyed on the resolved Playwright version. Because the Angular CLI disables its build cache under CI, `build` and `e2e` enable it at runtime with `ng config cli.cache.environment all`, keeping that setting scoped to hosted CI jobs so self-hosted deploy builds on Whiterose do not switch to persistent incremental caching.
 
 The `e2e-check` gate intentionally has no `needs:` on `lint`/`test`/`build`: E2E starts in parallel with the fan-out, so PR wall-clock is `max(fan-out, e2e)` instead of their sum. A PR push that fails lint can waste one hosted E2E run, bounded by the `cancel-in-progress` concurrency group on re-push (`cancel-in-progress` applies to `pull_request` events only, not branch pushes). Wasted runs on `main` pushes should be rare because its strict up-to-date requirement means the merged state already passed full CI on the PR; `develop` is not strict (see [Auto-merge and branch updates](#auto-merge-and-branch-updates)), so a `develop` push may run CI on a state that differs from the PR's last green run. `stripe-contracts` keeps `needs: [lint]` to conserve Stripe sandbox API quota.
 
-Branch protection on both `develop` and `main` requires these CI checks before merge:
+Branch protection on both `develop` and `main` requires these checks before merge:
 
 - `Lint + Typecheck (ESLint + tsc)`
 - `Unit Tests`
@@ -67,8 +70,9 @@ Branch protection on both `develop` and `main` requires these CI checks before m
 - `Build Frontend`
 - `E2E Gate`
 - `E2E Tests`
+- `Mergify Merge Protections`
 
-**Storybook job disabled (Angular 22):** the `storybook` CI job (`Build Storybook`) is disabled with `if: false` in `.github/workflows/ci.yml`. `pnpm storybook` and `pnpm build-storybook` are non-functional after the Angular 22 upgrade because the installed `@storybook/angular` (see `frontend/package.json`) declares Angular peer ranges capped below 22 (`>=18.0.0 <22.0.0`, `@angular-devkit/architect <0.2200.0`), and no released version supports Angular 22 yet. Re-enable the job (remove `if: false`) once Angular 22 support ships upstream ([storybookjs/storybook#35318](https://github.com/storybookjs/storybook/issues/35318)) and `@storybook/angular` is upgraded. `Build Storybook` was removed from the `develop` and `main` required status checks on 2026-07-08: a job disabled via `if:` reports `skipped` (which satisfies required checks, so merges were never blocked), but a permanently-skipped required check is a foot-gun for merge automation that waits on required checks. When re-enabling the job, re-add the required check on both branches:
+**Storybook required status check:** the `storybook` CI job (`Build Storybook`) is enabled in `.github/workflows/ci.yml` on `@storybook/angular-vite` (Storybook 11). `Build Storybook` was removed from the `develop` and `main` required status checks on 2026-07-08 while the job was disabled for Angular 22. Once this change is on `develop` and `main`, re-add `Build Storybook` to branch protection on both branches:
 
 ```bash
 for branch in develop main; do
@@ -88,20 +92,44 @@ done
 
 ## Auto-merge and branch updates
 
-The repository has GitHub auto-merge enabled. `main` requires branches to be up to date with the base before merging (`required_status_checks.strict: true`); `develop` does **not** (`strict: false`). The intended PR flow on `develop`:
+Merges into `develop` run through the Mergify GitHub App configured in [`.github/mergify.yml`](../../.github/mergify.yml). `main` keeps `required_status_checks.strict: true` and stays outside the merge queue so `develop` -> `main` promotions remain manual merge commits.
 
-1. Open the PR and enable auto-merge: `gh pr merge --auto --squash <number>`.
-2. The PR merges automatically once all required checks pass. Because `develop` is not strict, the branch does **not** need to be up to date first, so the "This branch is out-of-date with the base branch" block never appears and no `gh pr update-branch` step is required — for human or Dependabot PRs alike.
+How PRs enter the `develop` merge queue:
 
-`strict` was disabled on `develop` on 2026-07-09 to remove the manual `Update branch` click. GitHub has no native, config-only way to auto-update a PR branch: the `Update branch` button is always manual and only appears while `strict` (or "always suggest updating branches") is on, and Dependabot's default rebasing only resolves conflicts, not "behind" branches. The only way to keep `strict` _and_ auto-update branches is a custom GitHub Actions workflow that calls the `update-branch` API with a user PAT (e.g. `RELEASE_PLEASE_TOKEN`) — `GITHUB_TOKEN` pushes do not re-trigger `pull_request` checks, so a `GITHUB_TOKEN`-driven updater leaves PRs stuck with checks that never report.
+1. Open the PR against `develop`. Human and agent PRs stay idle until a maintainer signs off.
+2. Sign off by ticking the checkbox in Mergify's PR comment or commenting `@mergifyio queue`. Renovate's five safe minor/patch groups enter the queue automatically via `auto_merge_conditions` matching their `renovate/*` branch names.
+3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks and dynamic batching (`min: 1`, `max: 5`, `batch_max_wait_time: 1 min`), bisects failed batches automatically, and squash-merges using `pr-title` with an empty commit body to preserve the Release Please contract.
 
-**Tradeoff of `strict: false` on `develop`:** two independently-green PRs can merge into a red `develop` via a semantic conflict that does not textually conflict. This is caught by post-merge CI on the `develop` push, and only the dev preview deploys from `develop` (never production). `main` keeps `strict: true` so releases still require a fully up-to-date, re-tested branch. If `develop` starts going red from stale merges often enough to hurt, re-enable strict (`gh api --method PATCH .../branches/develop/protection/required_status_checks -F strict=true`) and add the update-branch workflow described above.
+Security and approval rules enforced by `.github/mergify.yml`:
+
+- External and fork pull requests (any PR with `from-fork` or authored by someone other than `DahliaWitt` or `renovate[bot]`) require at least one approving review from a maintainer (`#approved-reviews-by >= 1`) before they can enter the queue or merge.
+- `queue`, `requeue`, and `dequeue` commands (and Mergify's PR checkbox) require `sender-permission >= write`.
+- PRs that are draft, have merge conflicts, carry the `in-progress` label, or have requested changes (`#changes-requested-reviews-by > 0`) are blocked from queueing and merging.
+- `conflict_resolvers` (`auto: true`, preview) resolves structural conflicts with `develop` (including `pnpm-lock.yaml`, `package.json`, TypeScript, JSON, Markdown, and workflow files) by pushing a resolved merge commit onto non-Renovate PR branches; real overlapping edits still require manual resolution.
+
+**Why `strict: false` stays on `develop`:** GitHub's "Require branches to be up to date before merging" (`strict: true`) blocks Mergify's batched and speculative draft-PR merges because GitHub checks the PR branch rather than the temporary `mergify/merge-queue/*` branch. Leaving `strict: false` on `develop` lets Mergify test every queued batch against the latest `develop` before merging. Avoid bypassing the queue with direct `gh pr merge` while batches are in flight, because `reset_on_external_merge: always` restarts active queue checks on external merges.
+
+**Dashboard requirement:** `merge_protections` and `auto_merge_conditions` (Renovate auto-queueing) require **Merge Protections** to be enabled for `DahliaWitt/braket-tickets` in `https://dashboard.mergify.com`, with `Mergify Merge Protections` (`app_id: 10562`) listed in GitHub's required status checks. `post_comment: false` keeps protection details in the GitHub check run without posting comment noise on PRs.
 
 Verify the live settings with:
 
 ```bash
-gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge}'
+gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge,allow_squash_merge,allow_merge_commit}'
 gh api repos/DahliaWitt/braket-tickets/branches/develop/protection/required_status_checks --jq '{strict, contexts}'
+```
+
+## Dependency updates (Renovate)
+
+Dependency updates run via the Mend Renovate GitHub App configured in [`.github/renovate.json`](../../.github/renovate.json). Dependabot version updates and Dependabot security update PRs are disabled so the two bots do not open duplicate PRs; GitHub Dependabot Alerts remain enabled in Repository Settings so Renovate can read security advisories through `vulnerabilityAlerts`.
+
+- **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm-workspace.yaml` `overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
+- **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
+- **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue and squash-merge them once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
+- **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
+- **Manual trigger or debugging:** Check the **Dependency Dashboard** issue checkbox ("Check this box to trigger a request for Renovate to run again on this repository"), or inspect recent runs in the Mend Developer Portal (`https://developer.mend.io`). Validate config edits locally before merging:
+
+```bash
+pnpm --package=renovate dlx renovate-config-validator --strict
 ```
 
 ## Check self-hosted runner capacity
@@ -479,7 +507,7 @@ The repo ships three files:
 | File                     | Tracked | Purpose                                                                                       |
 | ------------------------ | ------- | --------------------------------------------------------------------------------------------- |
 | `.actrc`                 | yes     | Default flags: maps `self-hosted` and `ubuntu-latest` to the custom `braket-act-runner` image |
-| `.github/act/Dockerfile` | yes     | Extends `catthehacker/ubuntu:act-latest` with pnpm via corepack                               |
+| `.github/act/Dockerfile` | yes     | Extends `catthehacker/ubuntu:act-latest` with pinned pnpm installed via npm                   |
 | `.act.secrets`           | no      | Local secrets (copy from `.act.secrets.example`)                                              |
 
 On Apple Silicon Macs, `.actrc` sets `--container-architecture linux/amd64` so the x86_64 Docker images run under Rosetta emulation.

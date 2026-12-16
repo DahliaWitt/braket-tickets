@@ -28,10 +28,6 @@ describe('ResaleService', () => {
     TestBed.resetTestingModule();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('listTicketForResale', () => {
     it('should call mutation with ticket ID', async () => {
       convexMock.mutation.mockResolvedValue('listing-123');

@@ -5,14 +5,14 @@ import {
   ElementRef,
   ViewChild,
 } from '@angular/core';
-import type { Meta, StoryObj } from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
-import { BraDropdownDirective } from './dropdown-trigger.directive';
-import { BraDropdownMenuContentComponent } from './dropdown-menu-content.component';
-import { BraDropdownMenuItemComponent } from './dropdown-item.component';
-import { ZardButtonComponent } from '@ui/components/primitives/button/button.component';
-import { ZardIconComponent } from '@ui/components/primitives/icon/icon.component';
-import { ThemeToggleComponent } from '@ui/components/primitives/theme-toggle/theme-toggle.component';
+import {BraDropdownDirective} from './dropdown-trigger.directive';
+import {BraDropdownMenuContentComponent} from './dropdown-menu-content.component';
+import {BraDropdownMenuItemComponent} from './dropdown-item.component';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ThemeToggleComponent} from '@ui/components/primitives/theme-toggle/theme-toggle.component';
 
 // ---------------------------------------------------------------------------
 // App-proven dropdown usage
@@ -25,12 +25,17 @@ import { ThemeToggleComponent } from '@ui/components/primitives/theme-toggle/the
   template: `
     <div class="space-y-3 rounded-xl border border-border bg-card p-6">
       <div class="space-y-1">
-        <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+        <p
+          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+        >
           App-proven usage
         </p>
-        <h3 class="text-lg font-semibold">Theme toggle dropdown from the app header</h3>
+        <h3 class="text-lg font-semibold">
+          Theme toggle dropdown from the app header
+        </h3>
         <p class="text-sm text-muted-foreground">
-          The real header uses this dropdown to switch between light, dark, and system themes.
+          The real header uses this dropdown to switch between light, dark, and
+          system themes.
         </p>
       </div>
 
@@ -39,7 +44,7 @@ import { ThemeToggleComponent } from '@ui/components/primitives/theme-toggle/the
   `,
 })
 class DropdownThemeToggleComponent implements AfterViewInit {
-  @ViewChild('themeToggleHost', { read: ElementRef })
+  @ViewChild('themeToggleHost', {read: ElementRef})
   private readonly themeToggleHost?: ElementRef<HTMLElement>;
 
   ngAfterViewInit(): void {
@@ -107,7 +112,13 @@ class DropdownReferenceActionsComponent {}
       <bra-dropdown-menu-item>Saved Events</bra-dropdown-menu-item>
     </bra-dropdown-menu-content>
 
-    <button z-button zType="ghost" bra-dropdown [braDropdownMenu]="menu" zTrigger="hover">
+    <button
+      z-button
+      zType="ghost"
+      bra-dropdown
+      [braDropdownMenu]="menu"
+      zTrigger="hover"
+    >
       Events
     </button>
   `,
@@ -129,7 +140,7 @@ type Story = StoryObj;
 export const Default: Story = {
   render: () => ({
     template: `<bt-story-dropdown-theme-toggle />`,
-    moduleMetadata: { imports: [DropdownThemeToggleComponent] },
+    moduleMetadata: {imports: [DropdownThemeToggleComponent]},
   }),
   parameters: {
     docs: {
@@ -144,7 +155,7 @@ export const Default: Story = {
 export const ReferenceActionsMenu: Story = {
   render: () => ({
     template: `<bt-story-dropdown-reference-actions />`,
-    moduleMetadata: { imports: [DropdownReferenceActionsComponent] },
+    moduleMetadata: {imports: [DropdownReferenceActionsComponent]},
   }),
   parameters: {
     docs: {
@@ -159,7 +170,7 @@ export const ReferenceActionsMenu: Story = {
 export const ReferenceHoverTrigger: Story = {
   render: () => ({
     template: `<bt-story-dropdown-reference-hover />`,
-    moduleMetadata: { imports: [DropdownReferenceHoverComponent] },
+    moduleMetadata: {imports: [DropdownReferenceHoverComponent]},
   }),
   parameters: {
     docs: {

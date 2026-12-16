@@ -4,8 +4,8 @@ import {
   afterNextRender,
   viewChild,
 } from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 
 import {
   type EventManagementPurchase,

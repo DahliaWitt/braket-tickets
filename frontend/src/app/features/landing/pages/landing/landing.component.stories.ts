@@ -5,8 +5,8 @@ import {
   provideRouter,
   type Routes,
 } from '@angular/router';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 import {CONVEX} from 'convex-angular';
 import type {FunctionReturnType} from 'convex/server';
 

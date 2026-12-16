@@ -1,4 +1,4 @@
-import {Meta, StoryObj} from '@storybook/angular';
+import {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {EventCardComponent, type EventCardData} from './event-card.component';
 
