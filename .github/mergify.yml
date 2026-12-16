@@ -62,9 +62,11 @@ commands_restrictions:
 
 merge_queue:
   mode: serial
-  # Up to 5 speculative checks in parallel (Mergify default); GitHub Actions
-  # queues any jobs past the public-repo 20-job concurrency ceiling.
-  max_parallel_checks: 5
+  # Two speculative checks at a time. Each queue draft runs up to 7 CI jobs, so 5
+  # drafts could need up to 35, over the public-repo 20-job cap, and queue PR CI.
+  # With both slots busy, PRs that arrive wait and enter the next draft together
+  # (up to batch_size.max), so bursts batch without a fixed wait on lone PRs.
+  max_parallel_checks: 2
   reset_on_external_merge: always
   queued_label: queued
   dequeued_label: dequeued
@@ -126,8 +128,8 @@ queue_rules:
     commit_message_format:
       title: pr-title
       body: empty
-    # Queue single PRs right away (min: 1) and batch up to 5 PRs per CI run
-    # during bursts; Mergify bisects automatically if a batch fails.
+    # Queue single PRs right away (min: 1). Batches of up to 5 form only while
+    # both parallel check slots are busy; Mergify bisects a failed batch.
     batch_size:
       min: 1
       max: 5
