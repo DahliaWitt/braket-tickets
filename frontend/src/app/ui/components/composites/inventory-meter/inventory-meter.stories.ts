@@ -1,4 +1,4 @@
-import {Meta, StoryObj} from '@storybook/angular';
+import {Meta, StoryObj} from '@storybook/angular-vite';
 import {BraInventoryMeterComponent} from './inventory-meter.component';
 
 const meta: Meta<BraInventoryMeterComponent> = {

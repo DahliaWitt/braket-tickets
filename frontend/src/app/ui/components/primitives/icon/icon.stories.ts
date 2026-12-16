@@ -1,11 +1,11 @@
-import type { Meta, StoryObj } from '@storybook/angular';
-import { argsToTemplate } from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
-import { ZardAlertComponent } from '../alert/alert.component';
-import { ZardBadgeComponent } from '../badge/badge.component';
-import { ZardButtonComponent } from '../button/button.component';
+import {ZardAlertComponent} from '../alert/alert.component';
+import {ZardBadgeComponent} from '../badge/badge.component';
+import {ZardButtonComponent} from '../button/button.component';
 
-import { ZardIconComponent } from './icon.component';
+import {ZardIconComponent} from './icon.component';
 
 const meta: Meta<ZardIconComponent> = {
   title: 'Braket/Primitives/Icon',
@@ -75,8 +75,8 @@ const meta: Meta<ZardIconComponent> = {
       control: 'select',
       options: ['sm', 'default', 'lg', 'xl'],
     },
-    zStrokeWidth: { control: 'number' },
-    zAbsoluteStrokeWidth: { control: 'boolean' },
+    zStrokeWidth: {control: 'number'},
+    zAbsoluteStrokeWidth: {control: 'boolean'},
   },
   render: (args) => ({
     props: args,
@@ -88,7 +88,7 @@ export default meta;
 type Story = StoryObj<ZardIconComponent>;
 
 export const Default: Story = {
-  args: { zType: 'plus', zSize: 'default' },
+  args: {zType: 'plus', zSize: 'default'},
   parameters: {
     docs: {
       description: {
@@ -125,7 +125,7 @@ export const IconButtons: Story = {
         </div>
       </div>
     `,
-    moduleMetadata: { imports: [ZardButtonComponent] },
+    moduleMetadata: {imports: [ZardButtonComponent]},
   }),
   parameters: {
     docs: {
@@ -178,7 +178,7 @@ export const StatusIcons: Story = {
         </div>
       </div>
     `,
-    moduleMetadata: { imports: [ZardAlertComponent, ZardBadgeComponent] },
+    moduleMetadata: {imports: [ZardAlertComponent, ZardBadgeComponent]},
   }),
   parameters: {
     docs: {
