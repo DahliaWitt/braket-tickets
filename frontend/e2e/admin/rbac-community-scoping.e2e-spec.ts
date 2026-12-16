@@ -403,17 +403,22 @@ test.describe('RBAC Community Admin Scoping', () => {
     test('regular user is redirected from /community-admin, /scanner, and /admin', async ({
       authedPage,
     }) => {
+      // waitForAuthenticatedDashboard can pass on the global LOGOUT button
+      // alone, so each step also asserts the URL left the guarded route.
+
       // Regular user → /community-admin → redirected to /
       await authedPage.goto('/community-admin');
       await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/community-admin/, {
+        timeout: 10000,
+      });
 
       // Regular user → /scanner → redirected to /
       await authedPage.goto('/scanner');
       await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/scanner/, {timeout: 10000});
 
-      // Regular user → /admin (root-only) → redirected to /.
-      // waitForAuthenticatedDashboard can pass on the LOGOUT button alone, so
-      // also assert the URL left /admin.
+      // Regular user → /admin (root-only) → redirected to /
       await authedPage.goto('/admin');
       await waitForAuthenticatedDashboard(authedPage);
       await expect(authedPage).not.toHaveURL(/\/admin/, {timeout: 10000});
