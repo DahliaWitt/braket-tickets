@@ -1,4 +1,4 @@
-import type {StorybookConfig} from '@storybook/angular';
+import type {StorybookConfig} from '@storybook/angular-vite';
 import remarkGfm from 'remark-gfm';
 
 const config: StorybookConfig = {
@@ -18,7 +18,7 @@ const config: StorybookConfig = {
     '@storybook/addon-themes',
   ],
   framework: {
-    name: '@storybook/angular',
+    name: '@storybook/angular-vite',
     options: {},
   },
   docs: {},

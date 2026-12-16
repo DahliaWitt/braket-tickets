@@ -1,5 +1,5 @@
 import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {BraToastComponent} from './toast.component';
 import {BraToastService} from './toast.service';

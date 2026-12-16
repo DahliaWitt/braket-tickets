@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import type { Meta, StoryObj } from '@storybook/angular';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
-import { ContentLayoutComponent } from '@/layout/content-layout/content-layout.component';
-import { EmptyStateComponent } from './empty-state.component';
-import { ZardIconComponent } from '@ui/components/primitives/icon/icon.component';
+import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
+import {EmptyStateComponent} from './empty-state.component';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 
 const meta: Meta<EmptyStateComponent> = {
   title: 'Braket/Primitives/EmptyState',
@@ -18,10 +18,10 @@ const meta: Meta<EmptyStateComponent> = {
     },
   },
   argTypes: {
-    title: { control: 'text' },
-    description: { control: 'text' },
-    isStatus: { control: 'boolean' },
-    ariaLabel: { control: 'text' },
+    title: {control: 'text'},
+    description: {control: 'text'},
+    isStatus: {control: 'boolean'},
+    ariaLabel: {control: 'text'},
   },
 };
 
@@ -48,12 +48,20 @@ export const Actionless: Story = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EmptyStateComponent],
   template: `
-    <div class="max-w-3xl rounded-xl border border-border bg-card/80 overflow-hidden">
-      <div class="flex items-center justify-between border-b border-border/60 px-4 py-3">
-        <span class="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+    <div
+      class="max-w-3xl overflow-hidden rounded-xl border border-border bg-card/80"
+    >
+      <div
+        class="flex items-center justify-between border-b border-border/60 px-4 py-3"
+      >
+        <span
+          class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+        >
           Members
         </span>
-        <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+        <span
+          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+        >
           0 results
         </span>
       </div>
@@ -76,7 +84,8 @@ export const TableFallback: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'App-proven empty table treatment for filtered admin or membership lists.',
+        story:
+          'App-proven empty table treatment for filtered admin or membership lists.',
       },
     },
   },
@@ -89,8 +98,12 @@ export const TableFallback: Story = {
   template: `
     <app-content-layout>
       <ng-container header>
-        <header class="px-6 md:px-12 py-4 border-b border-border flex items-center justify-between">
-          <span class="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+        <header
+          class="flex items-center justify-between border-b border-border px-6 py-4 md:px-12"
+        >
+          <span
+            class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+          >
             My tickets
           </span>
         </header>
@@ -101,7 +114,7 @@ export const TableFallback: Story = {
           title="No tickets found"
           description="You have not purchased any tickets for this event yet."
         >
-          <z-icon icon zType="tag" class="w-10 h-10 text-muted-foreground/60" />
+          <z-icon icon zType="tag" class="h-10 w-10 text-muted-foreground/60" />
         </app-empty-state>
       </div>
     </app-content-layout>
