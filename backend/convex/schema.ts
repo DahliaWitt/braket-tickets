@@ -1500,7 +1500,8 @@ const schemaTables = {
     lastFailedAt: v.number(),
   })
     .index('by_dedupKey', ['dedupKey'])
-    .index('by_attempts', ['attempts']),
+    .index('by_attempts', ['attempts'])
+    .index('by_lastFailedAt', ['lastFailedAt']),
 
   emailDeliveries: defineTable({
     emailId: v.string(),

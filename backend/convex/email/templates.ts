@@ -1229,11 +1229,13 @@ export function refundConfirmationTemplate(args: {
     return {subject, html: wrapEmail(content, `${subject}.`)};
   }
 
-  // Zero-dollar refunds on paid orders happen when the money was already
-  // returned by an earlier refund (e.g. force-cancelling used tickets after
-  // an external full refund).
+  // Zero-dollar refunds on paid orders cancel tickets without recording new
+  // money (e.g. force-cancelling used tickets after an external full refund,
+  // or a webhook whose cumulative total covers a refund confirmed
+  // separately). The copy stays neutral: the code knows no new money was
+  // recorded, not where the money came from.
   const moneyLine = isZeroDollar
-    ? 'No additional money was sent back for this refund — your payment was already returned by an earlier refund.'
+    ? 'This cancellation didn’t send any additional money back. Any refund on your order is confirmed in its own email.'
     : `We sent <strong style="color: ${baseStyles.textLight};">${safeAmount}</strong> back to your original payment method.`;
 
   const settlementLine = isZeroDollar

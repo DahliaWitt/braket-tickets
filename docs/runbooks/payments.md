@@ -270,13 +270,13 @@ do not go through this handler and send no refund confirmation.
     cumulative total cancels; the earlier refund's email then reports only
     its money.
   - Webhook redeliveries, action retries, and an admin refund's own webhook
-    echo record no new ledger row, so they send nothing. This holds for as
-    long as Stripe redelivers. An echo whose cumulative total also covers
-    a refund the ledger has not seen may auto-cancel tickets; it still sends
-    nothing, and that refund's own webhook reports the money.
-  - The exception is an application that records no new money but cancels
-    tickets the caller named explicitly (a force refund whose echo landed
-    first). It sends corrective "no additional money" copy.
+    echo record no new ledger row, so they send nothing unless they cancel
+    tickets. This holds for as long as Stripe redelivers.
+  - An application that cancels tickets without recording new money (a
+    force refund whose echo landed first, or an echo whose cumulative total
+    covers a refund the ledger has not seen yet) sends a ticket-only email.
+    Its copy says the cancellation sent no additional money and that any
+    refund is confirmed in its own email.
 - The subject says full (not partial) once no active ticket remains on the
   order. Paid orders also count as full once the refunded total (the higher
   of Stripe's cumulative total and the ledger total) reaches the order
@@ -320,9 +320,10 @@ required` under the `payments` scope. To recover:
   2. Force one retry by passing the row's `_id` as `retryId` to
      `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
   3. Exhausted rows keep the recipient address and rendered email. The
-     `cleanup exhausted refund confirmation retries` cron (daily) deletes
-     rows whose attempts are exhausted and whose `lastFailedAt` is more than
-     30 days old, so a forced retry must happen within that window.
+     `cleanup exhausted refund confirmation retries` cron (daily, 100 rows
+     per batch, rescheduling itself while batches are full) deletes rows
+     whose attempts are exhausted and whose `lastFailedAt` is more than 30
+     days old, so a forced retry must happen within that window.
 - Money-only refunds that match an in-flight resale seller payout send no
   email.
   - In-flight payouts are `completed` listings on the order's tickets whose

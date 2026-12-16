@@ -10,8 +10,8 @@ import {convexTest} from '../setup.testing';
  * `internal.orders.core.applyExternalRefund` — admin refund actions call it
  * after Stripe accepts the refund, and the `charge.refunded` webhook calls it
  * for external/dashboard refunds. The confirmation email is enqueued inside
- * that mutation, deduplicated on the Stripe refund id (or cancelled-ticket
- * count for zero-dollar refunds).
+ * that mutation: one email per Stripe refund, for the money that refund
+ * newly recorded on the ledger plus the tickets the application cancelled.
  *
  * Connect routing note: connected-account vs platform refunds differ only in
  * how `executeStoredProcessorRefund` targets Stripe (covered in
@@ -392,7 +392,7 @@ describe('refund confirmation emails', () => {
     const refundEmails = await getRefundEmails(t, buyerEmail);
     expect(refundEmails).toHaveLength(2);
     const corrective = refundEmails.find((email) =>
-      email.html.includes('No additional money was sent back for this refund'),
+      email.html.includes('didn’t send any additional money back'),
     );
     expect(corrective).toBeDefined();
     expect(corrective!.html).toContain(
@@ -528,7 +528,9 @@ describe('refund confirmation emails', () => {
     );
     expect(fullRefund).toBeDefined();
     expect(fullRefund!.html).toContain('$25.00 USD');
-    expect(fullRefund!.html).not.toContain('No additional money');
+    expect(fullRefund!.html).not.toContain(
+      'didn’t send any additional money back',
+    );
   });
 
   it('an echo whose cumulative carries an unseen refund leaves that refund to its own webhook', async () => {
@@ -669,7 +671,7 @@ describe('refund confirmation emails', () => {
     expect(confirmedAmounts).toEqual(['15.00', '25.00', '5.00']);
   });
 
-  it('an echo that auto-cancels tickets for an unseen refund sends no extra email', async () => {
+  it('an echo that auto-cancels a ticket reports it without claiming money', async () => {
     const t = convexTest();
     const buyerEmail = 'echo-cancel-buyer@example.com';
     const buyerId = await createUser(t, 'Echo Cancel Buyer', buyerEmail);
@@ -693,14 +695,24 @@ describe('refund confirmation emails', () => {
       ticketIdsToRefund: [tickets[0]!._id],
     });
     // The admin refund's echo carries cumulative $50 and auto-cancels the
-    // other ticket, but records no money: no email.
+    // other ticket without recording money: the buyer is told about the
+    // ticket in neutral copy.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 5000,
       stripeRefundId: 're_echo_cancel_admin',
       ledgerRefundAmountCents: 2500,
     });
-    expect(await getRefundEmails(t, buyerEmail)).toHaveLength(1);
+    const afterEcho = await getRefundEmails(t, buyerEmail);
+    expect(afterEcho).toHaveLength(2);
+    const echoEmail = afterEcho.find((email) =>
+      email.html.includes('didn’t send any additional money back'),
+    );
+    expect(echoEmail).toBeDefined();
+    expect(echoEmail!.html).toContain(
+      'Your ticket has been cancelled and can no longer be used for entry.',
+    );
+    expect(echoEmail!.html).not.toContain('already returned');
     // R1's webhook reports its $25 and the now-full order.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
@@ -710,15 +722,12 @@ describe('refund confirmation emails', () => {
     });
 
     const refundEmails = await getRefundEmails(t, buyerEmail);
-    expect(refundEmails).toHaveLength(2);
-    expect(
-      refundEmails.some((email) => email.html.includes('No additional money')),
-    ).toBe(false);
+    expect(refundEmails).toHaveLength(3);
     expect(
       refundEmails.filter(
         (email) => email.subject === 'Your refund for Echo Cancel Event',
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
   it('money refunds without a Stripe refund id are each confirmed', async () => {
@@ -948,7 +957,7 @@ describe('refund confirmation emails', () => {
       email.html.includes('$50.00 USD'),
     );
     const cancellationEmail = refundEmails.find((email) =>
-      email.html.includes('No additional money was sent back for this refund'),
+      email.html.includes('didn’t send any additional money back'),
     );
     expect(moneyEmail).toBeDefined();
     expect(cancellationEmail).toBeDefined();

@@ -814,8 +814,8 @@ describe('refundConfirmationTemplate', () => {
     });
 
     expect(html).not.toContain('free ticket');
-    expect(html).toContain('No additional money was sent back for this refund');
-    expect(html).toContain('already returned by an earlier refund');
+    expect(html).toContain('didn’t send any additional money back');
+    expect(html).toContain('confirmed in its own email');
     expect(html).not.toContain('5–10 business days');
   });
 

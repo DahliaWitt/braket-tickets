@@ -1432,6 +1432,7 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_attempts: ["attempts", "_creationTime"];
       by_dedupKey: ["dedupKey", "_creationTime"];
+      by_lastFailedAt: ["lastFailedAt", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

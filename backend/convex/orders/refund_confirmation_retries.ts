@@ -1,4 +1,5 @@
 import {v} from 'convex/values';
+import {internal} from '../_generated/api';
 import {internalMutation} from '../_generated/server';
 import {logger} from '../lib/logger';
 import {
@@ -69,6 +70,7 @@ export const retryPendingRefundConfirmations = internalMutation({
 });
 
 const EXHAUSTED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const CLEANUP_BATCH_SIZE = 100;
 
 /**
  * Delete parked refund confirmations that exhausted their automatic
@@ -82,18 +84,27 @@ export const cleanupExhaustedRefundConfirmations = internalMutation({
   returns: v.object({deleted: v.number()}),
   handler: async (ctx) => {
     const cutoff = Date.now() - EXHAUSTED_RETENTION_MS;
-    const exhausted = await ctx.db
+    // Oldest failures first. Rows still being retried fail (and refresh
+    // lastFailedAt) every cron run, so anything this old is exhausted in
+    // practice; the attempts check keeps that an invariant, not a guess.
+    const stale = await ctx.db
       .query('refundConfirmationRetries')
-      .withIndex('by_attempts', (q) =>
-        q.gte('attempts', REFUND_CONFIRMATION_MAX_ATTEMPTS),
-      )
-      .take(RETRY_BATCH_SIZE * 4);
+      .withIndex('by_lastFailedAt', (q) => q.lt('lastFailedAt', cutoff))
+      .take(CLEANUP_BATCH_SIZE);
     let deleted = 0;
-    for (const row of exhausted) {
-      if (row.lastFailedAt < cutoff) {
+    for (const row of stale) {
+      if (row.attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS) {
         await ctx.db.delete('refundConfirmationRetries', row._id);
         deleted += 1;
       }
+    }
+    if (stale.length === CLEANUP_BATCH_SIZE) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.orders.refund_confirmation_retries
+          .cleanupExhaustedRefundConfirmations,
+        {},
+      );
     }
     return {deleted};
   },

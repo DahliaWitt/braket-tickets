@@ -994,7 +994,6 @@ export async function applyExternalRefundHandler(
       stripeRefundId: args.stripeRefundId,
       newlyRecordedRefundCents,
       ticketsCancelled: 0,
-      ticketsExplicit: false,
       refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
       ledgerRefundedAfter,
     });
@@ -1091,7 +1090,6 @@ export async function applyExternalRefundHandler(
     stripeRefundId: args.stripeRefundId,
     newlyRecordedRefundCents,
     ticketsCancelled: ticketsToRefund.length,
-    ticketsExplicit: args.ticketIdsToRefund !== undefined,
     refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
     ledgerRefundedAfter,
   });
@@ -1174,8 +1172,6 @@ async function confirmAppliedRefund(
     stripeRefundId: string | undefined;
     newlyRecordedRefundCents: number;
     ticketsCancelled: number;
-    /** True when the caller named the tickets (admin and force refunds). */
-    ticketsExplicit: boolean;
     /** Best known refunded total after this application, uncapped. */
     refundedTotalAfter: number;
     /** Ledger refunded total after this application's own row. */
@@ -1183,13 +1179,8 @@ async function confirmAppliedRefund(
   },
 ): Promise<void> {
   const {order} = args;
-  if (args.newlyRecordedRefundCents === 0) {
-    // No new money. Only an explicit ticket cancellation (an admin or force
-    // refund whose echo already recorded the money) is worth telling the
-    // buyer about. Tickets auto-selected by a webhook whose cumulative total
-    // carries a refund the ledger has not seen yet are left to that
-    // refund's own email, which reports the money.
-    if (args.ticketsCancelled === 0 || !args.ticketsExplicit) return;
+  if (args.newlyRecordedRefundCents === 0 && args.ticketsCancelled === 0) {
+    return;
   }
 
   // Post-application ticket state (this transaction's patches are visible).
@@ -1243,13 +1234,13 @@ async function confirmAppliedRefund(
 /**
  * Enqueue the buyer-facing refund confirmation for one applied refund.
  *
- * Idempotency: the emailDedup guard is keyed on the Stripe refund id (or
- * 'zero' for zero-dollar refunds) plus the cumulative cancelled-ticket
- * count, so the admin action's direct application and the later
- * `charge.refunded` webhook echo of the same refund — as well as mutation
- * retries — produce exactly one email per distinct state transition. The
- * guard row commits in the same transaction as the refund state, so a
- * rolled-back application also rolls back the guard and stays sendable.
+ * Idempotency: callers only reach this when the application recorded new
+ * ledger money or cancelled tickets, which the ledger and ticket state make
+ * once-only. The emailDedup guard (Stripe refund id, or `zero-ledger-{L}`
+ * without one, plus the refunded-ticket count) additionally guards against
+ * concurrent duplicates for 24h. The guard row commits in the same
+ * transaction as the refund state, so a rolled-back application also rolls
+ * back the guard and stays sendable.
  *
  * Failure containment is phase-ordered so the refund state application
  * (which must converge with the already-committed Stripe refund) can never
