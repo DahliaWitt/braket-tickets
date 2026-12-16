@@ -80,14 +80,14 @@ export async function parkRefundConfirmationForRetry(
       lastError: error,
       lastFailedAt: now,
     });
-    return;
+  } else {
+    await ctx.db.insert('refundConfirmationRetries', {
+      ...email,
+      attempts: 1,
+      lastError: error,
+      lastFailedAt: now,
+    });
   }
-  await ctx.db.insert('refundConfirmationRetries', {
-    ...email,
-    attempts: 1,
-    lastError: error,
-    lastFailedAt: now,
-  });
   logger.error(
     'payments',
     'Refund confirmation enqueue failed; refund state is unaffected and the email was parked for retry',

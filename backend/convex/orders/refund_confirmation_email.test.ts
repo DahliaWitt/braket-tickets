@@ -488,6 +488,91 @@ describe('refund confirmation emails', () => {
     expect(confirmedAmounts).toEqual(['25.00', '5.00']);
   });
 
+  it('concurrent admin refunds with the same stale snapshot each confirm their own money', async () => {
+    const t = convexTest();
+    const buyerEmail = 'concurrent-admin-buyer@example.com';
+    const buyerId = await createUser(t, 'Concurrent Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Concurrent Refund Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'concurrent_admin',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+
+    // Both admin actions read refundedAmountCents = 0 before either applied,
+    // so both report cumulative $25 for their own $25 refund.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_concurrent_a',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[0]!._id],
+    });
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_concurrent_b',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[1]!._id],
+    });
+
+    const refundEmails = await getRefundEmails(t, buyerEmail);
+    expect(refundEmails).toHaveLength(2);
+    const fullRefund = refundEmails.find((email) =>
+      email.subject.startsWith('Your refund for'),
+    );
+    expect(fullRefund).toBeDefined();
+    expect(fullRefund!.html).toContain('$25.00 USD');
+    expect(fullRefund!.html).not.toContain('No additional money');
+  });
+
+  it('an echo whose cumulative carries an unseen refund confirms the extra money', async () => {
+    const t = convexTest();
+    const buyerEmail = 'carried-refund-buyer@example.com';
+    const buyerId = await createUser(t, 'Carried Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Carried Refund Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'carried_refund',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+
+    // Admin refunds one ticket ($25) while a $10 dashboard refund exists
+    // that this order has not seen yet.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_carried_admin',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[0]!._id],
+    });
+    // The admin refund's own webhook echo carries cumulative $35.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 3500,
+      stripeRefundId: 're_carried_admin',
+      ledgerRefundAmountCents: 2500,
+    });
+    // The dashboard refund's late webhook adds nothing new.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1000,
+      stripeRefundId: 're_carried_dashboard',
+      ledgerRefundAmountCents: 1000,
+    });
+
+    const confirmedAmounts = (await getRefundEmails(t, buyerEmail))
+      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
+      .sort();
+    expect(confirmedAmounts).toEqual(['10.00', '25.00']);
+  });
+
   it('admin refund followed by its webhook echo sends exactly one email', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin', 'admin-echo@example.com');
@@ -851,6 +936,50 @@ describe('refund confirmation emails', () => {
     const refundEmails = await getRefundEmails(t, sellerEmail);
     expect(refundEmails).toHaveLength(1);
     expect(refundEmails[0]!.html).toContain('$10.00 USD');
+  });
+
+  it('a failed seller payout does not suppress a later genuine refund of the same amount', async () => {
+    const t = convexTest();
+    const sellerEmail = 'failed-payout-seller@example.com';
+    const sellerId = await createUser(t, 'Failed Payout Seller', sellerEmail);
+    const buyerId = await createUser(
+      t,
+      'Failed Payout Buyer',
+      'failed-payout-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Failed Payout Event',
+      resaleEnabled: true,
+    });
+    const orderId = await settlePaidOrder(t, sellerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'failed_payout',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: tickets[0]!._id,
+      eventId,
+      sellerId,
+      buyerId,
+      status: 'completed',
+      sellerRefundAmountCents: 2250,
+      resaleFeeCents: 250,
+      sellerRefundState: 'failed',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
+      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    });
+
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2250,
+      stripeRefundId: 're_failed_payout_genuine',
+      ledgerRefundAmountCents: 2250,
+    });
+
+    expect(await getRefundEmails(t, sellerEmail)).toHaveLength(1);
   });
 
   it('genuine refunds on orders with settled resale history still email', async () => {

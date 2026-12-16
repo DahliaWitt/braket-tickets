@@ -1088,12 +1088,25 @@ export async function applyExternalRefundHandler(
   // phantom delta (cumulative minus a ledger that lacks it). The per-order
   // confirmation watermark records the highest cumulative total already
   // confirmed, so the late webhook confirms nothing new and sends nothing.
+  //
+  // The reverse also happens: two admin refunds started concurrently both
+  // snapshot the same pre-refund total, so the second one's cumulative is
+  // stale even though its own refund is new money. The ledger total after
+  // this application's append (individual refund amounts, deduped per
+  // Stripe refund id) is a floor on what Stripe has returned, so the
+  // confirmed total is the larger of the two.
   const confirmedBefore = Math.max(
     previousRefundedAmount,
     await loadRefundConfirmationWatermark(ctx, order._id),
   );
-  const confirmedDelta = Math.max(0, nextRefundedAmount - confirmedBefore);
-  await advanceRefundConfirmationWatermark(ctx, order._id, nextRefundedAmount);
+  const ledgerRefundedAfter =
+    (await loadOrderFinancial(ctx.db, order._id))?.refundedAmountCents ?? 0;
+  const confirmedAfter = Math.max(
+    nextRefundedAmount,
+    Math.min(order.amountCents, ledgerRefundedAfter),
+  );
+  const confirmedDelta = Math.max(0, confirmedAfter - confirmedBefore);
+  await advanceRefundConfirmationWatermark(ctx, order._id, confirmedAfter);
   const shouldSendConfirmation =
     ticketsToRefund.length > 0 ||
     (confirmedDelta > 0 &&
@@ -1111,8 +1124,11 @@ export async function applyExternalRefundHandler(
       // application of the SAME Stripe refund that cancels additional
       // tickets (a force refund whose webhook echo landed first and only
       // cancelled the valid tickets) sends corrective copy instead of
-      // being suppressed as a duplicate.
-      refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${alreadyRefundedCount + ticketsToRefund.length}`,
+      // being suppressed as a duplicate. The confirmed cumulative amount is
+      // part of it too: an echo of one refund can carry another, not yet
+      // seen refund's money in its cumulative total, and that new money
+      // must not be dropped as a duplicate of the first refund's email.
+      refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${alreadyRefundedCount + ticketsToRefund.length}-cum-${confirmedAfter}`,
       refundedAmountCents: confirmedDelta,
       ticketsRefunded: ticketsToRefund.length,
       // Paid orders are "complete" once every cent is back, even if a
@@ -1120,7 +1136,7 @@ export async function applyExternalRefundHandler(
       // complete once every remaining active ticket is cancelled.
       isFullRefund:
         order.amountCents > 0
-          ? nextRefundedAmount >= order.amountCents
+          ? confirmedAfter >= order.amountCents
           : ticketsToRefund.length >= activeTickets.length,
     });
   }
@@ -1143,9 +1159,9 @@ const RESALE_LISTING_SCAN_LIMIT = 20;
  * resale seller payouts on the order's tickets. Used to recognize
  * seller-payout refunds arriving via `charge.refunded` before the resale
  * settlement records its financial event (after settlement, the ledger
- * early-return handles it). Only listings with status 'completed' and an
- * unsettled sellerRefundState count, so genuine external refunds on orders
- * with settled resale history still email.
+ * early-return handles it). Only listings with status 'completed' and a
+ * sellerRefundState of 'pending' or 'retrying' count, so genuine external
+ * refunds on orders with settled or failed resale payouts still email.
  *
  * `charge.refunded` totals are cumulative, so when two payouts for the same
  * seller order are both unseen (or their webhooks arrive out of order), one
@@ -1168,9 +1184,13 @@ async function matchesInFlightResaleSellerPayout(
       RESALE_LISTING_SCAN_LIMIT,
     );
     for (const listing of listings) {
+      // Only payouts that can still land in Stripe count: 'completed' is
+      // already on the ledger, and 'failed' is terminal (no further
+      // attempts), so neither can explain this refund.
       if (
         listing.status === 'completed' &&
-        listing.sellerRefundState !== 'completed' &&
+        (listing.sellerRefundState === 'pending' ||
+          listing.sellerRefundState === 'retrying') &&
         listing.sellerRefundAmountCents !== undefined &&
         listing.sellerRefundAmountCents > 0
       ) {

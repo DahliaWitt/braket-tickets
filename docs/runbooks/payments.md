@@ -249,65 +249,89 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 ### Buyer refund confirmation email
 
-Every applied refund enqueues one buyer confirmation from
-`applyExternalRefundHandler` in
-[orders/\_impl/core_handlers.ts](../../backend/convex/orders/_impl/core_handlers.ts) —
-this covers admin refunds (standard, force-all, single ticket), zero-dollar
-free-ticket cancellations, and external Stripe-dashboard refunds reconciled by
-the `charge.refunded` webhook.
+Refunds applied through `applyExternalRefundHandler` in
+[orders/\_impl/core_handlers.ts](../../backend/convex/orders/_impl/core_handlers.ts)
+send the buyer a confirmation. That covers admin refunds (standard,
+force-all, single ticket), zero-dollar free-ticket cancellations, and
+external Stripe-dashboard refunds reconciled by the `charge.refunded`
+webhook. Late-invalid auto-refunds (`orders/core:markLateInvalidRefunded`)
+do not go through this handler and send no refund confirmation.
 
 - The email reports the state transition the application performed: the
   newly-confirmed refunded amount and the tickets cancelled by that
-  application. "Newly confirmed" is measured against the higher of the
-  ledger's refunded total and the order's row in
-  `refundConfirmationWatermarks` (the highest Stripe cumulative
-  `amount_refunded` already confirmed). Out-of-order webhook delivery of
-  partial refunds therefore produces one coherent email carrying the full
-  delta, and the late stale webhook sends nothing, even when the refunds
-  have different amounts.
+  application.
+- "Confirmed before" is the higher of the ledger's refunded total and the
+  order's row in `refundConfirmationWatermarks` (the highest total already
+  confirmed). "Confirmed after" is the higher of the Stripe cumulative
+  `amount_refunded` passed in and the ledger total after this application's
+  own ledger row is appended. Both sides matter:
+  - A late webhook for an earlier partial refund carries a stale, smaller
+    cumulative total. It confirms nothing new and sends nothing, even when
+    the refunds have different amounts.
+  - Two admin refunds started at the same time both snapshot the same
+    pre-refund total. The second one still confirms its own money, because
+    its ledger row raises the ledger total.
+- Full vs partial in the subject is money-based for paid orders (full once
+  "confirmed after" reaches the order amount, even if a checked-in ticket
+  survives) and ticket-based for free orders.
 - Delivery uses `source: 'refund'` with a
-  `sourceId: {orderId}:{stripeRefundId|zero}-tickets-{N}` discriminator,
-  where N is the cumulative cancelled-ticket count after the application.
-- Duplicate suppression is an `emailDedup` row keyed
-  `refund-confirmation-{orderId}-{stripeRefundId|zero}-tickets-{N}`. Exact
-  duplicates (webhook redelivery, mutation retries, an admin action's own
-  webhook echo) send exactly one email; a same-refund application that
-  cancels additional tickets (a force refund whose echo landed first) gets
-  a distinct N and sends corrective copy.
-- Email problems never block or roll back refund state: a missing recipient
-  or render error is logged under the `payments` scope and skipped without
-  consuming the dedup slot. An enqueue error releases the just-inserted
-  dedup row in the same transaction and parks the rendered email in the
-  `refundConfirmationRetries` table. The `retry pending refund
-confirmations` cron ([crons.ts](../../backend/convex/crons.ts), every 15
-  minutes) re-enqueues parked rows through
+  `sourceId: {orderId}:{stripeRefundId|zero}-tickets-{N}-cum-{C}`
+  discriminator. N is the cumulative cancelled-ticket count after the
+  application and C is "confirmed after" in cents.
+  - A same-refund application that cancels additional tickets (a force
+    refund whose echo landed first) gets a distinct N and sends corrective
+    copy.
+  - An echo whose cumulative total also carries another, not-yet-seen refund
+    gets a distinct C and confirms that extra money.
+- Duplicate suppression:
+  - Exact repeats (webhook redelivery, mutation retries, an admin action's
+    own webhook echo) confirm no new money and cancel no tickets, so they
+    send nothing. This holds for as long as Stripe redelivers, because it
+    comes from the ledger and the watermark.
+  - An `emailDedup` row keyed `refund-confirmation-{orderId}-{discriminator}`
+    additionally guards against concurrent duplicates. Those rows are pruned
+    after 24 hours (`cleanup stale email dedup keys` cron).
+- Email problems never block or roll back refund state:
+  - A missing recipient, missing event, or render error is logged under the
+    `payments` scope and the email is not sent. It is not retried
+    automatically, and the order's watermark still advances, so a later
+    refund does not resend that amount.
+  - An enqueue error releases the just-inserted dedup row in the same
+    transaction and parks the rendered email in the
+    `refundConfirmationRetries` table.
+  - Delivery failures after a successful enqueue are recorded in
+    `emailDeliveryFailures` with `source === 'refund'` and use the critical
+    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+- Parked emails are re-sent by the `retry pending refund confirmations`
+  cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
   `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,
-  re-checking the original dedup key so nothing is sent twice, and deletes
-  each row once it enqueues. Delivery failures after a successful enqueue
-  are recorded in `emailDeliveryFailures` with `source === 'refund'` and
-  use the critical Gmail SMTP fallback (see
-  [email-delivery.md](email-delivery.md)).
+  re-checks each row's original dedup key, and deletes each row once it
+  enqueues.
 - A parked row stops being retried automatically once `attempts` reaches
   `REFUND_CONFIRMATION_MAX_ATTEMPTS` in
-  [lib/orders/refund_confirmation.ts](../../backend/convex/lib/orders/refund_confirmation.ts);
-  the cron logs `Refund confirmation retries exhausted; operator action
-required` under the `payments` scope. Check the row's `lastError`, fix
-  the cause, then force one retry by passing the row's `_id` as `retryId`
-  to `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
+  [lib/orders/refund_confirmation.ts](../../backend/convex/lib/orders/refund_confirmation.ts).
+  The cron then logs `Refund confirmation retries exhausted; operator action
+required` under the `payments` scope. To recover:
+  1. Check the row's `lastError` and fix the cause.
+  2. Force one retry by passing the row's `_id` as `retryId` to
+     `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
+  3. Exhausted rows keep the recipient address and rendered email until they
+     are retried or deleted, so do not leave them in place.
 - Money-only refunds fully explained by in-flight resale seller payouts send
-  no email. In-flight payouts are `completed` listings on the order's
-  tickets whose `sellerRefundState` is not yet `completed`; the refund is
-  suppressed when its newly-confirmed amount equals the
-  `sellerRefundAmountCents` of one of them or the sum of several (Stripe's
-  cumulative total can cover two unseen payouts at once). Seller proceeds
-  are paid as a Stripe refund against the seller's original order, and this
-  rule keeps the seller from receiving a "refund" confirmation for a
-  successful sale when the webhook races ahead of the resale settlement.
-  Genuine refunds on orders with settled resale history, and refunds that
-  cancel tickets, still email normally.
-- Full vs partial in the subject is money-based for paid orders (full once
-  every cent is returned, even if a checked-in ticket survives) and
-  ticket-based for free orders.
+  no email.
+  - In-flight payouts are `completed` listings on the order's tickets whose
+    `sellerRefundState` is `pending` or `retrying`.
+  - The refund is suppressed when its newly-confirmed amount equals the
+    `sellerRefundAmountCents` of one of them, or the sum of several.
+    Stripe's cumulative total can cover two unseen payouts at once.
+  - Seller proceeds are paid as a Stripe refund against the seller's
+    original order. This rule keeps the seller from receiving a "refund"
+    confirmation for a successful sale when the webhook races ahead of the
+    resale settlement.
+  - Genuine refunds still email normally on orders whose resale payouts are
+    settled (`completed`) or `failed`, and so do refunds that cancel tickets.
+  - A genuine money-only refund that happens to equal an in-flight payout
+    amount is also suppressed.
 - Free orders get cancellation framing instead of refund framing: subject
   `Your ticket(s) for {event} was/were cancelled`, no refund vocabulary
   anywhere in the message. No money moved, so a "refund" subject would read
