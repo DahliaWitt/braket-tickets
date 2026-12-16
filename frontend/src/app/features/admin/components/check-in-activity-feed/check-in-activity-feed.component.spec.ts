@@ -73,7 +73,6 @@ describe('CheckInActivityFeedComponent', () => {
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

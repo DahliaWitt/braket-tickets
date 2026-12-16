@@ -52,7 +52,6 @@ describe('auth password reset callback', () => {
   let originalAuthBaseUrl: string | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     originalIsTest = process.env.IS_TEST;
     originalResendApiKey = process.env.RESEND_API_KEY;
     originalSmtpUser = process.env.SMTP_USER;
@@ -444,7 +443,6 @@ describe('haveIBeenPwned plugin registration', () => {
   }
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
     delete process.env.IS_TEST;
     delete process.env.AUTH_HIBP_DISABLED;
@@ -517,7 +515,6 @@ describe('password change route boundary', () => {
   const originalEnv = {...process.env};
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
     process.env.IS_TEST = 'true';
   });

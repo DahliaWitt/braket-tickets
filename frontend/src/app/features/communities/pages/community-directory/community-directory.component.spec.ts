@@ -417,7 +417,6 @@ async function setupRelationshipError() {
 describe('CommunityDirectoryComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-    vi.clearAllMocks();
   });
 
   it('should create', async () => {

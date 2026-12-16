@@ -15,7 +15,6 @@ describe('ResaleService', () => {
 
   beforeEach(() => {
     convexMock = createMockConvexClient();
-    vi.clearAllMocks();
 
     TestBed.configureTestingModule({
       providers: [ResaleService, {provide: CONVEX, useValue: convexMock}],

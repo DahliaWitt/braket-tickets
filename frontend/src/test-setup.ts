@@ -17,62 +17,6 @@ beforeEach(() => {
   resetMockAuthClient(sharedMockAuthClient);
 });
 
-function createMemoryStorage(): Storage {
-  const storage = new Map<string, string>();
-
-  return {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      storage.set(key, String(value));
-    },
-    removeItem: (key: string) => {
-      storage.delete(key);
-    },
-    clear: () => {
-      storage.clear();
-    },
-    get length() {
-      return storage.size;
-    },
-    key: (index: number) => [...storage.keys()][index] ?? null,
-  };
-}
-
-// Fix Node.js 22+ native storage overriding jsdom's implementation.
-// Accessing the native localStorage/sessionStorage getters without
-// `--localstorage-file` emits a warning in this runtime, so install memory
-// storage directly instead of probing either window or globalThis first.
-//
-// Known issue — can be removed once resolved upstream:
-//   https://github.com/nodejs/node/issues/60303
-//   https://github.com/vitest-dev/vitest/issues/8757
-if (typeof window !== 'undefined') {
-  const localStorageShim = createMemoryStorage();
-  const sessionStorageShim = createMemoryStorage();
-
-  Object.defineProperty(window, 'localStorage', {
-    value: localStorageShim,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: localStorageShim,
-    writable: true,
-    configurable: true,
-  });
-
-  Object.defineProperty(window, 'sessionStorage', {
-    value: sessionStorageShim,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    value: sessionStorageShim,
-    writable: true,
-    configurable: true,
-  });
-}
-
 // Mock matchMedia for JSDOM - BraDarkMode service requires it
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

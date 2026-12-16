@@ -97,7 +97,6 @@ describe('stripe_actions V2 connect management', () => {
   const originalAllowLocalhostCors = process.env['ALLOW_LOCALHOST_CORS'];
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env['STRIPE_SECRET_KEY'] = 'sk_test_fake';
 
     v2AccountsCreateMock.mockResolvedValue({id: 'acct_mock'});
