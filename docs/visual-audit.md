@@ -74,11 +74,11 @@ pnpm test:e2e:run -- frontend/e2e/audit/audit.e2e-spec.ts --grep "Event Manageme
 
 All paths are relative to `frontend/` (the Playwright working directory):
 
-| Path | Contents |
-|------|----------|
-| `e2e/audit/screenshots/` | Full-page PNG screenshots — one per route × viewport × theme |
+| Path                                       | Contents                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| `e2e/audit/screenshots/`                   | Full-page PNG screenshots — one per route × viewport × theme      |
 | `e2e/audit/reports/audit-<timestamp>.html` | Self-contained HTML report with embedded screenshots and findings |
-| `e2e/audit/reports/audit-<timestamp>.json` | Machine-readable JSON of the same data |
+| `e2e/audit/reports/audit-<timestamp>.json` | Machine-readable JSON of the same data                            |
 
 Open the HTML report in a browser:
 
@@ -108,6 +108,7 @@ All interactive elements (`button`, `a[href]`, `input`, `select`, `textarea`, `[
 - **All other interactive elements**: minimum 24 × 24 px — severity `serious` if below 16 px, `moderate` otherwise
 
 Exceptions are applied per the WCAG 2.5.8 spec:
+
 - Inline text links inside `<p>`, `<li>`, `<td>`, and similar prose elements are exempt
 - Elements that pass the spacing exception (no neighbor target overlaps within 24 px) are exempt
 - Visually hidden and sr-only elements are skipped
@@ -117,6 +118,7 @@ Exceptions are applied per the WCAG 2.5.8 spec:
 Finds layout elements (`section`, `nav`, `header`, `div`, etc.) whose bounding box extends past the viewport width. Catches fixed-width children that cause unwanted horizontal scroll on mobile. Severity: `serious`.
 
 Smart exclusions prevent noise:
+
 - Elements with CSS `transform` or `translate` (off-screen drawers, slide-overs)
 - Elements inside `overflow-x: auto/scroll` containers (intentional scroll regions)
 
@@ -142,7 +144,7 @@ JavaScript errors logged to the browser console during the page load are collect
 
 ### LLM design review (optional)
 
-When an LLM provider is configured, the full-page screenshot is sent with the contents of `.impeccable.md` (the project design spec) as context. The model returns:
+When an LLM provider is configured, the full-page screenshot is sent with the contents of `PRODUCT.md` and `DESIGN.md` (the product and design specs impeccable reads) as context. The model returns:
 
 - An `overallScore` (1–10)
 - A `summary` paragraph
@@ -152,11 +154,11 @@ Findings are tagged `llm-design-review` in the report. The LLM score appears as 
 
 Provider configuration:
 
-| Environment variable | Effect |
-|----------------------|--------|
-| `AUDIT_LLM_PROVIDER=openrouter` (default) | Uses Gemini via OpenRouter. Requires `OPENROUTER_API_KEY`. |
-| `AUDIT_LLM_PROVIDER=claude` | Uses `claude-sonnet-4-6` via the Anthropic SDK. Requires `ANTHROPIC_API_KEY`. |
-| `AUDIT_LLM_PROVIDER=skip` | No LLM calls. Screenshots and deterministic checks only. |
+| Environment variable                      | Effect                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| `AUDIT_LLM_PROVIDER=openrouter` (default) | Uses Gemini via OpenRouter. Requires `OPENROUTER_API_KEY`.                    |
+| `AUDIT_LLM_PROVIDER=claude`               | Uses `claude-sonnet-4-6` via the Anthropic SDK. Requires `ANTHROPIC_API_KEY`. |
+| `AUDIT_LLM_PROVIDER=skip`                 | No LLM calls. Screenshots and deterministic checks only.                      |
 
 ## False positives — read this before acting on findings
 
@@ -181,12 +183,14 @@ Scores vary across runs with no code changes. A score of 6 on one run and 8 on t
 The report opens to a sticky header showing summary statistics: total routes audited, total findings, and counts broken down by severity (critical, serious, moderate, minor). If LLM scoring was enabled, an average design score is shown.
 
 Below the header is a filter bar. Use the buttons to narrow cards by:
+
 - **Viewport**: desktop / mobile
 - **Theme**: dark / light
 - **Role**: anon / user / communityAdmin / rootAdmin / scanner
 - **Severity**: show only cards that contain at least one finding of the selected level
 
 Each route card shows:
+
 - Route label, path, viewport, theme, and role badges
 - A severity summary row (count of findings per level)
 - A thumbnail screenshot (click to expand to full-screen overlay)

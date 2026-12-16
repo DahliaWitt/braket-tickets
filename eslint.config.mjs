@@ -30,6 +30,7 @@ const IGNORE_PATTERNS = [
   'frontend/src/**/*.stories.ts',
   '.agent/**',
   '.claude/**',
+  '.agents/skills/**',
   '.opencode/**',
   '.worktrees/**',
   '.gts_build/**',

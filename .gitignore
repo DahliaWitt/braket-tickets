@@ -117,3 +117,7 @@ convex-local-backend-x86_64-unknown-linux-gnu.zip
 docs/plans/
 
 prod-backups/
+
+# impeccable: local overrides and the downloaded engine binary
+.impeccable/config.local.json
+.agents/skills/impeccable/scripts/bin/
