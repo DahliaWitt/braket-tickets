@@ -17,6 +17,8 @@ describe('delegate guest-list routes', () => {
   };
   const tokens = {
     captureCredentialFromFragment: vi.fn(),
+    getPending: vi.fn((): string | null => null),
+    clearPending: vi.fn(),
     getMostRecent: vi.fn(),
     rememberResolvedAssignment: vi.fn(),
     forget: vi.fn(),

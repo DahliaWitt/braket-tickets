@@ -2,6 +2,7 @@ import '../../../test-setup';
 import {describe, expect, it, vi} from 'vitest';
 import {
   forgetAllGuestListCredentials,
+  GUEST_LIST_PENDING_TOKEN_SESSION_KEY,
   GUEST_LIST_RECENT_ASSIGNMENT_STORAGE_KEY,
   GUEST_LIST_TOKEN_STORAGE_PREFIX,
   guestListTokenStorageKey,
@@ -18,6 +19,7 @@ describe('guest-list credential storage', () => {
     const storage = {
       removeLocalStorageItemsWithPrefix: vi.fn(),
       removeLocalStorageItem: vi.fn(),
+      removeSessionStorageItem: vi.fn(),
     };
 
     forgetAllGuestListCredentials(storage);
@@ -27,6 +29,9 @@ describe('guest-list credential storage', () => {
     );
     expect(storage.removeLocalStorageItem).toHaveBeenCalledWith(
       GUEST_LIST_RECENT_ASSIGNMENT_STORAGE_KEY,
+    );
+    expect(storage.removeSessionStorageItem).toHaveBeenCalledWith(
+      GUEST_LIST_PENDING_TOKEN_SESSION_KEY,
     );
   });
 });

@@ -94,6 +94,8 @@ describe('GuestListManageComponent', () => {
   };
   const tokens = {
     captureCredentialFromFragment: vi.fn(),
+    getPending: vi.fn((): string | null => null),
+    clearPending: vi.fn(),
     getMostRecent: vi.fn(),
     rememberResolvedAssignment: vi.fn(),
     forget: vi.fn(),
@@ -132,6 +134,7 @@ describe('GuestListManageComponent', () => {
     localStorage.clear();
     authUser.set({_id: 'user-1'});
     authSettled.set(true);
+    tokens.getPending.mockReturnValue(null);
     delegate.getView.mockResolvedValue(availableView);
     delegate.authorizeToken.mockResolvedValue({status: 'available'});
     delegate.claimSignedIn.mockResolvedValue({status: 'available'});
@@ -409,6 +412,41 @@ describe('GuestListManageComponent', () => {
 
     expect(tokens.forget).not.toHaveBeenCalled();
     expect(await harness.getLoadFailureText()).not.toBeNull();
+  });
+
+  it('resumes a pending emailed link after a reload that followed a retry', async () => {
+    tokens.captureCredentialFromFragment.mockReturnValue(null);
+    tokens.getPending.mockReturnValue('pending-secret');
+    tokens.getMostRecent.mockReturnValue({
+      assignmentId: 'assignment-old',
+      token: 'older-secret',
+    });
+    await create(null);
+    await fixture.whenStable();
+
+    expect(delegate.authorizeToken).toHaveBeenCalledWith('pending-secret');
+    expect(tokens.rememberResolvedAssignment).toHaveBeenCalledWith(
+      'assignment-1',
+      'pending-secret',
+    );
+  });
+
+  it('drops a pending emailed link once the server says it is unavailable', async () => {
+    tokens.captureCredentialFromFragment.mockReturnValue('dead-secret');
+    delegate.authorizeToken.mockResolvedValueOnce({status: 'unavailable'});
+    await create(null);
+    await fixture.whenStable();
+
+    expect(tokens.clearPending).toHaveBeenCalled();
+  });
+
+  it('shows a terminal state when auth settles without a signed-in account', async () => {
+    authUser.set(null);
+    await create('assignment-1');
+    await fixture.whenStable();
+
+    expect(delegate.claimSignedIn).not.toHaveBeenCalled();
+    expect(await harness.getUnavailableText()).not.toBeNull();
   });
 
   it('disables additions at quota while leaving removal available', async () => {

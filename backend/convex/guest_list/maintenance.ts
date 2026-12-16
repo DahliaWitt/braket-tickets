@@ -248,7 +248,11 @@ export const recordBackfillVerification = internalMutation({
           );
           return true;
         }
-        return stats !== null && countersMatch(stats, outcome.counters);
+        // A countable event without a stats row is consistent: the first
+        // guest-list write initializes it from the roster
+        // (getOrCreateGuestListEventStats). Events created after the backfill
+        // have none until then.
+        return stats === null || countersMatch(stats, outcome.counters);
       }),
     );
     const valid =

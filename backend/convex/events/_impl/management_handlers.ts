@@ -183,6 +183,8 @@ async function deleteImportedEntriesForEvent(
  * Deletes the event's guest-list assignments (delegate name, email and token
  * digest) and its counter snapshot. Audit rows stay for their retention
  * window and are removed by `guest_list/maintenance.cleanupAuditEvents`.
+ * `guests` rows (including holder admissions and their `sourceDisplayName`)
+ * are not deleted here, matching how event removal has always treated guests.
  */
 async function deleteGuestListRowsForEvent(
   db: EventCleanupDb,
@@ -250,13 +252,12 @@ async function runEventRemovalCleanupBatch(
     db,
     eventId,
   );
-  const hasMoreGuestListRows = await deleteGuestListRowsForEvent(db, eventId);
-  return (
-    hasMoreOpenOrders ||
-    hasMoreReleasedOrders ||
-    hasMoreImportedEntries ||
-    hasMoreGuestListRows
-  );
+  if (hasMoreOpenOrders || hasMoreReleasedOrders || hasMoreImportedEntries) {
+    return true;
+  }
+  // Last, so these rows are only removed once every other check and cleanup
+  // has passed. Usually it fits in the same transaction as the final delete.
+  return await deleteGuestListRowsForEvent(db, eventId);
 }
 
 async function runGatedManagementAction<T>(

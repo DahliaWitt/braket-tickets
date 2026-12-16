@@ -73,10 +73,11 @@ export class GuestListManageComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly auth = inject(AuthService);
   /** Signed-in account for `/guest-lists/:assignmentId`; null until settled. */
+  /** undefined while auth settles; null once settled without a user. */
   private readonly signedInOwner = computed(() =>
-    this.auth.authSettled() ? (this.auth.user()?._id ?? null) : null,
+    this.auth.authSettled() ? (this.auth.user()?._id ?? null) : undefined,
   );
-  private loadedOwner: string | null = null;
+  private loadedOwner: string | null | undefined = undefined;
   private readonly guestListHeading = viewChild<
     unknown,
     ElementRef<HTMLElement>
@@ -89,7 +90,7 @@ export class GuestListManageComponent implements OnInit {
     this.route.snapshot.paramMap.get('assignmentId');
   private fragmentToken = this.routeAssignmentId
     ? null
-    : this.tokens.captureCredentialFromFragment();
+    : (this.tokens.captureCredentialFromFragment() ?? this.tokens.getPending());
 
   readonly loading = signal(true);
   readonly unavailable = signal(false);
@@ -173,8 +174,13 @@ export class GuestListManageComponent implements OnInit {
     if (!this.routeAssignmentId) void this.initializeAccess();
   }
 
-  private onSignedInOwnerChange(owner: string | null): void {
-    if (!this.routeAssignmentId || owner === this.loadedOwner) return;
+  private onSignedInOwnerChange(owner: string | null | undefined): void {
+    if (
+      !this.routeAssignmentId ||
+      owner === undefined ||
+      owner === this.loadedOwner
+    )
+      return;
     this.loadedOwner = owner;
     ++this.accessGeneration;
     ++this.reloadGeneration;
@@ -187,8 +193,14 @@ export class GuestListManageComponent implements OnInit {
     this.actionNotice.set(null);
     this.unavailable.set(false);
     this.loadFailure.set(false);
-    this.loading.set(true);
-    if (owner) void this.initializeAccess();
+    if (owner) {
+      this.loading.set(true);
+      void this.initializeAccess();
+    } else {
+      // Settled with no signed-in account: a terminal state, not a spinner.
+      this.loading.set(false);
+      this.unavailable.set(true);
+    }
   }
 
   private async initializeAccess(): Promise<void> {
@@ -239,6 +251,7 @@ export class GuestListManageComponent implements OnInit {
 
   private showUnavailable(): void {
     this.forgetActiveCredential();
+    this.tokens.clearPending();
     this.access = null;
     this.activeToken = null;
     this.storedAssignmentId = null;
@@ -576,6 +589,7 @@ export class GuestListManageComponent implements OnInit {
     const assignmentId =
       this.view()?.assignment.assignmentId ?? this.storedAssignmentId;
     if (assignmentId) this.tokens.forget(assignmentId);
+    this.tokens.clearPending();
     this.access = null;
     this.activeToken = null;
     this.fragmentToken = null;

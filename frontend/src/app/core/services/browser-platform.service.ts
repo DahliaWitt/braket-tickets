@@ -138,6 +138,14 @@ export class BrowserPlatformService {
     }
   }
 
+  removeSessionStorageItem(key: string): void {
+    try {
+      this.sessionStorageRef?.removeItem(key);
+    } catch (error: unknown) {
+      logger.warn('sessionStorage.removeItem failed', {key, error});
+    }
+  }
+
   reload(): void {
     this.windowRef?.location.reload();
   }

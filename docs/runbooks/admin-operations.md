@@ -336,13 +336,16 @@ the address unlinks the hidden account identity, and “Use email only” does s
 explicitly. Search results remain a native list of buttons rather than an
 incomplete listbox widget. Reducing a grant below usage or revoking an
 assignment preserves every existing guest and its snapshotted
-source attribution, and those guests' tickets are still delivered (including
-an organizer email correction after revocation). An assignment holder gets
-their own admission unless the event already has an organizer guest row or an
+source attribution. Tickets for guests the delegate added are still delivered
+after revocation, including after an organizer email correction. The holder's
+own admission ticket is not: revoking stops it, like the invite email. An
+assignment holder gets their own admission unless they already hold a valid
+ticket for the event, or the event already has an organizer guest row or an
 earlier assignment admission for that email. Another delegate's self-service
 guest with the same email does not count. Deleting an event deletes its
-assignments and `guestListEventStats` row. Its audit events stay until the
-retention cleanup. Revocation immediately ends both signed-in and emailed-link
+assignments and `guestListEventStats` row as the last cleanup step. Its
+`guests` rows and audit events stay; audit events are removed by the retention
+cleanup. Revocation immediately ends both signed-in and emailed-link
 access. Organizer edits to a self-service guest keep the source attribution and
 require a valid email; changing that email queues a fresh ticket for the
 corrected recipient. Organizer removal of a self-service guest uses the same
@@ -477,7 +480,10 @@ or either completed scan found a mismatch. Re-run
 `recordBackfillVerification` after correcting a mismatch to start a fresh
 authoritative scan. Starting a run (no `runId`) clears both completion flags
 and `enabledAt`, so on a live deployment it disables the feature until the scan
-finishes and `enable` is run again. While it is off, delegate pages show a
+finishes and `enable` is run again. Events with no `guestListEventStats` row
+yet (for example, created after the backfill with no guest-list activity)
+pass verification, because the first guest-list write counts that row from the
+roster. While it is off, delegate pages show a
 retryable error and keep their saved links. If counters drift, run
 `guest_list/maintenance.reconcileEventCounters` with the affected `eventId`.
 Rollback is fail-closed: run `pnpm convex run guest_list/maintenance:disable`;

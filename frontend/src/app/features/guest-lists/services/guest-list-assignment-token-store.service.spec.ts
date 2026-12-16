@@ -8,7 +8,14 @@ import {GuestListAssignmentTokenStoreService} from './guest-list-assignment-toke
 describe('GuestListAssignmentTokenStoreService', () => {
   const calls: string[] = [];
   const storage = new Map<string, string>();
+  const session = new Map<string, string>();
   const browser = {
+    getSessionStorageItem: vi.fn((key: string) => session.get(key) ?? null),
+    setSessionStorageItem: vi.fn((key: string, value: string) => {
+      session.set(key, value);
+      return true;
+    }),
+    removeSessionStorageItem: vi.fn((key: string) => session.delete(key)),
     locationHash: vi.fn<() => string | null>(),
     replaceUrlWithoutHash: vi.fn(() => calls.push('scrub')),
     getLocalStorageItem: vi.fn((key: string) => storage.get(key) ?? null),
@@ -30,6 +37,7 @@ describe('GuestListAssignmentTokenStoreService', () => {
   beforeEach(() => {
     calls.length = 0;
     storage.clear();
+    session.clear();
     vi.clearAllMocks();
     browser.locationHash.mockReturnValue('#token=invite-secret');
 
@@ -85,5 +93,23 @@ describe('GuestListAssignmentTokenStoreService', () => {
 
     expect(service.get('assignment-1')).toBeNull();
     expect(service.getMostRecent()).toBeNull();
+  });
+  it('keeps a captured token for this tab until a definitive answer', () => {
+    const token = service.captureCredentialFromFragment();
+    expect(service.getPending()).toBe(token);
+    expect(storage.size).toBe(0);
+
+    service.rememberResolvedAssignment('assignment-1', token!);
+    expect(service.getPending()).toBeNull();
+
+    service.captureCredentialFromFragment();
+    service.clearPending();
+    expect(service.getPending()).toBeNull();
+  });
+
+  it('does not keep a pending token for a malformed fragment', () => {
+    browser.locationHash.mockReturnValue('#utm_source=email');
+    service.captureCredentialFromFragment();
+    expect(service.getPending()).toBeNull();
   });
 });

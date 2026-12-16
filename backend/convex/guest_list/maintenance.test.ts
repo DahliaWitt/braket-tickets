@@ -215,8 +215,19 @@ describe('guest-list verification with an uncountable event', () => {
         visibility: 'public',
       });
       await completeGatedMigrations(t);
+      await t.run(async (ctx) => {
+        await ctx.db.insert('guestListEventStats', {
+          eventId,
+          selfServiceGuestCount: 0,
+          activeGrantedSlots: 0,
+          activeArtistGuestCount: 0,
+          activeStaffGuestCount: 0,
+          activeAssignmentCount: 0,
+          // Wrong: the event has no guests.
+          totalGuestAdmissionCount: 3,
+        });
+      });
 
-      // No stats row was ever written for this countable event.
       await runVerification(t, [eventId]);
 
       const state = await t.query(
@@ -224,6 +235,35 @@ describe('guest-list verification with an uncountable event', () => {
         {},
       );
       expect(state?.guestCountBackfillComplete).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('accepts a countable event that has no stats row yet', async () => {
+    const t = convexTest();
+    vi.useFakeTimers();
+    try {
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: 'Created after backfill'},
+      );
+      await t.mutation(api.testing.events.seedEvent, {
+        title: 'New event without stats',
+        date: '2035-07-10T20:00:00.000Z',
+        price: 2000,
+        organizerId,
+        visibility: 'public',
+      });
+      await completeGatedMigrations(t);
+
+      await runVerification(t, []);
+
+      const state = await t.query(
+        internal.guest_list.maintenance.getFeatureState,
+        {},
+      );
+      expect(state?.guestCountBackfillComplete).toBe(true);
     } finally {
       vi.useRealTimers();
     }

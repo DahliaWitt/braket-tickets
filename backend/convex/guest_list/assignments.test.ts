@@ -742,6 +742,40 @@ describe('self-service guest-list assignments', () => {
     ).resolves.toBe(false);
   });
 
+  it('stops the holder admission ticket when the assignment is revoked', async () => {
+    const {t, manager, eventId} = await setup();
+    const assignment = await manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId,
+        role: 'artist',
+        displayName: 'Mistyped Holder',
+        email: 'mistyped-holder@example.com',
+        grantedSlots: 1,
+        idempotencyKey: 'mistyped',
+      },
+    );
+    const row = await t.run((ctx) =>
+      ctx.db.get('guestListAssignments', assignment.assignmentId),
+    );
+    const gate = {
+      guestId: row!.admissionGuestId!,
+      assignmentId: assignment.assignmentId,
+      eventId,
+      recipient: 'mistyped-holder@example.com',
+      sourceKind: 'assignment_admission' as const,
+    };
+    await expect(
+      t.query(internal.guest_list.invite_state.canDeliverAutomaticTicket, gate),
+    ).resolves.toBe(true);
+    await manager.mutation(api.guest_list.assignments.revoke, {
+      assignmentId: assignment.assignmentId,
+    });
+    await expect(
+      t.query(internal.guest_list.invite_state.canDeliverAutomaticTicket, gate),
+    ).resolves.toBe(false);
+  });
+
   it('gives a holder their own admission when only another delegate listed their email', async () => {
     const {t, manager, delegate, eventId, delegateId} = await setup();
     const first = await manager.mutation(api.guest_list.assignments.create, {

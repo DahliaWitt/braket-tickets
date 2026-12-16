@@ -1,6 +1,7 @@
 import {inject, Injectable} from '@angular/core';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {
+  GUEST_LIST_PENDING_TOKEN_SESSION_KEY,
   GUEST_LIST_RECENT_ASSIGNMENT_STORAGE_KEY,
   guestListTokenStorageKey,
 } from '@/core/services/guest-list-credential-storage';
@@ -23,7 +24,25 @@ export class GuestListAssignmentTokenStoreService {
     )
       .get('token')
       ?.trim();
-    return token || null;
+    if (!token) return null;
+    // The URL no longer carries it, so keep it for this tab until the server
+    // gives a definitive answer; a reload after a transient failure resumes.
+    this.browser.setSessionStorageItem(
+      GUEST_LIST_PENDING_TOKEN_SESSION_KEY,
+      token,
+    );
+    return token;
+  }
+
+  /** A fragment token captured in this tab that is still awaiting an answer. */
+  getPending(): string | null {
+    return this.browser.getSessionStorageItem(
+      GUEST_LIST_PENDING_TOKEN_SESSION_KEY,
+    );
+  }
+
+  clearPending(): void {
+    this.browser.removeSessionStorageItem(GUEST_LIST_PENDING_TOKEN_SESSION_KEY);
   }
 
   get(assignmentId: string): string | null {
@@ -42,6 +61,7 @@ export class GuestListAssignmentTokenStoreService {
   }
 
   rememberResolvedAssignment(assignmentId: string, token: string): void {
+    this.clearPending();
     this.browser.setLocalStorageItem(
       guestListTokenStorageKey(assignmentId),
       token,
