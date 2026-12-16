@@ -32,7 +32,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `pnpm lint` runs scripts/check-ifttt-diff.ts, which diffs from
+          # `pnpm lint` (via lint:ifttt) runs scripts/check-ifttt-diff.ts, which diffs from
           # merge-base(HEAD, BASE_SHA). A depth-1 clone has neither, so the check fails.
           fetch-depth: 0
       - name: Setup pnpm + Node
@@ -83,8 +83,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
-      - name: Unit tests (frontend selector)
-        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts
+      - name: Unit tests (CI scripts)
+        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/check-ifttt-diff.test.ts
       - name: Unit tests (frontend)
         id: frontend_tests
         # On normal PRs targeting develop, runs affected specs via `vitest related`

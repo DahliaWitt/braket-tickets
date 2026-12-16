@@ -98,14 +98,19 @@ How PRs enter the `develop` merge queue:
 
 1. Open the PR against `develop`. Human and agent PRs stay idle until a maintainer signs off.
 2. Sign off by ticking the checkbox in Mergify's PR comment or commenting `@mergifyio queue`. Renovate's five safe minor/patch groups enter the queue automatically via `auto_merge_conditions` matching their `renovate/*` branch names.
-3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks and dynamic batching (`min: 1`, `max: 5`, `batch_max_wait_time: 1 min`), bisects failed batches automatically, and squash-merges using `pr-title` with an empty commit body to preserve the Release Please contract.
+3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks, and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
+
+Two ordered `queue_rules` lanes handle `develop`:
+
+- **`deps` lane (matched first):** Matches `author = renovate[bot]` or PR titles matching `^chore\(deps(-dev)?\):`. Uses `merge_method: merge-batch`, `branch_protection_injection_mode: queue`, `commit_message_format` (`title: pr-title`, `body: empty`), `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 2 min`. Because `-conflict` is omitted from `auto_merge_conditions`, `merge_protections`, and `deps.queue_conditions`, conflicting Renovate and dependency PRs can still enter the queue so `conflict_resolvers: [{auto: true}]` resolves `package.json` and `pnpm-lock.yaml` conflicts directly inside the batch branch. Keeping `branch_protection_injection_mode: queue` keeps E2E and all required checks running on individual PRs before queueing. Because `release-please-config.json` hides `chore` commits, `merge-batch` merge commits do not pollute Release Please changelogs.
+- **`develop` lane (fallback):** Matches all non-dependency PRs. Keeps `merge_method: squash`, `-conflict`, `pr-title` with an empty commit body, `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 1 min`, so Release Please changelogs stay clean and solo PRs merge without waiting 2 minutes.
 
 Security and approval rules enforced by `.github/mergify.yml`:
 
 - External and fork pull requests (any PR with `from-fork` or authored by someone other than `DahliaWitt` or `renovate[bot]`) require at least one approving review from a maintainer (`#approved-reviews-by >= 1`) before they can enter the queue or merge.
 - `queue`, `requeue`, and `dequeue` commands (and Mergify's PR checkbox) require `sender-permission >= write`.
-- PRs that are draft, have merge conflicts, carry the `in-progress` label, or have requested changes (`#changes-requested-reviews-by > 0`) are blocked from queueing and merging.
-- `conflict_resolvers` (`auto: true`, preview) resolves structural conflicts with `develop` (including `pnpm-lock.yaml`, `package.json`, TypeScript, JSON, Markdown, and workflow files) by pushing a resolved merge commit onto non-Renovate PR branches; real overlapping edits still require manual resolution.
+- PRs that are draft, carry the `in-progress` label, or have requested changes (`#changes-requested-reviews-by > 0`) are blocked globally by `merge_protections` and both queue lanes. Merge conflicts (`-conflict`) block the `develop` squash lane only, not the `deps` lane.
+- `conflict_resolvers` (`auto: true`, preview) resolves structural conflicts with `develop` (including `pnpm-lock.yaml`, `package.json`, TypeScript, JSON, Markdown, and workflow files) directly inside the `deps` `merge-batch` branch without pushing back to Renovate or PR branches. Real overlapping edits still fail batching, dequeue the PR, and require manual resolution.
 
 **Why `strict: false` stays on `develop`:** GitHub's "Require branches to be up to date before merging" (`strict: true`) blocks Mergify's batched and speculative draft-PR merges because GitHub checks the PR branch rather than the temporary `mergify/merge-queue/*` branch. Leaving `strict: false` on `develop` lets Mergify test every queued batch against the latest `develop` before merging. Avoid bypassing the queue with direct `gh pr merge` while batches are in flight, because `reset_on_external_merge: always` restarts active queue checks on external merges.
 
@@ -124,7 +129,7 @@ Dependency updates run via the Mend Renovate GitHub App configured in [`.github/
 
 - **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm-workspace.yaml` `overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
 - **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
-- **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue and squash-merge them once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
+- **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue them into the `deps` `merge-batch` lane (even when conflicting on `package.json` or `pnpm-lock.yaml`) once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
 - **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
 - **Manual trigger or debugging:** Check the **Dependency Dashboard** issue checkbox ("Check this box to trigger a request for Renovate to run again on this repository"), or inspect recent runs in the Mend Developer Portal (`https://developer.mend.io`). Validate config edits locally before merging:
 
@@ -239,7 +244,30 @@ The `lint` job runs these checks:
 - `pnpm lint`
 - `pnpm typecheck`
 - `pnpm check:convex-logging`
-- `ifttt-lint` against the merge diff
+
+`pnpm lint` runs these package scripts in parallel and fails on the first one
+that fails:
+
+| Script                   | Scope                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                            |
+| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`) |
+| `lint:other`             | Everything else under the repo root, AST-only                                    |
+| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                   |
+| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                      |
+| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                              |
+
+All three ESLint scopes use the single root `eslint.config.mjs`. Each ESLint
+process builds at most one TypeScript program, so the parallel run does not
+duplicate type-checking work. To see one scope's full output after a failure,
+run that script alone, for example `pnpm lint:frontend`. `pnpm lint:root` lints
+the whole repo in one process, and `pnpm fix` applies autofixes across it.
+
+Do not add ESLint `--concurrency` or `--cache` to these scripts. Each
+`--concurrency` worker builds its own TypeScript program, which made lint slower
+and used 2.7x to 3.3x the memory. `--cache` returned `exit=0` on cross-file
+type-aware errors such as `@typescript-eslint/no-floating-promises` and
+`@convex-dev/import-wrong-runtime`, so it is unsafe in CI.
 
 GitHub Actions runs that freshness gate with the job's selected GitHub environment
 (`development` for `develop` and preview PRs, `production` for `main` and production PRs)
@@ -270,7 +298,7 @@ The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions.
+The `test` job runs unit tests for its CI scripts (`scripts/run-affected-frontend-tests.test.ts` and `scripts/check-ifttt-diff.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions.
 
 Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
 
