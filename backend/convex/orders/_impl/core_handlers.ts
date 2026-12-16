@@ -1146,14 +1146,16 @@ async function matchesInFlightResaleSellerPayout(
 /**
  * Buyer confirmation (CUJ 6.9 step 5) for one refund application.
  *
- * One email per Stripe refund: the amount is the money this application
- * newly recorded on the ledger (that refund's own amount), plus the tickets
- * it cancelled. Stripe's cumulative `amount_refunded` is NOT used for the
- * amount: webhooks arrive in any order and admin actions snapshot the total
- * before refunding, so cumulative deltas mis-attribute money between
- * refunds. Reruns of an already-applied refund (action retries, webhook
- * redeliveries, an admin refund's own echo) record nothing new and cancel
- * nothing, so they send nothing.
+ * One money email per Stripe refund: the amount is the money this
+ * application newly recorded on the ledger (that refund's own amount), plus
+ * the tickets it cancelled. Stripe's cumulative `amount_refunded` is NOT
+ * used for the amount: webhooks arrive in any order and admin actions
+ * snapshot the total before refunding, so cumulative deltas mis-attribute
+ * money between refunds. An application that records no new money but
+ * cancels tickets (a force refund whose echo landed first, or an echo whose
+ * cumulative total covers a refund not yet on the ledger) sends a
+ * ticket-only email. Reruns that record nothing and cancel nothing (action
+ * retries, webhook redeliveries) send nothing.
  *
  * Money-only refunds matching an in-flight resale seller payout are
  * suppressed: seller proceeds are paid as a Stripe refund against the

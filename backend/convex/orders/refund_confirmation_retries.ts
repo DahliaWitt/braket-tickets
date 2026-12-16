@@ -80,30 +80,30 @@ const CLEANUP_BATCH_SIZE = 100;
  * `cleanup exhausted refund confirmation retries` cron.
  */
 export const cleanupExhaustedRefundConfirmations = internalMutation({
-  args: {},
+  args: {cursor: v.optional(v.union(v.string(), v.null()))},
   returns: v.object({deleted: v.number()}),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const cutoff = Date.now() - EXHAUSTED_RETENTION_MS;
-    // Oldest failures first. Rows still being retried fail (and refresh
-    // lastFailedAt) every cron run, so anything this old is exhausted in
-    // practice; the attempts check keeps that an invariant, not a guess.
-    const stale = await ctx.db
+    // Walk every row older than the cutoff, oldest failure first, carrying
+    // the cursor across runs so rows still being retried can never pin the
+    // scan on one page.
+    const page = await ctx.db
       .query('refundConfirmationRetries')
       .withIndex('by_lastFailedAt', (q) => q.lt('lastFailedAt', cutoff))
-      .take(CLEANUP_BATCH_SIZE);
+      .paginate({numItems: CLEANUP_BATCH_SIZE, cursor: args.cursor ?? null});
     let deleted = 0;
-    for (const row of stale) {
+    for (const row of page.page) {
       if (row.attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS) {
         await ctx.db.delete('refundConfirmationRetries', row._id);
         deleted += 1;
       }
     }
-    if (stale.length === CLEANUP_BATCH_SIZE) {
+    if (!page.isDone) {
       await ctx.scheduler.runAfter(
         0,
         internal.orders.refund_confirmation_retries
           .cleanupExhaustedRefundConfirmations,
-        {},
+        {cursor: page.continueCursor},
       );
     }
     return {deleted};

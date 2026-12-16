@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
-import {convexTest} from '../setup.testing';
+import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../lib/orders/refund_confirmation';
 
 /**
@@ -237,5 +237,54 @@ describe('refund confirmation retries', () => {
     ).toEqual({deleted: 1});
     const remaining = (await listRetries(t)).map((row) => row.dedupKey).sort();
     expect(remaining).toEqual(['old-pending', 'recent-exhausted']);
+  });
+
+  it('purge pages past a full batch of still-retrying old rows', async () => {
+    vi.useFakeTimers();
+    const t = convexTest();
+    const orderId = await seedPaidOrder(t, 'page-buyer@example.com', 'page');
+    const old = Date.now() - 31 * 24 * 60 * 60 * 1000;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i += 1) {
+        await ctx.db.insert('refundConfirmationRetries', {
+          orderId,
+          dedupKey: `pending-${i}`,
+          sourceId: `${orderId}:${i}`,
+          recipient: 'page-buyer@example.com',
+          subject: 'Your refund',
+          html: '<p>refund</p>',
+          lastError: 'scheduler unavailable',
+          attempts: 1,
+          lastFailedAt: old,
+        });
+      }
+      await ctx.db.insert('refundConfirmationRetries', {
+        orderId,
+        dedupKey: 'exhausted-behind',
+        sourceId: `${orderId}:x`,
+        recipient: 'page-buyer@example.com',
+        subject: 'Your refund',
+        html: '<p>refund</p>',
+        lastError: 'scheduler unavailable',
+        attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
+        lastFailedAt: old + 1,
+      });
+    });
+
+    await t.mutation(
+      internal.orders.refund_confirmation_retries
+        .cleanupExhaustedRefundConfirmations,
+      {},
+    );
+    await finishAllScheduledFunctions(t);
+
+    const remaining = await t.run(async (ctx) =>
+      ctx.db
+        .query('refundConfirmationRetries')
+        .withIndex('by_dedupKey', (q) => q.eq('dedupKey', 'exhausted-behind'))
+        .first(),
+    );
+    expect(remaining).toBeNull();
+    vi.useRealTimers();
   });
 });

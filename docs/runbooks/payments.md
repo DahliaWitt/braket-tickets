@@ -257,15 +257,15 @@ external Stripe-dashboard refunds reconciled by the `charge.refunded`
 webhook. Late-invalid auto-refunds (`orders/core:markLateInvalidRefunded`)
 do not go through this handler and send no refund confirmation.
 
-- Each Stripe refund gets one email. Its amount is the money that refund
+- Each Stripe refund gets one money email. Its amount is the money that refund
   newly recorded on the order's ledger (`order_financial_events`, one
   `payment_refunded` row per Stripe refund id), not a difference of Stripe's
   cumulative `amount_refunded`. It also reports the tickets that
   application cancelled. Consequences:
   - Webhooks can arrive in any order, and admin actions snapshot the
-    refunded total before refunding. Every refund is still confirmed once,
-    with its own amount.
-  - Two partial refunds produce two emails. When the later refund's
+    refunded total before refunding. Every refund's money is still
+    confirmed once, with its own amount.
+  - Two partial refunds produce two money emails. When the later refund's
     webhook arrives first, its email also reports every ticket its
     cumulative total cancels; the earlier refund's email then reports only
     its money.
@@ -274,7 +274,8 @@ do not go through this handler and send no refund confirmation.
     tickets. This holds for as long as Stripe redelivers.
   - An application that cancels tickets without recording new money (a
     force refund whose echo landed first, or an echo whose cumulative total
-    covers a refund the ledger has not seen yet) sends a ticket-only email.
+    covers a refund the ledger has not seen yet) sends an extra ticket-only
+    email.
     Its copy says the cancellation sent no additional money and that any
     refund is confirmed in its own email.
 - The subject says full (not partial) once no active ticket remains on the
@@ -320,8 +321,8 @@ required` under the `payments` scope. To recover:
   2. Force one retry by passing the row's `_id` as `retryId` to
      `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
   3. Exhausted rows keep the recipient address and rendered email. The
-     `cleanup exhausted refund confirmation retries` cron (daily, 100 rows
-     per batch, rescheduling itself while batches are full) deletes rows
+     `cleanup exhausted refund confirmation retries` cron (daily; it pages
+     through rows 100 at a time, rescheduling itself until done) deletes rows
      whose attempts are exhausted and whose `lastFailedAt` is more than 30
      days old, so a forced retry must happen within that window.
 - Money-only refunds that match an in-flight resale seller payout send no
