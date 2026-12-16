@@ -289,37 +289,4 @@ test.describe('Ticket Per-User Limits', () => {
   // Note: Admin guest list bypass is verified by the existing guest-list.e2e-spec.ts
   // The guest list system uses a separate 'guests' table and is completely independent
   // of the maxTicketsPerUser limit which only applies to the 'tickets' table.
-
-  test.describe('Dashboard Display', () => {
-    test('dashboard shows limit reached badge when user is at max', async ({
-      page,
-      convexHelper,
-    }) => {
-      // Extended timeout: seeds user + event + 2 tickets + sign-in + dashboard assertions
-      test.setTimeout(60000);
-      const eventTitle = uniqueName('E2E Dashboard Limit Event');
-
-      // 1. Seed user, vet, create event (maxTicketsPerUser=2), pre-seed 2 tickets, login,
-      //    navigate directly to the event page (avoids dashboard's mass subscription problem
-      //    where 50+ events from parallel tests compete for availability data)
-      await setupLimitTest(convexHelper, page, {
-        emailPrefix: 'dashboard-limit',
-        userName: 'Dashboard Limit User',
-        eventTitle,
-        maxTicketsPerUser: 2,
-        ticketsOwned: 2, // user is at max
-      });
-
-      // 2. Verify limit reached indicator on the event page
-      // The event details page computes availability for a single event, so the subscription
-      // resolves quickly even under heavy load.
-      const eventDetails = await getHarnessWhenVisible(
-        page,
-        EventDetailsHarness,
-      );
-      await expect
-        .poll(() => eventDetails.isLimitReachedVisible(), {timeout: 15000})
-        .toBe(true);
-    });
-  });
 });

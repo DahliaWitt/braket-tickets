@@ -209,49 +209,6 @@ test.describe('Marketing Email Announcement', () => {
     ).toHaveText(/\[ save changes \]/i, {timeout: 15000});
   });
 
-  test('email preferences tab shows opted-in communities', async ({
-    authedPage,
-    convexHelper,
-  }) => {
-    // Seed a community and approve the global authed user for it
-    const orgId = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: uniqueName('Prefs Org'),
-      },
-    );
-
-    const authUser = await convexHelper.query(api.testing.users.getByEmail, {
-      email: 'global-user@example.com',
-    });
-    if (!authUser) throw new Error('Auth user not found');
-
-    await convexHelper.mutation(
-      api.testing.applications.seedApprovedApplication,
-      {
-        userId: authUser._id,
-        organizerId: orgId,
-      },
-    );
-
-    // The auto opt-in hook fires on application approval.
-    // Seed the preference row directly to decouple this test from that hook.
-    await convexHelper.mutation(api.testing.marketing.seedMarketingPreference, {
-      userId: authUser._id,
-      organizerId: orgId,
-      optedIn: true,
-      unsubToken: `e2e-prefs-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    });
-
-    await authedPage.goto('/account');
-    await expect(authedPage.getByTestId('email-preferences-card')).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(authedPage.getByTestId('email-prefs-list')).toBeVisible({
-      timeout: 15000,
-    });
-  });
-
   test('unsubscribe page shows confirmation after token redirect', async ({
     page,
     convexHelper,

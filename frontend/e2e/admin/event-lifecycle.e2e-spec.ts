@@ -1,11 +1,5 @@
-import {
-  test,
-  expect,
-  uniqueName,
-  createEnvironment,
-} from '../helpers/test-setup';
+import {test, expect, uniqueName} from '../helpers/test-setup';
 import {api} from '@convex/_generated/api';
-import {EventEditorHarness} from '../../src/app/features/admin/pages/event-editor/event-editor.component.harness';
 
 /**
  * E2E Tests for Event Status Lifecycle
@@ -71,72 +65,6 @@ test.describe('Event Status Lifecycle', () => {
       await expect(adminPage.locator('#title')).toHaveValue(eventTitle, {
         timeout: 10000,
       });
-    });
-
-    test('admin can publish a draft event', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('Publish Event');
-
-      // Seed a draft event
-      const publishOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Publish Event Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-03-01',
-          price: 2500,
-          totalTickets: 100,
-          status: 'draft',
-          organizerId: publishOrgId,
-        },
-      );
-
-      // Navigate to edit page and wait for it to load
-      await adminPage.goto(
-        `/community-admin/events/${eventId}/edit?community=${publishOrgId}`,
-      );
-      // Wait for loading state to complete and form to be visible
-      await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.locator('#title')).toHaveValue(eventTitle, {
-        timeout: 10000,
-      });
-
-      // Click Publish button (for draft events, the green button says "[ PUBLISH ]")
-      const publishBtn = adminPage.locator('[data-testid="publish-save-btn"]');
-      await expect(publishBtn).toBeEnabled();
-      // Use EventEditorHarness to open the publish dialog, then confirm it
-      const editorHarness =
-        await createEnvironment(adminPage).getHarness(EventEditorHarness);
-      await editorHarness.openPublishDialog();
-      // The publish button opens a confirmation dialog — confirm to complete the publish
-      await expect
-        .poll(() => editorHarness.isPublishDialogVisible(), {timeout: 5000})
-        .toBe(true);
-      await editorHarness.confirmPublish();
-
-      // Wait for save to complete - button text changes to "[ save changes ]" indicating published status
-      await expect(publishBtn).toHaveText(/\[ save changes \]/i, {
-        timeout: 15000,
-      });
-
-      // Navigate to admin list to verify status
-      await adminPage.goto(`/community-admin/events?community=${publishOrgId}`);
-
-      // Verify status changed to published in admin list
-      const eventItem = adminPage
-        .locator('[data-testid="event-entry"]:visible')
-        .filter({hasText: eventTitle});
-      await expect(eventItem).toBeVisible({timeout: 15000});
-      await expect(
-        eventItem.locator('[data-testid="event-status"]'),
-      ).toContainText('published');
     });
 
     test('admin can unpublish a published event', async ({

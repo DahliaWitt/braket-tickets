@@ -55,6 +55,7 @@ test.describe('Registration Flow', () => {
             timeoutMs: 60000,
           },
         );
+        await emailHarness.expectText(/almost done|one quick check/i);
         const verifyLink = await emailHarness.clickLink(
           /yep,\s*this is my email/i,
         );

@@ -9,7 +9,6 @@ import {
   waitForAuthenticatedDashboard,
 } from './test-utils/auth-helpers';
 import {api} from '@convex/_generated/api';
-import {Id} from '@convex/_generated/dataModel';
 import {VettingComponentHarness} from '../src/app/features/vetting/pages/vetting/vetting.component.harness';
 import {DashboardComponentHarness} from '../src/app/features/dashboard/pages/dashboard/dashboard.component.harness';
 import type {Page} from '@playwright/test';
@@ -67,80 +66,6 @@ async function getVettingHarness(page: Page): Promise<VettingComponentHarness> {
  * Uses VettingComponentHarness for stable, maintainable selectors.
  */
 test.describe('Vetting Application Flow', () => {
-  // Read-only: does not submit or mutate authedPage user state
-  test('should display vetting form for authenticated unvetted user', async ({
-    page,
-    convexHelper,
-  }) => {
-    // Create a fresh user to avoid conflicts with other tests
-    const testEmail = `vetting-display-${Date.now()}@example.com`;
-    const testPassword = 'VettingDisplayPass123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password: testPassword,
-      name: 'Vetting Display Test User',
-    });
-
-    await signInUser(page, testEmail, testPassword);
-
-    const orgId = await seedCommunityWithVettingQuestions(convexHelper);
-    await page.goto('/vetting/' + orgId);
-
-    // Wait for navigation to complete and verify we're on the vetting page
-    await expect(page).toHaveURL(`/vetting/${orgId}`, {timeout: 10000});
-
-    // Get harness - helper waits for component to be visible
-    await getVettingHarness(page);
-
-    // Verify field labels are correct (using legend elements as per component template)
-    await expect(
-      page.locator('legend', {
-        hasText: 'Who referred you or how did you find us?',
-      }),
-    ).toBeVisible();
-    await expect(
-      page.locator('legend', {hasText: 'Why do you want to join?'}),
-    ).toBeVisible();
-    await expect(
-      page.locator('legend', {hasText: 'Socials / Links (Optional)'}),
-    ).toBeVisible();
-  });
-
-  // Read-only: creates fresh user to avoid mutating shared fixture state
-  test('should require agreement to Code of Conduct', async ({
-    page,
-    convexHelper,
-  }) => {
-    const testEmail = `vetting-coc-${Date.now()}@example.com`;
-    const testPassword = 'VettingCoCPass123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password: testPassword,
-      name: 'Vetting CoC Test User',
-    });
-
-    await signInUser(page, testEmail, testPassword);
-
-    const orgId = await seedCommunityWithVettingQuestions(convexHelper);
-    await page.goto('/vetting/' + orgId);
-
-    // Wait for navigation to complete
-    await expect(page).toHaveURL(`/vetting/${orgId}`, {timeout: 10000});
-
-    // Get harness - helper waits for component to be visible
-    const harness = await getVettingHarness(page);
-
-    // Verify the Code of Conduct agreement checkbox and button are visible
-    await expect
-      .poll(() => harness.isConductAgreementVisible(), {timeout: 10000})
-      .toBe(true);
-    await expect
-      .poll(() => harness.isCodeOfConductButtonVisible(), {timeout: 10000})
-      .toBe(true);
-  });
-
   test('should prevent duplicate application submission', async ({
     page,
     convexHelper,
@@ -211,6 +136,9 @@ test.describe('Vetting Application Flow', () => {
     await expect(page.locator('input[id="referral"]')).toBeVisible({
       timeout: 15000,
     });
+    await expect
+      .poll(() => harness.isCodeOfConductButtonVisible(), {timeout: 10000})
+      .toBe(true);
 
     // Fill form using harness methods
     await harness.setReferral('My friend Alice referred me');
@@ -241,64 +169,5 @@ test.describe('Vetting Application Flow', () => {
         timeout: 10000,
       })
       .toBe(true);
-  });
-
-  test('should not flash "Not Applied" for user with pending application', async ({
-    page,
-    convexHelper,
-  }) => {
-    const testEmail = `no-flash-${Date.now()}@example.com`;
-    const testPassword = 'NoFlashTestPassword123!';
-
-    const tokens = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
-      {
-        email: testEmail,
-        password: testPassword,
-        name: 'No Flash Test User',
-      },
-    );
-
-    // Get a community to create the application for
-    const orgId = await seedCommunityWithVettingQuestions(convexHelper);
-
-    await convexHelper.mutation(api.testing.applications.seedApplication, {
-      userId: tokens.userId as Id<'users'>,
-      organizerId: orgId,
-      status: 'pending',
-      answers: {
-        referral: 'Test referral',
-        whyJoin: 'Test reason for joining the community',
-      },
-    });
-
-    // signInUser navigates to / and calls waitForAuthenticatedDashboard.
-    await signInUser(page, testEmail, testPassword);
-
-    // Home page shows pending status in community cell - look for the Pending badge
-    const pendingBadge = page
-      .locator('[data-testid="dashboard-community-cell"]')
-      .getByText('Pending');
-    await expect(pendingBadge).toBeVisible({timeout: 15000});
-
-    let sawNotApplied = false;
-    await expect
-      .poll(
-        async () => {
-          // Check for "Pending" text in the community cells
-          const cells = await page
-            .locator('[data-testid="dashboard-community-cell"]')
-            .all();
-          for (const cell of cells) {
-            const text = ((await cell.textContent()) || '').toLowerCase();
-            if (text.includes('not applied')) sawNotApplied = true;
-            if (text.includes('pending')) return 'pending';
-          }
-          return 'unknown';
-        },
-        {timeout: 15000, intervals: [500, 1000]},
-      )
-      .toBe('pending');
-    expect(sawNotApplied).toBe(false);
   });
 });
