@@ -59,8 +59,9 @@ describe('ZardSkeletonComponent', () => {
     fixture.componentInstance.height.set('2.5rem');
     fixture.detectChanges();
 
-    expect(await harness.getWidthStyle()).toBe('10rem');
-    expect(await harness.getHeightStyle()).toBe('2.5rem');
+    // jsdom >=30 resolves CSSOM length units to px in getComputedStyle (16px root).
+    expect(await harness.getWidthStyle()).toBe('160px');
+    expect(await harness.getHeightStyle()).toBe('40px');
   });
 
   it('defaults to pulse animation', async () => {
