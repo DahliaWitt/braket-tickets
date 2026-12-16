@@ -85,6 +85,9 @@ export const setResaleListingStatus = testingMutation({
   args: {
     listingId: v.id('resale_listings'),
     status: resaleListingStatusValidator,
+    // Optional hold fields, to simulate a listing left `pending` on an order.
+    buyerId: v.optional(v.id('users')),
+    pendingOrderId: v.optional(v.id('ticket_orders')),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -93,6 +96,10 @@ export const setResaleListingStatus = testingMutation({
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper: simulate a resale listing leaving its prior status outside the order-hold path.
     await ctx.db.patch('resale_listings', args.listingId, {
       status: args.status,
+      ...(args.buyerId !== undefined ? {buyerId: args.buyerId} : {}),
+      ...(args.pendingOrderId !== undefined
+        ? {pendingOrderId: args.pendingOrderId}
+        : {}),
     });
     return null;
   },

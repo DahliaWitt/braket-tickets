@@ -10,6 +10,7 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
+import {reopenResaleListing} from '../resale/helpers';
 import {finalizeResaleState} from '../resale/settlement';
 import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
@@ -196,6 +197,15 @@ export async function completeResaleOrderState(
     throwOrderError('LISTING_UNAVAILABLE', 'Resale listing not found');
   }
 
+  // Only open orders and orders released by checkout expiry can complete.
+  // Any other released order (late_invalid, payment_failed, ...) has already
+  // been refunded or abandoned, so redelivering its payment must not issue a
+  // ticket. Mirrors the guard in completePrimaryOrderState.
+  if (order.state === 'released' && order.releaseReason !== 'expired') {
+    throwOrderError('INVALID_STATE', 'Order can no longer be completed');
+  }
+
+  let reacquiredListing = false;
   if (order.state === 'released' && order.releaseReason === 'expired') {
     if (isListedResaleListingStatus(listing.status)) {
       if (!order.userId) {
@@ -210,6 +220,7 @@ export async function completeResaleOrderState(
           pendingOrderId: order._id,
         }),
       );
+      reacquiredListing = true;
     } else if (
       !isPendingResaleListingStatus(listing.status) ||
       listing.pendingOrderId !== order._id
@@ -221,10 +232,28 @@ export async function completeResaleOrderState(
     }
   }
 
-  await finalizeResaleState(ctx, {
-    orderId: order._id,
-    now,
-  });
+  try {
+    await finalizeResaleState(ctx, {
+      orderId: order._id,
+      now,
+    });
+  } catch (error: unknown) {
+    // prepareStripeOrderSettlementHandler turns a failure on a released order
+    // into a late-invalid refund and commits the transaction. Undo the
+    // re-acquire above so the listing does not stay `pending` on a refunded
+    // order until the stale-listing cron reopens it.
+    if (reacquiredListing) {
+      const current = await ctx.db.get('resale_listings', listing._id);
+      if (
+        current &&
+        isPendingResaleListingStatus(current.status) &&
+        current.pendingOrderId === order._id
+      ) {
+        await reopenResaleListing(ctx.db, listing._id);
+      }
+    }
+    throw error;
+  }
 
   await patchOrderState(ctx.db, order, {
     state: 'completed',
