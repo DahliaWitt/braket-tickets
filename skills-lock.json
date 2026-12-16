@@ -9,7 +9,7 @@
     "angular-developer": {
       "source": "angular/skills",
       "sourceType": "github",
-      "computedHash": "b7764c591c965d85f95f1d4f6d3620b6ab92a1b1fedbcdead7d59e946fc3fd2e"
+      "computedHash": "66c997bf604f471bc99a1c2fdf47b4ec180d612114d9c33bb63eedfbb772327c"
     },
     "animate": {
       "source": "pbakaus/impeccable",
@@ -35,11 +35,6 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "computedHash": "e2267c06e1d4929a29eba19d3a52c7f8591688dedf3678aca753fc7c5bab76f9"
-    },
-    "color-expert": {
-      "source": "meodai/skill.color-expert",
-      "sourceType": "github",
-      "computedHash": "8eb729bdcd0f4d37d8fa2f84c8347e4cdfbef9c48177e401ac40d71d82cdae98"
     },
     "colorize": {
       "source": "pbakaus/impeccable",
@@ -86,11 +81,6 @@
       "sourceType": "github",
       "computedHash": "b43558acad3e238095e08692e01e2a6757b3f4ceec1f05fa164f21ee3802bf8e"
     },
-    "design-taste-frontend": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "9d1e82c5c409d2b0247245a005bc0f7e4447c0999b78dcea60f568c1ba4a6694"
-    },
     "distill": {
       "source": "pbakaus/impeccable",
       "sourceType": "github",
@@ -106,40 +96,10 @@
       "sourceType": "github",
       "computedHash": "f5d6a5764f83b2de29070256dc45b7dc7fbcd43d7c888723907f9ec1e77dd181"
     },
-    "full-output-enforcement": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "26bd29ce4c5e02c7666b2d503609bf466bd32290822e91f0e984147048dbb924"
-    },
-    "gpt-taste": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "cc8f0c601d8240a124e1d11634351a2be7b8a72fd807c75e5b6bf7afcd5ddee0"
-    },
     "harden": {
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "computedHash": "975e399d1afa2bcf172903517193e0a088779b8b9c84e78ea42a22cd663ab2c1"
-    },
-    "high-end-visual-design": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "7db385e4c5370e5a7fca9704a1361b056e4504ea6a03924bb86f33a4f00b5c73"
-    },
-    "image-taste-frontend": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "0c3bcf794d785fdf8aab31bc3ecc6e12d8a6a9f021346ae2e41b6f953c13c6be"
-    },
-    "industrial-brutalist-ui": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "8fc355c4aadb7d29c53ca28bc41be3cd6eea765d121e3737c4dc2d0f90a8effa"
-    },
-    "minimalist-ui": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "08873a3131d3be27bef9bf3304b310b16b44ca6e3561aebe532797be3443f6bd"
     },
     "normalize": {
       "source": "pbakaus/impeccable",
@@ -170,16 +130,6 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "computedHash": "48e998e3d5c30ae959d78ca945563f07afa61bd1ce1e6acc890f6fbf2baaf119"
-    },
-    "redesign-existing-projects": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "computedHash": "b405eee0e0e80fc243f731d9aa368bca307e356db7e6157d27101d369dac6726"
-    },
-    "storybook": {
-      "source": "mindrally/skills",
-      "sourceType": "github",
-      "computedHash": "560d4c5443255951fa76259c22e6ba41a43335efc921d5dac4f5450f65d8ef24"
     },
     "teach-impeccable": {
       "source": "pbakaus/impeccable",
