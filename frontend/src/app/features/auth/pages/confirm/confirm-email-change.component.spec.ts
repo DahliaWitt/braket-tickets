@@ -147,12 +147,16 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
   });
 
-  it('should show success, refresh session, and navigate when flow=email-change completes without an ott', async () => {
+  it('should refresh session and navigate to /account without claiming success when flow=email-change has no pendingEmail and no ott', async () => {
     await setupComponent({flow: 'email-change'});
     authServiceMock.user.set({});
     await renderAndSettle();
 
-    expect(await harness.isSuccess()).toBe(true);
+    expect(await harness.isSuccess()).toBe(false);
+    expect(await harness.isPending()).toBe(true);
+    expect(await harness.getPendingText()).toContain(
+      'View your current email in Account Settings',
+    );
     expect(authServiceMock.refreshSessionFromServer).toHaveBeenCalledWith({
       syncUser: false,
     });

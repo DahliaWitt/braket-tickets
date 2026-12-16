@@ -99,7 +99,7 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 7. Because `user.pendingEmail` is still set, the frontend renders the "Almost Done" state and tells the user to check the new inbox
 8. Better Auth sends a second verification email to the NEW inbox
 9. User clicks the verification link in the NEW inbox
-10. Better Auth updates the user email (firing the `user.onUpdate` trigger to sync `users.email` and clear `users.pendingEmail`) and redirects to `/confirm/email-change?flow=email-change` without creating a new session or OTT; the frontend detects `pendingEmail` is cleared, refreshes the Better Auth session cache, and navigates to `/account`
+10. Better Auth updates the user email (firing the `user.onUpdate` trigger to sync `users.email` and clear `users.pendingEmail`) and redirects to `/confirm/email-change?flow=email-change` without creating a new session or OTT; with an existing authenticated session, the frontend detects `pendingEmail` is cleared, refreshes the Better Auth session cache, and navigates to `/account` without claiming success on the callback route (unauthenticated visitors see neutral confirmation guidance and do not navigate)
 
 **E2E Test**: `frontend/e2e/email-delivery.e2e-spec.ts`
 
