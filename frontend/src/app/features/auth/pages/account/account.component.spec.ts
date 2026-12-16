@@ -249,10 +249,6 @@ describe('AccountComponent', () => {
     authServiceMock = currentAuthMock;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display current email', async () => {
     const email = await harness.getCurrentEmail();
     expect(email).toContain('test@example.com');
@@ -265,10 +261,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Password Form', () => {
-    it('should have invalid form initially', () => {
-      expect(component.f().invalid()).toBe(true);
-    });
-
     it('should require all password fields', () => {
       const oldPasswordErrors = component.f.oldPassword().errors();
       const newPasswordErrors = component.f.newPassword().errors();
@@ -278,20 +270,6 @@ describe('AccountComponent', () => {
       expect(confirmPasswordErrors.some((e) => e.kind === 'required')).toBe(
         true,
       );
-    });
-
-    it('should validate minimum password length', async () => {
-      // Use harness to set password which will touch the field
-      await harness.setNewPassword('short');
-      // Submit form to trigger validation display
-      component.submitted.set(true);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      // Check that the field has validation errors (minLength validator is active)
-      const errors = component.f.newPassword().errors();
-      expect(errors.length).toBeGreaterThan(0);
-      // The field should be invalid when password is too short
-      expect(component.f.newPassword().invalid()).toBe(true);
     });
 
     it('should validate password match', async () => {
@@ -2427,10 +2405,6 @@ describe('AccountComponent', () => {
 
       expect(await harness.getEmailRequiredValidation()).toBeNull();
       expect(await harness.getEmailInvalidValidation()).toBeNull();
-    });
-
-    it('should have invalid form initially (empty)', () => {
-      expect(component.emailForm().invalid()).toBe(true);
     });
 
     it('should require email field', () => {

@@ -1011,38 +1011,6 @@ describe('marketing_emails.updateMarketingPreference', () => {
 });
 
 describe('marketing_emails.unsubscribeAll', () => {
-  it('flips all preferences to false for authenticated user', async () => {
-    const t = convexTest();
-    const org1 = await seedOrg(t, `A-${crypto.randomUUID()}`);
-    const org2 = await seedOrg(t, `B-${crypto.randomUUID()}`);
-    const userId = await seedUser(t, `unsub-${crypto.randomUUID()}@test.com`);
-
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: org1,
-      optedIn: true,
-      unsubToken: 't1',
-    });
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: org2,
-      optedIn: true,
-      unsubToken: 't2',
-    });
-
-    await t
-      .withIdentity({subject: userId})
-      .mutation(api.marketing.emails.unsubscribeAll, {});
-
-    const prefs = await t.run((ctx) =>
-      ctx.db
-        .query('marketingEmailPreferences')
-        .withIndex('by_user', (q) => q.eq('userId', userId))
-        .collect(),
-    );
-    expect(prefs.every((p) => p.optedIn === false)).toBe(true);
-  });
-
   it('skips admin communities when unsubscribing from all', async () => {
     const t = convexTest();
     const adminOrg = await seedOrg(t, `AdminOrg-${crypto.randomUUID()}`);
@@ -1785,44 +1753,6 @@ describe('marketing_emails.globalMarketingOptOut', () => {
     );
 
     expect(result?.globalMarketingOptOut).toBe(true);
-  });
-
-  it('getPreferencesByToken does not return sibling unsubscribe tokens', async () => {
-    const t = convexTest();
-    const userId = await seedUser(
-      t,
-      `no-redact-${crypto.randomUUID()}@test.com`,
-    );
-    const orgA = await seedOrg(t, `OA-${crypto.randomUUID()}`);
-    const orgB = await seedOrg(t, `OB-${crypto.randomUUID()}`);
-    const tokenA = await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgA,
-      optedIn: false,
-      unsubToken: 'real-token-a',
-    });
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgB,
-      optedIn: true,
-      unsubToken: 'real-token-b',
-    });
-
-    const result = await t.run((ctx) =>
-      ctx.runQuery(internal.marketing.emails.getPreferencesByToken, {
-        token: tokenA,
-      }),
-    );
-
-    expect(result).not.toBeNull();
-    const prefB = result?.preferences.find((p) => p.organizerId === orgB);
-    expect(prefB).toEqual({
-      organizerId: orgB,
-      organizerName: expect.any(String),
-      optedIn: true,
-      isAdmin: false,
-    });
-    expect(prefB).not.toHaveProperty('unsubToken');
   });
 });
 

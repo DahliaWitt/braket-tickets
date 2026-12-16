@@ -169,15 +169,6 @@ describe('TicketsComponent', () => {
     );
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should consume tickets from the service resource', () => {
-    expect(component.tickets()).toEqual([]);
-    expect(component.isLoading()).toBe(false);
-  });
-
   it('should show empty state when no tickets are found', async () => {
     expect(await harness.getTicketCount()).toBe(0);
     expect(await harness.hasEmptyState()).toBe(true);

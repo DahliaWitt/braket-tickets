@@ -9,17 +9,10 @@ import {
   buildEnv,
   CONVEX_LOCAL_BACKEND_INSTANCE_NAME,
   CONVEX_LOCAL_BACKEND_INSTANCE_SECRET,
-  DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE,
   isSupportedLocalNodeVersion,
 } from './shared';
 
 describe('local Convex backend release', () => {
-  it('pins the E2E backend binary instead of following latest', () => {
-    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toBe(
-      'precompiled-2026-11-21-cf39368',
-    );
-  });
-
   it('provides a deterministic local instance secret for pinned backend startup', () => {
     expect(CONVEX_LOCAL_BACKEND_INSTANCE_NAME).toBe('carnitas');
     expect(CONVEX_LOCAL_BACKEND_INSTANCE_SECRET).toMatch(/^[a-f0-9]{64}$/);

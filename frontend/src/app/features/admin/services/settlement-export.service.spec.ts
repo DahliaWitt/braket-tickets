@@ -192,10 +192,6 @@ describe('SettlementExportService', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should generate a PDF and call save without throwing', async () => {
     const mockData = createMockData(false);
     await expect(service.export(mockData)).resolves.not.toThrow();

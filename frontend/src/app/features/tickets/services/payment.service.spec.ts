@@ -51,10 +51,6 @@ describe('PaymentService', () => {
     service = TestBed.inject(PaymentService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('startPrimaryCheckoutSession', () => {
     it('opens an order and starts checkout', async () => {
       convexClientMock.mutation.mockResolvedValueOnce({
