@@ -2,120 +2,110 @@
 
 ## Overview
 
-**Aesthetic north star**: Berlin warehouse culture — the textures, the lighting, the density, the lack of polish.
+**Visual direction.** Berlin warehouse culture with warmth: raw concrete, low light, deep color, bold type, and high contrast. The app extends the event flyers with distressed textures, stage-lit depth, and dense print layouts instead of startup polish.
 
-**Visual tone**: DIY avant-garde with warmth. Textured surfaces, bold type, high contrast. Think Berlin warehouse party — raw concrete, low light, deep color — not Silicon Valley startup. The app should feel like a digital extension of the event flyers: distressed textures, stage-lit depth, print-culture density.
+**Psychedelic influence.** Pull from 60s and 70s concert posters, liquid light shows, op-art, and modern psych-electronic graphics: organic warping, saturated color that reads like dye or projected light instead of digital gradients, heavy grain, chromatic aberration, and moiré interference. Test every effect with one question: does it look physical and analog, like oil-wheel light on a warehouse wall, or like a Photoshop filter? Cut anything that reads as a filter. This test overrules every motif list in this document.
 
-**Major influence — Psychedelia**: The visual language draws from psychedelic design traditions — 60s/70s concert posters, liquid light shows, op-art, and the warped/saturated aesthetic of modern psych-electronic culture: organic warping and distortion, saturated color that feels like dye or light (not digital gradients), heavy texture and grain, chromatic aberration, moiré-like interference. The acid test for any effect: **does it feel analog and physical — like light projected through oil wheels onto a warehouse wall — or like a Photoshop filter?** If it's the filter, it's out. This test overrules any motif list, including this document's.
+**What the flyers actually do.** When in doubt, match the flyers directly:
 
-**What the flyers actually do** (the observable brand language — when in doubt, imitate this):
+- **Lowercase display event names.** Blackletter for recoherence, warped rounded sans for decoherence. Display faces rotate per event series; the app stays on Syne.
+- **Heavy condensed uppercase artist names.** Separated by interpuncts
+- **Lowercase monospace metadata.** Dates, times, locations, and taglines
+- **Banded print layouts.** Full-width bands (white or cream against black), hairline rules, and table-like listing frames instead of card grids and drop shadows.
+- **Sharp corners everywhere.** Flyers have no rounded corners.
+- **Data as artwork.** The waterfall texture comes from real quantum experiment data, and the decoherence flyer uses a waveform plot. Treat scientific source material as real content, not filler texture.
+- **Halftone, dither, and duotone photos.** Screen, dither, and duotone photography (like the December flyer's purple dither) instead of dropping in clean full-color photos.
+- **Grain and dust.** Distressed paper, film grain, and speckle sit across the artwork.
+- **Edge fringing stays in the artwork.** Thin chromatic rims around texture shapes and slight riso-style ink bleed belong in printed assets, never as CSS effects on UI controls.
+- **Fixed app palette.** Individual flyers rotate accents (burnt orange one night, hot pink or violet the next, pure black and white the next). The app does not rotate. Keep the UI locked to the plum, violet, and amber palette and do not import one-off flyer accents.
 
-- **Lowercase display event names** — blackletter for recoherence, warped rounded sans for decoherence. Display faces rotate per event series; the app holds steady on Syne.
-- **Heavy condensed uppercase for artist names**, separated by interpuncts ("S4M23 · FAITED").
-- **Lowercase monospace for all metadata** — dates, times, locations, taglines: "june 20 all vinyl, all night", "a flinta* techno party", "secret sf location".
-- **Banded print layouts** — full-width bands (white/cream against black), hairline rules, table-like listing frames. Structure comes from print, not from cards and elevation.
-- **Sharp corners everywhere.** There is not a single rounded corner on any flyer.
-- **Data as artwork** — the waterfall texture is quantum experiment data; the decoherence flyer is a waveform plot. Scientific origin material, treated with intention, not decoration.
-- **Halftone/dither and duotone photo treatment** — photography is screened, dithered, and duotoned (the December flyer's purple dither), never a clean full-color photo drop.
-- **Grain and dust on everything** — distressed paper, film grain, speckle.
-- **Edge fringing lives in the artwork** — thin chromatic rims around texture shapes, slight riso-style ink bleed on saturated display type. These are properties of the _printed image_, never CSS effects applied to UI controls.
-- **Per-event accent rotation** — burnt orange one night, hot pink/violet the next, pure B&W the next. The app does NOT rotate: it distills the flyer universe into the fixed plum/violet/amber palette. Never import a one-off flyer accent into the UI.
+**Imagery:**
 
-**Theme**: "Pulp"
+- Photography first: real event photos, crowd shots, silhouettes, and blurred movement in low light. No stock photography, illustrations, or AI-generated images.
+- Event flyers are the primary visual asset and set the brand's direction more than any UI component does. Check them when making visual calls.
 
-**Imagery**:
+**References.** Underground techno flyers, Berlin warehouse culture, avant-garde web design, zine culture, and print design.
 
-- Photography first — real event photos, crowd shots, silhouettes, blurred movement in low light. No stock photography, no illustrations, no AI-generated images.
-- Event flyers are the primary visual asset. They set the tone for the brand more than any UI component does. When in doubt about aesthetic direction, look at the flyers.
-- The waterfall texture is derived from real quantum experiment data — it's not decorative, it's origin material. Treat it with intention.
+### Character over cleanliness
 
-**Reference universe**: Underground techno flyers, Berlin warehouse culture, avant-garde web design, zine culture, print design.
+The brand has grit. When a choice comes down to gig poster versus corporate dashboard, pick the poster. Distressed textures, tight tracking, monospace labels, and dense layouts carry the underground identity.
 
-### Character Over Cleanliness
+### Dark and light modes
 
-The brand has grit. Every design decision should ask: "does this feel like it belongs on a gig poster or a corporate dashboard?" Choose the poster. Imperfection is a feature — distressed textures, tight tracking, monospace labels, and dense layouts all reinforce the underground identity.
-
-### Both Modes, Full Commitment
-
-Dark mode is where the brand hits hardest, but light mode is not an afterthought. Both must feel intentional and complete. The palette (plum, amber, violet) was chosen to work at full depth on dark and full saturation on light. Design for dark first, then verify light — never ship one broken.
+Dark mode is where the brand hits hardest, and light mode still gets full attention. The plum, amber, and violet palette is tuned for full depth on dark surfaces and full saturation on light ones. Design dark first, then verify light before shipping.
 
 ## Colors
 
-**Palette direction** (exact values live in `frontend/src/styles.css` tokens):
+Exact token values live in `frontend/src/styles.css`.
 
-- **Primary**: Deep plum/wine — derived from the rich berry tones in event photography and flyer backgrounds
-- **Secondary**: Violet — cooler purple, from the December flyer's duotone and the waterfall texture's cool rims
-- **Accent**: Burnt amber/orange — the warm tone from the waterfall texture on the June flyer
-- **Dark mode background**: Warm near-black with plum undertone (not cold/blue-shifted)
-- **Light mode background**: Cool neutral white/gray (warmth comes from accent colors, not surfaces)
-- **Killed colors**: Neon Pink, Acid Green, Electric Violet — too electric/screen-lit for the _app_. (Flyers may run hot pink for a night; the UI does not.)
-- Both modes are first-class. Dark mode is where the brand hits hardest, but light mode must work, not just exist.
-
-- **Color tokens**: semantic tokens only (`primary`, `secondary`, `accent`, `destructive`, `success`, `warning`, `info` + their `-foreground`/`-text` variants). Never raw Tailwind palette classes or hardcoded hex in templates. On self-tinted surfaces (`bg-success/10` etc.), use the AA-calibrated `-text` variants. Never alpha-modify a calibrated text token (`text-warning/70`) and never dim text with `opacity-*` — the tokens are contrast-calibrated with near-zero headroom.
+- **Primary.** Deep plum and wine, pulled from the berry tones in event photography and flyer backgrounds.
+- **Secondary.** Cooler violet, from the December flyer's duotone and the waterfall texture's cool rims.
+- **Accent.** Burnt amber and orange, from the waterfall texture on the June flyer.
+- **Dark mode background.** Warm near-black with a plum undertone, never cold or blue-shifted.
+- **Light mode background.** Cool neutral white and gray, letting accent colors bring the warmth.
+- **Rejected colors.** Neon pink, acid green, and electric violet read too screen-lit for the app. Flyers can run hot pink for a night; the UI cannot.
+- **Color tokens.** Use semantic tokens only (`primary`, `secondary`, `accent`, `destructive`, `success`, `warning`, `info`, plus their `-foreground` and `-text` variants). Never use raw Tailwind palette classes or hardcoded hex in templates. On self-tinted surfaces (`bg-accent/10`, `bg-destructive/10`, `bg-info/10`), use the AA-calibrated `-text` variants (`text-accent-text`, `text-destructive-text`, `text-info-text`, `text-secondary-text`). Never alpha-modify a calibrated text token like `text-warning/70` or dim text with `opacity-*`, because the tokens are calibrated with near-zero contrast headroom.
 
 ## Typography
 
-**Typography system**:
+- **Syne (display and headings).** Geometric with an off-kilter edge. Max weight is 800; `font-black` (900) does not exist for Syne.
+- **Inter (body).** Neutral and readable so display and monospace carry the character.
+- **Space Mono (labels, data, code).** Retro-futurist monospace.
 
-- **Syne** (display/headings) — geometric with off-kilter character, underground art-scene pedigree. Max weight 800; `font-black` (900) does not exist for Syne.
-- **Inter** (body) — neutral, readable, lets display + mono carry the personality
-- **Space Mono** (labels/data/code) — editorial retro-futurist monospace with real character
+### Monospace signature
 
-**Typographic signature**: `font-mono uppercase tracking-widest text-2xs` — this pattern appears on 400+ elements and IS the brand's visual fingerprint.
-
-### The Mono Signature
-
-`font-mono uppercase tracking-widest` is the brand's DNA. It appears on labels, badges, buttons, status indicators, and metadata. Treat it as sacred — every new UI element should consider whether its labels should use this pattern. It's what gives the app its underground editorial feel, distinct from generic SaaS.
+`font-mono uppercase tracking-widest text-2xs` appears on 400+ elements and anchors the UI. Reach for this pattern on labels, badges, buttons, status indicators, and metadata.
 
 ## Layout
 
-- **Spacing rhythm**: 16px (`gap-4`, `px-4`) as the primary unit, 24px (`gap-6`) for section-level breathing room. Denser than typical SaaS — closer to print layout — but still readable.
-- **Borders**: hairline print-style rules, frames, and bands are on-brand structure (see the decoherence flyer). A border on every card in a grid is not — grids separate cells with gap + background tint.
+- **Spacing rhythm.** Use 16px (`gap-4`, `px-4`) as the primary unit and 24px (`gap-6`) between sections. Keep layouts denser than typical SaaS, closer to print, while staying readable.
+- **Borders.** Use hairline print-style rules, frames, and full-width bands for structure, as on the decoherence flyer. Skip borders on every card in a grid; separate grid cells with gap and background tint.
 
 ## Elevation & Depth
 
-**Backdrop blur policy**: `backdrop-blur-md` (12px) on static overlays (modal backdrops, panels over textured backgrounds) and `backdrop-blur-sm` (4px) on scroll-attached elements (sticky headers). The frosted-glass effect provides depth separation over the waterfall texture — it's material, not elevation. Only remove blur if a measured performance regression is found on a specific element — never as a blanket policy.
+**Backdrop blur.** Use `backdrop-blur-md` (12px) on static overlays such as modal backdrops and panels over textured backgrounds, and `backdrop-blur-sm` (4px) on scroll-attached elements like sticky headers. Frosted glass separates overlays from the waterfall texture. Remove blur on a specific element only if profiling finds a performance regression, never as a blanket rule.
 
 ## Shapes
 
-- **Border radius**: **0–4px only.** `--radius` (`0.25rem`, 4px) is the ceiling for everything — cards, dialogs, and empty states included (decided 2026-07-11). Dead-sharp `rounded-none` is welcome and encouraged for structural elements; the sharp/4px mix is intentional and part of the print language. The previous "rounded-xl container exception" was reverse-engineered from AI-generated code and is dead — uniform soft rounding is the fastest way to make the app look AI-generated.
+**Border radius.** Stay between 0 and 4px. `--radius` (`0.25rem`, 4px) is the ceiling for cards, dialogs, empty states, and controls (decided 2026-07-11). Sharp `rounded-none` fits structural elements, and mixing 0px and 4px belongs to the print language. Do not add a `rounded-xl` container exception; uniform soft rounding makes the app look AI-generated.
 
 ## Components
 
 - **ZardUI** component library with CVA variants (`zType`, `zSize`, `zShape`)
 - **Tailwind CSS v4** with `@theme` blocks (CSS-centric, no JS config)
-- **Lucide icons** via `z-icon` component (71+ curated icons)
-- **Transitions**: 200ms cubic-bezier for interactions, 400ms for entrances
-- **Focus rings**: 2px solid primary with 2px offset and box-shadow halo (an a11y affordance, not decoration — this is the one sanctioned "glow")
+- **Lucide icons** via `z-icon` (71+ curated icons)
+- **Transitions.** 200ms cubic-bezier for interactions, 400ms for entrances
+- **Focus rings.** 2px solid primary with 2px offset and box-shadow halo. This is an accessibility affordance and the only allowed glow.
 
 ## Do's and Don'ts
 
-**Decorative motifs** (all verified against the flyers):
+### Decorative motifs
+
+Verified against the flyers:
 
 - Waterfall texture overlay at 30% opacity
-- Chromatic aberration / color offset on display type (the June flyer's "recoherence" layering)
-- Analog noise/grain texture overlays (distressed paper, film grain, dust)
-- Halftone/dither and duotone treatment on photography
-- Hairline rules, frames, and full-width bands as layout structure
+- Chromatic aberration and color offset on display type (like the June flyer's "recoherence" layering)
+- Analog noise and grain overlays (distressed paper, film grain, dust)
+- Halftone, dither, and duotone treatment on photography
+- Hairline rules, frames, and full-width bands for layout structure
 
-**Killed motifs** (the original draft reverse-engineered these from AI-generated UI and listed them as brand motifs — do not reintroduce; see the reject-on-sight list under Anti-references):
+### Rejected motifs
 
-- ~~Gradient text (plum → violet) for emphasis~~ — no flyer has it; display type is flat color with chromatic _offset_ at most.
-- ~~Multi-layered glow / neon tube aesthetic~~ — the flyers' "glow" is rims and ink bleed baked into artwork, never CSS box-shadows on controls. UI emphasis comes from weight, contrast, and borders.
-- ~~Floating cards~~ — nothing floats on a flyer; depth comes from texture layering, not elevation.
+Do not reintroduce these:
 
-**Anti-references** (what this must NOT look like):
+- **Gradient text (`bg-clip-text`).** No flyer uses it. Display type stays flat color, with chromatic offset at most.
+- **Multi-layered glows and neon box-shadows.** Flyer rims and ink bleed stay inside printed artwork, never as CSS box-shadows on buttons, charts, or cards. Get UI emphasis from weight, contrast, and borders.
+- **Floating cards over blurred blobs.** Nothing floats on a flyer. Depth comes from texture layering instead of elevation shadows.
 
-- Generic startup SaaS (gradient hero sections, stock photos, rounded-everything, 8px radius on everything)
-- Eventbrite / corporate ticketing (template-y, overly functional, no soul)
-- Overly polished editorial sites (Resident Advisor — too clean for this brand)
-- AI-generated aesthetics — reject these on sight:
-  - gradient text (`bg-clip-text`)
-  - neon box-shadow glows on buttons/charts/cards
-  - floating elevated cards over blurred blobs
-  - uniform `rounded-xl`/`rounded-2xl` on everything
-  - emoji used as icons
-  - Title Case + exclamation-mark copy ("Welcome Back!")
-  - JetBrains Mono / Fira Code in UI contexts
-  - CSS glitch effects
-  - cookie-cutter component-library look
+### Anti-references
+
+Avoid:
+
+- Generic startup SaaS (gradient hero sections, stock photos, 8px+ radius on everything)
+- Eventbrite and corporate ticketing templates
+- Uniform `rounded-xl` or `rounded-2xl` on containers
+- Emoji used as UI icons
+- Title Case with exclamation marks ("Welcome Back!")
+- JetBrains Mono or Fira Code in UI contexts
+- CSS glitch effects
+- Stock component-library defaults
