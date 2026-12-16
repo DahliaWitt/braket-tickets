@@ -44,9 +44,9 @@
       "enabled": false
     },
     {
-      "description": "Temporary CVE floor pins in pnpm.overrides are audited and pruned manually (see pnpm-workspace.yaml).",
+      "description": "Temporary CVE floor pins in pnpm-workspace.yaml overrides are audited and pruned manually.",
       "matchManagers": ["npm"],
-      "matchDepTypes": ["pnpm.overrides"],
+      "matchDepTypes": ["pnpm.overrides", "pnpm-workspace.overrides"],
       "enabled": false
     },
     {

@@ -31,8 +31,8 @@ RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
 
 # --- pnpm ---
 # Node 26 no longer bundles Corepack; install pnpm directly via npm,
-# pinned to match package.json's packageManager and the v3 store path in compose.yml.
-ARG PNPM_VERSION=9.15.9
+# pinned to match package.json's packageManager.
+ARG PNPM_VERSION=12.23.0
 RUN npm install -g "pnpm@${PNPM_VERSION}" && npm cache clean --force
 
 # --- Playwright browsers + system deps ---
