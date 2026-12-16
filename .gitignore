@@ -55,13 +55,11 @@ frontend/*.pdf
 .codex/*
 !.codex/config.toml
 .cursor/
-.gemini/settings.json
 .jules/
 .kilocode/
 .opencode/
 .superpowers/
 .firecrawl/
-# .gemini/ is tracked for Gemini Code Assist PR review config
 # AGENTS.md is now tracked (CLAUDE.md symlinks to it)
 .test-credentials.md
 mcp.json
