@@ -79,15 +79,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Unit tests (frontend)
         working-directory: ./frontend
-        # Frontend's package script already includes a `--` shim for forwarding args through `sh -c`,
-        # so coverage flags must be passed with `pnpm test -- --coverage ...`.
-        run: pnpm test -- --coverage
+        # Pass --coverage directly without a `--` separator: pnpm v12 forwards
+        # a literal `--` to vitest, which would treat `--coverage` as a file filter.
+        run: pnpm test --coverage
         env:
           CONVEX_URL: https://placeholder.convex.cloud
       - name: Unit tests (convex)
         # Coverage, JSON reporter, and outputFile are configured in backend/vitest.config.ts
-        # when CI=true. No extra flags needed — just `--` to forward `--coverage` through pnpm.
-        run: pnpm test:convex -- --coverage
+        # when CI=true. Pass --coverage directly without `--` (see frontend step above).
+        run: pnpm test:convex --coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
         if: always()

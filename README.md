@@ -91,7 +91,7 @@ docs/              Architecture, security model, deployment, runbooks
 
 ## Getting started
 
-You need Node.js 26+ and pnpm 9+. Docker is only required on Linux (the local Convex backend binary runs natively on macOS).
+You need Node.js 26+ and pnpm 12+. Docker is only required on Linux (the local Convex backend binary runs natively on macOS).
 
 ### Set up your environment
 
