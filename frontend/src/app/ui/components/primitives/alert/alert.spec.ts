@@ -20,7 +20,7 @@ describe('ZardAlertComponent', () => {
     TestBed.configureTestingModule({imports: [TestHostComponent]});
     TestBed.overrideComponent(TestHostComponent, {set: {template}});
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     return loader.getHarness(ZardAlertHarness);
   }

@@ -28,7 +28,6 @@ describe('AddGuestDialogComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(AddGuestDialogComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

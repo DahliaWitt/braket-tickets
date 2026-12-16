@@ -79,7 +79,7 @@ describe('BraDropdownService', () => {
   let fixture: ComponentFixture<TestComponent>;
   let component: TestComponent;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     TestBed.configureTestingModule({
       imports: [OverlayModule, TestComponent],
       providers: [BraDropdownService],
@@ -88,7 +88,7 @@ describe('BraDropdownService', () => {
     fixture = TestBed.createComponent(TestComponent);
     component = fixture.componentInstance;
     service = fixture.debugElement.injector.get(BraDropdownService);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   afterEach(() => {
@@ -245,7 +245,7 @@ describe('BraDropdownService', () => {
     const disabledService =
       disabledFixture.debugElement.injector.get(BraDropdownService);
 
-    disabledFixture.detectChanges();
+    await disabledFixture.whenStable();
     disabledService.toggle(
       disabledComponent.trigger()!,
       disabledComponent.menu()!,
@@ -277,7 +277,7 @@ describe('BraDropdownService', () => {
     const activeService =
       activeFixture.debugElement.injector.get(BraDropdownService);
 
-    activeFixture.detectChanges();
+    await activeFixture.whenStable();
     activeService.toggle(
       activeComponent.trigger()!,
       activeComponent.menu()!,
@@ -422,10 +422,10 @@ describe('BraDropdownService', () => {
       expect(service.isOpen()).toBe(false);
     });
 
-    it('should switch activeTrigger when a different trigger opens', () => {
+    it('should switch activeTrigger when a different trigger opens', async () => {
       const secondFixture = TestBed.createComponent(TestComponent);
       const secondComponent = secondFixture.componentInstance;
-      secondFixture.detectChanges();
+      await secondFixture.whenStable();
 
       const triggerA = component.trigger()!;
       const triggerB = secondComponent.trigger()!;

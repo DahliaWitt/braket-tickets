@@ -53,7 +53,6 @@ async function fillRichTextBody(
   }
   const editor = debugEl.componentInstance as RichTextEditorComponent;
   editor.getEditor()?.commands.insertContent(text);
-  fixture.detectChanges();
   await fixture.whenStable();
 }
 
@@ -292,7 +291,7 @@ describe('EventManagement', () => {
     fixture.componentInstance.purchasesResource.reload();
     fixture.componentInstance.resaleResource.reload();
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
   }
 
   beforeEach(async () => {
@@ -479,9 +478,7 @@ describe('EventManagement', () => {
 
     fixture = TestBed.createComponent(EventManagement);
     fixture.componentRef.setInput('id', 'event1');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -546,9 +543,7 @@ describe('EventManagement', () => {
 
     const adminFixture = TestBed.createComponent(EventManagement);
     adminFixture.componentRef.setInput('id', 'event1');
-    adminFixture.detectChanges();
     await adminFixture.whenStable();
-    adminFixture.detectChanges();
 
     expect(adminFixture.componentInstance.section()).toBe('admin');
     expect(adminFixture.componentInstance.editEventLink()).toEqual([
@@ -589,7 +584,6 @@ describe('EventManagement', () => {
 
     fixture.componentInstance.summaryResource.reload();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
     expect(fixture.componentInstance.summary()).toBeNull();
@@ -611,7 +605,7 @@ describe('EventManagement', () => {
 
   it('should switch to buyers tab', async () => {
     await harness.clickTab('buyers');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getActiveTabAttribute('buyers')).toBe('true');
     expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
@@ -619,7 +613,7 @@ describe('EventManagement', () => {
 
   it('should switch to guests tab', async () => {
     await harness.clickTab('guests');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getActiveTabAttribute('guests')).toBe('true');
     expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
@@ -633,7 +627,6 @@ describe('EventManagement', () => {
   describe('refund actions', () => {
     it('should open a confirmation dialog before refunding a payment', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickRefundPaymentAction(purchaseId);
@@ -656,7 +649,6 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickRefundPaymentAction(purchaseId);
@@ -669,7 +661,6 @@ describe('EventManagement', () => {
 
     it('should render a force refund all action for paid purchases', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
@@ -677,7 +668,6 @@ describe('EventManagement', () => {
 
     it('should give repeated purchase refund actions row-specific accessible names', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getRefundPaymentActionAriaLabel(purchaseId)).toBe(
@@ -690,7 +680,6 @@ describe('EventManagement', () => {
 
     it('should open a confirmation dialog before force refunding all tickets', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -713,7 +702,6 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -734,7 +722,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
@@ -752,7 +739,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -768,7 +754,6 @@ describe('EventManagement', () => {
 
   it('should render reminder recipient count in buyers tab', async () => {
     await harness.clickTab('buyers');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getReminderRecipientCountText()).toContain(
@@ -778,7 +763,6 @@ describe('EventManagement', () => {
 
   it('should keep reminder send button disabled until form is valid', async () => {
     await harness.clickTab('buyers');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isReminderSendDisabled()).toBe(true);
@@ -789,7 +773,7 @@ describe('EventManagement', () => {
       'app-ticket-reminder-tab',
       'Reminder message body.',
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isReminderSendDisabled()).toBe(false);
   });
@@ -803,16 +787,13 @@ describe('EventManagement', () => {
 
     const errorFixture = TestBed.createComponent(EventManagement);
     errorFixture.componentRef.setInput('id', 'event1');
-    errorFixture.detectChanges();
     await errorFixture.whenStable();
-    errorFixture.detectChanges();
     const errorHarness = await TestbedHarnessEnvironment.harnessForFixture(
       errorFixture,
       EventManagementHarness,
     );
 
     await errorHarness.clickTab('buyers');
-    errorFixture.detectChanges();
     await errorFixture.whenStable();
 
     expect(await errorHarness.getReminderAudienceErrorText()).toContain(
@@ -824,12 +805,12 @@ describe('EventManagement', () => {
   describe('single ticket refunds', () => {
     it('should expand a multi-ticket purchase to show ticket rows', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
 
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
     });
@@ -842,9 +823,9 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await harness.clickTicketRefund('ticket-1');
       await fixture.whenStable();
@@ -856,9 +837,9 @@ describe('EventManagement', () => {
 
     it('should show non-refundable ticket status without refund action', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTicketStatusText('ticket-2')).toContain('used');
       expect(await harness.hasTicketRefundButton('ticket-2')).toBe(false);
@@ -866,9 +847,9 @@ describe('EventManagement', () => {
 
     it('should give repeated ticket refund actions row-specific accessible names', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTicketRefundAriaLabel('ticket-1')).toBe(
         'Refund ticket 1 for Test User, test@example.com, order ORDER1',
@@ -889,13 +870,13 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await harness.clickTicketRefund('ticket-1');
       await Promise.resolve();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTicketRefundDisabled('ticket-1')).toBe(true);
       expect(await harness.isRefundPaymentActionDisabled(purchaseId)).toBe(
@@ -907,7 +888,6 @@ describe('EventManagement', () => {
 
       resolveRefund?.(true);
       await Promise.resolve();
-      fixture.detectChanges();
       await fixture.whenStable();
     });
   });
@@ -931,7 +911,7 @@ describe('EventManagement', () => {
       expect(await harness.getTabTabindex('email')).toBe('-1');
 
       await harness.clickTab('guests');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTabTabindex('analytics')).toBe('-1');
       expect(await harness.getTabTabindex('buyers')).toBe('-1');
@@ -949,7 +929,7 @@ describe('EventManagement', () => {
 
     it('should update panel linkage when switching tabs', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const panel = await harness.getPanelAttributes('buyers');
       expect(panel.id).toBe('panel-buyers');
@@ -963,14 +943,14 @@ describe('EventManagement', () => {
 
       // Switch to buyers -- analytics should be hidden, not destroyed
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const analyticsHidden = await harness.getPanelAttributes('analytics');
       expect(analyticsHidden.hidden).not.toBeNull();
 
       // Switch back -- analytics should be visible again
       await harness.clickTab('analytics');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const analyticsVisible = await harness.getPanelAttributes('analytics');
       expect(analyticsVisible.hidden).toBeNull();
@@ -980,7 +960,7 @@ describe('EventManagement', () => {
   describe('resale tab', () => {
     it('should switch to resale tab', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getActiveTabAttribute('resale')).toBe('true');
       expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
@@ -992,14 +972,14 @@ describe('EventManagement', () => {
 
     it('should show resale toggle as off by default', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isResaleToggleChecked()).toBe(false);
     });
 
     it('should render resale panel with correct ARIA attributes', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const panel = await harness.getPanelAttributes('resale');
       expect(panel.id).toBe('panel-resale');
@@ -1009,7 +989,7 @@ describe('EventManagement', () => {
 
     it('should show empty state in queue when no listings', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('0 active');
       expect(await harness.getResaleListingRowCount()).toBe(0);
@@ -1017,7 +997,7 @@ describe('EventManagement', () => {
 
     it('should show metrics with zero values by default', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleCompletedCountText()).toBe('0');
       expect(await harness.getResaleNotificationSubsText()).toBe('0');
@@ -1025,7 +1005,7 @@ describe('EventManagement', () => {
 
     it('should not render negative zero for lost processing fees', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = (await harness.getResaleLostProcessingFeesText()) ?? '';
       expect(text).not.toContain('-$0.00');
@@ -1033,7 +1013,7 @@ describe('EventManagement', () => {
 
     it('should call toggleResaleEnabled when toggle is clicked', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await harness.clickResaleToggle();
 
@@ -1049,7 +1029,7 @@ describe('EventManagement', () => {
   describe('email tab', () => {
     it('should switch to email tab', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getActiveTabAttribute('email')).toBe('true');
       expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
@@ -1057,7 +1037,7 @@ describe('EventManagement', () => {
 
     it('should render email panel with correct ARIA attributes', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const panel = await harness.getPanelAttributes('email');
       expect(panel.id).toBe('panel-email');
@@ -1067,7 +1047,6 @@ describe('EventManagement', () => {
 
     it('should disable send when form is empty', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isBroadcastSendDisabled()).toBe(true);
@@ -1075,9 +1054,7 @@ describe('EventManagement', () => {
 
     it('should show recipient count', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const text = await harness.getBroadcastRecipientCountText();
       expect(text).toContain('5');
@@ -1086,18 +1063,14 @@ describe('EventManagement', () => {
 
     it('should show empty history', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isBroadcastHistoryEmpty()).toBe(true);
     });
 
     it('should render the marketing announcement card', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isMarketingAnnouncementCardVisible()).toBe(true);
       expect(await harness.getMarketingAnnouncementEmptyText()).toContain(
@@ -1107,7 +1080,6 @@ describe('EventManagement', () => {
 
     it('should enable send when form is filled and recipients exist', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setBroadcastSubject('Test Subject');
@@ -1116,7 +1088,7 @@ describe('EventManagement', () => {
         'app-broadcast-email-tab',
         'Test Message Body',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isBroadcastSendDisabled()).toBe(false);
     });
@@ -1159,6 +1131,7 @@ describe('EventManagement', () => {
 
       const pendingFixture = TestBed.createComponent(EventManagement);
       pendingFixture.componentRef.setInput('id', 'event1');
+      // Render once by hand: whenStable() would wait on the pending summary.
       pendingFixture.detectChanges();
 
       await pendingFixture.componentInstance.exportSettlementReport();
@@ -1214,7 +1187,7 @@ describe('EventManagement', () => {
 
     beforeEach(async () => {
       await reloadManagementData(mockDataWithResale);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should show resale tab badge with active listing count', async () => {
@@ -1224,14 +1197,14 @@ describe('EventManagement', () => {
 
     it('should show resale toggle as on', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isResaleToggleChecked()).toBe(true);
     });
 
     it('should show listing rows in queue', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleListingRowCount()).toBeGreaterThanOrEqual(
         1,
@@ -1240,7 +1213,7 @@ describe('EventManagement', () => {
 
     it('should show metrics with correct values', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleCompletedCountText()).toBe('2');
       expect(await harness.getResaleNotificationSubsText()).toBe('5');
@@ -1248,7 +1221,7 @@ describe('EventManagement', () => {
 
     it('should show queue count as active', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('1 active');
     });
@@ -1270,7 +1243,7 @@ describe('EventManagement', () => {
 
     beforeEach(async () => {
       await reloadManagementData(mockDataWithCheckIn);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should render checked-in count as checkedIn / soldCount', async () => {
@@ -1351,7 +1324,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(mockDataWithSliding);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getTierPricingCardCount()).toBe(2);
     });
@@ -1369,7 +1341,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(mockDataWithSliding);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const minTexts = await harness.getTierStatTexts('tier-stat-min');
       const maxTexts = await harness.getTierStatTexts('tier-stat-max');
@@ -1395,7 +1366,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(mockDataWithSlidingNoSales);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getTierPricingCardCount()).toBe(0);
     });
@@ -1411,16 +1381,16 @@ describe('EventManagement', () => {
 
       fixture.componentInstance.tierPricingStatsResource.reload();
       await fixture.whenStable().catch(() => undefined);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTierPricingErrorText()).toContain(
         'Pricing cards are temporarily unavailable. Try refreshing the page.',
       );
       expect(await harness.getTierPricingCardCount()).toBe(0);
 
-      fixture.detectChanges();
+      await fixture.whenStable();
       await fixture.whenStable().catch(() => undefined);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
       expect(loggerErrorSpy).toHaveBeenCalledWith(
@@ -1435,7 +1405,6 @@ describe('EventManagement', () => {
 
     it('should open a new window and create an iframe via safe DOM API', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const mockIframe = {src: '', style: {cssText: ''}, setAttribute: vi.fn()};
@@ -1471,14 +1440,12 @@ describe('EventManagement', () => {
 
     it('should toast an error when popup is blocked without replacing page content', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(toast.error).toHaveBeenCalledWith(
         expect.stringContaining('popup blocked'),
@@ -1491,7 +1458,6 @@ describe('EventManagement', () => {
 
     it('should toast an error when PDF generation fails without replacing page content', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       adminEventsServiceMock.getTicketPdf.mockRejectedValue(
@@ -1500,7 +1466,6 @@ describe('EventManagement', () => {
 
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(toast.error).toHaveBeenCalledWith('failed to generate ticket pdf');
       expect(fixture.componentInstance.errorMessage()).toBeNull();

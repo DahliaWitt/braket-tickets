@@ -256,7 +256,6 @@ describe('DashboardComponent', () => {
     await TestBed.compileComponents();
 
     fixture = TestBed.createComponent(DashboardComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(

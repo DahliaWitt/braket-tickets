@@ -1,8 +1,15 @@
-import { TestBed } from '@angular/core/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { ZardFormFieldComponent, ZardFormLabelComponent, ZardFormMessageComponent } from './form-field.component';
-import { ZardFormLabelHarness, ZardFormMessageHarness } from './form-field.harness';
+import {TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
+import {
+  ZardFormFieldComponent,
+  ZardFormLabelComponent,
+  ZardFormMessageComponent,
+} from './form-field.component';
+import {
+  ZardFormLabelHarness,
+  ZardFormMessageHarness,
+} from './form-field.harness';
 
 @Component({
   template: `
@@ -12,19 +19,23 @@ import { ZardFormLabelHarness, ZardFormMessageHarness } from './form-field.harne
       <z-form-message zType="error">Required</z-form-message>
     </z-form-field>
   `,
-  imports: [ZardFormFieldComponent, ZardFormLabelComponent, ZardFormMessageComponent],
+  imports: [
+    ZardFormFieldComponent,
+    ZardFormLabelComponent,
+    ZardFormMessageComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class TestHostComponent {}
 
 describe('ZardFormFieldComponent', () => {
   async function setup(template?: string) {
-    TestBed.configureTestingModule({ imports: [TestHostComponent] });
+    TestBed.configureTestingModule({imports: [TestHostComponent]});
     if (template) {
-      TestBed.overrideComponent(TestHostComponent, { set: { template } });
+      TestBed.overrideComponent(TestHostComponent, {set: {template}});
     }
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     return TestbedHarnessEnvironment.loader(fixture);
   }
 

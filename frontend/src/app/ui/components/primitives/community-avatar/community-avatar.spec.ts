@@ -16,7 +16,7 @@ describe('BraCommunityAvatarComponent', () => {
     TestBed.configureTestingModule({imports: [TestHostComponent]});
     TestBed.overrideComponent(TestHostComponent, {set: {template}});
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(BraCommunityAvatarHarness);
     return {fixture, harness};
@@ -51,7 +51,7 @@ describe('BraCommunityAvatarComponent', () => {
     );
 
     await harness.triggerImageError();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.hasImage()).toBe(false);
     expect(await harness.getInitialText()).toBe('B');

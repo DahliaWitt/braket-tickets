@@ -122,7 +122,7 @@ describe('DashboardShellComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });
@@ -262,7 +262,7 @@ describe('DashboardShellComponent', () => {
 
   it('uses the explicit selected tab for the mobile section value', async () => {
     fixture.componentInstance.selectedTabId.set('members');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getSelectedMobileSectionValue()).toBe('members');
   });
@@ -356,7 +356,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
 
     router = TestBed.inject(Router);
     fixture = TestBed.createComponent(GuardHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });
@@ -374,7 +374,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
       capturedTab = tab;
       return false; // block navigation
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     expect(capturedTab).toBeDefined();
     expect(capturedTab!.id).toBe('tab-b');
@@ -382,7 +382,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
 
   it('should keep guarded desktop tabs exposed as links and mobile sections exposed as options', async () => {
     fixture.componentInstance.guardFn.set(() => true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await expect
       .poll(() => harness.getTabHrefs())
@@ -395,7 +395,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should navigate when guard returns true', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).toHaveBeenCalledWith(
@@ -407,7 +407,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should not navigate when guard returns false', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => false);
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -416,7 +416,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should navigate when async guard resolves true', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => Promise.resolve(true));
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     // Allow async guard to resolve
     await fixture.whenStable();
@@ -426,7 +426,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should not navigate when async guard resolves false', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => Promise.resolve(false));
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -438,7 +438,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
       capturedTab = tab;
       return false;
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.selectMobileSectionByLabel('Tab B');
     expect(capturedTab).toBeDefined();
     expect(capturedTab!.id).toBe('tab-b');
@@ -456,7 +456,7 @@ describe('DashboardShellComponent (custom header)', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CustomHeaderHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });
@@ -493,7 +493,7 @@ describe('DashboardShellComponent (tab query params)', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(QueryParamHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });

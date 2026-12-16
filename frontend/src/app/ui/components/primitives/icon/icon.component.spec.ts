@@ -30,7 +30,7 @@ describe('ZardIconComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     hostComponent = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   const getIconComponent = (): ZardIconComponent =>
@@ -52,10 +52,10 @@ describe('ZardIconComponent', () => {
     expect(iconSignal()).toBe(ZARD_ICONS['loader-circle']);
   });
 
-  it('should return custom icon data directly when zType receives a LucideIconData object', () => {
+  it('should return custom icon data directly when zType receives a LucideIconData object', async () => {
     const customIcon: LucideIconData = [['path', {d: 'M0 0'}]];
     hostComponent.iconType.set(customIcon);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const iconComponent = getIconComponent();
     const iconSignal = (

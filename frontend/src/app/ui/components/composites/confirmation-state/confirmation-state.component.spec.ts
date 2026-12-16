@@ -52,7 +52,7 @@ describe('ConfirmationStateComponent', () => {
       providers: [provideZonelessChangeDetection()],
     });
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(ConfirmationStateHarness);
   });
@@ -68,14 +68,14 @@ describe('ConfirmationStateComponent', () => {
   it('should render description when provided', async () => {
     host = fixture.componentInstance;
     host.description.set('A test description');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getDescriptionText()).toBe('A test description');
   });
 
   it('should apply success variant styles', async () => {
     host = fixture.componentInstance;
     host.variant.set('success');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const classes = await harness.getIconCircleClasses();
     expect(classes).toContain('bg-secondary/10');
   });
@@ -83,7 +83,7 @@ describe('ConfirmationStateComponent', () => {
   it('should apply error variant styles', async () => {
     host = fixture.componentInstance;
     host.variant.set('error');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const classes = await harness.getIconCircleClasses();
     expect(classes).toContain('bg-destructive/20');
   });
@@ -92,7 +92,7 @@ describe('ConfirmationStateComponent', () => {
     host = fixture.componentInstance;
     host.variant.set('error');
     host.description.set('Something went wrong');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const classes = await harness.getDescriptionClasses();
     expect(classes).toContain('text-destructive-text');
   });
@@ -101,7 +101,7 @@ describe('ConfirmationStateComponent', () => {
     host = fixture.componentInstance;
     host.variant.set('success');
     host.description.set('All done');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const classes = await harness.getDescriptionClasses();
     expect(classes).toContain('text-muted-foreground');
   });
@@ -110,14 +110,14 @@ describe('ConfirmationStateComponent', () => {
     host = fixture.componentInstance;
     host.loading.set(true);
     host.variant.set('loading');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.hasSpinner()).toBe(true);
   });
 
   it('should apply iconId to the circle element', async () => {
     host = fixture.componentInstance;
     host.iconId.set('success-icon');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getIconCircleId()).toBe('success-icon');
   });
 
@@ -129,14 +129,14 @@ describe('ConfirmationStateComponent', () => {
     host = fixture.componentInstance;
     host.description.set('Error detail');
     host.descriptionId.set('error-message');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getDescriptionId()).toBe('error-message');
   });
 
   it('should project ng-content', async () => {
     host = fixture.componentInstance;
     host.showAction.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const actionBtn = await harness.getActionBtn();
     expect(actionBtn).not.toBeNull();
   });

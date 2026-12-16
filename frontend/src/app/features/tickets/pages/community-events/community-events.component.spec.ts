@@ -136,7 +136,6 @@ describe('CommunityEventsComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CommunityEventsComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -164,7 +163,7 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -454,7 +453,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -511,7 +509,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -525,7 +522,6 @@ describe('CommunityEventsComponent', () => {
       queryParamMap$.next({
         get: (key: string) => (key === 'community' ? 'org1' : null),
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Picker should be gone, events should render

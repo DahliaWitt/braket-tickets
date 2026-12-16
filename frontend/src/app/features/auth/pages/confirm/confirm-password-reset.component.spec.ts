@@ -66,7 +66,7 @@ describe('ConfirmPasswordResetComponent', () => {
 
     fixture = TestBed.createComponent(ConfirmPasswordResetComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -79,7 +79,7 @@ describe('ConfirmPasswordResetComponent', () => {
       await createComponent();
 
       await component.onSubmit();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getPasswordErrorText()).toBeTruthy();
     });
@@ -91,7 +91,7 @@ describe('ConfirmPasswordResetComponent', () => {
         password: 'a'.repeat(73),
         passwordConfirm: 'a'.repeat(73),
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.f().invalid()).toBe(true);
       const passwordErrors = component.f.password().errors();
@@ -105,7 +105,7 @@ describe('ConfirmPasswordResetComponent', () => {
         password: 'a'.repeat(72),
         passwordConfirm: 'a'.repeat(72),
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.f().valid()).toBe(true);
     });
@@ -118,7 +118,7 @@ describe('ConfirmPasswordResetComponent', () => {
         passwordConfirm: 'differentpass',
       });
       await component.onSubmit();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getPasswordConfirmErrorText()).toContain('match');
     });
@@ -151,7 +151,6 @@ describe('ConfirmPasswordResetComponent', () => {
       });
       await component.onSubmit();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isSuccess()).toBe(true);
       expect(await harness.hasLoginLink()).toBe(true);
@@ -222,7 +221,7 @@ describe('ConfirmPasswordResetComponent', () => {
 
       fixture = TestBed.createComponent(ConfirmPasswordResetComponent);
       component = fixture.componentInstance;
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -235,7 +234,6 @@ describe('ConfirmPasswordResetComponent', () => {
       });
       await component.onSubmit();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isError()).toBe(true);
       expect(await harness.getErrorText()).toContain('Token expired');

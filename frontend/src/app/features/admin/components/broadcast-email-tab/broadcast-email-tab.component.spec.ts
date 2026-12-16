@@ -72,12 +72,13 @@ describe('BroadcastEmailTabComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('communityId', 'community-1');
-    fixture.detectChanges();
     await fixture.whenStable();
-    // afterNextRender creates the TipTap editor and emits its initial empty
-    // document; flush again so that emission lands before the test body runs.
-    fixture.detectChanges();
-    await fixture.whenStable();
+    // afterNextRender creates the TipTap editor, which emits its initial empty
+    // document from a setTimeout. whenStable() does not track that timer, so
+    // wait for the emission before the test body writes the model.
+    await vi.waitFor(() =>
+      expect(component.broadcastFormModel().bodyJson).not.toBe(''),
+    );
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       BroadcastEmailTabComponentHarness,
@@ -117,7 +118,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: 'valid message',
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.broadcastForm().invalid()).toBe(true);
@@ -130,7 +130,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: overLength,
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.broadcastForm().invalid()).toBe(true);
@@ -141,7 +140,6 @@ describe('BroadcastEmailTabComponent', () => {
     const skippedComponent = skippedFixture.componentInstance;
     skippedFixture.componentRef.setInput('eventId', '');
     skippedFixture.componentRef.setInput('communityId', 'community-1');
-    skippedFixture.detectChanges();
     await skippedFixture.whenStable();
 
     expect(skippedComponent.queries.statuses().audience).toBe('skipped');
@@ -196,7 +194,6 @@ describe('BroadcastEmailTabComponent', () => {
     fixture = TestBed.createComponent(BroadcastEmailTabComponent);
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('communityId', 'community-1');
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -218,7 +215,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: 'Bring your ID.',
       bodyJson: '',
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.openSendBroadcastConfirm();
@@ -242,7 +238,6 @@ describe('BroadcastEmailTabComponent', () => {
     // Simulate the editor emitting its document + derived plaintext.
     component.onBodyTextChange('Bring your ID.');
     component.onBodyJsonChange(BODY_JSON);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.openSendBroadcastConfirm();

@@ -1,11 +1,11 @@
 import '../../../../../test-setup';
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ComponentHarness, type HarnessLoader } from '@angular/cdk/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { provideZonelessChangeDetection } from '@angular/core';
-import { ZardCardComponent } from './card.component';
-import { ZardCardComponentHarness } from './card.component.harness';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {ComponentHarness, type HarnessLoader} from '@angular/cdk/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {provideZonelessChangeDetection} from '@angular/core';
+import {ZardCardComponent} from './card.component';
+import {ZardCardComponentHarness} from './card.component.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -85,7 +85,7 @@ describe('ZardCardComponentHarness', () => {
 
     fixture = TestBed.createComponent(CardHarnessHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
@@ -109,7 +109,7 @@ describe('ZardCardComponentHarness', () => {
     expect(await action.getAriaLabel()).toBe('Manage');
 
     component.actionAriaLabel.set('Open management panel');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await action.getAriaLabel()).toBe('Open management panel');
   });
@@ -133,7 +133,7 @@ describe('ZardCardComponentHarness', () => {
 
     component.headerBorder.set(true);
     component.footerBorder.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const headerClassAfter = await header.getClassAttribute();
     const footerClassAfter = await footer.getClassAttribute();

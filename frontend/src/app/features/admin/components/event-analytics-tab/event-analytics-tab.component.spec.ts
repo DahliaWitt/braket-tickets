@@ -105,7 +105,6 @@ describe('EventAnalyticsTabComponent', () => {
     fixture = TestBed.createComponent(EventAnalyticsTabComponent);
     fixture.componentRef.setInput('summary', summary);
     fixture.componentRef.setInput('purchasesCount', 0);
-    fixture.detectChanges();
     await fixture.whenStable();
     return TestbedHarnessEnvironment.harnessForFixture(
       fixture,

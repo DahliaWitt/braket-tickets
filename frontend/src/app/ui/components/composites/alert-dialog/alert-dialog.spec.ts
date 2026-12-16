@@ -1,11 +1,11 @@
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { BraAlertDialogService } from './alert-dialog.service';
-import { BraAlertDialogHarness } from './alert-dialog.component.harness';
-import { OverlayModule } from '@angular/cdk/overlay';
-import { PortalModule } from '@angular/cdk/portal';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { vi } from 'vitest';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {BraAlertDialogService} from './alert-dialog.service';
+import {BraAlertDialogHarness} from './alert-dialog.component.harness';
+import {OverlayModule} from '@angular/cdk/overlay';
+import {PortalModule} from '@angular/cdk/portal';
+import {ChangeDetectionStrategy, Component, inject} from '@angular/core';
+import {vi} from 'vitest';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,7 +27,7 @@ describe('BraAlertDialog', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should open and display title and description', async () => {

@@ -35,7 +35,7 @@ describe('EmptyStateComponent', () => {
 
     fixture = TestBed.createComponent(EmptyStateHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.loader(fixture).getHarness(
       EmptyStateComponentHarness,
     );
@@ -49,7 +49,7 @@ describe('EmptyStateComponent', () => {
   it('exposes status and aria-label semantics', async () => {
     component.isStatus.set(true);
     component.ariaLabel.set('No results');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isStatus()).toBe(true);
     expect(await harness.getAriaLabel()).toBe('No results');

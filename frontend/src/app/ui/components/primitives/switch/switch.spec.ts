@@ -77,7 +77,7 @@ class FormDisabledHostComponent {
 async function setupDefault() {
   TestBed.configureTestingModule({imports: [TestHostComponent]});
   const fixture = TestBed.createComponent(TestHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardSwitchHarness);
   return {fixture, harness, host: fixture.componentInstance};
@@ -86,7 +86,7 @@ async function setupDefault() {
 async function setupDisabled() {
   TestBed.configureTestingModule({imports: [DisabledHostComponent]});
   const fixture = TestBed.createComponent(DisabledHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardSwitchHarness);
   return {fixture, harness, host: fixture.componentInstance};
@@ -95,7 +95,6 @@ async function setupDisabled() {
 async function setupNgModel() {
   TestBed.configureTestingModule({imports: [NgModelHostComponent]});
   const fixture = TestBed.createComponent(NgModelHostComponent);
-  fixture.detectChanges();
   // NgModel is async — wait one tick for binding to settle
   await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
@@ -106,7 +105,6 @@ async function setupNgModel() {
 async function setupFormDisabled() {
   TestBed.configureTestingModule({imports: [FormDisabledHostComponent]});
   const fixture = TestBed.createComponent(FormDisabledHostComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardSwitchHarness);
@@ -152,7 +150,7 @@ describe('ZardSwitchComponent', () => {
   it('should become interactive when zDisabled changes to false', async () => {
     const {fixture, harness, host} = await setupDisabled();
     host.disabled.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.isDisabled()).toBe(false);
     await harness.toggle();
     expect(await harness.isChecked()).toBe(true);
@@ -164,16 +162,16 @@ describe('ZardSwitchComponent', () => {
     const {fixture, harness, host} = await setupDefault();
     // Direct signal mutation simulates an external writeValue call
     host.checked.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.isChecked()).toBe(true);
   });
 
   it('writeValue: should reflect a false value set after toggling', async () => {
     const {fixture, harness, host} = await setupDefault();
     await harness.toggle();
-    fixture.detectChanges();
+    await fixture.whenStable();
     host.checked.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.isChecked()).toBe(false);
   });
 
@@ -187,7 +185,6 @@ describe('ZardSwitchComponent', () => {
   it('should update NgModel value on toggle', async () => {
     const {fixture, harness, host} = await setupNgModel();
     await harness.toggle();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(host.value).toBe(true);
   });
@@ -196,7 +193,6 @@ describe('ZardSwitchComponent', () => {
     const {fixture, harness} = await setupNgModel();
     // Directly interact via UI so NgModel's two-way binding propagates correctly
     await harness.toggle();
-    fixture.detectChanges();
     await fixture.whenStable();
     // Toggling from false → true should also be reflected in the harness
     expect(await harness.isChecked()).toBe(true);
@@ -207,7 +203,6 @@ describe('ZardSwitchComponent', () => {
   it('should disable via form disabled binding', async () => {
     const {fixture, harness, host} = await setupFormDisabled();
     host.formDisabled.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isDisabled()).toBe(true);
   });
@@ -215,7 +210,6 @@ describe('ZardSwitchComponent', () => {
   it('should not toggle when disabled via form binding', async () => {
     const {fixture, harness, host} = await setupFormDisabled();
     host.formDisabled.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     await harness.toggle();
     expect(await harness.isChecked()).toBe(false);
@@ -224,10 +218,8 @@ describe('ZardSwitchComponent', () => {
   it('should re-enable when form disabled binding is cleared', async () => {
     const {fixture, harness, host} = await setupFormDisabled();
     host.formDisabled.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     host.formDisabled.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isDisabled()).toBe(false);
   });

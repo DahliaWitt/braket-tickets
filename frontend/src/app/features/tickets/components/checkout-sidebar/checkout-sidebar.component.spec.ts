@@ -89,7 +89,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       Promise.resolve({clientSecret: 'cs_fake'}),
     );
 
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       CheckoutSidebarHarness,
@@ -102,35 +102,35 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       expect(component.supporterSliderPosition()).toBe(0);
     });
 
-    it('returns 100 when customAmount equals supporterSliderMax', () => {
+    it('returns 100 when customAmount equals supporterSliderMax', async () => {
       // supporterSliderMax = max(50 * 3, 200) = 200 → $200 = 20000 cents
       const maxDollars = component.supporterSliderMax();
       fixture.componentRef.setInput('customAmount', maxDollars * 100);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.supporterSliderPosition()).toBe(100);
     });
 
-    it('maps midpoint to geometric mean (not arithmetic mean)', () => {
+    it('maps midpoint to geometric mean (not arithmetic mean)', async () => {
       const min = component.supporterMinDollars(); // 50
       const max = component.supporterSliderMax(); // 200
       const geometricMean = Math.sqrt(min * max); // sqrt(50 * 200) = 100
       fixture.componentRef.setInput('customAmount', geometricMean * 100);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.supporterSliderPosition()).toBe(50);
     });
 
-    it('clamps to 0 when customAmount is below min', () => {
+    it('clamps to 0 when customAmount is below min', async () => {
       fixture.componentRef.setInput('customAmount', 1000); // $10, well below $50 min
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.supporterSliderPosition()).toBe(0);
     });
 
-    it('clamps to 100 when customAmount is above max', () => {
+    it('clamps to 100 when customAmount is above max', async () => {
       fixture.componentRef.setInput('customAmount', 99999_00); // way above max
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.supporterSliderPosition()).toBe(100);
     });
@@ -168,12 +168,12 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
   });
 
   describe('round-trip consistency', () => {
-    it('positionToDollars(sliderPosition(amount)) is within $1 of the original', () => {
+    it('positionToDollars(sliderPosition(amount)) is within $1 of the original', async () => {
       const testAmounts = [6000, 7500, 10000, 15000, 20000]; // cents
 
       for (const cents of testAmounts) {
         fixture.componentRef.setInput('customAmount', cents);
-        fixture.detectChanges();
+        await fixture.whenStable();
 
         const position = component.supporterSliderPosition();
         const roundTrippedDollars =
@@ -193,12 +193,12 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       expect(component.supporterSliderMax()).toBe(200);
     });
 
-    it('uses 3x base when that exceeds 200', () => {
+    it('uses 3x base when that exceeds 200', async () => {
       fixture.componentRef.setInput(
         'event',
         stubEvent({supporterDefaultPrice: 10000}),
       ); // $100
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // 3x $100 = $300 > $200
       expect(component.supporterSliderMax()).toBe(300);
@@ -225,7 +225,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
   describe('keyboard accessibility', () => {
     it('emits closeRequested when Escape is pressed inside the open dialog', async () => {
       fixture.componentRef.setInput('isOpen', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const emitSpy = vi.spyOn(component.closeRequested, 'emit');
 
@@ -246,7 +246,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       );
       fixture.componentRef.setInput('purchaseBlockedByVetting', true);
       fixture.componentRef.setInput('isGuest', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.isPaymentSetupIncomplete()).toBe(false);
@@ -259,7 +259,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     it('preserves the current URL on the guest sign-in CTA', async () => {
       fixture.componentRef.setInput('isGuest', true);
       fixture.componentRef.setInput('purchaseBlockedByVetting', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const href = await harness.getGuestSidebarSignInHref();
       expect(href).not.toBeNull();
@@ -278,7 +278,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('isOpen', true);
       fixture.componentRef.setInput('isGuest', true);
       fixture.componentRef.setInput('purchaseBlockedByVetting', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const href = await harness.getGuestSidebarSignInHref();
       expect(href).not.toBeNull();
@@ -294,7 +294,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('isGuest', true);
       fixture.componentRef.setInput('guestEmail', 'guest@example.com');
       fixture.componentRef.setInput('purchaseBlockedByVetting', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const href = await harness.getCheckoutVettingSignInHref();
       expect(href).not.toBeNull();
@@ -340,7 +340,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('event', stubEvent({visibility: 'public'}));
       fixture.componentRef.setInput('maxTickets', 2);
       fixture.componentRef.setInput('isAtMaxTickets', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = await harness.getHostText();
 
@@ -359,7 +359,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       );
       fixture.componentRef.setInput('maxTickets', 2);
       fixture.componentRef.setInput('isAtMaxTickets', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = await harness.getHostText();
 
@@ -373,7 +373,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('event', stubEvent({visibility: 'public'}));
       fixture.componentRef.setInput('maxTickets', 1);
       fixture.componentRef.setInput('isAtMaxTickets', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = await harness.getHostText();
 
@@ -385,7 +385,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
   describe('supporter tier label alignment', () => {
     it('shows "min" sub-label beneath the supporter price', async () => {
       fixture.componentRef.setInput('selectedTier', 'regular');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getSupporterMinLabelText()).toBe('min');
     });
@@ -401,17 +401,17 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
         'event',
         stubEvent({price: 4000, supporterDefaultPrice: undefined}),
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getSupporterMinPriceText()).toMatch(/\$41\.00/);
     });
 
-    it('uses supporterDefaultPrice of 0 as the min (not a fallback)', () => {
+    it('uses supporterDefaultPrice of 0 as the min (not a fallback)', async () => {
       fixture.componentRef.setInput(
         'event',
         stubEvent({price: 4000, supporterDefaultPrice: 0}),
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // supporterDefaultPrice: 0 must be honoured — do not silently fall back to price + $1
       expect(component.supporterMinDollars()).toBe(0);
@@ -422,7 +422,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     it('hides secure checkout when totalAmount is 0', async () => {
       fixture.componentRef.setInput('totalAmount', 0);
       fixture.componentRef.setInput('selectedTier', 'regular');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isStripePaymentVisible()).toBe(false);
       expect(await harness.isFreeTicketVisible()).toBe(true);
@@ -431,7 +431,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     it('shows secure checkout when totalAmount is greater than 0', async () => {
       fixture.componentRef.setInput('totalAmount', 4000);
       fixture.componentRef.setInput('selectedTier', 'regular');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isStripePaymentVisible()).toBe(true);
       expect(await harness.isStripePayButtonVisible()).toBe(true);
@@ -455,7 +455,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
         'slidingScaleError',
         'Minimum amount is $5.00',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isFreeTicketVisible()).toBe(false);
       expect(await harness.isStripePaymentVisible()).toBe(false);
@@ -480,7 +480,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
         'slidingScaleError',
         'Maximum for community tier is $10.00',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isStripePaymentVisible()).toBe(false);
       expect(await harness.isFreeTicketVisible()).toBe(false);
@@ -493,7 +493,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('customAmount', 0);
       fixture.componentRef.setInput('totalAmount', 0);
       fixture.componentRef.setInput('slidingScaleError', null);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isAmountInvalidVisible()).toBe(false);
       expect(await harness.isFreeTicketVisible()).toBe(true);
@@ -507,13 +507,13 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('isAtMaxTickets', false);
       fixture.componentRef.setInput('totalAmount', 8000);
       fixture.componentRef.setInput('checkoutLocked', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isIncreaseDisabled()).toBe(false);
       expect(await harness.isDecreaseDisabled()).toBe(false);
 
       fixture.componentRef.setInput('checkoutLocked', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isIncreaseDisabled()).toBe(true);
       expect(await harness.isDecreaseDisabled()).toBe(true);
@@ -525,7 +525,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('paymentStatus', 'success');
       fixture.componentRef.setInput('totalAmount', 0);
       fixture.componentRef.setInput('isGuest', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = await harness.getHostText();
       expect(text).toMatch(
@@ -538,7 +538,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('paymentStatus', 'success');
       fixture.componentRef.setInput('totalAmount', 4000);
       fixture.componentRef.setInput('isGuest', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const text = await harness.getHostText();
       expect(text).toContain(
@@ -560,13 +560,13 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       asGuestWithEmail();
       fixture.componentRef.setInput('totalAmount', 4000);
       fixture.componentRef.setInput('termsAccepted', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTermsCheckboxVisible()).toBe(true);
       expect(await harness.isStripePaymentVisible()).toBe(false);
 
       fixture.componentRef.setInput('termsAccepted', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // Checkbox stays visible above the now-mounted payment element.
       expect(await harness.isTermsCheckboxVisible()).toBe(true);
@@ -577,14 +577,14 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       asGuestWithEmail();
       fixture.componentRef.setInput('totalAmount', 0);
       fixture.componentRef.setInput('termsAccepted', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTermsCheckboxVisible()).toBe(true);
       expect(await harness.isFreeTicketVisible()).toBe(true);
       expect(await harness.isFreeTicketEnabled()).toBe(false);
 
       fixture.componentRef.setInput('termsAccepted', true);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isFreeTicketEnabled()).toBe(true);
     });
@@ -614,7 +614,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       asGuestWithEmail();
       fixture.componentRef.setInput('totalAmount', 4000);
       fixture.componentRef.setInput('termsAccepted', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const hrefs = await harness.getTermsLinkHrefs();
       expect(hrefs.terms).toBe('/terms');
@@ -625,7 +625,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       asGuestWithEmail();
       fixture.componentRef.setInput('totalAmount', 4000);
       fixture.componentRef.setInput('termsAccepted', false);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const emitSpy = vi.spyOn(component.termsAcceptedChange, 'emit');
 
@@ -638,7 +638,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('isGuest', false);
       fixture.componentRef.setInput('selectedTier', 'regular');
       fixture.componentRef.setInput('totalAmount', 4000);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTermsCheckboxVisible()).toBe(false);
       expect(await harness.isStripePaymentVisible()).toBe(true);
@@ -648,7 +648,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       fixture.componentRef.setInput('isGuest', false);
       fixture.componentRef.setInput('selectedTier', 'regular');
       fixture.componentRef.setInput('totalAmount', 0);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTermsCheckboxVisible()).toBe(false);
       expect(await harness.isFreeTicketVisible()).toBe(true);

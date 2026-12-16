@@ -145,7 +145,6 @@ describe('ZardTooltipDirective', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -156,7 +155,7 @@ describe('ZardTooltipDirective', () => {
 
   it('should not force a pointer cursor for hover-triggered tooltips', async () => {
     host.trigger.set('hover');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.loader(fixture).getHarness(
       ZardTooltipTriggerHarness,
@@ -166,7 +165,7 @@ describe('ZardTooltipDirective', () => {
 
   it('should apply a pointer cursor for click-triggered tooltips', async () => {
     host.trigger.set('click');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.loader(fixture).getHarness(
       ZardTooltipTriggerHarness,
@@ -174,17 +173,17 @@ describe('ZardTooltipDirective', () => {
     expect(await harness.hasPointerCursor()).toBe(true);
   });
 
-  it('should show tooltip content and set aria-describedby', () => {
+  it('should show tooltip content and set aria-describedby', async () => {
     host.tooltip.set('  Helpful details  ');
     host.position.set('right');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const api = getDirectiveApi();
     const {overlayRef, setPropsSpy, stateSetSpy} = createOverlayStub();
     api.overlayRef = overlayRef;
 
     api.show();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(overlayRef?.attach).toHaveBeenCalledTimes(1);
     expect(setPropsSpy).toHaveBeenCalledWith(
@@ -199,7 +198,7 @@ describe('ZardTooltipDirective', () => {
     expect(host.showCount()).toBe(1);
   });
 
-  it('should hide tooltip, clear aria-describedby, and emit hide', () => {
+  it('should hide tooltip, clear aria-describedby, and emit hide', async () => {
     const api = getDirectiveApi();
     const {overlayRef, componentRef, stateSetSpy, detachSpy} =
       createOverlayStub();
@@ -208,7 +207,7 @@ describe('ZardTooltipDirective', () => {
     getTriggerButton().setAttribute('aria-describedby', 'z-tooltip-test');
 
     api.hide();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(stateSetSpy).toHaveBeenCalledWith('closed');
     expect(detachSpy).toHaveBeenCalledTimes(1);
@@ -216,9 +215,9 @@ describe('ZardTooltipDirective', () => {
     expect(host.hideCount()).toBe(1);
   });
 
-  it('should not attach tooltip when content is empty', () => {
+  it('should not attach tooltip when content is empty', async () => {
     host.tooltip.set('   ');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const api = getDirectiveApi();
     const {overlayRef} = createOverlayStub();
@@ -229,9 +228,9 @@ describe('ZardTooltipDirective', () => {
     expect(host.showCount()).toBe(0);
   });
 
-  it('should not attach tooltip when content is null', () => {
+  it('should not attach tooltip when content is null', async () => {
     host.tooltip.set(null);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const api = getDirectiveApi();
     const {overlayRef} = createOverlayStub();
@@ -260,11 +259,11 @@ describe('ZardTooltipDirective', () => {
     expect(showSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('should initialize click trigger listener with correct delays', () => {
+  it('should initialize click trigger listener with correct delays', async () => {
     host.trigger.set('click');
     host.showDelay.set(15);
     host.hideDelay.set(5);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const api = getDirectiveApi();
     const {overlayRef} = createOverlayStub(false);
@@ -290,11 +289,11 @@ describe('ZardTooltipDirective', () => {
     expect(delaySpy).toHaveBeenCalledWith(false, 5);
   });
 
-  it('should initialize hover listeners for pointer and focus transitions', () => {
+  it('should initialize hover listeners for pointer and focus transitions', async () => {
     host.trigger.set('hover');
     host.showDelay.set(30);
     host.hideDelay.set(12);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const api = getDirectiveApi();
     const delaySpy = vi.spyOn(api, 'delay');

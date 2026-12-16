@@ -84,10 +84,8 @@ async function setup(
   host.disabled.set(options.disabled ?? false);
   host.ariaLabelledby.set(options.ariaLabelledby ?? null);
 
-  fixture.detectChanges();
   await fixture.whenStable();
   // afterNextRender creates the editor; flush once more so it exists.
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const component = fixture.debugElement.children[0]
@@ -103,7 +101,6 @@ async function setup(
 async function flush(
   fixture: ComponentFixture<TestHostComponent>,
 ): Promise<void> {
-  fixture.detectChanges();
   await fixture.whenStable();
 }
 
