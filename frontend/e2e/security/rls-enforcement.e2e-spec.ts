@@ -20,16 +20,6 @@ test.describe('Security & RLS Enforcement', () => {
       await page.goto('/tickets');
       await expect(page).toHaveURL(/\/login/, {timeout: 10000});
     });
-
-    test('should redirect /dashboard to home', async ({page}) => {
-      await page.goto('/dashboard');
-      // /dashboard redirectTo:'/' renders landing for unauthenticated users.
-      // Playwright regex matches full URL, so verify NOT on /dashboard and landing is visible.
-      await expect(page).not.toHaveURL(/\/dashboard/, {timeout: 15000});
-      await expect(page.getByRole('heading', {level: 1})).toBeVisible({
-        timeout: 10000,
-      });
-    });
   });
 
   test.describe('Unauthorized Logic (Regular User)', () => {

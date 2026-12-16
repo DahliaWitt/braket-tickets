@@ -623,6 +623,9 @@ test.describe('Payment Purchase Flow', () => {
       await expect
         .poll(() => ticketCard.getStatusBadgeText(), {timeout: 10000})
         .toMatch(/valid/i);
+      await expect
+        .poll(() => ticketCard.hasQrRendered(), {timeout: 10000})
+        .toBe(true);
     },
   );
 });

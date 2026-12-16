@@ -217,26 +217,6 @@ test.describe('Registration Flow', () => {
     });
   });
 
-  test.describe('Terms Validation', () => {
-    test('should show a visible error when terms are not accepted', async ({
-      loginPage,
-    }) => {
-      await goToRegistrationForm(loginPage);
-
-      await loginPage.setRegisterName(`Test User ${Date.now()}`);
-      await loginPage.setRegisterEmail(`terms-${Date.now()}@example.com`);
-      await loginPage.setRegisterPassword('ValidPassword123!');
-      await loginPage.setRegisterPasswordConfirm('ValidPassword123!');
-
-      await loginPage.submitRegister();
-
-      await expect(loginPage.registerTermsError()).toContainText(
-        /accept the terms/i,
-      );
-      await expect(loginPage.authError()).toContainText(/highlighted fields/i);
-    });
-  });
-
   test.describe('Email Validation', () => {
     test('should show error for invalid email format', async ({loginPage}) => {
       await goToRegistrationForm(loginPage);

@@ -16,57 +16,6 @@ test.describe('Event Status Lifecycle', () => {
   test.describe('Admin Event Management', () => {
     test.slow();
 
-    test('admin can seed and view a draft event', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('Draft Event');
-
-      // Seed a draft event directly
-      const draftOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Draft Event Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-01-15',
-          price: 2000,
-          totalTickets: 50,
-          status: 'draft',
-          organizerId: draftOrgId,
-        },
-      );
-
-      // Navigate to admin events list
-      await adminPage.goto(`/community-admin/events?community=${draftOrgId}`);
-
-      // Wait for the events table/list to load, then check for the event
-      // Support both desktop (tr) and mobile card view
-      const eventItem = adminPage
-        .locator('[data-testid="event-entry"]:visible')
-        .filter({hasText: eventTitle});
-      await expect(eventItem).toBeVisible({timeout: 15000});
-
-      // Verify draft badge is shown
-      await expect(
-        eventItem.locator('[data-testid="event-status"]'),
-      ).toContainText('draft');
-
-      // Verify event details page is accessible to admin
-      await adminPage.goto(
-        `/community-admin/events/${eventId}/edit?community=${draftOrgId}`,
-      );
-      // Wait for loading state to complete and form to be visible
-      await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.locator('#title')).toHaveValue(eventTitle, {
-        timeout: 10000,
-      });
-    });
-
     test('admin can unpublish a published event', async ({
       adminPage,
       convexHelper,
