@@ -44,9 +44,9 @@
       "enabled": false
     },
     {
-      "description": "Temporary CVE floor pins in pnpm.overrides are audited and pruned manually (see pnpm-workspace.yaml).",
+      "description": "Temporary CVE floor pins in pnpm-workspace.yaml overrides are audited and pruned manually.",
       "matchManagers": ["npm"],
-      "matchDepTypes": ["pnpm.overrides"],
+      "matchDepTypes": ["pnpm.overrides", "pnpm-workspace.overrides"],
       "enabled": false
     },
     {
@@ -85,6 +85,14 @@
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "development-minor-patch"
+    },
+    {
+      "description": "Include Vitest catalog entries in development-minor-patch so vitest and @vitest/coverage-v8 move in lockstep.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/*"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development-minor-patch",
+      "semanticCommitScope": "deps-dev"
     },
     {
       "description": "Group Angular ecosystem minor/patch updates together; auto-queued by Mergify via branch name once CI passes. Majors stay on the Dependency Dashboard for manual ng update.",

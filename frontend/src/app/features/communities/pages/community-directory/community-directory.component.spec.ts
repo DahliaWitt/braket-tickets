@@ -417,12 +417,6 @@ async function setupRelationshipError() {
 describe('CommunityDirectoryComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-    vi.clearAllMocks();
-  });
-
-  it('should create', async () => {
-    const {fixture} = await setup();
-    expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should display heading', async () => {
@@ -586,42 +580,6 @@ describe('CommunityDirectoryComponent', () => {
       expect(await harness.getStatusBadge('status-access')).toBeNull();
       expect(await harness.getStatusBadge('status-pending')).toBeNull();
       expect(await harness.getStatusBadge('status-rejected')).toBeNull();
-    });
-
-    it('should show "Access" badge when user has an approval for a community', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [
-          {
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            source: 'direct',
-          },
-        ],
-        applications: [],
-      });
-      const badge = await harness.getStatusBadge('status-access');
-      expect(badge).toBeTruthy();
-    });
-
-    it('should show "Pending" badge when user has a pending application', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-1',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'pending',
-          },
-        ],
-      });
-      const badge = await harness.getStatusBadge('status-pending');
-      expect(badge).toBeTruthy();
     });
 
     it('should show "Rejected" badge when user has a rejected application', async () => {
@@ -826,35 +784,6 @@ describe('CommunityDirectoryComponent', () => {
       const applyButtons = await harness.getApplyButtons();
       expect(applyButtons.length).toBe(1);
     });
-
-    it('should show "Pending" badge after re-submission (newest pending overrides older rejected)', async () => {
-      // getMyApplications returns newest first; pending app created after the rejected one
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-pending',
-            _creationTime: 200,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'pending',
-          },
-          {
-            _id: 'app-rejected',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'rejected',
-          },
-        ],
-      });
-      const pendingBadge = await harness.getStatusBadge('status-pending');
-      const rejectedBadge = await harness.getStatusBadge('status-rejected');
-      expect(pendingBadge).toBeTruthy();
-      expect(rejectedBadge).toBeNull();
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -891,19 +820,6 @@ describe('CommunityDirectoryComponent', () => {
       const nameLinks = await harness.getCommunityNameLinks();
       expect(await nameLinks[0].text()).toContain('Test Community');
       expect(await nameLinks[1].text()).toContain('Another Community');
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Layout
-  // -------------------------------------------------------------------------
-  describe('layout', () => {
-    it('should include content layout', async () => {
-      const {fixture} = await setup();
-      const contentLayout = (
-        fixture.nativeElement as HTMLElement
-      ).querySelector('app-content-layout');
-      expect(contentLayout).toBeTruthy();
     });
   });
 

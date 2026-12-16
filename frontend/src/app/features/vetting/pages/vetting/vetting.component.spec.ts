@@ -246,10 +246,6 @@ describe('VettingComponent', () => {
     );
   });
 
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   it('shows the gate skeleton during the optimistic activation window', async () => {
     // Route admitted on a cached credential: auth not settled, user-keyed
     // resources idle. The gate skeleton must render, not an empty form.

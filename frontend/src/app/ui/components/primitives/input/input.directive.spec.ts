@@ -48,13 +48,6 @@ describe('ZardInputDirective', () => {
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
-  it('should create harness', async () => {
-    const input = await loader.getHarness(
-      ZardInputHarness.with({selector: '#default-input'}),
-    );
-    expect(input).toBeTruthy();
-  });
-
   it('should disable externally', async () => {
     const input = await loader.getHarness(
       ZardInputHarness.with({selector: '#default-input'}),

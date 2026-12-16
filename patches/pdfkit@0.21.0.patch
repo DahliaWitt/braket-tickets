@@ -1,0 +1,75 @@
+diff --git a/js/pdfkit.node.mjs b/js/pdfkit.node.mjs
+index d8fea541041e5cd3a58b586219f8e636ef77ffcb..d484b9d1fb71cfe38e4d089ff3e5afb223f89d49 100644
+--- a/js/pdfkit.node.mjs
++++ b/js/pdfkit.node.mjs
+@@ -1,4 +1,17 @@
+-import { createRequire } from 'module';
++import Courier from './standard-fonts/Courier.mjs';
++import CourierBold from './standard-fonts/CourierBold.mjs';
++import CourierBoldOblique from './standard-fonts/CourierBoldOblique.mjs';
++import CourierOblique from './standard-fonts/CourierOblique.mjs';
++import Helvetica from './standard-fonts/Helvetica.mjs';
++import HelveticaBold from './standard-fonts/HelveticaBold.mjs';
++import HelveticaBoldOblique from './standard-fonts/HelveticaBoldOblique.mjs';
++import HelveticaOblique from './standard-fonts/HelveticaOblique.mjs';
++import SymbolFont from './standard-fonts/Symbol.mjs';
++import TimesBold from './standard-fonts/TimesBold.mjs';
++import TimesBoldItalic from './standard-fonts/TimesBoldItalic.mjs';
++import TimesItalic from './standard-fonts/TimesItalic.mjs';
++import TimesRoman from './standard-fonts/TimesRoman.mjs';
++import ZapfDingbats from './standard-fonts/ZapfDingbats.mjs';
+ import stream from 'stream';
+ import zlib$1 from 'zlib';
+ import { statSync, readFileSync } from 'fs';
+@@ -9243,35 +9256,22 @@ mixin(PageLabelsMixin);
+ mixin(SubsetMixin);
+ mixin(TableMixin);
+ 
+-const require$1 = createRequire(import.meta.url ?? '/');
+-const loaders = {
+-  Courier: () => require$1('./standard-fonts/Courier.cjs'),
+-  'Courier-Bold': () => require$1('./standard-fonts/CourierBold.cjs'),
+-  'Courier-BoldOblique': () => require$1('./standard-fonts/CourierBoldOblique.cjs'),
+-  'Courier-Oblique': () => require$1('./standard-fonts/CourierOblique.cjs'),
+-  Helvetica: () => require$1('./standard-fonts/Helvetica.cjs'),
+-  'Helvetica-Bold': () => require$1('./standard-fonts/HelveticaBold.cjs'),
+-  'Helvetica-BoldOblique': () => require$1('./standard-fonts/HelveticaBoldOblique.cjs'),
+-  'Helvetica-Oblique': () => require$1('./standard-fonts/HelveticaOblique.cjs'),
+-  Symbol: () => require$1('./standard-fonts/Symbol.cjs'),
+-  'Times-Bold': () => require$1('./standard-fonts/TimesBold.cjs'),
+-  'Times-BoldItalic': () => require$1('./standard-fonts/TimesBoldItalic.cjs'),
+-  'Times-Italic': () => require$1('./standard-fonts/TimesItalic.cjs'),
+-  'Times-Roman': () => require$1('./standard-fonts/TimesRoman.cjs'),
+-  ZapfDingbats: () => require$1('./standard-fonts/ZapfDingbats.cjs')
+-};
+-registerStdFontLoaders(Object.fromEntries(Object.entries(loaders).map(([name, load]) => [name, () => {
+-  try {
+-    return load();
+-  } catch (error) {
+-    if (error?.code !== 'MODULE_NOT_FOUND') {
+-      throw error;
+-    }
+-    throw new Error(`Cannot load the standard font "${name}" from pdfkit's package ` + 'directory, which is not available once pdfkit is bundled ' + 'into another file. Either mark pdfkit as external in the ' + 'bundler, or import the fonts the document uses from ' + '"pdfkit/standard-fonts/<Name>" and pass them to ' + 'registerStdFonts() before creating the document.', {
+-      cause: error
+-    });
+-  }
+-}])));
++registerStdFonts(
++  Courier,
++  CourierBold,
++  CourierBoldOblique,
++  CourierOblique,
++  Helvetica,
++  HelveticaBold,
++  HelveticaBoldOblique,
++  HelveticaOblique,
++  SymbolFont,
++  TimesBold,
++  TimesBoldItalic,
++  TimesItalic,
++  TimesRoman,
++  ZapfDingbats
++);
+ 
+ export { LineWrapper, PAGE_SIZES, PDFDocument, PDFDocument as default, registerFile, registerStdFonts };
+ //# sourceMappingURL=pdfkit.node.mjs.map

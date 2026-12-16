@@ -46,7 +46,7 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 4. Email sent with verification link
 5. User clicks link → redirected to `/login` with session established
 
-**E2E Test**: `frontend/e2e/auth/verification-flow.e2e-spec.ts`
+**E2E Test**: `frontend/e2e/auth/registration-flow.e2e-spec.ts` ("should create user with valid registration data")
 
 ---
 

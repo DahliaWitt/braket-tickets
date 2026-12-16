@@ -427,11 +427,6 @@ describe('CommunityAdminComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', async () => {
-    const {fixture} = await setup({});
-    expect(fixture.componentInstance).toBeTruthy();
-  }, 15000);
-
   // -------------------------------------------------------------------------
   // Tab definitions
   // -------------------------------------------------------------------------

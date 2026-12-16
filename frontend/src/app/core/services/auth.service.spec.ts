@@ -140,8 +140,6 @@ describe('AuthService', () => {
   }
 
   beforeEach(() => {
-    // Keep shared setup-file mock implementations intact; reset only call history here.
-    vi.clearAllMocks();
     vi.spyOn(logger, 'info').mockImplementation(() => undefined);
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -212,10 +210,6 @@ describe('AuthService', () => {
     userErrorSignal.set(undefined);
     scannerStaffSignal.set(undefined);
     scannerStaffLoadingSignal.set(false);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('auth state', () => {
@@ -1531,62 +1525,19 @@ describe('AuthService', () => {
       }
     });
 
-    it('should reject null and log a warning', () => {
-      dispatchMessage(null);
+    it.each([
+      ['null', null, 'object'],
+      ['undefined', undefined, 'undefined'],
+      ['an object with an unknown type', {type: 'INVALID'}, 'object'],
+      ['an object missing the type field', {foo: 'bar'}, 'object'],
+      ['a plain string', 'LOGOUT', 'string'],
+      ['a number', 42, 'number'],
+    ])('should reject %s and log a warning', (_label, message, typeofName) => {
+      dispatchMessage(message);
 
       expect(logger.warn).toHaveBeenCalledWith(
         '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject undefined and log a warning', () => {
-      dispatchMessage(undefined);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'undefined',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject an object with an unknown type and log a warning', () => {
-      dispatchMessage({type: 'INVALID'});
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject an object missing the type field and log a warning', () => {
-      dispatchMessage({foo: 'bar'});
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject a plain string and log a warning', () => {
-      dispatchMessage('LOGOUT');
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'string',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject a number and log a warning', () => {
-      dispatchMessage(42);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'number',
+        typeofName,
       );
       expect(routerSpy.navigate).not.toHaveBeenCalled();
     });

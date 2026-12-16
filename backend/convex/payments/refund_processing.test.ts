@@ -1,13 +1,9 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {executeStoredProcessorRefund} from '../lib/payments/refund_processing';
 
 describe('payments action helpers', () => {
   const runQuery = vi.fn();
   const runAction = vi.fn();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   afterEach(() => {
     vi.unstubAllGlobals();

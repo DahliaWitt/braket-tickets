@@ -11,7 +11,7 @@ import {
   provideRouter,
 } from '@angular/router';
 import {of} from 'rxjs';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {AuthService} from '@/core/services/auth.service';
 import {CompleteSocialSignupComponent} from './complete-social-signup.component';
 
@@ -75,10 +75,6 @@ describe('CompleteSocialSignupComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   it('shows an error when the user is no longer authenticated', async () => {
     await setupComponent({}, null);

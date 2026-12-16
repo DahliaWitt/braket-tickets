@@ -117,7 +117,6 @@ describe('AdminMembersTableComponent', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 

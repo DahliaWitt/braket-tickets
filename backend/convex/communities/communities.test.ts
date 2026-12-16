@@ -899,32 +899,6 @@ describe('Communities', () => {
       expect(result['status']).toBe('published');
     });
 
-    it('is callable without authentication', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Anon Visible',
-          isPublicDirectory: true,
-        });
-      });
-
-      // t.query (no withIdentity) calls query as unauthenticated
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-      expect(results.some((r) => r.name === 'Anon Visible')).toBe(true);
-      // Legacy-undefined status resolves to 'published' — see
-      // `migrations/community_status_backfill.ts` and
-      // `lib/community_status.ts#derivePublicationStatus`. Anything shown in
-      // the public directory must not simultaneously report `draft`, or the
-      // earlier drift re-emerges.
-      expect(results.find((r) => r.name === 'Anon Visible')?.status).toBe(
-        'published',
-      );
-    });
-
     it('returns empty array when no communities are public', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {

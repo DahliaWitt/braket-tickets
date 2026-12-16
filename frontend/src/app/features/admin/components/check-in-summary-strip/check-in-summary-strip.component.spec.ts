@@ -92,7 +92,6 @@ describe('CheckInSummaryStripComponent', () => {
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

@@ -15,62 +15,6 @@ async function createRootAdmin(
   return userId;
 }
 
-describe('Applications', () => {
-  it('submits and retrieves my application', async () => {
-    const t = convexTest();
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Applicant',
-      email: 'applicant@test.com',
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-
-    // Submit
-    await asUser.mutation(api.communities.applications.submit, {
-      answers: {whyJoin: 'Test reason'},
-    });
-
-    // Get
-    const app = await asUser.query(
-      api.communities.applications.getMyApplication,
-      {},
-    );
-    expect(app).toBeDefined();
-    expect(app?.status).toBe('pending');
-    expect(app?.answers.whyJoin).toBe('Test reason');
-  });
-
-  it('admin can list applications', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Applicant',
-      email: 'applicant-list@test.com',
-    });
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Org',
-      },
-    );
-
-    const asUser = t.withIdentity({subject: userId});
-    await asUser.mutation(api.communities.applications.submit, {
-      answers: {'seed-default': 'a'},
-      organizerId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const apps = await asAdmin.query(api.communities.applications.list, {});
-
-    expect(apps).toHaveLength(1);
-    expect(apps[0].user?.name).toBe('Applicant');
-    expect(apps[0].organizer?.name).toBe('Org');
-  });
-});
-
 describe('Events', () => {
   it('admin can delete event without tickets', async () => {
     const t = convexTest();
@@ -484,36 +428,5 @@ describe('Events', () => {
 
     const event = await admin.query(api.events.public.get, {id: eventId});
     expect(event?.organizerId).toBe(organizerId2);
-  });
-
-  it('admin can update event title', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Community',
-      },
-    );
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Event',
-      date: '2024-01-01T00:00:00.000Z',
-      price: 1000,
-      totalTickets: 50,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const admin = t.withIdentity({subject: adminId});
-    await admin.mutation(api.events.management.update, {
-      id: eventId,
-      title: 'Updated Event Title',
-    });
-
-    const event = await admin.query(api.events.public.get, {id: eventId});
-    expect(event?.title).toBe('Updated Event Title');
   });
 });

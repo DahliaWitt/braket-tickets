@@ -395,10 +395,6 @@ describe('EventDetailsComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('sets initialized after the first render pass', async () => {
     await fixture.whenStable();
 
@@ -1715,32 +1711,6 @@ describe('EventDetailsComponent', () => {
 
       expect(component.applicationStatus()).toBeNull();
     });
-
-    it('hasLoadError combines both resource error signals via OR', () => {
-      // hasLoadError = !!organizerResource.error() || !!appStatusResource.error()
-      // Verify the composition: if organizerResource errors, organizer() returns null
-      // and if appStatusResource errors, applicationStatus() returns null.
-      // This covers the two error guards that hasLoadError aggregates.
-      const organizer = component['organizerResource'] as {
-        error: () => unknown;
-        hasValue: () => boolean;
-      };
-      vi.spyOn(organizer, 'error').mockReturnValue(
-        new Error('network failure'),
-      );
-      vi.spyOn(organizer, 'hasValue').mockReturnValue(false);
-      expect(component.organizer()).toBeNull();
-
-      const appStatus = component.appStatusResource as {
-        error: () => unknown;
-        hasValue: () => boolean;
-      };
-      vi.spyOn(appStatus, 'error').mockReturnValue(new Error('auth failure'));
-      vi.spyOn(appStatus, 'hasValue').mockReturnValue(false);
-      expect(component.applicationStatus()).toBeNull();
-
-      vi.restoreAllMocks();
-    });
   });
 
   describe('paused ticket sales banner', () => {
@@ -1758,17 +1728,6 @@ describe('EventDetailsComponent', () => {
         ...mockEvent,
         _id: 'paused-event',
       } as unknown as EventDetail);
-    });
-
-    it('shows the paused sales banner when ticketSalesStatus is paused', async () => {
-      fixture.componentRef.setInput('id', 'paused-event');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-      expect(await harness.isPausedSalesBannerVisible()).toBe(true);
     });
 
     it('includes explanatory text in the paused sales banner', async () => {

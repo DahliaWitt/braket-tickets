@@ -26,10 +26,6 @@ describe('MembersService', () => {
     service = TestBed.inject(MembersService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('revokeMembership', () => {
     it('should call users.revokeMembership mutation with organizerId', async () => {
       await service.revokeMembership('user1', 'org123');

@@ -8,13 +8,10 @@ const wantsJsonReporter = isCi || process.env.VITEST_JSON === '1';
 
 const reporters = isCi
   ? ['default', 'json', 'github-actions']
-  : wantsVerboseReporter
-    ? wantsJsonReporter
-      ? ['verbose', 'json']
-      : ['verbose']
-    : wantsJsonReporter
-      ? ['agent', 'json']
-      : ['agent'];
+  : [
+      wantsVerboseReporter ? 'verbose' : 'agent',
+      ...(wantsJsonReporter ? ['json'] : []),
+    ];
 
 export default defineConfig({
   cacheDir: './node_modules/.vite/vitest-backend',
@@ -32,10 +29,10 @@ export default defineConfig({
     }),
   ],
   test: {
-    experimental: {
-      fsModuleCache: true,
-    },
     environment: 'edge-runtime',
+    // Vitest 5's edge-runtime env copies `localStorage` from Node's global
+    // object, which emits ExperimentalWarning on Node 25+ unless disabled.
+    execArgv: ['--no-experimental-webstorage'],
     server: {deps: {inline: ['convex-test', '@convex-dev/workpool']}},
     include: ['convex/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: ['node_modules/**'],

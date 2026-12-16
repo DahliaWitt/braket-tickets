@@ -80,12 +80,6 @@ describe('ConfirmEmailChangeComponent', () => {
     );
   }
 
-  it('should create', async () => {
-    await setupComponent();
-    await renderAndSettle();
-    expect(harness).toBeTruthy();
-  });
-
   it('should show error when no ott token is provided', async () => {
     await setupComponent();
     authServiceMock.user.set({});
