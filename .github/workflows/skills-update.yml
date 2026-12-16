@@ -7,9 +7,10 @@ name: Skills Update
 
 on:
   schedule:
-    # Mondays 15:00 UTC (07:00 PST / 08:00 PDT), inside Renovate's
-    # "before 9am on monday" America/Los_Angeles window.
-    - cron: '0 15 * * 1'
+    # Mondays 14:17 UTC (06:17 PST / 07:17 PDT), inside Renovate's
+    # "before 9am on monday" America/Los_Angeles window. Off the hour because
+    # GitHub delays top-of-hour schedules under load.
+    - cron: '17 14 * * 1'
   workflow_dispatch:
 
 permissions: {}
@@ -32,7 +33,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # push the rolling branch
-      pull-requests: write # open, label, and describe the PR
+      pull-requests: write # open, label, describe, and comment on the PR
     steps:
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 zizmor: ignore[artipacked]
@@ -53,7 +54,9 @@ jobs:
             echo "No $PR_BRANCH branch yet; starting from $BASE_BRANCH."
             exit 0
           fi
-          open_prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --base "$BASE_BRANCH" --state open --json number --jq length)
+          # Count only update PRs whose branch lives in this repo, not in a fork.
+          open_prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --base "$BASE_BRANCH" --state open \
+            --json headRepositoryOwner --jq "[.[] | select(.headRepositoryOwner.login == \"$GITHUB_REPOSITORY_OWNER\")] | length")
           if [ "$open_prs" -gt 0 ]; then
             echo "Open update PR found; adding this run's changes on top of $PR_BRANCH."
             git fetch --no-tags origin "$PR_BRANCH"
@@ -76,10 +79,15 @@ jobs:
         uses: iyaki/skills-update@d5177284fdaa2ec5669be79e007535e45eb085af # v1.0.1
         with:
           # Replaces the action's default `npx --yes skills@latest experimental_install -y`.
+          # With no agent detected, the CLI installs for every agent it knows,
+          # writing to skills/ and agent/ too, which the action rejects. A
+          # ~/.claude folder makes it target Claude Code (.claude/skills links to
+          # .agents/skills) plus the universal .agents/skills.
           # The action exports DISABLE_TELEMETRY and DO_NOT_TRACK, which also
           # switch off the skills.sh security audit, so unset both for the CLI.
           update-command: >-
             set -o pipefail;
+            mkdir -p "$HOME/.claude";
             env -u DISABLE_TELEMETRY -u DO_NOT_TRACK NO_COLOR=1
             pnpm dlx "skills@${SKILLS_CLI_VERSION}" update -p -y 2>&1
             | tee "$RUNNER_TEMP/skills-update.log"
@@ -89,7 +97,10 @@ jobs:
           pr-title: 'chore(skills): update vendored agent skills'
           pr-labels: dependencies
 
-      - name: Describe the update PR
+      # The body holds the review steps. Each run's CLI output goes in its own
+      # comment: a run only audits the skills it updates, so replacing one log
+      # would hide earlier audit warnings.
+      - name: Describe the update PR and post the CLI output
         if: steps.update.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,6 +109,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           body="$RUNNER_TEMP/pr-body.md"
+          comment="$RUNNER_TEMP/pr-comment.md"
           {
             echo "Automated refresh of vendored agent skills from the sources in \`skills-lock.json\`, opened by the \`Skills Update\` workflow. Latest run: $RUN_URL"
             echo
@@ -106,28 +118,28 @@ jobs:
             echo "## Before merging"
             echo
             echo "1. Read every changed \`SKILL.md\` and reference file for new instructions, commands, URLs, or tool permissions."
-            echo "2. Check the skills.sh audit warnings in the CLI output below. Follow each review link for flagged skills."
+            echo "2. Read the skills.sh audit warnings in every \"skills CLI output\" comment on this PR. Each run posts one and audits only the skills it updated. Follow each review link for flagged skills."
             echo "3. CI does not start on its own, because GitHub does not run workflows for PRs and pushes made with \`GITHUB_TOKEN\`. Close and reopen this PR to run CI. Do it again after any later bot push."
             echo "4. Approve the PR. Mergify requires an approving review because \`github-actions[bot]\` authored it."
             echo
             echo "See the \"Vendored agent skills updates\" section of \`docs/runbooks/deployment-ci.md\`."
+          } > "$body"
+          {
+            echo "skills CLI output from $RUN_URL"
             echo
-            echo "## Files changed in the latest run"
+            echo "Files changed in this run:"
             echo
             echo '```text'
             echo "$UPDATED_FILES"
             echo '```'
             echo
-            echo "<details><summary>skills CLI output (latest run)</summary>"
-            echo
             echo '````text'
-            tail -c 40000 "$RUNNER_TEMP/skills-update.log" || true
+            tail -c 60000 "$RUNNER_TEMP/skills-update.log" || true
             echo
             echo '````'
-            echo
-            echo "</details>"
-          } > "$body"
+          } > "$comment"
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -F "body=@$body" >/dev/null
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$comment" >/dev/null
 
       - name: Write the CLI output to the job summary
         if: always()
