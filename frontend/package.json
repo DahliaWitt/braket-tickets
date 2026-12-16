@@ -85,7 +85,7 @@
     "@angular/build": "^22.3.1",
     "@angular/cli": "^22.3.1",
     "@angular/compiler-cli": "^22.3.3",
-    "@anthropic-ai/sdk": "^0.137.0",
+    "@anthropic-ai/sdk": "^1.0.0",
     "@axe-core/playwright": "^4.14.1",
     "@codecov/vite-plugin": "^2.0.1",
     "@compodoc/compodoc": "^2.0.0",
