@@ -113,6 +113,7 @@ export class ConfirmEmailChangeComponent {
   private auth = inject(AuthService);
   private readonly callbackCompleted = signal(false);
   private readonly awaitingSessionResolution = signal(false);
+  private readonly isEmailChangeCallback = signal(false);
   private readonly redirectHandled = signal(false);
   private readonly initialized = signal(false);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
@@ -174,7 +175,14 @@ export class ConfirmEmailChangeComponent {
       }
 
       if (!this.auth.isAuthenticated()) {
-        this.showMissingTokenError();
+        if (this.isEmailChangeCallback()) {
+          this.pendingDescription.set(
+            'If you confirmed your current inbox, check your new inbox for the final verification link. If you just verified your new inbox, your email has been updated and you can sign in with it.',
+          );
+          this.state.set('pending');
+        } else {
+          this.showMissingTokenError();
+        }
         this.awaitingSessionResolution.set(false);
         return;
       }
@@ -186,6 +194,15 @@ export class ConfirmEmailChangeComponent {
 
       if (user.pendingEmail) {
         this.state.set('pending');
+      } else if (this.isEmailChangeCallback()) {
+        // Better Auth 1.7 updates the email without auto-creating a new session
+        // on cross-domain verify-email redirects, so step 2 returns without an
+        // ott once user.onUpdate has cleared pendingEmail.
+        void this.auth
+          .refreshSessionFromServer({syncUser: false})
+          .catch(() => undefined);
+        this.state.set('success');
+        void this.navigateToAccount();
       } else {
         this.showMissingTokenError();
       }
@@ -206,13 +223,7 @@ export class ConfirmEmailChangeComponent {
     }
 
     if (!ott) {
-      if (isEmailChangeCallback) {
-        this.pendingDescription.set(
-          'If you just confirmed the change request, check the new inbox for the final verification link.',
-        );
-        this.state.set('pending');
-        return;
-      }
+      this.isEmailChangeCallback.set(isEmailChangeCallback);
       this.awaitingSessionResolution.set(true);
       return;
     }
@@ -243,7 +254,7 @@ export class ConfirmEmailChangeComponent {
   }
 
   private mapCallbackError(errorCode: string): string {
-    switch (errorCode) {
+    switch (errorCode.toLowerCase()) {
       case 'token_expired':
         return 'Email change link has expired. Please request a new one.';
       case 'invalid_token':

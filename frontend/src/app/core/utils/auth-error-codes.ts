@@ -4,14 +4,14 @@ import {extractErrorMessage} from './error-message.utils';
 /**
  * Detection of Better Auth error conditions from client (BetterFetch) errors.
  *
- * Better Auth 1.6.x tags failures with a stable machine code on the error
+ * Better Auth 1.7.x tags failures with a stable machine code on the error
  * object (`error.code`, mirrored into nested `error`/`body`/`cause` shapes by
  * the client). The code is stable across releases; the human-readable message
  * is not (1.6.1 renamed several messages). These matchers therefore prefer the
  * machine code and keep substring matching only as a fallback for older or
  * wrapped errors that lack a code.
  *
- * Codes verified against the installed Better Auth 1.6.23 dist
+ * Codes verified against the installed Better Auth 1.7.30 dist
  * (`node_modules/@better-auth/core/dist/error/codes.mjs` plus the sign-up /
  * sign-in route handlers). Preserving the substring fallback keeps behavior a
  * strict superset of the previous message-only matching — no currently-detected

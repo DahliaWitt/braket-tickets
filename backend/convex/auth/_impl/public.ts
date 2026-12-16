@@ -304,10 +304,21 @@ export async function unlinkSocialAccountHandler(
 
   try {
     const {auth, headers} = await authComponent.getAuth(createAuth, ctx);
+    const accounts = await auth.api.listUserAccounts({headers});
+    const targetAccount = accounts.find(
+      (account) =>
+        account.providerId === args.provider &&
+        (!args.accountId ||
+          account.accountId === args.accountId ||
+          account.id === args.accountId),
+    );
+    if (!targetAccount) {
+      throw new Error('Account not found');
+    }
+
     await auth.api.unlinkAccount({
       body: {
-        providerId: args.provider,
-        ...(args.accountId ? {accountId: args.accountId} : {}),
+        accountId: targetAccount.id,
       },
       headers,
     });

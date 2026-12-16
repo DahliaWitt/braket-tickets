@@ -104,23 +104,49 @@ export async function dispatchEmailChangeConfirmation(
 }
 
 /**
+ * Extracts exact non-wildcard http(s) origins from Better Auth's
+ * `trustedOrigins`, matching `@convex-dev/better-auth`'s `crossDomain` plugin.
+ */
+function exactTrustedOrigins(trustedOrigins: string[]): Set<string> {
+  const origins = new Set<string>();
+  for (const entry of trustedOrigins) {
+    if (entry.includes('*') || entry.includes('?')) {
+      continue;
+    }
+    try {
+      const url = new URL(entry);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        origins.add(url.origin);
+      }
+    } catch {
+      // Ignore non-URL entries.
+    }
+  }
+  return origins;
+}
+
+/**
  * Custom plugin to add OTT (one-time token) to verify-email redirects.
  *
  * DELIBERATE reimplementation, NOT dead code — do not delete. The
- * @convex-dev/better-auth 0.12.5 crossDomain plugin attaches its OTT after-hook
- * only to `/callback`, `/oauth2/callback`, and `/magic-link/verify` (see its
+ * `@convex-dev/better-auth` 0.13.1 `crossDomain` plugin attaches its OTT
+ * after-hook only to `/callback` and `/magic-link/verify` (see its
  * `crossDomain` server plugin), and never to `/verify-email`. Without this
  * plugin, cross-domain email-verification sign-in silently loses the session on
  * the redirect back to the app: the browser lands on the app origin with no
  * usable credential because the crossDomain flow relies on the OTT query param,
  * not a third-party cookie.
  *
+ * Uses the `cross-domain-ott:` verification identifier prefix introduced in
+ * `@convex-dev/better-auth` 0.13.0 so `/cross-domain/one-time-token/verify`
+ * consumes the token, and enforces the same exact-trusted-origin check before
+ * issuing an OTT.
+ *
  * This gap is masked in E2E, which runs in cookie mode (crossDomain disabled on
  * both client and server), so no automated test would catch a regression here.
  *
  * Retire this plugin ONLY once upstream's crossDomain OTT hook covers
- * `/verify-email` redirects. Tracking: the PR that introduced this refactor
- * drafts an upstream issue for get-convex/better-auth requesting exactly that.
+ * `/verify-email` redirects.
  */
 const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
   id: 'verify-email-ott',
@@ -139,16 +165,25 @@ const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
             return;
           }
 
+          const url = new URL(redirectTo);
+          if (
+            !exactTrustedOrigins(ctx.context.trustedOrigins).has(url.origin)
+          ) {
+            ctx.context.logger.warn(
+              `Not appending verify-email one-time token: redirect origin ${url.origin} is not an exact entry in trustedOrigins`,
+            );
+            return;
+          }
+
           const token = generateRandomString(32);
           const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
 
           await ctx.context.internalAdapter.createVerificationValue({
             value: session.session.token,
-            identifier: `one-time-token:${token}`,
+            identifier: `cross-domain-ott:${token}`,
             expiresAt,
           });
 
-          const url = new URL(redirectTo);
           url.searchParams.set('ott', token);
 
           throw ctx.redirect(url.toString());
@@ -661,15 +696,11 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     session: {
       // 60-day sliding window; the 7-day default logged out attendees
       // who only return when the next event comes around.
+      // session.cookieCache is intentionally omitted: @convex-dev/better-auth
+      // 0.13+ disables it with a warning on Better Auth 1.7 because Convex
+      // adapter timestamps are numeric rather than Date objects.
       expiresIn: 60 * 60 * 24 * 60,
       updateAge: 60 * 60 * 24,
-      // Better Auth session cookie cache keeps repeated getSession() calls cheap
-      // without making the client stateful. Five minutes is conservative enough
-      // for auth bootstrap while still reducing repeated token/session round-trips.
-      cookieCache: {
-        enabled: true,
-        maxAge: 5 * 60,
-      },
     },
     plugins: [
       convex({

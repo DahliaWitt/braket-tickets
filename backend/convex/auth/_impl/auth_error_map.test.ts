@@ -10,7 +10,7 @@ import {
 } from './auth_error_map';
 
 /**
- * Real Better Auth 1.6.23 codes + messages, read verbatim from
+ * Real Better Auth 1.7.30 codes + messages, read verbatim from
  * node_modules/@better-auth/core/dist/error/codes.mjs. Not invented — these are
  * exactly what `APIError.from(status, BASE_ERROR_CODES.X)` produces at runtime.
  */

@@ -5,7 +5,7 @@ import {getAppErrorMessage} from '../../lib/errors';
 /**
  * Maps Better Auth `auth.api.*` failures to stable, user-facing copy.
  *
- * Better Auth 1.6.x throws `APIError.from(status, BASE_ERROR_CODES.X)`, which
+ * Better Auth 1.7.x throws `APIError.from(status, BASE_ERROR_CODES.X)`, which
  * stores a stable machine code (e.g. `FAILED_TO_UNLINK_LAST_ACCOUNT`) on
  * `error.body.code`. The code is guaranteed stable across releases; the
  * human-readable `message` is not — 1.6.1 renamed
@@ -14,7 +14,7 @@ import {getAppErrorMessage} from '../../lib/errors';
  * the (unstable) message for failure paths Better Auth surfaces without a code
  * (`APIError.fromStatus(status, {message})`) or for app-level delivery errors.
  *
- * The verified codes below were read from the installed Better Auth 1.6.23
+ * The verified codes below were read from the installed Better Auth 1.7.30
  * dist, not invented:
  *   - node_modules/@better-auth/core/dist/error/codes.mjs (BASE_ERROR_CODES)
  *   - better-auth/dist/api/routes/account.mjs      (link-social, unlink-account)
