@@ -1,8 +1,11 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
+import {
+  mirrorDirectory,
+  writeFileIfChanged,
+} from '../../scripts/lib/mirror-directory';
 import {HELP_CENTER_ENABLED} from '../src/app/features/help/help-center.config';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -93,35 +96,23 @@ export const HELP_CENTER_AUDIT_ROUTES: AuditRoute[] = [
 ];
 `;
 
-function shouldCopyPublicAsset(src: string): boolean {
+function shouldCopyPublicAsset(relativePath: string): boolean {
   if (HELP_CENTER_ENABLED) return true;
 
-  const relativePath = path.relative(publicDir, src);
   const [firstSegment] = relativePath.split(path.sep);
   return firstSegment !== 'docs';
 }
 
-function writeIfChanged(filePath: string, content: string): void {
-  if (
-    fs.existsSync(filePath) &&
-    fs.readFileSync(filePath, 'utf-8') === content
-  ) {
-    return;
-  }
-
-  fs.writeFileSync(filePath, content);
-}
-
 export function syncHelpCenterRoutes(): void {
-  writeIfChanged(
+  writeFileIfChanged(
     generatedRoutesFile,
     HELP_CENTER_ENABLED ? enabledRoutesSource : disabledRoutesSource,
   );
-  writeIfChanged(
+  writeFileIfChanged(
     generatedFooterLinkFile,
     HELP_CENTER_ENABLED ? enabledFooterLinkSource : disabledFooterLinkSource,
   );
-  writeIfChanged(
+  writeFileIfChanged(
     generatedAuditRoutesFile,
     HELP_CENTER_ENABLED ? enabledAuditRoutesSource : disabledAuditRoutesSource,
   );
@@ -137,13 +128,11 @@ export function syncDocsManifestWhenEnabled(): void {
   });
 }
 
+// Typecheck, build, test and dev all call this, often at the same time, so
+// it updates .generated-public in place instead of deleting and recopying it.
 export function preparePublicAssets(): void {
-  fs.rmSync(generatedPublicDir, {recursive: true, force: true});
-  fs.mkdirSync(generatedPublicDir, {recursive: true});
-  fs.cpSync(publicDir, generatedPublicDir, {
-    recursive: true,
-    dereference: true,
-    filter: shouldCopyPublicAsset,
+  mirrorDirectory(publicDir, generatedPublicDir, {
+    include: shouldCopyPublicAsset,
   });
 }
 

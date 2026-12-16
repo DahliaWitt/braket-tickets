@@ -18,6 +18,7 @@ const EXPLICIT_BUILD_TRIGGERS = new Set([
   'frontend/public/_headers',
   'frontend/public/_routes.json',
   'scripts/build-docs-manifest.ts',
+  'scripts/lib/mirror-directory.ts',
   'scripts/with-env.ts',
 ]);
 

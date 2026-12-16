@@ -72,6 +72,15 @@ describe('determineFrontendBuildRequirement', () => {
     expect(result.needsBuild).toBe(true);
   });
 
+  it('requires the frontend build when the generated-asset mirror changes', () => {
+    const result = determineFrontendBuildRequirement([
+      'scripts/lib/mirror-directory.ts',
+    ]);
+
+    expect(result.needsBuild).toBe(true);
+    expect(result.reasons).toContain('scripts/lib/mirror-directory.ts');
+  });
+
   it('skips the frontend build for frontend test config changes', () => {
     const result = determineFrontendBuildRequirement([
       'frontend/tsconfig.spec.json',
