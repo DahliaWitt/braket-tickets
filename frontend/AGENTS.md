@@ -54,6 +54,7 @@ All new components (both `z-` and `bra-`) must:
 - Do not use `nativeElement.querySelector`, `fixture.nativeElement`, or ad-hoc DOM selectors in specs
 - If a component/page lacks a harness, add one alongside the component before adding behavior tests
 - Prefer `TestbedHarnessEnvironment` plus focused harness methods over asserting raw DOM structure
+- Name a spec `*.node.spec.ts` when it needs no DOM, TestBed, or `src/test-setup.ts` mocks (pure functions, parsers, CVA variants). It runs in plain Node, which skips jsdom and Angular setup. If it touches `document`, `window`, or Angular DI, it fails; rename it back to `*.spec.ts`.
 - One harness file per component. New harnesses use the `<name>.component.harness.ts` filename. Before adding a harness, check for an existing one in the same directory and extend it instead of creating a sibling — even if the existing file uses the older `<name>.harness.ts` naming.
 
 ## Shared Components

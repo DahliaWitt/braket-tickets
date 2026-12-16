@@ -267,7 +267,7 @@ describe('selectFrontendTestPlan', () => {
       expect(plan.mode).toBe('related');
       if (plan.mode === 'related') {
         expect(plan.files).toEqual([
-          'src/app/features/legal/legal-version-sync.spec.ts',
+          'src/app/features/legal/legal-version-sync.node.spec.ts',
           'src/app/features/legal/pages/terms-of-service/terms-of-service.ts',
         ]);
       }

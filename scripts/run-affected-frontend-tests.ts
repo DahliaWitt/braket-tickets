@@ -72,9 +72,9 @@ export const EXTRA_RELATED_FILES_BY_ASSET: Readonly<
   Record<string, readonly string[]>
 > = {
   'frontend/src/app/features/legal/pages/terms-of-service/terms-of-service.html':
-    ['src/app/features/legal/legal-version-sync.spec.ts'],
+    ['src/app/features/legal/legal-version-sync.node.spec.ts'],
   'frontend/src/app/features/legal/pages/privacy-policy/privacy-policy.html': [
-    'src/app/features/legal/legal-version-sync.spec.ts',
+    'src/app/features/legal/legal-version-sync.node.spec.ts',
   ],
 };
 

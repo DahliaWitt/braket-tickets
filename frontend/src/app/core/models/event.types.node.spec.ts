@@ -1,6 +1,6 @@
-import { describe, expectTypeOf, it } from 'vitest';
-import { type api } from '@convex/_generated/api';
-import { type FunctionReturnType } from 'convex/server';
+import {describe, expectTypeOf, it} from 'vitest';
+import {type api} from '@convex/_generated/api';
+import {type FunctionReturnType} from 'convex/server';
 import type {
   AdminEventListItem,
   EditableEvent,
@@ -11,7 +11,9 @@ import type {
 
 describe('event.types', () => {
   it('matches Convex-generated event query shapes', () => {
-    expectTypeOf<EventListItem>().toEqualTypeOf<FunctionReturnType<typeof api.events.public.list>[number]>();
+    expectTypeOf<EventListItem>().toEqualTypeOf<
+      FunctionReturnType<typeof api.events.public.list>[number]
+    >();
     expectTypeOf<UpcomingEvent>().toEqualTypeOf<
       FunctionReturnType<typeof api.events.public.upcoming>[number]
     >();

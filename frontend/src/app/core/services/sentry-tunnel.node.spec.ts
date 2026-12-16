@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
   proxySentryTunnelRequest,
   SENTRY_INGEST_HOST,
@@ -7,7 +7,9 @@ import {
 
 function buildEnvelope(dsn: string): Uint8Array {
   const encoder = new TextEncoder();
-  return encoder.encode(`${JSON.stringify({ dsn })}\n{"type":"event"}\n{"message":"test"}`);
+  return encoder.encode(
+    `${JSON.stringify({dsn})}\n{"type":"event"}\n{"message":"test"}`,
+  );
 }
 
 describe('Sentry tunnel proxy', () => {
@@ -27,7 +29,8 @@ describe('Sentry tunnel proxy', () => {
   });
 
   it('rejects envelopes for unknown hosts', () => {
-    const body = buildEnvelope('https://public@example.ingest.sentry.io/123').buffer as ArrayBuffer;
+    const body = buildEnvelope('https://public@example.ingest.sentry.io/123')
+      .buffer as ArrayBuffer;
 
     expect(toSentryEnvelopeUrl(body)).toBeNull();
   });
@@ -41,7 +44,9 @@ describe('Sentry tunnel proxy', () => {
   });
 
   it('forwards requests with the upstream host header, strips cookies, and omits x-forwarded-for', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('ok'));
     const body = buildEnvelope(
       `https://public@example.invalid@${SENTRY_INGEST_HOST}/4511146383376384`,
     );
@@ -65,7 +70,9 @@ describe('Sentry tunnel proxy', () => {
     const [url, init] = fetchSpy.mock.calls[0] ?? [];
     const headers = new Headers(init?.headers);
 
-    expect(url).toBe(`https://${SENTRY_INGEST_HOST}/api/4511146383376384/envelope/`);
+    expect(url).toBe(
+      `https://${SENTRY_INGEST_HOST}/api/4511146383376384/envelope/`,
+    );
     expect(init?.method).toBe('POST');
     expect(headers.get('host')).toBe(SENTRY_INGEST_HOST);
     expect(headers.has('cf-connecting-ip')).toBe(false);

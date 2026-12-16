@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { isConvexId } from './convex-id';
+import {describe, it, expect} from 'vitest';
+import {isConvexId} from './convex-id';
 
 describe('isConvexId', () => {
   it('returns true for a valid 32-character lowercase alphanumeric string', () => {
