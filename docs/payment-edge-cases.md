@@ -109,9 +109,11 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 
 ### Resale fulfill conditions
 
-- event is still sold out
+- event is still fulfillable (`assertEventStillFulfillable` in `backend/convex/lib/orders/access.ts`)
 - listing is still valid for this exact order
 - seller ticket is still transferable
+
+The sold-out requirement is checked only when the resale order opens (`openResaleOrderState` in `backend/convex/lib/orders/open.ts`). Settlement does not re-check it, so a primary hold that expires while the resale buyer is paying does not block delivery or trigger a refund.
 
 ### Fallback
 

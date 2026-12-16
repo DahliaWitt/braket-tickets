@@ -1648,6 +1648,170 @@ describe('orders', () => {
     ).rejects.toThrow('listing is not in the expected state');
   });
 
+  describe('resale settlement after a primary hold frees up', () => {
+    // Resale checkout only opens while the event is sold out. Once the buyer
+    // has reserved a listing and paid, an expired primary hold freeing a seat
+    // must not block delivery of the resale ticket (or force a refund).
+    async function setUpSoldOutResale(t: ReturnType<typeof convexTest>) {
+      const sellerId = await createUser(
+        t,
+        'Resale Seller',
+        'resale-seller-freed@example.com',
+      );
+      const primaryHolderId = await createUser(
+        t,
+        'Primary Holder',
+        'primary-holder-freed@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Buyer',
+        'resale-buyer-freed@example.com',
+      );
+      const {eventId, inventoryId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        resaleEnabled: true,
+      });
+
+      // Seat 1: the seller's ticket, listed for resale.
+      const listingId = await createResaleListing(t, {sellerId, eventId});
+
+      // Seat 2: held by an open primary order, so the event is sold out.
+      const primaryOrder = await t
+        .withIdentity({subject: primaryHolderId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+
+      const resaleOrder = await t
+        .withIdentity({subject: buyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+
+      // The primary hold expires while the resale buyer is paying.
+      await t.mutation(internal.orders.core.expire, {
+        orderId: primaryOrder.orderId,
+        force: true,
+      });
+      const inventory = await t.run(async (ctx) =>
+        ctx.db.get('event_inventory', inventoryId),
+      );
+      expect(inventory?.heldCount).toBe(0);
+      expect(inventory?.soldCount).toBe(1);
+
+      return {buyerId, eventId, inventoryId, listingId, resaleOrder};
+    }
+
+    async function expectResaleDelivered(
+      t: ReturnType<typeof convexTest>,
+      args: {
+        buyerId: Id<'users'>;
+        eventId: Id<'events'>;
+        inventoryId: Id<'event_inventory'>;
+        listingId: Id<'resale_listings'>;
+        orderId: Id<'ticket_orders'>;
+      },
+    ) {
+      const {order, listing, inventory, buyerTickets, financialEvents} =
+        await t.run(async (ctx) => ({
+          order: await ctx.db.get('ticket_orders', args.orderId),
+          listing: await ctx.db.get('resale_listings', args.listingId),
+          inventory: await ctx.db.get('event_inventory', args.inventoryId),
+          buyerTickets: await ctx.db
+            .query('tickets')
+            .withIndex('by_user_event', (q) =>
+              q.eq('userId', args.buyerId).eq('eventId', args.eventId),
+            )
+            .collect(),
+          financialEvents: await ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order', (q) => q.eq('orderId', args.orderId))
+            .collect(),
+        }));
+
+      expect(order?.state).toBe('completed');
+      expect(order?.releaseReason).toBeUndefined();
+      expect(listing?.status).toBe('completed');
+      expect(
+        buyerTickets.filter((ticket) => ticket.status === 'valid'),
+      ).toHaveLength(1);
+      expect(buyerTickets[0]?.orderId).toBe(args.orderId);
+      // Resale does not consume primary inventory.
+      expect(inventory?.soldCount).toBe(1);
+      expect(inventory?.heldCount).toBe(0);
+      expect(
+        financialEvents.some((event) => event.kind === 'payment_refunded'),
+      ).toBe(false);
+    }
+
+    it('delivers the ticket for an open resale order', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, inventoryId, listingId, resaleOrder} =
+        await setUpSoldOutResale(t);
+
+      const result = await t.action(
+        internal.orders.core.settlePaidOrderFromStripe,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_freed_open',
+          stripeChargeId: 'ch_resale_freed_open',
+          note: 'resale_test',
+        },
+      );
+
+      expect(result.state).toBe('completed');
+      await expectResaleDelivered(t, {
+        buyerId,
+        eventId,
+        inventoryId,
+        listingId,
+        orderId: resaleOrder.orderId,
+      });
+    });
+
+    it('delivers the ticket instead of refunding an expired resale order', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, inventoryId, listingId, resaleOrder} =
+        await setUpSoldOutResale(t);
+
+      // The buyer's own checkout window lapses before the payment webhook
+      // lands, which returns the listing to `listed`.
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+      const reopenedListing = await t.run(async (ctx) =>
+        ctx.db.get('resale_listings', listingId),
+      );
+      expect(reopenedListing?.status).toBe('listed');
+
+      const result = await t.action(
+        internal.orders.core.settlePaidOrderFromStripe,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_freed_expired',
+          stripeChargeId: 'ch_resale_freed_expired',
+          note: 'resale_test',
+        },
+      );
+
+      expect(result.state).toBe('completed');
+      await expectResaleDelivered(t, {
+        buyerId,
+        eventId,
+        inventoryId,
+        listingId,
+        orderId: resaleOrder.orderId,
+      });
+    });
+  });
+
   it('settles late invalid payments by refunding instead of issuing tickets', async () => {
     const t = convexTest();
     const originalIsTest = process.env['IS_TEST'];

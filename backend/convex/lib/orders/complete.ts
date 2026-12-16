@@ -15,7 +15,6 @@ import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
 import {
   assertInventoryCanCoverQuantity,
-  getRemainingPrimaryInventory,
   requireEventWithInventory,
 } from './inventory';
 import {patchOrderState} from './release';
@@ -185,17 +184,12 @@ export async function completeResaleOrderState(
     return order;
   }
 
-  const {event, inventory} = await requireEventWithInventory(
-    {db: ctx.db},
-    order.eventId,
-  );
+  const {event} = await requireEventWithInventory({db: ctx.db}, order.eventId);
+  // The sold-out gate runs only when the resale order opens
+  // (openResaleOrderState). Do not re-run it here: once the buyer has paid,
+  // primary inventory freeing up (an expired or cancelled primary hold) must
+  // not block delivery of the resale ticket they already reserved.
   assertEventStillFulfillable(event);
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale checkout is only available while the event is sold out',
-    );
-  }
 
   const listing = await ctx.db.get('resale_listings', order.resaleListingId);
   if (!listing) {
