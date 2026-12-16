@@ -1,7 +1,7 @@
-import type { Meta, StoryObj } from '@storybook/angular';
-import { argsToTemplate } from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
-import { ZardAlertComponent } from './alert.component';
+import {ZardAlertComponent} from './alert.component';
 
 const meta: Meta<ZardAlertComponent> = {
   title: 'Braket/Primitives/Alert',
@@ -24,9 +24,9 @@ const meta: Meta<ZardAlertComponent> = {
       control: 'select',
       options: ['outline', 'soft', 'fill'],
     },
-    zTitle: { control: 'text' },
-    zDescription: { control: 'text' },
-    hideIcon: { control: 'boolean' },
+    zTitle: {control: 'text'},
+    zDescription: {control: 'text'},
+    hideIcon: {control: 'boolean'},
   },
   render: (args) => ({
     props: args,
@@ -47,7 +47,8 @@ export const PayoutStatus: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'App-proven payout-success notice for organizer and finance surfaces.',
+        story:
+          'App-proven payout-success notice for organizer and finance surfaces.',
       },
     },
   },
@@ -58,7 +59,8 @@ export const TicketSalesPaused: Story = {
     zType: 'warning',
     zAppearance: 'soft',
     zTitle: 'Ticket Sales Paused',
-    zDescription: 'Users cannot purchase tickets until the organizer resumes sales.',
+    zDescription:
+      'Users cannot purchase tickets until the organizer resumes sales.',
   },
   parameters: {
     docs: {
@@ -79,7 +81,8 @@ export const ExportFailure: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'App-proven error alert for failed operational workflows like exports or imports.',
+        story:
+          'App-proven error alert for failed operational workflows like exports or imports.',
       },
     },
   },
@@ -95,7 +98,8 @@ export const VettingRequired: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'App-proven info notice for gated communities and approval-required flows.',
+        story:
+          'App-proven info notice for gated communities and approval-required flows.',
       },
     },
   },
@@ -131,7 +135,7 @@ export const OperationalNotices: Story = {
         />
       </div>
     `,
-    moduleMetadata: { imports: [ZardAlertComponent] },
+    moduleMetadata: {imports: [ZardAlertComponent]},
   }),
   parameters: {
     docs: {

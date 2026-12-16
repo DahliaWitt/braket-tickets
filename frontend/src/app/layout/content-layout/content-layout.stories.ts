@@ -1,5 +1,5 @@
 import {ChangeDetectionStrategy, Component} from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';

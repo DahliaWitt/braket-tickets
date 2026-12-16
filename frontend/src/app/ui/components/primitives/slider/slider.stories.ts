@@ -1,6 +1,6 @@
-import type { Meta, StoryObj } from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
-import { ZardSliderComponent } from './slider.component';
+import {ZardSliderComponent} from './slider.component';
 
 const meta: Meta<ZardSliderComponent> = {
   title: 'Braket/Primitives/Slider',
@@ -15,12 +15,12 @@ const meta: Meta<ZardSliderComponent> = {
     },
   },
   argTypes: {
-    zMin: { control: 'number' },
-    zMax: { control: 'number' },
-    zDefault: { control: 'number' },
-    zValue: { control: 'number' },
-    zStep: { control: 'number' },
-    zDisabled: { control: 'boolean' },
+    zMin: {control: 'number'},
+    zMax: {control: 'number'},
+    zDefault: {control: 'number'},
+    zValue: {control: 'number'},
+    zStep: {control: 'number'},
+    zDisabled: {control: 'boolean'},
     zOrientation: {
       control: 'select',
       options: ['horizontal', 'vertical'],
@@ -175,7 +175,8 @@ export const Disabled: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'Reference state for locked controls after a workflow becomes read-only.',
+        story:
+          'Reference state for locked controls after a workflow becomes read-only.',
       },
     },
   },
