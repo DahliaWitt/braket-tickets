@@ -158,7 +158,7 @@ validate_fast() {
 
   if ! collect_staged_change_flags; then
     print_warn "Unable to inspect git staged files; running full fast checks."
-    run_turbo_step "Realtime guard and typecheck" 'frontend#check:realtime' typecheck
+    run_turbo_step "Realtime guard, lint and typecheck" 'frontend#check:realtime' "${LINT_TASKS[@]}" "${TYPECHECK_TASKS[@]}"
     return
   fi
 
@@ -301,7 +301,7 @@ case "$MODE" in
     echo "Modes:"
     echo "  lint       - Run lint tasks only"
     echo "  typecheck  - Run TypeScript type checking only"
-    echo "  test       - Run unit tests only (frontend, convex, ESLint rules)"
+    echo "  test       - Run unit tests only (frontend, convex, ESLint rules, root Vitest)"
     echo "  build      - Run the frontend production build only"
     echo "  e2e        - Build with E2E config and run E2E tests"
     echo "  affected   - Run affected E2E tests only"

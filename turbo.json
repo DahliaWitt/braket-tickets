@@ -36,6 +36,7 @@
     },
     "backend#typecheck:scripts": {
       "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/**"],
       "outputs": []
     },
     "backend#check:authz-boundaries": {
@@ -163,6 +164,7 @@
       "outputs": []
     },
     "//#check:convex-generated": {
+      "dependsOn": ["backend#transit"],
       "inputs": [
         "backend/package.json",
         "backend/convex/**",
