@@ -18,8 +18,7 @@
   },
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
-  "platformAutomerge": true,
-  "automergeStrategy": "squash",
+  "automerge": false,
   "vulnerabilityAlerts": {
     "description": "Security advisories bypass cooldown and schedule so CVE patches open immediately.",
     "labels": ["dependencies"],
@@ -74,23 +73,21 @@
       "semanticCommitScope": "deps-dev"
     },
     {
-      "description": "Catch-all group for production minor/patch npm updates; auto-merge when all required CI checks pass.",
+      "description": "Catch-all group for production minor/patch npm updates; auto-queued by Mergify via branch name once CI passes.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["dependencies"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "production-minor-patch",
-      "automerge": true
+      "groupName": "production-minor-patch"
     },
     {
-      "description": "Catch-all group for development minor/patch npm updates; auto-merge when all required CI checks pass.",
+      "description": "Catch-all group for development minor/patch npm updates; auto-queued by Mergify via branch name once CI passes.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "development-minor-patch",
-      "automerge": true
+      "groupName": "development-minor-patch"
     },
     {
-      "description": "Group Angular ecosystem minor/patch updates together; majors stay on the Dependency Dashboard for manual ng update.",
+      "description": "Group Angular ecosystem minor/patch updates together; auto-queued by Mergify via branch name once CI passes. Majors stay on the Dependency Dashboard for manual ng update.",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "@angular/*",
@@ -100,11 +97,10 @@
       ],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "angular",
-      "semanticCommitScope": "deps",
-      "automerge": true
+      "semanticCommitScope": "deps"
     },
     {
-      "description": "Group Convex ecosystem minor/patch updates together (also keeps ops/Dockerfile Convex CLI in sync); require manual review.",
+      "description": "Group Convex ecosystem minor/patch updates together (also keeps ops/Dockerfile Convex CLI in sync); requires manual sign-off.",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "convex",
@@ -114,11 +110,10 @@
       ],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "convex",
-      "semanticCommitScope": "deps",
-      "automerge": false
+      "semanticCommitScope": "deps"
     },
     {
-      "description": "Group auth protocol packages together (must appear after convex so @convex-dev/better-auth stays in lockstep with better-auth in pnpm-workspace.yaml catalog); require manual review.",
+      "description": "Group auth protocol packages together (must appear after convex so @convex-dev/better-auth stays in lockstep with better-auth in pnpm-workspace.yaml catalog); requires manual sign-off.",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "better-auth",
@@ -127,33 +122,29 @@
         "@auth/*"
       ],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "auth",
-      "automerge": false
+      "groupName": "auth"
     },
     {
-      "description": "Group Stripe SDK minor/patch updates together; require manual review for payment dependencies.",
+      "description": "Group Stripe SDK minor/patch updates together; requires manual sign-off for payment dependencies.",
       "matchManagers": ["npm"],
       "matchPackageNames": ["stripe", "@stripe/*"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "stripe",
-      "automerge": false
+      "groupName": "stripe"
     },
     {
-      "description": "Group observability minor/patch updates together; auto-merge when green.",
+      "description": "Group observability minor/patch updates together; auto-queued by Mergify via branch name once CI passes.",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@sentry/*", "@codecov/*", "codecov"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "observability",
-      "semanticCommitScope": "deps",
-      "automerge": true
+      "semanticCommitScope": "deps"
     },
     {
-      "description": "Group Storybook minor/patch updates together; keep out of automerge while Storybook CI is disabled on Angular 22.",
+      "description": "Group Storybook minor/patch updates together; kept manual while Storybook CI is disabled on Angular 22.",
       "matchManagers": ["npm"],
       "matchPackageNames": ["storybook", "@storybook/*"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "storybook",
-      "automerge": false
+      "groupName": "storybook"
     },
     {
       "description": "GitHub Actions: monthly schedule, ci scope and label.",
@@ -163,11 +154,10 @@
       "addLabels": ["ci"]
     },
     {
-      "description": "Group GitHub Actions minor/patch/digest updates together; auto-merge when green.",
+      "description": "Group GitHub Actions minor/patch/digest updates together; auto-queued by Mergify via branch name once CI passes.",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "actions-minor-patch",
-      "automerge": true
+      "groupName": "actions-minor-patch"
     },
     {
       "description": "Dockerfiles (ops/Dockerfile and infra/runner/Dockerfile): monthly schedule, ci scope, docker label.",
