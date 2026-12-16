@@ -123,8 +123,8 @@ Reading a signal (`count()`, `items()`) is fine, and so is a trivial lookup. For
 The `@switch` block renders content based on a value. It uses strict equality (`===`) and has **no fallthrough**.
 
 ```html
-@switch (status()) { @case ('loading') { <app-spinner /> } @case ('error') {
-<app-error-msg /> } @case ('success') { <app-data-grid /> } @default {
+@switch (status()) { @case ('loading') { <app-spinner /> } @case ('error') { <app-error-msg /> }
+@case ('success') { <app-data-grid /> } @default {
 <p>Unknown status</p>
 } }
 ```
@@ -147,8 +147,8 @@ block across several matches.
 **Exhaustive Type Checking**: Use `@default never;` to ensure all cases of a union type are handled.
 
 ```html
-@switch (state) { @case ('on') { ... } @case ('off') { ... } @default never; //
-Errors if a new state like 'standby' is added }
+@switch (state) { @case ('on') { ... } @case ('off') { ... } @default never; // Errors if a new
+state like 'standby' is added }
 ```
 
 ### Arrow Functions in Template Expressions

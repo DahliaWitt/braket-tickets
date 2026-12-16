@@ -10,7 +10,7 @@ Use the `host` property in the `@Component` decorator to bind properties, attrib
 @Component({
   selector: 'custom-slider',
   host: {
-    role: 'slider', // Static attribute
+    'role': 'slider', // Static attribute
     '[attr.aria-valuenow]': 'value', // Attribute binding
     '[class.active]': 'isActive()', // Class binding
     '[style.color]': 'color()', // Style binding

@@ -80,10 +80,7 @@ export class CombinedDataStore {
   private readonly dataSignal = signal<string[]>([]);
 
   // Combine reactive state from this service and the injected service
-  readonly allData = computed(() => [
-    ...this.dataSignal(),
-    ...this.advancedDataStore.data(),
-  ]);
+  readonly allData = computed(() => [...this.dataSignal(), ...this.advancedDataStore.data()]);
 }
 ```
 

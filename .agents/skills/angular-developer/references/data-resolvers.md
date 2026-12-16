@@ -80,16 +80,10 @@ Enable `withComponentInputBinding()` alongside `withRouterResources()` so the ro
 resolved resources directly to component inputs:
 
 ```ts
-import {
-  provideRouter,
-  withComponentInputBinding,
-  withRouterResources,
-} from '@angular/router';
+import {provideRouter, withComponentInputBinding, withRouterResources} from '@angular/router';
 
 // app.config.ts
-providers: [
-  provideRouter(routes, withComponentInputBinding(), withRouterResources()),
-];
+providers: [provideRouter(routes, withComponentInputBinding(), withRouterResources())];
 ```
 
 Define resources inline as a function on the route. It runs in an injection context, so `inject()`

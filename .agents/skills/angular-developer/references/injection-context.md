@@ -34,12 +34,7 @@ export class Example {
 If you need to run a function within an injection context (often needed for dynamic component creation or testing), use `runInInjectionContext`. This requires access to an existing injector (like `EnvironmentInjector` or `Injector`).
 
 ```ts
-import {
-  inject,
-  EnvironmentInjector,
-  runInInjectionContext,
-  Service,
-} from '@angular/core';
+import {inject, EnvironmentInjector, runInInjectionContext, Service} from '@angular/core';
 
 @Service()
 export class MyService {

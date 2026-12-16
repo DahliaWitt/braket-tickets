@@ -17,11 +17,7 @@ Import `ReactiveFormsModule` into your component.
 
 ```ts
 import {Component, inject} from '@angular/core';
-import {
-  ReactiveFormsModule,
-  NonNullableFormBuilder,
-  Validators,
-} from '@angular/forms';
+import {ReactiveFormsModule, NonNullableFormBuilder, Validators} from '@angular/forms';
 
 @Component({
   selector: 'app-profile-editor',

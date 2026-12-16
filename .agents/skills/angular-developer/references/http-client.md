@@ -62,10 +62,7 @@ import {
   withInterceptors,
 } from '@angular/common/http';
 
-export function authInterceptor(
-  req: HttpRequest<unknown>,
-  next: HttpHandlerFn,
-) {
+export function authInterceptor(req: HttpRequest<unknown>, next: HttpHandlerFn) {
   return next(req.clone({setHeaders: {Authorization: 'Bearer token'}}));
 }
 
