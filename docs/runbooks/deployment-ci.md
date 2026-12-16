@@ -256,16 +256,17 @@ pnpm typecheck
 pnpm check:convex-logging
 ```
 
-If the failure is the file-coupling gate, reproduce it with the same pattern used in CI:
+If the failure is the file-coupling gate, reproduce it with the same command CI runs:
 
 ```bash
-BASE_SHA=<base_sha_from_pr_or_push>
-MERGE_BASE=$(git merge-base HEAD "${BASE_SHA:-HEAD~1}" 2>/dev/null || echo "HEAD~1")
-git diff "$MERGE_BASE" HEAD | pnpm exec ifttt-lint -
+BASE_SHA=<base_sha_from_pr_or_push> pnpm check:ifttt-diff
 ```
 
-The `lint` job checks out with `fetch-depth: 0` so `BASE_SHA` exists locally. In a depth-1
-clone, `git diff` fails, `ifttt-lint` reads an empty diff, and the gate passes without checking anything.
+[`scripts/check-ifttt-diff.ts`](../../scripts/check-ifttt-diff.ts) diffs from `merge-base(HEAD, BASE_SHA)`
+to `HEAD` and runs `ifttt-lint` on it. If the merge-base is missing (force push, all-zero `before` SHA),
+it warns and checks `HEAD~1..HEAD` only. Without `BASE_SHA` it checks uncommitted changes.
+If `git diff` fails, the check fails: it no longer passes on an empty diff.
+The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
