@@ -35,7 +35,7 @@ describe('NotFoundComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(NotFoundComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       NotFoundComponentHarness,

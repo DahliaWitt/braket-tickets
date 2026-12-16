@@ -109,7 +109,6 @@ describe('ArticleComponent', () => {
       mdRequest[0].flush(markdown);
     }
     await fixture.whenStable();
-    fixture.detectChanges();
   }
 
   afterEach(() => {
@@ -381,7 +380,6 @@ describe('ArticleComponent — deep link while manifest is loading', () => {
       mdRequest[0].flush('# Test Content');
     }
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

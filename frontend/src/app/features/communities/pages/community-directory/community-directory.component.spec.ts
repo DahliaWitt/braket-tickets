@@ -160,7 +160,6 @@ async function setup(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -202,9 +201,7 @@ async function setupError(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -240,9 +237,7 @@ async function setupAuthenticatedError() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -291,6 +286,7 @@ async function setupLoading(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
+  // Render once by hand: whenStable() would wait on the pending resource.
   fixture.detectChanges();
 
   // The resource loader never resolves, so Angular keeps a PendingTask open —
@@ -341,7 +337,6 @@ async function setupRelationshipLoading() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   // Flush the queued communities emission so the cards render; approvals and
   // applications remain pending (never emit), keeping the relationship CTA gated.
   await fixture.whenStable();
@@ -399,7 +394,6 @@ async function setupRelationshipError() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -900,9 +894,7 @@ describe('CommunityDirectoryComponent', () => {
       expect(retryButton).toBeTruthy();
 
       await retryButton?.click();
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const cards = await harness.getCommunityCards();
       expect(cards.length).toBe(2);

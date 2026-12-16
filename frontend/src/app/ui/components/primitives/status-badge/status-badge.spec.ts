@@ -34,7 +34,7 @@ describe('BraStatusBadgeComponent', () => {
       },
     });
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(BraStatusBadgeHarness);
     return {fixture, harness};

@@ -1,6 +1,6 @@
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { AppQrComponent } from './qr.component';
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {AppQrComponent} from './qr.component';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -21,9 +21,11 @@ describe('AppQrComponent', () => {
   });
 
   it('should create and generate qr', async () => {
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const qrElement = (fixture.nativeElement as HTMLElement).querySelector('app-qr');
+    const qrElement = (fixture.nativeElement as HTMLElement).querySelector(
+      'app-qr',
+    );
     expect(qrElement).toBeTruthy();
 
     // Wait for effect to run (effect is async)
@@ -32,7 +34,6 @@ describe('AppQrComponent', () => {
     const maxAttempts = 10;
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      fixture.detectChanges();
       await fixture.whenStable();
       img = (fixture.nativeElement as HTMLElement).querySelector('img');
       if (img && img.src && img.src.includes('data:image/png;base64,')) {

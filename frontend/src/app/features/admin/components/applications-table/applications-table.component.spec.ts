@@ -543,7 +543,6 @@ describe('AdminApplicationsTableComponent', () => {
 
       fixture.componentRef.setInput('tableType', tableType);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       return TestbedHarnessEnvironment.harnessForFixture(
         fixture,

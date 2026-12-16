@@ -139,13 +139,11 @@ async function setup(options: {
 
   const fixture: ComponentFixture<CommunitySelectorComponent> =
     TestBed.createComponent(CommunitySelectorComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   // Flush the async (queueMicrotask) subscription emissions from the Convex
   // mock, then re-run change detection so options() reflects resolved names.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -304,7 +302,6 @@ describe('CommunitySelectorComponent', () => {
       const navigateSpy = vi.spyOn(router, 'navigate');
 
       await harness.selectCommunity(communityB);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(navigateSpy).toHaveBeenCalledWith([], {
@@ -362,7 +359,6 @@ describe('CommunitySelectorComponent', () => {
       });
 
       await harness.clickSetDefaultButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(defaultServiceMock.setDefaultCommunity).toHaveBeenCalledWith(

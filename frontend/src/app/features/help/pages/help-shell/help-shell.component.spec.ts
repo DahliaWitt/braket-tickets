@@ -79,7 +79,7 @@ describe('HelpShellComponent', () => {
     // whenStable() may throw a ResourceValueError when the resource enters error state —
     // this is an Angular internal behavior. Catch and ignore it so the tests can proceed.
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('shows the error state when manifest fails to load', () => {
@@ -129,7 +129,7 @@ describe('HelpShellComponent — mobile sidebar dialog semantics', () => {
 
     fixture = TestBed.createComponent(HelpShellComponent);
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       HelpShellComponentHarness,
@@ -199,7 +199,7 @@ describe('HelpShellComponent — desktop sidebar semantics', () => {
 
     fixture = TestBed.createComponent(HelpShellComponent);
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       HelpShellComponentHarness,

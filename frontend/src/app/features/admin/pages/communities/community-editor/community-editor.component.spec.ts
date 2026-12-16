@@ -97,9 +97,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     fixture = TestBed.createComponent(AdminCommunityEditorComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   });
 
   it('communityModel() defaults include description as empty string and isPublicDirectory as false', () => {
@@ -162,7 +160,6 @@ describe('AdminCommunityEditorComponent', () => {
     component.communityId.set('org_123' as Id<'organizers'>);
     component.stripeConnectedAccountId.set(null);
     component.organizerPaymentReady.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -180,7 +177,6 @@ describe('AdminCommunityEditorComponent', () => {
     const actionCallsBefore = convexClientMock.action.mock.calls.length;
 
     await harness.clickConnectWithStripe();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(convexClientMock.action.mock.calls.length).toBeGreaterThan(
@@ -194,7 +190,6 @@ describe('AdminCommunityEditorComponent', () => {
 
   it('slug form field auto-populates when name is entered in create mode', async () => {
     component.communityModel.update((m) => ({...m, name: 'Test Community'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.communityModel().slug).toBe('test-community');
@@ -202,43 +197,36 @@ describe('AdminCommunityEditorComponent', () => {
 
   it('slug form field updates as name changes while not manually edited', async () => {
     component.communityModel.update((m) => ({...m, name: 'First Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('first-name');
 
     component.communityModel.update((m) => ({...m, name: 'Second Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('second-name');
   });
 
   it('slug form field stops auto-updating after user manually edits it', async () => {
     component.communityModel.update((m) => ({...m, name: 'Initial Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('initial-name');
 
     // User manually edits the slug
     component.communityModel.update((m) => ({...m, slug: 'my-custom-slug'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Name change should not overwrite the manual slug
     component.communityModel.update((m) => ({...m, name: 'Changed Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('my-custom-slug');
   });
 
   it('slug form field resumes auto-updating when user clears it', async () => {
     component.communityModel.update((m) => ({...m, name: 'My Community'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('my-community');
 
     // User clears the slug
     component.communityModel.update((m) => ({...m, slug: ''}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Effect should re-populate from name
@@ -250,7 +238,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.f().invalid()).toBe(true);
 
     component.communityModel.update((m) => ({...m, name: 'My Community'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Slug auto-populated — form should now be valid
@@ -266,7 +253,6 @@ describe('AdminCommunityEditorComponent', () => {
 
     await harness.setName('QA Invalid Slug Collective');
     await harness.setSlug('Bad Slug!!');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.f.slug().invalid()).toBe(true);
@@ -286,7 +272,6 @@ describe('AdminCommunityEditorComponent', () => {
 
   it('slug is not auto-populated when name is empty', async () => {
     // Name is empty by default
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.communityModel().slug).toBe('');
@@ -323,9 +308,7 @@ describe('AdminCommunityEditorComponent', () => {
     communitiesServiceMock.getAdmin.mockResolvedValueOnce(loadedCommunity);
 
     fixture.componentRef.setInput('id', 'org_123');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(communitiesServiceMock.getAdmin).toHaveBeenCalledWith('org_123');
     expect(component.communityModel().name).toBe('Loaded Community');
@@ -476,7 +459,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(await harness.getVettingQuestionCount()).toBe(0);
 
     await harness.clickAddQuestion();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isVettingEmptyVisible()).toBe(false);
@@ -493,7 +475,6 @@ describe('AdminCommunityEditorComponent', () => {
 
     await harness.clickAddQuestion();
     await harness.setQuestionText(0, 'Why do you want to join?');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.communityModel().vettingQuestions[0].question).toBe(
@@ -549,7 +530,6 @@ describe('AdminCommunityEditorComponent', () => {
     });
     component.communityId.set('org_123' as Id<'organizers'>);
     component.organizerPaymentReady.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublished()).toBe(true);
@@ -581,7 +561,6 @@ describe('AdminCommunityEditorComponent', () => {
       ],
     });
     component.communityId.set('org_123' as Id<'organizers'>);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublished()).toBe(true);
@@ -757,7 +736,6 @@ describe('AdminCommunityEditorComponent', () => {
         name: '   ',
         slug: 'my-community',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().invalid()).toBe(true);
@@ -769,7 +747,6 @@ describe('AdminCommunityEditorComponent', () => {
         name: '   ',
         slug: 'my-community',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.isSubmitDisabled()).toBe(true);

@@ -1,9 +1,9 @@
 import '../../../../../test-setup';
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { ZardProgressBarComponent } from './progress-bar.component';
-import { ZardProgressBarComponentHarness } from './progress-bar.component.harness';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {ZardProgressBarComponent} from './progress-bar.component';
+import {ZardProgressBarComponentHarness} from './progress-bar.component.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,7 +34,7 @@ describe('ZardProgressBarComponent', () => {
 
     fixture = TestBed.createComponent(ProgressBarHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(ZardProgressBarComponentHarness);
@@ -42,7 +42,7 @@ describe('ZardProgressBarComponent', () => {
 
   it('should clamp progress above 100 to 100', async () => {
     component.progress.set(175);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getAriaValueNow()).toBe('100');
     expect(await harness.getDeterminateWidthStyle()).toContain('100%');
@@ -50,7 +50,7 @@ describe('ZardProgressBarComponent', () => {
 
   it('should clamp progress below 0 to 0', async () => {
     component.progress.set(-40);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getAriaValueNow()).toBe('0');
     expect(await harness.getDeterminateWidthStyle()).toContain('0%');
@@ -60,7 +60,7 @@ describe('ZardProgressBarComponent', () => {
     component.progress.set(42);
     component.indeterminate.set(false);
     component.ariaLabel.set('');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getAriaBusy()).toBeNull();
     expect(await harness.getAriaValueNow()).toBe('42');
@@ -70,7 +70,7 @@ describe('ZardProgressBarComponent', () => {
   it('should use loading defaults in indeterminate mode', async () => {
     component.indeterminate.set(true);
     component.ariaLabel.set('');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getAriaBusy()).toBe('true');
     expect(await harness.getAriaValueNow()).toBeNull();
@@ -81,11 +81,11 @@ describe('ZardProgressBarComponent', () => {
   it('should respect custom aria label in both modes', async () => {
     component.ariaLabel.set('Ticket loading progress');
     component.indeterminate.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getAriaLabel()).toBe('Ticket loading progress');
 
     component.indeterminate.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getAriaLabel()).toBe('Ticket loading progress');
   });
 });

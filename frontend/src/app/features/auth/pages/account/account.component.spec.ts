@@ -227,7 +227,6 @@ describe('AccountComponent', () => {
 
     fixture = TestBed.createComponent(AccountComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -278,7 +277,6 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'different123',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.passwordsMismatch()).toBe(true);
@@ -290,7 +288,6 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.passwordsMismatch()).toBe(false);
@@ -303,7 +300,7 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
 
@@ -319,10 +316,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
@@ -338,7 +334,7 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
 
@@ -359,10 +355,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordError()).toBeTruthy();
       expect(component.passwordError()).toContain('Current password incorrect');
@@ -384,16 +379,14 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordError()).toBeTruthy();
 
       // Edit the current password field via harness
       await harness.setOldPassword('different');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.passwordError()).toBe('');
@@ -402,7 +395,6 @@ describe('AccountComponent', () => {
     it('should show min-length validation when new password is too short', async () => {
       await harness.setNewPassword('abc');
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -412,7 +404,6 @@ describe('AccountComponent', () => {
 
     it('should show min-length validation while typing a short new password before blur', async () => {
       await harness.setNewPasswordWithoutBlur('short');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -427,7 +418,6 @@ describe('AccountComponent', () => {
         confirmPassword: 'a'.repeat(73),
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Signal Forms: mark fields as touched to show validation errors
@@ -444,7 +434,6 @@ describe('AccountComponent', () => {
           field().markAsTouched();
         }
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().invalid()).toBe(true);
@@ -462,7 +451,6 @@ describe('AccountComponent', () => {
         confirmPassword: 'a'.repeat(72),
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const formSignals = [
@@ -478,7 +466,6 @@ describe('AccountComponent', () => {
           field().markAsTouched();
         }
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().valid()).toBe(true);
@@ -496,7 +483,6 @@ describe('AccountComponent', () => {
     it('should show maxLength validation message for new password', async () => {
       await harness.setNewPassword('a'.repeat(73));
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordMaxLengthValidation();
@@ -507,7 +493,6 @@ describe('AccountComponent', () => {
     it('should not show min-length validation when new password meets minimum', async () => {
       await harness.setNewPassword('longpassword');
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -517,7 +502,6 @@ describe('AccountComponent', () => {
     it('should show required validation for old password when touched and empty', async () => {
       await harness.setOldPassword('');
       component.f.oldPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getOldPasswordRequiredValidation();
@@ -528,7 +512,6 @@ describe('AccountComponent', () => {
     it('should show required validation for new password when touched and empty', async () => {
       await harness.setNewPassword('');
       component.f.newPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getNewPasswordRequiredValidation();
@@ -539,7 +522,6 @@ describe('AccountComponent', () => {
     it('should show required validation for confirm password when touched and empty', async () => {
       await harness.setConfirmPassword('');
       component.f.confirmPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getConfirmPasswordRequiredValidation();
@@ -550,7 +532,6 @@ describe('AccountComponent', () => {
     it('should show mismatch validation when passwords differ', async () => {
       await harness.setNewPassword('validpass1');
       await harness.setConfirmPassword('validpass2');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getPasswordMismatchValidation();
@@ -568,10 +549,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const model = component.passwordModel();
       expect(model.oldPassword).toBe('');
@@ -592,10 +572,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       // Password error should be shown (correct behavior)
       expect(component.passwordError()).toBeTruthy();
@@ -619,7 +598,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -629,7 +607,6 @@ describe('AccountComponent', () => {
 
     it('should show required validation immediately when display name is cleared before blur', async () => {
       await harness.setProfileNameWithoutBlur('');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -649,7 +626,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -659,7 +635,6 @@ describe('AccountComponent', () => {
     it('should reject whitespace-only display name and show required error', async () => {
       await harness.setProfileName('   ');
       await harness.submitProfile();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // notBlank schema validator marks the form invalid — backend must not be called
@@ -676,7 +651,6 @@ describe('AccountComponent', () => {
     it('should trim leading/trailing whitespace before saving', async () => {
       await harness.setProfileName('  Valid Name  ');
       await harness.submitProfile();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -691,7 +665,6 @@ describe('AccountComponent', () => {
       const longName = 'A'.repeat(200);
       component.profileFormModel.set({name: longName});
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Signal Forms: mark field as touched to show validation errors
@@ -704,7 +677,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Form should be invalid due to maxLength
@@ -729,7 +701,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameMaxLengthValidation();
@@ -749,7 +720,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameMaxLengthValidation();
@@ -761,7 +731,6 @@ describe('AccountComponent', () => {
       const validName = 'A'.repeat(100);
       component.profileFormModel.set({name: validName});
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const nameField = (
@@ -773,7 +742,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Form should be valid
@@ -787,11 +755,10 @@ describe('AccountComponent', () => {
 
     it('should call updateProfile and set success message on valid submit', async () => {
       component.profileFormModel.set({name: 'Updated Profile Name'});
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (authServiceMock as {updateProfile: ReturnType<typeof vi.fn>})
@@ -808,10 +775,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe(
         'Name exceeds maximum length of 100 characters',
@@ -828,10 +794,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Display name is required');
     });
@@ -843,10 +808,9 @@ describe('AccountComponent', () => {
       mock.updateProfile.mockRejectedValueOnce(new Error(rawStackTrace));
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Name exceeds maximum length');
       expect(component.profileError()).not.toContain(
@@ -862,10 +826,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Failed to update profile');
     });
@@ -905,9 +868,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       const submitPromise = component.onUpdatePassword();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // Check loading state synchronously after calling onUpdatePassword
       expect(component.passwordLoading()).toBe(true);
@@ -915,7 +878,6 @@ describe('AccountComponent', () => {
       resolvePromise!({});
       await submitPromise;
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordLoading()).toBe(false);
     });
@@ -937,11 +899,10 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
@@ -976,7 +937,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1004,7 +964,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1047,7 +1006,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1081,7 +1039,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1115,7 +1072,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1144,7 +1100,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       await localComponent.toggleEmailPref('org1', false);
@@ -1188,7 +1143,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1199,7 +1153,6 @@ describe('AccountComponent', () => {
 
       await localHarness.clickPreferenceToggle('org1');
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(
@@ -1228,7 +1181,6 @@ describe('AccountComponent', () => {
           isAdmin: false,
         },
       ]);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       convexService.emitPreferences([
@@ -1239,7 +1191,6 @@ describe('AccountComponent', () => {
           isAdmin: false,
         },
       ]);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1274,7 +1225,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1283,7 +1233,6 @@ describe('AccountComponent', () => {
 
       await localHarness.clickPreferenceToggle('org1');
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1333,7 +1282,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1341,16 +1289,15 @@ describe('AccountComponent', () => {
       );
 
       const firstCall = localComponent.toggleEmailPref('org1', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(false);
 
       const secondCall = localComponent.toggleEmailPref('org2', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org2')).toBe(false);
 
       firstMutation.reject(new Error('first failed'));
       await firstCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1392,7 +1339,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1400,23 +1346,21 @@ describe('AccountComponent', () => {
       );
 
       const firstCall = localComponent.toggleEmailPref('org1', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(false);
 
       const secondCall = localComponent.toggleEmailPref('org1', true);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
 
       firstMutation.reject(new Error('first failed'));
       await firstCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
 
       secondMutation.reject(new Error('second failed'));
       await secondCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1443,7 +1387,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       toastSuccess.mockClear();
@@ -1494,7 +1437,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1505,7 +1447,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(
@@ -1540,7 +1481,6 @@ describe('AccountComponent', () => {
         },
       ]);
       convexService.emitGlobalOptOut(true);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       convexService.emitPreferences([
@@ -1558,7 +1498,6 @@ describe('AccountComponent', () => {
         },
       ]);
       convexService.emitGlobalOptOut(false);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1593,13 +1532,11 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       toastError.mockClear();
       await localComponent.unsubscribeFromAll();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(toastError).toHaveBeenCalledWith(
         'Something went wrong. Please try again.',
@@ -1624,7 +1561,6 @@ describe('AccountComponent', () => {
         ],
       }).compileComponents();
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1749,7 +1685,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(convexService.mutation).toHaveBeenCalledTimes(1);
       expect(
@@ -1797,7 +1732,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(convexService.mutation).toHaveBeenCalledTimes(1);
       expect(
@@ -1851,7 +1785,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1904,7 +1837,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1915,7 +1847,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       // Admin community stays opted in
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1957,7 +1888,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('google')).toContain('Connected');
@@ -1982,7 +1912,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('discord')).toContain('Connected');
@@ -2003,7 +1932,6 @@ describe('AccountComponent', () => {
       } = await setupAccountComponent({
         linkSocial,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const connectButton = await harness.getProviderConnectButton('google');
@@ -2034,7 +1962,6 @@ describe('AccountComponent', () => {
         linkSocial,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const connectButton = await harness.getProviderConnectButton('google');
@@ -2070,7 +1997,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const unlinkButton = await harness.getProviderUnlinkButton('google');
@@ -2109,7 +2035,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const googleUnlinkButton =
@@ -2152,7 +2077,6 @@ describe('AccountComponent', () => {
         unlinkAccount,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const discordUnlinkButton =
@@ -2186,7 +2110,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getSocialOnlyMessage()).toContain(
@@ -2214,7 +2137,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('discord')).toContain('Error');
@@ -2245,7 +2167,6 @@ describe('AccountComponent', () => {
         setPassword,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setSetPassword('Password123!');
@@ -2275,12 +2196,10 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setSetPassword('Password123!');
       await harness.setSetPasswordConfirm('Different123!');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getSetPasswordMismatchValidation()).toContain(
@@ -2292,7 +2211,6 @@ describe('AccountComponent', () => {
     });
 
     it('should set ph-no-capture on all password inputs', async () => {
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -2329,7 +2247,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -2360,7 +2277,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailRequiredValidation();
@@ -2380,7 +2296,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailInvalidValidation();
@@ -2400,7 +2315,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getEmailRequiredValidation()).toBeNull();
@@ -2412,25 +2326,25 @@ describe('AccountComponent', () => {
       expect(emailErrors.some((e) => e.kind === 'required')).toBe(true);
     });
 
-    it('should reject invalid email without @', () => {
+    it('should reject invalid email without @', async () => {
       component.emailFormModel.set({newEmail: 'not-an-email'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.emailForm().invalid()).toBe(true);
       const emailErrors = component.emailForm.newEmail().errors();
       expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
     });
 
-    it('should reject invalid email without domain', () => {
+    it('should reject invalid email without domain', async () => {
       component.emailFormModel.set({newEmail: 'user@'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.emailForm().invalid()).toBe(true);
       const emailErrors = component.emailForm.newEmail().errors();
       expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
     });
 
-    it('should accept valid email', () => {
+    it('should accept valid email', async () => {
       component.emailFormModel.set({newEmail: 'valid@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.emailForm().valid()).toBe(true);
     });
 
@@ -2442,10 +2356,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'taken@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toBeTruthy();
       expect(component.emailError()).toContain('Email already taken');
@@ -2463,10 +2376,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toContain('Too many requests');
       expect(component.emailError()).toContain('30 minutes');
@@ -2483,7 +2395,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2495,7 +2406,6 @@ describe('AccountComponent', () => {
 
     it('should not show same-as-current error before field is touched', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2513,7 +2423,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2525,7 +2434,6 @@ describe('AccountComponent', () => {
 
     it('should not show same-as-current error for a different valid email', async () => {
       component.emailFormModel.set({newEmail: 'different@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2534,7 +2442,6 @@ describe('AccountComponent', () => {
 
     it('should disable REQUEST CHANGE button when new email matches current email', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const isEnabled = await harness.isEmailSubmitEnabled();
@@ -2543,7 +2450,7 @@ describe('AccountComponent', () => {
 
     it('should not call requestEmailChange when new email matches current email', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
 
@@ -2565,10 +2472,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toContain('Too many requests');
       expect(component.emailError()).toContain('1 minute');
@@ -2591,7 +2497,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const banner = await harness.getPendingEmailBanner();
@@ -2612,7 +2517,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const pendingAddress = await harness.getPendingEmailAddress();
@@ -2633,7 +2537,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // The request-email-change button should not be present when pending
@@ -2649,10 +2552,9 @@ describe('AccountComponent', () => {
 
     it('should clear requested pending state when the account email confirms first', async () => {
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onRequestEmailChange();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailAddress()).toContain(
@@ -2664,7 +2566,6 @@ describe('AccountComponent', () => {
         email: 'new@example.com',
         name: 'Test User',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailBanner()).toBeNull();
@@ -2684,7 +2585,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const cancelBtn = await harness.getCancelEmailChangeButton();
@@ -2707,7 +2607,6 @@ describe('AccountComponent', () => {
         },
         cancelEmailChange: cancelFn,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onCancelEmailChange();
@@ -2732,12 +2631,10 @@ describe('AccountComponent', () => {
         },
         cancelEmailChange: cancelFn,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onCancelEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(cancelFn).toHaveBeenCalled();
       expect(await harness.getPendingEmailBanner()).toBeNull();
@@ -2751,7 +2648,6 @@ describe('AccountComponent', () => {
         email: 'test@example.com',
         name: 'Test User',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       currentAuthMock?.user.set({
@@ -2760,7 +2656,6 @@ describe('AccountComponent', () => {
         name: 'Test User',
         pendingEmail: 'other@example.com',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailAddress()).toContain(
@@ -2784,12 +2679,10 @@ describe('AccountComponent', () => {
         },
         cancelEmailChange: cancelFn,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onCancelEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.cancelEmailError()).toBeTruthy();
       expect(component.cancelEmailError()).toContain('Failed to cancel');

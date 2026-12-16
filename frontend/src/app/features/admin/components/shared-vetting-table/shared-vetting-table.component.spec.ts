@@ -130,12 +130,10 @@ describe('SharedVettingTableComponent', () => {
 
     fixture = TestBed.createComponent(SharedVettingTableComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     // Force signal propagation by waiting for microtasks
     await new Promise((resolve) => setTimeout(resolve, 0));
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

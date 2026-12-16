@@ -34,7 +34,7 @@ describe('ZardSkeletonComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(SkeletonHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(ZardSkeletonComponentHarness);
@@ -47,7 +47,7 @@ describe('ZardSkeletonComponent', () => {
 
   it('applies caller-provided classes to the rendered skeleton', async () => {
     fixture.componentInstance.customClass.set('h-10 w-40 rounded-lg');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.hasClass('h-10')).toBe(true);
     expect(await harness.hasClass('w-40')).toBe(true);
@@ -57,7 +57,7 @@ describe('ZardSkeletonComponent', () => {
   it('binds width and height styles', async () => {
     fixture.componentInstance.width.set('10rem');
     fixture.componentInstance.height.set('2.5rem');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     // jsdom >=30 resolves CSSOM length units to px in getComputedStyle (16px root).
     expect(await harness.getWidthStyle()).toBe('160px');
@@ -71,7 +71,7 @@ describe('ZardSkeletonComponent', () => {
 
   it('reports shimmer via harness getAnimation()', async () => {
     fixture.componentInstance.animation.set('shimmer');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const animation = await harness.getAnimation();
     expect(animation).toBe('shimmer');
   });

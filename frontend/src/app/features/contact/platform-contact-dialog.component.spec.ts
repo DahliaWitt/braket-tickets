@@ -40,7 +40,7 @@ describe('PlatformContactDialogComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(PlatformContactDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     dialogRef.close.mockReset();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

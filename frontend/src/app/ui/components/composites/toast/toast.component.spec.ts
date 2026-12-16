@@ -22,7 +22,7 @@ describe('BraToastComponent', () => {
 
     fixture = TestBed.createComponent(BraToastComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   afterEach(() => {
@@ -35,7 +35,6 @@ describe('BraToastComponent', () => {
   });
 
   it('should register and cleanup keydown listener for keyboard shortcuts', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const keydownHandler = (

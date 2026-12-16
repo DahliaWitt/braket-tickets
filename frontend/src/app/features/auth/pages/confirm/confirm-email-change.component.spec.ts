@@ -71,9 +71,7 @@ describe('ConfirmEmailChangeComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ConfirmEmailChangeComponentHarness,

@@ -38,7 +38,6 @@ describe('CheckInChartComponent', () => {
 
     const fixture = TestBed.createComponent(CheckInChartComponent);
     fixture.componentRef.setInput('options', options);
-    fixture.detectChanges();
     await fixture.whenStable();
     return TestbedHarnessEnvironment.harnessForFixture(
       fixture,

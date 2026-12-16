@@ -106,7 +106,7 @@ class DynamicTabsHostComponent {
 async function setupDefault() {
   TestBed.configureTestingModule({imports: [TestHostComponent]});
   const fixture = TestBed.createComponent(TestHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardTabGroupHarness);
   return {fixture, harness};
@@ -115,7 +115,7 @@ async function setupDefault() {
 async function setupActiveIndex() {
   TestBed.configureTestingModule({imports: [ActiveIndexHostComponent]});
   const fixture = TestBed.createComponent(ActiveIndexHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardTabGroupHarness);
   return {fixture, harness, host: fixture.componentInstance};
@@ -124,7 +124,7 @@ async function setupActiveIndex() {
 async function setupPill() {
   TestBed.configureTestingModule({imports: [PillStyleHostComponent]});
   const fixture = TestBed.createComponent(PillStyleHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardTabGroupHarness);
   return {fixture, harness};
@@ -133,7 +133,7 @@ async function setupPill() {
 async function setupDynamicTabs() {
   TestBed.configureTestingModule({imports: [DynamicTabsHostComponent]});
   const fixture = TestBed.createComponent(DynamicTabsHostComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   const loader = TestbedHarnessEnvironment.loader(fixture);
   const harness = await loader.getHarness(ZardTabGroupHarness);
   return {fixture, harness, host: fixture.componentInstance};
@@ -215,7 +215,7 @@ describe('ZardTabGroupComponent', () => {
   it('should reveal the clicked panel and hide others', async () => {
     const {fixture, harness} = await setupDefault();
     await harness.selectTab(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const panels = queryAll<HTMLElement>(fixture, '[role="tabpanel"]');
     expect(panels[0].hidden).toBe(true);
     expect(panels[1].hidden).toBe(true);
@@ -232,7 +232,7 @@ describe('ZardTabGroupComponent', () => {
   it('should update the host signal when the active tab changes', async () => {
     const {fixture, harness, host} = await setupActiveIndex();
     await harness.selectTab(0);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(host.activeIndex()).toBe(0);
   });
 
@@ -246,7 +246,7 @@ describe('ZardTabGroupComponent', () => {
     const initialActiveId = initialActiveButton.getAttribute('aria-controls');
 
     host.tabs.set([host.tabs()[2], host.tabs()[0], host.tabs()[1]]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const buttons = queryAll<HTMLButtonElement>(fixture, 'button[role="tab"]');
     const activeButton = Array.from(buttons).find(
@@ -260,7 +260,7 @@ describe('ZardTabGroupComponent', () => {
   it('should keep the active tab selected when tabs are removed before it', async () => {
     const {fixture, host} = await setupDynamicTabs();
     host.tabs.set([host.tabs()[1], host.tabs()[2]]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const buttons = queryAll<HTMLButtonElement>(fixture, 'button[role="tab"]');
     const activeButton = Array.from(buttons).find(
@@ -278,7 +278,7 @@ describe('ZardTabGroupComponent', () => {
     buttons[0].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     const panels = queryAll<HTMLElement>(fixture, '[role="tabpanel"]');
     // Tab 1 should now be active
     expect(buttons[1].getAttribute('aria-selected')).toBe('true');
@@ -288,24 +288,24 @@ describe('ZardTabGroupComponent', () => {
   it('should wrap ArrowRight from last tab to first', async () => {
     const {fixture, harness} = await setupDefault();
     await harness.selectTab(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const buttons = queryAll<HTMLButtonElement>(fixture, 'button[role="tab"]');
     buttons[2].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(buttons[0].getAttribute('aria-selected')).toBe('true');
   });
 
   it('should move focus to the previous tab on ArrowLeft', async () => {
     const {fixture, harness} = await setupDefault();
     await harness.selectTab(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const buttons = queryAll<HTMLButtonElement>(fixture, 'button[role="tab"]');
     buttons[2].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(buttons[1].getAttribute('aria-selected')).toBe('true');
   });
 
@@ -315,19 +315,19 @@ describe('ZardTabGroupComponent', () => {
     buttons[0].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(buttons[2].getAttribute('aria-selected')).toBe('true');
   });
 
   it('should jump to the first tab on Home key', async () => {
     const {fixture, harness} = await setupDefault();
     await harness.selectTab(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const buttons = queryAll<HTMLButtonElement>(fixture, 'button[role="tab"]');
     buttons[2].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'Home', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(buttons[0].getAttribute('aria-selected')).toBe('true');
   });
 
@@ -337,7 +337,7 @@ describe('ZardTabGroupComponent', () => {
     buttons[0].dispatchEvent(
       new KeyboardEvent('keydown', {key: 'End', bubbles: true}),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(buttons[2].getAttribute('aria-selected')).toBe('true');
   });
 

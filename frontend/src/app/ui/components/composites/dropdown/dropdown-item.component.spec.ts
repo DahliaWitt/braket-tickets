@@ -1,17 +1,17 @@
-import { type HarnessLoader } from '@angular/cdk/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import {type HarnessLoader} from '@angular/cdk/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { vi } from 'vitest';
-import { BraDropdownMenuItemComponent } from './dropdown-item.component';
-import { DropdownItemHarness } from './dropdown-item.component.harness';
-import { BraDropdownService } from './dropdown.service';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
+import {vi} from 'vitest';
+import {BraDropdownMenuItemComponent} from './dropdown-item.component';
+import {DropdownItemHarness} from './dropdown-item.component.harness';
+import {BraDropdownService} from './dropdown.service';
 
 class DropdownServiceStub {
   readonly close = vi.fn();
@@ -20,7 +20,11 @@ class DropdownServiceStub {
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <bra-dropdown-menu-item [disabled]="disabled()" [inset]="inset()" [variant]="variant()">
+    <bra-dropdown-menu-item
+      [disabled]="disabled()"
+      [inset]="inset()"
+      [variant]="variant()"
+    >
       Item label
     </bra-dropdown-menu-item>
   `,
@@ -46,15 +50,16 @@ describe('BraDropdownMenuItemComponent', () => {
       imports: [TestHostComponent],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: BraDropdownService, useValue: dropdownService },
+        {provide: BraDropdownService, useValue: dropdownService},
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
-    itemComponent = fixture.debugElement.query(By.directive(BraDropdownMenuItemComponent))
-      .componentInstance as BraDropdownMenuItemComponent;
+    await fixture.whenStable();
+    itemComponent = fixture.debugElement.query(
+      By.directive(BraDropdownMenuItemComponent),
+    ).componentInstance as BraDropdownMenuItemComponent;
 
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
@@ -68,7 +73,7 @@ describe('BraDropdownMenuItemComponent', () => {
     component.disabled.set(true);
     component.inset.set(true);
     component.variant.set('destructive');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const item = await loader.getHarness(DropdownItemHarness);
 
@@ -91,6 +96,7 @@ describe('BraDropdownMenuItemComponent', () => {
 
   it('should not close dropdown on click when disabled', async () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     component.disabled.set(true);
     fixture.detectChanges();
     itemComponent.onClick();
@@ -101,7 +107,7 @@ describe('BraDropdownMenuItemComponent', () => {
 
   describe('tabindex', () => {
     it('should always have tabindex="-1" so menu items are never in the Tab order', async () => {
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const item = await loader.getHarness(DropdownItemHarness);
       expect(await item.getAttribute('tabindex')).toBe('-1');

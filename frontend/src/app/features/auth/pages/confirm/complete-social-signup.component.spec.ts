@@ -71,9 +71,7 @@ describe('CompleteSocialSignupComponent', () => {
 
     fixture = TestBed.createComponent(CompleteSocialSignupComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   }
 
   it('shows an error when the user is no longer authenticated', async () => {
@@ -92,7 +90,6 @@ describe('CompleteSocialSignupComponent', () => {
     expect(component.error()).toBeNull();
 
     authServiceMock.authInitialized.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');
@@ -107,7 +104,6 @@ describe('CompleteSocialSignupComponent', () => {
     expect(component.state()).toBe('loading');
 
     authServiceMock.authInitialized.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('ready');
@@ -147,7 +143,6 @@ describe('CompleteSocialSignupComponent', () => {
 
     component.acceptedTerms.set(true);
     await component.complete();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');
