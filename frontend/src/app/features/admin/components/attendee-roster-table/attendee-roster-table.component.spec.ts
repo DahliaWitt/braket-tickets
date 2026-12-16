@@ -168,7 +168,6 @@ describe('AttendeeRosterTableComponent', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

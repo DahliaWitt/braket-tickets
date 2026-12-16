@@ -61,7 +61,6 @@ function invoke(
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   // Default: withContext returns our controllable mockLog.
   mockedLogger.withContext.mockReturnValue(mockLog);
   mockLog.withContext.mockReturnValue(mockLog);

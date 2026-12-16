@@ -434,7 +434,6 @@ describe('syncTicketOrderCheckoutSession — webhook-first completion', () => {
     } else {
       process.env['STRIPE_SECRET_KEY'] = originalStripeKey;
     }
-    vi.clearAllMocks();
   });
 
   it('returns completed status without re-settling when the webhook already completed a Connect order', async () => {
@@ -616,7 +615,6 @@ describe('Stripe checkout creation and recovery', () => {
   beforeEach(() => {
     process.env['IS_TEST'] = 'false';
     process.env['STRIPE_SECRET_KEY'] = 'sk_test_fake';
-    vi.clearAllMocks();
     v2AccountsRetrieveMock.mockResolvedValue({
       configuration: {
         merchant: {capabilities: {card_payments: {status: 'active'}}},

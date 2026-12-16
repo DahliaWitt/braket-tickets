@@ -118,7 +118,6 @@ describe('TicketsComponent', () => {
     authSettledSignal.set(true);
     availabilityByKey = {};
     resaleListingsByKey = {};
-    vi.clearAllMocks();
     browserPlatformMock.writeClipboardText.mockResolvedValue(undefined);
     paymentServiceMock.getMyTicketPdf.mockResolvedValue(
       'data:application/pdf;base64,abc123',
