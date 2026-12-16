@@ -241,6 +241,30 @@ The `lint` job runs these checks:
 - `pnpm check:convex-logging`
 - `ifttt-lint` against the merge diff
 
+`pnpm lint` runs these package scripts in parallel and fails on the first one
+that fails:
+
+| Script                   | Scope                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                              |
+| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`)   |
+| `lint:other`             | Everything else under the repo root, AST-only                                      |
+| `lint:ifttt`             | `ifttt-lint --scan .` plus `ifttt-lint` on the diff against `BASE_SHA` (or `HEAD`) |
+| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                        |
+| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                                |
+
+All three ESLint scopes use the single root `eslint.config.mjs`. Each ESLint
+process builds at most one TypeScript program, so the parallel run does not
+duplicate type-checking work. To see one scope's full output after a failure,
+run that script alone, for example `pnpm lint:frontend`. `pnpm lint:root` lints
+the whole repo in one process, and `pnpm fix` applies autofixes across it.
+
+Do not add ESLint `--concurrency` or `--cache` to these scripts. Each
+`--concurrency` worker builds its own TypeScript program, which made lint slower
+and used 2.7x to 3.3x the memory. `--cache` returned `exit=0` on cross-file
+type-aware errors such as `@typescript-eslint/no-floating-promises` and
+`@convex-dev/import-wrong-runtime`, so it is unsafe in CI.
+
 GitHub Actions runs that freshness gate with the job's selected GitHub environment
 (`development` for `develop` and preview PRs, `production` for `main` and production PRs)
 and expects `CONVEX_DEPLOYMENT` to be present as an environment-scoped GitHub variable.
