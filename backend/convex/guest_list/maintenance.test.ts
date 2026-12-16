@@ -23,7 +23,10 @@ async function runVerification(
 
 /** Runs both migrations that `enable` gates on, so they record `isDone`. */
 async function completeGatedMigrations(t: TestInstance): Promise<void> {
-  await t.mutation(internal.migrations.runEmailDeliveryRecipientKeyBackfill, {});
+  await t.mutation(
+    internal.migrations.runEmailDeliveryRecipientKeyBackfill,
+    {},
+  );
   await t.mutation(internal.migrations.runTicketRosterEmailBackfill, {});
 }
 
@@ -112,7 +115,11 @@ describe('guest-list verification with an uncountable event', () => {
       visibility: 'public',
     });
     await t.run(async (ctx) => {
-      for (let index = 0; index <= MAX_ASSIGNMENTS_PER_EVENT_STATS; index += 1) {
+      for (
+        let index = 0;
+        index <= MAX_ASSIGNMENTS_PER_EVENT_STATS;
+        index += 1
+      ) {
         // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- legacy over-cap data that production creation now rejects
         await ctx.db.insert('guestListAssignments', {
           eventId,

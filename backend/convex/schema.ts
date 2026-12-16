@@ -1059,6 +1059,11 @@ const schemaTables = {
     admissionGuestId: v.optional(v.id('guests')),
     idempotencyKey: v.string(),
     recentResendIdempotencyKeys: v.optional(v.array(v.string())),
+    /**
+     * Ticket emails the delegate has triggered (guest adds plus email
+     * changes). Bounded by a multiple of grantedSlots; never decremented.
+     */
+    selfServiceSendCount: v.optional(v.number()),
   })
     .index('by_eventId_and_status', ['eventId', 'status'])
     // Organizer-facing pagination. `by_eventId_and_status` cannot serve it:

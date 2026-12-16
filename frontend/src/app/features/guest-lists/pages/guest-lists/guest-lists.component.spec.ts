@@ -1,20 +1,25 @@
 import '../../../../../test-setup';
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {provideZonelessChangeDetection, signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {AuthService} from '@/core/services/auth.service';
 import {GuestListDelegateService} from '../../services/guest-list-delegate.service';
 import {GuestListsComponent} from './guest-lists.component';
 import {GuestListsComponentHarness} from './guest-lists.component.harness';
 
 describe('GuestListsComponent', () => {
   const delegate = {listMine: vi.fn()};
+  const user = signal<{_id: string} | null>({_id: 'user-1'});
+  const authSettled = signal(true);
   let fixture: ComponentFixture<GuestListsComponent>;
   let harness: GuestListsComponentHarness;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    user.set({_id: 'user-1'});
+    authSettled.set(true);
     delegate.listMine.mockResolvedValue({
       page: [
         {
@@ -46,6 +51,7 @@ describe('GuestListsComponent', () => {
         provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: GuestListDelegateService, useValue: delegate},
+        {provide: AuthService, useValue: {user, authSettled}},
       ],
     }).compileComponents();
 
@@ -253,5 +259,67 @@ describe('GuestListsComponent', () => {
 
     expect(await harness.getEmptyText()).toContain('no active guest lists');
     expect(await harness.hasLoadMore()).toBe(true);
+  });
+  it('reloads for a new account and drops the previous account’s lists', async () => {
+    await fixture.whenStable();
+    expect(await harness.getAssignmentLinks()).toHaveLength(2);
+
+    delegate.listMine.mockResolvedValueOnce({
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    });
+    user.set({_id: 'user-2'});
+    await fixture.whenStable();
+
+    expect(delegate.listMine).toHaveBeenCalledTimes(2);
+    expect(await harness.getAssignmentLinks()).toEqual([]);
+  });
+
+  it('ignores a slow response that belongs to the previous account', async () => {
+    await fixture.whenStable();
+    let resolveStale: (value: unknown) => void = () => undefined;
+    delegate.listMine.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStale = resolve;
+      }),
+    );
+    user.set({_id: 'user-2'});
+    await fixture.whenStable();
+    delegate.listMine.mockResolvedValueOnce({
+      page: [],
+      isDone: true,
+      continueCursor: '',
+    });
+    user.set({_id: 'user-3'});
+    await fixture.whenStable();
+
+    resolveStale({
+      page: [
+        {
+          assignmentId: 'assignment-stale',
+          eventId: 'event-stale',
+          eventTitle: 'Stale Event',
+          eventDate: '2026-08-01',
+          role: 'artist',
+          grantedSlots: 1,
+          usedSlots: 0,
+        },
+      ],
+      isDone: true,
+      continueCursor: '',
+    });
+    await fixture.whenStable();
+
+    expect(await harness.getAssignmentLinks()).toEqual([]);
+  });
+
+  it('clears the list and stops loading when the user signs out', async () => {
+    await fixture.whenStable();
+    user.set(null);
+    await fixture.whenStable();
+
+    expect(delegate.listMine).toHaveBeenCalledTimes(1);
+    expect(await harness.getAssignmentLinks()).toEqual([]);
   });
 });

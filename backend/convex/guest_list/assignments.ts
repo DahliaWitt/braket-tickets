@@ -40,6 +40,10 @@ const unavailable = (): never =>
   throwAppError('UNAVAILABLE', 'Self-service guest lists are unavailable');
 
 /** Conservative cap because each valid row creates assignment/audit/admission work. */
+
+/** Largest page an organizer list may request. */
+const MAX_PAGE_SIZE = 100;
+
 export const MAX_GUEST_LIST_STAFF_IMPORT_ROWS = 50;
 
 function assertStaffImportBatchSize(rowCount: number): void {
@@ -102,7 +106,10 @@ export const listByEvent = query({
         q.eq('eventId', args.eventId),
       )
       .order('desc')
-      .paginate(args.paginationOpts);
+      .paginate({
+        ...args.paginationOpts,
+        numItems: Math.min(args.paginationOpts.numItems, MAX_PAGE_SIZE),
+      });
     return {
       ...page,
       page: page.page.map((assignment) => ({
@@ -144,7 +151,10 @@ export const listGuests = query({
           .eq('sourceAssignmentId', args.assignmentId)
           .eq('sourceKind', 'self_service'),
       )
-      .paginate(args.paginationOpts);
+      .paginate({
+        ...args.paginationOpts,
+        numItems: Math.min(args.paginationOpts.numItems, MAX_PAGE_SIZE),
+      });
     return {...page, page: page.page.map(sourcedGuestView)};
   },
 });

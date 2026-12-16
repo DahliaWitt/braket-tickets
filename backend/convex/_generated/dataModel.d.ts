@@ -757,6 +757,7 @@ export type DataModel = {
       revokedAt?: number;
       revokedBy?: Id<"users">;
       role: "artist" | "staff";
+      selfServiceSendCount?: number;
       status: "active" | "revoked";
       tokenDigest?: string;
       tokenPrefix?: string;
@@ -792,6 +793,7 @@ export type DataModel = {
       | "revokedAt"
       | "revokedBy"
       | "role"
+      | "selfServiceSendCount"
       | "status"
       | "tokenDigest"
       | "tokenPrefix"

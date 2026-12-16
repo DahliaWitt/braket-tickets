@@ -146,7 +146,7 @@ async function setup() {
 }
 
 describe('self-service guest-list assignments', () => {
-  it('rate-limits token authorization while returning only a neutral state', async () => {
+  it('rejects malformed tokens without consuming any rate-limit bucket', async () => {
     const {t} = await setup();
     await expect(
       t.mutation(authorizeToken, {token: 'invalid-token'}),
@@ -154,10 +154,47 @@ describe('self-service guest-list assignments', () => {
     const rate = await t.run((ctx) =>
       rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'invalid-'}),
     );
-    expect(rate?.value).toBe(29);
+    expect(rate?.value).toBe(30);
   });
 
-  it('consumes token resolution rate limits in getView and rejects malformed tokens before hashing', async () => {
+  it('bounds well-formed token resolution globally, not just per prefix', async () => {
+    const {t} = await setup();
+    const limit = vi.spyOn(rateLimiter, 'limit');
+    try {
+      // Every call uses a different prefix, so the per-token bucket never
+      // binds; each one still draws from the global bucket.
+      for (let i = 0; i < 3; i += 1) {
+        await expect(
+          t.mutation(authorizeToken, {
+            token: `${String.fromCharCode(97 + i)}`.repeat(43),
+          }),
+        ).resolves.toEqual({status: 'unavailable'});
+      }
+      const names = limit.mock.calls.map(([, name]) => name);
+      expect(
+        names.filter((name) => name === 'guestListTokenResolveGlobal'),
+      ).toHaveLength(3);
+
+      // Once the global bucket is empty, resolution is refused before the
+      // per-prefix bucket is consumed.
+      limit.mockClear();
+      limit.mockResolvedValueOnce({ok: false, retryAfter: 1000});
+      await expect(
+        t.mutation(authorizeToken, {token: 'z'.repeat(43)}),
+      ).resolves.toEqual({status: 'unavailable'});
+      expect(limit.mock.calls.map(([, name]) => name)).toEqual([
+        'guestListTokenResolveGlobal',
+      ]);
+      const perToken = await t.run((ctx) =>
+        rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'zzzzzzzz'}),
+      );
+      expect(perToken.value).toBe(30);
+    } finally {
+      limit.mockRestore();
+    }
+  });
+
+  it('rejects malformed tokens before any limiter write and rate-limits well-formed ones in getView', async () => {
     const {t} = await setup();
     await expect(
       t.action(getDelegateView, {
@@ -169,7 +206,7 @@ describe('self-service guest-list assignments', () => {
       await t.run((ctx) =>
         rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'not-a-va'}),
       ),
-    ).toMatchObject({value: 29});
+    ).toMatchObject({value: 30});
 
     const validShapeUnknownToken = 'a'.repeat(43);
     await expect(
@@ -617,6 +654,193 @@ describe('self-service guest-list assignments', () => {
     });
     expect(view.status).toBe('available');
     if (view.status === 'available') expect(view.guests.page).toHaveLength(1);
+  });
+
+  it('blocks delegates from editing or removing a checked-in guest', async () => {
+    const {t, manager, delegate, eventId, delegateId} = await setup();
+    const assignment = await manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId,
+        role: 'staff',
+        displayName: 'Touring Artist',
+        email: 'touring-artist@example.com',
+        userId: delegateId,
+        grantedSlots: 2,
+        idempotencyKey: 'staff-checked-in',
+      },
+    );
+    const access = {
+      kind: 'signedIn' as const,
+      assignmentId: assignment.assignmentId,
+    };
+    const added = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access,
+      name: 'Arrived Guest',
+      email: 'arrived@example.com',
+      idempotencyKey: 'arrived',
+    });
+    const checkIn = await manager.mutation(api.events.check_in.checkIn, {
+      guestId: added.guest.guestId,
+    });
+    expect(checkIn.success).toBe(true);
+
+    await expect(
+      delegate.mutation(api.guest_list.delegate.updateGuest, {
+        access,
+        guestId: added.guest.guestId,
+        name: 'Swapped Guest',
+        email: 'swapped@example.com',
+      }),
+    ).rejects.toThrow(/GUEST_CHECKED_IN/);
+    await expect(
+      delegate.mutation(api.guest_list.delegate.removeGuest, {
+        access,
+        guestId: added.guest.guestId,
+      }),
+    ).rejects.toThrow(/GUEST_CHECKED_IN/);
+
+    const state = await t.run(async (ctx) => ({
+      guest: await ctx.db.get('guests', added.guest.guestId),
+      assignment: await ctx.db.get(
+        'guestListAssignments',
+        assignment.assignmentId,
+      ),
+    }));
+    expect(state.guest?.email).toBe('arrived@example.com');
+    expect(state.guest?.checkedInAt).toBeDefined();
+    expect(state.assignment?.usedSlots).toBe(1);
+  });
+
+  it('rejects a delegate guest whose email is already on the event guest list', async () => {
+    const {t, manager, delegate, eventId, delegateId} = await setup();
+    const assignment = await manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId,
+        role: 'staff',
+        displayName: 'Touring Artist',
+        email: 'touring-artist@example.com',
+        userId: delegateId,
+        grantedSlots: 3,
+        idempotencyKey: 'staff-duplicate',
+      },
+    );
+    const access = {
+      kind: 'signedIn' as const,
+      assignmentId: assignment.assignmentId,
+    };
+    await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access,
+      name: 'Original',
+      email: 'dup@example.com',
+      idempotencyKey: 'dup-original',
+    });
+    await expect(
+      delegate.mutation(api.guest_list.delegate.addGuest, {
+        access,
+        name: 'Copy',
+        email: ' DUP@example.com ',
+        idempotencyKey: 'dup-copy',
+      }),
+    ).rejects.toThrow(/DUPLICATE_GUEST/);
+
+    const other = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access,
+      name: 'Other',
+      email: 'other@example.com',
+      idempotencyKey: 'dup-other',
+    });
+    await expect(
+      delegate.mutation(api.guest_list.delegate.updateGuest, {
+        access,
+        guestId: other.guest.guestId,
+        name: 'Other',
+        email: 'dup@example.com',
+      }),
+    ).rejects.toThrow(/DUPLICATE_GUEST/);
+
+    const assignmentAfter = await t.run((ctx) =>
+      ctx.db.get('guestListAssignments', assignment.assignmentId),
+    );
+    expect(assignmentAfter?.usedSlots).toBe(2);
+  });
+
+  it('caps ticket emails per assignment even when slots are freed by removal', async () => {
+    const {t, manager, delegate, eventId, delegateId} = await setup();
+    const assignment = await manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId,
+        role: 'staff',
+        displayName: 'Touring Artist',
+        email: 'touring-artist@example.com',
+        userId: delegateId,
+        grantedSlots: 1,
+        idempotencyKey: 'staff-send-budget',
+      },
+    );
+    const access = {
+      kind: 'signedIn' as const,
+      assignmentId: assignment.assignmentId,
+    };
+    // One slot allows three sends: an add, an email change, then a re-add
+    // after removal. The fourth send is refused.
+    const first = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access,
+      name: 'Budget One',
+      email: 'budget-1@example.com',
+      idempotencyKey: 'budget-1',
+    });
+    await delegate.mutation(api.guest_list.delegate.updateGuest, {
+      access,
+      guestId: first.guest.guestId,
+      name: 'Budget One',
+      email: 'budget-2@example.com',
+    });
+    await delegate.mutation(api.guest_list.delegate.removeGuest, {
+      access,
+      guestId: first.guest.guestId,
+    });
+    const third = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access,
+      name: 'Budget Three',
+      email: 'budget-3@example.com',
+      idempotencyKey: 'budget-3',
+    });
+    // A name-only edit sends nothing and stays within budget.
+    await delegate.mutation(api.guest_list.delegate.updateGuest, {
+      access,
+      guestId: third.guest.guestId,
+      name: 'Budget Three Renamed',
+      email: 'budget-3@example.com',
+    });
+    await expect(
+      delegate.mutation(api.guest_list.delegate.updateGuest, {
+        access,
+        guestId: third.guest.guestId,
+        name: 'Budget Three Renamed',
+        email: 'budget-4@example.com',
+      }),
+    ).rejects.toThrow(/SEND_LIMIT/);
+    await delegate.mutation(api.guest_list.delegate.removeGuest, {
+      access,
+      guestId: third.guest.guestId,
+    });
+    await expect(
+      delegate.mutation(api.guest_list.delegate.addGuest, {
+        access,
+        name: 'Budget Four',
+        email: 'budget-4@example.com',
+        idempotencyKey: 'budget-4',
+      }),
+    ).rejects.toThrow(/SEND_LIMIT/);
+
+    const after = await t.run((ctx) =>
+      ctx.db.get('guestListAssignments', assignment.assignmentId),
+    );
+    expect(after?.selfServiceSendCount).toBe(3);
+    expect(after?.usedSlots).toBe(0);
   });
 
   it('durably imports transaction-safe staff batches with duplicate outcomes and overrides', async () => {

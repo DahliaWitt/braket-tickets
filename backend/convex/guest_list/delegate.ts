@@ -1,6 +1,8 @@
 import {paginationOptsValidator} from 'convex/server';
-import {v} from 'convex/values';
+import {ConvexError, v} from 'convex/values';
+import {logger} from '../lib/logger';
 import {action, internalMutation, mutation} from '../_generated/server';
+import type {MutationCtx} from '../_generated/server';
 import {requireUser} from '../lib/auth_identity';
 import {throwAppError} from '../lib/errors';
 import {resolveGuestListAssignmentAccess} from '../lib/access';
@@ -42,17 +44,54 @@ const neutralStatusValidator = v.object({
 // pages were filtered out.
 const MAX_LIST_MINE_FILTERED_PAGES = 5;
 
+/**
+ * Delegate resolution answers "unavailable" for every failure so the response
+ * never reveals why. Expected outcomes are ConvexErrors (feature disabled,
+ * revoked, ended); anything else is a real fault (for example a missing
+ * TOKEN_DIGEST_SECRET) and is logged so it is not silently swallowed.
+ */
+function logUnexpectedResolutionError(error: unknown) {
+  if (error instanceof ConvexError) return;
+  logger.error(
+    'guest_list',
+    'Unexpected guest-list delegate resolution error',
+    {
+      error,
+    },
+  );
+}
+
+/** Largest guest page a delegate or organizer view may request. */
+const MAX_GUEST_PAGE_SIZE = 100;
+
+/**
+ * Rate limits an unauthenticated token resolution. Malformed tokens are
+ * rejected before any limiter write. Well-formed ones pass a global bucket
+ * first, because the per-token bucket is keyed on the caller-supplied prefix
+ * and a caller rotating prefixes would never hit it.
+ */
+async function limitTokenResolution(
+  ctx: MutationCtx,
+  token: string,
+): Promise<boolean> {
+  if (!isValidBearerTokenShape(token)) return false;
+  const global = await rateLimiter.limit(ctx, 'guestListTokenResolveGlobal', {
+    throws: false,
+  });
+  if (!global.ok) return false;
+  const perToken = await rateLimiter.limit(ctx, 'guestListTokenResolve', {
+    key: tokenPrefix(token),
+    throws: false,
+  });
+  return perToken.ok;
+}
+
 export const authorizeToken = mutation({
   args: {token: v.string()},
   returns: neutralStatusValidator,
   handler: async (ctx, args) => {
     try {
-      const rate = await rateLimiter.limit(ctx, 'guestListTokenResolve', {
-        key: tokenPrefix(args.token),
-        throws: false,
-      });
-      if (!rate.ok) return {status: 'unavailable' as const};
-      if (!isValidBearerTokenShape(args.token)) {
+      if (!(await limitTokenResolution(ctx, args.token))) {
         return {status: 'unavailable' as const};
       }
       await requireGuestListFeatureEnabled(ctx);
@@ -63,7 +102,8 @@ export const authorizeToken = mutation({
       return {
         status: resolved ? ('available' as const) : ('unavailable' as const),
       };
-    } catch {
+    } catch (error) {
+      logUnexpectedResolutionError(error);
       return {status: 'unavailable' as const};
     }
   },
@@ -82,7 +122,8 @@ export const claimSignedIn = mutation({
       if (!resolved) return {status: 'unavailable' as const};
       await linkVerifiedAssignmentIfNeeded(ctx, resolved);
       return {status: 'available' as const};
-    } catch {
+    } catch (error) {
+      logUnexpectedResolutionError(error);
       return {status: 'unavailable' as const};
     }
   },
@@ -171,12 +212,7 @@ export const getViewInternal = internalMutation({
   handler: async (ctx, args) => {
     try {
       if (args.access.kind === 'token') {
-        const rate = await rateLimiter.limit(ctx, 'guestListTokenResolve', {
-          key: tokenPrefix(args.access.token),
-          throws: false,
-        });
-        if (!rate.ok) return {status: 'unavailable' as const};
-        if (!isValidBearerTokenShape(args.access.token)) {
+        if (!(await limitTokenResolution(ctx, args.access.token))) {
           return {status: 'unavailable' as const};
         }
       }
@@ -190,7 +226,10 @@ export const getViewInternal = internalMutation({
             .eq('sourceAssignmentId', resolved.assignment._id)
             .eq('sourceKind', 'self_service'),
         )
-        .paginate(args.paginationOpts);
+        .paginate({
+          ...args.paginationOpts,
+          numItems: Math.min(args.paginationOpts.numItems, MAX_GUEST_PAGE_SIZE),
+        });
       return {
         status: 'available' as const,
         assignment: assignmentView(resolved.assignment),
@@ -202,7 +241,8 @@ export const getViewInternal = internalMutation({
         },
         guests: {...page, page: page.page.map(sourcedGuestView)},
       };
-    } catch {
+    } catch (error) {
+      logUnexpectedResolutionError(error);
       return {status: 'unavailable' as const};
     }
   },

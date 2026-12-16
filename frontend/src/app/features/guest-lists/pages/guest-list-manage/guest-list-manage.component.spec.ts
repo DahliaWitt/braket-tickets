@@ -1,10 +1,12 @@
 import '../../../../../test-setup';
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {provideZonelessChangeDetection, signal} from '@angular/core';
 import {ActivatedRoute, provideRouter} from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {logger} from '@/utils/logger';
+import {AuthService} from '@/core/services/auth.service';
+import {ConvexError} from 'convex/values';
 import {
   GuestListDelegateService,
   type GuestListGuestId,
@@ -98,6 +100,9 @@ describe('GuestListManageComponent', () => {
   let fixture: ComponentFixture<GuestListManageComponent>;
   let harness: GuestListManageComponentHarness;
 
+  const authUser = signal<{_id: string} | null>({_id: 'user-1'});
+  const authSettled = signal(true);
+
   async function create(assignmentId: string | null): Promise<void> {
     await TestBed.configureTestingModule({
       imports: [GuestListManageComponent],
@@ -110,6 +115,7 @@ describe('GuestListManageComponent', () => {
         },
         {provide: GuestListDelegateService, useValue: delegate},
         {provide: GuestListAssignmentTokenStoreService, useValue: tokens},
+        {provide: AuthService, useValue: {user: authUser, authSettled}},
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(GuestListManageComponent);
@@ -123,6 +129,8 @@ describe('GuestListManageComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    authUser.set({_id: 'user-1'});
+    authSettled.set(true);
     delegate.getView.mockResolvedValue(availableView);
     delegate.authorizeToken.mockResolvedValue({status: 'available'});
     delegate.claimSignedIn.mockResolvedValue({status: 'available'});
@@ -598,6 +606,41 @@ describe('GuestListManageComponent', () => {
     expect(log).toHaveBeenCalled();
   });
 
+  it('shows the server reason when the backend rejects an add', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    delegate.addGuest.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'DUPLICATE_GUEST',
+        message: 'That email is already on the guest list for this event',
+      }),
+    );
+    await create('assignment-1');
+    await fixture.whenStable();
+    await harness.fillGuest('Mika', 'mika@example.com');
+    await harness.submitGuest();
+
+    expect(await harness.getActionErrorText()).toContain(
+      'already on the guest list',
+    );
+  });
+
+  it('shows the server reason when the backend rejects a removal', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    delegate.removeGuest.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'GUEST_CHECKED_IN',
+        message:
+          'This guest has already checked in and can no longer be changed',
+      }),
+    );
+    await create('assignment-1');
+    await fixture.whenStable();
+    await harness.openRemovalConfirmation();
+    await harness.confirmRemoval();
+
+    expect(await harness.getActionErrorText()).toContain('already checked in');
+  });
+
   it('keeps edited guest details when saving changes fails', async () => {
     const log = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     delegate.updateGuest.mockRejectedValueOnce(new Error('offline'));
@@ -941,5 +984,46 @@ describe('GuestListManageComponent', () => {
 
     expect(tokens.rememberResolvedAssignment).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.view()).toBeNull();
+  });
+  it('drops a signed-in guest list and re-claims it when the account changes', async () => {
+    await create('assignment-1');
+    await fixture.whenStable();
+    expect(delegate.claimSignedIn).toHaveBeenCalledTimes(1);
+    expect(await harness.getGuestRows()).not.toEqual([]);
+
+    delegate.claimSignedIn.mockResolvedValueOnce({status: 'unavailable'});
+    authUser.set({_id: 'user-2'});
+    await fixture.whenStable();
+
+    expect(delegate.claimSignedIn).toHaveBeenCalledTimes(2);
+    expect(await harness.getGuestRows()).toEqual([]);
+    expect(await harness.getUnavailableText()).not.toBeNull();
+  });
+
+  it('clears a signed-in guest list on sign-out without re-claiming', async () => {
+    await create('assignment-1');
+    await fixture.whenStable();
+
+    authUser.set(null);
+    await fixture.whenStable();
+
+    expect(delegate.claimSignedIn).toHaveBeenCalledTimes(1);
+    expect(await harness.getGuestRows()).toEqual([]);
+  });
+
+  it('does not reload a token link when the signed-in account changes', async () => {
+    tokens.getMostRecent.mockReturnValue({
+      assignmentId: 'assignment-1',
+      token: 'a'.repeat(43),
+    });
+    await create(null);
+    await fixture.whenStable();
+    const calls = delegate.authorizeToken.mock.calls.length;
+
+    authUser.set({_id: 'user-2'});
+    await fixture.whenStable();
+
+    expect(delegate.authorizeToken.mock.calls.length).toBe(calls);
+    expect(delegate.claimSignedIn).not.toHaveBeenCalled();
   });
 });

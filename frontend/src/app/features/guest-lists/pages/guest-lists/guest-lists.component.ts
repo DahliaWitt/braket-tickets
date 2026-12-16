@@ -1,10 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
-import type {OnInit} from '@angular/core';
+import {AuthService} from '@/core/services/auth.service';
 import {RouterLink} from '@angular/router';
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {GuestListDelegateService} from '../../services/guest-list-delegate.service';
@@ -162,8 +165,15 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
     </app-content-layout>
   `,
 })
-export class GuestListsComponent implements OnInit {
+export class GuestListsComponent {
   private readonly delegate = inject(GuestListDelegateService);
+  private readonly auth = inject(AuthService);
+  /** The signed-in user the list belongs to; null until auth settles. */
+  private readonly listOwner = computed(() =>
+    this.auth.authSettled() ? (this.auth.user()?._id ?? null) : null,
+  );
+  /** Bumped on every owner change so late responses for another user drop. */
+  private generation = 0;
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
   readonly loadFailure = signal(false);
@@ -173,11 +183,28 @@ export class GuestListsComponent implements OnInit {
     Awaited<ReturnType<GuestListDelegateService['listMine']>>['page']
   >([]);
 
-  ngOnInit(): void {
-    void this.loadAssignments();
+  private continueCursor: string | null = null;
+
+  constructor() {
+    // Reload from scratch whenever the signed-in account changes, so one
+    // account's assignments never stay on screen for another.
+    effect(() => {
+      const owner = this.listOwner();
+      untracked(() => this.resetFor(owner));
+    });
   }
 
-  private continueCursor: string | null = null;
+  private resetFor(owner: string | null): void {
+    this.generation += 1;
+    this.assignments.set([]);
+    this.continueCursor = null;
+    this.isDone.set(true);
+    this.loadFailure.set(false);
+    this.paginationFailure.set(false);
+    this.loadingMore.set(false);
+    this.loading.set(true);
+    if (owner) void this.loadAssignments();
+  }
 
   retryLoading(): void {
     this.loading.set(true);
@@ -193,10 +220,12 @@ export class GuestListsComponent implements OnInit {
   }
 
   private async loadAssignments(append = false): Promise<void> {
+    const generation = this.generation;
     try {
       const result = await this.delegate.listMine(
         append ? this.continueCursor : null,
       );
+      if (generation !== this.generation) return;
       this.assignments.update((current) =>
         append ? [...current, ...result.page] : result.page,
       );
@@ -205,6 +234,7 @@ export class GuestListsComponent implements OnInit {
       this.loadFailure.set(false);
       this.paginationFailure.set(false);
     } catch (error) {
+      if (generation !== this.generation) return;
       logger.error('Failed to load delegated guest-list assignments', error);
       if (append) {
         this.paginationFailure.set(true);
@@ -213,8 +243,10 @@ export class GuestListsComponent implements OnInit {
         this.loadFailure.set(true);
       }
     } finally {
-      this.loading.set(false);
-      this.loadingMore.set(false);
+      if (generation === this.generation) {
+        this.loading.set(false);
+        this.loadingMore.set(false);
+      }
     }
   }
 }

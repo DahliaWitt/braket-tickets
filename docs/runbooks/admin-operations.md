@@ -348,6 +348,20 @@ and optional `slotOverride`. This target has a guest-list-specific
 audit record, counters, and scheduled delivery work in one transaction. Split
 larger rosters into separately keyed batches.
 
+Delegates (signed-in or emailed-link) cannot edit or remove a guest who has
+already checked in (`GUEST_CHECKED_IN`), and cannot add or change a guest to an
+email that already has a guest row for the event (`DUPLICATE_GUEST`). Each
+assignment may trigger at most 3 ticket emails per granted slot over its
+lifetime (`guestListAssignments.selfServiceSendCount`, counted on every delegate
+add and every email change). Removing a guest frees the slot but not the send
+budget; once the budget is spent, delegate adds and email changes fail with
+`SEND_LIMIT` and the organizer handles further changes. Emailed-link token
+resolution is limited to 30 per minute per token prefix
+(`guestListTokenResolve`) and 600 per minute across all tokens
+(`guestListTokenResolveGlobal`), both defined in
+[`backend/convex/lib/rate_limits.ts`](../../backend/convex/lib/rate_limits.ts).
+Guest and assignment pages are capped at 100 rows per request.
+
 Each event supports at most 500 active artist/staff assignments and 5,000 total
 guest admissions across manual guests, guest imports, assignment-holder
 admissions, and self-service additions. Revoked assignment history does not

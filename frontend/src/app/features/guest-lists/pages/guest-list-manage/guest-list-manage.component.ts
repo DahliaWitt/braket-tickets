@@ -3,10 +3,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   Injector,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import type {OnInit} from '@angular/core';
@@ -32,6 +34,8 @@ import {GuestListAssignmentTokenStoreService} from '../../services/guest-list-as
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {GUEST_LIST_TOKEN_STORAGE_PREFIX} from '@/core/services/guest-list-credential-storage';
 import {logger} from '@/utils/logger';
+import {AuthService} from '@/core/services/auth.service';
+import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
 import {signalFormFieldErrorMessage} from '@/utils/signal-form';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
@@ -67,6 +71,12 @@ export class GuestListManageComponent implements OnInit {
   private readonly browser = inject(BrowserPlatformService);
   private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
+  private readonly auth = inject(AuthService);
+  /** Signed-in account for `/guest-lists/:assignmentId`; null until settled. */
+  private readonly signedInOwner = computed(() =>
+    this.auth.authSettled() ? (this.auth.user()?._id ?? null) : null,
+  );
+  private loadedOwner: string | null = null;
   private readonly guestListHeading = viewChild<
     unknown,
     ElementRef<HTMLElement>
@@ -148,8 +158,37 @@ export class GuestListManageComponent implements OnInit {
   private accessGeneration = 0;
   private reloadGeneration = 0;
 
+  constructor() {
+    // A signed-in assignment belongs to one account. Load it for the current
+    // account, and drop it (then re-claim) whenever that account changes, so
+    // one account's guest names and emails never stay on screen for another.
+    effect(() => {
+      const owner = this.signedInOwner();
+      untracked(() => this.onSignedInOwnerChange(owner));
+    });
+  }
+
   ngOnInit(): void {
-    void this.initializeAccess();
+    // Token links don't depend on the signed-in account.
+    if (!this.routeAssignmentId) void this.initializeAccess();
+  }
+
+  private onSignedInOwnerChange(owner: string | null): void {
+    if (!this.routeAssignmentId || owner === this.loadedOwner) return;
+    this.loadedOwner = owner;
+    ++this.accessGeneration;
+    ++this.reloadGeneration;
+    this.access = null;
+    this.pendingRemovalGuest.set(null);
+    this.removalTrigger = null;
+    this.cancelEdit();
+    this.view.set(null);
+    this.actionError.set(null);
+    this.actionNotice.set(null);
+    this.unavailable.set(false);
+    this.loadFailure.set(false);
+    this.loading.set(true);
+    if (owner) void this.initializeAccess();
   }
 
   private async initializeAccess(): Promise<void> {
@@ -281,9 +320,10 @@ export class GuestListManageComponent implements OnInit {
         if (!this.isCurrentAccess(accessGeneration)) return;
         logger.error('Failed to save delegated guest', error);
         this.actionError.set(
-          guestId
-            ? 'changes were not saved — try again.'
-            : 'guest was not added — try again.',
+          extractConvexErrorMessage(error) ??
+            (guestId
+              ? 'changes were not saved — try again.'
+              : 'guest was not added — try again.'),
         );
       } finally {
         this.saving.set(false);
@@ -397,7 +437,10 @@ export class GuestListManageComponent implements OnInit {
     } catch (error) {
       if (!this.isCurrentAccess(accessGeneration)) return false;
       logger.error('Failed to remove delegated guest', error);
-      this.actionError.set('guest was not removed — try again.');
+      this.actionError.set(
+        extractConvexErrorMessage(error) ??
+          'guest was not removed — try again.',
+      );
       return false;
     } finally {
       this.removeGuestAction(this.removingGuestIds, guestId);

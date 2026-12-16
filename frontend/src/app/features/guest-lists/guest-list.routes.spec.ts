@@ -1,9 +1,10 @@
 import '../../../test-setup';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {provideZonelessChangeDetection, signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {AuthService} from '@/core/services/auth.service';
 import {GuestListDelegateService} from './services/guest-list-delegate.service';
 import {GuestListAssignmentTokenStoreService} from './services/guest-list-assignment-token-store.service';
 import {GuestListManageComponent} from './pages/guest-list-manage/guest-list-manage.component';
@@ -41,6 +42,10 @@ describe('delegate guest-list routes', () => {
         ]),
         {provide: GuestListDelegateService, useValue: delegate},
         {provide: GuestListAssignmentTokenStoreService, useValue: tokens},
+        {
+          provide: AuthService,
+          useValue: {user: signal({_id: 'user-1'}), authSettled: signal(true)},
+        },
       ],
     });
   });

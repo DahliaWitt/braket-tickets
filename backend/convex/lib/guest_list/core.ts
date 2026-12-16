@@ -485,6 +485,55 @@ export async function createAssignmentWithContext(
   return assignmentView(assignment);
 }
 
+/**
+ * Ticket emails a delegate may trigger over an assignment's life (adds plus
+ * email changes), as a multiple of its granted slots. Removing a guest frees
+ * the slot but not the send budget, so a single management link cannot be
+ * used to mail tickets to an unbounded number of addresses.
+ */
+const DELEGATE_SEND_BUDGET_PER_SLOT = 3;
+
+function assertDelegateSendBudget(assignment: Doc<'guestListAssignments'>) {
+  const sent = assignment.selfServiceSendCount ?? 0;
+  if (sent >= assignment.grantedSlots * DELEGATE_SEND_BUDGET_PER_SLOT) {
+    throwAppError(
+      'SEND_LIMIT',
+      'This guest list has reached its ticket email limit. Ask the organizer for help.',
+    );
+  }
+}
+
+/** Rejects an email that already has a guest-list entry for this event. */
+async function assertGuestEmailAvailable(
+  ctx: MutationCtx,
+  eventId: Id<'events'>,
+  emailKey: string,
+  exceptGuestId?: Id<'guests'>,
+) {
+  const existing = await ctx.db
+    .query('guests')
+    .withIndex('by_event_and_emailKey', (q) =>
+      q.eq('eventId', eventId).eq('emailKey', emailKey),
+    )
+    .take(2);
+  if (existing.some((guest) => guest._id !== exceptGuestId)) {
+    throwAppError(
+      'DUPLICATE_GUEST',
+      'That email is already on the guest list for this event',
+    );
+  }
+}
+
+/** Checked-in guests are admission records; delegates may not change them. */
+function assertGuestNotCheckedIn(guest: Doc<'guests'>) {
+  if (guest.checkedInAt !== undefined) {
+    throwAppError(
+      'GUEST_CHECKED_IN',
+      'This guest has already checked in and can no longer be changed',
+    );
+  }
+}
+
 export async function addDelegateGuest(
   ctx: MutationCtx,
   args: {
@@ -522,10 +571,12 @@ export async function addDelegateGuest(
   if (assignment.usedSlots >= assignment.grantedSlots) {
     throwAppError('QUOTA_FULL', 'No guest-list slots remain');
   }
+  assertDelegateSendBudget(assignment);
   const {name, storedEmail, emailKey} = validateAssignmentInput(
     args.name,
     args.email,
   );
+  await assertGuestEmailAvailable(ctx, assignment.eventId, emailKey);
   const stats = await getOrCreateGuestListEventStats(ctx, assignment.eventId);
   assertGuestAdmissionCapacity(stats, 1);
   const guestId = await ctx.db.insert('guests', {
@@ -542,7 +593,10 @@ export async function addDelegateGuest(
     ticketDeliveryState: 'queued',
   });
   const usedSlots = assignment.usedSlots + 1;
-  await ctx.db.patch('guestListAssignments', assignment._id, {usedSlots});
+  await ctx.db.patch('guestListAssignments', assignment._id, {
+    usedSlots,
+    selfServiceSendCount: (assignment.selfServiceSendCount ?? 0) + 1,
+  });
   await updateGuestListEventStats(ctx, stats, (current) => ({
     selfServiceGuestCount: current.selfServiceGuestCount + 1,
     totalGuestAdmissionCount: current.totalGuestAdmissionCount + 1,
@@ -689,11 +743,24 @@ export async function updateDelegateGuest(
   ) {
     throwAppError('UNAVAILABLE', 'Guest list is unavailable');
   }
+  assertGuestNotCheckedIn(guest);
   const {name, storedEmail, emailKey} = validateAssignmentInput(
     args.name,
     args.email,
   );
   const emailChanged = guest.emailKey !== emailKey;
+  if (emailChanged) {
+    assertDelegateSendBudget(resolved.assignment);
+    await assertGuestEmailAvailable(
+      ctx,
+      resolved.assignment.eventId,
+      emailKey,
+      guest._id,
+    );
+    await ctx.db.patch('guestListAssignments', resolved.assignment._id, {
+      selfServiceSendCount: (resolved.assignment.selfServiceSendCount ?? 0) + 1,
+    });
+  }
   await ctx.db.patch('guests', guest._id, {
     name,
     email: storedEmail,
@@ -840,6 +907,10 @@ export async function removeDelegateGuest(
   ) {
     throwAppError('UNAVAILABLE', 'Guest list is unavailable');
   }
+  // A checked-in guest already used the slot at the door. Freeing it would
+  // let one slot admit any number of people, and would erase the check-in
+  // record from the door roster.
+  assertGuestNotCheckedIn(guest);
   const usedSlots = await removeSourcedGuestAndUpdateCounters(ctx, {
     guest,
     actorKind: resolved.actorKind,

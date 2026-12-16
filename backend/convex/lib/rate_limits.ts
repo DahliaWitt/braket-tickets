@@ -91,9 +91,24 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
 
   // Self-service guest lists: organizer creation/email and delegate CRUD.
   guestListAssignmentCreate: {kind: 'fixed window', rate: 20, period: MINUTE},
-  guestListAssignmentBulkCreate: {kind: 'fixed window', rate: 5, period: MINUTE},
+  guestListAssignmentBulkCreate: {
+    kind: 'fixed window',
+    rate: 5,
+    period: MINUTE,
+  },
   guestListInviteResend: {kind: 'fixed window', rate: 5, period: HOUR},
   guestListTokenResolve: {kind: 'fixed window', rate: 30, period: MINUTE},
+  // Global cap on token resolution. The per-token bucket is keyed on the
+  // caller-supplied token prefix, so rotating prefixes alone would never bind;
+  // this bounds total unauthenticated resolution writes. Sharded because it
+  // is a single unkeyed bucket.
+  guestListTokenResolveGlobal: {
+    kind: 'token bucket',
+    rate: 600,
+    period: MINUTE,
+    capacity: 600,
+    shards: 10,
+  },
   guestListDelegateAdd: {kind: 'fixed window', rate: 20, period: MINUTE},
   guestListDelegateEdit: {kind: 'fixed window', rate: 30, period: MINUTE},
   guestListDelegateRemove: {kind: 'fixed window', rate: 30, period: MINUTE},
