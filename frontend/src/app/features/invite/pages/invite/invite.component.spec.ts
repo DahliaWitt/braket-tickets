@@ -103,6 +103,7 @@ describe('InviteComponent', () => {
 
     fixture = TestBed.createComponent(InviteComponent);
     component = fixture.componentInstance;
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     fixture.detectChanges();
   });
 

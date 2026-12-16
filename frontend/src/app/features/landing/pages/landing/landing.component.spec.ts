@@ -115,7 +115,6 @@ async function configure(
 
   const fixture: ComponentFixture<LandingComponent> =
     TestBed.createComponent(LandingComponent);
-  fixture.detectChanges();
 
   return {
     fixture,
@@ -207,6 +206,8 @@ describe('LandingComponent', () => {
       // open — whenStable() would hang. Bypass stabilization for the harness.
       const listUpcoming = vi.fn().mockReturnValue(new Promise(() => void 0));
       const {fixture, component} = await configure([], [], listUpcoming);
+      // Render once by hand: whenStable() would wait on the pending resource.
+      fixture.detectChanges();
 
       await manualChangeDetection(async () => {
         const landingHarness =
