@@ -39,7 +39,8 @@ export default defineConfig({
     server: {deps: {inline: ['convex-test', '@convex-dev/workpool']}},
     include: ['convex/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: ['node_modules/**'],
-    maxWorkers: 1, // Serialize tests for shared local backend
+    // Tests run in-memory under convex-test; cap at 4 workers to match frontend/vitest.config.ts and 4-vCPU CI runners.
+    maxWorkers: 4,
     testTimeout: 30000, // Increase timeout for backend latency
     setupFiles: ['./convex/testing/vitest.setup.ts'],
     reporters,
