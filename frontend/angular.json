@@ -20,7 +20,12 @@
           "options": {
             "allowedCommonJsDependencies": ["qrcode"],
             "browser": "src/main.ts",
-            "externalDependencies": ["canvg", "dompurify", "html2canvas"],
+            "externalDependencies": [
+              "apexcharts/ssr",
+              "canvg",
+              "dompurify",
+              "html2canvas"
+            ],
             "tsConfig": "tsconfig.app.json",
             "assets": [
               {
@@ -56,12 +61,6 @@
                 },
                 {
                   "type": "bundle",
-                  "name": "apexcharts-ssr-esm",
-                  "maximumWarning": "550kB",
-                  "maximumError": "650kB"
-                },
-                {
-                  "type": "bundle",
                   "name": "jspdf-es-min",
                   "maximumWarning": "450kB",
                   "maximumError": "500kB"
@@ -84,12 +83,6 @@
                 {
                   "type": "bundle",
                   "name": "apexcharts-esm",
-                  "maximumWarning": "550kB",
-                  "maximumError": "650kB"
-                },
-                {
-                  "type": "bundle",
-                  "name": "apexcharts-ssr-esm",
                   "maximumWarning": "550kB",
                   "maximumError": "650kB"
                 },
