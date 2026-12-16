@@ -338,7 +338,20 @@ test.describe('Partial Refund Flow', () => {
       timeout: 10000,
     });
     await expect(row.getByTestId('force-refund-all-action')).toBeEnabled();
-    await expect(row.getByText('REFUNDED')).toHaveCount(0);
+    // The badge flips to REFUNDED only on a full refund; after a partial
+    // refund it keeps showing the tier. Re-get the harness on each poll:
+    // the refund re-renders the subtree and leaves old handles detached.
+    await expect
+      .poll(
+        async () =>
+          (
+            await createEnvironment(adminPage).getHarness(
+              EventManagementHarness,
+            )
+          ).getPurchaseStatusText(orderId),
+        {timeout: 10000},
+      )
+      .toMatch(/regular/i);
 
     // 10. Switch to Analytics tab to verify revenue card
     await adminPage.getByRole('tab', {name: /Analytics/i}).click();
