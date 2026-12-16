@@ -19,7 +19,7 @@ Braket Tickets sends email through a delivery wrapper with three provider paths:
 - **Production fallback**: Gmail SMTP for critical auth and ticket mail only after Resend pre-acceptance failures
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
-All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
+All email templates use the Braket voice from the Voice & Copy section of `PRODUCT.md`: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
 
 ---
 

@@ -1,7 +1,7 @@
 /**
  * Migration: Custom Email Templates
  *
- * Sets branded email templates matching the "Pulp" aesthetic.
+ * Sets branded email templates matching the Braket design system.
  */
 
 import {resolveSiteUrl} from '../lib/site_url';

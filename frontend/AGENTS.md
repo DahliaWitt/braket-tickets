@@ -33,7 +33,7 @@ Before building any new shared/UI component from scratch, **check ZardUI first**
 3. Customize variants, styling, and behavior to meet Braket's needs
 
 Only use `bra-` prefix and build from scratch when ZardUI has no equivalent or when
-the component is inherently brand-specific (e.g., `bra-status-badge` with Pulp
+the component is inherently brand-specific (e.g., `bra-status-badge` with Braket
 semantic color mapping, `bra-page-header` with back-nav pattern).
 
 ## New Component Requirements
@@ -45,7 +45,7 @@ All new components (both `z-` and `bra-`) must:
 - Meet WCAG 2.1 AA accessibility: proper ARIA roles, keyboard navigation, focus management,
   color contrast ratios. Use `role`, `aria-label`, `aria-describedby`, etc. as appropriate.
 - Use CVA (class-variance-authority) for variant styling where the component has multiple visual states
-- Support the Pulp theme tokens — never hardcode colors; use semantic tokens (`--primary`,
+- Support the theme tokens. Never hardcode colors; use semantic tokens (`--primary`,
   `--success`, `--warning`, `--destructive`, etc.)
 
 ## Testing
@@ -59,7 +59,7 @@ All new components (both `z-` and `bra-`) must:
 ## Shared Components
 
 - New shared UI components must include a Storybook story (`.stories.ts`) alongside the component
-- ZardUI-derived components use the `z-` prefix (pulled from ZardUI, customized for Pulp)
+- ZardUI-derived components use the `z-` prefix (pulled from ZardUI, customized for Braket)
 - Braket-native components use the `bra-` prefix (built from scratch for this project)
 - `primitives/` = simple atoms (both z- and bra- prefixes live here)
 - `composites/` = complex multi-part components (both z- and bra- prefixes live here)
