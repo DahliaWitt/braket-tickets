@@ -9,7 +9,7 @@ Strict review for code changes. Be blunt. Treat it like Claude Opus wrote it. Pr
 
 ## Non-Negotiables
 
-Report every reject gate, even P2/P3. Pass notes are mandatory. Angular services/specs/templates require Pass 5. Any frontend UI/style/mock/story/harness/visual-affordance change requires Pass 6 with `frontend-skill`, `frontend-design`, `color-expert`, and `critique`.
+Report every reject gate, even P2/P3. Pass notes are mandatory. Angular services/specs/templates require Pass 5. Any frontend UI/style/mock/story/harness/visual-affordance change requires Pass 6 with `frontend-skill`, `frontend-design`, and `critique`.
 
 ## Pressure-Test Gate
 
@@ -28,7 +28,7 @@ Run every pass in order. Mark irrelevant passes `N/A - reason`. Do not merge.
 3. Convex Performance: for queries/mutations/subscriptions/pagination/bulk/hot paths, use `convex-performance-audit`.
 4. Code Review: always check correctness, regressions, states, errors, tests, dead code, and needless abstractions.
 5. Angular Best Practices: for Angular/templates/tests, use current Angular guidance, generated Convex types, CDK Harnesses.
-6. Frontend Design: for UI/copy/layout/interaction/styles/mocks/stories/harnesses, use `frontend-skill`, `frontend-design`, `color-expert`, and `critique`; load `.impeccable.md`. Check project fit, hierarchy, utility copy, dark/light contrast, token/brand SSOT, typography, responsive states, accessibility, and mock/story/screenshot fidelity. N/A only for non-frontend diffs.
+6. Frontend Design: for UI/copy/layout/interaction/styles/mocks/stories/harnesses, use `frontend-skill`, `frontend-design`, and `critique`; load `.impeccable.md`. Check project fit, hierarchy, utility copy, dark/light contrast, token/brand SSOT, typography, responsive states, accessibility, and mock/story/screenshot fidelity. N/A only for non-frontend diffs.
 
 ## Reject Gates
 
