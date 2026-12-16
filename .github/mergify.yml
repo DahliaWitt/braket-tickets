@@ -2,14 +2,20 @@
 
 merge_protections_settings:
   reporting_method: check-runs
-  post_comment: true
-  # Auto-queue develop PRs only when opted in via the ready-to-merge label
-  # (human/agent sign-off or Renovate's safe auto-merge groups). Unlabeled PRs
-  # wait until a maintainer ticks the Mergify checkbox, adds ready-to-merge,
-  # or comments `@mergifyio queue`.
+  # Keep protection details in the GitHub check run instead of posting a
+  # noisy comment on every PR.
+  post_comment: false
+  # Auto-queue only Renovate's 5 safe minor/patch groups. Human and agent PRs
+  # enter the queue via Mergify's PR checkbox or `@mergifyio queue`.
   auto_merge_conditions:
     - base = develop
-    - label = ready-to-merge
+    - author = renovate[bot]
+    - or:
+        - head = renovate/production-minor-patch
+        - head = renovate/development-minor-patch
+        - head = renovate/angular
+        - head = renovate/observability
+        - head = renovate/actions-minor-patch
     - label != in-progress
     - -draft
     - -conflict
