@@ -131,11 +131,6 @@
       "sourceType": "github",
       "computedHash": "48e998e3d5c30ae959d78ca945563f07afa61bd1ce1e6acc890f6fbf2baaf119"
     },
-    "storybook": {
-      "source": "mindrally/skills",
-      "sourceType": "github",
-      "computedHash": "560d4c5443255951fa76259c22e6ba41a43335efc921d5dac4f5450f65d8ef24"
-    },
     "teach-impeccable": {
       "source": "pbakaus/impeccable",
       "sourceType": "github",
