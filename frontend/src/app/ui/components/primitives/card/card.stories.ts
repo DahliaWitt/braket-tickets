@@ -1,5 +1,5 @@
-import type {Meta, StoryObj} from '@storybook/angular';
-import {argsToTemplate} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
 import {ZardBadgeComponent} from '@ui/components/primitives/badge/badge.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
