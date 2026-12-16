@@ -1,0 +1,6 @@
+/* Program for the `node` Vitest project's Angular plugin. Covering only node
+   specs and their imports keeps its startup compile small. */
+{
+  "extends": "./tsconfig.spec.json",
+  "include": ["src/**/*.d.ts", "src/**/*.node.spec.ts"]
+}

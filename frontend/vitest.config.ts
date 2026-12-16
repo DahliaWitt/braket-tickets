@@ -84,7 +84,11 @@ export default defineConfig({
         // them as duplicate functions and statements.
         extends: false,
         cacheDir: './node_modules/.vite/vitest-frontend-node',
-        plugins: [angular()],
+        plugins: [
+          angular({
+            tsconfig: path.resolve(__dirname, 'tsconfig.spec.node.json'),
+          }),
+        ],
         define,
         resolve,
         test: {

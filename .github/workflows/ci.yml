@@ -161,7 +161,7 @@ jobs:
         run: |
           pnpm run pretest
           nproc
-          for cfg in vitest.ab-base.config.ts vitest.config.ts vitest.config.ts vitest.ab-base.config.ts vitest.ab-base.config.ts vitest.config.ts; do
+          for cfg in vitest.ab-base.config.ts vitest.ab-full.config.ts vitest.config.ts vitest.config.ts vitest.ab-full.config.ts vitest.ab-base.config.ts vitest.ab-base.config.ts vitest.config.ts vitest.ab-full.config.ts; do
             s=$(date +%s)
             npx tsx ../scripts/with-env.ts vitest run --coverage --config "$cfg" --coverage.reportsDirectory=/tmp/cov-ab > /tmp/ab.log 2>&1 || { tail -40 /tmp/ab.log; exit 1; }
             e=$(date +%s)
