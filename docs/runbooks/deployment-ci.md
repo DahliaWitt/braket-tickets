@@ -98,7 +98,7 @@ How PRs enter the `develop` merge queue:
 
 1. Open the PR against `develop`. Human and agent PRs stay idle until a maintainer signs off.
 2. Sign off by ticking the checkbox in Mergify's PR comment or commenting `@mergifyio queue`. Renovate's five safe minor/patch groups enter the queue automatically via `auto_merge_conditions` matching their `renovate/*` branch names.
-3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 2 parallel speculative checks (`max_parallel_checks: 2`; each queue draft runs 7 CI jobs, so 5 drafts could need 35 jobs, over the 20-job hosted-runner cap), and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
+3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 2 parallel speculative checks (`max_parallel_checks: 2`; each queue draft runs up to 7 CI jobs, so 5 drafts could need up to 35, over the 20-job hosted-runner cap), and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
 
 Two ordered `queue_rules` lanes handle `develop`:
 

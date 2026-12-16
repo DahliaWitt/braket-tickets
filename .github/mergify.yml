@@ -62,8 +62,8 @@ commands_restrictions:
 
 merge_queue:
   mode: serial
-  # Two speculative checks at a time. Each queue draft runs 7 CI jobs, so 5
-  # drafts could need 35, over the public-repo 20-job cap, and queue PR CI.
+  # Two speculative checks at a time. Each queue draft runs up to 7 CI jobs, so 5
+  # drafts could need up to 35, over the public-repo 20-job cap, and queue PR CI.
   # With both slots busy, PRs that arrive wait and enter the next draft together
   # (up to batch_size.max), so bursts batch without a fixed wait on lone PRs.
   max_parallel_checks: 2
