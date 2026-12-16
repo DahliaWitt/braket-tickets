@@ -16,6 +16,7 @@ Source of truth:
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/renovate.json`
 - `ops/docker-compose.yml`
 
 Jump to:
@@ -23,6 +24,7 @@ Jump to:
 - [Fix a failing CI job](#fix-a-failing-ci-job)
 - [Fix Release Please automation](#fix-release-please-automation)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
+- [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [Check self-hosted runner capacity](#check-self-hosted-runner-capacity)
 - [Explain why a deploy was skipped](#explain-why-a-deploy-was-skipped)
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
@@ -91,9 +93,9 @@ done
 The repository has GitHub auto-merge enabled. `main` requires branches to be up to date with the base before merging (`required_status_checks.strict: true`); `develop` does **not** (`strict: false`). The intended PR flow on `develop`:
 
 1. Open the PR and enable auto-merge: `gh pr merge --auto --squash <number>`.
-2. The PR merges automatically once all required checks pass. Because `develop` is not strict, the branch does **not** need to be up to date first, so the "This branch is out-of-date with the base branch" block never appears and no `gh pr update-branch` step is required — for human or Dependabot PRs alike.
+2. The PR merges automatically once all required checks pass. Because `develop` is not strict, the branch does **not** need to be up to date first, so the "This branch is out-of-date with the base branch" block never appears and no `gh pr update-branch` step is required for human or Renovate PRs alike.
 
-`strict` was disabled on `develop` on 2026-07-09 to remove the manual `Update branch` click. GitHub has no native, config-only way to auto-update a PR branch: the `Update branch` button is always manual and only appears while `strict` (or "always suggest updating branches") is on, and Dependabot's default rebasing only resolves conflicts, not "behind" branches. The only way to keep `strict` _and_ auto-update branches is a custom GitHub Actions workflow that calls the `update-branch` API with a user PAT (e.g. `RELEASE_PLEASE_TOKEN`) — `GITHUB_TOKEN` pushes do not re-trigger `pull_request` checks, so a `GITHUB_TOKEN`-driven updater leaves PRs stuck with checks that never report.
+`strict` was disabled on `develop` on 2026-07-09 to remove the manual `Update branch` click. GitHub has no native, config-only way to auto-update a PR branch: the `Update branch` button is always manual and only appears while `strict` (or "always suggest updating branches") is on, and bot rebasing by default only resolves conflicts, not "behind" branches. The only way to keep `strict` _and_ auto-update branches is a custom GitHub Actions workflow that calls the `update-branch` API with a user PAT (e.g. `RELEASE_PLEASE_TOKEN`) or an external merge queue; `GITHUB_TOKEN` pushes do not re-trigger `pull_request` checks, so a `GITHUB_TOKEN`-driven updater leaves PRs stuck with checks that never report.
 
 **Tradeoff of `strict: false` on `develop`:** two independently-green PRs can merge into a red `develop` via a semantic conflict that does not textually conflict. This is caught by post-merge CI on the `develop` push, and only the dev preview deploys from `develop` (never production). `main` keeps `strict: true` so releases still require a fully up-to-date, re-tested branch. If `develop` starts going red from stale merges often enough to hurt, re-enable strict (`gh api --method PATCH .../branches/develop/protection/required_status_checks -F strict=true`) and add the update-branch workflow described above.
 
@@ -102,6 +104,20 @@ Verify the live settings with:
 ```bash
 gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge}'
 gh api repos/DahliaWitt/braket-tickets/branches/develop/protection/required_status_checks --jq '{strict, contexts}'
+```
+
+## Dependency updates (Renovate)
+
+Dependency updates run via the Mend Renovate GitHub App configured in [`.github/renovate.json`](../../.github/renovate.json). Dependabot version updates and Dependabot security update PRs are disabled so the two bots do not open duplicate PRs; GitHub Dependabot Alerts remain enabled in Repository Settings so Renovate can read security advisories through `vulnerabilityAlerts`.
+
+- **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm.overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
+- **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
+- **Auto-merge policy:** Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on `production-minor-patch`, `development-minor-patch`, `angular` minor/patch, `observability` minor/patch, and `actions-minor-patch`. Every auto-merged PR still must pass all six required CI checks on `develop`. `auth`, `convex`, `stripe`, `storybook`, Dockerfiles, and all major updates have `automerge: false`.
+- **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
+- **Manual trigger or debugging:** Check the **Dependency Dashboard** issue checkbox ("Check this box to trigger a request for Renovate to run again on this repository"), or inspect recent runs in the Mend Developer Portal (`https://developer.mend.io`). Validate config edits locally before merging:
+
+```bash
+pnpm --package=renovate dlx renovate-config-validator --strict
 ```
 
 ## Check self-hosted runner capacity
