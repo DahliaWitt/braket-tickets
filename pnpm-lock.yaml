@@ -335,8 +335,8 @@ importers:
         specifier: 3.35.2
         version: 3.35.2
       apexcharts:
-        specifier: ^5.15.2
-        version: 5.16.0
+        specifier: ^8.10.1
+        version: 8.10.1
       better-auth:
         specifier: 'catalog:'
         version: 1.6.25(@cloudflare/workers-types@5.20261207.1)(@opentelemetry/api@1.9.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(vitest@4.1.12)
@@ -368,8 +368,8 @@ importers:
         specifier: ^18.4.1
         version: 18.4.2
       ng-apexcharts:
-        specifier: ^2.4.0
-        version: 2.4.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(apexcharts@5.16.0)(rxjs@7.8.2)
+        specifier: ^3.2.0
+        version: 3.2.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(apexcharts@8.10.1)(rxjs@7.8.2)
       ngx-markdown:
         specifier: ^22.1.1
         version: 22.1.1(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(@angular/platform-browser@22.3.3(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1)))(clipboard@2.0.11)(emoji-toolkit@10.0.0)(katex@0.16.44)(marked@18.4.2)(mermaid@11.13.0)(prismjs@1.30.0)(rxjs@7.8.2)
@@ -4260,8 +4260,12 @@ packages:
     resolution: {integrity: sha512-kKvt3m4uwzqL0wlkPd09CmljPJGOZZ4D0fP65sqFSvPkMRKhNi+74MgIJ5QxE6SxqB4t4KyUFGg8+n5zjo6hew==}
     engines: {node: '>=22'}
 
-  apexcharts@5.16.0:
-    resolution: {integrity: sha512-ULO3Gqrm0/26uwBcYz49u181uIp8Fy6BQQgg9QUDajs+JAs/EbXxiAmdc6BLy1JY29/JXroM7P0j0t2JPDApdg==}
+  apex-commons@0.11.1:
+    resolution: {integrity: sha512-NZSuYHD8Yhag7c9a7eeRoYjd01XaIRQ5bE2KBgZU3J59FSs9CzZa7kzYIIs5ibLfEGES3ShbD8aDYhqrMisKSQ==}
+
+  apexcharts@8.10.1:
+    resolution: {integrity: sha512-PBhm6fs9pyc2M27EV0dJ8LkHPUQVgQ7IyKEWuEABEnSV9r53tfQapynLsme3kRy11kY3/FeoOGWEZyV0br886w==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
 
   arg@5.0.2:
     resolution: {integrity: sha512-PYjyFOLKQ9y57JvQ6QLo8dAgNqswh8M1RMJYdQduT6xbWSgK36P/Z/v+p888pM69jMMfS8Xd8F6I1kQ/I9HUGg==}
@@ -6318,12 +6322,12 @@ packages:
     resolution: {integrity: sha512-dBpDMdxv9Irdq66304OLfEmQ9tbNRFnFTuZiLo+bD+r332bBmMJ8GBLXklIXXgxd3+v9+KUnZaUR5PJMa75Gsg==}
     engines: {node: '>= 0.4.0'}
 
-  ng-apexcharts@2.4.0:
-    resolution: {integrity: sha512-bNXIOQrux9ZXnpm4kxbW8M6AA4ENAEOpR31ZoaeBkc0SrfOMw1nxRN5ORkStOQFVQF5Wf5qivAA9KIgU7Ol26A==}
+  ng-apexcharts@3.2.0:
+    resolution: {integrity: sha512-c9rsxSRyOkObw7GK2x77iQqll/RhNYgD6G9RZQhlp9O4YJR2Uv+QzPou6t3B+BSNtB3fCRZAbuQGsr/y9B9y0g==}
     peerDependencies:
       '@angular/common': '>=20.0.0'
       '@angular/core': '>=20.0.0'
-      apexcharts: ^5.10.3
+      apexcharts: ^6.0.0 || ^7.0.0 || ^8.0.0
       rxjs: ^7.8.2
 
   ngx-markdown@22.1.1:
@@ -11457,7 +11461,11 @@ snapshots:
 
   ansi-styles@7.0.0: {}
 
-  apexcharts@5.16.0: {}
+  apex-commons@0.11.1: {}
+
+  apexcharts@8.10.1:
+    dependencies:
+      apex-commons: 0.11.1
 
   arg@5.0.2: {}
 
@@ -13746,11 +13754,11 @@ snapshots:
 
   netmask@2.0.2: {}
 
-  ng-apexcharts@2.4.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(apexcharts@5.16.0)(rxjs@7.8.2):
+  ng-apexcharts@3.2.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(apexcharts@8.10.1)(rxjs@7.8.2):
     dependencies:
       '@angular/common': 22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1))(rxjs@7.8.2)
       '@angular/core': 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.1)
-      apexcharts: 5.16.0
+      apexcharts: 8.10.1
       rxjs: 7.8.2
       tslib: 2.9.1
 
