@@ -71,5 +71,5 @@
     "vitest": "^4.1.9",
     "vitest-mock-extended": "^4.0.0"
   },
-  "packageManager": "pnpm@9.15.0"
+  "packageManager": "pnpm@9.15.9"
 }
