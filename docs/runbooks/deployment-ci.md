@@ -150,7 +150,7 @@ Renovate has no manager for `skills-lock.json`, so the `Skills Update` workflow 
 - **Path allowlist:** the action commits only `skills-lock.json` and `.agents/skills/**`. If the update touches any other path, the run fails and opens no PR.
 - **Security audit:** the CLI checks each update against the skills.sh audits and prints flagged skills with review links. It still installs a flagged update under `-y`. The action sets `DISABLE_TELEMETRY` and `DO_NOT_TRACK`, which also turn the audit off, so the workflow unsets both for the CLI. That also turns on the CLI's anonymous usage telemetry to skills.sh.
 - **Output:** each run writes the CLI output to the job summary. When files change, the run pushes the rolling branch `chore/skills-update` and opens or updates one PR against `develop` titled `chore(skills): update vendored agent skills`, with the `dependencies` label. The PR body holds the review steps and links the latest run. Each run also posts its CLI output as a PR comment.
-- **Rolling branch:** the action pushes without `--force`. While an update PR is open, the workflow adds new commits on top of its branch, and the CLI reads `skills-lock.json` from that branch. Lock changes that land on `develop` in the meantime, such as a newly migrated entry, reach the workflow only after the update PR is merged or closed. When no update PR is open, it deletes any leftover `chore/skills-update` branch first, because the repo does not delete head branches on merge.
+- **Rolling branch:** the action pushes without `--force`. While an update PR is open, the workflow adds new commits on top of its branch, and the CLI reads `skills-lock.json` from that branch. Lock changes that land on `develop` in the meantime, such as a newly migrated entry, reach the workflow only after the update PR is merged or closed. If the update PR conflicts with `develop`, close it: the next run rebuilds the branch from `develop`. When no update PR is open, it deletes any leftover `chore/skills-update` branch first, because the repo does not delete head branches on merge.
 
 ### Review an update PR
 
@@ -173,7 +173,7 @@ The first CLI write migrates `skills-lock.json` from version 1 to version 2 and 
 jq -r '.skills | to_entries[] | select(.value.skillPath == null) | .key' skills-lock.json
 ```
 
-To make an entry updatable, reinstall it in a reviewed PR with the pinned CLI, for example `pnpm dlx skills@1.10.1 add angular/skills --skill angular-developer --agent claude-code -y`. Keep `--agent claude-code`: outside an agent session the CLI otherwise also writes `skills/` and `agent/`. This installs the latest upstream version and records `skillPath` and `commit`. Check `pnpm dlx skills@1.10.1 add <source> --list` first: an upstream repo may have renamed, merged, or moved its skills.
+To make an entry updatable, reinstall it in a reviewed PR with the pinned CLI, for example `pnpm dlx skills@1.10.1 add angular/skills --skill angular-developer --agent claude-code -y`. Keep `--agent claude-code`: without it, outside an agent session, the CLI can also write `skills/` and `agent/`. This installs the latest upstream version and records `skillPath` and `commit`. Check `pnpm dlx skills@1.10.1 add <source> --list` first: an upstream repo may have renamed, merged, or moved its skills.
 
 ## Check self-hosted runner capacity
 

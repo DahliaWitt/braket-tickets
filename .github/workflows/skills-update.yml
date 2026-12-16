@@ -134,7 +134,7 @@ jobs:
             echo '```'
             echo
             echo '````text'
-            tail -c 60000 "$RUNNER_TEMP/skills-update.log" || true
+            tail -c 50000 "$RUNNER_TEMP/skills-update.log" || true
             echo
             echo '````'
           } > "$comment"
