@@ -1436,26 +1436,6 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
-  refundConfirmationWatermarks: {
-    document: {
-      confirmedCumulativeCents: number;
-      orderId: Id<"ticket_orders">;
-      _id: Id<"refundConfirmationWatermarks">;
-      _creationTime: number;
-    };
-    fieldPaths:
-      | "_creationTime"
-      | "_id"
-      | "confirmedCumulativeCents"
-      | "orderId";
-    indexes: {
-      by_id: ["_id"];
-      by_creation_time: ["_creationTime"];
-      by_orderId: ["orderId", "_creationTime"];
-    };
-    searchIndexes: {};
-    vectorIndexes: {};
-  };
   resale_listings: {
     document: {
       buyerId?: Id<"users">;

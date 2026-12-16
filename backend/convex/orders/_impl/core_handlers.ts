@@ -46,9 +46,7 @@ import {
 } from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
 import {
-  advanceRefundConfirmationWatermark,
   guardAndEnqueueRefundConfirmation,
-  loadRefundConfirmationWatermark,
   parkRefundConfirmationForRetry,
 } from '../../lib/orders/refund_confirmation';
 import {takeFromQuery} from '../../lib/query_scan';
@@ -973,10 +971,31 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  // The ledger total after this application's append. Its growth is
+  // exactly the money of a Stripe refund this order had not recorded yet:
+  // the ledger holds one row per refund id, so redeliveries, echoes and
+  // retries add nothing.
+  const ledgerRefundedAfter =
+    (await loadOrderFinancial(ctx.db, order._id))?.refundedAmountCents ?? 0;
+  const newlyRecordedRefundCents = Math.max(
+    0,
+    ledgerRefundedAfter - previousRefundedAmount,
+  );
+
   if (
     previousRefundedAmount >= args.refundedAmountCents &&
     args.ticketIdsToRefund === undefined
   ) {
+    // No tickets to cancel (the cumulative total is stale or already
+    // applied), but a delayed webhook for a refund the ledger had not seen
+    // still confirms that refund's money.
+    await confirmAppliedRefund(ctx, {
+      order,
+      stripeRefundId: args.stripeRefundId,
+      newlyRecordedRefundCents,
+      ticketsCancelled: 0,
+      refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+    });
     return null;
   }
 
@@ -1065,81 +1084,13 @@ export async function applyExternalRefundHandler(
     });
   }
 
-  // Buyer confirmation (CUJ 6.9 step 5). Only when this application actually
-  // confirmed new money or cancelled tickets — reruns of an already-applied
-  // refund (action retries after an unacknowledged commit, duplicate or
-  // out-of-order webhook echoes) confirm nothing new and skip. Money-only
-  // refunds explained by in-flight resale seller payouts are also
-  // suppressed: seller proceeds are paid as a Stripe refund against the
-  // seller's original order, and when that `charge.refunded` webhook races
-  // ahead of the resale settlement's financial event, the in-flight
-  // listings are the only signal that the "refund" is really a sale payout.
-  // Enqueued inside this transaction so the confirmation commits atomically
-  // with the refund state; delivery itself runs out-of-band and can never
-  // roll back the accepted Stripe refund.
-  //
-  // The email reports the STATE TRANSITION this application performed: the
-  // newly-confirmed cumulative amount plus the tickets cancelled here. The
-  // ledger sum alone cannot measure "newly confirmed": it holds individual
-  // refund amounts, while `charge.refunded` reports Stripe's cumulative
-  // total at event time. When the later of two unequal partial refunds
-  // arrives first, its cumulative already covers the earlier refund, and
-  // the late webhook for the earlier refund would otherwise compute a
-  // phantom delta (cumulative minus a ledger that lacks it). The per-order
-  // confirmation watermark records the highest cumulative total already
-  // confirmed, so the late webhook confirms nothing new and sends nothing.
-  //
-  // The reverse also happens: two admin refunds started concurrently both
-  // snapshot the same pre-refund total, so the second one's cumulative is
-  // stale even though its own refund is new money. The ledger total after
-  // this application's append (individual refund amounts, deduped per
-  // Stripe refund id) is a floor on what Stripe has returned, so the
-  // confirmed total is the larger of the two.
-  const confirmedBefore = Math.max(
-    previousRefundedAmount,
-    await loadRefundConfirmationWatermark(ctx, order._id),
-  );
-  const ledgerRefundedAfter =
-    (await loadOrderFinancial(ctx.db, order._id))?.refundedAmountCents ?? 0;
-  const confirmedAfter = Math.max(
-    nextRefundedAmount,
-    Math.min(order.amountCents, ledgerRefundedAfter),
-  );
-  const confirmedDelta = Math.max(0, confirmedAfter - confirmedBefore);
-  await advanceRefundConfirmationWatermark(ctx, order._id, confirmedAfter);
-  const shouldSendConfirmation =
-    ticketsToRefund.length > 0 ||
-    (confirmedDelta > 0 &&
-      !(await matchesInFlightResaleSellerPayout(
-        ctx,
-        orderTickets,
-        confirmedDelta,
-      )));
-  if (shouldSendConfirmation) {
-    event ??= await ctx.db.get('events', order.eventId);
-    await sendRefundConfirmationEmail(ctx, {
-      order,
-      event,
-      // The cumulative cancelled-ticket count is part of the key so a later
-      // application of the SAME Stripe refund that cancels additional
-      // tickets (a force refund whose webhook echo landed first and only
-      // cancelled the valid tickets) sends corrective copy instead of
-      // being suppressed as a duplicate. The confirmed cumulative amount is
-      // part of it too: an echo of one refund can carry another, not yet
-      // seen refund's money in its cumulative total, and that new money
-      // must not be dropped as a duplicate of the first refund's email.
-      refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${alreadyRefundedCount + ticketsToRefund.length}-cum-${confirmedAfter}`,
-      refundedAmountCents: confirmedDelta,
-      ticketsRefunded: ticketsToRefund.length,
-      // Paid orders are "complete" once every cent is back, even if a
-      // checked-in ticket survives; free orders (no money to measure) are
-      // complete once every remaining active ticket is cancelled.
-      isFullRefund:
-        order.amountCents > 0
-          ? confirmedAfter >= order.amountCents
-          : ticketsToRefund.length >= activeTickets.length,
-    });
-  }
+  await confirmAppliedRefund(ctx, {
+    order,
+    stripeRefundId: args.stripeRefundId,
+    newlyRecordedRefundCents,
+    ticketsCancelled: ticketsToRefund.length,
+    refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+  });
 
   return null;
 }
@@ -1155,26 +1106,21 @@ export async function applyExternalRefundHandler(
 const RESALE_LISTING_SCAN_LIMIT = 20;
 
 /**
- * True when this money-only refund delta is fully explained by in-flight
- * resale seller payouts on the order's tickets. Used to recognize
+ * True when this money-only refund amount matches an in-flight resale
+ * seller payout for one of the order's tickets. Used to recognize
  * seller-payout refunds arriving via `charge.refunded` before the resale
- * settlement records its financial event (after settlement, the ledger
- * early-return handles it). Only listings with status 'completed' and a
- * sellerRefundState of 'pending' or 'retrying' count, so genuine external
- * refunds on orders with settled or failed resale payouts still email.
- *
- * `charge.refunded` totals are cumulative, so when two payouts for the same
- * seller order are both unseen (or their webhooks arrive out of order), one
- * application's delta is the SUM of several payouts. The delta is therefore
- * matched against every non-empty subset of the in-flight payout amounts,
- * not just a single listing's amount.
+ * settlement records its financial event (after settlement, the payout's
+ * ledger row already exists, so the webhook records no new money). Only
+ * listings with status 'completed' and a sellerRefundState of 'pending' or
+ * 'retrying' count: 'completed' payouts are already on the ledger and
+ * 'failed' is terminal. Each Stripe refund is matched on its own amount, so
+ * several payouts on one order are each recognized by their own webhook.
  */
 async function matchesInFlightResaleSellerPayout(
   ctx: MutationCtx,
   orderTickets: Array<Doc<'tickets'>>,
   refundAmountCents: number,
 ): Promise<boolean> {
-  const inFlightPayoutAmounts: Array<number> = [];
   for (const ticket of orderTickets) {
     const listings = await takeFromQuery(
       ctx.db
@@ -1183,43 +1129,98 @@ async function matchesInFlightResaleSellerPayout(
         .order('desc'),
       RESALE_LISTING_SCAN_LIMIT,
     );
-    for (const listing of listings) {
-      // Only payouts that can still land in Stripe count: 'completed' is
-      // already on the ledger, and 'failed' is terminal (no further
-      // attempts), so neither can explain this refund.
-      if (
+    const matched = listings.some(
+      (listing) =>
         listing.status === 'completed' &&
         (listing.sellerRefundState === 'pending' ||
           listing.sellerRefundState === 'retrying') &&
-        listing.sellerRefundAmountCents !== undefined &&
-        listing.sellerRefundAmountCents > 0
-      ) {
-        inFlightPayoutAmounts.push(listing.sellerRefundAmountCents);
-      }
-    }
+        listing.sellerRefundAmountCents === refundAmountCents,
+    );
+    if (matched) return true;
   }
-  return isSubsetSum(inFlightPayoutAmounts, refundAmountCents);
+  return false;
 }
 
 /**
- * True when some non-empty subset of `amounts` sums exactly to `target`.
- * Reachable sums above `target` are discarded, so the working set is bounded
- * by both 2^n and `target`; n is the order's in-flight payout count, which is
- * at most its ticket count.
+ * Buyer confirmation (CUJ 6.9 step 5) for one refund application.
+ *
+ * One email per Stripe refund: the amount is the money this application
+ * newly recorded on the ledger (that refund's own amount), plus the tickets
+ * it cancelled. Stripe's cumulative `amount_refunded` is NOT used for the
+ * amount: webhooks arrive in any order and admin actions snapshot the total
+ * before refunding, so cumulative deltas mis-attribute money between
+ * refunds. Reruns of an already-applied refund (action retries, webhook
+ * redeliveries, an admin refund's own echo) record nothing new and cancel
+ * nothing, so they send nothing.
+ *
+ * Money-only refunds matching an in-flight resale seller payout are
+ * suppressed: seller proceeds are paid as a Stripe refund against the
+ * seller's original order, and when that `charge.refunded` webhook races
+ * ahead of the resale settlement's financial event, the in-flight listing
+ * is the only signal that the "refund" is really a sale payout.
+ *
+ * Enqueued inside the refund transaction so the confirmation commits
+ * atomically with the refund state; delivery runs out-of-band and can never
+ * roll back the accepted Stripe refund.
  */
-function isSubsetSum(amounts: Array<number>, target: number): boolean {
-  if (target <= 0) return false;
-  let reachable = new Set<number>([0]);
-  for (const amount of amounts) {
-    const next = new Set(reachable);
-    for (const sum of reachable) {
-      const candidate = sum + amount;
-      if (candidate === target) return true;
-      if (candidate < target) next.add(candidate);
-    }
-    reachable = next;
+async function confirmAppliedRefund(
+  ctx: MutationCtx,
+  args: {
+    order: Doc<'ticket_orders'>;
+    stripeRefundId: string | undefined;
+    newlyRecordedRefundCents: number;
+    ticketsCancelled: number;
+    /** Best known refunded total after this application, uncapped. */
+    refundedTotalAfter: number;
+  },
+): Promise<void> {
+  const {order} = args;
+  if (args.ticketsCancelled === 0 && args.newlyRecordedRefundCents === 0) {
+    return;
   }
-  return false;
+
+  // Post-application ticket state (this transaction's patches are visible).
+  // Bounded to one order's tickets (product design: 1–10 per order).
+  // eslint-disable-next-line @convex-dev/no-collect-in-query
+  const orderTickets = await ctx.db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', order._id))
+    .collect();
+
+  if (
+    args.ticketsCancelled === 0 &&
+    (await matchesInFlightResaleSellerPayout(
+      ctx,
+      orderTickets,
+      args.newlyRecordedRefundCents,
+    ))
+  ) {
+    return;
+  }
+
+  const refundedTicketCount = orderTickets.filter((ticket) =>
+    isRefundedTicketStatus(ticket.status),
+  ).length;
+  const event = await ctx.db.get('events', order.eventId);
+  await sendRefundConfirmationEmail(ctx, {
+    order,
+    event,
+    // The cumulative cancelled-ticket count is part of the key so a later
+    // application of the SAME Stripe refund that cancels additional
+    // tickets (a force refund whose webhook echo landed first and only
+    // cancelled the valid tickets) sends corrective copy instead of being
+    // suppressed as a duplicate.
+    refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${refundedTicketCount}`,
+    refundedAmountCents: args.newlyRecordedRefundCents,
+    ticketsRefunded: args.ticketsCancelled,
+    // Paid orders are "complete" once every cent is back, even if a
+    // checked-in ticket survives; free orders (no money to measure) are
+    // complete once no active ticket remains.
+    isFullRefund:
+      order.amountCents > 0
+        ? args.refundedTotalAfter >= order.amountCents
+        : !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)),
+  });
 }
 
 /**

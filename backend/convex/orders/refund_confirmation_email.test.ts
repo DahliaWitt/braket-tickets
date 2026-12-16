@@ -400,7 +400,7 @@ describe('refund confirmation emails', () => {
     );
   });
 
-  it('out-of-order partial refund webhooks yield one coherent final-state email', async () => {
+  it('out-of-order partial refund webhooks confirm each refund amount once', async () => {
     const t = convexTest();
     const buyerEmail = 'ooo-buyer@example.com';
     const buyerId = await createUser(t, 'OOO Buyer', buyerEmail);
@@ -414,16 +414,16 @@ describe('refund confirmation emails', () => {
     });
 
     // Two $25 refunds exist in Stripe; the SECOND one's webhook (cumulative
-    // $50) arrives first. The email must describe the state transition it
-    // applied — $50 and both tickets — not the individual $25 refund.
+    // $50) arrives first and cancels both tickets. Each email reports its
+    // own Stripe refund's money, so the buyer is told about $50 in total.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 5000,
       stripeRefundId: 're_ooo_2',
       ledgerRefundAmountCents: 2500,
     });
-    // The first refund's webhook arrives late with a stale cumulative total
-    // and applies nothing new — no second email.
+    // The first refund's webhook arrives late with a stale cumulative total.
+    // It cancels nothing more but confirms its own $25.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 2500,
@@ -432,15 +432,21 @@ describe('refund confirmation emails', () => {
     });
 
     const refundEmails = await getRefundEmails(t, buyerEmail);
-    expect(refundEmails).toHaveLength(1);
-    expect(refundEmails[0]!.subject).toBe('Your refund for Out Of Order Event');
-    expect(refundEmails[0]!.html).toContain('$50.00 USD');
-    expect(refundEmails[0]!.html).toContain(
-      '2 tickets have been cancelled and can no longer be used for entry.',
-    );
+    expect(refundEmails).toHaveLength(2);
+    for (const email of refundEmails) {
+      expect(email.subject).toBe('Your refund for Out Of Order Event');
+      expect(email.html).toContain('$25.00 USD');
+    }
+    expect(
+      refundEmails.filter((email) =>
+        email.html.includes(
+          '2 tickets have been cancelled and can no longer be used for entry.',
+        ),
+      ),
+    ).toHaveLength(1);
   });
 
-  it('a late webhook for an unequal earlier partial refund sends no phantom email', async () => {
+  it('unequal partial refunds in any webhook order each confirm their own amount', async () => {
     const t = convexTest();
     const buyerEmail = 'unequal-ooo-buyer@example.com';
     const buyerId = await createUser(t, 'Unequal OOO Buyer', buyerEmail);
@@ -454,25 +460,21 @@ describe('refund confirmation emails', () => {
     });
 
     // Refund A ($15) then refund B ($10) exist in Stripe; B's webhook
-    // (cumulative $25) arrives first and confirms $25. The ledger records
-    // only B's individual $10.
+    // (cumulative $25) arrives first.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 2500,
       stripeRefundId: 're_unequal_b',
       ledgerRefundAmountCents: 1000,
     });
-    // A genuinely new refund C ($5, cumulative $30) arrives next. Measured
-    // against the ledger alone ($10) it would claim $20; against the
-    // confirmed $25 it is $5.
+    // A new refund C ($5, cumulative $30) arrives next.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 3000,
       stripeRefundId: 're_unequal_c',
       ledgerRefundAmountCents: 500,
     });
-    // A's webhook arrives last with its stale cumulative $15; its money was
-    // already confirmed in B's email.
+    // A's webhook arrives last with its stale cumulative $15.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 1500,
@@ -481,11 +483,11 @@ describe('refund confirmation emails', () => {
     });
 
     const refundEmails = await getRefundEmails(t, buyerEmail);
-    expect(refundEmails).toHaveLength(2);
+    expect(refundEmails).toHaveLength(3);
     const confirmedAmounts = refundEmails
       .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
       .sort();
-    expect(confirmedAmounts).toEqual(['25.00', '5.00']);
+    expect(confirmedAmounts).toEqual(['10.00', '15.00', '5.00']);
   });
 
   it('concurrent admin refunds with the same stale snapshot each confirm their own money', async () => {
@@ -529,7 +531,7 @@ describe('refund confirmation emails', () => {
     expect(fullRefund!.html).not.toContain('No additional money');
   });
 
-  it('an echo whose cumulative carries an unseen refund confirms the extra money', async () => {
+  it('an echo whose cumulative carries an unseen refund leaves that refund to its own webhook', async () => {
     const t = convexTest();
     const buyerEmail = 'carried-refund-buyer@example.com';
     const buyerId = await createUser(t, 'Carried Buyer', buyerEmail);
@@ -552,14 +554,15 @@ describe('refund confirmation emails', () => {
       ledgerRefundAmountCents: 2500,
       ticketIdsToRefund: [tickets[0]!._id],
     });
-    // The admin refund's own webhook echo carries cumulative $35.
+    // The admin refund's own webhook echo carries cumulative $35 but records
+    // no new refund, so it sends nothing.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 3500,
       stripeRefundId: 're_carried_admin',
       ledgerRefundAmountCents: 2500,
     });
-    // The dashboard refund's late webhook adds nothing new.
+    // The dashboard refund's own late webhook confirms its $10.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 1000,
@@ -571,6 +574,99 @@ describe('refund confirmation emails', () => {
       .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
       .sort();
     expect(confirmedAmounts).toEqual(['10.00', '25.00']);
+  });
+
+  it('a delayed dashboard refund webhook after an admin refund still confirms its money', async () => {
+    const t = convexTest();
+    const buyerEmail = 'delayed-dashboard-buyer@example.com';
+    const buyerId = await createUser(t, 'Delayed Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Delayed Dashboard Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'delayed_dashboard',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+
+    // A $10 goodwill refund exists in Stripe but its webhook is delayed.
+    // The admin then refunds one ticket ($25) from a ledger snapshot of 0.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_delayed_admin',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[0]!._id],
+    });
+    // The goodwill webhook's cumulative ($10) is below the ledger ($25), so
+    // it cancels nothing, but its money is new.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1000,
+      stripeRefundId: 're_delayed_goodwill',
+      ledgerRefundAmountCents: 1000,
+    });
+    // The admin refund's echo records nothing new.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 3500,
+      stripeRefundId: 're_delayed_admin',
+      ledgerRefundAmountCents: 2500,
+    });
+
+    const confirmedAmounts = (await getRefundEmails(t, buyerEmail))
+      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
+      .sort();
+    expect(confirmedAmounts).toEqual(['10.00', '25.00']);
+    const remainingValid = (await getOrderTickets(t, orderId)).filter(
+      (ticket) => ticket.status === 'valid',
+    );
+    expect(remainingValid).toHaveLength(1);
+  });
+
+  it('an admin refund between out-of-order dashboard webhooks confirms its full amount', async () => {
+    const t = convexTest();
+    const buyerEmail = 'interleaved-buyer@example.com';
+    const buyerId = await createUser(t, 'Interleaved Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Interleaved Refund Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 4,
+      totalAmount: 10000,
+      piSuffix: 'interleaved',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+
+    // Dashboard refunds R1 ($15) then R2 ($5); R2's webhook (cumulative $20)
+    // arrives first.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2000,
+      stripeRefundId: 're_interleaved_r2',
+      ledgerRefundAmountCents: 500,
+    });
+    // Admin refunds one ticket for $25 from the ledger snapshot ($5).
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 3000,
+      stripeRefundId: 're_interleaved_admin',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[3]!._id],
+    });
+    // R1's webhook arrives last.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1500,
+      stripeRefundId: 're_interleaved_r1',
+      ledgerRefundAmountCents: 1500,
+    });
+
+    const confirmedAmounts = (await getRefundEmails(t, buyerEmail))
+      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
+      .sort();
+    expect(confirmedAmounts).toEqual(['15.00', '25.00', '5.00']);
   });
 
   it('admin refund followed by its webhook echo sends exactly one email', async () => {
