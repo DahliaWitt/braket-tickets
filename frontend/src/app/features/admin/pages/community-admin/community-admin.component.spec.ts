@@ -398,7 +398,6 @@ async function setup(options: {
     fixture.componentRef.setInput('tab', options.tab);
   }
 
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -577,7 +576,6 @@ describe('CommunityAdminComponent', () => {
       });
 
       queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(getAdminBySlugOrId).not.toHaveBeenCalled();
@@ -625,11 +623,9 @@ describe('CommunityAdminComponent', () => {
       });
 
       queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       queryParamMap$.next(convertToParamMap({community: 'second-room'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(getAdminBySlugOrId).toHaveBeenCalledWith('lot-45');
@@ -672,11 +668,9 @@ describe('CommunityAdminComponent', () => {
       });
 
       queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       queryParamMap$.next(convertToParamMap({}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(getAdminBySlugOrId).toHaveBeenCalledWith('lot-45');
@@ -969,7 +963,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -997,7 +990,6 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.hasCreateLinkButton()).toBe(true);
 
       await harness.clickCreateLinkButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateDialog()).toBe(true);
@@ -1027,7 +1019,6 @@ describe('CommunityAdminComponent', () => {
       });
 
       await harness.setMagicLinksFilter('past');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateLinkButton()).toBe(true);
@@ -1039,7 +1030,6 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.hasMagicLinksEmptyState()).toBe(true);
 
       await harness.clickEmptyCreateLinkButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateDialog()).toBe(true);
@@ -1072,7 +1062,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1105,7 +1094,6 @@ describe('CommunityAdminComponent', () => {
       Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
 
       const prefixes = await harness.getMagicLinkTokenPrefixes();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(writeTextSpy).not.toHaveBeenCalled();
@@ -1145,12 +1133,10 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       // Open the dialog
       newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1188,12 +1174,10 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       // Open the dialog
       newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1204,7 +1188,6 @@ describe('CommunityAdminComponent', () => {
 
       // Press Escape via the harness
       await newHarness.sendEscapeToDialog();
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       expect(await newHarness.hasCreateDialog()).toBe(false);
@@ -1226,11 +1209,9 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1244,7 +1225,6 @@ describe('CommunityAdminComponent', () => {
 
       // Pointer dismissal still works.
       await newHarness.clickDialogBackdrop();
-      newFixture.detectChanges();
       await newFixture.whenStable();
       expect(await newHarness.hasCreateDialog()).toBe(false);
     });
@@ -1276,7 +1256,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1314,7 +1293,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1358,7 +1336,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1377,7 +1354,6 @@ describe('CommunityAdminComponent', () => {
 
       fixture.componentInstance.isCreateDialogOpen.set(true);
       fixture.componentInstance.createFormMaxRedemptions.set('0');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await fixture.componentInstance.createLink();
@@ -1711,7 +1687,6 @@ describe('CommunityAdminComponent', () => {
       const {fixture} = await setup({tab: 'magic-links'});
 
       fixture.componentInstance.isCreateDialogOpen.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1749,7 +1724,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -2054,7 +2028,6 @@ describe('CommunityAdminComponent', () => {
       }).compileComponents();
 
       const fixture = TestBed.createComponent(CommunityAdminComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(FAKE_ORG_ID);
@@ -2162,7 +2135,6 @@ describe('CommunityAdminComponent', () => {
         spyOnNavigate: false,
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const errorText = await harness.getUnresolvedCommunityError();
@@ -2182,9 +2154,7 @@ describe('CommunityAdminComponent', () => {
       );
 
       queryParamMap$.next(convertToParamMap({community: 'network-fail-slug'}));
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getCommunitiesLoadError()).toContain(
         'UNABLE TO LOAD COMMUNITIES',
@@ -2209,16 +2179,14 @@ describe('CommunityAdminComponent', () => {
         spyOnNavigate: false,
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       // Active root-admin override banner is visible before an unresolved ?community= transition.
       expect(await harness.hasOverrideBanner()).toBe(true);
 
       // Start resolving ?community=revoked-slug: banner hides and tab links preserve pending param.
       queryParamMap$.next(convertToParamMap({community: 'revoked-slug'}));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
       expect(await harness.hasOverrideBanner()).toBe(false);
@@ -2229,7 +2197,6 @@ describe('CommunityAdminComponent', () => {
       // Lookup settles null: unresolved error card renders, banner stays hidden, tab links retain unresolved param.
       lookupDeferred.resolve(null);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getUnresolvedCommunityError()).not.toBeNull();
       expect(await harness.hasOverrideBanner()).toBe(false);
@@ -2274,16 +2241,16 @@ describe('CommunityAdminComponent', () => {
 
       // A (req #1 in flight) -> B -> A (req #2 in flight)
       queryParamMap$.next(convertToParamMap({community: 'slug-a'}));
-      fixture.detectChanges();
+      await fixture.whenStable();
       queryParamMap$.next(convertToParamMap({community: 'slug-b'}));
-      fixture.detectChanges();
+      await fixture.whenStable();
       queryParamMap$.next(convertToParamMap({community: 'slug-a'}));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // Stale req #1 settles with null — must NOT clear isResolvingCommunityParam or show error.
       resolveFirstA(null);
       await Promise.resolve();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
       expect(fixture.componentInstance.unresolvedCommunitySlug()).toBeNull();
@@ -2291,7 +2258,6 @@ describe('CommunityAdminComponent', () => {
       // Current req #2 settles with orgA.
       resolveSecondA({_id: orgA, name: 'Org A'});
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(false);
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgA);
@@ -2317,9 +2283,7 @@ describe('CommunityAdminComponent', () => {
       });
 
       queryParamMap$.next(convertToParamMap({community: orgA}));
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
         orgA,
@@ -2337,7 +2301,6 @@ describe('CommunityAdminComponent', () => {
         spyOnNavigate: true,
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Error card should be visible
@@ -2345,7 +2308,6 @@ describe('CommunityAdminComponent', () => {
 
       // Click pick button
       await harness.pickUnresolvedCommunity(0);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(communityId);
@@ -2463,9 +2425,7 @@ describe('CommunityAdminComponent', () => {
       vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
       const fixture = TestBed.createComponent(CommunityAdminComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -2479,7 +2439,6 @@ describe('CommunityAdminComponent', () => {
         ctx,
         emitMyCommunities: (ids: Id<'organizers'>[]) => {
           emitMyCommunities?.(ids);
-          fixture.detectChanges();
         },
       };
     }
@@ -2519,7 +2478,6 @@ describe('CommunityAdminComponent', () => {
       // listMyCommunities arrives with [orgB, orgA] — explicit ?community=org-a-slug wins.
       emitMyCommunities([orgB, orgA]);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.hasLoadingState()).toBe(false);
       expect(await harness.getUnresolvedCommunityError()).toBeNull();
@@ -2529,7 +2487,6 @@ describe('CommunityAdminComponent', () => {
       // Live role revocation: orgA is removed from listMyCommunities.
       emitMyCommunities([orgB]);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(ctx.selectedCommunityId()).toBe(orgB);
       // Pinned ?community= shows the not-found error card instead of firing the unpinned toast.
@@ -2543,7 +2500,6 @@ describe('CommunityAdminComponent', () => {
       // Clicking the pick button switches cleanly back to orgB and clears the error card.
       await harness.pickUnresolvedCommunity(0);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getUnresolvedCommunityError()).toBeNull();
       expect(ctx.selectedCommunityId()).toBe(orgB);
@@ -2582,7 +2538,6 @@ describe('CommunityAdminComponent', () => {
       // Initial load must NOT trigger a revocation warning toast.
       emitMyCommunities([orgA, orgB, orgC]);
       await fixture.whenStable();
-      fixture.detectChanges();
       expect(ctx.selectedCommunityId()).toBe(orgA);
       expect(toastWarningSpy).not.toHaveBeenCalled();
 
@@ -2590,7 +2545,6 @@ describe('CommunityAdminComponent', () => {
       ctx.setResolvedNames(new Map([[orgA, 'Alpha Crew']]));
       emitMyCommunities([orgB, orgC]);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(ctx.selectedCommunityId()).toBe(orgB);
       expect(toastWarningSpy).toHaveBeenCalledWith(
@@ -2602,7 +2556,6 @@ describe('CommunityAdminComponent', () => {
       ctx.setResolvedNames(new Map());
       emitMyCommunities([orgC]);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(ctx.selectedCommunityId()).toBe(orgC);
       expect(toastWarningSpy).toHaveBeenCalledWith(
@@ -2626,7 +2579,7 @@ describe('CommunityAdminComponent', () => {
       });
 
       queryParamMap$.next(convertToParamMap({community: 'revoked-org-slug'}));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
       expect(fixture.componentInstance.tabQueryParams()).toEqual({
@@ -2636,7 +2589,6 @@ describe('CommunityAdminComponent', () => {
 
       deferred.resolve(null);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getCustomHeaderText()).toContain(
         'Community not found',

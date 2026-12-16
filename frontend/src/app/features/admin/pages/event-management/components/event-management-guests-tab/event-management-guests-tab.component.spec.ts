@@ -111,7 +111,7 @@ describe('EventManagementGuestsTabComponent', () => {
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('guests', []);
     fixture.componentRef.setInput('isLoading', false);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -160,7 +160,7 @@ describe('EventManagementGuestsTabComponent', () => {
 
   it('shows a success toast and refreshes after editing a guest from the dialog', async () => {
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const editResult = {
       name: 'Pat Guest Updated',
@@ -201,7 +201,7 @@ describe('EventManagementGuestsTabComponent', () => {
 
   it('shows an error toast and does not refresh when editing a guest fails', async () => {
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     adminEventsServiceMock.updateGuest.mockRejectedValue(new Error('boom'));
     dialogServiceMock.create.mockReturnValue({
@@ -228,7 +228,7 @@ describe('EventManagementGuestsTabComponent', () => {
         type: 'staff' as const,
       },
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(new Set(await harness.getDownloadButtonAriaLabels())).toEqual(
       new Set([
@@ -262,8 +262,6 @@ describe('EventManagementGuestsTabComponent', () => {
 
     await harness.clickImportButton();
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     expect(await harness.isImportPanelOpen()).toBe(true);
 
@@ -273,12 +271,9 @@ describe('EventManagementGuestsTabComponent', () => {
     // Paste a two-column guest list (name/email) and advance to preview.
     await surface!.pasteText('name\temail\nZoe Example\tzoe@example.test');
     await surface!.clickNext();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await surface!.clickConfirm();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(adminEventsServiceMock.bulkAddGuests).toHaveBeenCalledTimes(1);
@@ -306,11 +301,9 @@ describe('EventManagementGuestsTabComponent', () => {
     fixture.componentRef.setInput('guests', [
       {...mockGuest, name: 'Zoe Example', email: 'zoe@example.test'},
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickImportButton();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const surface = await harness.getImportSurfaceHarness();
@@ -318,7 +311,6 @@ describe('EventManagementGuestsTabComponent', () => {
 
     await surface!.pasteText('name\temail\nZoe Example\tzoe@example.test');
     await surface!.clickNext();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // The existing guest name+email key flows into the preview → duplicate.
@@ -419,10 +411,10 @@ describe('EventManagementGuestsTabComponent', () => {
         }),
     );
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const sendPromise = fixture.componentInstance.sendGuestTicket('guest-1');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     // Desktop and mobile variants both render the button.
     expect(await harness.getSendButtonAriaBusyStates()).toEqual([
@@ -435,7 +427,7 @@ describe('EventManagementGuestsTabComponent', () => {
 
     resolveSend();
     await sendPromise;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getSendButtonAriaBusyStates()).toEqual([
       'false',
@@ -450,7 +442,7 @@ describe('EventManagementGuestsTabComponent', () => {
       {...mockGuest, _id: 'guest-3', name: 'Already Sent', emailedAt: 123},
       {...mockGuest, _id: 'guest-4', name: 'No Email', email: undefined},
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const dataChangedSpy = vi.fn();
     fixture.componentInstance.dataChanged.subscribe(dataChangedSpy);
 
@@ -486,7 +478,7 @@ describe('EventManagementGuestsTabComponent', () => {
       mockGuest,
       {...mockGuest, _id: 'guest-2', name: 'Riley Staff'},
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickSendAllButton();
     await lastConfirmRun;
@@ -504,7 +496,7 @@ describe('EventManagementGuestsTabComponent', () => {
       mockGuest,
       {...mockGuest, _id: 'guest-2', name: 'Riley Staff'},
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const dataChangedSpy = vi.fn();
     fixture.componentInstance.dataChanged.subscribe(dataChangedSpy);
 
@@ -537,7 +529,7 @@ describe('EventManagementGuestsTabComponent', () => {
       _id: `guest-${index}`,
     }));
     fixture.componentRef.setInput('guests', manyGuests);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     fixture.componentInstance.sendAllTickets();
     // The confirm mock invokes zOnOk and records its promise — await the batch.
@@ -552,7 +544,7 @@ describe('EventManagementGuestsTabComponent', () => {
     // Decline: the dialog opens but zOnOk is never invoked.
     alertDialogMock.confirm.mockImplementation(() => undefined);
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickSendAllButton();
     await fixture.whenStable();
@@ -563,7 +555,7 @@ describe('EventManagementGuestsTabComponent', () => {
 
   it('confirms before removing a guest and removes on confirm', async () => {
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const dataChangedSpy = vi.fn();
     fixture.componentInstance.dataChanged.subscribe(dataChangedSpy);
 
@@ -625,7 +617,7 @@ describe('EventManagementGuestsTabComponent', () => {
   it('does not remove a guest when the confirmation is declined', async () => {
     alertDialogMock.confirm.mockImplementation(() => undefined);
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     fixture.componentInstance.removeGuest(mockGuest as unknown as Guest);
     await fixture.whenStable();
@@ -639,7 +631,7 @@ describe('EventManagementGuestsTabComponent', () => {
       {...mockGuest, emailedAt: 123},
       {...mockGuest, _id: 'guest-2', email: undefined},
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isSendAllButtonDisabled()).toBe(true);
     expect(await harness.getSendAllButtonText()).toContain('send all (0)');
@@ -650,7 +642,7 @@ describe('EventManagementGuestsTabComponent', () => {
 
   it('shows the send-all button in an active (non-muted) state when guests are pending', async () => {
     fixture.componentRef.setInput('guests', [mockGuest]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isSendAllButtonDisabled()).toBe(false);
     expect(await harness.isSendAllButtonMuted()).toBe(false);

@@ -117,11 +117,10 @@ describe('MarketingAnnouncementCardComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('eventId', 'event1');
     fixture.componentRef.setInput('organizerId', 'organizer1');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     if (waitForStable) {
       await fixture.whenStable();
-      fixture.detectChanges();
     }
 
     if (createHarness) {
@@ -369,9 +368,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
       await createComponent();
       component.audienceScope.set('community_and_trusted');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       await component.queueNow();
 
       const mutationCalls = convexMock.mutation.mock.calls as unknown[][];
@@ -405,9 +402,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
       await createComponent();
       component.audienceScope.set('community_and_trusted');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const breakdownText = await harness.getRecipientBreakdownText();
       expect(breakdownText).toContain('8 from your community');
@@ -461,9 +456,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
       await createComponent();
       component.audienceScope.set('community_and_trusted');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       await component.queueNow();
 
       expect(confirmSpy).toHaveBeenCalledWith(
@@ -495,9 +488,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
       await createComponent();
       component.audienceScope.set('community_and_trusted');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       await component.queueNow();
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
@@ -526,9 +517,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
       await createComponent();
       component.audienceScope.set('community_and_trusted');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       await component.queueNow();
 
       expect(confirmSpy).not.toHaveBeenCalled();

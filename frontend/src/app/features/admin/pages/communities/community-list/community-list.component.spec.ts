@@ -94,9 +94,7 @@ async function setup() {
 
   const fixture = TestBed.createComponent(AdminCommunityListComponent);
   const component = fixture.componentInstance;
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
     AdminCommunityListComponentHarness,
@@ -134,7 +132,7 @@ async function setupLoading() {
   }).compileComponents();
 
   const loadingFixture = TestBed.createComponent(AdminCommunityListComponent);
-  loadingFixture.detectChanges();
+  await loadingFixture.whenStable();
   const loadingHarness = await TestbedHarnessEnvironment.harnessForFixture(
     loadingFixture,
     AdminCommunityListComponentHarness,
@@ -225,7 +223,6 @@ describe('AdminCommunityListComponent', () => {
 
     dialogAfterClosed$.next({refreshCommunities: true});
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
@@ -236,7 +233,6 @@ describe('AdminCommunityListComponent', () => {
 
     dialogAfterClosed$.next(undefined);
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
@@ -261,7 +257,7 @@ describe('AdminCommunityListComponent', () => {
           status: 'published',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const texts = await harness.getStatusBadgeTexts();
       expect(texts.every((t) => t.trim() === 'published')).toBe(true);
@@ -277,7 +273,7 @@ describe('AdminCommunityListComponent', () => {
           status: 'draft',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const texts = await harness.getStatusBadgeTexts();
       expect(texts.every((t) => t.trim() === 'draft')).toBe(true);
@@ -299,7 +295,7 @@ describe('AdminCommunityListComponent', () => {
           status: 'draft',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const texts = await harness.getStatusBadgeTexts();
       // 2 communities × 2 layouts = 4 badges; order is desktop-first then mobile
@@ -320,7 +316,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'lot-45',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const hrefs = await harness.getManageLinkHrefs();
       expect(hrefs.length).toBeGreaterThan(0);
@@ -333,7 +329,7 @@ describe('AdminCommunityListComponent', () => {
       const {emit, fixture, harness} = await setup();
       const fakeId = 'abcdefghijklmnopqrstuvwxyz123456';
       emit([{_id: fakeId, name: 'No Slug Community', email: 'ns@example.com'}]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const hrefs = await harness.getManageLinkHrefs();
       expect(hrefs.length).toBeGreaterThan(0);
@@ -352,7 +348,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'lot-45',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const router = TestBed.inject(Router);
       await router.navigateByUrl('/admin/communities');
@@ -373,7 +369,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'editable-community',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const router = TestBed.inject(Router);
       await router.navigateByUrl('/admin/communities');

@@ -58,7 +58,6 @@ async function setup(
   const host = fixture.componentInstance;
   host.currentPosterUrl.set(options.currentPosterUrl ?? null);
   host.uploadProgress.set(options.uploadProgress ?? null);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -196,7 +195,6 @@ describe('EventPosterUploaderComponent', () => {
       const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
       const event = {target: {files: [file]}} as unknown as globalThis.Event;
       component.onFileChange(event);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasClearButton()).toBe(true);
@@ -364,13 +362,11 @@ describe('EventPosterUploaderComponent', () => {
       const {fixture, component} = await setup();
 
       component.onDragEnter(makeDragEnterEvent());
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(component.isDragOver()).toBe(true);
 
       // Simulate leaving the zone entirely (relatedTarget outside the component)
       component.onDragLeave(makeDragLeaveEvent(null));
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(component.isDragOver()).toBe(false);
     });
@@ -382,7 +378,6 @@ describe('EventPosterUploaderComponent', () => {
 
       const file = new File(['data'], 'drop-flyer.jpg', {type: 'image/jpeg'});
       component.onDrop(makeDropEvent(file));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(host.lastEmittedFile).toBe(file);
@@ -400,7 +395,6 @@ describe('EventPosterUploaderComponent', () => {
 
       const file = new File(['data'], 'blocked.jpg', {type: 'image/jpeg'});
       component.onDrop(makeDropEvent(file));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(host.lastEmittedFile).toBeUndefined();

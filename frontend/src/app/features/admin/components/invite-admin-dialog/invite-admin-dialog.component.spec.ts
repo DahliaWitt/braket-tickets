@@ -43,7 +43,7 @@ describe('InviteAdminDialogComponent', () => {
 
     fixture = TestBed.createComponent(InviteAdminDialogComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -62,14 +62,14 @@ describe('InviteAdminDialogComponent', () => {
 
   it('should populate communityName field', async () => {
     await harness.setCommunityName('Test Community');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const val = await harness.getCommunityNameValue();
     expect(val).toBe('Test Community');
   });
 
   it('should populate email field', async () => {
     await harness.setEmail('admin@example.com');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const val = await harness.getEmailValue();
     expect(val).toBe('admin@example.com');
   });
@@ -80,13 +80,11 @@ describe('InviteAdminDialogComponent', () => {
       communityName: 'My Community',
       email: 'admin@example.com',
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await component.submit(new Event('submit'));
-    fixture.detectChanges();
 
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(invitesMock.createWithCommunity).toHaveBeenCalledWith(
       'admin@example.com',
@@ -112,7 +110,7 @@ describe('InviteAdminDialogComponent', () => {
   it('should emit closed event when done button is clicked after success', async () => {
     component.sent.set(true);
     component.sentEmail.set('admin@example.com');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     let closedEmitted = false;
     component.closed.subscribe(() => {
@@ -155,7 +153,7 @@ describe('InviteAdminDialogHarness', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -165,13 +163,13 @@ describe('InviteAdminDialogHarness', () => {
 
   it('should set and get communityName via harness', async () => {
     await harness.setCommunityName('Rave Collective');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getCommunityNameValue()).toBe('Rave Collective');
   });
 
   it('should set and get email via harness', async () => {
     await harness.setEmail('organizer@rave.com');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getEmailValue()).toBe('organizer@rave.com');
   });
 
@@ -203,7 +201,7 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -239,7 +237,7 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

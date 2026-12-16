@@ -44,7 +44,6 @@ describe('CheckInScannerComponent', () => {
     fixture = TestBed.createComponent(CheckInScannerComponent);
     fixture.componentRef.setInput('isExpanded', false);
     fixture.componentRef.setInput('isProcessing', false);
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -71,7 +70,6 @@ describe('CheckInScannerComponent', () => {
         user: {name: 'Test User', email: 'test@example.com'},
       },
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
@@ -84,7 +82,6 @@ describe('CheckInScannerComponent', () => {
       message: 'Ticket is already used',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
@@ -105,7 +102,6 @@ describe('CheckInScannerComponent', () => {
       message: 'Temporary scanner failure',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     fixture.componentInstance.handleQRCodeDetected('ticket-retry');
@@ -120,12 +116,10 @@ describe('CheckInScannerComponent', () => {
       message: 'Successfully checked in',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isCheckInResultVisible()).toBe(true);
 
     fixture.componentRef.setInput('lastResult', null);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
@@ -155,7 +149,6 @@ describe('CheckInScannerComponent', () => {
     const failingFixture = TestBed.createComponent(CheckInScannerComponent);
     failingFixture.componentRef.setInput('isExpanded', true);
     failingFixture.componentRef.setInput('isProcessing', false);
-    failingFixture.detectChanges();
     await failingFixture.whenStable();
     const failingHarness = await TestbedHarnessEnvironment.harnessForFixture(
       failingFixture,
@@ -163,7 +156,6 @@ describe('CheckInScannerComponent', () => {
     );
 
     await failingHarness.clickStartScanner();
-    failingFixture.detectChanges();
     await failingFixture.whenStable();
 
     const errorText = await failingHarness.getCameraStartupErrorText();

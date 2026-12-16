@@ -49,7 +49,6 @@ async function setup(options: {
   fixture.componentInstance.communityName.set(
     options.communityName ?? 'Test Community',
   );
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(

@@ -46,7 +46,7 @@ describe('AdminComponent', () => {
 
     fixture = TestBed.createComponent(AdminComponent);
     fixture.componentRef.setInput('tab', 'communities');
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       AdminComponentHarness,
@@ -59,7 +59,6 @@ describe('AdminComponent', () => {
 
   it('falls back to communities tab when an invalid tab is provided', async () => {
     fixture.componentRef.setInput('tab', 'nonexistent');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(fixture.componentInstance.activeTab()).toBe('communities');
