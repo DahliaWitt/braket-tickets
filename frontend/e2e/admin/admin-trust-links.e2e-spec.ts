@@ -422,13 +422,8 @@ test.describe('Admin Trust Link Management', () => {
       )
       .toBe(true);
 
-    // The incoming section should have no Pause/Resume/Revoke buttons —
-    // scope to the incoming link cards (they are read-only, no actions)
-    const incomingLinks = adminPage.locator('[data-testid="incoming-link"]');
-    const actionButtons = incomingLinks.getByRole('button', {
-      name: /Pause|Resume|Revoke/i,
-    });
-    await expect(actionButtons).toHaveCount(0);
+    // Incoming links are read-only: the cards render no action buttons.
+    await expect.poll(() => harness.hasIncomingLinkActionButtons()).toBe(false);
   });
 
   test('shows empty state when no trust links exist', async ({
