@@ -28,7 +28,7 @@ The brand voice is one voice with a volume knob, not separate personalities. It 
 
 - "We've got something for your mind, your body, and your soul."
 - "Bring a snack and your best dancing shoes, because we're going all night."
-- "Take some tylenol and make it to sunrise: it'll be worth it."
+- "Take some tylenol and make it to sunrise."
 - "iykyk… if not, be prepared for a wild ride :)"
 
 **Volume knob by context**:
