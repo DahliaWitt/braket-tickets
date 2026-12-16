@@ -44,7 +44,7 @@ Exact token values live in `frontend/src/styles.css`.
 - **Dark mode background.** Warm near-black with a plum undertone, never cold or blue-shifted.
 - **Light mode background.** Cool neutral white and gray, letting accent colors bring the warmth.
 - **Rejected colors.** Neon pink, acid green, and electric violet read too screen-lit for the app. Flyers can run hot pink for a night; the UI cannot.
-- **Color tokens.** Use semantic tokens only (`primary`, `secondary`, `accent`, `destructive`, `success`, `warning`, `info`, plus their `-foreground` and `-text` variants). Never use raw Tailwind palette classes or hardcoded hex in templates. On self-tinted surfaces (`bg-accent/10`, `bg-destructive/10`, `bg-info/10`), use the AA-calibrated `-text` variants (`text-accent-text`, `text-destructive-text`, `text-info-text`, `text-secondary-text`). Never alpha-modify a calibrated text token like `text-warning/70` or dim text with `opacity-*`, because the tokens are calibrated with near-zero contrast headroom.
+- **Color tokens.** Use semantic tokens only (`primary`, `secondary`, `accent`, `destructive`, `success`, `warning`, `info`, plus `-foreground` variants and `-text` variants where they exist). Never use raw Tailwind palette classes or hardcoded hex in templates. On self-tinted surfaces (`bg-accent/10`, `bg-destructive/10`, `bg-info/10`), use the AA-calibrated `-text` variants (`text-accent-text`, `text-destructive-text`, `text-info-text`, `text-secondary-text`). Never alpha-modify a calibrated text token like `text-warning/70` or dim text with `opacity-*`, because the tokens are calibrated with near-zero contrast headroom.
 
 ## Typography
 
@@ -103,6 +103,7 @@ Avoid:
 
 - Generic startup SaaS (gradient hero sections, stock photos, 8px+ radius on everything)
 - Eventbrite and corporate ticketing templates
+- Overly polished editorial sites like Resident Advisor, too clean for this brand
 - Uniform `rounded-xl` or `rounded-2xl` on containers
 - Emoji used as UI icons
 - Title Case with exclamation marks ("Welcome Back!")

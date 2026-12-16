@@ -18,7 +18,7 @@ web
 
 One voice with a volume knob. Write like a friend in the scene who is warm, a little cheeky, and wants you to have a good time. The visuals are raw and textured; the voice stays warm.
 
-**Core tone.** Warm, direct, and conspiratorial, like a friend excited to tell you about a party. Confident, intimate, and playful, while taking safety and community care seriously.
+**Core tone.** Warm, direct, and conspiratorial, like a friend excited to tell you about a party. Confident but never promotional, intimate but never exclusive, and playful while taking safety and community care seriously.
 
 **How it sounds:**
 
@@ -65,7 +65,7 @@ One voice with a volume knob. Write like a friend in the scene who is warm, a li
 
 - Corporate SaaS: "We're excited to announce," "streamline your experience," "No events found."
 - Code-comment aesthetics: `// Section Title`, `/* label */`. The brand is an underground warehouse, not a terminal.
-- Press releases
+- Press releases or Resident Advisor listings
 - Corporate DEI copy: "we celebrate diversity," "committed to fostering an inclusive workplace."
 - Influencer slang: "obsessed," "literally dying," "slay."
 - Scene-as-product copy: "Welcome to the underground, verify and you're in," "unlock the underground," "exclusive access to queer nightlife."
