@@ -126,7 +126,7 @@ Ticketing and community vetting platform.
   - For code or config changes, run targeted validation (`pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, etc.) based on what changed. Reserve `pnpm validate` for the final integration check before merging, or run it in CI.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
-  - Prefer the canonical files: `AGENTS.md`, `docs/rules.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
+  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
 
 ## When Stuck
 
