@@ -18,7 +18,6 @@ merge_protections_settings:
         - head = renovate/actions-minor-patch
     - label != in-progress
     - -draft
-    - -conflict
 
 merge_protections:
   - name: Require maintainer approval for external pull requests
@@ -40,7 +39,7 @@ merge_protections:
   - name: Block merges while changes are requested or work is in progress
     description: >-
       Do not queue or merge pull requests with requested changes, draft status,
-      merge conflicts, or the in-progress label.
+      or the in-progress label.
     if:
       - or:
           - base = develop
@@ -49,7 +48,6 @@ merge_protections:
       - '#changes-requested-reviews-by = 0'
       - label != in-progress
       - -draft
-      - -conflict
 
 commands_restrictions:
   queue:
@@ -75,12 +73,50 @@ merge_queue:
   queue_controls_comment: true
 
 # Preview feature: auto-resolve structural conflicts (pnpm-lock.yaml, package.json,
-# TS/JS/CSS/JSON/Markdown/workflows/Dockerfiles). Real overlapping edits still conflict.
+# TS/JS/CSS/JSON/Markdown/workflows/Dockerfiles). In the `deps` merge-batch lane,
+# Mergify resolves these conflicts directly inside the batch branch; real
+# overlapping edits still fail batching and dequeue.
 conflict_resolvers:
   - auto: true
 
 queue_rules:
+  - name: deps
+    # Injects develop's GitHub required status checks and review rules into both
+    # queue entry and final merge checks (E2E stays required on individual PRs).
+    branch_protection_injection_mode: queue
+    # Dependency PRs use chore(deps)/chore(deps-dev) (hidden in Release Please),
+    # so merge-batch lets conflict_resolvers resolve package.json and
+    # pnpm-lock.yaml conflicts inside the batch branch without touching PR branches.
+    merge_method: merge-batch
+    commit_message_format:
+      title: pr-title
+      body: empty
+    batch_size:
+      min: 1
+      max: 5
+    batch_max_wait_time: 2 min
+    queue_conditions:
+      - base = develop
+      - or:
+          - author = renovate[bot]
+          - 'title ~= ^chore\(deps(-dev)?\):'
+      - -draft
+      - label != in-progress
+      - '#changes-requested-reviews-by = 0'
+      - or:
+          - and:
+              - -from-fork
+              - or:
+                  - author = DahliaWitt
+                  - author = renovate[bot]
+          - '#approved-reviews-by >= 1'
+    # Empty merge_conditions inherits queue_conditions and injected branch
+    # protection checks on the temporary queue draft PR.
+    merge_conditions: []
+
   - name: develop
+    # queue_rules is evaluated in order, so all non-dependency PRs fall through
+    # to `develop` for clean Release Please changelogs and fast solo-PR merges.
     # Injects develop's GitHub required status checks and review rules into both
     # queue entry and final merge checks.
     branch_protection_injection_mode: queue
