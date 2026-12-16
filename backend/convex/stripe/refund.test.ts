@@ -24,7 +24,6 @@ describe('processStripeRefund', () => {
   const originalIsTest = process.env.IS_TEST;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env.STRIPE_SECRET_KEY = 'sk_test_123';
     delete process.env.IS_TEST;
     stripeCtor.mockImplementation(function StripeMock(

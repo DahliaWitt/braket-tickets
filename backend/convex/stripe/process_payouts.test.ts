@@ -53,7 +53,6 @@ vi.mock('stripe', () => {
 
 describe('processScheduledPayouts — Connect account branch', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env['STRIPE_SECRET_KEY'] = 'sk_test_fake';
     // Balance matches the 2400¢ ledger claim every test seeds — the trust
     // gate requires ledger and Stripe to agree before any payout submits.

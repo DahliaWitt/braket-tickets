@@ -64,7 +64,6 @@ describe('InviteComponent', () => {
 
   beforeEach(async () => {
     vi.useFakeTimers();
-    vi.clearAllMocks();
 
     convexClient = createMockConvexClient();
     authService = createMockAuthService();
