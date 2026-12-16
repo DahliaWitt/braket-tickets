@@ -392,7 +392,6 @@ describe('EventDetailsComponent', () => {
     fixture = TestBed.createComponent(EventDetailsComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('id', '1');
-    fixture.detectChanges();
   });
 
   it('sets initialized after the first render pass', async () => {
@@ -439,7 +438,6 @@ describe('EventDetailsComponent', () => {
     eventDocsById.clear();
     availabilityByEventId.clear();
     fixture.componentRef.setInput('id', 'missing');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -458,7 +456,6 @@ describe('EventDetailsComponent', () => {
     await fixture.whenStable(); // Wait for event to load
     fixture.componentRef.setInput('buy', 'true');
     // Effect runs
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.isPaymentSidebarOpen()).toBe(true);
   });
@@ -481,7 +478,6 @@ describe('EventDetailsComponent', () => {
     component.ticketQuantity.set(2);
 
     fixture.componentRef.setInput('buy', 'true');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isPaymentSidebarOpen()).toBe(true);
@@ -495,7 +491,6 @@ describe('EventDetailsComponent', () => {
 
     // Simulate sidebar being open with active Stripe session (mid-checkout)
     fixture.componentRef.setInput('buy', 'true');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.isPaymentSidebarOpen()).toBe(true);
 
@@ -509,7 +504,6 @@ describe('EventDetailsComponent', () => {
 
     // Simulate browser back: URL loses ?buy=true, input becomes undefined
     fixture.componentRef.setInput('buy', undefined);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isPaymentSidebarOpen()).toBe(false);
@@ -528,7 +522,6 @@ describe('EventDetailsComponent', () => {
 
     // buy is undefined from the start — should be a no-op
     fixture.componentRef.setInput('buy', undefined);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isPaymentSidebarOpen()).toBe(false);
@@ -552,7 +545,6 @@ describe('EventDetailsComponent', () => {
         resumeGuestSessionToken: 'session-123',
       }),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.magicLinkToken()).toBe('magic-123');
@@ -564,7 +556,8 @@ describe('EventDetailsComponent', () => {
     );
   });
 
-  it('should toggle payment sidebar open', () => {
+  it('should toggle payment sidebar open', async () => {
+    await fixture.whenStable();
     component.openPaymentSidebar(true);
     expect(component.isPaymentSidebarOpen()).toBe(true);
     expect(mockRouter.navigate).toHaveBeenCalled();
@@ -577,7 +570,8 @@ describe('EventDetailsComponent', () => {
     expect(mockRouter.navigate).toHaveBeenCalled();
   });
 
-  it('restores focus to the trigger element when closePaymentSidebar is called', () => {
+  it('restores focus to the trigger element when closePaymentSidebar is called', async () => {
+    await fixture.whenStable();
     const trigger = document.createElement('button');
     trigger.type = 'button';
     document.body.appendChild(trigger);
@@ -616,7 +610,7 @@ describe('EventDetailsComponent', () => {
     expect(document.activeElement).toBe(trigger);
 
     await eventDetailsHarness.clickGetTickets();
-    fixture.detectChanges();
+    await fixture.whenStable();
     await checkoutHarness.waitForCloseButtonFocus();
 
     expect(await checkoutHarness.isCloseButtonFocused()).toBe(true);
@@ -1097,7 +1091,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', privateEventId);
       fixture.componentRef.setInput('buy', 'true');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.isPaymentSidebarOpen()).toBe(false);
@@ -1109,7 +1102,6 @@ describe('EventDetailsComponent', () => {
         ...defaultAvailability,
         purchaseAccess: {allowed: true, source: 'direct'},
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.canBuyTickets()).toBe(true);
@@ -1443,7 +1435,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', 'public-event-1');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const compiled = fixture.nativeElement as HTMLElement;
       const guestOptions = compiled.querySelector(
@@ -1463,7 +1454,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', 'public-event-1');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       // canBuyTickets should be true for public events even without auth
       expect(component.canBuyTickets()).toBe(true);
@@ -1491,9 +1481,7 @@ describe('EventDetailsComponent', () => {
       const rejectedComponent = rejectedFixture.componentInstance;
 
       rejectedFixture.componentRef.setInput('id', 'rejected-public-1');
-      rejectedFixture.detectChanges();
       await rejectedFixture.whenStable();
-      rejectedFixture.detectChanges();
 
       expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
         'org-rejected',
@@ -1543,7 +1531,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', 'pv-event-1');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const compiled = fixture.nativeElement as HTMLElement;
       const guestOptions = compiled.querySelector(
@@ -1595,7 +1582,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', 'pv-event-1');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const compiled = fixture.nativeElement as HTMLElement;
       const vettingMsg =
@@ -1648,7 +1634,6 @@ describe('EventDetailsComponent', () => {
       fixture.componentRef.setInput('id', 'concrete-wax-seeded');
       fixture.componentRef.setInput('buy', 'true');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.canBuyTickets()).toBe(false);
       expect(component.isPaymentSidebarOpen()).toBe(false);
@@ -1674,7 +1659,6 @@ describe('EventDetailsComponent', () => {
 
       fixture.componentRef.setInput('id', 'pv-event-1');
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const compiled = fixture.nativeElement as HTMLElement;
       const buttonText = compiled.textContent;
@@ -1813,9 +1797,7 @@ describe('EventDetailsComponent', () => {
 
       const localFixture = TestBed.createComponent(EventDetailsComponent);
       localFixture.componentRef.setInput('id', 'private-event');
-      localFixture.detectChanges();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1824,7 +1806,6 @@ describe('EventDetailsComponent', () => {
 
       expect(trustSubscribeCount).toBe(1);
       firstTrustOnData?.({trusted: true, source: 'direct', via: null});
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(localFixture.componentInstance.trustResult()).toEqual({
@@ -1837,7 +1818,6 @@ describe('EventDetailsComponent', () => {
       // Direct switch u1 -> u2 without passing through null
       userSignal.set({_id: 'u2', name: 'Second User'});
       expect(localFixture.componentInstance.trustResult()).toBeNull();
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(firstTrustUnsubscribe).toHaveBeenCalledTimes(1);
@@ -1846,13 +1826,11 @@ describe('EventDetailsComponent', () => {
 
       // Error on first u2 response keeps u1's trusted result hidden
       secondTrustOnError?.(new Error('transient trust error'));
-      localFixture.detectChanges();
       await localFixture.whenStable();
       expect(localFixture.componentInstance.trustResult()).toBeNull();
 
       // Success for u2 unmasks u2's untrusted result and shows vetting notice
       secondTrustOnData?.({trusted: false, source: null, via: null});
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(localFixture.componentInstance.trustResult()).toEqual({

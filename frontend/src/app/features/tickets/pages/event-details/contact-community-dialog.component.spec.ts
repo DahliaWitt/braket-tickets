@@ -1,16 +1,16 @@
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { vi } from 'vitest';
-import { toast } from 'ngx-sonner';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {vi} from 'vitest';
+import {toast} from 'ngx-sonner';
 
-import { BRA_MODAL_DATA } from '@ui/components/composites/dialog/dialog.service';
-import { BraDialogRef } from '@ui/components/composites/dialog/dialog-ref';
+import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
+import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 
 import {
   ContactCommunityDialogComponent,
   type ContactCommunityDialogData,
 } from './contact-community-dialog.component';
-import { ContactCommunityDialogHarness } from './contact-community-dialog.component.harness';
+import {ContactCommunityDialogHarness} from './contact-community-dialog.component.harness';
 
 describe('ContactCommunityDialogComponent', () => {
   let fixture: ComponentFixture<ContactCommunityDialogComponent>;
@@ -34,13 +34,13 @@ describe('ContactCommunityDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ContactCommunityDialogComponent],
       providers: [
-        { provide: BRA_MODAL_DATA, useFactory: () => dialogData },
-        { provide: BraDialogRef, useValue: dialogRef },
+        {provide: BRA_MODAL_DATA, useFactory: () => dialogData},
+        {provide: BraDialogRef, useValue: dialogRef},
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ContactCommunityDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     dialogRef.close.mockReset();
   });
 
@@ -53,16 +53,20 @@ describe('ContactCommunityDialogComponent', () => {
     expect(await harness.hasEmailSection()).toBe(true);
     expect(await harness.getEmailText()).toBe('hello@voidcollective.test');
     expect(await harness.hasContactInfoSection()).toBe(true);
-    expect(await harness.getContactInfoText()).toContain('DM us @void.collective on Instagram');
+    expect(await harness.getContactInfoText()).toContain(
+      'DM us @void.collective on Instagram',
+    );
     const rootElement = fixture.nativeElement as HTMLElement;
-    expect(rootElement.querySelector('z-icon[zType="message-square"]')).not.toBeNull();
+    expect(
+      rootElement.querySelector('z-icon[zType="message-square"]'),
+    ).not.toBeNull();
   });
 
   it('copies the organizer email', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
-      value: { writeText },
+      value: {writeText},
     });
     const successSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -82,14 +86,20 @@ describe('ContactCommunityDialogComponent', () => {
       ContactCommunityDialogHarness,
     );
     const anchor = document.createElement('a');
-    const clickSpy = vi.spyOn(anchor, 'click').mockImplementation(() => undefined);
-    const createElementSpy = vi.spyOn(document, 'createElement').mockReturnValue(anchor);
+    const clickSpy = vi
+      .spyOn(anchor, 'click')
+      .mockImplementation(() => undefined);
+    const createElementSpy = vi
+      .spyOn(document, 'createElement')
+      .mockReturnValue(anchor);
 
     await harness.clickDraftEmail();
 
     expect(createElementSpy).toHaveBeenCalledWith('a');
     expect(anchor.href).toContain('mailto:hello@voidcollective.test');
-    expect(anchor.href).toContain('Question%20about%20Void%20Sessions%20Vol.%2012');
+    expect(anchor.href).toContain(
+      'Question%20about%20Void%20Sessions%20Vol.%2012',
+    );
     expect(clickSpy).toHaveBeenCalled();
     expect(dialogRef.close).toHaveBeenCalled();
   });
@@ -100,7 +110,7 @@ describe('ContactCommunityDialogComponent', () => {
     dialogData.organizerContactInfo = '   ';
     dialogData.eventTitle = 'Signal House Assembly';
     fixture = TestBed.createComponent(ContactCommunityDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ContactCommunityDialogHarness,
