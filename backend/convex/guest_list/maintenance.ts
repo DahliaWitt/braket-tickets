@@ -291,11 +291,12 @@ export const recordBackfillVerification = internalMutation({
 /**
  * Enumerates events that have no `guestListEventStats` row.
  *
- * After `migrations:runGuestListBackfills` reports done, this is exactly the
- * set of events the backfill could not resolve — in practice, legacy events
- * over the per-event guest/assignment limits. Each entry costs one indexed
- * lookup, so the scan is cheap and cursor-resumable; call
- * {@link describeGuestListEventLoad} per returned id for the actual counts.
+ * After `migrations:runGuestListBackfills` reports done, this holds the events
+ * the backfill could not resolve (legacy events over the per-event
+ * guest/assignment limits) plus any event created since with no guest-list
+ * activity yet, which is normal. Each entry costs one indexed lookup, so the
+ * scan is cheap and cursor-resumable; call {@link describeGuestListEventLoad}
+ * per returned id and treat only those with a non-null `overage` as oversized.
  */
 export const listEventsMissingGuestListStats = internalQuery({
   args: {
@@ -407,6 +408,12 @@ const REQUIRED_MIGRATIONS = [
   {
     blocker: 'ticketRosterEmailBackfillIncomplete',
     name: getFunctionName(internal.migrations.backfillTicketRosterEmailLower),
+  },
+  {
+    // Verification accepts an event with no stats row (a write initializes
+    // it), so it no longer proves this backfill ran; require it explicitly.
+    blocker: 'guestListEventStatsBackfillIncomplete',
+    name: getFunctionName(internal.migrations.backfillGuestListEventStats),
   },
 ] as const;
 

@@ -122,6 +122,21 @@ export async function update(
   const emailKey = email?.toLowerCase();
   const emailChanged = guest.emailKey !== emailKey;
   const resetTicketDelivery = isSourcedGuest && emailChanged;
+  // A holder admission of a revoked assignment gets no automatic ticket (see
+  // guest_list/invite_state canDeliverAutomaticTicket), so don't mark it
+  // queued: it reads as not sent and the organizer can send it manually.
+  const sourceAssignment =
+    resetTicketDelivery &&
+    guest.sourceKind === 'assignment_admission' &&
+    guest.sourceAssignmentId
+      ? await ctx.db.get('guestListAssignments', guest.sourceAssignmentId)
+      : null;
+  const autoSendTicket =
+    resetTicketDelivery &&
+    !(
+      guest.sourceKind === 'assignment_admission' &&
+      sourceAssignment?.status !== 'active'
+    );
   await ctx.db.replace('guests', args.id, {
     eventId: guest.eventId,
     name: args.name,
@@ -133,9 +148,11 @@ export async function update(
     checkedInAt: guest.checkedInAt,
     checkedInBy: guest.checkedInBy,
     emailSendLockedAt: resetTicketDelivery ? null : guest.emailSendLockedAt,
-    ticketDeliveryState: resetTicketDelivery
+    ticketDeliveryState: autoSendTicket
       ? 'queued'
-      : guest.ticketDeliveryState,
+      : resetTicketDelivery
+        ? undefined
+        : guest.ticketDeliveryState,
     sourceAssignmentId: guest.sourceAssignmentId,
     sourceKind: guest.sourceKind,
     sourceRole: guest.sourceRole,
@@ -143,7 +160,7 @@ export async function update(
     sourceIdempotencyKey: guest.sourceIdempotencyKey,
   });
 
-  if (resetTicketDelivery) {
+  if (autoSendTicket) {
     await ctx.scheduler.runAfter(
       0,
       internal.events.guest_actions.sendAutomaticTicket,

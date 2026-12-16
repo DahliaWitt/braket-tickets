@@ -542,6 +542,33 @@ export const runTicketRosterEmailBackfill = internalMutation({
   },
 });
 
+/**
+ * Standalone runner for the per-event guest-list stats backfill.
+ *
+ * The migration also runs as the third step of {@link runGuestListBackfills};
+ * this entrypoint lets an operator run, resume, or re-run it on its own, and
+ * records the component state under the name `guest_list/maintenance.enable`
+ * gates on.
+ */
+export const runGuestListEventStatsBackfill = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    dryRun: v.optional(v.boolean()),
+    reset: v.optional(v.boolean()),
+    oneBatchOnly: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await startMigrationSeries(
+      ctx,
+      await resolveMigration(internal.migrations.backfillGuestListEventStats),
+      [],
+      args,
+    );
+    return null;
+  },
+});
+
 export const runTokenDigestBackfills = migrations.runner([
   internal.migrations.backfillMagicLinkTokenDigests,
   internal.migrations.backfillAdminInviteTokenDigests,

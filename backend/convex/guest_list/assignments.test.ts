@@ -742,6 +742,46 @@ describe('self-service guest-list assignments', () => {
     ).resolves.toBe(false);
   });
 
+  it('re-sends the holder ticket on re-invite when a revoke stopped the first send', async () => {
+    vi.useFakeTimers();
+    const {t, manager, eventId} = await setup();
+    const first = await manager.mutation(api.guest_list.assignments.create, {
+      eventId,
+      role: 'artist',
+      displayName: 'Wrong Role',
+      email: 'wrong-role@example.com',
+      grantedSlots: 1,
+      idempotencyKey: 'wrong-role',
+    });
+    // The revoke lands before the queued ticket is sent.
+    await t.mutation(cancelGuestListScheduledWork, {});
+    await manager.mutation(api.guest_list.assignments.revoke, {
+      assignmentId: first.assignmentId,
+    });
+    await t.mutation(cancelGuestListScheduledWork, {});
+
+    const second = await manager.mutation(api.guest_list.assignments.create, {
+      eventId,
+      role: 'staff',
+      displayName: 'Wrong Role',
+      email: 'wrong-role@example.com',
+      grantedSlots: 1,
+      idempotencyKey: 'right-role',
+    });
+    expect(second.admissionGuestId).toBe(first.admissionGuestId);
+    const scheduled = await t.run((ctx) =>
+      ctx.db.system
+        .query('_scheduled_functions')
+        .filter((q) => q.eq(q.field('state.kind'), 'pending'))
+        .collect(),
+    );
+    const ticketSends = scheduled.filter((job) =>
+      job.name.includes('sendAutomaticTicket'),
+    );
+    expect(ticketSends).toHaveLength(1);
+    expect(ticketSends[0]?.args).toEqual([{guestId: first.admissionGuestId}]);
+  });
+
   it('stops the holder admission ticket when the assignment is revoked', async () => {
     const {t, manager, eventId} = await setup();
     const assignment = await manager.mutation(
@@ -774,6 +814,20 @@ describe('self-service guest-list assignments', () => {
     await expect(
       t.query(internal.guest_list.invite_state.canDeliverAutomaticTicket, gate),
     ).resolves.toBe(false);
+
+    // An organizer correction after revoke is not shown as a queued send.
+    await manager.mutation(api.events.guests.update, {
+      id: row!.admissionGuestId!,
+      name: 'Mistyped Holder',
+      email: 'corrected-holder@example.com',
+      type: 'artist guest',
+    });
+    const corrected = await t.run((ctx) =>
+      ctx.db.get('guests', row!.admissionGuestId!),
+    );
+    expect(corrected?.email).toBe('corrected-holder@example.com');
+    expect(corrected?.ticketDeliveryState).toBeUndefined();
+    expect(corrected?.emailedAt).toBeUndefined();
   });
 
   it('gives a holder their own admission when only another delegate listed their email', async () => {
@@ -2054,6 +2108,7 @@ describe('self-service guest-list assignments', () => {
       {},
     );
     await t.mutation(internal.migrations.runTicketRosterEmailBackfill, {});
+    await t.mutation(internal.migrations.runGuestListEventStatsBackfill, {});
     const first = await t.mutation(
       internal.guest_list.maintenance.recordBackfillVerification,
       {

@@ -431,7 +431,17 @@ describe('GuestListManageComponent', () => {
     );
   });
 
+  it('keeps an unrelated pending emailed link when a signed-in claim is refused', async () => {
+    tokens.getPending.mockReturnValue('other-secret');
+    delegate.claimSignedIn.mockResolvedValueOnce({status: 'unavailable'});
+    await create('assignment-1');
+    await fixture.whenStable();
+
+    expect(tokens.clearPending).not.toHaveBeenCalled();
+  });
+
   it('drops a pending emailed link once the server says it is unavailable', async () => {
+    tokens.getPending.mockReturnValue('dead-secret');
     tokens.captureCredentialFromFragment.mockReturnValue('dead-secret');
     delegate.authorizeToken.mockResolvedValueOnce({status: 'unavailable'});
     await create(null);

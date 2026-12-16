@@ -489,10 +489,15 @@ export async function createAssignmentWithContext(
       attemptId: args.idempotencyKey,
     },
   );
-  // Only a freshly inserted admission is scheduled. A re-attributed row already
-  // ran (or is still running) its own delivery, so re-scheduling would risk a
-  // duplicate ticket email for the same guest.
-  if (insertedAdmission && admissionGuestId) {
+  // A freshly inserted admission is always scheduled. A re-attributed row is
+  // scheduled only if its ticket never went out: revoking the earlier
+  // assignment stops a pending admission send (see canDeliverAutomaticTicket),
+  // so without this a re-invite would leave the holder with no ticket. The send
+  // itself refuses an already-emailed row and dedupes on the recipient.
+  const reattributedNeedsTicket =
+    reattributedAdmission !== null &&
+    reattributedAdmission.emailedAt === undefined;
+  if ((insertedAdmission || reattributedNeedsTicket) && admissionGuestId) {
     await ctx.scheduler.runAfter(
       0,
       internal.events.guest_actions.sendAutomaticTicket,

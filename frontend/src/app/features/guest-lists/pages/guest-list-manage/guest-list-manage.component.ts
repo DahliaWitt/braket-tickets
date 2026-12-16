@@ -250,8 +250,12 @@ export class GuestListManageComponent implements OnInit {
   }
 
   private showUnavailable(): void {
+    // Only drop the pending link if it is the credential that was refused; a
+    // signed-in claim failing says nothing about an emailed link in this tab.
+    if (this.activeToken && this.activeToken === this.tokens.getPending()) {
+      this.tokens.clearPending();
+    }
     this.forgetActiveCredential();
-    this.tokens.clearPending();
     this.access = null;
     this.activeToken = null;
     this.storedAssignmentId = null;

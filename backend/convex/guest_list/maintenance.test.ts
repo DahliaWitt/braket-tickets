@@ -21,13 +21,14 @@ async function runVerification(
   await finishAllScheduledFunctions(t);
 }
 
-/** Runs both migrations that `enable` gates on, so they record `isDone`. */
+/** Runs every migration that `enable` gates on, so they record `isDone`. */
 async function completeGatedMigrations(t: TestInstance): Promise<void> {
   await t.mutation(
     internal.migrations.runEmailDeliveryRecipientKeyBackfill,
     {},
   );
   await t.mutation(internal.migrations.runTicketRosterEmailBackfill, {});
+  await t.mutation(internal.migrations.runGuestListEventStatsBackfill, {});
 }
 
 async function captureError(promise: Promise<unknown>): Promise<unknown> {
@@ -57,13 +58,14 @@ describe('guest-list enablement gate', () => {
       expect(blockersOf(error)).toEqual([
         'recipientKeyBackfillIncomplete',
         'ticketRosterEmailBackfillIncomplete',
+        'guestListEventStatsBackfillIncomplete',
       ]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('enables once verification and both gated migrations are complete', async () => {
+  it('enables once verification and every gated migration is complete', async () => {
     const t = convexTest();
     vi.useFakeTimers();
     try {
@@ -244,18 +246,29 @@ describe('guest-list verification with an uncountable event', () => {
     const t = convexTest();
     vi.useFakeTimers();
     try {
+      // The backfills finish first; the event is created afterwards, so it
+      // has no stats row (as for any event created after rollout).
+      await completeGatedMigrations(t);
+      await finishAllScheduledFunctions(t);
       const organizerId = await t.mutation(
         api.testing.communities.seedOrganizer,
         {name: 'Created after backfill'},
       );
-      await t.mutation(api.testing.events.seedEvent, {
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
         title: 'New event without stats',
         date: '2035-07-10T20:00:00.000Z',
         price: 2000,
         organizerId,
         visibility: 'public',
       });
-      await completeGatedMigrations(t);
+      expect(
+        await t.run((ctx) =>
+          ctx.db
+            .query('guestListEventStats')
+            .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
+            .unique(),
+        ),
+      ).toBeNull();
 
       await runVerification(t, []);
 

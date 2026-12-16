@@ -5863,6 +5863,17 @@ export declare const internal: {
       },
       null
     >;
+    runGuestListEventStatsBackfill: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        cursor?: string | null;
+        dryRun?: boolean;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      null
+    >;
     runTicketRosterEmailBackfill: FunctionReference<
       "mutation",
       "internal",

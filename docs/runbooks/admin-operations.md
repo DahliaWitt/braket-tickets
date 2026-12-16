@@ -338,7 +338,10 @@ incomplete listbox widget. Reducing a grant below usage or revoking an
 assignment preserves every existing guest and its snapshotted
 source attribution. Tickets for guests the delegate added are still delivered
 after revocation, including after an organizer email correction. The holder's
-own admission ticket is not: revoking stops it, like the invite email. An
+own admission ticket is not: revoking stops it, like the invite email. The
+holder's admission row stays on the door roster; remove it from the guests tab
+if the revoke was for a mistyped email. Re-inviting the same email re-attributes
+that row and sends its ticket if it was never sent. An
 assignment holder gets their own admission unless they already hold a valid
 ticket for the event, or the event already has an organizer guest row or an
 earlier assignment admission for that email. Another delegate's self-service
@@ -369,7 +372,10 @@ are resolved by a read-only digest lookup first; unknown or malformed tokens
 answer `unavailable` without any rate-limit write. A resolved token is limited
 to 120 resolutions per minute per assignment (`guestListTokenResolve` in
 [`backend/convex/lib/rate_limits.ts`](../../backend/convex/lib/rate_limits.ts)).
-Delegate resolution (`authorizeToken`, `claimSignedIn`, `getView`) answers
+A captured emailed-link token is held in that browser tab's sessionStorage
+until the server answers definitively, so a reload after a transient failure
+resumes. Signing out clears it only in the tab that signs out; it is gone
+when the tab closes. Delegate resolution (`authorizeToken`, `claimSignedIn`, `getView`) answers
 `retry` while the feature is disabled, when that limit is hit, or on an
 unexpected server error. The delegate page then shows a retryable error and
 keeps the browser's saved link. Only `unavailable` (unknown, revoked, ended or
@@ -396,8 +402,9 @@ refetched, and additional pages require Load more again.
 
 The feature remains fail-closed until both guest-list verification flags are
 complete and `guest_list/maintenance.enable` records `enabledAt`. Enablement
-also gates on two component-tracked migrations: the email-delivery
-recipient-key backfill and the ticket roster projection backfill. Use the
+also gates on three component-tracked migrations: the email-delivery
+recipient-key backfill, the ticket roster projection backfill, and the
+per-event guest-list stats backfill. Use the
 runner entrypoints below rather than invoking the migration functions directly
 — the runners record component state under the exact names `enable` checks.
 
@@ -415,12 +422,14 @@ pnpm convex run migrations:runGuestListBackfills
 pnpm convex run migrations:runEmailDeliveryRecipientKeyBackfill '{"dryRun":true}'
 pnpm convex run migrations:runEmailDeliveryRecipientKeyBackfill
 pnpm convex run migrations:runTicketRosterEmailBackfill
+pnpm convex run migrations:runGuestListEventStatsBackfill
 pnpm convex run guest_list/maintenance:recordBackfillVerification
 ```
 
-(`runTicketRosterEmailBackfill` re-runs the projection step standalone; it is
-already part of `runGuestListBackfills`, but running it through its own
-entrypoint also records the completion state `enable` reads.)
+(`runTicketRosterEmailBackfill` and `runGuestListEventStatsBackfill` re-run
+those steps standalone; both are already part of `runGuestListBackfills`, but
+running them through their own entrypoints also records the completion state
+`enable` reads.)
 
 Poll the feature state while the verifier advances through its scheduled
 batches:
@@ -438,8 +447,8 @@ pnpm convex run guest_list/maintenance:enable
 
 A rejected enablement throws `GUEST_LIST_ENABLE_BLOCKED` and lists every
 blocker in `error.data.blockers` (for example
-`recipientKeyBackfillIncomplete`, `ticketRosterEmailBackfillIncomplete`, or
-`guestCountBackfillIncomplete`).
+`recipientKeyBackfillIncomplete`, `ticketRosterEmailBackfillIncomplete`,
+`guestListEventStatsBackfillIncomplete`, or `guestCountBackfillIncomplete`).
 
 The recipient-key migration must finish before `enable`. New email-delivery
 rows always write a normalized key (unnormalizable recipients get a sentinel
@@ -458,6 +467,10 @@ and keeps `guestCountBackfillComplete` false. To move forward:
 pnpm convex run guest_list/maintenance:listEventsMissingGuestListStats
 pnpm convex run guest_list/maintenance:describeGuestListEventLoad '{"eventId":"<id>"}'
 ```
+
+The list also includes events created after the backfill with no guest-list
+activity yet; those are normal. Only an event whose `describeGuestListEventLoad`
+result has a non-null `overage` is oversized.
 
 Either reduce the event's roster below the caps and run
 `guest_list/maintenance:reconcileEventCounters` for it, or explicitly
