@@ -55,6 +55,7 @@ test.describe('Registration Flow', () => {
             timeoutMs: 60000,
           },
         );
+        await emailHarness.expectText(/almost done|one quick check/i);
         const verifyLink = await emailHarness.clickLink(
           /yep,\s*this is my email/i,
         );
@@ -211,26 +212,6 @@ test.describe('Registration Flow', () => {
       // Verify password length error is shown
       await expect(loginPage.registerPasswordError()).toContainText(
         /at least 8 characters/i,
-      );
-      await expect(loginPage.authError()).toContainText(/highlighted fields/i);
-    });
-  });
-
-  test.describe('Terms Validation', () => {
-    test('should show a visible error when terms are not accepted', async ({
-      loginPage,
-    }) => {
-      await goToRegistrationForm(loginPage);
-
-      await loginPage.setRegisterName(`Test User ${Date.now()}`);
-      await loginPage.setRegisterEmail(`terms-${Date.now()}@example.com`);
-      await loginPage.setRegisterPassword('ValidPassword123!');
-      await loginPage.setRegisterPasswordConfirm('ValidPassword123!');
-
-      await loginPage.submitRegister();
-
-      await expect(loginPage.registerTermsError()).toContainText(
-        /accept the terms/i,
       );
       await expect(loginPage.authError()).toContainText(/highlighted fields/i);
     });

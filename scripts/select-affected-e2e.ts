@@ -227,7 +227,6 @@ Include ALL specs if changes touch ANY of:
 
 ## Smoke-tagged specs (for reference)
 - frontend/e2e/auth/registration-flow.e2e-spec.ts
-- frontend/e2e/auth/verification-flow.e2e-spec.ts
 - frontend/e2e/admin/check-in.e2e-spec.ts
 - frontend/e2e/payments/purchase-flow.e2e-spec.ts
 

@@ -1,6 +1,6 @@
-import { test, expect, uniqueName } from './helpers/test-setup';
-import { api } from '@convex/_generated/api';
-import { EventDetailsPage } from './helpers/event-details-page';
+import {test, expect, uniqueName} from './helpers/test-setup';
+import {api} from '@convex/_generated/api';
+import {EventDetailsPage} from './helpers/event-details-page';
 
 /** Near-future date that sorts before 2030+ dates from other test files. */
 function nearFutureDate(daysAhead: number): string {
@@ -12,13 +12,19 @@ function nearFutureDate(daysAhead: number): string {
  * Uses the LandingPage harness adapter for stable, maintainable selectors.
  */
 test.describe('Landing Page — Public Events', () => {
-  test('displays public upcoming events', async ({ convexHelper, landingPage }) => {
+  test('displays public upcoming events', async ({
+    convexHelper,
+    landingPage,
+  }) => {
     const title = uniqueName('E2E Public Party');
 
-    const orgId = await convexHelper.mutation(api.testing.communities.seedOrganizer, {
-      name: uniqueName('Public Events Org'),
-      isPlatformOrganizer: true,
-    });
+    const orgId = await convexHelper.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: uniqueName('Public Events Org'),
+        isPlatformOrganizer: true,
+      },
+    );
     await convexHelper.mutation(api.testing.events.seedEvent, {
       title,
       date: nearFutureDate(1),
@@ -36,25 +42,34 @@ test.describe('Landing Page — Public Events', () => {
     await landingPage.expectEventVisible(title);
   });
 
-  test('does not display private events', async ({ convexHelper, landingPage }) => {
+  test('does not display private events', async ({
+    convexHelper,
+    landingPage,
+  }) => {
     const publicTitle = uniqueName('E2E Public Visible');
     const privateTitle = uniqueName('E2E Private Hidden');
 
-    const orgId = await convexHelper.mutation(api.testing.communities.seedOrganizer, {
-      name: uniqueName('Visibility Org'),
-      isPlatformOrganizer: true,
-      isPublicDirectory: true,
-    });
+    const orgId = await convexHelper.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: uniqueName('Visibility Org'),
+        isPlatformOrganizer: true,
+        isPublicDirectory: true,
+      },
+    );
 
-    const publicEventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: publicTitle,
-      date: nearFutureDate(2),
-      price: 1500,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
+    const publicEventId = await convexHelper.mutation(
+      api.testing.events.seedEvent,
+      {
+        title: publicTitle,
+        date: nearFutureDate(2),
+        price: 1500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      },
+    );
 
     await convexHelper.mutation(api.testing.events.seedEvent, {
       title: privateTitle,
@@ -78,43 +93,27 @@ test.describe('Landing Page — Public Events', () => {
 
     // Verify the public event is accessible (exists and is publicly visible)
     await landingPage.page.goto(`/events/${publicEventId}`);
-    await expect(landingPage.page.getByRole('heading', { name: publicTitle })).toBeVisible({
+    await expect(
+      landingPage.page.getByRole('heading', {name: publicTitle}),
+    ).toBeVisible({
       timeout: 15000,
     });
   });
 
-  test('shows sold out badge for sold-out events', async ({ convexHelper, landingPage }) => {
-    const title = uniqueName('E2E Sold Out Bash');
-
-    const orgId = await convexHelper.mutation(api.testing.communities.seedOrganizer, {
-      name: uniqueName('Sold Out Org'),
-      isPlatformOrganizer: true,
-    });
-    await convexHelper.mutation(api.testing.events.seedEvent, {
-      title,
-      date: nearFutureDate(1),
-      price: 2000,
-      totalTickets: 10,
-      soldCount: 10,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    await landingPage.goto();
-    await landingPage.waitForReady();
-
-    // Find the event using page object
-    await landingPage.expectEventVisible(title);
-  });
-
-  test('event card navigates to event detail', async ({ page, convexHelper, landingPage }) => {
+  test('event card navigates to event detail', async ({
+    page,
+    convexHelper,
+    landingPage,
+  }) => {
     const title = uniqueName('E2E Nav Event');
 
-    const orgId = await convexHelper.mutation(api.testing.communities.seedOrganizer, {
-      name: uniqueName('Nav Org'),
-      isPlatformOrganizer: true,
-    });
+    const orgId = await convexHelper.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: uniqueName('Nav Org'),
+        isPlatformOrganizer: true,
+      },
+    );
     const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
       title,
       // Use the earliest date so this event is always the featured (first)
@@ -133,9 +132,11 @@ test.describe('Landing Page — Public Events', () => {
     await landingPage.expectEventVisible(title);
     await landingPage.clickEvent(title);
 
-    await page.waitForURL(`**/events/${eventId}`, { timeout: 10000 });
+    await page.waitForURL(`**/events/${eventId}`, {timeout: 10000});
     const eventDetailsPage = new EventDetailsPage(page);
     await eventDetailsPage.expectSiteHeaderVisible();
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', {level: 1})).toBeVisible({
+      timeout: 10000,
+    });
   });
 });

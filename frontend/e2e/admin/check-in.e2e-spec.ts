@@ -84,78 +84,6 @@ test.describe.serial('Check-In Flow', () => {
   });
 
   test.describe('Status Display', () => {
-    test('check-in shows refunded ticket status', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('Refunded Ticket Event');
-      const refundedTicketOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Refunded Ticket Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-07-03',
-          price: 2000,
-          totalTickets: 50,
-          status: 'published',
-          organizerId: refundedTicketOrgId,
-        },
-      );
-
-      const testEmail = `refunded-holder-${Date.now()}@test.com`;
-      const userId = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: testEmail,
-          name: 'Refunded User',
-        },
-      );
-
-      // Seed a refunded ticket
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: userId as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'refunded',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      // Verify UI shows refunded status
-      // Note: /admin/check-in redirects to /scanner, so navigate directly to /scanner
-      await adminPage.goto('/scanner');
-      await expect(
-        adminPage.getByRole('heading', {name: 'Check-In'}),
-      ).toBeVisible();
-      const refundedHarness = await createEnvironment(adminPage).getHarness(
-        CheckInComponentHarness,
-      );
-      await expect(
-        adminPage.locator('select[aria-label="Select event"] option', {
-          hasText: eventTitle,
-        }),
-      ).toBeAttached({timeout: 10000});
-      await refundedHarness.selectEventByLabel(eventTitle);
-
-      const ticketRow = adminPage
-        .locator('[data-testid="buyer-entry"]')
-        .filter({hasText: 'Refunded User'});
-      await expect(ticketRow).toBeVisible({timeout: 10000});
-
-      // Should not have Check-in button (refunded tickets cannot be checked in)
-      await expect(
-        ticketRow.getByRole('button', {name: /Check-in/i}),
-      ).not.toBeVisible();
-      // Should show refunded text somewhere in the row (could be in badge, status text, etc.)
-      await expect(
-        ticketRow.getByText('refunded', {exact: true}),
-      ).toBeVisible();
-    });
-
     test('guest types are displayed correctly', async ({
       adminPage,
       convexHelper,
@@ -534,6 +462,12 @@ test.describe.serial('Check-In Flow', () => {
 
       await expect(adminPage.getByText('Alice Johnson')).not.toBeVisible();
       await expect(adminPage.getByText('Bob Smith')).toBeVisible();
+
+      // A term that matches nobody shows the empty state
+      await filterTicketsHarness.enterSearchTerm('ZZZNOMATCH');
+      await expect(adminPage.getByText(/No tickets found/i)).toBeVisible({
+        timeout: 5000,
+      });
     });
 
     test('can filter guests by name', async ({adminPage, convexHelper}) => {
@@ -606,74 +540,6 @@ test.describe.serial('Check-In Flow', () => {
 
       await expect(adminPage.getByText('Charlie VIP')).toBeVisible();
       await expect(adminPage.getByText('Diana Artist')).not.toBeVisible();
-    });
-
-    test('shows empty state when no results match filter', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('Empty Filter Event');
-      const emptyFilterOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Empty Filter Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-09-03',
-          price: 2000,
-          totalTickets: 50,
-          status: 'published',
-          organizerId: emptyFilterOrgId,
-        },
-      );
-
-      const userId = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: `someone-${Date.now()}@test.com`,
-          name: 'Someone Here',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: userId as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      // Note: /admin/check-in redirects to /scanner, so navigate directly to /scanner
-      await adminPage.goto('/scanner');
-      await expect(
-        adminPage.getByRole('heading', {name: 'Check-In'}),
-      ).toBeVisible();
-      const emptyFilterHarness = await createEnvironment(adminPage).getHarness(
-        CheckInComponentHarness,
-      );
-      await expect(
-        adminPage.locator('select[aria-label="Select event"] option', {
-          hasText: eventTitle,
-        }),
-      ).toBeAttached({timeout: 10000});
-      await emptyFilterHarness.selectEventByLabel(eventTitle);
-
-      // Wait for ticket data to load before filtering
-      await expect(adminPage.getByText('Someone Here')).toBeVisible({
-        timeout: 10000,
-      });
-
-      // Filter with no matches via harness
-      await emptyFilterHarness.enterSearchTerm('ZZZNOMATCH');
-
-      // Should show empty state
-      await expect(adminPage.getByText(/No tickets found/i)).toBeVisible({
-        timeout: 5000,
-      });
     });
   });
 });

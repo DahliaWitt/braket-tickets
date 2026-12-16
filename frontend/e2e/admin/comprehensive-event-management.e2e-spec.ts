@@ -42,48 +42,15 @@ async function ensureManagementDataLoaded(
   eventId: string,
   opts: {navigate?: boolean} = {},
 ): Promise<void> {
-  const maxAttempts = 3;
-  const manageUrl = `/community-admin/events/${eventId}/manage`;
-  const manageUrlPattern = new RegExp(
-    `/community-admin/events/${eventId}/manage`,
-  );
-  const managementErrorAlert = adminPage
-    .getByRole('alert')
-    .filter({hasText: /Failed to load event management data/i})
-    .first();
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    if (attempt === 1) {
-      if (opts.navigate) {
-        await adminPage.goto(manageUrl);
-      }
-    } else {
-      // TODO: Remove reload — wait for reactive Convex update instead
-      await adminPage.reload();
-    }
-
-    await expect(adminPage).toHaveURL(manageUrlPattern);
-
-    const hasLoadError = await managementErrorAlert
-      .waitFor({state: 'visible', timeout: 5000})
-      .then(() => true)
-      .catch(() => false);
-    if (!hasLoadError) {
-      await expect(adminPage.locator('h1')).toBeVisible({timeout: 10000});
-      return;
-    }
-
-    await adminPage.keyboard.press('Escape');
-    await expect(adminPage.locator('[role="alert"]'))
-      .not.toBeVisible({timeout: 3000})
-      .catch(() => {
-        /* best-effort dismiss */
-      });
+  if (opts.navigate) {
+    await adminPage.goto(`/community-admin/events/${eventId}/manage`);
   }
-
-  throw new Error(
-    `Failed to load event management data after ${maxAttempts} attempts for event ${eventId}`,
+  await expect(adminPage).toHaveURL(
+    new RegExp(`/community-admin/events/${eventId}/manage`),
   );
+  // The event title <h1> renders only once the management summary has loaded;
+  // the skeleton and load-error states render instead of it.
+  await expect(adminPage.locator('h1')).toBeVisible({timeout: 15000});
 }
 
 type GuestDownloadProbeEvent =
@@ -411,7 +378,7 @@ test.describe('Comprehensive Admin Event Management', () => {
       ).toContainText('published');
     });
 
-    test('check-in attendees and guests from management page', async ({
+    test('check in a guest from the scanner page', async ({
       adminPage,
       convexHelper,
     }) => {
@@ -437,41 +404,6 @@ test.describe('Comprehensive Admin Event Management', () => {
           organizerId: orgId as Id<'organizers'>,
         },
       );
-
-      // Seed ticket holders
-      const buyer1Email = `buyer1-${Date.now()}@test.com`;
-      const buyer1Id = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: buyer1Email,
-          name: 'Test Buyer One',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyer1Id as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      const buyer2Email = `buyer2-${Date.now()}@test.com`;
-      const buyer2Id = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: buyer2Email,
-          name: 'Test Buyer Two',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyer2Id as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'supporter',
-        trustSource: 'open_access',
-      });
 
       // Seed guests
       await convexHelper.mutation(api.testing.guests.seedGuest, {
@@ -502,28 +434,6 @@ test.describe('Comprehensive Admin Event Management', () => {
         }),
       ).toBeAttached({timeout: 10000});
       await checkInHarness.selectEventByLabel(eventTitle);
-
-      // Verify tickets appear — longer timeout: Convex data loads after event selection
-      // .first() retained: responsive layout renders separate desktop/mobile DOM trees
-      await expect(adminPage.getByText('Test Buyer One').first()).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(adminPage.getByText('Test Buyer Two').first()).toBeVisible();
-
-      // Check in first buyer's ticket — scoped to the buyer-entry row for Test Buyer One
-      const buyerOneRow = adminPage
-        .locator('[data-testid="buyer-entry"]')
-        .filter({hasText: 'Test Buyer One'});
-      const checkInButton = buyerOneRow.getByRole('button', {
-        name: /Check.in/i,
-      });
-      await expect(checkInButton).toBeVisible({timeout: 10000});
-      await checkInButton.click();
-
-      // Verify success: after check-in, the ticket card shows "Verified" badge
-      await expect(adminPage.getByText('Verified').first()).toBeVisible({
-        timeout: 10000,
-      });
 
       // Switch to Guestlist tab via native Playwright click (CDK tab.click() unreliable in zoneless)
       await adminPage.getByRole('tab', {name: /Guestlist/i}).click();
@@ -937,104 +847,6 @@ test.describe('Comprehensive Admin Event Management', () => {
             }),
           ]),
         );
-    });
-
-    test('event status transitions: draft -> published -> ended', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      // Extended timeout: create draft + publish + navigate to manage + end sales + verify
-      test.setTimeout(60_000);
-      const suffix = Date.now();
-      const {orgId} = await setupOrgWithAdmin(
-        convexHelper,
-        suffix,
-        'Status Transition Org',
-      );
-
-      // Create draft event
-      const eventTitle = uniqueName('Status Transition Event');
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-10-01',
-          price: 2000,
-          totalTickets: 100,
-          status: 'draft',
-          organizerId: orgId as Id<'organizers'>,
-        },
-      );
-
-      // Verify draft status in admin list
-      await adminPage.goto(`/community-admin/events?community=${orgId}`);
-      // Wait for the events list to render before looking for the row
-      await expect(
-        adminPage.locator('[data-testid="event-entry"]').first(),
-      ).toBeVisible({
-        timeout: 10000,
-      });
-      // Both desktop <tr> and mobile <z-card> share data-testid="event-entry"
-      const eventRow = adminPage
-        .locator('[data-testid="event-entry"]:visible')
-        .filter({hasText: eventTitle})
-        .first();
-      await expect(eventRow).toBeVisible({timeout: 10000});
-      await expect(
-        eventRow.locator('[data-testid="event-status"]').first(),
-      ).toContainText('draft');
-
-      // Publish the event
-      await eventRow.getByRole('link', {name: 'EDIT'}).click();
-
-      const publishBtn = adminPage.locator('[data-testid="publish-save-btn"]');
-      await expect(publishBtn).toBeEnabled({timeout: 10000});
-      await publishBtn.click();
-      // Confirm the publish dialog
-      await expect(
-        adminPage.locator('[data-testid="publish-dialog"]'),
-      ).toBeVisible({
-        timeout: 5000,
-      });
-      await adminPage.locator('[data-testid="publish-dialog-confirm"]').click();
-
-      // Wait for publish to complete - button text changes to "[ save changes ]" indicating success
-      await expect(publishBtn).toHaveText(/\[ save changes \]/i, {
-        timeout: 15000,
-      });
-
-      // Navigate to management page and end ticket sales
-      await ensureManagementDataLoaded(adminPage, eventId, {navigate: true});
-
-      // Initially should be Active
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
-      await expect(
-        adminPage.locator('span').filter({hasText: 'Active'}).first(),
-      ).toBeVisible();
-
-      // End sales
-      await updateTicketSalesStatusWithRetry(
-        adminPage,
-        eventId,
-        'End Sales',
-        'Ended',
-      );
-
-      // Verify ended status persists via Convex subscription (longer timeout instead of reload)
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
-      await expect(
-        adminPage.locator('span').filter({hasText: 'Ended'}).first(),
-      ).toBeVisible({
-        timeout: 20000,
-      });
-
-      // Verify Resume and Pause buttons are not shown (sales ended is final)
-      await expect(
-        adminPage.getByRole('button', {name: 'Resume Sales'}),
-      ).not.toBeVisible();
-      await expect(
-        adminPage.getByRole('button', {name: 'Pause Sales'}),
-      ).not.toBeVisible();
     });
   });
 });

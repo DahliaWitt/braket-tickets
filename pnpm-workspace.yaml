@@ -46,8 +46,8 @@ overrides:
   'mermaid>uuid': 14.0.0
   postcss: 8.5.33
   esbuild: 0.27.3
-  react: 19.2.6
-  react-dom: 19.2.6
+  react: 19.3.1
+  react-dom: 19.3.1
   'basic-ftp@^5': 5.3.1
   'body-parser@^2': 2.4.0
   'brace-expansion@^1': 1.1.21
@@ -74,6 +74,25 @@ overrides:
 peerDependencyRules:
   allowedVersions:
     '@codecov/vite-plugin>vite': '8'
+
+# TODO: Find a durable replacement for these temporary patches, required for
+# @react-pdf/renderer >= 4.9.1 to run inside Convex's esbuild-bundled Node
+# actions:
+# - unicode-properties@2.0.2 reads ./data.trie via readFileSync at import time;
+#   patched to use its bundled ./binaryTrie.browser.js base64 trie under Node.
+# - pdfkit@0.21.0 loads standard fonts via createRequire('./standard-fonts/*.cjs'),
+#   which @react-pdf/font triggers eagerly for Helvetica on import; patched to
+#   statically import all 14 ./standard-fonts/*.mjs files instead.
+# Convex's node.externalPackages was rejected because convex-local-backend runs
+# `npm install` + zip on every cold E2E startup and deletes a shared hardcoded
+# $TMPDIR/build_deps directory, breaking parallel local E2E runs.
+# Revisit when upstream ships bundler-safe builds, Convex supports offline/isolated
+# monorepo externalPackages, or backend PDF generation moves to a bundler-clean
+# library. Verify any removal with `pnpm check:convex-generated` and
+# `pnpm test:e2e -- --grep "guest ticket download uses a PDF Blob URL"`.
+patchedDependencies:
+  'pdfkit@0.21.0': patches/pdfkit@0.21.0.patch
+  'unicode-properties@2.0.2': patches/unicode-properties@2.0.2.patch
 
 # Explicit dependency lifecycle script policy (pnpm v12 blocks all dependency
 # build scripts by default). Keep false for packages that already ship prebuilt
