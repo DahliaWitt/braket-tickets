@@ -1031,6 +1031,9 @@ describe('AdminMembersTableComponent', () => {
     async function searchAndWait(value: string) {
       await searchHarness.setSearchValue(value);
       await vi.advanceTimersByTimeAsync(300);
+      // jsdom 31 schedules rAF via setTimeout (not setInterval), so zoneless CD
+      // cannot auto-tick while setTimeout is faked; flush it explicitly.
+      searchFixture.detectChanges();
       await searchFixture.whenStable();
     }
 
