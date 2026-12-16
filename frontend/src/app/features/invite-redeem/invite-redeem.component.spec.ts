@@ -59,10 +59,6 @@ describe('InviteRedeemComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('shows login prompt when not authenticated', async () => {
     authInitializedSignal.set(true);
     isAuthenticatedSignal.set(false);

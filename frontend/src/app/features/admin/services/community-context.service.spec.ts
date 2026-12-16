@@ -138,13 +138,6 @@ describe('CommunityContextService', () => {
     return {convexMock};
   }
 
-  describe('creation', () => {
-    it('should be created', () => {
-      setup();
-      expect(service).toBeTruthy();
-    });
-  });
-
   describe('communities signal', () => {
     it('returns empty array when no communities loaded', () => {
       setup([]);

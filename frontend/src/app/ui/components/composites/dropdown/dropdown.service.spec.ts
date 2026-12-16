@@ -96,10 +96,6 @@ describe('BraDropdownService', () => {
     document.querySelector('.cdk-overlay-container')?.replaceChildren();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   it('should open dropdown via toggle', () => {
     const trigger = component.trigger()!;
     service.toggle(

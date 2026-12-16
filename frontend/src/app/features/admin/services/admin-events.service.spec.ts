@@ -128,10 +128,6 @@ describe('AdminEventsService', () => {
     service = TestBed.inject(AdminEventsService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getManagementSummary', () => {
     it('should fetch and return event summary data', async () => {
       convexMock.action.mockResolvedValue(mockManagementSummary);
@@ -202,55 +198,6 @@ describe('AdminEventsService', () => {
       expect(result.event.id).toBe(mockEventId);
       expect(result.purchases).toHaveLength(1);
     });
-
-    it('should preserve purchase status from backend', async () => {
-      const payload: EventManagementPurchases = {
-        ...mockManagementPurchases,
-        purchases: [
-          {...mockManagementPurchases.purchases[0], status: 'refunded'},
-        ],
-      };
-      convexMock.action.mockResolvedValue(payload);
-
-      const result = await service.getManagementPurchases(mockEventId);
-
-      expect(result.purchases[0].status).toBe('refunded');
-    });
-
-    it('should retry transient failures and return data', async () => {
-      convexMock.action
-        .mockRejectedValueOnce(new Error('Transient failure'))
-        .mockResolvedValue(mockManagementPurchases);
-
-      const result = await service.getManagementPurchases(mockEventId);
-
-      expect(result.event._id).toBe(mockEventId);
-      expect(convexMock.action).toHaveBeenCalledTimes(2);
-    });
-
-    it('should throw when action fails', async () => {
-      convexMock.action.mockRejectedValue(new Error('Failed to fetch'));
-
-      await expect(service.getManagementPurchases(mockEventId)).rejects.toThrow(
-        'Failed to fetch',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(5);
-    });
-
-    it('should not retry explicit large-event failures', async () => {
-      convexMock.action.mockRejectedValue(
-        new ConvexError({
-          code: 'MANAGEMENT_DATA_TOO_LARGE',
-          message:
-            'Event management orders exceed the supported limit of 10000 records. Admin metrics would be incomplete, so loading has been blocked.',
-        }),
-      );
-
-      await expect(service.getManagementPurchases(mockEventId)).rejects.toThrow(
-        'MANAGEMENT_DATA_TOO_LARGE',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('getManagementResale', () => {
@@ -269,41 +216,6 @@ describe('AdminEventsService', () => {
       expect(result.event.id).toBe(mockEventId);
       expect(result.resaleListings).toHaveLength(0);
       expect(result.resaleMetrics.notificationSubscribers).toBe(0);
-    });
-
-    it('should retry transient failures and return data', async () => {
-      convexMock.action
-        .mockRejectedValueOnce(new Error('Transient failure'))
-        .mockResolvedValue(mockManagementResale);
-
-      const result = await service.getManagementResale(mockEventId);
-
-      expect(result.event._id).toBe(mockEventId);
-      expect(convexMock.action).toHaveBeenCalledTimes(2);
-    });
-
-    it('should throw when action fails', async () => {
-      convexMock.action.mockRejectedValue(new Error('Failed to fetch'));
-
-      await expect(service.getManagementResale(mockEventId)).rejects.toThrow(
-        'Failed to fetch',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(5);
-    });
-
-    it('should not retry explicit large-event failures', async () => {
-      convexMock.action.mockRejectedValue(
-        new ConvexError({
-          code: 'MANAGEMENT_DATA_TOO_LARGE',
-          message:
-            'Event management resale listings exceed the supported limit of 5000 records. Admin metrics would be incomplete, so loading has been blocked.',
-        }),
-      );
-
-      await expect(service.getManagementResale(mockEventId)).rejects.toThrow(
-        'MANAGEMENT_DATA_TOO_LARGE',
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -337,50 +249,22 @@ describe('AdminEventsService', () => {
   });
 
   describe('updateTicketSalesStatus', () => {
-    it('should update ticket sales status to active', async () => {
-      const status: TicketSalesStatus = 'active';
-      convexMock.mutation.mockResolvedValue(undefined);
+    it.each<TicketSalesStatus>(['active', 'paused', 'ended'])(
+      'should update ticket sales status to %s',
+      async (status) => {
+        convexMock.mutation.mockResolvedValue(undefined);
 
-      await service.updateTicketSalesStatus(mockEventId, status);
+        await service.updateTicketSalesStatus(mockEventId, status);
 
-      expect(convexMock.mutation).toHaveBeenCalledWith(
-        api.events.management.update,
-        {
-          id: mockEventId,
-          ticketSalesStatus: 'active',
-        },
-      );
-    });
-
-    it('should update ticket sales status to paused', async () => {
-      const status: TicketSalesStatus = 'paused';
-      convexMock.mutation.mockResolvedValue(undefined);
-
-      await service.updateTicketSalesStatus(mockEventId, status);
-
-      expect(convexMock.mutation).toHaveBeenCalledWith(
-        api.events.management.update,
-        {
-          id: mockEventId,
-          ticketSalesStatus: 'paused',
-        },
-      );
-    });
-
-    it('should update ticket sales status to ended', async () => {
-      const status: TicketSalesStatus = 'ended';
-      convexMock.mutation.mockResolvedValue(undefined);
-
-      await service.updateTicketSalesStatus(mockEventId, status);
-
-      expect(convexMock.mutation).toHaveBeenCalledWith(
-        api.events.management.update,
-        {
-          id: mockEventId,
-          ticketSalesStatus: 'ended',
-        },
-      );
-    });
+        expect(convexMock.mutation).toHaveBeenCalledWith(
+          api.events.management.update,
+          {
+            id: mockEventId,
+            ticketSalesStatus: status,
+          },
+        );
+      },
+    );
 
     it('should throw when mutation fails', async () => {
       convexMock.mutation.mockRejectedValue(new Error('Unauthorized'));

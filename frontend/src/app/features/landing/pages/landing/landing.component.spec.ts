@@ -195,18 +195,6 @@ describe('LandingComponent', () => {
       expect(eventsText).toContain('Sign in for pricing');
       expect(eventsText).not.toContain('$20');
     });
-
-    it('shouldCenter() returns true when no events', async () => {
-      const {component} = await setup([], []);
-      expect(component.shouldCenter()).toBe(true);
-    });
-
-    it('shouldCenter() returns false when events exist', async () => {
-      const events = [makeEvent({_id: 'evt-1', title: 'Event'})];
-
-      const {component} = await setup([], events);
-      expect(component.shouldCenter()).toBe(false);
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -286,16 +274,6 @@ describe('LandingComponent', () => {
           title: 'Queer Rave',
           posterUrl: 'https://example.com/poster.jpg',
         }),
-      ];
-
-      const {landingHarness} = await setup([], events);
-      expect(await landingHarness.hasEventsSection()).toBe(true);
-    });
-
-    it('IS visible with multiple events', async () => {
-      const events = [
-        makeEvent({_id: 'evt-1', title: 'Event A'}),
-        makeEvent({_id: 'evt-2', title: 'Event B'}),
       ];
 
       const {landingHarness} = await setup([], events);

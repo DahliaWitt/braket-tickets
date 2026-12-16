@@ -254,7 +254,6 @@ describe('withRetry', () => {
 
 describe('workpool instances', () => {
   it('exports payoutPool with correct config', () => {
-    expect(payoutPool).toBeDefined();
     expect(
       (payoutPool as {options: Record<string, unknown>}).options.maxParallelism,
     ).toBe(5);
@@ -273,7 +272,6 @@ describe('workpool instances', () => {
   });
 
   it('exports stripePool with correct config', () => {
-    expect(stripePool).toBeDefined();
     expect(
       (stripePool as {options: Record<string, unknown>}).options.maxParallelism,
     ).toBe(10);

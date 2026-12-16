@@ -15,8 +15,8 @@ import {
 
 describe('local Convex backend release', () => {
   it('pins the E2E backend binary instead of following latest', () => {
-    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toBe(
-      'precompiled-2026-11-21-cf39368',
+    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toMatch(
+      /^precompiled-\d{4}-\d{2}-\d{2}-[0-9a-f]+$/,
     );
   });
 

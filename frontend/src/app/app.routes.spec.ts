@@ -117,7 +117,6 @@ describe('app.routes', () => {
         }: {
           params: Record<string, string>;
         }) => string;
-        expect(typeof redirectFn).toBe('function');
         expect(redirectFn({params: {token: 'abc123'}})).toBe('/invite/abc123');
       },
     );
@@ -132,7 +131,6 @@ describe('app.routes', () => {
       }: {
         params: Record<string, string>;
       }) => string;
-      expect(typeof redirectFn).toBe('function');
       expect(redirectFn({params: {slug: 'test-slug'}})).toBe(
         '/events?community=test-slug',
       );
@@ -148,7 +146,6 @@ describe('app.routes', () => {
       }: {
         params: Record<string, string>;
       }) => string;
-      expect(typeof redirectFn).toBe('function');
       expect(redirectFn({params: {slug: 'test-slug'}})).toBe(
         '/events?community=test-slug',
       );

@@ -27,10 +27,6 @@ describe('VettingTrustLinksService', () => {
     service = TestBed.inject(VettingTrustLinksService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('create', () => {
     it('should call mutation', async () => {
       convexMock.client.mutation.mockResolvedValue(null);

@@ -145,14 +145,6 @@ describe('CommunityEventsComponent', () => {
     );
   }
 
-  it('should create', async () => {
-    await createComponent(
-      {community: 'org1'},
-      {organizerName: 'Test Community', events: []},
-    );
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   describe('loading state', () => {
     it('shows skeleton loading state while query is in flight', async () => {
       const hangingConvexMock = makeConvexClientMock({hanging: true});

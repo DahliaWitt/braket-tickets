@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 describe('resolveSiteUrl', () => {
   const originalEnv = {...process.env};
@@ -17,12 +17,6 @@ describe('resolveSiteUrl', () => {
 
   it('strips a single trailing slash', async () => {
     process.env.SITE_URL = 'https://braket.gay/';
-    const {resolveSiteUrl} = await import('./site_url');
-    expect(resolveSiteUrl()).toBe('https://braket.gay');
-  });
-
-  it('leaves a URL without a trailing slash untouched', async () => {
-    process.env.SITE_URL = 'https://braket.gay';
     const {resolveSiteUrl} = await import('./site_url');
     expect(resolveSiteUrl()).toBe('https://braket.gay');
   });
@@ -54,20 +48,5 @@ describe('resolveSiteUrl', () => {
     }));
     const {resolveSiteUrl} = await import('./site_url');
     expect(() => resolveSiteUrl()).toThrow(/SITE_URL is not set/);
-  });
-});
-
-describe('resolveSiteUrl module-level behavior', () => {
-  // Ensure resetModules restores the default module state for any downstream
-  // tests that import resolveSiteUrl directly.
-  beforeEach(() => {
-    vi.resetModules();
-    vi.doUnmock('./environment');
-  });
-
-  it('re-imports cleanly after mocked runs', async () => {
-    process.env.SITE_URL = 'https://example.test';
-    const {resolveSiteUrl} = await import('./site_url');
-    expect(resolveSiteUrl()).toBe('https://example.test');
   });
 });

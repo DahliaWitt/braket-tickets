@@ -1,14 +1,17 @@
 import '../../../../test-setup';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
-import { provideRouter } from '@angular/router';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { AdminComponent } from './admin.component';
-import { AdminComponentHarness } from './admin.component.harness';
-import { CONVEX } from 'convex-angular';
-import { CommunitiesService } from '@/core/services/communities.service';
-import { vi } from 'vitest';
-import { createMockConvexClient, type MockConvexClient } from '@/testing/mock-types';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {provideZonelessChangeDetection} from '@angular/core';
+import {provideRouter} from '@angular/router';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {AdminComponent} from './admin.component';
+import {AdminComponentHarness} from './admin.component.harness';
+import {CONVEX} from 'convex-angular';
+import {CommunitiesService} from '@/core/services/communities.service';
+import {vi} from 'vitest';
+import {
+  createMockConvexClient,
+  type MockConvexClient,
+} from '@/testing/mock-types';
 
 describe('AdminComponent', () => {
   let fixture: ComponentFixture<AdminComponent>;
@@ -17,10 +20,14 @@ describe('AdminComponent', () => {
 
   beforeEach(async () => {
     mockConvexClient = createMockConvexClient();
-    const onUpdate = vi.fn().mockImplementation((_query, _args, onData: (data: unknown[]) => void) => {
-      onData([]);
-      return () => void 0;
-    });
+    const onUpdate = vi
+      .fn()
+      .mockImplementation(
+        (_query, _args, onData: (data: unknown[]) => void) => {
+          onData([]);
+          return () => void 0;
+        },
+      );
     mockConvexClient.onUpdate = onUpdate;
     mockConvexClient.client.onUpdate = onUpdate;
 
@@ -28,20 +35,22 @@ describe('AdminComponent', () => {
       imports: [AdminComponent],
       providers: [
         provideZonelessChangeDetection(),
-        provideRouter([{ path: '**', children: [] }]),
-        { provide: CONVEX, useValue: mockConvexClient },
-        { provide: CommunitiesService, useValue: { list: vi.fn().mockResolvedValue([]) } },
+        provideRouter([{path: '**', children: []}]),
+        {provide: CONVEX, useValue: mockConvexClient},
+        {
+          provide: CommunitiesService,
+          useValue: {list: vi.fn().mockResolvedValue([])},
+        },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AdminComponent);
     fixture.componentRef.setInput('tab', 'communities');
     fixture.detectChanges();
-    harness = await TestbedHarnessEnvironment.harnessForFixture(fixture, AdminComponentHarness);
-  });
-
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
+    harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminComponentHarness,
+    );
   });
 
   it('should verify sub-components render', async () => {

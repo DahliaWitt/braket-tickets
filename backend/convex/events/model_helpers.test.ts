@@ -67,6 +67,7 @@ describe('events model helpers', () => {
     expect(result).toMatchObject({
       _id: 'event_1',
       title: 'Event',
+      visibility: 'public',
       posterUrl: 'https://example.com/poster.png',
       organizer: {
         _id: 'org_1',
@@ -77,29 +78,6 @@ describe('events model helpers', () => {
       organizerPaymentReady: true,
       isPlatformOrganizer: false,
     });
-  });
-
-  it('normalizes legacy public events to canonical visibility in event detail', () => {
-    const result = toEventDetail(
-      {
-        _id: 'event_legacy_public' as never,
-        _creationTime: 1,
-        title: 'Legacy Public Event',
-        date: '2030-01-01',
-        price: 2000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: 'org_1' as never,
-      },
-      {
-        posterUrl: null,
-        organizer: null,
-        guestCount: 0,
-      },
-    );
-
-    expect(result.visibility).toBe('public');
   });
 
   it('builds event create fields with slider config', () => {

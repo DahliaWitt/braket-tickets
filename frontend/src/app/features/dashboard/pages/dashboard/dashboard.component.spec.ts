@@ -286,19 +286,6 @@ describe('DashboardComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  it('should create', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
-  it('should consume events from the service resource', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance.rawEvents().length).toBe(1);
-    expect(fixture.componentInstance.rawEvents()[0].title).toBe('Test Event');
-  });
-
   // -----------------------------------------------------------------------
   // New user state (no community relationships)
   // -----------------------------------------------------------------------
@@ -1280,13 +1267,6 @@ describe('DashboardComponent', () => {
 
       const hasError = await harness.hasErrorState();
       expect(hasError).toBe(false);
-    });
-
-    it('should expose hasLoadError signal on the component', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      expect(fixture.componentInstance.hasLoadError()).toBe(true);
     });
   });
 

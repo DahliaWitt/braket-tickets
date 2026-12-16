@@ -89,11 +89,6 @@ describe('BraDarkMode', () => {
   });
 
   describe('initialization', () => {
-    it('should be created', () => {
-      service = setupService();
-      expect(service).toBeTruthy();
-    });
-
     it('should default to system theme when no stored value', () => {
       service = setupService({storedTheme: null, systemPrefersDark: true});
       expect(service.getCurrentTheme()).toBe(EDarkModes.SYSTEM);
