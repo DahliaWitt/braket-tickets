@@ -71,6 +71,8 @@ export function mirrorDirectory(
   const copyTree = (relDir: string): void => {
     fs.mkdirSync(path.join(destDir, relDir), {recursive: true});
     for (const name of fs.readdirSync(path.join(srcDir, relDir))) {
+      // The source can itself be a mirror target that another process is writing.
+      if (isTempFile(name)) continue;
       const relPath = path.join(relDir, name);
       if (!include(relPath)) continue;
       const srcPath = path.join(srcDir, relPath);
