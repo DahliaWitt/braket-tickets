@@ -186,8 +186,7 @@ function formatTimestampFull(ms: number): string {
                     {{ row.attendeeName }}
                     @if (showEmailColumn() && row.email) {
                       <span
-                        class="block max-w-[200px] truncate font-mono text-xs text-muted-foreground sm:hidden"
-                        [title]="row.email"
+                        class="block font-mono text-xs break-all text-muted-foreground sm:hidden"
                         data-testid="roster-row-email-mobile"
                       >
                         {{ row.email }}

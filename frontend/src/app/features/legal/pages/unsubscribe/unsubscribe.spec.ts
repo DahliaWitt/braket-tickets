@@ -94,6 +94,8 @@ describe('UnsubscribeComponent', () => {
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
     expect(await harness.getErrorText()).toContain('reach out');
+    // The cause of an invalid link is unknown, so the copy must not assert one.
+    expect(await harness.getErrorText()).toContain('may have expired');
     expect(await harness.getSupportHref()).toBe(
       'mailto:contact@braket.gay?subject=Unsubscribe%20help',
     );

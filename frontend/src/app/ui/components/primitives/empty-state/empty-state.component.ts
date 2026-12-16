@@ -28,7 +28,7 @@ import {
       @if (description()) {
         <p
           data-testid="empty-state-description"
-          class="max-w-sm text-sm text-muted-foreground/80"
+          class="max-w-sm text-sm text-muted-foreground"
         >
           {{ description() }}
         </p>

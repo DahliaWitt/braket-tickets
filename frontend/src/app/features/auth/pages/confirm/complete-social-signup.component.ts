@@ -52,7 +52,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
           } @else {
             <div class="space-y-4">
               <p
-                class="font-mono text-2xs tracking-widest text-primary/80 uppercase"
+                class="font-mono text-2xs tracking-widest text-primary uppercase"
               >
                 One Last Step
               </p>
@@ -111,7 +111,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
             <button
               z-button
               type="button"
-              class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
+              class="w-full font-display tracking-wider uppercase"
               [zLoading]="state() === 'submitting'"
               [zDisabled]="continueDisabled()"
               (click)="complete()"

@@ -54,7 +54,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
                 <button
                   z-button
                   type="button"
-                  class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
+                  class="w-full font-display tracking-wider uppercase"
                   (click)="continueToApp()"
                 >
                   Head Inside

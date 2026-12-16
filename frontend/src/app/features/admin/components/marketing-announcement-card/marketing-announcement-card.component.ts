@@ -223,7 +223,7 @@ function humanizeMarketingError(
                 </p>
               </div>
               <p
-                class="text-2xs text-muted-foreground/80"
+                class="text-2xs text-muted-foreground"
                 data-testid="marketing-announcement-tracking-disclaimer"
               >
                 Open and click metrics are directional. Link scanners and

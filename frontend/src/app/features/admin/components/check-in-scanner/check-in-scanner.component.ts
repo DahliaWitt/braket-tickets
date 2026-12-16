@@ -189,7 +189,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 data-testid="enable-sound-button"
                 aria-label="Enable scanner sounds"
                 (click)="soundEnableRequested.emit()"
-                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-[0.18em] text-primary/80 uppercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                class="inline-flex min-h-9 items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 font-mono text-2xs tracking-[0.18em] text-primary uppercase transition-colors hover:border-primary/30 hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
               >
                 Tap for Sound
               </button>

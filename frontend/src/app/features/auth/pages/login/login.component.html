@@ -13,7 +13,7 @@
         >
           <z-icon zType="arrow-left" class="h-3 w-3" /> Back
         </a>
-        <span class="font-mono text-xs text-muted-foreground/80">AUTH</span>
+        <span class="font-mono text-xs text-muted-foreground">AUTH</span>
       </div>
 
       <h1 class="sr-only">Authentication</h1>
@@ -261,7 +261,7 @@
                 zType="default"
                 [zLoading]="loading()"
                 [zDisabled]="loading()"
-                class="focus-ring transition-smooth w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
+                class="focus-ring transition-smooth w-full font-display tracking-wider uppercase"
                 aria-label="Submit login form"
               >
                 Log In
@@ -630,7 +630,7 @@
                 zType="default"
                 [zLoading]="loading()"
                 [zDisabled]="loading()"
-                class="focus-ring transition-smooth w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                class="focus-ring transition-smooth w-full font-display tracking-wider uppercase disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="Submit registration form"
               >
                 Sign Up
@@ -743,7 +743,7 @@
                 zType="default"
                 [zLoading]="loading()"
                 [zDisabled]="resetSubmitDisabled()"
-                class="focus-ring transition-smooth flex-1 border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
+                class="focus-ring transition-smooth flex-1 font-display tracking-wider uppercase"
                 aria-label="Send password reset link"
               >
                 Send Link

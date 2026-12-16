@@ -153,7 +153,7 @@ type CommunityListItem = FunctionReturnType<
                   @if (community.description) {
                     <p
                       data-testid="community-description"
-                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground/80"
+                      class="line-clamp-3 font-sans text-sm leading-relaxed text-muted-foreground"
                     >
                       {{ community.description }}
                     </p>

@@ -68,7 +68,7 @@ import {queryLoadState} from '@/utils/resource';
                       data-testid="community-picker-card"
                       [routerLink]="['/events']"
                       [queryParams]="{community: community._id}"
-                      class="group animate-in fade-in slide-in-from-bottom-8 space-y-4 bg-card/40 p-6 transition-colors duration-300 hover:bg-card/70"
+                      class="group animate-in fade-in slide-in-from-bottom-8 focus-ring block space-y-4 bg-card/40 p-6 transition-colors duration-300 hover:bg-card/70"
                       [style.animation-delay]="i * 75 + 'ms'"
                       [style.animation-fill-mode]="'backwards'"
                       [attr.aria-label]="'View events for ' + community.name"
@@ -87,7 +87,7 @@ import {queryLoadState} from '@/utils/resource';
                         </h2>
                         @if (community.description) {
                           <p
-                            class="line-clamp-2 font-sans text-sm leading-relaxed text-muted-foreground/80"
+                            class="line-clamp-2 font-sans text-sm leading-relaxed text-muted-foreground"
                           >
                             {{ community.description }}
                           </p>

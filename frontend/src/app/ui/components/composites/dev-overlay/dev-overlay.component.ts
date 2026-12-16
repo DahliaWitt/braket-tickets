@@ -76,6 +76,6 @@ export class DevOverlayComponent {
     this.isLocal() ? 'bg-black' : 'bg-accent',
   );
   readonly labelColor = computed(() =>
-    this.isLocal() ? 'text-black' : 'text-accent-text',
+    this.isLocal() ? 'text-black' : 'text-accent',
   );
 }
