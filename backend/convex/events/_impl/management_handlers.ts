@@ -179,6 +179,36 @@ async function deleteImportedEntriesForEvent(
   return batches.length === EVENT_CLEANUP_BATCH_SIZE;
 }
 
+/**
+ * Deletes the event's guest-list assignments (delegate name, email and token
+ * digest) and its counter snapshot. Audit rows stay for their retention
+ * window and are removed by `guest_list/maintenance.cleanupAuditEvents`.
+ */
+async function deleteGuestListRowsForEvent(
+  db: EventCleanupDb,
+  eventId: Id<'events'>,
+): Promise<boolean> {
+  const assignments = await db
+    .query('guestListAssignments')
+    .withIndex('by_eventId_and_createdAt', (q) => q.eq('eventId', eventId))
+    .take(EVENT_CLEANUP_BATCH_SIZE);
+  for (const assignment of assignments) {
+    await db.delete('guestListAssignments', assignment._id);
+  }
+  if (assignments.length === EVENT_CLEANUP_BATCH_SIZE) {
+    return true;
+  }
+
+  const stats = await db
+    .query('guestListEventStats')
+    .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
+    .take(EVENT_CLEANUP_BATCH_SIZE);
+  for (const row of stats) {
+    await db.delete('guestListEventStats', row._id);
+  }
+  return stats.length === EVENT_CLEANUP_BATCH_SIZE;
+}
+
 async function finalizeEventRemoval(
   db: EventCleanupDb,
   event: Doc<'events'>,
@@ -220,7 +250,13 @@ async function runEventRemovalCleanupBatch(
     db,
     eventId,
   );
-  return hasMoreOpenOrders || hasMoreReleasedOrders || hasMoreImportedEntries;
+  const hasMoreGuestListRows = await deleteGuestListRowsForEvent(db, eventId);
+  return (
+    hasMoreOpenOrders ||
+    hasMoreReleasedOrders ||
+    hasMoreImportedEntries ||
+    hasMoreGuestListRows
+  );
 }
 
 async function runGatedManagementAction<T>(

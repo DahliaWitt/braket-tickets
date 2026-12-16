@@ -10,7 +10,10 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '../../../../testing/mock-types';
-import {GuestListDelegateService} from './guest-list-delegate.service';
+import {
+  GuestListDelegateService,
+  GuestListRetryableError,
+} from './guest-list-delegate.service';
 
 describe('GuestListDelegateService', () => {
   let convex: MockConvexClient;
@@ -135,5 +138,23 @@ describe('GuestListDelegateService', () => {
       api.guest_list.delegate.retryTicket,
       {access, guestId},
     );
+  });
+  it('throws a retryable error instead of returning a retry status', async () => {
+    convex.mutation.mockResolvedValue({status: 'retry'});
+    await expect(service.authorizeToken('t'.repeat(43))).rejects.toBeInstanceOf(
+      GuestListRetryableError,
+    );
+    await expect(service.claimSignedIn(assignmentId)).rejects.toBeInstanceOf(
+      GuestListRetryableError,
+    );
+    convex.action.mockResolvedValue({status: 'retry'});
+    await expect(service.getView(access)).rejects.toBeInstanceOf(
+      GuestListRetryableError,
+    );
+
+    convex.mutation.mockResolvedValue({status: 'unavailable'});
+    await expect(service.authorizeToken('t'.repeat(43))).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 });

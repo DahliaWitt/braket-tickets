@@ -137,18 +137,30 @@ export function validateAssignmentInput(
   return {name, storedEmail, emailKey};
 }
 
-export async function requireGuestListFeatureEnabled(
+/**
+ * Upper bound on guest rows read for one event and email. Delegate writes keep
+ * that to one row; organizer imports can add a few more.
+ */
+const MAX_GUEST_ROWS_PER_EMAIL = 20;
+
+export async function isGuestListFeatureEnabled(
   ctx: ReadCtx,
-): Promise<void> {
+): Promise<boolean> {
   const state = await ctx.db
     .query('guestListFeatureState')
     .withIndex('by_key', (q) => q.eq('key', 'singleton'))
     .unique();
-  if (
-    !state?.emailKeyBackfillComplete ||
-    !state.guestCountBackfillComplete ||
-    state.enabledAt === undefined
-  ) {
+  return (
+    state?.emailKeyBackfillComplete === true &&
+    state.guestCountBackfillComplete === true &&
+    state.enabledAt !== undefined
+  );
+}
+
+export async function requireGuestListFeatureEnabled(
+  ctx: ReadCtx,
+): Promise<void> {
+  if (!(await isGuestListFeatureEnabled(ctx))) {
     throwAppError('UNAVAILABLE', 'Self-service guest lists are unavailable');
   }
 }
@@ -347,15 +359,24 @@ export async function createAssignmentWithContext(
   validateGuestListSlots(grantedSlots);
   const stats = await getOrCreateGuestListEventStats(ctx, eventId);
   assertActiveAssignmentCapacity(stats);
-  const [validTicket, existingGuest] = await Promise.all([
+  const [validTicket, guestsForEmail] = await Promise.all([
     hasValidTicketForAssignment(ctx, eventId, emailKey, args.userId),
     ctx.db
       .query('guests')
       .withIndex('by_event_and_emailKey', (q) =>
         q.eq('eventId', eventId).eq('emailKey', emailKey),
       )
-      .first(),
+      .take(MAX_GUEST_ROWS_PER_EMAIL),
   ]);
+  // Another delegate's self-service guest is theirs to edit or remove, so it
+  // cannot stand in for this holder's admission: only an organizer row or an
+  // assignment admission (a revoked one is re-attributed below) can.
+  const existingGuest =
+    guestsForEmail.find(
+      (guest) => guest.sourceKind === 'assignment_admission',
+    ) ??
+    guestsForEmail.find((guest) => guest.sourceKind !== 'self_service') ??
+    null;
   const needsAdmission = !validTicket && !existingGuest;
   if (needsAdmission) {
     assertGuestAdmissionCapacity(stats, 1);

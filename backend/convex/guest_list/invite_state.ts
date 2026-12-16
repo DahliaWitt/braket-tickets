@@ -87,11 +87,11 @@ export const canDeliverAutomaticTicket = internalQuery({
       'guestListAssignments',
       args.assignmentId,
     );
-    if (
-      !assignment ||
-      assignment.status !== 'active' ||
-      assignment.eventId !== args.eventId
-    ) {
+    // Revoking an assignment ends delegate access but keeps every guest it
+    // created as a valid admission, so their tickets still go out: no
+    // `status === 'active'` check here. Removing a guest deletes its row,
+    // which the guest check above already refuses.
+    if (!assignment || assignment.eventId !== args.eventId) {
       return false;
     }
     if (

@@ -6,6 +6,10 @@ import type {MutationCtx} from '../_generated/server';
 import {requireUser} from '../lib/auth_identity';
 import {throwAppError} from '../lib/errors';
 import {resolveGuestListAssignmentAccess} from '../lib/access';
+import type {
+  GuestListAssignmentAccess,
+  GuestListDelegateAccess,
+} from '../lib/access';
 import {
   guestListDelegateAccessValidator,
   guestListDelegateViewValidator,
@@ -15,6 +19,7 @@ import {
 import {
   addDelegateGuest,
   assignmentView,
+  isGuestListFeatureEnabled,
   requireGuestListFeatureEnabled,
   sourcedGuestView,
   removeDelegateGuest,
@@ -26,16 +31,23 @@ import {normalizeEmailOrNull} from '../lib/validation';
 import {hasEventEnded} from '../lib/timezone';
 import {internal} from '../_generated/api';
 import {rateLimiter} from '../lib/rate_limits';
-import {tokenPrefix} from '../lib/token_digests';
-import {isValidBearerTokenShape} from '../lib/token_digests';
 import {ongoingEventStartLowerBound} from '../lib/timezone';
 import {isGuestTicketSendInFlight} from '../lib/guest_ticket_delivery';
 
 const unavailable = (): never =>
   throwAppError('UNAVAILABLE', 'Self-service guest lists are unavailable');
 
+/**
+ * `unavailable` is definitive (unknown, revoked, ended or cancelled) and lets
+ * the client forget a stored link. `retry` is transient (feature switched off,
+ * rate limited, server fault): the client keeps the link and offers a retry.
+ */
 const neutralStatusValidator = v.object({
-  status: v.union(v.literal('available'), v.literal('unavailable')),
+  status: v.union(
+    v.literal('available'),
+    v.literal('unavailable'),
+    v.literal('retry'),
+  ),
 });
 
 // A bounded server-side lookahead prevents a page of cancelled/ended events
@@ -45,13 +57,14 @@ const neutralStatusValidator = v.object({
 const MAX_LIST_MINE_FILTERED_PAGES = 5;
 
 /**
- * Delegate resolution answers "unavailable" for every failure so the response
- * never reveals why. Expected outcomes are ConvexErrors (feature disabled,
- * revoked, ended); anything else is a real fault (for example a missing
- * TOKEN_DIGEST_SECRET) and is logged so it is not silently swallowed.
+ * Maps a resolution failure to a neutral status. Expected outcomes are
+ * ConvexErrors (for example a signed-out caller) and read as `unavailable`.
+ * Anything else is a real fault (for example a missing TOKEN_DIGEST_SECRET):
+ * it is logged and answered with `retry`, so a server fault never makes a
+ * client discard a valid link.
  */
-function logUnexpectedResolutionError(error: unknown) {
-  if (error instanceof ConvexError) return;
+function resolutionFailureStatus(error: unknown): 'unavailable' | 'retry' {
+  if (error instanceof ConvexError) return 'unavailable';
   logger.error(
     'guest_list',
     'Unexpected guest-list delegate resolution error',
@@ -59,31 +72,38 @@ function logUnexpectedResolutionError(error: unknown) {
       error,
     },
   );
+  return 'retry';
 }
 
 /** Largest guest page a delegate or organizer view may request. */
 const MAX_GUEST_PAGE_SIZE = 100;
 
 /**
- * Rate limits an unauthenticated token resolution. Malformed tokens are
- * rejected before any limiter write. Well-formed ones pass a global bucket
- * first, because the per-token bucket is keyed on the caller-supplied prefix
- * and a caller rotating prefixes would never hit it.
+ * Resolves delegate access with a neutral outcome. The feature gate comes
+ * first so a kill switch reads as transient. Tokens are resolved with a
+ * read-only digest lookup before any limiter write: an unknown or malformed
+ * token (256-bit, so not guessable) costs no write and cannot drain a bucket
+ * that real delegates share. Only a resolved token is rate limited, keyed on
+ * its assignment, and hitting that limit is transient too.
  */
-async function limitTokenResolution(
+async function resolveDelegate(
   ctx: MutationCtx,
-  token: string,
-): Promise<boolean> {
-  if (!isValidBearerTokenShape(token)) return false;
-  const global = await rateLimiter.limit(ctx, 'guestListTokenResolveGlobal', {
-    throws: false,
-  });
-  if (!global.ok) return false;
-  const perToken = await rateLimiter.limit(ctx, 'guestListTokenResolve', {
-    key: tokenPrefix(token),
-    throws: false,
-  });
-  return perToken.ok;
+  access: GuestListDelegateAccess,
+): Promise<
+  | {status: 'unavailable' | 'retry'}
+  | {status: 'available'; resolved: GuestListAssignmentAccess}
+> {
+  if (!(await isGuestListFeatureEnabled(ctx))) return {status: 'retry'};
+  const resolved = await resolveGuestListAssignmentAccess(ctx, access);
+  if (!resolved) return {status: 'unavailable'};
+  if (access.kind === 'token') {
+    const limit = await rateLimiter.limit(ctx, 'guestListTokenResolve', {
+      key: resolved.assignment._id,
+      throws: false,
+    });
+    if (!limit.ok) return {status: 'retry'};
+  }
+  return {status: 'available', resolved};
 }
 
 export const authorizeToken = mutation({
@@ -91,20 +111,13 @@ export const authorizeToken = mutation({
   returns: neutralStatusValidator,
   handler: async (ctx, args) => {
     try {
-      if (!(await limitTokenResolution(ctx, args.token))) {
-        return {status: 'unavailable' as const};
-      }
-      await requireGuestListFeatureEnabled(ctx);
-      const resolved = await resolveGuestListAssignmentAccess(ctx, {
+      const outcome = await resolveDelegate(ctx, {
         kind: 'token',
         token: args.token,
       });
-      return {
-        status: resolved ? ('available' as const) : ('unavailable' as const),
-      };
+      return {status: outcome.status};
     } catch (error) {
-      logUnexpectedResolutionError(error);
-      return {status: 'unavailable' as const};
+      return {status: resolutionFailureStatus(error)};
     }
   },
 });
@@ -114,17 +127,15 @@ export const claimSignedIn = mutation({
   returns: neutralStatusValidator,
   handler: async (ctx, args) => {
     try {
-      await requireGuestListFeatureEnabled(ctx);
-      const resolved = await resolveGuestListAssignmentAccess(ctx, {
+      const outcome = await resolveDelegate(ctx, {
         kind: 'signedIn',
         assignmentId: args.assignmentId,
       });
-      if (!resolved) return {status: 'unavailable' as const};
-      await linkVerifiedAssignmentIfNeeded(ctx, resolved);
+      if (outcome.status !== 'available') return {status: outcome.status};
+      await linkVerifiedAssignmentIfNeeded(ctx, outcome.resolved);
       return {status: 'available' as const};
     } catch (error) {
-      logUnexpectedResolutionError(error);
-      return {status: 'unavailable' as const};
+      return {status: resolutionFailureStatus(error)};
     }
   },
 });
@@ -211,14 +222,9 @@ export const getViewInternal = internalMutation({
   returns: guestListDelegateViewValidator,
   handler: async (ctx, args) => {
     try {
-      if (args.access.kind === 'token') {
-        if (!(await limitTokenResolution(ctx, args.access.token))) {
-          return {status: 'unavailable' as const};
-        }
-      }
-      await requireGuestListFeatureEnabled(ctx);
-      const resolved = await resolveGuestListAssignmentAccess(ctx, args.access);
-      if (!resolved) return {status: 'unavailable' as const};
+      const outcome = await resolveDelegate(ctx, args.access);
+      if (outcome.status !== 'available') return {status: outcome.status};
+      const {resolved} = outcome;
       const page = await ctx.db
         .query('guests')
         .withIndex('by_sourceAssignmentId_and_sourceKind', (q) =>
@@ -242,8 +248,7 @@ export const getViewInternal = internalMutation({
         guests: {...page, page: page.page.map(sourcedGuestView)},
       };
     } catch (error) {
-      logUnexpectedResolutionError(error);
-      return {status: 'unavailable' as const};
+      return {status: resolutionFailureStatus(error)};
     }
   },
 });

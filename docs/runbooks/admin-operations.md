@@ -336,7 +336,13 @@ the address unlinks the hidden account identity, and “Use email only” does s
 explicitly. Search results remain a native list of buttons rather than an
 incomplete listbox widget. Reducing a grant below usage or revoking an
 assignment preserves every existing guest and its snapshotted
-source attribution. Revocation immediately ends both signed-in and emailed-link
+source attribution, and those guests' tickets are still delivered (including
+an organizer email correction after revocation). An assignment holder gets
+their own admission unless the event already has an organizer guest row or an
+earlier assignment admission for that email. Another delegate's self-service
+guest with the same email does not count. Deleting an event deletes its
+assignments and `guestListEventStats` row. Its audit events stay until the
+retention cleanup. Revocation immediately ends both signed-in and emailed-link
 access. Organizer edits to a self-service guest keep the source attribution and
 require a valid email; changing that email queues a fresh ticket for the
 corrected recipient. Organizer removal of a self-service guest uses the same
@@ -355,11 +361,18 @@ assignment may trigger at most 3 ticket emails per granted slot over its
 lifetime (`guestListAssignments.selfServiceSendCount`, counted on every delegate
 add and every email change). Removing a guest frees the slot but not the send
 budget; once the budget is spent, delegate adds and email changes fail with
-`SEND_LIMIT` and the organizer handles further changes. Emailed-link token
-resolution is limited to 30 per minute per token prefix
-(`guestListTokenResolve`) and 600 per minute across all tokens
-(`guestListTokenResolveGlobal`), both defined in
-[`backend/convex/lib/rate_limits.ts`](../../backend/convex/lib/rate_limits.ts).
+`SEND_LIMIT` and the organizer handles further changes. Emailed-link tokens
+are resolved by a read-only digest lookup first; unknown or malformed tokens
+answer `unavailable` without any rate-limit write. A resolved token is limited
+to 120 resolutions per minute per assignment (`guestListTokenResolve` in
+[`backend/convex/lib/rate_limits.ts`](../../backend/convex/lib/rate_limits.ts)).
+Delegate resolution (`authorizeToken`, `claimSignedIn`, `getView`) answers
+`retry` while the feature is disabled, when that limit is hit, or on an
+unexpected server error. The delegate page then shows a retryable error and
+keeps the browser's saved link. Only `unavailable` (unknown, revoked, ended or
+cancelled) makes it forget the link. A delegate can also learn whether an email
+is already on the event's guest list from a `DUPLICATE_GUEST` rejection. That
+check is bounded by the delegate add and edit rate limits.
 Guest and assignment pages are capped at 100 rows per request.
 
 Each event supports at most 500 active artist/staff assignments and 5,000 total
@@ -462,13 +475,19 @@ UI. Verification is cursor-batched and self-schedules until every guest and
 event has been checked; `enable` rejects while `verificationInProgress` is true
 or either completed scan found a mismatch. Re-run
 `recordBackfillVerification` after correcting a mismatch to start a fresh
-authoritative scan. If counters drift, run
+authoritative scan. Starting a run (no `runId`) clears both completion flags
+and `enabledAt`, so on a live deployment it disables the feature until the scan
+finishes and `enable` is run again. While it is off, delegate pages show a
+retryable error and keep their saved links. If counters drift, run
 `guest_list/maintenance.reconcileEventCounters` with the affected `eventId`.
 Rollback is fail-closed: run `pnpm convex run guest_list/maintenance:disable`;
-delegate access and every guest-list mutation stop immediately, with one
-deliberate exception — organizers can still revoke an assignment while the
-feature is disabled, because revocation is the containment action for a leaked
-invite link and permanently invalidates its credentials. Do not delete
+delegate access and the guest-list assignment and delegate mutations stop
+immediately, with one deliberate exception — organizers can still revoke an
+assignment while the feature is disabled, because revocation is the
+containment action for a leaked invite link and permanently invalidates its
+credentials. The flag does not stop invite and ticket emails that were already
+scheduled (`guest_list/invites.sendInviteAttempt`, automatic guest tickets), or
+the generic organizer guest roster edit and remove. Do not delete
 assignments or sourced guests, because those rows preserve ticket validity and
 attribution.
 

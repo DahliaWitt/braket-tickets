@@ -9,6 +9,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {ConvexError} from 'convex/values';
 import {
   GuestListDelegateService,
+  GuestListRetryableError,
   type GuestListGuestId,
 } from '../../services/guest-list-delegate.service';
 import {GuestListAssignmentTokenStoreService} from '../../services/guest-list-assignment-token-store.service';
@@ -377,6 +378,37 @@ describe('GuestListManageComponent', () => {
     await fixture.whenStable();
 
     expect(tokens.forget).toHaveBeenCalledWith('assignment-1');
+  });
+
+  it('keeps a stored credential and offers a retry when the server says to retry', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    tokens.getMostRecent.mockReturnValue({
+      assignmentId: 'assignment-1',
+      token: 'stored-secret',
+    });
+    delegate.authorizeToken.mockRejectedValueOnce(
+      new GuestListRetryableError(),
+    );
+    await create(null);
+    await fixture.whenStable();
+
+    expect(tokens.forget).not.toHaveBeenCalled();
+    expect(await harness.getLoadFailureText()).not.toBeNull();
+    expect(await harness.getUnavailableText()).toBeNull();
+  });
+
+  it('keeps a stored credential when the view load says to retry', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    tokens.getMostRecent.mockReturnValue({
+      assignmentId: 'assignment-1',
+      token: 'stored-secret',
+    });
+    delegate.getView.mockRejectedValueOnce(new GuestListRetryableError());
+    await create(null);
+    await fixture.whenStable();
+
+    expect(tokens.forget).not.toHaveBeenCalled();
+    expect(await harness.getLoadFailureText()).not.toBeNull();
   });
 
   it('disables additions at quota while leaving removal available', async () => {

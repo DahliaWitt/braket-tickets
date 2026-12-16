@@ -26,6 +26,26 @@ export type GuestListGuestId = UpdateGuestArgs['guestId'];
 
 const PAGE_SIZE = 50;
 
+type WithoutRetry<T> = Exclude<T, {status: 'retry'}>;
+
+/**
+ * Thrown when the server answers `retry` (feature paused, rate limited or a
+ * server fault). Callers treat it like any other load failure: they show a
+ * retryable error and keep the stored link, which only a definitive
+ * `unavailable` answer may discard.
+ */
+export class GuestListRetryableError extends Error {
+  constructor() {
+    super('Guest list is temporarily unavailable');
+    this.name = 'GuestListRetryableError';
+  }
+}
+
+function throwIfRetry<T extends {status: string}>(result: T): WithoutRetry<T> {
+  if (result.status === 'retry') throw new GuestListRetryableError();
+  return result as WithoutRetry<T>;
+}
+
 @Injectable({providedIn: 'root'})
 export class GuestListDelegateService {
   private readonly convex = injectConvex();
@@ -41,29 +61,39 @@ export class GuestListDelegateService {
   authorizeToken(
     token: AuthorizeTokenArgs['token'],
   ): Promise<
-    FunctionReturnType<typeof api.guest_list.delegate.authorizeToken>
+    WithoutRetry<
+      FunctionReturnType<typeof api.guest_list.delegate.authorizeToken>
+    >
   > {
-    return this.convex.mutation(api.guest_list.delegate.authorizeToken, {
-      token,
-    });
+    return this.convex
+      .mutation(api.guest_list.delegate.authorizeToken, {token})
+      .then(throwIfRetry);
   }
 
   claimSignedIn(
     assignmentId: ClaimSignedInArgs['assignmentId'],
-  ): Promise<FunctionReturnType<typeof api.guest_list.delegate.claimSignedIn>> {
-    return this.convex.mutation(api.guest_list.delegate.claimSignedIn, {
-      assignmentId,
-    });
+  ): Promise<
+    WithoutRetry<
+      FunctionReturnType<typeof api.guest_list.delegate.claimSignedIn>
+    >
+  > {
+    return this.convex
+      .mutation(api.guest_list.delegate.claimSignedIn, {assignmentId})
+      .then(throwIfRetry);
   }
 
   getView(
     access: DelegateAccess,
     cursor: GetViewArgs['paginationOpts']['cursor'] = null,
-  ): Promise<FunctionReturnType<typeof api.guest_list.delegate.getView>> {
-    return this.convex.action(api.guest_list.delegate.getView, {
-      access,
-      paginationOpts: {numItems: PAGE_SIZE, cursor},
-    });
+  ): Promise<
+    WithoutRetry<FunctionReturnType<typeof api.guest_list.delegate.getView>>
+  > {
+    return this.convex
+      .action(api.guest_list.delegate.getView, {
+        access,
+        paginationOpts: {numItems: PAGE_SIZE, cursor},
+      })
+      .then(throwIfRetry);
   }
 
   addGuest(

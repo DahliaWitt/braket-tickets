@@ -90,6 +90,7 @@ export const guestListMinePageValidator = paginationResultValidator(
 
 export const guestListDelegateViewValidator = v.union(
   v.object({status: v.literal('unavailable')}),
+  v.object({status: v.literal('retry')}),
   v.object({
     status: v.literal('available'),
     assignment: guestListAssignmentViewValidator,

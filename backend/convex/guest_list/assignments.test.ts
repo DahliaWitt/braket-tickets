@@ -4,6 +4,11 @@ import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {rateLimiter} from '../lib/rate_limits';
+import {
+  digestBearerToken,
+  generateBearerToken,
+  tokenPrefix,
+} from '../lib/token_digests';
 import {GUEST_TICKET_SEND_LOCK_STALE_MS} from '../lib/guest_ticket_delivery';
 
 afterEach(() => vi.useRealTimers());
@@ -44,7 +49,7 @@ const clearTicketRosterEmailProjection = makeFunctionReference<
 const authorizeToken = makeFunctionReference<
   'mutation',
   {token: string},
-  {status: 'available' | 'unavailable'}
+  {status: 'available' | 'unavailable' | 'retry'}
 >('guest_list/delegate:authorizeToken');
 const claimSignedIn = makeFunctionReference<
   'mutation',
@@ -146,80 +151,117 @@ async function setup() {
 }
 
 describe('self-service guest-list assignments', () => {
-  it('rejects malformed tokens without consuming any rate-limit bucket', async () => {
-    const {t} = await setup();
-    await expect(
-      t.mutation(authorizeToken, {token: 'invalid-token'}),
-    ).resolves.toEqual({status: 'unavailable'});
-    const rate = await t.run((ctx) =>
-      rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'invalid-'}),
+  /** Stands in for the emailed link: stores a real token's digest. */
+  async function mintAssignmentToken(
+    t: ReturnType<typeof convexTest>,
+    assignmentId: Id<'guestListAssignments'>,
+  ): Promise<string> {
+    const token = generateBearerToken();
+    const tokenDigest = await digestBearerToken('guest_list_assignment', token);
+    await t.run((ctx) =>
+      ctx.db.patch('guestListAssignments', assignmentId, {
+        tokenDigest,
+        tokenPrefix: tokenPrefix(token),
+      }),
     );
-    expect(rate?.value).toBe(30);
-  });
+    return token;
+  }
 
-  it('bounds well-formed token resolution globally, not just per prefix', async () => {
+  async function createTokenAssignment() {
+    // The invite send scheduled by `create` rotates the token digest; let it
+    // finish before minting, or it can overwrite the minted digest mid-test.
+    vi.useFakeTimers();
+    const env = await setup();
+    const assignment = await env.manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId: env.eventId,
+        role: 'artist',
+        displayName: 'Link Holder',
+        email: 'link-holder@example.com',
+        grantedSlots: 2,
+        idempotencyKey: 'token-holder',
+      },
+    );
+    await finishAllScheduledFunctions(env.t);
+    const token = await mintAssignmentToken(env.t, assignment.assignmentId);
+    return {...env, assignmentId: assignment.assignmentId, token};
+  }
+
+  it('answers unknown and malformed tokens without any limiter write', async () => {
     const {t} = await setup();
     const limit = vi.spyOn(rateLimiter, 'limit');
     try {
-      // Every call uses a different prefix, so the per-token bucket never
-      // binds; each one still draws from the global bucket.
-      for (let i = 0; i < 3; i += 1) {
+      for (const token of [
+        'invalid-token',
+        'a'.repeat(43),
+        'b'.repeat(43),
+        generateBearerToken(),
+      ]) {
+        await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+          status: 'unavailable',
+        });
         await expect(
-          t.mutation(authorizeToken, {
-            token: `${String.fromCharCode(97 + i)}`.repeat(43),
+          t.action(getDelegateView, {
+            access: {kind: 'token', token},
+            paginationOpts: {numItems: 20, cursor: null},
           }),
         ).resolves.toEqual({status: 'unavailable'});
       }
-      const names = limit.mock.calls.map(([, name]) => name);
-      expect(
-        names.filter((name) => name === 'guestListTokenResolveGlobal'),
-      ).toHaveLength(3);
-
-      // Once the global bucket is empty, resolution is refused before the
-      // per-prefix bucket is consumed.
-      limit.mockClear();
-      limit.mockResolvedValueOnce({ok: false, retryAfter: 1000});
-      await expect(
-        t.mutation(authorizeToken, {token: 'z'.repeat(43)}),
-      ).resolves.toEqual({status: 'unavailable'});
-      expect(limit.mock.calls.map(([, name]) => name)).toEqual([
-        'guestListTokenResolveGlobal',
-      ]);
-      const perToken = await t.run((ctx) =>
-        rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'zzzzzzzz'}),
-      );
-      expect(perToken.value).toBe(30);
+      expect(limit).not.toHaveBeenCalled();
     } finally {
       limit.mockRestore();
     }
   });
 
-  it('rejects malformed tokens before any limiter write and rate-limits well-formed ones in getView', async () => {
-    const {t} = await setup();
-    await expect(
-      t.action(getDelegateView, {
-        access: {kind: 'token', token: 'not-a-valid-token'},
-        paginationOpts: {numItems: 20, cursor: null},
-      }),
-    ).resolves.toEqual({status: 'unavailable'});
-    expect(
-      await t.run((ctx) =>
-        rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'not-a-va'}),
-      ),
-    ).toMatchObject({value: 30});
+  it('rate-limits a resolved token per assignment and answers retry, not unavailable', async () => {
+    const {t, token, assignmentId} = await createTokenAssignment();
+    await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+      status: 'available',
+    });
+    const bucket = await t.run((ctx) =>
+      rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: assignmentId}),
+    );
+    expect(bucket.value).toBe(119);
 
-    const validShapeUnknownToken = 'a'.repeat(43);
-    await expect(
-      t.action(getDelegateView, {
-        access: {kind: 'token', token: validShapeUnknownToken},
-        paginationOpts: {numItems: 20, cursor: null},
-      }),
-    ).resolves.toEqual({status: 'unavailable'});
-    expect(
-      await t.run((ctx) =>
-        rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: 'aaaaaaaa'}),
-      ),
-    ).toMatchObject({value: 29});
+    const limit = vi.spyOn(rateLimiter, 'limit');
+    try {
+      limit.mockResolvedValueOnce({ok: false, retryAfter: 1000});
+      await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+        status: 'retry',
+      });
+      limit.mockResolvedValueOnce({ok: false, retryAfter: 1000});
+      await expect(
+        t.action(getDelegateView, {
+          access: {kind: 'token', token},
+          paginationOpts: {numItems: 20, cursor: null},
+        }),
+      ).resolves.toEqual({status: 'retry'});
+    } finally {
+      limit.mockRestore();
+    }
+    // Unknown tokens never draw from a real assignment's bucket.
+    await t.mutation(authorizeToken, {token: generateBearerToken()});
+    const after = await t.run((ctx) =>
+      rateLimiter.getValue(ctx, 'guestListTokenResolve', {key: assignmentId}),
+    );
+    expect(after.value).toBe(119);
+  });
+
+  it('answers retry while the feature is switched off, and unavailable once revoked', async () => {
+    const {t, manager, token, assignmentId} = await createTokenAssignment();
+    await t.mutation(internal.guest_list.maintenance.disable, {});
+    await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+      status: 'retry',
+    });
+    await t.mutation(enableFeature, {});
+    await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+      status: 'available',
+    });
+    await manager.mutation(api.guest_list.assignments.revoke, {assignmentId});
+    await expect(t.mutation(authorizeToken, {token})).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 
   it('idempotently claims a verified-email assignment before page subscription', async () => {
@@ -654,6 +696,121 @@ describe('self-service guest-list assignments', () => {
     });
     expect(view.status).toBe('available');
     if (view.status === 'available') expect(view.guests.page).toHaveLength(1);
+  });
+
+  it('still delivers tickets to guests retained after the assignment is revoked', async () => {
+    const {t, manager, delegate, eventId, delegateId} = await setup();
+    const assignment = await manager.mutation(
+      api.guest_list.assignments.create,
+      {
+        eventId,
+        role: 'staff',
+        displayName: 'Touring Artist',
+        email: 'touring-artist@example.com',
+        userId: delegateId,
+        grantedSlots: 2,
+        idempotencyKey: 'staff-revoked-delivery',
+      },
+    );
+    const added = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access: {kind: 'signedIn', assignmentId: assignment.assignmentId},
+      name: 'Kept Guest',
+      email: 'kept@example.com',
+      idempotencyKey: 'kept',
+    });
+    await manager.mutation(api.guest_list.assignments.revoke, {
+      assignmentId: assignment.assignmentId,
+    });
+
+    const gate = {
+      guestId: added.guest.guestId,
+      assignmentId: assignment.assignmentId,
+      eventId,
+      sourceKind: 'self_service' as const,
+    };
+    await expect(
+      t.query(internal.guest_list.invite_state.canDeliverAutomaticTicket, {
+        ...gate,
+        recipient: 'kept@example.com',
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      t.query(internal.guest_list.invite_state.canDeliverAutomaticTicket, {
+        ...gate,
+        recipient: 'someone-else@example.com',
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('gives a holder their own admission when only another delegate listed their email', async () => {
+    const {t, manager, delegate, eventId, delegateId} = await setup();
+    const first = await manager.mutation(api.guest_list.assignments.create, {
+      eventId,
+      role: 'artist',
+      displayName: 'Touring Artist',
+      email: 'touring-artist@example.com',
+      userId: delegateId,
+      grantedSlots: 2,
+      idempotencyKey: 'artist-a',
+    });
+    const listed = await delegate.mutation(api.guest_list.delegate.addGuest, {
+      access: {kind: 'signedIn', assignmentId: first.assignmentId},
+      name: 'Future Staff',
+      email: 'future-staff@example.com',
+      idempotencyKey: 'listed',
+    });
+    const second = await manager.mutation(api.guest_list.assignments.create, {
+      eventId,
+      role: 'staff',
+      displayName: 'Future Staff',
+      email: 'future-staff@example.com',
+      grantedSlots: 1,
+      idempotencyKey: 'staff-b',
+    });
+    const secondRow = await t.run((ctx) =>
+      ctx.db.get('guestListAssignments', second.assignmentId),
+    );
+    expect(secondRow?.admissionGuestId).toBeDefined();
+    expect(secondRow?.admissionGuestId).not.toBe(listed.guest.guestId);
+
+    // The first delegate removing their guest leaves B's admission in place.
+    await delegate.mutation(api.guest_list.delegate.removeGuest, {
+      access: {kind: 'signedIn', assignmentId: first.assignmentId},
+      guestId: listed.guest.guestId,
+    });
+    const admission = await t.run((ctx) =>
+      ctx.db.get('guests', secondRow!.admissionGuestId!),
+    );
+    expect(admission).toMatchObject({
+      sourceAssignmentId: second.assignmentId,
+      sourceKind: 'assignment_admission',
+    });
+  });
+
+  it('deletes an event’s assignments and counters when the event is deleted', async () => {
+    const {t, manager, eventId} = await setup();
+    await manager.mutation(api.guest_list.assignments.create, {
+      eventId,
+      role: 'artist',
+      displayName: 'Deleted Event Artist',
+      email: 'deleted-event-artist@example.com',
+      grantedSlots: 2,
+      idempotencyKey: 'deleted-event',
+    });
+    await manager.mutation(api.events.management.remove, {id: eventId});
+
+    const remaining = await t.run(async (ctx) => ({
+      event: await ctx.db.get('events', eventId),
+      assignments: await ctx.db
+        .query('guestListAssignments')
+        .withIndex('by_eventId_and_createdAt', (q) => q.eq('eventId', eventId))
+        .take(5),
+      stats: await ctx.db
+        .query('guestListEventStats')
+        .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
+        .take(5),
+    }));
+    expect(remaining).toEqual({event: null, assignments: [], stats: []});
   });
 
   it('blocks delegates from editing or removing a checked-in guest', async () => {
