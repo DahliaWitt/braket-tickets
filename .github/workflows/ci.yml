@@ -16,8 +16,74 @@ permissions:
   contents: read
 
 jobs:
+  tested-tree:
+    name: Tested Tree Check
+    # A develop push made by the merge queue has the same git tree as the queue
+    # PR that just passed the full suites. Find that run and skip the repeat:
+    # lint, unit tests, Stripe contracts, Storybook, and the E2E test step.
+    # `build` and the E2E browser install still run so develop keeps saving the
+    # pnpm store, Angular build, and Playwright caches that every PR restores. A skipped or failed check means "not tested".
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    # A timeout or runner failure here must not fail the run: the other jobs
+    # then run in full, and deploy-preview needs a successful conclusion.
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      already_tested: ${{ steps.check.outputs.already_tested }}
+    steps:
+      - name: Look for a passed merge-queue run of this tree
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+
+          # Prints the commit's tree SHA, or nothing. `gh api` writes the error
+          # body to stdout on a failed request, so only a bare SHA counts.
+          tree_of() {
+            local out
+            out="$(gh api "repos/${REPO}/git/commits/$1" --jq '.tree.sha' 2>/dev/null)" || return 0
+            if [[ "${out}" =~ ^[0-9a-f]{40}$ ]]; then echo "${out}"; fi
+          }
+
+          already_tested=false
+          tree="$(tree_of "${GITHUB_SHA}")"
+
+          if [ -z "${tree}" ]; then
+            reason='Could not read the pushed tree, so CI runs.'
+          else
+            reason="No passed merge-queue run ran E2E on tree ${tree}, so CI runs."
+            # Same-repo queue PRs only: a fork PR never runs E2E.
+            runs="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=50" \
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.REPO and ((.head_branch // "") | startswith("mergify/merge-queue/"))) | "\(.head_sha) \(.id) \(.html_url)"' 2>/dev/null)" || runs=''
+            while read -r sha id url; do
+              if [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] && [ "$(tree_of "${sha}")" = "${tree}" ]; then
+                # A queue run skips E2E for changes its gate ignores (docs,
+                # E2E seed helpers). Those still get one E2E run here.
+                e2e="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
+                  --jq '.jobs[] | select(.name == "E2E Tests") | .conclusion' 2>/dev/null)" || e2e=''
+                if [ "${e2e}" = 'success' ]; then
+                  already_tested=true
+                  reason="Tree ${tree} already passed CI in the merge queue: ${url}"
+                  break
+                fi
+              fi
+            done <<< "${runs}"
+          fi
+
+          echo "${reason}"
+          echo "${reason}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "already_tested=${already_tested}" >> "${GITHUB_OUTPUT}"
+
   lint:
     name: Lint + Typecheck (ESLint + tsc)
+    needs: [tested-tree]
+    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -60,6 +126,8 @@ jobs:
 
   test:
     name: Unit Tests
+    needs: [tested-tree]
+    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -84,7 +152,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Unit tests (CI scripts)
-        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/lib/mirror-directory.test.ts scripts/check-ifttt-diff.test.ts
+        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/run-affected-e2e.test.ts scripts/lib/mirror-directory.test.ts scripts/check-ifttt-diff.test.ts
       - name: Unit tests (frontend)
         id: frontend_tests
         # On normal PRs targeting develop, runs affected specs via `vitest related`
@@ -150,7 +218,9 @@ jobs:
 
   stripe-contracts:
     name: Stripe Sandbox Contracts
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+    # `needs.lint.result` is spelled out because the implicit success() also
+    # fails on the skipped `tested-tree` job upstream of lint.
+    if: ${{ !cancelled() && needs.lint.result == 'success' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # Gated on lint to conserve Stripe sandbox API quota on obviously-broken pushes.
@@ -278,6 +348,8 @@ jobs:
 
   storybook:
     name: Build Storybook
+    needs: [tested-tree]
+    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -309,12 +381,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Intentionally no `needs:` on lint/test/build — E2E starts in parallel with
-    # the fan-out so PR wall-clock is max(fan-out, e2e), not their sum. A PR push
-    # that fails lint may waste one E2E run, bounded by cancel-in-progress on
-    # re-push (PR events only). develop/main pushes are pre-validated: the strict
-    # up-to-date requirement means the merged state already passed full CI.
+    # the fan-out so wall-clock is max(fan-out, e2e), not their sum.
+    #
+    # Two tiers (scripts/run-affected-e2e.ts): ordinary PRs to develop run the
+    # @smoke tests on Chromium and Mobile Chrome for an app change, plus any
+    # specs they changed.
+    # Merge-queue PRs, PRs to main, and branch pushes run the whole suite for
+    # any change that can affect the app, so the full suite gates each merge.
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
+      grep: ${{ steps.check.outputs.grep }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -335,8 +411,10 @@ jobs:
     # Isolated on 4 vCPU is slower than the self-hosted box; give headroom over
     # the old 15-min ceiling. Tune down once real durations are known.
     timeout-minutes: 30
-    needs: [e2e-check]
-    if: ${{ needs.e2e-check.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+    needs: [tested-tree, e2e-check]
+    # `!cancelled()` because the implicit success() fails while `tested-tree`
+    # is skipped, which is every run except develop pushes.
+    if: ${{ !cancelled() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     # Never expose production environment secrets to pull_request workflows.
     # PR E2E runs always use development secrets; production is only for direct main pushes.
     environment:
@@ -375,12 +453,16 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Enable Angular build cache on CI
+        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
         # build:e2e runs `ng build`, whose cache the CLI disables under CI by
         # default. Enable it for this job so the restored .angular/cache is used.
         working-directory: ./frontend
         run: pnpm exec ng config cli.cache.environment all
 
       - name: Restore Angular build cache
+        # Skipped with the tests: without a build, the post step would save a
+        # stale restored cache under the new lockfile key.
+        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: frontend/.angular/cache
@@ -389,8 +471,15 @@ jobs:
             angular-e2e-${{ runner.os }}-
 
       - name: Run E2E tests
-        run: npx tsx scripts/e2e.ts --build
+        # On an already-tested develop push this job only refreshes the
+        # Playwright browser cache above.
+        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
+        # E2E_GREP is empty for a whole-suite run. An ordinary PR sets it and
+        # runs on Chromium plus the @smoke tests on Mobile Chrome; the merge
+        # queue covers WebKit and Mobile Safari.
+        run: npx tsx scripts/e2e.ts --build ${E2E_GREP:+--project=chromium "--project=Mobile Chrome" --grep "${E2E_GREP}"}
         env:
+          E2E_GREP: ${{ needs.e2e-check.outputs.grep }}
           # Safety defaults: E2E must target a local ephemeral Convex backend.
           # e2e.ts will replace these with per-run ephemeral ports.
           CONVEX_URL: http://127.0.0.1:3210
@@ -416,7 +505,7 @@ jobs:
           retention-days: 3
 
       - name: Upload HTML report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report

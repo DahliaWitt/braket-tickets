@@ -1,6 +1,8 @@
 import {execFileSync, execSync} from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import {fileURLToPath} from 'url';
+import {fullSuiteReason} from './lib/ci-tier';
 import {resolveValidationBaseRef} from './lib/validation-base';
 
 // Configuration
@@ -14,6 +16,11 @@ const GLOBAL_TRIGGERS: string[] = [
   'angular.json',
   'playwright.config.ts',
 ];
+// The E2E suite's own config. A change here runs every spec in both tiers.
+const E2E_SUITE_CONFIG = 'frontend/playwright.config.ts';
+// Spec paths are passed to a shell by the CI `e2e` job, so anything outside
+// this shape runs the whole suite instead.
+const SAFE_SPEC_PATTERN = /^e2e\/[\w./-]+\.e2e-spec\.ts$/;
 const IGNORE_PATTERNS: string[] = [
   '.md',
   'docs/',
@@ -213,14 +220,38 @@ function getChangedFiles(): string[] {
 interface DetermineTestsResult {
   runAll: boolean;
   specs: string[];
+  /** `pr` tier only: the app changed, so run the `@smoke` tests. */
+  smoke: boolean;
+}
+
+/**
+ * `full`: any change that can affect the app runs the whole suite. Merge-queue
+ * PRs, PRs to `main`, branch pushes, and local runs use it.
+ * `pr`: ordinary PRs to `develop` run the `@smoke` tests for an app change,
+ * plus any specs the PR changed. The merge queue runs the whole suite before
+ * anything merges.
+ */
+export type E2eTier = 'full' | 'pr';
+
+export function resolveE2eTier(env: NodeJS.ProcessEnv = process.env): E2eTier {
+  const reason = fullSuiteReason({
+    eventName: env['GITHUB_EVENT_NAME']?.trim() || undefined,
+    baseRef: env['GITHUB_BASE_REF']?.trim() || undefined,
+    headRef: env['GITHUB_HEAD_REF']?.trim() || undefined,
+  });
+  return reason === null ? 'pr' : 'full';
 }
 
 /**
  * Determine which tests to run
  */
-function determineTests(changedFiles: string[]): DetermineTestsResult {
+export function determineTests(
+  changedFiles: string[],
+  tier: E2eTier = 'full',
+): DetermineTestsResult {
   const specsToRun = new Set<string>();
   let runAll = false;
+  let smoke = false;
 
   console.log('Changed files:');
   changedFiles.forEach((f) => console.log(` - ${f}`));
@@ -245,14 +276,29 @@ function determineTests(changedFiles: string[]): DetermineTestsResult {
       continue;
     }
 
-    // 3. Global triggers
+    // 3. E2E suite config
+    if (file === E2E_SUITE_CONFIG) {
+      console.log(`E2E config changed: ${file} -> Running ALL tests`);
+      runAll = true;
+      break;
+    }
+
+    // 4. App changes on an ordinary PR run the smoke tests. The merge queue
+    // runs the whole suite.
+    if (tier === 'pr' && !file.startsWith(E2E_DIR)) {
+      console.log(`Not an E2E suite file: ${file} -> Running smoke tests`);
+      smoke = true;
+      continue;
+    }
+
+    // 5. Global triggers
     if (GLOBAL_TRIGGERS.some((t) => file.startsWith(t) || file === t)) {
       console.log(`Global trigger found: ${file} -> Running ALL tests`);
       runAll = true;
       break;
     }
 
-    // 4. E2E specs changed directly
+    // 6. E2E specs changed directly
     if (file.startsWith(E2E_DIR) && file.endsWith('.e2e-spec.ts')) {
       // Standardize path relative to project root
       // The e2e.ts passes files to playwright.
@@ -265,25 +311,42 @@ function determineTests(changedFiles: string[]): DetermineTestsResult {
       // Usually `playwright test e2e/foo.spec.ts` works if inside frontend dir.
       // So I should strip 'frontend/' prefix.
       const relativeSpec = path.relative('frontend', file);
+      if (!SAFE_SPEC_PATTERN.test(relativeSpec)) {
+        console.log(`Unusual spec path: ${file} -> Running ALL tests`);
+        runAll = true;
+        break;
+      }
       specsToRun.add(relativeSpec);
       console.log(`Spec modified: ${file} -> Running ${relativeSpec}`);
       continue;
     }
 
-    // 5. Other files in E2E dir (helpers, etc)
+    // 7. Other files in E2E dir (helpers, etc)
     if (file.startsWith(E2E_DIR)) {
       console.log(`E2E utility changed: ${file} -> Running ALL tests`);
       runAll = true;
       break;
     }
 
-    // 6. Unknown file
+    // 8. Unknown file
     console.log(`Unknown file impact: ${file} -> Running ALL tests`);
     runAll = true;
     break;
   }
 
-  return {runAll, specs: Array.from(specsToRun)};
+  return {runAll, specs: Array.from(specsToRun), smoke};
+}
+
+/**
+ * Playwright `--grep` pattern for a `pr` tier run: the `@smoke` tests and every
+ * test in the changed specs. Playwright matches it against the spec path too.
+ * Returns '' when there is nothing to narrow to.
+ */
+export function prTierGrep(specs: string[], smoke: boolean): string {
+  const specPatterns = specs.map((spec) =>
+    spec.replace(/^e2e\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  );
+  return [...(smoke ? ['@smoke'] : []), ...specPatterns].join('|');
 }
 
 function shellQuote(value: string): string {
@@ -319,63 +382,89 @@ function getUncommittedFiles(): string[] {
 }
 
 // Execution
-const committedChanges = getChangedFiles();
-const uncommittedChanges = getUncommittedFiles();
-const changedFiles = Array.from(
-  new Set([...committedChanges, ...uncommittedChanges]),
-);
+function main(): void {
+  const committedChanges = getChangedFiles();
+  const uncommittedChanges = getUncommittedFiles();
+  const changedFiles = Array.from(
+    new Set([...committedChanges, ...uncommittedChanges]),
+  );
 
-if (changedFiles.length === 0) {
-  console.log('No relevant changes detected. Skipping E2E tests.');
-  process.exit(0);
-}
-
-const {runAll, specs} = determineTests(changedFiles);
-
-// --check-only: output whether E2E should run, then exit (no test execution)
-if (process.argv.includes('--check-only')) {
-  const shouldRun = runAll || specs.length > 0;
-  const outputFile = process.env['GITHUB_OUTPUT'];
-  if (outputFile) {
-    fs.appendFileSync(outputFile, `should_run=${String(shouldRun)}\n`);
+  if (changedFiles.length === 0) {
+    console.log('No relevant changes detected. Skipping E2E tests.');
+    process.exit(0);
   }
-  console.log(`E2E check: should_run=${String(shouldRun)}`);
-  process.exit(0);
-}
 
-if (!runAll && specs.length === 0) {
-  console.log('Only ignored files changed (docs, etc). Skipping E2E tests.');
-  process.exit(0);
-}
+  const tier = resolveE2eTier();
+  console.log(`E2E tier: ${tier}`);
+  const selection = determineTests(changedFiles, tier);
+  const runAll = selection.runAll;
+  // A deleted spec is still in the diff. Passing it to Playwright fails the run.
+  const specs = selection.specs.filter((spec) =>
+    fs.existsSync(path.join('frontend', spec)),
+  );
 
-// Construct command
-let finalCmd = 'npx tsx scripts/e2e.ts --build';
-const executionLabel = runAll
-  ? 'Running ALL E2E tests'
-  : `Running AFFECTED E2E tests: ${specs.join(', ')}`;
-
-if (!runAll) {
-  finalCmd += ` ${specs.map(shellQuote).join(' ')}`;
-}
-
-try {
-  // Use stdio inherit to show output
-  if (process.argv.includes('--dry-run')) {
-    console.log(`[DRY RUN] Would execute: ${finalCmd}`);
-  } else {
-    console.log(executionLabel);
-    execSync(finalCmd, {stdio: 'inherit'});
+  // --check-only: output whether E2E should run, then exit (no test execution)
+  if (process.argv.includes('--check-only')) {
+    // `grep` is empty when the whole suite must run. Only the `pr` tier
+    // narrows a CI run.
+    const grep =
+      tier === 'pr' && !runAll ? prTierGrep(specs, selection.smoke) : '';
+    const shouldRun = runAll || specs.length > 0 || selection.smoke;
+    const outputFile = process.env['GITHUB_OUTPUT'];
+    if (outputFile) {
+      fs.appendFileSync(
+        outputFile,
+        `should_run=${String(shouldRun)}\ngrep=${grep}\n`,
+      );
+    }
+    console.log(
+      `E2E check: should_run=${String(shouldRun)} runAll=${String(runAll)} grep=${grep}`,
+    );
+    process.exit(0);
   }
-} catch (e: unknown) {
-  // Exit with the error code from the test run
-  if (!process.argv.includes('--dry-run')) {
-    const exitCode =
-      e !== null &&
-      typeof e === 'object' &&
-      'status' in e &&
-      typeof (e as {status: unknown}).status === 'number'
-        ? (e as {status: number}).status
-        : 1;
-    process.exit(exitCode);
+
+  if (!runAll && specs.length === 0) {
+    console.log('Only ignored files changed (docs, etc). Skipping E2E tests.');
+    process.exit(0);
   }
+
+  // Construct command
+  let finalCmd = 'npx tsx scripts/e2e.ts --build';
+  const executionLabel = runAll
+    ? 'Running ALL E2E tests'
+    : `Running AFFECTED E2E tests: ${specs.join(', ')}`;
+
+  if (!runAll) {
+    finalCmd += ` ${specs.map(shellQuote).join(' ')}`;
+  }
+
+  try {
+    // Use stdio inherit to show output
+    if (process.argv.includes('--dry-run')) {
+      console.log(`[DRY RUN] Would execute: ${finalCmd}`);
+    } else {
+      console.log(executionLabel);
+      execSync(finalCmd, {stdio: 'inherit'});
+    }
+  } catch (e: unknown) {
+    // Exit with the error code from the test run
+    if (!process.argv.includes('--dry-run')) {
+      const exitCode =
+        e !== null &&
+        typeof e === 'object' &&
+        'status' in e &&
+        typeof (e as {status: unknown}).status === 'number'
+          ? (e as {status: number}).status
+          : 1;
+      process.exit(exitCode);
+    }
+  }
+}
+
+const isEntrypoint =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntrypoint) {
+  main();
 }
