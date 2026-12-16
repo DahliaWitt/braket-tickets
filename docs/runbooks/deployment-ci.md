@@ -16,6 +16,7 @@ Source of truth:
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/skills-update.yml`
 - `.github/mergify.yml`
 - `.github/renovate.json`
 - `ops/docker-compose.yml`
@@ -26,6 +27,7 @@ Jump to:
 - [Fix Release Please automation](#fix-release-please-automation)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
+- [Vendored agent skills updates](#vendored-agent-skills-updates)
 - [Check self-hosted runner capacity](#check-self-hosted-runner-capacity)
 - [Explain why a deploy was skipped](#explain-why-a-deploy-was-skipped)
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
@@ -43,6 +45,7 @@ Jump to:
 | `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                                  |
 | `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-observability`, `record-deployment`, `publish-release` |
 | `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `deploy-observability-dev`, `record-deployment`    |
+| `Skills Update`            | Mondays 15:00 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                        |
 
 PRs do not deploy. Automatic deploys use `workflow_run` and only pass `deploy-context` after a successful branch-push CI run on `main` or `develop`. Pull request CI completions cannot pass the deploy-context event guard.
 
@@ -136,6 +139,40 @@ Dependency updates run via the Mend Renovate GitHub App configured in [`.github/
 ```bash
 pnpm --package=renovate dlx renovate-config-validator --strict
 ```
+
+## Vendored agent skills updates
+
+Renovate has no manager for `skills-lock.json`, so the `Skills Update` workflow ([`.github/workflows/skills-update.yml`](../../.github/workflows/skills-update.yml)) keeps the vendored skills in `.agents/skills/` current. `.claude/skills` is a symlink to `.agents/skills`.
+
+- **Schedule:** Mondays at 15:00 UTC (07:00 PST, 08:00 PDT), inside Renovate's `before 9am on monday` window. Run it by hand from the Actions tab or with `gh workflow run skills-update.yml --ref develop`.
+- **What it runs:** the third-party action `iyaki/skills-update`, pinned by commit SHA to v1.0.1. The workflow replaces the action's default `npx` command with `pnpm dlx skills@<SKILLS_CLI_VERSION> update -p -y`. That command updates every project entry in `skills-lock.json`, so the workflow keeps no list of skills. The CLI version is pinned in the workflow's `SKILLS_CLI_VERSION` env value, and Renovate does not track it.
+- **Path allowlist:** the action commits only `skills-lock.json` and `.agents/skills/**`. If the update touches any other path, the run fails and opens no PR.
+- **Security audit:** the CLI checks each update against the skills.sh audits and prints flagged skills with review links. It still installs a flagged update under `-y`. The action sets `DISABLE_TELEMETRY` and `DO_NOT_TRACK`, which also turn the audit off, so the workflow unsets both for the CLI. That also turns on the CLI's anonymous usage telemetry to skills.sh.
+- **Output:** each run writes the CLI output to the job summary. When files change, the run pushes the rolling branch `chore/skills-update` and opens or updates one PR against `develop` titled `chore(skills): update vendored agent skills`, with the `dependencies` label. The PR body links the run and includes the CLI output.
+- **Rolling branch:** the action pushes without `--force`. While an update PR is open, the workflow adds new commits on top of its branch. When no update PR is open, it deletes any leftover `chore/skills-update` branch first, because the repo does not delete head branches on merge.
+
+### Review an update PR
+
+Skill text is prompt content that agents execute, so every update PR needs a human review. Never auto-merge it.
+
+1. Read the full diff, especially changed `SKILL.md` files and new commands, URLs, or tool permissions.
+2. Check the audit warnings in the PR body's CLI output and follow the review link for each flagged skill.
+3. Close and reopen the PR to start CI. GitHub does not trigger workflows for PRs opened or pushed with `GITHUB_TOKEN`, so the required checks never start on their own. Do this again after each later bot push.
+4. Approve and queue it. The author is `github-actions[bot]`, so Mergify's external-PR protection requires one approving review, and the branch is not in Renovate's `auto_merge_conditions`.
+
+To reject an update, close the PR. The next run deletes the branch and opens a fresh PR from `develop`, so the rejected change comes back every week until the skill is removed from `skills-lock.json`.
+
+The first CLI write migrates `skills-lock.json` from version 1 to version 2 and rewrites the whole file. It sorts each entry's keys and recomputes every `computedHash`. It blanks the hash of any skill whose installed files no longer match the version 1 hash.
+
+### Skills the workflow cannot update
+
+`skills update` only updates lock entries that record a `skillPath`. It lists every other entry under "cannot be updated automatically (installed before skillPath tracking)" in the job summary. List those entries with:
+
+```bash
+jq -r '.skills | to_entries[] | select(.value.skillPath == null) | .key' skills-lock.json
+```
+
+To make an entry updatable, reinstall it in a reviewed PR with the pinned CLI, for example `pnpm dlx skills@1.10.1 add angular/skills --skill angular-developer -y`. This installs the latest upstream version and records `skillPath` and `commit`. Check `pnpm dlx skills@1.10.1 add <source> --list` first: an upstream repo may have renamed, merged, or moved its skills.
 
 ## Check self-hosted runner capacity
 
