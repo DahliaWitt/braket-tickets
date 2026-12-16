@@ -1481,6 +1481,41 @@ const schemaTables = {
     .index('by_source', ['source', 'sourceId'])
     .index('by_failedAt', ['failedAt']),
 
+  /**
+   * Per-order high-water mark of the cumulative refunded total (cents)
+   * already confirmed to the buyer by refund confirmation emails.
+   * `charge.refunded` reports Stripe's cumulative total at event time, so an
+   * out-of-order webhook for an earlier refund carries a smaller total than
+   * one already applied; comparing against this mark (not only the ledger's
+   * sum of individual refunds) keeps that late webhook from emailing a
+   * phantom amount. One row per refunded order.
+   */
+  refundConfirmationWatermarks: defineTable({
+    orderId: v.id('ticket_orders'),
+    confirmedCumulativeCents: v.number(),
+  }).index('by_orderId', ['orderId']),
+
+  /**
+   * Refund confirmation emails whose enqueue failed inside the refund state
+   * application. The refund itself still commits (it must converge with the
+   * already-accepted Stripe refund), so the rendered email is parked here and
+   * retried by the `retry pending refund confirmations` cron until it
+   * enqueues or exhausts its attempts. Rows are deleted once enqueued.
+   */
+  refundConfirmationRetries: defineTable({
+    orderId: v.id('ticket_orders'),
+    dedupKey: v.string(),
+    sourceId: v.string(),
+    recipient: v.string(),
+    subject: v.string(),
+    html: v.string(),
+    attempts: v.number(),
+    lastError: v.string(),
+    lastFailedAt: v.number(),
+  })
+    .index('by_dedupKey', ['dedupKey'])
+    .index('by_attempts', ['attempts']),
+
   emailDeliveries: defineTable({
     emailId: v.string(),
     resendId: v.optional(v.string()),

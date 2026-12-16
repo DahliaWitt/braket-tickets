@@ -1,0 +1,69 @@
+import {v} from 'convex/values';
+import {internalMutation} from '../_generated/server';
+import {logger} from '../lib/logger';
+import {
+  REFUND_CONFIRMATION_MAX_ATTEMPTS,
+  guardAndEnqueueRefundConfirmation,
+} from '../lib/orders/refund_confirmation';
+
+const RETRY_BATCH_SIZE = 25;
+
+/**
+ * Re-enqueue refund confirmations parked by `applyExternalRefundHandler`
+ * after an in-transaction enqueue failure. Runs from the
+ * `retry pending refund confirmations` cron. Each row is re-guarded on its
+ * original dedup key, so a confirmation that went out by another path is
+ * dropped instead of sent twice.
+ *
+ * Pass `retryId` to force one row through regardless of its attempt count
+ * (operator recovery for rows that exhausted the automatic attempts).
+ */
+export const retryPendingRefundConfirmations = internalMutation({
+  args: {retryId: v.optional(v.id('refundConfirmationRetries'))},
+  returns: v.object({enqueued: v.number(), failed: v.number()}),
+  handler: async (ctx, args) => {
+    const rows = args.retryId
+      ? [await ctx.db.get('refundConfirmationRetries', args.retryId)].filter(
+          (row) => row !== null,
+        )
+      : await ctx.db
+          .query('refundConfirmationRetries')
+          .withIndex('by_attempts', (q) =>
+            q.lt('attempts', REFUND_CONFIRMATION_MAX_ATTEMPTS),
+          )
+          .take(RETRY_BATCH_SIZE);
+
+    let enqueued = 0;
+    let failed = 0;
+    for (const row of rows) {
+      const {result, error} = await guardAndEnqueueRefundConfirmation(ctx, {
+        orderId: row.orderId,
+        dedupKey: row.dedupKey,
+        sourceId: row.sourceId,
+        recipient: row.recipient,
+        subject: row.subject,
+        html: row.html,
+      });
+      if (result !== 'failed') {
+        await ctx.db.delete('refundConfirmationRetries', row._id);
+        if (result === 'enqueued') enqueued += 1;
+        continue;
+      }
+      failed += 1;
+      const attempts = row.attempts + 1;
+      await ctx.db.patch('refundConfirmationRetries', row._id, {
+        attempts,
+        lastError: error ?? 'unknown enqueue error',
+        lastFailedAt: Date.now(),
+      });
+      if (attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS) {
+        logger.error(
+          'payments',
+          'Refund confirmation retries exhausted; operator action required',
+          {retryId: row._id, orderId: row.orderId, sourceId: row.sourceId},
+        );
+      }
+    }
+    return {enqueued, failed};
+  },
+});

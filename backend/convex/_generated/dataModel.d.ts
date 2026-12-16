@@ -1401,6 +1401,61 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
+  refundConfirmationRetries: {
+    document: {
+      attempts: number;
+      dedupKey: string;
+      html: string;
+      lastError: string;
+      lastFailedAt: number;
+      orderId: Id<"ticket_orders">;
+      recipient: string;
+      sourceId: string;
+      subject: string;
+      _id: Id<"refundConfirmationRetries">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "attempts"
+      | "dedupKey"
+      | "html"
+      | "lastError"
+      | "lastFailedAt"
+      | "orderId"
+      | "recipient"
+      | "sourceId"
+      | "subject";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_attempts: ["attempts", "_creationTime"];
+      by_dedupKey: ["dedupKey", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
+  refundConfirmationWatermarks: {
+    document: {
+      confirmedCumulativeCents: number;
+      orderId: Id<"ticket_orders">;
+      _id: Id<"refundConfirmationWatermarks">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "confirmedCumulativeCents"
+      | "orderId";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_orderId: ["orderId", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
   resale_listings: {
     document: {
       buyerId?: Id<"users">;

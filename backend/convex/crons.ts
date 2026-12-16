@@ -72,6 +72,22 @@ crons.interval(
 );
 
 /**
+ * Retry Pending Refund Confirmations
+ *
+ * Runs every 15 minutes to re-enqueue refund confirmation emails whose
+ * enqueue failed during refund state application. Rows stop being retried
+ * after REFUND_CONFIRMATION_MAX_ATTEMPTS and stay for operator recovery.
+ *
+ * @see convex/orders/refund_confirmation_retries.ts
+ */
+crons.interval(
+  'retry pending refund confirmations',
+  {minutes: 15},
+  internal.orders.refund_confirmation_retries.retryPendingRefundConfirmations,
+  {},
+);
+
+/**
  * Send Daily Vetting Digest Emails
  *
  * Runs every hour to send digest emails to community admins who have configured

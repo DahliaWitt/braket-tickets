@@ -36,7 +36,10 @@ Refund confirmations use `source: 'refund'` and are deduplicated with an
 `emailDedup` key of
 `refund-confirmation-{orderId}-{stripeRefundId|zero}-tickets-{N}`;
 see [payments.md](payments.md#buyer-refund-confirmation-email) for the
-end-to-end behavior.
+end-to-end behavior. A refund confirmation whose enqueue failed is parked
+in `refundConfirmationRetries` and retried by the `retry pending refund
+confirmations` cron; payments.md covers forcing a retry for rows that
+exhausted their attempts.
 
 Start with these checks:
 

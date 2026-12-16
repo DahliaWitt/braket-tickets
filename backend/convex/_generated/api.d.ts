@@ -5484,6 +5484,14 @@ export declare const internal: {
         }
       >;
     };
+    refund_confirmation_retries: {
+      retryPendingRefundConfirmations: FunctionReference<
+        "mutation",
+        "internal",
+        { retryId?: Id<"refundConfirmationRetries"> },
+        { enqueued: number; failed: number }
+      >;
+    };
   };
   payments: {
     refunds: {

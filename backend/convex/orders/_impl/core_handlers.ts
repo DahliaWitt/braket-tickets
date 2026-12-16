@@ -45,8 +45,12 @@ import {
   generateStripeIdempotencyKey,
 } from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
-import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
-import {guardEmailDedup, releaseEmailDedup} from '../../lib/email_dedup';
+import {
+  advanceRefundConfirmationWatermark,
+  guardAndEnqueueRefundConfirmation,
+  loadRefundConfirmationWatermark,
+  parkRefundConfirmationForRetry,
+} from '../../lib/orders/refund_confirmation';
 import {takeFromQuery} from '../../lib/query_scan';
 import {emailReplyTo} from '../../lib/resend_component';
 import {refundConfirmationTemplate} from '../../email/templates';
@@ -1062,33 +1066,41 @@ export async function applyExternalRefundHandler(
   }
 
   // Buyer confirmation (CUJ 6.9 step 5). Only when this application actually
-  // moved money back or cancelled tickets — reruns of an already-applied
+  // confirmed new money or cancelled tickets — reruns of an already-applied
   // refund (action retries after an unacknowledged commit, duplicate or
-  // out-of-order webhook echoes) compute refundDelta === 0 and an empty
-  // ticketsToRefund and skip. Money-only refunds matching an in-flight
-  // resale seller payout are also suppressed: seller proceeds are paid as a
-  // Stripe refund against the seller's original order, and when that
-  // `charge.refunded` webhook races ahead of the resale settlement's
-  // financial event, the amount-matched in-flight listing is the only
-  // signal that the "refund" is really a sale payout — without it the
-  // seller would race-dependently get a confusing refund confirmation for
-  // a successful sale. Enqueued inside this transaction so the
-  // confirmation commits atomically with the refund state; delivery itself
-  // runs out-of-band and can never roll back the accepted Stripe refund.
+  // out-of-order webhook echoes) confirm nothing new and skip. Money-only
+  // refunds explained by in-flight resale seller payouts are also
+  // suppressed: seller proceeds are paid as a Stripe refund against the
+  // seller's original order, and when that `charge.refunded` webhook races
+  // ahead of the resale settlement's financial event, the in-flight
+  // listings are the only signal that the "refund" is really a sale payout.
+  // Enqueued inside this transaction so the confirmation commits atomically
+  // with the refund state; delivery itself runs out-of-band and can never
+  // roll back the accepted Stripe refund.
   //
-  // The email reports the STATE TRANSITION this application performed —
-  // refundDelta (not the individual refund's ledger amount) plus the
-  // tickets cancelled here — so out-of-order webhook delivery still yields
-  // one coherent message: if the second of two partial refunds arrives
-  // first, its email carries the full cumulative delta and both tickets,
-  // and the late first refund (no remaining delta) sends nothing.
+  // The email reports the STATE TRANSITION this application performed: the
+  // newly-confirmed cumulative amount plus the tickets cancelled here. The
+  // ledger sum alone cannot measure "newly confirmed": it holds individual
+  // refund amounts, while `charge.refunded` reports Stripe's cumulative
+  // total at event time. When the later of two unequal partial refunds
+  // arrives first, its cumulative already covers the earlier refund, and
+  // the late webhook for the earlier refund would otherwise compute a
+  // phantom delta (cumulative minus a ledger that lacks it). The per-order
+  // confirmation watermark records the highest cumulative total already
+  // confirmed, so the late webhook confirms nothing new and sends nothing.
+  const confirmedBefore = Math.max(
+    previousRefundedAmount,
+    await loadRefundConfirmationWatermark(ctx, order._id),
+  );
+  const confirmedDelta = Math.max(0, nextRefundedAmount - confirmedBefore);
+  await advanceRefundConfirmationWatermark(ctx, order._id, nextRefundedAmount);
   const shouldSendConfirmation =
     ticketsToRefund.length > 0 ||
-    (refundDelta > 0 &&
+    (confirmedDelta > 0 &&
       !(await matchesInFlightResaleSellerPayout(
         ctx,
         orderTickets,
-        refundDelta,
+        confirmedDelta,
       )));
   if (shouldSendConfirmation) {
     event ??= await ctx.db.get('events', order.eventId);
@@ -1101,7 +1113,7 @@ export async function applyExternalRefundHandler(
       // cancelled the valid tickets) sends corrective copy instead of
       // being suppressed as a duplicate.
       refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${alreadyRefundedCount + ticketsToRefund.length}`,
-      refundedAmountCents: refundDelta,
+      refundedAmountCents: confirmedDelta,
       ticketsRefunded: ticketsToRefund.length,
       // Paid orders are "complete" once every cent is back, even if a
       // checked-in ticket survives; free orders (no money to measure) are
@@ -1127,20 +1139,26 @@ export async function applyExternalRefundHandler(
 const RESALE_LISTING_SCAN_LIMIT = 20;
 
 /**
- * True when this money-only refund amount matches an in-flight resale
- * seller payout for one of the order's tickets. Used to recognize
+ * True when this money-only refund delta is fully explained by in-flight
+ * resale seller payouts on the order's tickets. Used to recognize
  * seller-payout refunds arriving via `charge.refunded` before the resale
  * settlement records its financial event (after settlement, the ledger
- * early-return handles it). Requires status 'completed' with an unsettled
- * sellerRefundState AND an exact sellerRefundAmountCents match, so genuine
- * external refunds on orders with historical resale activity still email —
- * only the payout itself is suppressed.
+ * early-return handles it). Only listings with status 'completed' and an
+ * unsettled sellerRefundState count, so genuine external refunds on orders
+ * with settled resale history still email.
+ *
+ * `charge.refunded` totals are cumulative, so when two payouts for the same
+ * seller order are both unseen (or their webhooks arrive out of order), one
+ * application's delta is the SUM of several payouts. The delta is therefore
+ * matched against every non-empty subset of the in-flight payout amounts,
+ * not just a single listing's amount.
  */
 async function matchesInFlightResaleSellerPayout(
   ctx: MutationCtx,
   orderTickets: Array<Doc<'tickets'>>,
   refundAmountCents: number,
 ): Promise<boolean> {
+  const inFlightPayoutAmounts: Array<number> = [];
   for (const ticket of orderTickets) {
     const listings = await takeFromQuery(
       ctx.db
@@ -1149,13 +1167,37 @@ async function matchesInFlightResaleSellerPayout(
         .order('desc'),
       RESALE_LISTING_SCAN_LIMIT,
     );
-    const matched = listings.some(
-      (listing) =>
+    for (const listing of listings) {
+      if (
         listing.status === 'completed' &&
         listing.sellerRefundState !== 'completed' &&
-        listing.sellerRefundAmountCents === refundAmountCents,
-    );
-    if (matched) return true;
+        listing.sellerRefundAmountCents !== undefined &&
+        listing.sellerRefundAmountCents > 0
+      ) {
+        inFlightPayoutAmounts.push(listing.sellerRefundAmountCents);
+      }
+    }
+  }
+  return isSubsetSum(inFlightPayoutAmounts, refundAmountCents);
+}
+
+/**
+ * True when some non-empty subset of `amounts` sums exactly to `target`.
+ * Reachable sums above `target` are discarded, so the working set is bounded
+ * by both 2^n and `target`; n is the order's in-flight payout count, which is
+ * at most its ticket count.
+ */
+function isSubsetSum(amounts: Array<number>, target: number): boolean {
+  if (target <= 0) return false;
+  let reachable = new Set<number>([0]);
+  for (const amount of amounts) {
+    const next = new Set(reachable);
+    for (const sum of reachable) {
+      const candidate = sum + amount;
+      if (candidate === target) return true;
+      if (candidate < target) next.add(candidate);
+    }
+    reachable = next;
   }
   return false;
 }
@@ -1177,11 +1219,12 @@ async function matchesInFlightResaleSellerPayout(
  * 1. Resolve + render (no side effects) — errors log and skip; the slot is
  *    never consumed.
  * 2. Guard, then enqueue — an enqueue error releases the just-inserted
- *    dedup row in the same transaction, so the refund still commits and
- *    the confirmation stays manually re-sendable (see
- *    docs/runbooks/email-delivery.md). Delivery failures downstream of a
- *    successful enqueue are recorded in emailDeliveryFailures via the
- *    critical-delivery pipeline.
+ *    dedup row in the same transaction and parks the rendered email in
+ *    `refundConfirmationRetries`, so the refund still commits and the
+ *    `retry pending refund confirmations` cron re-sends it after the refund
+ *    state has converged. Delivery failures downstream of a successful
+ *    enqueue are recorded in emailDeliveryFailures via the critical-delivery
+ *    pipeline.
  */
 async function sendRefundConfirmationEmail(
   ctx: MutationCtx,
@@ -1256,32 +1299,26 @@ async function sendRefundConfirmationEmail(
     return;
   }
 
-  const alreadySent = await guardEmailDedup(ctx, dedupKey);
-  if (alreadySent) return;
-
-  try {
-    await enqueueEmailDelivery(
+  const rendered = {
+    orderId: order._id,
+    dedupKey,
+    sourceId: `${order._id}:${args.refundDiscriminator}`,
+    recipient,
+    subject,
+    html,
+  };
+  const {result, error} = await guardAndEnqueueRefundConfirmation(
+    ctx,
+    rendered,
+  );
+  if (result === 'failed') {
+    // The helper already released the dedup key in this transaction; park
+    // the rendered email so the retry cron sends it after the refund state
+    // commits.
+    await parkRefundConfirmationForRetry(
       ctx,
-      {to: recipient, subject, html},
-      {
-        source: 'refund',
-        sourceId: `${order._id}:${args.refundDiscriminator}`,
-        recipient,
-        critical: true,
-      },
-    );
-  } catch (error) {
-    // Same-transaction compensation: keep the refund state applied while
-    // freeing the dedup key so the confirmation remains re-sendable.
-    await releaseEmailDedup(ctx, dedupKey);
-    logger.error(
-      'payments',
-      'Refund confirmation enqueue failed; refund state is unaffected and the dedup slot was released',
-      {
-        orderId: order._id,
-        refundDiscriminator: args.refundDiscriminator,
-        error,
-      },
+      rendered,
+      error ?? 'unknown enqueue error',
     );
   }
 }

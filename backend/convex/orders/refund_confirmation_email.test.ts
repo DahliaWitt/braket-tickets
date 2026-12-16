@@ -440,6 +440,54 @@ describe('refund confirmation emails', () => {
     );
   });
 
+  it('a late webhook for an unequal earlier partial refund sends no phantom email', async () => {
+    const t = convexTest();
+    const buyerEmail = 'unequal-ooo-buyer@example.com';
+    const buyerId = await createUser(t, 'Unequal OOO Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Unequal Order Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'unequal_ooo',
+    });
+
+    // Refund A ($15) then refund B ($10) exist in Stripe; B's webhook
+    // (cumulative $25) arrives first and confirms $25. The ledger records
+    // only B's individual $10.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_unequal_b',
+      ledgerRefundAmountCents: 1000,
+    });
+    // A genuinely new refund C ($5, cumulative $30) arrives next. Measured
+    // against the ledger alone ($10) it would claim $20; against the
+    // confirmed $25 it is $5.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 3000,
+      stripeRefundId: 're_unequal_c',
+      ledgerRefundAmountCents: 500,
+    });
+    // A's webhook arrives last with its stale cumulative $15; its money was
+    // already confirmed in B's email.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1500,
+      stripeRefundId: 're_unequal_a',
+      ledgerRefundAmountCents: 1500,
+    });
+
+    const refundEmails = await getRefundEmails(t, buyerEmail);
+    expect(refundEmails).toHaveLength(2);
+    const confirmedAmounts = refundEmails
+      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
+      .sort();
+    expect(confirmedAmounts).toEqual(['25.00', '5.00']);
+  });
+
   it('admin refund followed by its webhook echo sends exactly one email', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin', 'admin-echo@example.com');
@@ -699,6 +747,110 @@ describe('refund confirmation emails', () => {
     expect(financialEvents.some((row) => row.kind === 'payment_refunded')).toBe(
       true,
     );
+  });
+
+  it('out-of-order webhooks for two in-flight seller payouts send no email', async () => {
+    const t = convexTest();
+    const sellerEmail = 'two-payout-seller@example.com';
+    const sellerId = await createUser(t, 'Two Payout Seller', sellerEmail);
+    const buyerId = await createUser(
+      t,
+      'Two Payout Buyer',
+      'two-payout-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
+    const orderId = await settlePaidOrder(t, sellerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'two_payout_race',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+    expect(tickets).toHaveLength(2);
+    // Both tickets resold; both seller payouts still in flight, with
+    // different amounts so neither one alone equals their sum.
+    const payouts = [2250, 2000];
+    for (const [index, ticket] of tickets.entries()) {
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId: ticket._id,
+        eventId,
+        sellerId,
+        buyerId,
+        status: 'completed',
+        sellerRefundAmountCents: payouts[index]!,
+        resaleFeeCents: 2500 - payouts[index]!,
+        sellerRefundState: 'pending',
+      });
+      await t.run(async (ctx) => {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
+        await ctx.db.patch('tickets', ticket._id, {status: 'refunded'});
+      });
+    }
+
+    // The SECOND payout's charge.refunded webhook arrives first: its
+    // cumulative total covers both payouts, so the delta is their sum.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 4250,
+      stripeRefundId: 're_two_payout_2',
+      ledgerRefundAmountCents: 2000,
+    });
+    // The first payout's webhook arrives late with a stale cumulative total.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2250,
+      stripeRefundId: 're_two_payout_1',
+      ledgerRefundAmountCents: 2250,
+    });
+
+    expect(await getRefundEmails(t, sellerEmail)).toHaveLength(0);
+  });
+
+  it('a refund delta not explained by in-flight payouts still emails', async () => {
+    const t = convexTest();
+    const sellerEmail = 'unmatched-payout-seller@example.com';
+    const sellerId = await createUser(t, 'Unmatched Seller', sellerEmail);
+    const buyerId = await createUser(
+      t,
+      'Unmatched Buyer',
+      'unmatched-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Unmatched Payout Event',
+      resaleEnabled: true,
+    });
+    const orderId = await settlePaidOrder(t, sellerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'unmatched_payout',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: tickets[0]!._id,
+      eventId,
+      sellerId,
+      buyerId,
+      status: 'completed',
+      sellerRefundAmountCents: 2250,
+      resaleFeeCents: 250,
+      sellerRefundState: 'pending',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
+      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    });
+
+    // $10 genuine dashboard refund: no subset of the in-flight payouts
+    // ({$22.50}) sums to it, so it is not mistaken for a payout.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1000,
+      stripeRefundId: 're_unmatched_genuine',
+      ledgerRefundAmountCents: 1000,
+    });
+
+    const refundEmails = await getRefundEmails(t, sellerEmail);
+    expect(refundEmails).toHaveLength(1);
+    expect(refundEmails[0]!.html).toContain('$10.00 USD');
   });
 
   it('genuine refunds on orders with settled resale history still email', async () => {
