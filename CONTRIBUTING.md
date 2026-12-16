@@ -51,7 +51,7 @@ questions, open an issue.
 
 - **Node.js 22+** — we recommend [nvm](https://github.com/nvm-sh/nvm) or
   [fnm](https://github.com/Schniz/fnm)
-- **pnpm 9+** — install with `corepack enable` (ships with Node 22)
+- **pnpm 12+** — install with `corepack enable` (ships with Node 22)
 - **Docker** — only needed on Linux; macOS runs the local Convex backend
   natively
 - **curl** and **unzip** — for automatic backend binary download (macOS has
