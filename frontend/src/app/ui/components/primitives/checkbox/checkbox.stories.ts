@@ -5,8 +5,8 @@ import {
   QueryList,
   ViewChildren,
 } from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {argsToTemplate} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
 import {ZardCheckboxComponent} from './checkbox.component';
 

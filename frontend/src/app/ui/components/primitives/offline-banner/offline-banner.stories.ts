@@ -1,7 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
-import type { Meta, StoryObj } from '@storybook/angular';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+} from '@angular/core';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
-import { OfflineBannerComponent } from './offline-banner.component';
+import {OfflineBannerComponent} from './offline-banner.component';
 
 function forceOfflineBannerState(online: boolean): () => void {
   if (typeof window === 'undefined') {
@@ -9,7 +14,10 @@ function forceOfflineBannerState(online: boolean): () => void {
   }
 
   const navigatorLike = window.navigator as Navigator & Record<string, unknown>;
-  const originalDescriptor = Object.getOwnPropertyDescriptor(navigatorLike, 'onLine');
+  const originalDescriptor = Object.getOwnPropertyDescriptor(
+    navigatorLike,
+    'onLine',
+  );
 
   try {
     Object.defineProperty(navigatorLike, 'onLine', {
@@ -35,19 +43,24 @@ function forceOfflineBannerState(online: boolean): () => void {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OfflineBannerComponent],
   template: `
-    <div class="min-h-[240px] overflow-hidden rounded-xl border border-border bg-card p-6">
+    <div
+      class="min-h-[240px] overflow-hidden rounded-xl border border-border bg-card p-6"
+    >
       <app-offline-banner />
 
       <div class="space-y-3 pt-8">
-        <p class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+        <p
+          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+        >
           Network state
         </p>
         <h2 class="font-display text-2xl font-bold">
           Queued writes stay visible while the connection is down.
         </h2>
-        <p class="max-w-md text-sm text-muted-foreground font-sans">
-          The banner is fixed to the top of the viewport in the live app, so this preview keeps some
-          content underneath it to show the overlay behavior.
+        <p class="max-w-md font-sans text-sm text-muted-foreground">
+          The banner is fixed to the top of the viewport in the live app, so
+          this preview keeps some content underneath it to show the overlay
+          behavior.
         </p>
       </div>
     </div>

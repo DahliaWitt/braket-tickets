@@ -1,4 +1,4 @@
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardSelectComponent} from './select.component';

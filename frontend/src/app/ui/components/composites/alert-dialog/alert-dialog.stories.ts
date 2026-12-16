@@ -4,7 +4,7 @@ import {
   afterNextRender,
   inject,
 } from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {BraAlertDialogService} from './alert-dialog.service';

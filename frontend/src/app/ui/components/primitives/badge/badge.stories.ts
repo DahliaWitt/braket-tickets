@@ -1,7 +1,7 @@
-import type { Meta, StoryObj } from '@storybook/angular';
-import { argsToTemplate } from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
-import { ZardBadgeComponent } from './badge.component';
+import {ZardBadgeComponent} from './badge.component';
 
 const meta: Meta<ZardBadgeComponent> = {
   title: 'Braket/Primitives/Badge',
@@ -18,7 +18,15 @@ const meta: Meta<ZardBadgeComponent> = {
   argTypes: {
     zType: {
       control: 'select',
-      options: ['default', 'secondary', 'destructive', 'success', 'warning', 'info', 'outline'],
+      options: [
+        'default',
+        'secondary',
+        'destructive',
+        'success',
+        'warning',
+        'info',
+        'outline',
+      ],
     },
     zAppearance: {
       control: 'select',
@@ -73,7 +81,7 @@ export const EventMetadataChips: Story = {
         </div>
       </div>
     `,
-    moduleMetadata: { imports: [ZardBadgeComponent] },
+    moduleMetadata: {imports: [ZardBadgeComponent]},
   }),
   parameters: {
     docs: {
@@ -105,7 +113,7 @@ export const AdminStatusChips: Story = {
         </div>
       </div>
     `,
-    moduleMetadata: { imports: [ZardBadgeComponent] },
+    moduleMetadata: {imports: [ZardBadgeComponent]},
   }),
   parameters: {
     docs: {
@@ -137,7 +145,7 @@ export const TagPills: Story = {
         </div>
       </div>
     `,
-    moduleMetadata: { imports: [ZardBadgeComponent] },
+    moduleMetadata: {imports: [ZardBadgeComponent]},
   }),
   parameters: {
     docs: {
