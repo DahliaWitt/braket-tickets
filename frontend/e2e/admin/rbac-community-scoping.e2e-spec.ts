@@ -116,39 +116,6 @@ test.describe('RBAC Community Admin Scoping', () => {
   test.slow(); // seedUserAndGetTokens hits Better Auth HTTP endpoints
 
   test.describe('Event Visibility', () => {
-    test("community admin sees only their community's events", async ({
-      page,
-      convexHelper,
-    }) => {
-      const suffix = `vis-${Date.now()}`;
-      const adminId = await getRootAdminId(convexHelper);
-      const {orgA, eventATitle, eventBTitle} = await seedTwoCommunities(
-        convexHelper,
-        suffix,
-      );
-
-      const user = await seedCommunityAdminUser(convexHelper, {
-        suffix,
-        orgId: orgA,
-        grantedBy: adminId,
-      });
-
-      await signInUser(page, user.email, user.password);
-      await page.goto('/community-admin/events');
-
-      // Wait for events tab to load
-      // .first() needed: desktop <tr> and mobile <z-card> both have data-testid="event-entry"
-      const eventsTable = page.locator('[data-testid="event-entry"]');
-      await expect(
-        eventsTable.filter({hasText: eventATitle}).first(),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-
-      // OrgB's event must NOT be visible
-      await expect(eventsTable.filter({hasText: eventBTitle})).toHaveCount(0);
-    });
-
     test('community admin with two communities can switch between them', async ({
       page,
       convexHelper,
@@ -245,13 +212,13 @@ test.describe('RBAC Community Admin Scoping', () => {
   });
 
   test.describe('Cross-Community Access Control', () => {
-    test('community admin can manage own event but gets error for foreign event', async ({
+    test('community admin sees and manages only their own events, and gets an error for a foreign event', async ({
       page,
       convexHelper,
     }) => {
       const suffix = `xcom-${Date.now()}`;
       const adminId = await getRootAdminId(convexHelper);
-      const {orgA, eventB, eventATitle} = await seedTwoCommunities(
+      const {orgA, eventB, eventATitle, eventBTitle} = await seedTwoCommunities(
         convexHelper,
         suffix,
       );
@@ -263,14 +230,18 @@ test.describe('RBAC Community Admin Scoping', () => {
       });
 
       await signInUser(page, user.email, user.password);
-      await page.goto(`/community-admin/events?community=${orgA}`);
+      // Bare route (no ?community=): the single-community admin's list is
+      // auto-scoped to their own community.
+      await page.goto('/community-admin/events');
 
-      // Own event should be visible — click EDIT
-      const ownEventRow = page
-        .locator('[data-testid="event-entry"]')
-        .filter({hasText: eventATitle})
-        .first();
+      // Own event should be visible; the other community's event must not be
+      // .first() needed: desktop <tr> and mobile <z-card> both have data-testid="event-entry"
+      const eventsTable = page.locator('[data-testid="event-entry"]');
+      const ownEventRow = eventsTable.filter({hasText: eventATitle}).first();
       await expect(ownEventRow).toBeVisible({timeout: 15000});
+      await expect(eventsTable.filter({hasText: eventBTitle})).toHaveCount(0);
+
+      // Click EDIT on the own event
       await ownEventRow.getByRole('link', {name: /Edit/i}).click();
       await expect(page).toHaveURL(/events\/.*\/edit/, {timeout: 10000});
 
@@ -429,7 +400,7 @@ test.describe('RBAC Community Admin Scoping', () => {
   });
 
   test.describe('Route Guard Enforcement', () => {
-    test('regular user is redirected from /community-admin and /scanner', async ({
+    test('regular user is redirected from /community-admin, /scanner, and /admin', async ({
       authedPage,
     }) => {
       // Regular user → /community-admin → redirected to /
@@ -439,6 +410,13 @@ test.describe('RBAC Community Admin Scoping', () => {
       // Regular user → /scanner → redirected to /
       await authedPage.goto('/scanner');
       await waitForAuthenticatedDashboard(authedPage);
+
+      // Regular user → /admin (root-only) → redirected to /.
+      // waitForAuthenticatedDashboard can pass on the LOGOUT button alone, so
+      // also assert the URL left /admin.
+      await authedPage.goto('/admin');
+      await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/admin/, {timeout: 10000});
     });
 
     test('community admin is blocked from /admin (root-only)', async ({
