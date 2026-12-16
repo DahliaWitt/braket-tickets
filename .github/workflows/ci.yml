@@ -84,7 +84,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Unit tests (CI scripts)
-        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/check-ifttt-diff.test.ts
+        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/lib/mirror-directory.test.ts scripts/check-ifttt-diff.test.ts
       - name: Unit tests (frontend)
         id: frontend_tests
         # On normal PRs targeting develop, runs affected specs via `vitest related`

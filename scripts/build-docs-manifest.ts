@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import matter from 'gray-matter';
 
+import {mirrorDirectory, writeFileIfChanged} from './lib/mirror-directory';
+
 const args = process.argv.slice(2);
 const getArg = (name: string, fallback: string): string => {
   const idx = args.indexOf('--' + name);
@@ -42,37 +44,20 @@ function isExcluded(relPath: string): boolean {
 
 function syncDeveloperDocs(): void {
   if (!fs.existsSync(developerSourceDir)) return;
-  fs.rmSync(developerMirrorDir, {recursive: true, force: true});
-  fs.mkdirSync(developerMirrorDir, {recursive: true});
-  fs.cpSync(developerSourceDir, developerMirrorDir, {
-    recursive: true,
-    dereference: true,
-    filter: (src) => {
-      const rel = path.relative(developerSourceDir, src);
-      if (rel === '') return true;
-      return !isExcluded(rel);
-    },
+  mirrorDirectory(developerSourceDir, developerMirrorDir, {
+    include: (rel) => !isExcluded(rel),
+    transform: (rel, contents) =>
+      rel.endsWith('.md')
+        ? Buffer.from(rewriteDeveloperAssetLinks(contents.toString('utf-8')))
+        : contents,
   });
-  rewriteDeveloperMirrorAssetLinks();
 }
 
-function rewriteDeveloperMirrorAssetLinks(): void {
-  if (!fs.existsSync(developerMirrorDir)) return;
-
-  for (const relPath of collectMarkdownFiles(
-    developerMirrorDir,
-    developerMirrorDir,
-  )) {
-    const file = path.join(developerMirrorDir, relPath);
-    const raw = fs.readFileSync(file, 'utf-8');
-    const rewritten = raw.replace(
-      /\]\((?:\.\/)?assets\//g,
-      '](/docs/developers/assets/',
-    );
-    if (rewritten !== raw) {
-      fs.writeFileSync(file, rewritten);
-    }
-  }
+function rewriteDeveloperAssetLinks(markdown: string): string {
+  return markdown.replace(
+    /\]\((?:\.\/)?assets\//g,
+    '](/docs/developers/assets/',
+  );
 }
 
 function stripMarkdown(text: string): string {
@@ -192,8 +177,7 @@ function buildManifest(): void {
       return a.order - b.order;
     },
   );
-  fs.mkdirSync(path.dirname(outputFile), {recursive: true});
-  fs.writeFileSync(outputFile, JSON.stringify(articles, null, 2));
+  writeFileIfChanged(outputFile, JSON.stringify(articles, null, 2));
   console.log(
     '✓ Generated manifest with ' +
       articles.length +

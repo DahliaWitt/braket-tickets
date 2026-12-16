@@ -298,7 +298,7 @@ The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs unit tests for its CI scripts (`scripts/run-affected-frontend-tests.test.ts` and `scripts/check-ifttt-diff.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions.
+The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), the generated-asset mirror tests (`scripts/lib/mirror-directory.test.ts`), the coupling-check tests (`scripts/check-ifttt-diff.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
 
 Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
 
