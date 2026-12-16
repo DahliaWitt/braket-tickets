@@ -141,7 +141,7 @@
     <div
       data-testid="communities-load-error"
       role="alert"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div
         class="rounded-full border border-destructive/30 bg-destructive/10 p-4"
@@ -172,8 +172,7 @@
       </p>
       <p class="max-w-md text-center text-muted-foreground">
         Could not find a community matching
-        <strong>{{ unresolvedCommunitySlug() }}</strong
-        >.
+        <strong>{{ unresolvedCommunitySlug() }}</strong>.
         @if (communityCtx.communities().length > 0) {
           Pick one from the list below to continue.
         }

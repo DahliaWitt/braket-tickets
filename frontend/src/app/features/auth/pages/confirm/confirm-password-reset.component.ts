@@ -202,7 +202,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                   zType="default"
                   [zLoading]="loading()"
                   [zDisabled]="loading()"
-                  class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                  class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
                 >
                   Reset Password
                 </button>
@@ -232,7 +232,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                     routerLink="/login"
                     z-button
                     zType="default"
-                    class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                    class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
                   >
                     Go to Login
                   </a>

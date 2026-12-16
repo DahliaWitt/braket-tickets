@@ -18,6 +18,9 @@ export class EventPosterUploaderHarness extends ComponentHarness {
     '[data-testid="poster-clear-btn"]',
   );
   private getFileInput = this.locatorFor('[data-testid="poster-file-input"]');
+  private getControlsLabelEl = this.locatorFor(
+    '[data-testid="poster-controls-label"]',
+  );
   private getProgressOverlay = this.locatorForOptional(
     '[data-testid="upload-progress-overlay"]',
   );
@@ -36,6 +39,11 @@ export class EventPosterUploaderHarness extends ComponentHarness {
   async getCurrentImageLoading(): Promise<string | null> {
     const image = await this.getCurrentImage();
     return image ? image.getAttribute('loading') : null;
+  }
+
+  /** The heading above the upload controls ("Add Flyer" / "Replace Flyer"). */
+  async getControlsLabel(): Promise<string> {
+    return (await (await this.getControlsLabelEl()).text()).trim();
   }
 
   /** True when the upload zone is showing the empty / no-poster state. */

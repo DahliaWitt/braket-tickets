@@ -80,6 +80,24 @@ export class AttendeeRosterTableHarness extends ComponentHarness {
     return (await time.text()).trim();
   }
 
+  /**
+   * Returns the narrow-screen email line shown under the attendee name, or
+   * null when the row has no email (or the email column is hidden).
+   */
+  async getMobileEmailByEmail(email: string): Promise<string | null> {
+    const line = await this.locatorForOptional(
+      `[data-testid="roster-row"][data-email="${email}"] [data-testid="roster-row-email-mobile"]`,
+    )();
+    if (!line) return null;
+    return (await line.text()).trim();
+  }
+
+  async getMobileEmailLineCount(): Promise<number> {
+    return (
+      await this.locatorForAll('[data-testid="roster-row-email-mobile"]')()
+    ).length;
+  }
+
   async loadMore(): Promise<void> {
     const btn = await this.getLoadMoreButton();
     if (!btn) throw new Error('Load more button is not visible');

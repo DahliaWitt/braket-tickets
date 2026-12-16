@@ -123,6 +123,18 @@ describe('EventPosterUploaderComponent', () => {
       expect(await harness.getCurrentImageLoading()).toBe('eager');
       expect(await harness.isEmpty()).toBe(false);
     });
+
+    it('labels the controls "Replace Flyer" when a poster already exists', async () => {
+      const {harness} = await setup({
+        currentPosterUrl: 'https://example.com/poster.jpg',
+      });
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+    });
+
+    it('labels the controls "Add Flyer" when there is no poster yet', async () => {
+      const {harness} = await setup();
+      expect(await harness.getControlsLabel()).toBe('Add Flyer');
+    });
   });
 
   describe('effectivePosterUrl computed', () => {

@@ -94,7 +94,7 @@ const LINK_CONFIRM_RETRY_DELAYS_MS = [0, 500, 1000, 2000, 4000] as const;
                 <a
                   routerLink="/account"
                   z-button
-                  class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                  class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
                 >
                   Back to Account
                 </a>

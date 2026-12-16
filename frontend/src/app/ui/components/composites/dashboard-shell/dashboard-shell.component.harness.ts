@@ -96,6 +96,20 @@ export class DashboardShellHarness extends ComponentHarness {
     return nav ? nav.getAttribute('class') : null;
   }
 
+  /** True when the mobile/tablet section nav is hidden (single-section dashboards). */
+  async isMobileSectionNavHidden(): Promise<boolean> {
+    const nav = await this.getMobileSectionNav();
+    if (!nav) return true;
+    return (await nav.getProperty<boolean>('hidden')) === true;
+  }
+
+  /** True when the desktop nav rail is suppressed at lg (single-section dashboards). */
+  async isDesktopSectionNavSuppressed(): Promise<boolean> {
+    const nav = await this.getDesktopSectionNav();
+    if (!nav) return true;
+    return nav.hasClass('lg:hidden');
+  }
+
   async clickTab(label: string): Promise<void> {
     const tabs = await this.getTabLinks();
     for (const tab of tabs) {

@@ -111,7 +111,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
             <button
               z-button
               type="button"
-              class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+              class="w-full border-none bg-primary font-display tracking-wider uppercase hover:bg-primary/90"
               [zLoading]="state() === 'submitting'"
               [zDisabled]="continueDisabled()"
               (click)="complete()"

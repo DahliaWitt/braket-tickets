@@ -1657,6 +1657,35 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(component.isDirty()).toBe(false);
   });
 
+  it('does not show the blank title error on a pristine create form', async () => {
+    expect(component.eventModel().title).toBe('');
+    expect(
+      component.eventForm
+        .title()
+        .errors()
+        .some((e) => e.kind === 'required'),
+    ).toBe(true);
+    expect(await harness.getTitleBlankErrorText()).toBeNull();
+  });
+
+  it('shows the blank title error once the empty title has been touched', async () => {
+    component.eventForm.title().markAsTouched();
+    await fixture.whenStable();
+
+    expect(await harness.getTitleBlankErrorText()).toContain(
+      'Title is required',
+    );
+  });
+
+  it('shows the blank title error after a submit attempt on a pristine form', async () => {
+    component.submitted.set(true);
+    await fixture.whenStable();
+
+    expect(await harness.getTitleBlankErrorText()).toContain(
+      'Title is required',
+    );
+  });
+
   it('should disable save button when title is whitespace-only (create mode)', async () => {
     component.eventModel.update((m) => ({
       ...m,

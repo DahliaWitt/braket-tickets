@@ -812,6 +812,48 @@ describe('DashboardComponent', () => {
       expect(await harness.getVettingLockCount()).toBe(1);
     });
 
+    it('shows a "no flier yet" placeholder for teaser events without a poster', async () => {
+      setup({
+        approvals: [],
+        myApplications: [],
+        events: [mockPublicEvent, mockViewableEvent],
+        eventAvailability: {
+          [mockViewableEvent._id]: {
+            isSoldOut: false,
+            userTicketCount: 0,
+            ticketSalesStatus: 'active',
+            purchaseAccess: {allowed: false},
+          },
+        },
+      });
+      await createComponent();
+
+      // One public teaser card and one vetting-required teaser card, neither with a poster.
+      expect(await harness.getPosterFallbackCount()).toBe(2);
+    });
+
+    it('does not show the placeholder when teaser events have a poster', async () => {
+      setup({
+        approvals: [],
+        myApplications: [],
+        events: [
+          {...mockPublicEvent, posterUrl: 'https://example.com/public.jpg'},
+          {...mockViewableEvent, posterUrl: 'https://example.com/gated.jpg'},
+        ],
+        eventAvailability: {
+          [mockViewableEvent._id]: {
+            isSoldOut: false,
+            userTicketCount: 0,
+            ticketSalesStatus: 'active',
+            purchaseAccess: {allowed: false},
+          },
+        },
+      });
+      await createComponent();
+
+      expect(await harness.getPosterFallbackCount()).toBe(0);
+    });
+
     it('should hide events when availability is unavailable', async () => {
       setup({
         approvals: mockApprovals,
