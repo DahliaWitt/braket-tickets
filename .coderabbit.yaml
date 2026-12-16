@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  # Stop posting "Review skipped" status comments on bot PRs (Mergify, Renovate).
+  # CodeRabbit has no bot-only toggle, so this suppresses skipped-review status
+  # comments on all PRs while keeping normal reviews and the CodeRabbit check run.
+  review_status: false
