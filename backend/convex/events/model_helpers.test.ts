@@ -67,6 +67,7 @@ describe('events model helpers', () => {
     expect(result).toMatchObject({
       _id: 'event_1',
       title: 'Event',
+      visibility: 'public',
       posterUrl: 'https://example.com/poster.png',
       organizer: {
         _id: 'org_1',
