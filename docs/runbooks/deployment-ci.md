@@ -266,7 +266,15 @@ git diff "$MERGE_BASE" HEAD | pnpm exec ifttt-lint -
 
 ### `test`
 
-The `test` job runs frontend and Convex unit suites plus coverage assertions.
+The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions.
+
+Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
+
+- **`related`:** On ordinary pull requests targeting `develop` with scoped `frontend/src/`, `frontend/functions/`, or non-spec `frontend/e2e/` `.ts` changes, the script runs `pnpm run pretest`, maps any changed `.html`, `.css`, or `.scss` file to its owning component `.ts` file (via `templateUrl`, `styleUrl`, and `styleUrls`, plus `legal-version-sync.spec.ts` for legal templates), and runs `vitest related <files...> --run --passWithNoTests` without `--coverage`. Frontend coverage assertion and Codecov upload are skipped; Convex coverage still uploads.
+- **`skip`:** On ordinary pull requests targeting `develop` with no frontend unit-test-relevant changes (such as docs, backend files outside `backend/convex/_generated/`, `frontend/e2e/**/*.e2e-spec.ts`, `frontend/public/`, Storybook config/MDX stories, or frontend tool configs), the script exits cleanly without booting Vitest.
+- **`full`:** On Mergify merge-queue PRs (`mergify/merge-queue/*`), pull requests targeting `main` (or any non-`develop` base), branch pushes to `develop` or `main`, missing `BASE_SHA`, git diff errors, unrecognized `frontend/src/` files, unresolvable `.html`/`.css`/`.scss` assets, or global trigger edits (`.nvmrc`, `.github/actions/setup-node-pnpm/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `frontend/package.json`, `frontend/vitest.config.ts`, `frontend/src/test-setup.ts`, `frontend/src/testing/mock-auth-client.ts`, `frontend/src/declarations.d.ts`, `frontend/angular.json`, `frontend/.postcssrc.json`, `frontend/tsconfig*.json`, `frontend/scripts/**`, `shared/**`, `backend/convex/_generated/**`, `.github/workflows/ci.yml`, `scripts/run-affected-frontend-tests.ts`, `scripts/with-env.ts`), the script runs the full `pnpm test --coverage` suite, enforces `frontend/coverage/coverage-final.json`, and uploads the `frontend` flag to Codecov.
+
+Before merge, only the Mergify merge queue (and PRs targeting `main`) runs the full frontend `--coverage` suite; merging directly through GitHub skips that pre-merge backstop and relies on the post-merge `develop` push run.
 
 Local repro:
 
@@ -275,7 +283,14 @@ pnpm test:frontend
 pnpm test:convex
 ```
 
-If coverage artifacts are missing in CI, start by fixing the underlying test failure. The workflow fails hard when `frontend/coverage/coverage-final.json` or `backend/coverage/coverage-final.json` is not emitted.
+To inspect which mode the frontend selector picks against a base ref without running Vitest:
+
+```bash
+GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=develop GITHUB_HEAD_REF=your-branch \
+  pnpm exec tsx scripts/run-affected-frontend-tests.ts --dry-run --base origin/develop
+```
+
+If coverage artifacts are missing in CI, start by fixing the underlying test failure. The workflow fails hard when `backend/coverage/coverage-final.json` is not emitted, and fails hard in `full` mode when `frontend/coverage/coverage-final.json` is not emitted.
 
 ### `stripe-contracts`
 
