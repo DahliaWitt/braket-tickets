@@ -1,0 +1,182 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "ui": "stream",
+  "globalDependencies": ["tsconfig.base.json"],
+  "globalEnv": ["CI"],
+  "globalPassThroughEnv": [
+    "DOPPLER_INJECTED",
+    "DOPPLER_ACTIVE_CONFIG",
+    "DOPPLER_PROJECT",
+    "DOPPLER_TOKEN",
+    "BASE_SHA",
+    "CODECOV_TOKEN",
+    "VITEST_VERBOSE",
+    "VITEST_JSON"
+  ],
+  "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "typecheck": {
+      "dependsOn": ["^transit"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^transit"],
+      "outputs": []
+    },
+    "backend#transit": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "convex/_generated/**"]
+    },
+    "backend#typecheck": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/convex.json"],
+      "outputs": []
+    },
+    "backend#typecheck:scripts": {
+      "dependsOn": ["^transit"],
+      "outputs": []
+    },
+    "backend#check:authz-boundaries": {
+      "inputs": [
+        "package.json",
+        "scripts/check-authz-boundaries.ts",
+        "convex/**"
+      ],
+      "outputs": []
+    },
+    "backend#check:logging": {
+      "inputs": [
+        "package.json",
+        "scripts/check-convex-logging.ts",
+        "convex/**"
+      ],
+      "outputs": []
+    },
+    "frontend#typecheck": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": []
+    },
+    "frontend#test": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN"
+      ],
+      "passThroughEnv": ["BUILD_TIMESTAMP"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": []
+    },
+    "frontend#build": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN"
+      ],
+      "passThroughEnv": ["BUILD_TIMESTAMP"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!e2e/**",
+        "!**/*.spec.ts",
+        "!**/*.stories.ts",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": []
+    },
+    "frontend#check:realtime": {
+      "inputs": ["package.json", "src/app/**/*.ts"],
+      "outputs": []
+    },
+    "sources": {
+      "outputs": []
+    },
+    "//#lint:frontend": {
+      "dependsOn": [
+        "frontend#sources",
+        "@braket/shared#sources",
+        "backend#transit"
+      ],
+      "inputs": [
+        "eslint.config.mjs",
+        "eslint-rules/**",
+        "backend/eslint-rules/**"
+      ],
+      "outputs": []
+    },
+    "//#lint:convex": {
+      "dependsOn": ["backend#sources", "@braket/shared#sources"],
+      "inputs": ["eslint.config.mjs", "eslint-rules/**"],
+      "outputs": []
+    },
+    "//#lint:other": {
+      "dependsOn": [
+        "frontend#sources",
+        "backend#sources",
+        "@braket/shared#sources",
+        "@braket/ops#sources",
+        "@braket/scripts#sources"
+      ],
+      "outputs": []
+    },
+    "//#lint:ifttt": {
+      "cache": false
+    },
+    "//#check:event-time-drift": {
+      "dependsOn": [
+        "frontend#sources",
+        "backend#sources",
+        "@braket/shared#sources",
+        "@braket/ops#sources",
+        "@braket/scripts#sources"
+      ],
+      "outputs": []
+    },
+    "//#test:eslint-rules": {
+      "inputs": ["eslint-rules/**"],
+      "outputs": []
+    },
+    "//#test:root": {
+      "dependsOn": [
+        "frontend#sources",
+        "backend#sources",
+        "@braket/shared#sources",
+        "@braket/ops#sources",
+        "@braket/scripts#sources"
+      ],
+      "outputs": []
+    },
+    "//#check:convex-generated": {
+      "inputs": [
+        "backend/package.json",
+        "backend/convex/**",
+        "!backend/convex/**/*.test.ts",
+        "backend/scripts/check-convex-generated.ts",
+        "shared/**",
+        "!shared/**/*.test.ts",
+        "!**/node_modules/**",
+        "!**/.turbo/**",
+        "convex.json",
+        "scripts/with-env.ts",
+        "scripts/lib/**"
+      ],
+      "outputs": []
+    }
+  }
+}

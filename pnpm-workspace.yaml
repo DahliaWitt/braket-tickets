@@ -1,16 +1,16 @@
 # pnpm workspace configuration
 # Defines the monorepo structure for Braket Tickets
 packages:
-  # Root package (workspace orchestration)
-  - '.'
   # Backend Convex application
   - 'backend'
   # Frontend Angular application
   - 'frontend'
   # Scripts utilities
   - 'scripts'
-  # Shared packages (if any are added in the future)
-  - 'shared/*'
+  # Domain types shared by frontend, backend and ops
+  - 'shared'
+  # Operational tooling (log forwarder, backups)
+  - 'ops'
 
 # Single-source version pins for lockstep packages:
 # - better-auth (frontend/backend) and @convex-dev/better-auth speak the same
@@ -116,3 +116,12 @@ allowBuilds:
   lmdb: false
   msgpackr-extract: false
   workerd: false
+
+minimumReleaseAgeExclude:
+  - '@turbo/darwin-64@2.11.16'
+  - '@turbo/darwin-arm64@2.11.16'
+  - '@turbo/linux-64@2.11.16'
+  - '@turbo/linux-arm64@2.11.16'
+  - '@turbo/windows-64@2.11.16'
+  - '@turbo/windows-arm64@2.11.16'
+  - turbo@2.11.16

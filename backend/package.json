@@ -20,7 +20,8 @@
     "test": "vitest run",
     "test:sandbox": "vitest run convex/stripe/sandbox_contract.test.ts",
     "test:sandbox:preflight": "tsx scripts/stripe_sandbox_preflight.ts",
-    "typecheck": "cd .. && pnpm convex typecheck"
+    "typecheck": "cd .. && pnpm convex typecheck",
+    "typecheck:scripts": "tsc --noEmit -p scripts/tsconfig.json"
   },
   "dependencies": {
     "@convex-dev/better-auth": "catalog:",
@@ -41,6 +42,7 @@
     "stripe": "^22.3.2"
   },
   "devDependencies": {
+    "@braket/shared": "workspace:*",
     "@codecov/vite-plugin": "^2.0.1",
     "@convex-dev/eslint-plugin": "^6.0.1",
     "@edge-runtime/vm": "^5.0.0",

@@ -28,7 +28,9 @@
     "prebuild-storybook": "tsx scripts/sync-help-center-shipping.ts",
     "build-storybook": "ng run frontend:build-storybook",
     "audit:visual": "AUDIT_LLM_PROVIDER=skip AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
-    "audit:visual:llm": "AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit"
+    "audit:visual:llm": "AUDIT_SUITE=1 pnpm --dir .. test:e2e -- --build --project audit",
+    "typecheck": "tsx scripts/sync-help-center-shipping.ts && npx tsx ../scripts/with-env.ts ng build --configuration=development --progress=false --output-path=dist/typecheck && tsc --noEmit -p tsconfig.spec.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p functions/tsconfig.json",
+    "check:realtime": "rg -n \"client\\\\.onUpdate\\\\(\" src/app -g \"*.ts\" -g \"!src/app/core/services/convex-signals.ts\" -g \"!src/app/core/services/convex.service.ts\"; test $? -eq 1"
   },
   "private": true,
   "packageManager": "pnpm@12.23.0",
@@ -86,6 +88,7 @@
     "@angular/compiler-cli": "^22.3.3",
     "@anthropic-ai/sdk": "^1.0.0",
     "@axe-core/playwright": "^4.14.1",
+    "@braket/shared": "workspace:*",
     "@codecov/vite-plugin": "^2.0.1",
     "@ngx-playwright/test": "^0.7.0",
     "@playwright/test": "^1.65.2",
@@ -97,6 +100,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
     "@vitest/coverage-v8": "catalog:",
+    "backend": "workspace:*",
     "chokidar": "^6.0.0",
     "concurrently": "^10.1.0",
     "convex-helpers": "^0.1.139",

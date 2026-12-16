@@ -15,7 +15,7 @@ This project uses layered validation: automatic checks run continuously, manual 
 | Layer                 | Trigger      | Blocks? | Details                                                                 |
 | --------------------- | ------------ | ------- | ----------------------------------------------------------------------- |
 | VS Code TypeScript    | As you type  | No      | Red squiggles in Problems panel                                         |
-| Pre-commit hook       | `git commit` | Yes     | Frontend + Convex typecheck (<5s)                                       |
+| Pre-commit hook       | `git commit` | Yes     | Staged-scope frontend + Convex typecheck (cached)                       |
 | Pre-merge-commit hook | `git merge`  | Yes     | Full `validate.sh all`: lint, typecheck, tests, build, LLM-selected E2E |
 | GitHub Actions CI     | Push / PR    | Yes     | Lint, unit tests, Stripe sandbox contracts, build; affected E2E on PRs  |
 
@@ -26,18 +26,22 @@ This project uses layered validation: automatic checks run continuously, manual 
 ### Full Validation (before marking tasks complete)
 
 ```bash
-pnpm validate               # lint + typecheck + tests + build
+pnpm validate               # lint + typecheck + tests + build + Convex codegen freshness
 ./scripts/validate.sh all   # pnpm validate + LLM-selected E2E (local) or affected E2E (CI)
 ./scripts/validate.sh full  # all + full E2E suite (all specs)
 ./scripts/validate.sh fast   # staged-scope realtime guard + typecheck(s)
-./scripts/validate.sh test   # unit tests only (frontend + convex, parallel)
+./scripts/validate.sh test   # unit tests only (frontend, convex, ESLint rules, root Vitest)
 pnpm affected-e2e            # LLM-selected E2E only (standalone, requires Claude CLI)
+TURBO_FORCE=true pnpm validate  # rerun every check, ignoring cached results
 ```
+
+`pnpm validate` replays any check whose inputs have not changed since it last
+passed. See [Cached checks](#cached-checks-turborepo).
 
 ### Unit Tests
 
 ```bash
-pnpm test:unit       # Both suites (parallel, fast-fail)
+pnpm test:unit       # All unit suites through Turborepo (cached, fast-fail)
 pnpm test:convex     # Backend only
 pnpm test:convex:sandbox  # Stripe sandbox contract lane (requires sandbox env vars)
 pnpm test:frontend   # Frontend only
@@ -83,19 +87,67 @@ cd frontend && pnpm start
 
 ## validate.sh Modes
 
-| Mode         | What it runs                                                                    | Parallel?                  |
-| ------------ | ------------------------------------------------------------------------------- | -------------------------- |
-| `lint`       | Linter only                                                                     | No                         |
-| `dead-flags` | Dead feature flag check only                                                    | No                         |
-| `fast`       | Staged-scope realtime guard + typecheck(s)                                      | Yes (frontend + convex)    |
-| `typecheck`  | Typecheck only                                                                  | Yes (frontend + convex)    |
-| `test`       | Unit tests only                                                                 | Yes (frontend + convex)    |
-| `build`      | Production build                                                                | No                         |
-| `e2e`        | E2E tests (requires build)                                                      | No                         |
-| `affected`   | Affected E2E tests only                                                         | No                         |
-| `all`        | lint + typecheck + tests + build + LLM-selected E2E (local) / affected E2E (CI) | Yes (then build, then E2E) |
-| `core`       | lint + typecheck + tests + build                                                | Yes (then build)           |
-| `full`       | all + full E2E suite                                                            | Yes (then build, then E2E) |
+Every mode except `e2e` and `affected` runs its checks as Turborepo tasks, in
+parallel, and stops at the first failure.
+
+| Mode        | What it runs                                                                          |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary and event-time drift checks |
+| `fast`      | Staged-scope realtime guard + typecheck(s)                                            |
+| `typecheck` | Typecheck for every package                                                           |
+| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                  |
+| `build`     | Frontend production build                                                             |
+| `e2e`       | E2E tests (requires build)                                                            |
+| `affected`  | Affected E2E tests only                                                               |
+| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness              |
+| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                   |
+| `full`      | core + full E2E suite                                                                 |
+
+## Cached checks (Turborepo)
+
+`scripts/validate.sh` runs checks with [Turborepo](https://turborepo.dev). Each
+check is a package script, and `turbo.json` lists the files and environment
+variables it reads. Turborepo hashes those inputs. When a check passed before
+with the same hash, it replays the stored log instead of running again.
+
+- **Shared across worktrees.** Linked git worktrees use the main checkout's
+  `.turbo/cache`, so a check one worktree passed replays in another with the same
+  files. Leave `cacheDir` unset in `turbo.json`; setting it turns sharing off.
+- **Only pass/fail and logs are cached.** No task stores build output, so a
+  cache hit never restores `dist/`.
+- **Packages.** `frontend`, `backend`, `shared` (`@braket/shared`), `ops`
+  (`@braket/ops`) and `scripts` (`@braket/scripts`) are workspace packages.
+  Their `package.json` dependencies record which packages read which. The
+  frontend reads `backend` only through `backend/convex/_generated`.
+- **Strict env.** A task sees only the env vars `turbo.json` declares for it,
+  plus Turborepo's built-in pass-through list (`PATH`, `HOME`, `CI`, `GITHUB_*`
+  and others). Vars in `env` and `globalEnv` change the hash. Vars in a
+  `passThroughEnv` list reach the task without changing it.
+- **The production build skips spec, story and `e2e/` edits.** `frontend#build`
+  leaves those files out of its inputs. `frontend#typecheck` still compiles them
+  with the same `tsconfig.app.json`, so a type error in them still fails
+  validation.
+- **Not cached:** `lint:ifttt`, because it reads the git diff against
+  `BASE_SHA`.
+
+### Add or change a check
+
+1. Add the command as a script in the package that owns the files it reads.
+   Root-level checks go in the root `package.json`.
+2. Declare the task in `turbo.json` with every file and env var it reads. Prefer
+   `$TURBO_DEFAULT$` or a `dependsOn` on another package's `sources` or
+   `transit` task: those follow `.gitignore`. Explicit globs do not, so a glob
+   such as `shared/**` also hashes `shared/.turbo/` logs unless you exclude them.
+3. Add the task to the matching list at the top of `scripts/validate.sh`.
+   `scripts/check-turbo-tasks.ts` fails validation if a listed task has no
+   script. Without that check, `turbo` would skip the task and still exit 0.
+4. Prove the inputs: make a breaking edit in each file the check reads and
+   confirm `pnpm validate` reruns the check and fails.
+
+The help center is disabled, so frontend tasks do not read the repo-root
+`docs/` tree. If `HELP_CENTER_ENABLED` turns on, add `$TURBO_ROOT$/docs/**` to
+the frontend task inputs in `turbo.json`, because the docs manifest is built
+from it.
 
 ## CI Structure
 
