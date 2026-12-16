@@ -35,8 +35,7 @@ async function waitForEventEditorReady(adminPage: Page) {
  * Covers:
  * 1. Publish dialog appears with recipient count
  * 2. Scheduling an announcement creates an eventMarketingEmails record
- * 3. Email preferences tab shows opted-in communities
- * 4. Unsubscribe page shows confirmation after token redirect
+ * 3. Unsubscribe page shows confirmation after token redirect
  */
 test.describe('Marketing Email Announcement', () => {
   test('publish dialog appears with recipient count', async ({
