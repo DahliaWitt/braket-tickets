@@ -21,8 +21,8 @@ packages:
 # Bump both versions here in one place. Renovate's "auth" group updates the
 # catalog entries together so client, server, and adapter never drift.
 catalog:
-  '@convex-dev/better-auth': ^0.12.5
-  better-auth: 1.6.25
+  '@convex-dev/better-auth': ^0.13.0
+  better-auth: 1.7.30
 
 # Temporary security overrides:
 # Reason: upstream packages still resolve hono@4.11.4 as of April 13, 2026.
