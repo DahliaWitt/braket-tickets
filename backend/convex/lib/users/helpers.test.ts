@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import * as batchUtils from '../../lib/batch_utils';
@@ -15,10 +15,6 @@ vi.mock('../../lib/batch_utils', () => ({
 describe('buildCommunityUserRows', () => {
   const mockCtx = {} as QueryCtx;
   const organizerId = 'org123' as Id<'organizers'>;
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
 
   it('maps mixed community users through the display-name fallbacks', async () => {
     const userId1 = 'user1' as Id<'users'>;

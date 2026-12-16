@@ -1,7 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {DOCUMENT} from '@angular/common';
 import {PLATFORM_ID} from '@angular/core';
-import {vi, describe, it, expect, afterEach, type Mock} from 'vitest';
+import {vi, describe, it, expect, type Mock} from 'vitest';
 import {BraDarkMode, EDarkModes, type DarkModeOptions} from './dark-mode';
 
 describe('BraDarkMode', () => {
@@ -83,10 +83,6 @@ describe('BraDarkMode', () => {
 
     return TestBed.inject(BraDarkMode);
   };
-
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
 
   describe('initialization', () => {
     it('should default to system theme when no stored value', () => {
