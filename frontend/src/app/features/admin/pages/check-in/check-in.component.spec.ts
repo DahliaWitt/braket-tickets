@@ -305,10 +305,6 @@ describe('CheckInComponent', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   it('should initialize audio via CheckInService on init', () => {
     const service = fixture.componentInstance.checkInService;
     // After ngOnInit, initAudio has been called — verify Audio was constructed

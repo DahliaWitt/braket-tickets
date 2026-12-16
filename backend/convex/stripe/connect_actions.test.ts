@@ -201,6 +201,7 @@ describe('stripe_actions V2 connect management', () => {
       // Immutable responsibilities from STRIPE_V2_ACCOUNT_CONFIG.
       expect(createParams['dashboard']).toBe('none');
       expect(createParams['defaults']).toMatchObject({
+        currency: 'usd',
         responsibilities: {
           fees_collector: 'stripe',
           losses_collector: 'stripe',

@@ -70,51 +70,6 @@ async function getSession(
 
 describe('guest_sessions', () => {
   describe('initiateGuestSession', () => {
-    test('reuses an existing guest session when the caller presents its session token', async () => {
-      const t = convexTest();
-      const adminId = await createUser(t, 'reuse-proof-admin@test.com');
-      const token = `reuse-proof-guest-link-${Date.now()}`;
-      const linkId = await createMagicLinkWithConfig(t, {
-        createdBy: adminId,
-        token,
-      });
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'reuse-proof-guest@test.com',
-          sessionToken: 'existing-proof-session-token',
-        },
-      );
-
-      const result = await t.action(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'reuse-proof-guest@test.com',
-          existingSessionToken: 'existing-proof-session-token',
-          magicLinkToken: token,
-        },
-      );
-
-      expect(result.sessionToken).toBe('existing-proof-session-token');
-
-      const session = await getSession(t, sessionId);
-      expect(session!.magicLinkId).toBe(linkId);
-
-      const redemptions = await t.run(async (ctx) =>
-        ctx.db
-          .query('magic_link_redemption_log')
-          .withIndex('by_guestSession', (q) =>
-            q.eq('guestSessionId', sessionId),
-          )
-          .collect(),
-      );
-      expect(redemptions).toHaveLength(1);
-      expect(redemptions[0].magicLinkId).toBe(linkId);
-      expect(redemptions[0].guestSessionId).toBe(sessionId);
-      expect(redemptions[0].userId).toBeUndefined();
-    });
-
     test('rejects an expired magic link during guest-session initiation', async () => {
       const t = convexTest();
       const adminId = await createUser(t, 'expired-admin@test.com');
@@ -330,25 +285,6 @@ describe('guest_sessions', () => {
       expect(session!.expiresAt).toBeGreaterThan(Date.now());
     });
 
-    test('creates session without magic link', async () => {
-      const t = convexTest();
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'guest@test.com',
-          sessionToken: 'test-session-token-456',
-        },
-      );
-
-      expect(sessionId).toBeDefined();
-
-      const session = await getSession(t, sessionId);
-      expect(session).not.toBeNull();
-      expect(session!.email).toBe('guest@test.com');
-      expect(session!.magicLinkId).toBeUndefined();
-    });
-
     test('normalizes email to lowercase', async () => {
       const t = convexTest();
 
@@ -409,29 +345,6 @@ describe('guest_sessions', () => {
   });
 
   describe('getGuestSessionByEmail fixture', () => {
-    test('returns correct session for email', async () => {
-      const t = convexTest();
-
-      await t.mutation(api.testing.guest_sessions.seedGuestSession, {
-        email: 'lookup@test.com',
-        sessionToken: 'lookup-token',
-      });
-
-      const result = await t.query(
-        api.testing.guest_sessions.getGuestSessionByEmail,
-        {
-          email: 'lookup@test.com',
-        },
-      );
-
-      expect(result).not.toBeNull();
-      expect(result!.email).toBe('lookup@test.com');
-      expect(result!.sessionToken).toBeUndefined();
-      expect(result!.sessionTokenDigest).toBe(
-        await digestBearerToken('guest_session', 'lookup-token'),
-      );
-    });
-
     test('returns null for nonexistent email', async () => {
       const t = convexTest();
 

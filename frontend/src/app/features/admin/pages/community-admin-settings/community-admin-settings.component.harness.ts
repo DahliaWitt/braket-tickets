@@ -674,9 +674,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
       (await this.locatorForOptional('[data-testid="profile-slug"]')()) !== null
     );
   }
-  async hasLogoUpload(): Promise<boolean> {
-    return (await this._logoUpload()) !== null;
-  }
   async hasPublicDirectoryToggle(): Promise<boolean> {
     return (await this._publicDirectoryToggle()) !== null;
   }
