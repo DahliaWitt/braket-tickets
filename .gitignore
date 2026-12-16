@@ -28,6 +28,7 @@ frontend/playwright-report/
 
 # Code quality reports
 reports/
+.vitest/
 coverage/
 frontend/coverage/
 frontend/test-results/
@@ -55,13 +56,11 @@ frontend/*.pdf
 .codex/*
 !.codex/config.toml
 .cursor/
-.gemini/settings.json
 .jules/
 .kilocode/
 .opencode/
 .superpowers/
 .firecrawl/
-# .gemini/ is tracked for Gemini Code Assist PR review config
 # AGENTS.md is now tracked (CLAUDE.md symlinks to it)
 .test-credentials.md
 mcp.json
@@ -115,9 +114,6 @@ convex-local-backend
 convex-local-backend-aarch64-apple-darwin.zip
 convex-local-backend-x86_64-apple-darwin.zip
 convex-local-backend-x86_64-unknown-linux-gnu.zip
-
-# Automated testing stuff
-/qa-patrol-*
 
 docs/plans/
 

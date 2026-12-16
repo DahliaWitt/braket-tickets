@@ -90,7 +90,7 @@ describe('ZardButtonComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
@@ -121,7 +121,7 @@ describe('ZardButtonComponent', () => {
     const toggleFixture = TestBed.createComponent(
       ToggleDisabledTestHostComponent,
     );
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
     const toggleLoader = TestbedHarnessEnvironment.loader(toggleFixture);
     const button = await toggleLoader.getHarness(
       ZardButtonComponentHarness.with({text: 'Toggle Disabled'}),
@@ -130,7 +130,7 @@ describe('ZardButtonComponent', () => {
     expect(await button.isDisabled()).toBe(true);
 
     toggleFixture.componentInstance.disabled.set(false);
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
 
     expect(await button.isDisabled()).toBe(false);
 
@@ -143,7 +143,7 @@ describe('ZardButtonComponent', () => {
     const toggleFixture = TestBed.createComponent(
       ToggleComponentDisabledTestHostComponent,
     );
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
     const toggleLoader = TestbedHarnessEnvironment.loader(toggleFixture);
     const button = await toggleLoader.getHarness(
       ZardButtonComponentHarness.with({text: 'Toggle zDisabled'}),
@@ -152,7 +152,7 @@ describe('ZardButtonComponent', () => {
     expect(await button.isDisabled()).toBe(true);
 
     toggleFixture.componentInstance.zDisabled.set(false);
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
 
     expect(await button.isDisabled()).toBe(false);
 
@@ -167,7 +167,7 @@ describe('ZardButtonComponent', () => {
     const toggleFixture = TestBed.createComponent(
       ToggleComponentDisabledTestHostComponent,
     );
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
     const toggleLoader = TestbedHarnessEnvironment.loader(toggleFixture);
     const button = await toggleLoader.getHarness(
       ZardButtonComponentHarness.with({text: 'Toggle zLoading'}),
@@ -176,7 +176,7 @@ describe('ZardButtonComponent', () => {
     expect(await button.isDisabled()).toBe(true);
 
     toggleFixture.componentInstance.zLoading.set(false);
-    toggleFixture.detectChanges();
+    await toggleFixture.whenStable();
 
     expect(await button.isDisabled()).toBe(false);
 
@@ -187,11 +187,11 @@ describe('ZardButtonComponent', () => {
     ).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps projected loading spinners centered in button actions', () => {
+  it('keeps projected loading spinners centered in button actions', async () => {
     const projectedFixture = TestBed.createComponent(
       ProjectedSpinnerButtonTestHostComponent,
     );
-    projectedFixture.detectChanges();
+    await projectedFixture.whenStable();
 
     const action = (
       projectedFixture.nativeElement as HTMLElement
@@ -252,7 +252,7 @@ describe('ZardButtonComponent (Custom Element)', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CustomButtonTestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 

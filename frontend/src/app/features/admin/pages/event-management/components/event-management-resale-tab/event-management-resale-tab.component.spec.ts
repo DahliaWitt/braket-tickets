@@ -71,7 +71,7 @@ describe('EventManagementResaleTabComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('resaleListings', [mockListing]);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('confirms before cancelling a listing, naming the seller', () => {

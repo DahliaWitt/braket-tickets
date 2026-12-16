@@ -77,15 +77,8 @@ describe('StripePaymentComponent', () => {
     host = fixture.componentInstance;
     loader = TestbedHarnessEnvironment.loader(fixture);
 
-    fixture.detectChanges();
     // Give mock Stripe time to initialize (async afterViewInit)
     await fixture.whenStable();
-    fixture.detectChanges();
-  });
-
-  it('should create the component', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    expect(harness).toBeTruthy();
   });
 
   it('keeps the embedded checkout container hidden until checkout starts', async () => {
@@ -122,21 +115,9 @@ describe('StripePaymentComponent', () => {
 
     await harness.clickPay();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(host.confirmed).toBe(false);
     expect(await harness.getPayButtonText()).toContain('COMPLETE MOCK PAYMENT');
-    expect(await harness.isPaymentElementVisible()).toBe(true);
-  });
-
-  it('mounts embedded checkout for the current session', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-
-    await harness.clickPay();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    fixture.detectChanges();
     expect(await harness.isPaymentElementVisible()).toBe(true);
   });
 
@@ -147,11 +128,9 @@ describe('StripePaymentComponent', () => {
 
     await harness.clickPay();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     await harness.clickPay();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(host.confirmed).toBe(true);
     expect(host.lastError).toBeNull();
@@ -162,7 +141,6 @@ describe('StripePaymentComponent', () => {
 
     await harness.clickPay();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isPaymentElementVisible()).toBe(true);
     const host = await (
@@ -181,7 +159,6 @@ describe('StripePaymentComponent', () => {
     // Mount the embedded checkout
     await harness.clickPay();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     // A capture-phase beforeunload listener must have been registered
     const addCalls = addSpy.mock.calls.filter(
@@ -238,9 +215,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
       );
     }
 
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     return {component, fixture, stripe};
   }
@@ -317,9 +292,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
       Promise.resolve({clientSecret: 'cs_test_secret'}),
     );
     fixture.componentRef.setInput('mockPayments', true);
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(loadStripeMock).not.toHaveBeenCalled();
     expect(component.isReady()).toBe(true);
@@ -354,7 +327,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
       Promise.resolve({clientSecret: 'cs_test_secret'}),
     );
     fixture.componentRef.setInput('mockPayments', true);
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -370,7 +342,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
     component.checkoutMounted.set(true);
 
     fixture.componentRef.setInput('resetKey', 0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(fakeCheckout.destroy).not.toHaveBeenCalled();
@@ -384,7 +355,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
     component.checkoutMounted.set(true);
 
     fixture.componentRef.setInput('resetKey', 1);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(fakeCheckout.destroy).toHaveBeenCalledTimes(1);
@@ -403,7 +373,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
 
     // Should not throw
     fixture.componentRef.setInput('resetKey', 1);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.checkoutMounted()).toBe(false);
@@ -450,9 +419,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
 
     const fixture = TestBed.createComponent(Host);
     const host = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(AppStripePaymentHarness);
@@ -474,7 +441,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
 
     expect(paymentComp.isReady()).toBe(true);
     await paymentComp.handlePayment(new Event('click'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getErrorText()).toBe(errorMessage);
   });
@@ -486,7 +453,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
 
     expect(paymentComp.isReady()).toBe(true);
     await paymentComp.handlePayment(new Event('click'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isLoading()).toBe(false);
     expect(await harness.isReady()).toBe(true);
@@ -499,7 +466,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     });
 
     await paymentComp.handlePayment(new Event('click'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(host.lastError).toBe(errorMessage);
     expect(host.confirmed).toBe(false);
@@ -512,7 +479,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     );
 
     await paymentComp.handlePayment(new Event('click'));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getErrorText()).toBe(
       'Failed to start secure checkout',

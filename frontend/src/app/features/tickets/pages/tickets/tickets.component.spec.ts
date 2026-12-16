@@ -118,7 +118,6 @@ describe('TicketsComponent', () => {
     authSettledSignal.set(true);
     availabilityByKey = {};
     resaleListingsByKey = {};
-    vi.clearAllMocks();
     browserPlatformMock.writeClipboardText.mockResolvedValue(undefined);
     paymentServiceMock.getMyTicketPdf.mockResolvedValue(
       'data:application/pdf;base64,abc123',
@@ -162,20 +161,11 @@ describe('TicketsComponent', () => {
 
     fixture = TestBed.createComponent(TicketsComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ZardTicketsHarness,
     );
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should consume tickets from the service resource', () => {
-    expect(component.tickets()).toEqual([]);
-    expect(component.isLoading()).toBe(false);
   });
 
   it('should show empty state when no tickets are found', async () => {
@@ -188,7 +178,7 @@ describe('TicketsComponent', () => {
     // started (isLoading false, zero tickets) but auth has not settled.
     // Flashing "No tickets found" here would mislead a signed-in buyer.
     authSettledSignal.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.hasEmptyState()).toBe(false);
     expect(await harness.hasLoadingSkeletons()).toBe(true);
@@ -199,7 +189,7 @@ describe('TicketsComponent', () => {
       makeTicket({_id: 'T1'}),
       makeTicket({_id: 'T2', eventId: 'E2'}),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getTicketCount()).toBe(2);
     expect(await harness.hasEmptyState()).toBe(false);
@@ -211,7 +201,6 @@ describe('TicketsComponent', () => {
       makeTicket({_id: 'T2', eventId: 'E1'}),
       makeTicket({_id: 'T3', eventId: 'E2'}),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const call: unknown[] | undefined =
@@ -251,7 +240,6 @@ describe('TicketsComponent', () => {
 
   it('should trigger ticket PDF download and show visible feedback', async () => {
     ticketsValue.set([makeTicket({_id: 'T1'})]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const card = await harness.getTicketCard(0);
@@ -277,9 +265,7 @@ describe('TicketsComponent', () => {
       };
 
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
     });
 
     it('should show List for Resale button when resale is enabled', async () => {
@@ -295,7 +281,7 @@ describe('TicketsComponent', () => {
     it('should open a confirmation flow before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.hasResaleConfirmationPanel()).toBe(true);
       await card.waitForConfirmResaleListingFocus();
@@ -306,7 +292,7 @@ describe('TicketsComponent', () => {
     it('should disclose seller payout math before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const disclosure = await card.getResaleSellerDisclosureText();
       expect(disclosure).toContain('Original ticket price');
@@ -321,13 +307,11 @@ describe('TicketsComponent', () => {
 
     it('should block resale confirmation when payout math is unavailable', async () => {
       ticketsValue.set([makeTicket({resaleSellerSettlement: undefined})]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.getResaleSellerDisclosureText()).toBeNull();
       const unavailableText =
@@ -342,10 +326,10 @@ describe('TicketsComponent', () => {
     it('should close the confirmation flow without listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickCancelResaleFlow();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.hasResaleConfirmationPanel()).toBe(false);
       expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
@@ -354,7 +338,7 @@ describe('TicketsComponent', () => {
     it('should call resaleService.listTicketForResale after confirmation', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
@@ -365,11 +349,10 @@ describe('TicketsComponent', () => {
     it('should show listed state immediately after successful confirmation', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await card.getStatusBadgeText()).toBe('LISTED');
       expect(await card.hasListForResaleButton()).toBe(false);
@@ -379,7 +362,7 @@ describe('TicketsComponent', () => {
     it('should rely on realtime query updates instead of manual refresh', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
@@ -407,22 +390,19 @@ describe('TicketsComponent', () => {
           },
         }),
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const firstCard = await harness.getTicketCard(0);
       const secondCard = await harness.getTicketCard(1);
       await firstCard.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
       await firstCard.clickConfirmResaleListing();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await secondCard.isListForResaleDisabled()).toBe(true);
 
       resolveListing('listing-1');
       await fixture.whenStable();
-      fixture.detectChanges();
     });
   });
 
@@ -439,9 +419,7 @@ describe('TicketsComponent', () => {
           },
         }),
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
@@ -451,9 +429,7 @@ describe('TicketsComponent', () => {
   describe('resale - non-valid tickets', () => {
     it('should not show List for Resale for used tickets', async () => {
       ticketsValue.set([makeTicket({status: 'used'})]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
@@ -463,7 +439,7 @@ describe('TicketsComponent', () => {
   describe('error state', () => {
     it('should show error state when tickets query errors', async () => {
       ticketsError.set(new Error('Network failure'));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.hasErrorState()).toBe(true);
       expect(await harness.hasEmptyState()).toBe(false);
@@ -472,14 +448,14 @@ describe('TicketsComponent', () => {
 
     it('should not show error state when there is no error', async () => {
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.hasErrorState()).toBe(false);
     });
 
-    it('should return empty tickets array and set hasLoadError when in error state', () => {
+    it('should return empty tickets array and set hasLoadError when in error state', async () => {
       ticketsError.set(new Error('Server error'));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.tickets()).toEqual([]);
       expect(component.hasLoadError()).toBe(true);
@@ -511,10 +487,9 @@ describe('TicketsComponent', () => {
       convexClientMock.client.onUpdate = convexClientMock.onUpdate;
 
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
       await fixture.whenStable();
       await Promise.resolve();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.hasLoadError()).toBe(true);
       expect(await harness.hasErrorState()).toBe(true);

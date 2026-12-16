@@ -117,7 +117,6 @@ describe('AdminMembersTableComponent', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
@@ -178,7 +177,7 @@ describe('AdminMembersTableComponent', () => {
     fixture = TestBed.createComponent(AdminMembersTableComponent);
     component = fixture.componentInstance;
     setOrganizerInput(fixture);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should load members on init', async () => {
@@ -278,7 +277,6 @@ describe('AdminMembersTableComponent', () => {
     const sharedFixture = TestBed.createComponent(AdminMembersTableComponent);
     const sharedComponent = sharedFixture.componentInstance;
     setOrganizerInput(sharedFixture);
-    sharedFixture.detectChanges();
     await sharedFixture.whenStable();
 
     sharedComponent.setMemberFilter('shared');
@@ -352,7 +350,6 @@ describe('AdminMembersTableComponent', () => {
     const magicFixture = TestBed.createComponent(AdminMembersTableComponent);
     const magicComponent = magicFixture.componentInstance;
     setOrganizerInput(magicFixture);
-    magicFixture.detectChanges();
     await magicFixture.whenStable();
 
     expect(magicComponent.hasCommunityAccess(magicMember)).toBe(true);
@@ -378,7 +375,6 @@ describe('AdminMembersTableComponent', () => {
 
   it('should pass organizerId to query when input is set', async () => {
     fixture.componentRef.setInput('organizerId', 'org42');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const calls =
@@ -445,7 +441,6 @@ describe('AdminMembersTableComponent', () => {
       );
       const paginationComponent = paginationFixture.componentInstance;
       setOrganizerInput(paginationFixture);
-      paginationFixture.detectChanges();
 
       // Wait for initial load (isDone: false, has cursor)
       await paginationFixture.whenStable();
@@ -530,7 +525,7 @@ describe('AdminMembersTableComponent', () => {
 
   it('should pass organizerId to revokeMembership when member has no application', async () => {
     fixture.componentRef.setInput('organizerId', 'org1');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const memberNoApp: MemberWithApplication = {
       user: {
@@ -729,7 +724,6 @@ describe('AdminMembersTableComponent', () => {
 
       const emptyFixture = TestBed.createComponent(AdminMembersTableComponent);
       setOrganizerInput(emptyFixture);
-      emptyFixture.detectChanges();
       await emptyFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -783,7 +777,6 @@ describe('AdminMembersTableComponent', () => {
         AdminMembersTableComponent,
       );
       setOrganizerInput(rejectedFixture);
-      rejectedFixture.detectChanges();
       await rejectedFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -865,7 +858,6 @@ describe('AdminMembersTableComponent', () => {
 
       const selfFixture = TestBed.createComponent(AdminMembersTableComponent);
       setOrganizerInput(selfFixture);
-      selfFixture.detectChanges();
       await selfFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -930,7 +922,6 @@ describe('AdminMembersTableComponent', () => {
         AdminMembersTableComponent,
       );
       setOrganizerInput(noEmailFixture);
-      noEmailFixture.detectChanges();
       await noEmailFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1032,6 +1023,9 @@ describe('AdminMembersTableComponent', () => {
     async function searchAndWait(value: string) {
       await searchHarness.setSearchValue(value);
       await vi.advanceTimersByTimeAsync(300);
+      // jsdom 31 schedules rAF via setTimeout (not setInterval), so zoneless CD
+      // cannot auto-tick while setTimeout is faked; flush it explicitly.
+      searchFixture.detectChanges();
       await searchFixture.whenStable();
     }
 
@@ -1059,6 +1053,8 @@ describe('AdminMembersTableComponent', () => {
       searchFixture = TestBed.createComponent(AdminMembersTableComponent);
       searchComponent = searchFixture.componentInstance;
       setOrganizerInput(searchFixture);
+      // Render synchronously: fake setTimeout leaves the zoneless scheduler on a
+      // timer race that hangs on CI.
       searchFixture.detectChanges();
       await searchFixture.whenStable();
 

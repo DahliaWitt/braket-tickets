@@ -85,9 +85,7 @@ describe('ConfirmSocialSigninComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   }
 
   it('shows an error when no OTT token is present', async () => {

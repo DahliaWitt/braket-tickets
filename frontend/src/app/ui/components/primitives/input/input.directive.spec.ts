@@ -44,15 +44,8 @@ describe('ZardInputDirective', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
-  });
-
-  it('should create harness', async () => {
-    const input = await loader.getHarness(
-      ZardInputHarness.with({selector: '#default-input'}),
-    );
-    expect(input).toBeTruthy();
   });
 
   it('should disable externally', async () => {
@@ -105,7 +98,6 @@ describe('ZardInputDirective', () => {
     const component = fixture.componentInstance;
 
     component.val.set('programmatic');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await input.getValue()).toBe('programmatic');
   });

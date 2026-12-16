@@ -15,7 +15,6 @@ describe('ResaleService', () => {
 
   beforeEach(() => {
     convexMock = createMockConvexClient();
-    vi.clearAllMocks();
 
     TestBed.configureTestingModule({
       providers: [ResaleService, {provide: CONVEX, useValue: convexMock}],
@@ -26,10 +25,6 @@ describe('ResaleService', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('listTicketForResale', () => {

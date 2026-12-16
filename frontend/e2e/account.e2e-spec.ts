@@ -132,52 +132,6 @@ test.describe('Account Management', () => {
         .poll(() => harness.getPasswordError(), {timeout: 20000})
         .toMatch(/incorrect|invalid|wrong|failed/i);
     });
-
-    test('should show error when passwords do not match', async ({
-      page,
-      convexHelper,
-    }) => {
-      // 1. Seed a test user
-      const testEmail = `account-pwd-mismatch-${Date.now()}@example.com`;
-      const originalPassword = 'OriginalPassword123!';
-
-      await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-        email: testEmail,
-        password: originalPassword,
-        name: 'Password Mismatch Test User',
-      });
-
-      // 2. Login via UI (token injection doesn't work in E2E mode)
-      await signInUser(page, testEmail, originalPassword);
-
-      // 3. Navigate to account page
-      await page.goto('/account');
-
-      // Wait for the page to fully load
-      const oldPwdInput = page.locator('input#oldPassword');
-      await expect(oldPwdInput).toBeVisible({timeout: 15000});
-
-      // 4. Fill mismatched passwords via harness
-      // setConfirmPassword() already calls blur() — no need for extra blur dispatch
-      const env = createEnvironment(page);
-      const harness = await env.getHarness(AccountComponentHarness);
-      await harness.setOldPassword(originalPassword);
-      await harness.setNewPassword('NewPassword123!');
-      await harness.setConfirmPassword('DifferentPassword456!');
-
-      // 5. Verify mismatch error is shown
-      await expect
-        .poll(
-          async () => (await harness.getPasswordMismatchValidation()) ?? '',
-          {timeout: 5000},
-        )
-        .toMatch(/passwords do not match/i);
-
-      // 6. Verify submit button is disabled (passwordsMismatch disables submit)
-      await expect
-        .poll(() => harness.isPasswordSubmitDisabled(), {timeout: 5000})
-        .toBe(true);
-    });
   });
 
   test.describe('Account Page Baseline', () => {

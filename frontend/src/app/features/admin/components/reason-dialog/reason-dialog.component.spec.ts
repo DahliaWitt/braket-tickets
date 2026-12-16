@@ -23,7 +23,7 @@ describe('ReasonDialogComponent', () => {
 
     fixture = TestBed.createComponent(ReasonDialogComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -52,7 +52,7 @@ describe('ReasonDialogComponent', () => {
 
   it('should update the reason signal when input changes', async () => {
     await harness.setReason('This is the reason');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(component.reason()).toBe('This is the reason');
   });
 
@@ -90,7 +90,7 @@ describe('ReasonDialogHarness', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(ReasonDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -101,7 +101,7 @@ describe('ReasonDialogHarness', () => {
   it('should get and set reason via harness', async () => {
     expect(await harness.getReason()).toBe('');
     await harness.setReason('test reason');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.getReason()).toBe('test reason');
   });
 

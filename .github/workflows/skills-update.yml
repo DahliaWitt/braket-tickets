@@ -1,0 +1,156 @@
+name: Skills Update
+
+# Weekly rolling PR that refreshes the vendored agent skills (.agents/skills/
+# and skills-lock.json) from the upstream sources recorded in skills-lock.json.
+# Skill text is prompt content that agents execute, so a human reviews every
+# update PR. Never auto-merge it. See docs/runbooks/deployment-ci.md.
+
+on:
+  schedule:
+    # Mondays 14:17 UTC (06:17 PST / 07:17 PDT), inside Renovate's
+    # "before 9am on monday" America/Los_Angeles window. Off the hour because
+    # GitHub delays top-of-hour schedules under load.
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: skills-update
+  cancel-in-progress: false
+
+env:
+  BASE_BRANCH: develop
+  PR_BRANCH: chore/skills-update
+  # Pinned so CLI upgrades are deliberate. Renovate does not track this value;
+  # bump it by hand.
+  SKILLS_CLI_VERSION: 1.10.1
+
+jobs:
+  update:
+    name: Update vendored skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the rolling branch
+      pull-requests: write # open, label, describe, and comment on the PR
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 zizmor: ignore[artipacked]
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          # The action pushes the branch with the checkout's stored token.
+          # The job uploads no artifacts.
+          persist-credentials: true
+
+      # The action pushes the rolling branch without --force, so a push fails
+      # whenever the remote branch is not an ancestor of HEAD. Build on top of
+      # an open update PR, and drop a leftover branch from a merged or closed one.
+      - name: Reuse the open update PR branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null; then
+            echo "No $PR_BRANCH branch yet; starting from $BASE_BRANCH."
+            exit 0
+          fi
+          # Count only update PRs whose branch lives in this repo, not in a fork.
+          open_prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --base "$BASE_BRANCH" --state open \
+            --json headRepositoryOwner --jq "[.[] | select(.headRepositoryOwner.login == \"$GITHUB_REPOSITORY_OWNER\")] | length")
+          if [ "$open_prs" -gt 0 ]; then
+            echo "Open update PR found; adding this run's changes on top of $PR_BRANCH."
+            git fetch --no-tags origin "$PR_BRANCH"
+            git checkout -B "$PR_BRANCH" FETCH_HEAD
+          else
+            echo "Deleting leftover $PR_BRANCH from a merged or closed PR."
+            git push origin --delete "$PR_BRANCH"
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Update skills and open or refresh the PR
+        id: update
+        uses: iyaki/skills-update@d5177284fdaa2ec5669be79e007535e45eb085af # v1.0.1
+        with:
+          # Replaces the action's default `npx --yes skills@latest experimental_install -y`.
+          # With no agent detected, the CLI installs for every agent it knows,
+          # writing to skills/ and agent/ too, which the action rejects. A
+          # ~/.claude folder makes it target Claude Code (.claude/skills links to
+          # .agents/skills) plus the universal .agents/skills.
+          # The action exports DISABLE_TELEMETRY and DO_NOT_TRACK, which also
+          # switch off the skills.sh security audit, so unset both for the CLI.
+          update-command: >-
+            set -o pipefail;
+            mkdir -p "$HOME/.claude";
+            env -u DISABLE_TELEMETRY -u DO_NOT_TRACK NO_COLOR=1
+            pnpm dlx "skills@${SKILLS_CLI_VERSION}" update -p -y 2>&1
+            | tee "$RUNNER_TEMP/skills-update.log"
+          base-branch: ${{ env.BASE_BRANCH }}
+          pr-branch: ${{ env.PR_BRANCH }}
+          commit-message: 'chore(skills): update vendored agent skills'
+          pr-title: 'chore(skills): update vendored agent skills'
+          pr-labels: dependencies
+
+      # The body holds the review steps. Each run's CLI output goes in its own
+      # comment: a run only audits the skills it updates, so replacing one log
+      # would hide earlier audit warnings.
+      - name: Describe the update PR and post the CLI output
+        if: steps.update.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.update.outputs.pull-request-number }}
+          UPDATED_FILES: ${{ steps.update.outputs.updated-files }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/pr-body.md"
+          comment="$RUNNER_TEMP/pr-comment.md"
+          {
+            echo "Automated refresh of vendored agent skills from the sources in \`skills-lock.json\`, opened by the \`Skills Update\` workflow. Latest run: $RUN_URL"
+            echo
+            echo "Skill files are prompt content that agents execute. Review the full diff before merging; never auto-merge this PR."
+            echo
+            echo "## Before merging"
+            echo
+            echo "1. Read every changed \`SKILL.md\` and reference file for new instructions, commands, URLs, or tool permissions."
+            echo "2. Read the skills.sh audit warnings in every \"skills CLI output\" comment on this PR. Each run posts one and audits only the skills it updated. Follow each review link for flagged skills."
+            echo "3. CI does not start on its own, because GitHub does not run workflows for PRs and pushes made with \`GITHUB_TOKEN\`. Close and reopen this PR to run CI. Do it again after any later bot push."
+            echo "4. Approve the PR. Mergify requires an approving review because \`github-actions[bot]\` authored it."
+            echo
+            echo "See the \"Vendored agent skills updates\" section of \`docs/runbooks/deployment-ci.md\`."
+          } > "$body"
+          {
+            echo "skills CLI output from $RUN_URL"
+            echo
+            echo "Files changed in this run:"
+            echo
+            echo '```text'
+            echo "$UPDATED_FILES"
+            echo '```'
+            echo
+            echo '````text'
+            tail -c 50000 "$RUNNER_TEMP/skills-update.log" || true
+            echo
+            echo '````'
+          } > "$comment"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -F "body=@$body" >/dev/null
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$comment" >/dev/null
+
+      - name: Write the CLI output to the job summary
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/skills-update.log"
+          [ -f "$log" ] || exit 0
+          {
+            echo "### skills CLI output"
+            echo
+            echo '````text'
+            tail -c 60000 "$log"
+            echo
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"

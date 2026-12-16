@@ -6,8 +6,10 @@ import angular from 'angular-eslint';
 import noRawDbMutations from './eslint-rules/no-raw-db-mutations.js';
 import noSequentialDbQueries from './eslint-rules/no-sequential-db-queries.js';
 import noVAny from './eslint-rules/no-v-any.js';
+import convexBoundaries from './backend/eslint-rules/convex-boundaries.mjs';
 
 const FRONTEND_DIR = `${import.meta.dirname}/frontend`;
+const BACKEND_DIR = `${import.meta.dirname}/backend`;
 
 const IGNORE_PATTERNS = [
   '**/node_modules/**',
@@ -164,7 +166,7 @@ export default tseslint.config(
     ],
     languageOptions: {
       parserOptions: {
-        project: true,
+        projectService: true,
         tsconfigRootDir: FRONTEND_DIR,
       },
     },
@@ -249,15 +251,38 @@ export default tseslint.config(
       '@convex-dev': convexPlugin,
       'braket-convex': noVAny,
       'no-raw-db-mutations': noRawDbMutations,
-      // Registered (not enabled) so eslint-disable directives for its rules
-      // resolve here too — enforcement lives in eslint.convex.config.mjs.
       'no-sequential-db-queries': noSequentialDbQueries,
+      'convex-boundaries': convexBoundaries,
     },
     rules: {
       'max-lines': 'off',
-      '@convex-dev/no-collect-in-query': 'warn',
       'braket-convex/no-v-any': 'error',
       'braket-convex/no-raw-convex-error': 'error',
+    },
+  },
+  {
+    // Type-aware Convex rules. Test files stay on the AST-only rules above.
+    files: ['backend/convex/**/*.ts'],
+    ignores: ['backend/convex/**/*.test.ts', 'backend/convex/**/*.spec.ts'],
+    linterOptions: {
+      reportUnusedDisableDirectives: 'warn',
+    },
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: BACKEND_DIR,
+      },
+    },
+    rules: {
+      '@convex-dev/no-old-registered-function-syntax': 'error',
+      '@convex-dev/require-args-validator': 'error',
+      '@convex-dev/explicit-table-ids': 'error',
+      '@convex-dev/import-wrong-runtime': 'error',
+      '@convex-dev/no-collect-in-query': 'warn',
+      'no-sequential-db-queries/sequential-db-get': 'error',
+      'convex-boundaries/no-cross-impl-import': 'error',
+      'convex-boundaries/no-registered-in-impl': 'error',
+      'convex-boundaries/no-convex-module-import': 'error',
     },
   },
   {

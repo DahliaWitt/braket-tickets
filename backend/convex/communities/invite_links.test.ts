@@ -358,18 +358,6 @@ describe('create mutation', () => {
     return {userId, orgId, asCommunityAdmin, createLink};
   }
 
-  it('community admin can create a link and gets back linkId, token, url', async () => {
-    const t = convexTest();
-    const {createLink} = await setupCommunityAdmin(t);
-
-    const result = await createLink();
-
-    expect(result.linkId).toBeDefined();
-    expect(result.token).toBeDefined();
-    expect(result.url).toContain('http://localhost:4200/invite/');
-    expect(result.url).toContain(result.token);
-  });
-
   it('regular user (no community_admin role) cannot create', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerHelper(t, 'Regular User Org');

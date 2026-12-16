@@ -175,6 +175,7 @@ describe('BraDialogService', () => {
 
   it('should attach template content when zContent is a TemplateRef', () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     const harness = createDialogHarness();
 
     TestBed.configureTestingModule({
@@ -309,7 +310,6 @@ describe('BraDialogService', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (
@@ -363,7 +363,6 @@ describe('BraDialogService', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (

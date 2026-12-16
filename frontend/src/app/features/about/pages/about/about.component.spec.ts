@@ -25,7 +25,7 @@ describe('AboutComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(AboutComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       AboutComponentHarness,

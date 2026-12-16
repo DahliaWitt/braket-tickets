@@ -104,7 +104,7 @@ describe('AdminEventsTableComponent', () => {
 
     fixture = TestBed.createComponent(AdminEventsTableComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges(); // triggers ngOnInit
+    await fixture.whenStable(); // triggers ngOnInit
   });
 
   async function acceptLatestConfirmation(): Promise<void> {
@@ -132,7 +132,6 @@ describe('AdminEventsTableComponent', () => {
     convexClientMock.client.onUpdate.mockClear();
 
     fixture.componentRef.setInput('organizerId', organizerId);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -169,7 +168,6 @@ describe('AdminEventsTableComponent', () => {
     );
 
     const sortedFixture = TestBed.createComponent(AdminEventsTableComponent);
-    sortedFixture.detectChanges();
     await sortedFixture.whenStable();
 
     const sortedEvents = sortedFixture.componentInstance.events();
@@ -209,7 +207,6 @@ describe('AdminEventsTableComponent', () => {
       );
 
       const badgeFixture = TestBed.createComponent(AdminEventsTableComponent);
-      badgeFixture.detectChanges();
       await badgeFixture.whenStable();
       return TestbedHarnessEnvironment.harnessForFixture(
         badgeFixture,

@@ -37,7 +37,6 @@ describe('SalesChartComponent', () => {
 
     const fixture = TestBed.createComponent(SalesChartComponent);
     fixture.componentRef.setInput('options', options);
-    fixture.detectChanges();
     await fixture.whenStable();
     return TestbedHarnessEnvironment.harnessForFixture(
       fixture,

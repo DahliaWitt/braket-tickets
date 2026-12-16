@@ -136,7 +136,6 @@ describe('CommunityEventsComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CommunityEventsComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -144,14 +143,6 @@ describe('CommunityEventsComponent', () => {
       CommunityEventsComponentHarness,
     );
   }
-
-  it('should create', async () => {
-    await createComponent(
-      {community: 'org1'},
-      {organizerName: 'Test Community', events: []},
-    );
-    expect(fixture.componentInstance).toBeTruthy();
-  });
 
   describe('loading state', () => {
     it('shows skeleton loading state while query is in flight', async () => {
@@ -172,7 +163,7 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -462,7 +453,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -519,7 +509,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -533,7 +522,6 @@ describe('CommunityEventsComponent', () => {
       queryParamMap$.next({
         get: (key: string) => (key === 'community' ? 'org1' : null),
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Picker should be gone, events should render

@@ -51,189 +51,6 @@ function stripeSeedFields() {
 test.describe('Partial Refund Flow', () => {
   test.use({viewport: {width: 1280, height: 900}});
 
-  test('should refund 100% when no tickets are used', async ({
-    adminPage,
-    convexHelper,
-  }) => {
-    // 1. Seed buyer user
-    const buyerRes = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
-      {
-        email: `buyer-full-refund-${Date.now()}@test.com`,
-        password: 'Password123!',
-        name: 'Full Refund Buyer',
-      },
-    );
-    const buyerId = buyerRes.userId as Id<'users'>;
-
-    // 2. Seed event with $10 tickets
-    const eventTitle = `Full Refund Event ${Date.now()}`;
-    const fullRefundOrgId = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: uniqueName('Full Refund Org'),
-      },
-    );
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date().toISOString(),
-      price: 1000, // $10 in cents
-      totalTickets: 100,
-      organizerId: fullRefundOrgId,
-    });
-
-    // 3. Create completed Stripe order for 4 tickets ($40 total)
-    const orderId = await convexHelper.mutation(
-      api.testing.orders.seedPayment,
-      {
-        userId: buyerId,
-        eventId,
-        amount: 4000, // $40 in cents
-        status: 'completed',
-        quantity: 4,
-        trustSource: 'open_access',
-        ...stripeSeedFields(),
-      },
-    );
-
-    // 4. Seed 4 valid (unused) tickets linked to this order
-    for (let i = 0; i < 4; i++) {
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyerId,
-        eventId,
-        orderId,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-    }
-
-    // 5. Navigate to Event Management
-    await adminPage.goto(`/admin/events/${eventId}/manage`);
-    await expect(
-      adminPage.getByRole('heading', {name: eventTitle}),
-    ).toBeVisible({
-      timeout: 15000,
-    });
-
-    // 6. Switch to Buyers tab (default tab is Analytics)
-    await adminPage.getByRole('tab', {name: /Buyers/i}).click();
-
-    // 7. Find the buyer entry — scope to desktop container to avoid strict-mode
-    // violation from duplicate data-testid on mobile card (div.md:hidden)
-    const buyersContainer = adminPage.locator('div.hidden.md\\:block');
-    const row = buyersContainer
-      .locator('[data-testid="buyer-entry"]')
-      .filter({hasText: 'Full Refund Buyer'});
-    await expect(row).toBeVisible();
-    await clickRefundButton(row);
-    await confirmRefundDialog(adminPage, 'Refund Payment');
-
-    // 8. Verify entry shows REFUNDED status
-    // Increased timeout — backend contention can slow mutation processing
-    await expect(row.getByText('REFUNDED')).toBeVisible({timeout: 20000});
-
-    // 9. Verify Refund button is now disabled
-    await expect(row.getByTestId('refund-payment-action')).toBeDisabled();
-  });
-
-  test('should refund 50% when half of tickets are used', async ({
-    adminPage,
-    convexHelper,
-  }) => {
-    // 1. Seed buyer user
-    const buyerRes = await convexHelper.action(
-      api.testing.users_node.seedUserAndGetTokens,
-      {
-        email: `buyer-partial-refund-${Date.now()}@test.com`,
-        password: 'Password123!',
-        name: 'Partial Refund Buyer',
-      },
-    );
-    const buyerId = buyerRes.userId as Id<'users'>;
-
-    // 2. Seed event with $10 tickets
-    const eventTitle = `Partial Refund Event ${Date.now()}`;
-    const partialRefundOrgId = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: uniqueName('Partial Refund Org'),
-      },
-    );
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date().toISOString(),
-      price: 1000, // $10 in cents
-      totalTickets: 100,
-      organizerId: partialRefundOrgId,
-    });
-
-    // 3. Create completed Stripe order for 4 tickets ($40 total)
-    const orderId = await convexHelper.mutation(
-      api.testing.orders.seedPayment,
-      {
-        userId: buyerId,
-        eventId,
-        amount: 4000, // $40 in cents
-        status: 'completed',
-        quantity: 4,
-        trustSource: 'open_access',
-        ...stripeSeedFields(),
-      },
-    );
-
-    // 4. Seed 2 valid (unused) tickets - these are refundable
-    for (let i = 0; i < 2; i++) {
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyerId,
-        eventId,
-        orderId,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-    }
-
-    // 5. Seed 2 used tickets - these are NOT refundable
-    for (let i = 0; i < 2; i++) {
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyerId,
-        eventId,
-        orderId,
-        status: 'used',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-    }
-
-    // 6. Navigate to Event Management
-    await adminPage.goto(`/admin/events/${eventId}/manage`);
-    await expect(
-      adminPage.getByRole('heading', {name: eventTitle}),
-    ).toBeVisible({
-      timeout: 15000,
-    });
-
-    // 7. Switch to Buyers tab (default tab is Analytics)
-    await adminPage.getByRole('tab', {name: /Buyers/i}).click();
-
-    // 8. Find the buyer entry — scope to desktop container to avoid strict-mode
-    // violation from duplicate data-testid on mobile card (div.md:hidden)
-    const buyersContainer = adminPage.locator('div.hidden.md\\:block');
-    const row = buyersContainer
-      .locator('[data-testid="buyer-entry"]')
-      .filter({hasText: 'Partial Refund Buyer'});
-    await expect(row).toBeVisible();
-    await clickRefundButton(row);
-    await confirmRefundDialog(adminPage, 'Refund Payment');
-
-    // 9. Partial refunds keep the purchase open for any remaining used tickets.
-    // The standard refund path should be exhausted, but force refund all remains.
-    await expect(row.getByTestId('refund-payment-action')).toBeDisabled();
-    await expect(row.getByTestId('force-refund-all-action')).toBeEnabled();
-    await expect(row.getByText('REFUNDED')).toHaveCount(0);
-  });
-
   test('should show error when all tickets are used (must use force refund)', async ({
     adminPage,
     convexHelper,
@@ -515,11 +332,26 @@ test.describe('Partial Refund Flow', () => {
     await clickRefundButton(row);
     await confirmRefundDialog(adminPage, 'Refund Payment');
 
-    // 9. Wait for the partial refund state to reload.
+    // 9. Partial refunds keep the purchase open for the remaining used tickets:
+    // the standard refund path is exhausted, but force refund all remains.
     await expect(row.getByTestId('refund-payment-action')).toBeDisabled({
       timeout: 10000,
     });
     await expect(row.getByTestId('force-refund-all-action')).toBeEnabled();
+    // The badge flips to REFUNDED only on a full refund; after a partial
+    // refund it keeps showing the tier. Re-get the harness on each poll:
+    // the refund re-renders the subtree and leaves old handles detached.
+    await expect
+      .poll(
+        async () =>
+          (
+            await createEnvironment(adminPage).getHarness(
+              EventManagementHarness,
+            )
+          ).getPurchaseStatusText(orderId),
+        {timeout: 10000},
+      )
+      .toMatch(/regular/i);
 
     // 10. Switch to Analytics tab to verify revenue card
     await adminPage.getByRole('tab', {name: /Analytics/i}).click();

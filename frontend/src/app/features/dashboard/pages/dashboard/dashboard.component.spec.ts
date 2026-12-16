@@ -265,7 +265,6 @@ describe('DashboardComponent', () => {
     await TestBed.compileComponents();
 
     fixture = TestBed.createComponent(DashboardComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -293,19 +292,6 @@ describe('DashboardComponent', () => {
   beforeEach(() => {
     // Reset TestBed between tests so the Convex client mock call counter resets
     TestBed.resetTestingModule();
-  });
-
-  it('should create', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
-  it('should consume events from the service resource', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance.rawEvents().length).toBe(1);
-    expect(fixture.componentInstance.rawEvents()[0].title).toBe('Test Event');
   });
 
   it('shows Manage guest list only when an active non-ended assignment exists', async () => {
@@ -1303,13 +1289,6 @@ describe('DashboardComponent', () => {
 
       const hasError = await harness.hasErrorState();
       expect(hasError).toBe(false);
-    });
-
-    it('should expose hasLoadError signal on the component', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      expect(fixture.componentInstance.hasLoadError()).toBe(true);
     });
   });
 

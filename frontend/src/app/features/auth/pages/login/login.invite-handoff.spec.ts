@@ -94,7 +94,7 @@ describe('LoginComponent invite handoff', () => {
 
     fixture = TestBed.createComponent(LoginComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   }
 
   it('opens the register tab when the invite CTA passes signup=true', async () => {

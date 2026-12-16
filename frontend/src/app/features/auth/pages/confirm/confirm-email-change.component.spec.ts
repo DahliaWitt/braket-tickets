@@ -71,20 +71,12 @@ describe('ConfirmEmailChangeComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ConfirmEmailChangeComponentHarness,
     );
   }
-
-  it('should create', async () => {
-    await setupComponent();
-    await renderAndSettle();
-    expect(harness).toBeTruthy();
-  });
 
   it('should show error when no ott token is provided', async () => {
     await setupComponent();

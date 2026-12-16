@@ -162,13 +162,11 @@ describe('AttendeeRosterTableComponent', () => {
     fixture = TestBed.createComponent(AttendeeRosterTableComponent);
     fixture.componentRef.setInput('eventId', EVENT_ID);
     fixture.componentRef.setInput('canExport', canExport);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -269,7 +267,6 @@ describe('AttendeeRosterTableComponent', () => {
 
     // Toggle on
     await harness.toggleShowRefunded();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // onPaginatedUpdate should have been called again with includeRefunded: true

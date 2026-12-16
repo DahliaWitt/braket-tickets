@@ -55,7 +55,6 @@ describe('BraDialogComponent', () => {
     Object.assign(options, configOverrides);
 
     fixture = TestBed.createComponent(DialogHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     component = fixture.componentInstance.dialog();
 
@@ -167,7 +166,6 @@ describe('BraDialogComponent', () => {
 
   it('should attach template portal once and throw on second attachment', async () => {
     const templateHostFixture = TestBed.createComponent(TemplateHostComponent);
-    templateHostFixture.detectChanges();
     await templateHostFixture.whenStable();
 
     await createDialog();

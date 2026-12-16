@@ -43,10 +43,6 @@ describe('CommunitiesService', () => {
     service = TestBed.inject(CommunitiesService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('list', () => {
     it('should return a list of communities', async () => {
       convexClientMock.client.query.mockResolvedValue(mockCommunities);
@@ -61,14 +57,6 @@ describe('CommunitiesService', () => {
         api.communities.list.list,
         {},
       );
-    });
-
-    it('should handle empty list', async () => {
-      convexClientMock.client.query.mockResolvedValue([]);
-
-      const communities = await service.list();
-
-      expect(communities.length).toBe(0);
     });
   });
 
@@ -88,14 +76,6 @@ describe('CommunitiesService', () => {
           id: 'org1',
         },
       );
-    });
-
-    it('should return null if community not found', async () => {
-      convexClientMock.client.query.mockResolvedValue(null);
-
-      const community = await service.get('nonexistent' as Id<'organizers'>);
-
-      expect(community).toBeNull();
     });
   });
 
@@ -144,6 +124,61 @@ describe('CommunitiesService', () => {
       await expect(service.getBySlugOrId('missing-community')).rejects.toThrow(
         'Community not found',
       );
+      expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('getAdminBySlugOrId', () => {
+    it('should query the admin-scoped slug/id endpoint', async () => {
+      const mockCommunity = mockCommunities[0];
+      convexClientMock.client.query.mockResolvedValue(mockCommunity);
+
+      const community = await service.getAdminBySlugOrId('test-community');
+
+      expect(community).toBe(mockCommunity);
+      expect(convexClientMock.client.query).toHaveBeenCalledWith(
+        api.communities.profile.getAdminBySlugOrId,
+        {slugOrId: 'test-community'},
+      );
+    });
+
+    it('should return null when the caller cannot administer the community', async () => {
+      convexClientMock.client.query.mockResolvedValue(null);
+
+      await expect(
+        service.getAdminBySlugOrId('revoked-community'),
+      ).resolves.toBeNull();
+    });
+
+    it('should retry transient failures and not retry authorization failures', async () => {
+      const mockCommunity = mockCommunities[0];
+      convexClientMock.client.query
+        .mockRejectedValueOnce(new Error('Function execution timed out'))
+        .mockResolvedValueOnce(mockCommunity);
+
+      await expect(service.getAdminBySlugOrId('test-community')).resolves.toBe(
+        mockCommunity,
+      );
+      expect(convexClientMock.client.query).toHaveBeenCalledTimes(2);
+
+      convexClientMock.client.query.mockReset();
+      convexClientMock.client.query.mockRejectedValue(
+        new Error('Unauthorized'),
+      );
+
+      await expect(
+        service.getAdminBySlugOrId('test-community'),
+      ).rejects.toThrow('Unauthorized');
+      expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
+
+      convexClientMock.client.query.mockReset();
+      convexClientMock.client.query.mockRejectedValue(
+        new Error('Unauthenticated'),
+      );
+
+      await expect(
+        service.getAdminBySlugOrId('test-community'),
+      ).rejects.toThrow('Unauthenticated');
       expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
     });
   });

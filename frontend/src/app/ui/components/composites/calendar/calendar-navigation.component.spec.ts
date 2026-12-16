@@ -1,15 +1,15 @@
-import { type HarnessLoader } from '@angular/cdk/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import {type HarnessLoader} from '@angular/cdk/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { BraCalendarNavigationComponent } from './calendar-navigation.component';
-import { BraCalendarNavigationHarness } from './calendar-navigation.component.harness';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
+import {BraCalendarNavigationComponent} from './calendar-navigation.component';
+import {BraCalendarNavigationHarness} from './calendar-navigation.component.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -71,7 +71,8 @@ describe('BraCalendarNavigationComponent', () => {
     fixture.debugElement.query(By.directive(BraCalendarNavigationComponent))
       .componentInstance as BraCalendarNavigationComponent;
 
-  const getNavigationApi = (): NavigationTestApi => getNavigation() as unknown as NavigationTestApi;
+  const getNavigationApi = (): NavigationTestApi =>
+    getNavigation() as unknown as NavigationTestApi;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -81,15 +82,17 @@ describe('BraCalendarNavigationComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     harnessLoader = TestbedHarnessEnvironment.loader(fixture);
   });
 
   it('should disable both navigation buttons when component is disabled', async () => {
     host.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const harness = await harnessLoader.getHarness(BraCalendarNavigationHarness);
+    const harness = await harnessLoader.getHarness(
+      BraCalendarNavigationHarness,
+    );
     expect(await harness.isPreviousDisabled()).toBe(true);
     expect(await harness.isNextDisabled()).toBe(true);
   });
@@ -98,9 +101,11 @@ describe('BraCalendarNavigationComponent', () => {
     host.currentMonth.set('5');
     host.currentYear.set('2026');
     host.minDate.set(new Date(2026, 5, 1));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const harness = await harnessLoader.getHarness(BraCalendarNavigationHarness);
+    const harness = await harnessLoader.getHarness(
+      BraCalendarNavigationHarness,
+    );
     expect(await harness.isPreviousDisabled()).toBe(true);
   });
 
@@ -108,17 +113,21 @@ describe('BraCalendarNavigationComponent', () => {
     host.currentMonth.set('5');
     host.currentYear.set('2026');
     host.maxDate.set(new Date(2026, 5, 30));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const harness = await harnessLoader.getHarness(BraCalendarNavigationHarness);
+    const harness = await harnessLoader.getHarness(
+      BraCalendarNavigationHarness,
+    );
     expect(await harness.isNextDisabled()).toBe(true);
   });
 
   it('should emit previousMonth and nextMonth from navigation button clicks', async () => {
-    const harness = await harnessLoader.getHarness(BraCalendarNavigationHarness);
+    const harness = await harnessLoader.getHarness(
+      BraCalendarNavigationHarness,
+    );
     await harness.clickPrevious();
     await harness.clickNext();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(host.previousCount()).toBe(1);
     expect(host.nextCount()).toBe(1);

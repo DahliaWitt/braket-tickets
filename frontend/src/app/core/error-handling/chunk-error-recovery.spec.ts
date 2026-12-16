@@ -100,15 +100,6 @@ describe('chunk-error-recovery', () => {
       vi.restoreAllMocks();
     });
 
-    it('returns an ErrorHandler with a handleError method', () => {
-      const handler = withChunkErrorRecovery(
-        innerHandler,
-        browser as BrowserPlatformService,
-      );
-      expect(handler).toBeDefined();
-      expect(typeof handler.handleError).toBe('function');
-    });
-
     describe('on chunk-load error', () => {
       it('requests a browser reload', () => {
         const handler = withChunkErrorRecovery(

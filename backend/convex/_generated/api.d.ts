@@ -631,6 +631,46 @@ export declare const api: {
           website?: string;
         } | null
       >;
+      getAdminBySlugOrId: FunctionReference<
+        "query",
+        "public",
+        { slugOrId: string },
+        {
+          _creationTime: number;
+          _id: Id<"organizers">;
+          codeOfConduct?: string;
+          contactInfo?: string;
+          description?: string;
+          email?: string;
+          isPlatformOrganizer?: boolean;
+          isPublicDirectory: boolean;
+          logoStorageId?: Id<"_storage"> | null;
+          logoUrl?: string;
+          name: string;
+          organizerPaymentReady?: boolean;
+          organizerPayoutReady?: boolean;
+          slug?: string;
+          status?: "draft" | "published";
+          stripeChargesEnabled?: boolean;
+          stripeConnectedAccountId?: string;
+          stripeCurrentlyDue?: Array<string>;
+          stripeOnboardingStatus?:
+            | "not_started"
+            | "in_progress"
+            | "payout_settings_pending"
+            | "complete"
+            | "restricted";
+          stripePayoutsEnabled?: boolean;
+          vettingQuestions?: Array<{
+            id: string;
+            options?: Array<string>;
+            question: string;
+            required: boolean;
+            type: "text" | "long_text" | "boolean" | "select" | "checkbox";
+          }>;
+          website?: string;
+        } | null
+      >;
       remove: FunctionReference<
         "mutation",
         "public",
@@ -3297,6 +3337,7 @@ export declare const api: {
           magicLinkId?: Id<"magic_links">;
           pendingSessionTokenDigest?: string;
           pendingSessionTokenPrefix?: string;
+          retiredAt?: number;
           sessionToken?: string;
           sessionTokenDigest?: string;
           sessionTokenPrefix?: string;
@@ -3462,6 +3503,12 @@ export declare const api: {
         "public",
         { ticketId: Id<"tickets"> },
         null
+      >;
+      seedGuestTicketWithoutOrder: FunctionReference<
+        "mutation",
+        "public",
+        { eventId: Id<"events">; guestSessionId: Id<"guest_sessions"> },
+        Id<"tickets">
       >;
       seedTicket: FunctionReference<
         "mutation",
@@ -4400,6 +4447,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4419,6 +4467,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4438,6 +4487,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4457,6 +4507,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4477,6 +4528,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4496,6 +4548,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   open: {
                     ipAddress: string;
                     timestamp: string;
@@ -4526,6 +4579,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4546,6 +4600,7 @@ export declare const internal: {
                   failed: { reason: string };
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -5270,7 +5325,7 @@ export declare const internal: {
         "mutation",
         "internal",
         { sessionId: Id<"guest_sessions">; sessionToken: string },
-        null
+        { status: "cleared" | "inactive" | "skipped" }
       >;
       getById: FunctionReference<
         "query",
@@ -5287,6 +5342,7 @@ export declare const internal: {
           magicLinkId?: Id<"magic_links">;
           pendingSessionTokenDigest?: string;
           pendingSessionTokenPrefix?: string;
+          retiredAt?: number;
           sessionToken?: string;
           sessionTokenDigest?: string;
           sessionTokenPrefix?: string;
@@ -5307,6 +5363,7 @@ export declare const internal: {
           magicLinkId?: Id<"magic_links">;
           pendingSessionTokenDigest?: string;
           pendingSessionTokenPrefix?: string;
+          retiredAt?: number;
           sessionToken?: string;
           sessionTokenDigest?: string;
           sessionTokenPrefix?: string;
@@ -5327,6 +5384,7 @@ export declare const internal: {
           magicLinkId?: Id<"magic_links">;
           pendingSessionTokenDigest?: string;
           pendingSessionTokenPrefix?: string;
+          retiredAt?: number;
           sessionToken?: string;
           sessionTokenDigest?: string;
           sessionTokenPrefix?: string;
@@ -5347,6 +5405,7 @@ export declare const internal: {
           magicLinkId?: Id<"magic_links">;
           pendingSessionTokenDigest?: string;
           pendingSessionTokenPrefix?: string;
+          retiredAt?: number;
           sessionToken?: string;
           sessionTokenDigest?: string;
           sessionTokenPrefix?: string;
@@ -5385,7 +5444,7 @@ export declare const internal: {
         "mutation",
         "internal",
         { sessionId: Id<"guest_sessions">; sessionToken: string },
-        null
+        { status: "promoted" | "inactive" | "skipped" }
       >;
       rotateSessionToken: FunctionReference<
         "mutation",
@@ -5396,8 +5455,8 @@ export declare const internal: {
       updateLastActive: FunctionReference<
         "mutation",
         "internal",
-        { sessionId: Id<"guest_sessions"> },
-        null
+        { sessionId: Id<"guest_sessions">; sessionToken?: string },
+        boolean
       >;
     };
   };
@@ -5853,10 +5912,23 @@ export declare const internal: {
         },
         null
       >;
+      assertGuestCheckoutAccess: FunctionReference<
+        "query",
+        "internal",
+        {
+          callerGuestSessionId: Id<"guest_sessions">;
+          callerGuestSessionToken: string;
+          now: number;
+          orderId: Id<"ticket_orders">;
+        },
+        null
+      >;
       bindCheckoutSession: FunctionReference<
         "mutation",
         "internal",
         {
+          callerGuestSessionId?: Id<"guest_sessions">;
+          callerGuestSessionToken?: string;
           expiresAt?: number;
           orderId: Id<"ticket_orders">;
           stripeCheckoutSessionId: string;
@@ -5878,13 +5950,17 @@ export declare const internal: {
       clearCheckoutSession: FunctionReference<
         "mutation",
         "internal",
-        { orderId: Id<"ticket_orders"> },
-        null
+        { orderId: Id<"ticket_orders">; stripeCheckoutSessionId: string },
+        boolean
       >;
       expire: FunctionReference<
         "mutation",
         "internal",
-        { force?: boolean; orderId: Id<"ticket_orders"> },
+        {
+          force?: boolean;
+          orderId: Id<"ticket_orders">;
+          stripeCheckoutSessionId?: string;
+        },
         null
       >;
       getByCheckoutSessionId: FunctionReference<
@@ -6216,8 +6292,16 @@ export declare const internal: {
             sellerOrderStripePaymentIntentId?: string;
           };
           result:
-            | { kind: "success"; returnValue: any }
-            | { error: string; kind: "failed" }
+            | {
+                kind: "success";
+                returnValue: {
+                  connectedAccountNetCents?: number;
+                  platformFeeCents?: number;
+                  processorFeeCents?: number;
+                  stripeRefundId: string;
+                };
+              }
+            | { error: string; errorData?: any; kind: "failed" }
             | { kind: "canceled" };
           workId: string;
         },

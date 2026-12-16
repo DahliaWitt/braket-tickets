@@ -12,3 +12,4 @@ frontend/storybook-static
 *.log
 .agent
 pnpm-lock.yaml
+.agents/skills

@@ -9,9 +9,11 @@ import {
 } from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {getFunctionName} from 'convex/server';
+import {ConvexError} from 'convex/values';
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {of} from 'rxjs';
 import {CommunityAdminSettingsComponent} from './community-admin-settings.component';
+import {isOrganizerQueryLoading} from './community-admin-settings.helpers';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -63,7 +65,8 @@ function makeCommunityContextMock(options: {
 
 async function setup(options?: {
   selectedId?: Id<'organizers'> | null;
-  organizerData?: Record<string, unknown>;
+  organizerData?: Record<string, unknown> | null;
+  failOrganizerQuery?: boolean;
   adminData?: unknown[];
   scannerData?: unknown[];
   searchResultsData?: unknown[];
@@ -77,13 +80,17 @@ async function setup(options?: {
       options?.selectedId !== undefined ? options.selectedId : FAKE_ORG_ID,
   });
 
-  let orgData = options?.organizerData ?? {
-    _id: FAKE_ORG_ID,
-    name: 'Test Community',
-    email: 'test@example.com',
-    contactInfo: 'Call us',
-    vettingQuestions: [],
-  };
+  let orgData: Record<string, unknown> | null =
+    options && 'organizerData' in options
+      ? (options.organizerData ?? null)
+      : {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          email: 'test@example.com',
+          contactInfo: 'Call us',
+          vettingQuestions: [],
+        };
+  let failNextOrganizerQuery = options?.failOrganizerQuery ?? false;
   const adminData = options?.adminData ?? [];
   const scannerData = options?.scannerData ?? [];
   // undefined means "not provided" (use default null); null means "no pref stored"
@@ -94,6 +101,7 @@ async function setup(options?: {
     staffSlots: 2,
   };
   let organizerQueryOnData: ((data: unknown) => void) | null = null;
+  let organizerQueryOnError: ((err: Error) => void) | null = null;
 
   const searchResultsData = options?.searchResultsData ?? [];
   // When set, the search query does NOT auto-resolve. Instead every
@@ -110,7 +118,12 @@ async function setup(options?: {
   const onUpdate = vi
     .fn()
     .mockImplementation(
-      (queryRef: unknown, _args: unknown, onData: (data: unknown) => void) => {
+      (
+        queryRef: unknown,
+        _args: unknown,
+        onData: (data: unknown) => void,
+        onError?: (err: Error) => void,
+      ) => {
         // Discriminate by the query's stable function name rather than args
         // shape + call order — args-shape routing silently misroutes any new
         // query that also carries `organizerId` (e.g. searchGrantCandidates).
@@ -122,7 +135,12 @@ async function setup(options?: {
         );
         if (name === getFunctionName(api.communities.profile.getAdmin)) {
           organizerQueryOnData = onData;
-          emitAsync(() => onData(orgData));
+          organizerQueryOnError = onError ?? null;
+          if (failNextOrganizerQuery) {
+            emitAsync(() => onError?.(new Error('Organizer query failed')));
+          } else {
+            emitAsync(() => onData(orgData));
+          }
         } else if (
           name ===
           getFunctionName(api.communities.management.guest_list_settings.get)
@@ -163,9 +181,17 @@ async function setup(options?: {
       },
     );
 
-  const refreshOrganizerQuery = (nextData: Record<string, unknown>): void => {
+  const refreshOrganizerQuery = (
+    nextData: Record<string, unknown> | null,
+  ): void => {
     orgData = nextData;
     organizerQueryOnData?.(orgData);
+  };
+  const setFailNextOrganizerQuery = (fail: boolean): void => {
+    failNextOrganizerQuery = fail;
+  };
+  const emitOrganizerQueryError = (err: Error): void => {
+    organizerQueryOnError?.(err);
   };
 
   convexMock.query = query;
@@ -207,6 +233,8 @@ async function setup(options?: {
   const fixture: ComponentFixture<CommunityAdminSettingsComponent> =
     TestBed.createComponent(CommunityAdminSettingsComponent);
 
+  // Render synchronously: some callers fake setTimeout first, and the zoneless
+  // scheduler then depends on a timer race that hangs on CI.
   fixture.detectChanges();
   await fixture.whenStable();
 
@@ -248,6 +276,8 @@ async function setup(options?: {
     routerNavigateSpy: routerMock.navigate,
     routeMock,
     refreshOrganizerQuery,
+    setFailNextOrganizerQuery,
+    emitOrganizerQueryError,
     resolveSearch,
     searchSubscriptions,
   };
@@ -286,11 +316,6 @@ describe('guest list defaults', () => {
 // ---------------------------------------------------------------------------
 
 describe('CommunityAdminSettingsComponent', () => {
-  it('should create', async () => {
-    const {fixture} = await setup();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   // -----------------------------------------------------------------------
   // Sections render
   // -----------------------------------------------------------------------
@@ -314,7 +339,6 @@ describe('CommunityAdminSettingsComponent', () => {
       }).compileComponents();
 
       const fixture = TestBed.createComponent(CommunityAdminSettingsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -324,11 +348,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(await harness.hasSettingsSkeleton()).toBe(true);
       expect(await harness.hasProfileSection()).toBe(false);
-    });
-
-    it('renders the profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileSection()).toBe(true);
     });
 
     it('renders the payments section', async () => {
@@ -372,7 +391,6 @@ describe('CommunityAdminSettingsComponent', () => {
         });
 
         input.dispatchEvent(new Event('change'));
-        fixture.detectChanges();
         await fixture.whenStable();
 
         expect(fixture.componentInstance.logoFile()).toBeNull();
@@ -422,7 +440,6 @@ describe('CommunityAdminSettingsComponent', () => {
           value: [validFile],
         });
         input.dispatchEvent(new Event('change'));
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const invalidFile = new File(['name,email'], 'logo.csv', {
@@ -433,7 +450,6 @@ describe('CommunityAdminSettingsComponent', () => {
           value: [invalidFile],
         });
         input.dispatchEvent(new Event('change'));
-        fixture.detectChanges();
         await fixture.whenStable();
 
         expect(component.logoFile()).toBeNull();
@@ -615,9 +631,7 @@ describe('CommunityAdminSettingsComponent', () => {
         payoutsEnabled: false,
         userRequirementsClear: false,
       });
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getStripeChargesStateText()).toBe('enabled');
       expect(await harness.getStripePayoutsStateText()).toBe('pending');
@@ -757,7 +771,6 @@ describe('CommunityAdminSettingsComponent', () => {
         payoutReady: true,
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // checkAccountStatus must be called with the organizerId from ?community=
@@ -787,7 +800,6 @@ describe('CommunityAdminSettingsComponent', () => {
         },
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(routerNavigateSpy).toHaveBeenCalledWith([], {
@@ -862,11 +874,6 @@ describe('CommunityAdminSettingsComponent', () => {
       );
     });
 
-    it('logo upload input renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLogoUpload()).toBe(true);
-    });
-
     it('logo label is linked to upload input for accessibility', async () => {
       const {harness} = await setup();
       const labelFor = await harness.getLogoLabelFor();
@@ -921,13 +928,11 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // User changes name
       await harness.typeInProfileName('Different Name');
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(await harness.isSaveButtonDisabled()).toBe(false);
 
       // User reverts to original name
       await harness.typeInProfileName('Test Community');
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(await harness.isSaveButtonDisabled()).toBe(true);
     });
@@ -939,7 +944,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         name: 'Modified Name',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       refreshOrganizerQuery({
@@ -949,7 +953,6 @@ describe('CommunityAdminSettingsComponent', () => {
         contactInfo: 'Call us',
         vettingQuestions: [],
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.profileModel().name).toBe(
@@ -966,13 +969,11 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         name: 'Saved Name',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(fixture.componentInstance.profileDirty()).toBe(true);
       expect(await harness.isSaveButtonDisabled()).toBe(false);
 
       await fixture.componentInstance.saveProfile();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(convexMock.mutation).toHaveBeenCalled();
@@ -1002,7 +1003,6 @@ describe('CommunityAdminSettingsComponent', () => {
         website: '',
         slug: '',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await fixture.componentInstance.saveProfile();
@@ -1029,7 +1029,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Simulate user typing
       await harness.typeInProfileName('New Name');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Should be enabled now
@@ -1052,7 +1051,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveButtonDisabled()).toBe(true);
 
       await harness.clickProfileStatusPublished();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.profileModel().status).toBe('published');
@@ -1079,7 +1077,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Switch to published
       await harness.clickProfileStatusPublished();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getDraftAriaPressed()).toBe('false');
@@ -1125,7 +1122,6 @@ describe('CommunityAdminSettingsComponent', () => {
       const {fixture, harness} = await setup();
 
       await harness.setProfileName('Hi');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const counterText = await harness.getNameCharCountText();
@@ -1139,7 +1135,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         name: '   ',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -1166,7 +1161,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         name: longName,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -1181,7 +1175,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         description: longDescription,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -1209,7 +1202,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         name: 'A'.repeat(201),
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getNameMaxlengthError()).toContain(
@@ -1229,7 +1221,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         description: 'B'.repeat(2001),
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getDescriptionMaxlengthError()).toContain(
@@ -1313,7 +1304,6 @@ describe('CommunityAdminSettingsComponent', () => {
           ],
         },
       });
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(await harness.hasLabelForInput('settings-question-0')).toBe(true);
     });
@@ -1460,7 +1450,6 @@ describe('CommunityAdminSettingsComponent', () => {
         ...m,
         status: 'published',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await fixture.componentInstance.saveProfile();
@@ -1495,7 +1484,6 @@ describe('CommunityAdminSettingsComponent', () => {
       const {fixture, harness} = await setup();
 
       fixture.componentInstance.addQuestion();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasSaveVettingButton()).toBe(true);
@@ -1517,7 +1505,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       fixture.componentInstance.addQuestion();
       fixture.componentInstance.setProfileStatus('draft');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasSaveVettingButton()).toBe(true);
@@ -1575,7 +1562,6 @@ describe('CommunityAdminSettingsComponent', () => {
         fixture.componentInstance.removeQuestion(1);
       }).not.toThrow();
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Remaining questions should render without error
@@ -1589,7 +1575,6 @@ describe('CommunityAdminSettingsComponent', () => {
         fixture.componentInstance.addQuestion();
       }).not.toThrow();
 
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(await harness.getQuestionCount()).toBe(3);
     });
@@ -1685,7 +1670,6 @@ describe('CommunityAdminSettingsComponent', () => {
       const {fixture, harness} = await setup();
 
       fixture.componentInstance.addQuestion();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getQuestionCount()).toBe(1);
@@ -1726,7 +1710,6 @@ describe('CommunityAdminSettingsComponent', () => {
         fixture.componentInstance.onQuestionTypeChange(0, 'select');
       }).not.toThrow();
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Question should still be rendered and type updated
@@ -1793,12 +1776,10 @@ describe('CommunityAdminSettingsComponent', () => {
       }).compileComponents();
 
       const fixture = TestBed.createComponent(CommunityAdminSettingsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
       // Second round: the mock emits on a microtask during the first
       // whenStable; the seeding effect then needs one more change-detection
       // pass to run (same stabilization pattern as the shared setup()).
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Initial state: 1 question
@@ -1806,7 +1787,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // User adds a question locally
       fixture.componentInstance.addQuestion();
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(fixture.componentInstance.vettingModel().length).toBe(2);
 
@@ -1817,7 +1797,6 @@ describe('CommunityAdminSettingsComponent', () => {
           ...orgData,
           name: 'Updated Name',
         });
-        fixture.detectChanges();
         await fixture.whenStable();
       }
 
@@ -1844,7 +1823,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Type in profile name — this previously threw "orphan field" on every keystroke
       await harness.typeInProfileName('New Name');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Questions should still be rendered (not destroyed by the profile edit)
@@ -1917,7 +1895,6 @@ describe('CommunityAdminSettingsComponent', () => {
       });
 
       await harness.typeAdminEmail('existing@example.com');
-      fixture.detectChanges();
       await fixture.whenStable();
       await harness.clickGrantAdmin();
       await fixture.whenStable();
@@ -1948,7 +1925,6 @@ describe('CommunityAdminSettingsComponent', () => {
       convexMock.client.query.mockResolvedValue(null);
 
       await harness.typeAdminEmail('newuser@example.com');
-      fixture.detectChanges();
       await fixture.whenStable();
       await harness.clickGrantAdmin();
       await fixture.whenStable();
@@ -1961,7 +1937,6 @@ describe('CommunityAdminSettingsComponent', () => {
 
       convexMock.client.query.mockResolvedValue(null);
       await harness.typeAdminEmail('newuser@example.com');
-      fixture.detectChanges();
       await fixture.whenStable();
       await harness.clickGrantAdmin();
       await fixture.whenStable();
@@ -1985,6 +1960,8 @@ describe('CommunityAdminSettingsComponent', () => {
 
     describe('door staff member search', () => {
       beforeEach(() => {
+        // Fake setTimeout stalls the zoneless scheduler on CI, so this block keeps
+        // its detectChanges() calls.
         vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       });
 
@@ -2550,6 +2527,199 @@ describe('CommunityAdminSettingsComponent', () => {
       });
 
       expect(await harness.isSaveProfileDisabled()).toBe(true);
+    });
+  });
+
+  describe('unavailable organizer state and ConvexError toast formatting', () => {
+    it('renders settings-unavailable instead of an editable form when getAdmin returns null', async () => {
+      const {harness} = await setup({organizerData: null});
+
+      expect(await harness.hasSettingsUnavailable()).toBe(true);
+      expect(await harness.getSettingsUnavailableText()).toContain(
+        'SETTINGS UNAVAILABLE',
+      );
+      expect(await harness.hasProfileSection()).toBe(false);
+      expect(await harness.hasPaymentsSection()).toBe(false);
+      expect(await harness.hasVettingSection()).toBe(false);
+      expect(await harness.hasTeamSection()).toBe(false);
+    });
+
+    it('renders settings-load-error when getAdmin fails on initial load', async () => {
+      const {harness} = await setup({failOrganizerQuery: true});
+
+      expect(await harness.hasSettingsLoadError()).toBe(true);
+      expect(await harness.getSettingsLoadErrorText()).toContain(
+        'UNABLE TO LOAD SETTINGS',
+      );
+      expect(await harness.hasSettingsUnavailable()).toBe(false);
+      expect(await harness.hasProfileSection()).toBe(false);
+    });
+
+    it('hides stale previous-community form when switching communities and the new getAdmin query errors', async () => {
+      const {fixture, harness, ctxMock, setFailNextOrganizerQuery} =
+        await setup();
+
+      expect(await harness.hasProfileSection()).toBe(true);
+      expect(await harness.getProfileName()).toBe('Test Community');
+
+      // Switch to community B whose getAdmin query fails; must NOT render A's form.
+      setFailNextOrganizerQuery(true);
+      ctxMock.selectedCommunityId.set('org-second' as Id<'organizers'>);
+      await fixture.whenStable();
+
+      expect(await harness.hasSettingsLoadError()).toBe(true);
+      expect(await harness.hasProfileSection()).toBe(false);
+    });
+
+    it('surfaces structured ConvexError data.message instead of redacted Server Error in saveProfile toast', async () => {
+      const {harness, convexMock} = await setup();
+      const toastErrorSpy = vi.spyOn(toast, 'error');
+
+      const prodConvexError = new ConvexError(
+        '[CONVEX M(communities/profile:update)] [Request ID: abcdef1234567890] Server Error\n  Called by client',
+      );
+      Object.assign(prodConvexError, {
+        data: {code: 'NOT_FOUND', message: 'Community not found'},
+      });
+      convexMock.mutation.mockRejectedValueOnce(prodConvexError);
+
+      await harness.setProfileName('Updated Name');
+      await harness.clickSaveProfile();
+
+      expect(toastErrorSpy).toHaveBeenCalledWith('Community not found');
+    });
+
+    it('preserves Request ID and Server Error when saveProfile fails with an unhandled non-ConvexError Server Error', async () => {
+      const {harness, convexMock} = await setup();
+      const toastErrorSpy = vi.spyOn(toast, 'error');
+
+      convexMock.mutation.mockRejectedValueOnce(
+        new Error(
+          '[CONVEX M(communities/profile:update)] [Request ID: abcdef1234567890] Server Error\n  Called by client',
+        ),
+      );
+
+      await harness.setProfileName('Updated Name');
+      await harness.clickSaveProfile();
+
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        '[Request ID: abcdef1234567890] Server Error',
+      );
+    });
+
+    it('treats cross-community transition as loading before injectQueries flips status to pending', async () => {
+      const {fixture, harness, ctxMock} = await setup();
+      expect(await harness.hasProfileSection()).toBe(true);
+
+      // Mutate selectedCommunityId before injectQueries's effect runs:
+      // status is still 'success' and results().organizer still holds FAKE_ORG_ID.
+      ctxMock.selectedCommunityId.set('org-second' as Id<'organizers'>);
+
+      expect(fixture.componentInstance.organizer()).toBeNull();
+      expect(fixture.componentInstance.isLoading()).toBe(true);
+    });
+
+    it('clears isDirty when organizer becomes null or query errors so navigation is not blocked', async () => {
+      const {fixture, harness, refreshOrganizerQuery, emitOrganizerQueryError} =
+        await setup();
+
+      await harness.setProfileName('Unsaved Edit');
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+
+      refreshOrganizerQuery(null);
+      await fixture.whenStable();
+      expect(fixture.componentInstance.organizer()).toBeNull();
+      expect(fixture.componentInstance.isDirty()).toBe(false);
+
+      // Restore organizer, re-dirty, then trigger query error.
+      refreshOrganizerQuery({
+        _id: FAKE_ORG_ID,
+        name: 'Test Community',
+        email: 'test@example.com',
+        vettingQuestions: [],
+      });
+      await fixture.whenStable();
+      await harness.setProfileName('Another Edit');
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+
+      emitOrganizerQueryError(new Error('network lost'));
+      await fixture.whenStable();
+      expect(fixture.componentInstance.organizerLoadError()).toBe(true);
+      expect(fixture.componentInstance.isDirty()).toBe(false);
+    });
+
+    it('clears pending logo replacement and removal when switching to another community', async () => {
+      const orgBId = 'org-second' as Id<'organizers'>;
+      const {fixture, ctxMock, refreshOrganizerQuery} = await setup();
+      const comp = fixture.componentInstance;
+
+      // Stage a pending logo replacement on community A.
+      const fakeFile = new File(['png-bytes'], 'org-a-logo.png', {
+        type: 'image/png',
+      });
+      comp.logoFile.set(fakeFile);
+      comp.logoFileName.set('org-a-logo.png');
+      expect(comp.logoFile()).toBe(fakeFile);
+
+      // Community context switches/falls back to community B.
+      ctxMock.selectedCommunityId.set(orgBId);
+      await fixture.whenStable();
+      refreshOrganizerQuery({
+        _id: orgBId,
+        name: 'Second Community',
+        email: 'second@example.com',
+        vettingQuestions: [],
+      });
+      await fixture.whenStable();
+
+      expect(comp.logoFile()).toBeNull();
+      expect(comp.logoFileName()).toBe('');
+      expect(comp.isLogoRemoved()).toBe(false);
+
+      // Now stage a pending logo removal on community B, then switch back to community A.
+      comp.removeLogo();
+      expect(comp.isLogoRemoved()).toBe(true);
+
+      ctxMock.selectedCommunityId.set(FAKE_ORG_ID);
+      await fixture.whenStable();
+      refreshOrganizerQuery({
+        _id: FAKE_ORG_ID,
+        name: 'Test Community',
+        email: 'test@example.com',
+        vettingQuestions: [],
+      });
+      await fixture.whenStable();
+
+      expect(comp.isLogoRemoved()).toBe(false);
+      expect(comp.logoFile()).toBeNull();
+    });
+
+    it('treats skipped status with a selected community ID as loading until re-subscribed', () => {
+      expect(isOrganizerQueryLoading('skipped', FAKE_ORG_ID, undefined)).toBe(
+        true,
+      );
+      expect(isOrganizerQueryLoading('skipped', null, undefined)).toBe(false);
+    });
+
+    it('disables logo upload and remove controls while a profile save is in flight', async () => {
+      const {fixture, harness} = await setup({
+        organizerData: {
+          _id: FAKE_ORG_ID,
+          name: 'Test Community',
+          email: 'test@example.com',
+          logoUrl: 'https://cdn.example.com/logo.png',
+          vettingQuestions: [],
+        },
+      });
+
+      expect(await harness.isLogoUploadDisabled()).toBe(false);
+      expect(await harness.isRemoveLogoDisabled()).toBe(false);
+
+      fixture.componentInstance.isSaving.set(true);
+      await fixture.whenStable();
+
+      expect(await harness.isLogoUploadDisabled()).toBe(true);
+      expect(await harness.isRemoveLogoDisabled()).toBe(true);
     });
   });
 });

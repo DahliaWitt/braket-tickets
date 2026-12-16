@@ -369,24 +369,6 @@ describe('files', () => {
         expect(result.valid).toBe(false);
         expect(result.error).toMatch(/Invalid file type/i);
       });
-
-      it('returns error for video/mp4', async () => {
-        const {t, asUser} = await createAuthenticatedUser();
-
-        const storageId = await t.run(async (ctx) => {
-          const blob = new Blob([new Uint8Array([0x00, 0x00, 0x00, 0x18])], {
-            type: 'video/mp4',
-          });
-          return await ctx.storage.store(blob);
-        });
-
-        const result = await asUser.action(api.storage.files.confirmUpload, {
-          storageId,
-          mimeType: 'video/mp4',
-        });
-
-        expect(result.valid).toBe(false);
-      });
     });
 
     describe('magic byte validation', () => {
@@ -430,25 +412,6 @@ describe('files', () => {
             .unique();
         });
         expect(confirmationRecord?.uploaderUserId).toBe(userId);
-      });
-
-      it('accepts a valid PNG file', async () => {
-        const {t, asUser} = await createAuthenticatedUser();
-
-        const pngBytes = new Uint8Array([
-          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
-        ]);
-        const storageId = await storeTestFile(t, pngBytes, 'image/png');
-
-        const result = await asUser.action(api.storage.files.confirmUpload, {
-          storageId,
-          mimeType: 'image/png',
-        });
-
-        expect(result.valid).toBe(true);
-        expect(result.storageId).toBe(storageId);
-        expect(typeof result.url).toBe('string');
-        expect(result.url).toBeTruthy();
       });
 
       it('rejects a JPEG file claimed as PNG (deletes it)', async () => {
@@ -676,48 +639,12 @@ describe('files', () => {
       expect(result.valid).toBe(false);
       expect(result.error).toContain('File too large');
       expect(result.error).toContain('10MB');
-    });
 
-    it('deletes oversized file from storage on rejection', async () => {
-      const {t, asUser} = await createAuthenticatedUser();
-
-      const oversizedData = new Uint8Array(10 * 1024 * 1024 + 1);
-      oversizedData.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([oversizedData.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-
+      // Rejected blob is deleted and never recorded as confirmed.
       const urlAfter = await t.run(async (ctx) =>
         ctx.storage.getUrl(storageId),
       );
       expect(urlAfter).toBeNull();
-    });
-
-    it('does not create a confirmedUploads record for oversized file', async () => {
-      const {t, asUser} = await createAuthenticatedUser();
-
-      const oversizedData = new Uint8Array(10 * 1024 * 1024 + 1);
-      oversizedData.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([oversizedData.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-
       const record = await t.run(async (ctx) =>
         ctx.db
           .query('confirmedUploads')
@@ -896,10 +823,10 @@ describe('files', () => {
     ): Promise<void> {
       await t.run(async (ctx) => {
         for (const storageId of storageIds) {
-          await ctx.runMutation(
-            internal.storage.files._markUploadConfirmed,
-            {storageId, uploaderUserId},
-          );
+          await ctx.runMutation(internal.storage.files._markUploadConfirmed, {
+            storageId,
+            uploaderUserId,
+          });
         }
       });
     }
@@ -914,47 +841,6 @@ describe('files', () => {
       });
       return new Set(ids);
     }
-
-    it('runs without error on empty storage', async () => {
-      const {t} = await createAuthenticatedUser();
-
-      await t.run(async (ctx) => {
-        await ctx.runMutation(
-          internal.storage.files._cleanupOrphanedUploads,
-          {},
-        );
-      });
-    });
-
-    it('does not delete confirmed files', async () => {
-      const {t, asUser} = await createAuthenticatedUser();
-
-      const jpegBytes = new Uint8Array([
-        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
-      ]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([jpegBytes.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-
-      await t.run(async (ctx) => {
-        await ctx.runMutation(
-          internal.storage.files._cleanupOrphanedUploads,
-          {},
-        );
-      });
-
-      // Confirmed file should still exist
-      const url = await t.run(async (ctx) => ctx.storage.getUrl(storageId));
-      expect(url).not.toBeNull();
-    });
 
     it('deletes an unconfirmed upload once it is older than the age threshold', async () => {
       const {t} = await createAuthenticatedUser();

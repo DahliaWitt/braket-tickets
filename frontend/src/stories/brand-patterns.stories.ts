@@ -1,4 +1,4 @@
-import {Meta, StoryObj} from '@storybook/angular';
+import {Meta, StoryObj} from '@storybook/angular-vite';
 import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {ZardBadgeComponent} from '../app/ui/components/primitives/badge/badge.component';
 import {ZardButtonComponent} from '../app/ui/components/primitives/button/button.component';
@@ -10,17 +10,22 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
   template: `
     <!-- The Mono Signature -->
     <section class="mb-12">
-      <h2 class="font-display text-2xl font-bold mb-6">The Mono Signature</h2>
-      <p class="text-sm text-muted-foreground mb-4">
-        The brand's DNA: <code>font-mono uppercase tracking-widest text-2xs</code>. This pattern
+      <h2 class="mb-6 font-display text-2xl font-bold">The Mono Signature</h2>
+      <p class="mb-4 text-sm text-muted-foreground">
+        The brand's DNA:
+        <code>font-mono uppercase tracking-widest text-2xs</code>. This pattern
         appears on 400+ elements. It IS the brand.
       </p>
-      <div class="flex flex-wrap gap-6 items-center">
-        <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground"
+      <div class="flex flex-wrap items-center gap-6">
+        <span
+          class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
           >Navigation Label</span
         >
-        <span class="font-mono text-2xs uppercase tracking-widest text-primary">Active State</span>
-        <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground/60"
+        <span class="font-mono text-2xs tracking-widest text-primary uppercase"
+          >Active State</span
+        >
+        <span
+          class="font-mono text-2xs tracking-widest text-muted-foreground/60 uppercase"
           >Disabled Label</span
         >
         <z-badge>Status Badge</z-badge>
@@ -29,12 +34,13 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
 
     <!-- Gradient Text -->
     <section class="mb-12">
-      <h2 class="font-display text-2xl font-bold mb-6">Gradient Text</h2>
-      <p class="text-sm text-muted-foreground mb-4">
-        Plum → Violet gradient for emphasis. Use sparingly — headings and hero text only.
+      <h2 class="mb-6 font-display text-2xl font-bold">Gradient Text</h2>
+      <p class="mb-4 text-sm text-muted-foreground">
+        Plum → Violet gradient for emphasis. Use sparingly — headings and hero
+        text only.
       </p>
       <h3
-        class="font-display text-4xl font-bold bg-linear-to-r from-primary to-secondary bg-clip-text text-transparent"
+        class="bg-linear-to-r from-primary to-secondary bg-clip-text font-display text-4xl font-bold text-transparent"
       >
         Pulp
       </h3>
@@ -42,26 +48,30 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
 
     <!-- Accent Color -->
     <section class="mb-12">
-      <h2 class="font-display text-2xl font-bold mb-6">Accent: Burnt Amber</h2>
-      <p class="text-sm text-muted-foreground mb-4">
-        Warm accent for highlights, emphasis, and secondary CTAs. Derived from the waterfall
-        texture.
+      <h2 class="mb-6 font-display text-2xl font-bold">Accent: Burnt Amber</h2>
+      <p class="mb-4 text-sm text-muted-foreground">
+        Warm accent for highlights, emphasis, and secondary CTAs. Derived from
+        the waterfall texture.
       </p>
-      <div class="flex gap-6 items-center">
-        <div class="rounded-sm border border-border p-6 bg-accent">
-          <span class="font-mono text-2xs uppercase tracking-widest text-accent-foreground"
+      <div class="flex items-center gap-6">
+        <div class="rounded-sm border border-border bg-accent p-6">
+          <span
+            class="font-mono text-2xs tracking-widest text-accent-foreground uppercase"
             >Amber Card</span
           >
         </div>
-        <span class="font-mono text-2xs uppercase tracking-widest text-accent">Amber Label</span>
+        <span class="font-mono text-2xs tracking-widest text-accent uppercase"
+          >Amber Label</span
+        >
       </div>
     </section>
 
     <!-- Focus Ring -->
     <section class="mb-12">
-      <h2 class="font-display text-2xl font-bold mb-6">Focus Rings</h2>
-      <p class="text-sm text-muted-foreground mb-4">
-        2px solid primary, 2px offset, box-shadow halo. Tab through to see it live.
+      <h2 class="mb-6 font-display text-2xl font-bold">Focus Rings</h2>
+      <p class="mb-4 text-sm text-muted-foreground">
+        2px solid primary, 2px offset, box-shadow halo. Tab through to see it
+        live.
       </p>
       <div class="flex gap-4">
         <button z-button>Tab to me</button>

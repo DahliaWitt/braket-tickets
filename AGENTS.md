@@ -8,7 +8,6 @@ Ticketing and community vetting platform.
 - `frontend/angular.json`: Angular app workspace.
 - `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper.
 - `.claude/rules/`: Claude client-specific rule overlays.
-- `.claude/commands/`: minimal Claude client-specific commands only; reusable workflows belong in `.agents/skills/`.
 
 ## Do
 
@@ -31,7 +30,7 @@ Ticketing and community vetting platform.
 - Update `docs/runbooks/` in the same change whenever behavior, deployment, config, cron jobs, env vars, external integrations, or operator commands change.
 - Verify runbook facts against current repo sources before writing them: code, workflows, compose files, scripts, and generated API/types.
 - Run targeted checks while iterating. Use `pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, or other focused commands based on what changed. Reserve `pnpm validate` for the final integration check before merging or for CI — not as a default after every task, especially with parallel agents on the same worktree. Use `./scripts/validate.sh all` or `./scripts/validate.sh full` only when the user explicitly asks for E2E-inclusive validation.
-- For a filtered frontend unit test, run `pnpm test:frontend -- src/app/...spec.ts` from the repo root.
+- For a filtered frontend unit test, run `pnpm test:frontend src/app/...spec.ts` from the repo root (do not insert `--`; pnpm v12 forwards a literal `--` to Vitest).
 - Use CDK Harnesses for frontend tests. If a harness is missing, add it instead of reaching for raw DOM selectors.
 - Use production mutations for test and seed setup. See `backend/convex/testing/AGENTS.md`. When a schema or validator change under `backend/convex/schema.ts`, `backend/convex/lib/validators/`, or `backend/convex/lib/**/validators.ts` alters required fields, enums, or field shapes, update the affected `backend/convex/testing/**` seed helpers in the same change. Purely additive optional fields no seed touches need no update.
 - Delete temporary debug artifacts before finishing: `*.txt`, `*.log`, `temp_*`.
@@ -45,7 +44,7 @@ Ticketing and community vetting platform.
 - Do not leave placeholder, memory-only, or unverified operational instructions in `docs/runbooks/`.
 - Do not document commands, paths, container names, env vars, or function names unless they are confirmed in the current repo state.
 - Do not run `ng test`; use `pnpm test:frontend` or `pnpm test:frontend:watch`.
-- Do not pass unsupported Vitest flags such as `--runInBand` through `pnpm test:frontend`; pass only Vitest-supported filters and file paths after `--`.
+- Do not pass unsupported Vitest flags such as `--runInBand` through `pnpm test:frontend`; pass only Vitest-supported filters and file paths directly (without `--`).
 - Do not run `npx playwright test` directly; use the repo E2E harness commands.
 - Do not use production Doppler configs or deploy to production from the agent.
 - Do not store card data. Stripe tokenizes on the frontend; payment processing stays in `backend/convex/payments/refunds.ts`.
@@ -73,7 +72,7 @@ Ticketing and community vetting platform.
 - Unit suites: `pnpm test:unit`
 - Backend tests: `pnpm test:convex`
 - Frontend tests: `pnpm test:frontend`
-- Frontend single spec: `pnpm test:frontend -- src/app/features/admin/pages/event-management/event-management.spec.ts`
+- Frontend single spec: `pnpm test:frontend src/app/features/admin/pages/event-management/event-management.spec.ts`
 - E2E one-shot: `pnpm test:e2e`
 - E2E iterative: `pnpm test:e2e:serve` then `pnpm test:e2e:run --grep "name"`
 - Frontend screenshot: `pnpm run screenshot:frontend -- /route --auth admin`
@@ -97,7 +96,6 @@ Ticketing and community vetting platform.
 - `ops/`: Operational tooling (log forwarder, infrastructure helpers).
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
 - `docs/plans/`: implementation plans that should stay aligned with current module boundaries.
-- `.claude/commands/`: minimal Claude client-specific commands only.
 - `.claude/rules/`: Claude client-specific rules.
 - `.agents/skills/`: Codex/agent skill library.
 - `docs/runbooks/`: operational guidance.
@@ -128,7 +126,7 @@ Ticketing and community vetting platform.
   - For code or config changes, run targeted validation (`pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, etc.) based on what changed. Reserve `pnpm validate` for the final integration check before merging, or run it in CI.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
-  - Prefer the canonical files: `AGENTS.md`, `docs/rules.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`; use `.claude/commands/` only for tiny Claude-specific shortcuts.
+  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
 
 ## When Stuck
 
@@ -161,19 +159,9 @@ Ticketing and community vetting platform.
 - Coupled files and context artifacts were updated when structure or tooling changed.
 - Commit messages use Conventional Commits: `<type>(<scope>): <description>`.
 
-## Agent skills
+## Issue Tracker
 
-### Issue tracker
-
-Issues are tracked in Linear (via MCP). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Uses default label strings under a "Triage" group in Linear. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout. See `docs/agents/domain.md`.
+Issues live in Linear (team key `BRA`), through the Linear MCP. Triage state labels use the canonical names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) under the "Triage" label group. For category, map `bug` to `Bug` and `enhancement` to `Feature` or `Improvement`.
 
 <!-- convex-ai-start -->
 

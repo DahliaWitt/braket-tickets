@@ -47,7 +47,6 @@ describe('EventPublishDialogComponent', () => {
   let harness: EventPublishDialogComponentHarness;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     vi.spyOn(toast, 'error').mockImplementation(() => '');
 
     await TestBed.configureTestingModule({
@@ -65,7 +64,6 @@ describe('EventPublishDialogComponent', () => {
     fixture.componentRef.setInput('communityId', FAKE_COMMUNITY_ID);
     fixture.componentRef.setInput('isOpen', false);
 
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -83,7 +81,6 @@ describe('EventPublishDialogComponent', () => {
 
   it('should render the dialog when isOpen is set to true', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isOpen()).toBe(true);
@@ -92,20 +89,17 @@ describe('EventPublishDialogComponent', () => {
 
   it('selects announcement options via mouse and label clicks', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getSelectedAnnouncementChoice()).toBe('now');
 
     await harness.selectAnnouncementChoice('skip');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.announcementChoice()).toBe('skip');
     expect(await harness.getSelectedAnnouncementChoice()).toBe('skip');
 
     await harness.clickAnnouncementChoiceLabel('scheduled');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.announcementChoice()).toBe('scheduled');
@@ -115,11 +109,9 @@ describe('EventPublishDialogComponent', () => {
 
   it('does not let bubbled radio Space keydown close the dialog', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.keydownAnnouncementChoice('skip', ' ');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isOpen()).toBe(true);
@@ -128,17 +120,15 @@ describe('EventPublishDialogComponent', () => {
 
   it('should close the dialog and emit published when confirm is clicked with "skip"', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.announcementChoice.set('skip');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const publishedEvents: PublishedEvent[] = [];
     component.published.subscribe((e) => publishedEvents.push(e));
 
     await component.confirmPublish();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isOpen()).toBe(false);
@@ -148,11 +138,10 @@ describe('EventPublishDialogComponent', () => {
 
   it('should emit published with announcement "now" when confirmed', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.announcementChoice.set('now');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const publishedEvents: PublishedEvent[] = [];
     component.published.subscribe((e) => publishedEvents.push(e));
@@ -165,14 +154,13 @@ describe('EventPublishDialogComponent', () => {
 
   it('should emit published with "scheduled" and computed scheduledFor', async () => {
     fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.announcementChoice.set('scheduled');
     // Use a local Date (not UTC midnight) to avoid timezone issues
     component.scheduledDate.set(new Date(2030, 11, 15)); // Dec 15, 2030
     component.scheduledTime.set('14:30');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const publishedEvents: PublishedEvent[] = [];
     component.published.subscribe((e) => publishedEvents.push(e));

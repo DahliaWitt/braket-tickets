@@ -10,10 +10,11 @@
 #   - Node.js version changes (keep in sync with .nvmrc)
 #   - pnpm major version changes
 #
-# Node.js floor: Angular 22 requires Node >=22.22.3 (see .nvmrc). CI/deploy
-# workflows install the .nvmrc version via actions/setup-node and prepend it to
-# PATH, so a lagging pre-baked Node here is non-blocking — but rebuild this image
-# so the baked-in Node matches .nvmrc and avoids the per-job install overhead.
+# Node.js floor: Angular 22 requires Node >=22.22.3 || >=24.15.0 || >=26.0.0
+# (pinned to 26.x in .nvmrc). CI/deploy workflows install the .nvmrc version
+# via actions/setup-node and prepend it to PATH, so a lagging pre-baked Node
+# here is non-blocking — but rebuild this image so the baked-in Node matches
+# .nvmrc and avoids the per-job install overhead.
 #
 # Tag convention: braket-runner:<playwright-version>
 #   docker build -t braket-runner:1.59.1 --build-arg PLAYWRIGHT_VERSION=1.59.1 infra/runner/
@@ -23,13 +24,16 @@ FROM myoung34/github-runner:ubuntu-noble
 # Avoid interactive prompts during apt installs
 ENV DEBIAN_FRONTEND=noninteractive
 
-# --- Node.js 22 ---
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
+# --- Node.js 26 ---
+RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     npm cache clean --force
 
-# --- pnpm (corepack) ---
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# --- pnpm ---
+# Node 26 no longer bundles Corepack; install pnpm directly via npm,
+# pinned to match package.json's packageManager.
+ARG PNPM_VERSION=12.23.0
+RUN npm install -g "pnpm@${PNPM_VERSION}" && npm cache clean --force
 
 # --- Playwright browsers + system deps ---
 # Must match the version in pnpm-lock.yaml

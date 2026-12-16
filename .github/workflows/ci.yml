@@ -30,11 +30,15 @@ jobs:
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
         # Installs every workspace package (frontend included) from the root lockfile.
+        # Pass GITHUB_TOKEN so @vscode/ripgrep (pulled by ifttt-lint) authenticates
+        # its GitHub Releases API lookup instead of hitting unauthenticated 403s.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Check Convex generated files are fresh
         if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
@@ -63,26 +67,37 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
         # Installs every workspace package (frontend included) from the root lockfile.
+        # Pass GITHUB_TOKEN so @vscode/ripgrep (pulled by ifttt-lint) authenticates
+        # its GitHub Releases API lookup instead of hitting unauthenticated 403s.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
+      - name: Unit tests (frontend selector + generated-asset mirror)
+        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/lib/mirror-directory.test.ts
       - name: Unit tests (frontend)
-        working-directory: ./frontend
-        # Frontend's package script already includes a `--` shim for forwarding args through `sh -c`,
-        # so coverage flags must be passed with `pnpm test -- --coverage ...`.
-        run: pnpm test -- --coverage
+        id: frontend_tests
+        # On normal PRs targeting develop, runs affected specs via `vitest related`
+        # (with .html/.css/.scss -> owning component .ts mapping) without --coverage.
+        # Runs the full --coverage suite on Mergify merge-queue PRs, main PRs,
+        # branch pushes, and global/high-blast-radius changes.
+        run: pnpm exec tsx scripts/run-affected-frontend-tests.ts
         env:
           CONVEX_URL: https://placeholder.convex.cloud
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Unit tests (convex)
         # Coverage, JSON reporter, and outputFile are configured in backend/vitest.config.ts
-        # when CI=true. No extra flags needed — just `--` to forward `--coverage` through pnpm.
-        run: pnpm test:convex -- --coverage
+        # when CI=true. Pass --coverage directly without `--` (pnpm v12 forwards literal `--`).
+        run: pnpm test:convex --coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
-        if: always()
+        if: ${{ always() && steps.frontend_tests.outputs.mode == 'full' }}
         run: |
           test -f frontend/coverage/coverage-final.json || {
             echo "Missing frontend coverage report: frontend/coverage/coverage-final.json"
@@ -98,8 +113,8 @@ jobs:
             exit 1
           }
       - name: Upload frontend coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_frontend_coverage.outcome == 'success' && steps.assert_convex_coverage.outcome == 'success' }}
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.frontend_tests.outputs.mode == 'full' && steps.assert_frontend_coverage.outcome == 'success' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}
           files: frontend/coverage/coverage-final.json
@@ -117,8 +132,8 @@ jobs:
           # enforced by the assert_*_coverage steps above.
           fail_ci_if_error: false
       - name: Upload convex coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_frontend_coverage.outcome == 'success' && steps.assert_convex_coverage.outcome == 'success' }}
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_convex_coverage.outcome == 'success' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}
           files: backend/coverage/coverage-final.json
@@ -148,10 +163,12 @@ jobs:
       STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID: ${{ secrets.STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Run Stripe sandbox preflight checks
         run: pnpm test:convex:sandbox:preflight
@@ -169,12 +186,31 @@ jobs:
       deployment: false
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm + Node
+        id: setup-pnpm
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
         # Installs every workspace package (frontend included) from the root lockfile.
+        # Pass GITHUB_TOKEN so @vscode/ripgrep (pulled by ifttt-lint) authenticates
+        # its GitHub Releases API lookup instead of hitting unauthenticated 403s.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
+      - name: Save pnpm store cache
+        # Persist the store from one job on default-branch pushes only. PR runs
+        # stay restore-only so PR-scoped stores do not cross GitHub's 10 GB
+        # cache cap and evict the develop baseline or Playwright cache, and
+        # saving from one job avoids multi-job compression races on pushes.
+        if: >-
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') &&
+          steps.setup-pnpm.outputs.cache-hit != 'true' &&
+          steps.setup-pnpm.outputs.cache-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup-pnpm.outputs.store-path }}
+          key: ${{ steps.setup-pnpm.outputs.cache-key }}
       - name: Enable Angular build cache on CI
         # The Angular CLI disables its build cache when it detects CI. Enable it
         # at runtime for this job only — a global angular.json setting would also
@@ -210,7 +246,7 @@ jobs:
           PUPPETEER_EXECUTABLE_PATH: ''
       - name: Upload bundle analysis
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-analysis
           path: |
@@ -238,12 +274,6 @@ jobs:
 
   storybook:
     name: Build Storybook
-    # Disabled: broken by Angular 22. See docs/runbooks/deployment-ci.md
-    # (Storybook job disabled) for rationale and re-enable steps.
-    # "Build Storybook" was also removed from the develop/main required status
-    # checks (2026-07-08). When re-enabling this job, re-add the required check
-    # with the gh api command in the runbook section.
-    if: false
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -253,11 +283,15 @@ jobs:
       deployment: false
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
         # Installs every workspace package (frontend included) from the root lockfile.
+        # Pass GITHUB_TOKEN so @vscode/ripgrep (pulled by ifttt-lint) authenticates
+        # its GitHub Releases API lookup instead of hitting unauthenticated 403s.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Build Storybook
         working-directory: ./frontend
@@ -279,7 +313,7 @@ jobs:
       should_run: ${{ steps.check.outputs.should_run }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -307,14 +341,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
 
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
 
       - name: Resolve Playwright version
@@ -369,7 +403,7 @@ jobs:
 
       - name: Upload E2E logs (failure)
         if: ${{ failure() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-logs
           path: |
@@ -379,7 +413,7 @@ jobs:
 
       - name: Upload HTML report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: frontend/playwright-report

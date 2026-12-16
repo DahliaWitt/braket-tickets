@@ -69,7 +69,7 @@ describe('ZardSelectComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
     documentRootLoader = TestbedHarnessEnvironment.documentRootLoader(fixture);
   });
@@ -77,14 +77,13 @@ describe('ZardSelectComponent', () => {
   const openDropdown = async (select: ZardSelectHarness): Promise<void> => {
     if (!(await select.isOpen())) {
       await select.clickTrigger();
-      fixture.detectChanges();
       await fixture.whenStable();
     }
   };
 
   it('should apply aria-label to the trigger button', async () => {
     component.ariaLabel.set('Select option');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     expect(await select.getAriaLabel()).toBe('Select option');
@@ -92,7 +91,7 @@ describe('ZardSelectComponent', () => {
 
   it('should apply aria-labelledby to the trigger button', async () => {
     component.ariaLabelledBy.set('label-id');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     expect(await select.getAriaLabelledBy()).toBe('label-id');
@@ -101,7 +100,7 @@ describe('ZardSelectComponent', () => {
   it('should not have aria attributes when empty', async () => {
     component.ariaLabel.set('');
     component.ariaLabelledBy.set('');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     expect(await select.getAriaLabel()).toBeNull();
@@ -115,14 +114,12 @@ describe('ZardSelectComponent', () => {
     selectComponent.onTriggerKeydown(
       new KeyboardEvent('keydown', {key: 'Enter'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(true);
 
     selectComponent.onTriggerKeydown(
       new KeyboardEvent('keydown', {key: 'Escape'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(false);
   });
@@ -138,7 +135,6 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'Enter'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.value()).toBe('alpha');
@@ -154,7 +150,6 @@ describe('ZardSelectComponent', () => {
       ZardSelectItemHarness.with({value: ''}),
     );
     await noneOption.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.value()).toBe('');
@@ -165,7 +160,6 @@ describe('ZardSelectComponent', () => {
     component.multiple.set(true);
     component.maxLabelCount.set(2);
     component.value.set(['alpha', 'beta', 'gamma']);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
@@ -179,7 +173,7 @@ describe('ZardSelectComponent', () => {
   it('should keep dropdown open in multiple mode and toggle selections', async () => {
     component.multiple.set(true);
     component.value.set([]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     await openDropdown(select);
@@ -188,14 +182,12 @@ describe('ZardSelectComponent', () => {
       ZardSelectItemHarness.with({value: 'alpha'}),
     );
     await alphaOption.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.value()).toEqual(['alpha']);
     expect(await select.isOpen()).toBe(true);
 
     await alphaOption.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.value()).toEqual([]);
@@ -210,14 +202,12 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'Home'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(selectComponent.focusedIndex()).toBe(0);
 
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'End'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(selectComponent.focusedIndex()).toBe(2);
   });
@@ -230,8 +220,9 @@ describe('ZardSelectComponent', () => {
     // Enabled options are None(0), Alpha(1), Gamma(2); Beta is disabled and
     // excluded from navigation. End highlights Gamma, the enabled option that
     // sits after the disabled Beta in the DOM.
-    selectComponent.onDropdownKeydown(new KeyboardEvent('keydown', {key: 'End'}));
-    fixture.detectChanges();
+    selectComponent.onDropdownKeydown(
+      new KeyboardEvent('keydown', {key: 'End'}),
+    );
     await fixture.whenStable();
 
     expect(selectComponent.focusedIndex()).toBe(2);
@@ -259,7 +250,6 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'ArrowDown'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(selectComponent.focusedIndex()).toBe(1);
     expect(await select.getActiveDescendantId()).toBe(alphaId);
@@ -268,7 +258,6 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'ArrowDown'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(selectComponent.focusedIndex()).toBe(2);
 
@@ -280,7 +269,7 @@ describe('ZardSelectComponent', () => {
   it('should focus selected item when opening in multiple mode', async () => {
     component.multiple.set(true);
     component.value.set(['gamma']);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     const selectComponent = getSelectComponent();
@@ -291,11 +280,10 @@ describe('ZardSelectComponent', () => {
 
   it('should not open when disabled', async () => {
     component.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const select = await loader.getHarness(ZardSelectHarness);
     await select.clickTrigger();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await select.isOpen()).toBe(false);
@@ -306,10 +294,9 @@ describe('ZardSelectComponent', () => {
     const selectComponent = getSelectComponent();
 
     selectComponent.setDisabledState(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await select.clickTrigger();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await select.isOpen()).toBe(false);
@@ -318,7 +305,7 @@ describe('ZardSelectComponent', () => {
   it('should emit full multiselect value through ControlValueAccessor onChange', async () => {
     component.multiple.set(true);
     component.value.set([]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const selectComponent = getSelectComponent();
     const onChange = vi.fn();
@@ -332,25 +319,23 @@ describe('ZardSelectComponent', () => {
     );
 
     await alphaOption.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(onChange).toHaveBeenLastCalledWith(['alpha']);
 
     await alphaOption.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
-  it('should normalize null writeValue to empty array in multiple mode', () => {
+  it('should normalize null writeValue to empty array in multiple mode', async () => {
     component.multiple.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const selectComponent = getSelectComponent();
     selectComponent.writeValue(null);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(selectComponent.zValue()).toEqual([]);
   });
@@ -358,7 +343,6 @@ describe('ZardSelectComponent', () => {
   it('should coerce an initial scalar value into an array in multiple mode', async () => {
     component.value.set('alpha');
     component.multiple.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const selectComponent = getSelectComponent();
@@ -377,7 +361,6 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'Escape'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(onTouched).toHaveBeenCalledTimes(1);
@@ -393,7 +376,7 @@ describe('ZardSelectComponent', () => {
 
     await openDropdown(select);
     selectComponent.focusedIndex.set(0);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const optionHost = (
       fixture.nativeElement as HTMLElement
@@ -405,7 +388,6 @@ describe('ZardSelectComponent', () => {
     selectComponent.onDropdownKeydown(
       new KeyboardEvent('keydown', {key: 'Enter'}),
     );
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(warnSpy).toHaveBeenCalledWith(
@@ -436,14 +418,13 @@ describe('ZardSelectComponent dropdown Escape propagation', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
   it('stops Escape from bubbling out of the open dropdown so a host dialog is not closed', async () => {
     const select = await loader.getHarness(ZardSelectHarness);
     await select.clickTrigger();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(true);
 
@@ -467,7 +448,6 @@ describe('ZardSelectComponent dropdown Escape propagation', () => {
     expect(ancestorReceivedEscape).toBe(false);
 
     // The dropdown still handles Escape locally and closes itself.
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(false);
   });
@@ -475,7 +455,6 @@ describe('ZardSelectComponent dropdown Escape propagation', () => {
   it('stops Escape from the focused trigger while the dropdown is open', async () => {
     const select = await loader.getHarness(ZardSelectHarness);
     await select.clickTrigger();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(true);
 
@@ -495,7 +474,6 @@ describe('ZardSelectComponent dropdown Escape propagation', () => {
     }
 
     expect(ancestorReceivedEscape).toBe(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await select.isOpen()).toBe(false);
   });

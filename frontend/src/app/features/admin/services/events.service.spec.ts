@@ -41,10 +41,6 @@ describe('EventsService', () => {
     service = TestBed.inject(EventsService);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('getAll', () => {
     it('should return a list of mapped events', async () => {
       convexClientMock.client.query.mockResolvedValue(mockEvents);
@@ -122,29 +118,6 @@ describe('EventsService', () => {
 
   describe('createWithPoster', () => {
     it('should include organizerId when provided', async () => {
-      convexClientMock.mutation.mockResolvedValue('new-event-id');
-
-      const eventData = {
-        title: 'Test Event',
-        date: '2024-01-01',
-        price: 1000,
-        totalTickets: 50,
-        status: 'published' as const,
-        visibility: 'public' as const,
-        organizerId: 'org-id' as Id<'organizers'>,
-      };
-
-      await service.createWithPoster(eventData);
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.events.management.create,
-        expect.objectContaining({
-          organizerId: 'org-id',
-        }),
-      );
-    });
-
-    it('should handle organizerId', async () => {
       convexClientMock.mutation.mockResolvedValue('new-event-id');
 
       const eventData = {

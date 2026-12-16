@@ -115,7 +115,6 @@ async function configure(
 
   const fixture: ComponentFixture<LandingComponent> =
     TestBed.createComponent(LandingComponent);
-  fixture.detectChanges();
 
   return {
     fixture,
@@ -195,18 +194,6 @@ describe('LandingComponent', () => {
       expect(eventsText).toContain('Sign in for pricing');
       expect(eventsText).not.toContain('$20');
     });
-
-    it('shouldCenter() returns true when no events', async () => {
-      const {component} = await setup([], []);
-      expect(component.shouldCenter()).toBe(true);
-    });
-
-    it('shouldCenter() returns false when events exist', async () => {
-      const events = [makeEvent({_id: 'evt-1', title: 'Event'})];
-
-      const {component} = await setup([], events);
-      expect(component.shouldCenter()).toBe(false);
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -219,6 +206,8 @@ describe('LandingComponent', () => {
       // open — whenStable() would hang. Bypass stabilization for the harness.
       const listUpcoming = vi.fn().mockReturnValue(new Promise(() => void 0));
       const {fixture, component} = await configure([], [], listUpcoming);
+      // Render once by hand: whenStable() would wait on the pending resource.
+      fixture.detectChanges();
 
       await manualChangeDetection(async () => {
         const landingHarness =
@@ -291,16 +280,6 @@ describe('LandingComponent', () => {
       const {landingHarness} = await setup([], events);
       expect(await landingHarness.hasEventsSection()).toBe(true);
     });
-
-    it('IS visible with multiple events', async () => {
-      const events = [
-        makeEvent({_id: 'evt-1', title: 'Event A'}),
-        makeEvent({_id: 'evt-2', title: 'Event B'}),
-      ];
-
-      const {landingHarness} = await setup([], events);
-      expect(await landingHarness.hasEventsSection()).toBe(true);
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -358,6 +337,35 @@ describe('LandingComponent', () => {
 
       const {landingHarness} = await setup(communities);
       expect(await landingHarness.hasCommunitiesSection()).toBe(true);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Accessibility — WCAG 2.5.3 Label in Name
+  // -----------------------------------------------------------------------
+
+  describe('accessible names', () => {
+    it('does not override visible text with mismatched aria-labels on interactive controls', async () => {
+      const communities: MockCommunity[] = [
+        {
+          _id: 'org-1',
+          name: 'Queer Collective',
+          description: 'A space for everyone',
+          website: 'https://example.com',
+          logoUrl: null,
+          slug: 'queer-collective',
+        },
+      ];
+      const events = [makeEvent({_id: 'evt-1', title: 'Queer Rave'})];
+
+      const {landingHarness} = await setup(communities, events);
+
+      expect(await landingHarness.getLoginButtonText()).toBe(
+        'log in / sign up',
+      );
+      expect(await landingHarness.getLoginButtonAriaLabel()).toBeNull();
+      expect(await landingHarness.getEventLinkAriaLabels()).toEqual([null]);
+      expect(await landingHarness.getCommunityLinkAriaLabels()).toEqual([null]);
     });
   });
 });

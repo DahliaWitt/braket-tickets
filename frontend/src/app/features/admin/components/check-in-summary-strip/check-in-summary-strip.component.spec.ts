@@ -87,12 +87,10 @@ describe('CheckInSummaryStripComponent', () => {
     fixture = TestBed.createComponent(CheckInSummaryStripComponent);
     fixture.componentRef.setInput('eventId', EVENT_ID);
     fixture.componentRef.setInput('mode', mode);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -164,7 +162,6 @@ describe('CheckInSummaryStripComponent', () => {
       {peakHourStartsAt: peakStart, peakHourCount: 47, totalCheckedIn: 80},
     );
     await setup(mock, 'post-event');
-    fixture.detectChanges();
     await fixture.whenStable();
     const harness = await getHarness(fixture);
 

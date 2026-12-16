@@ -92,9 +92,6 @@ describe('ConfirmVerificationComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
   }
 

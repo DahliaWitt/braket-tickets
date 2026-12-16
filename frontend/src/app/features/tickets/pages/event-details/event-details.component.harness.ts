@@ -125,11 +125,6 @@ export class EventDetailsHarness extends ComponentHarness {
     '[data-testid="paused-sales-banner"]',
   );
 
-  async isPausedSalesBannerVisible(): Promise<boolean> {
-    const el = await this._pausedSalesBanner();
-    return el !== null;
-  }
-
   async getPausedSalesBannerText(): Promise<string | null> {
     const el = await this._pausedSalesBanner();
     return el

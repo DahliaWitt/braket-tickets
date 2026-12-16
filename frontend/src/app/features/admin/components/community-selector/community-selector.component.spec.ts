@@ -40,6 +40,7 @@ function makeCommunityContextMock(options: {
     isAdminOverride: vi.fn(() => isAdminOverride),
     selectCommunity: vi.fn(),
     setResolvedNames: vi.fn(),
+    setResolvedSlugs: vi.fn(),
     isLoading: vi.fn(() => false),
   };
 }
@@ -138,13 +139,11 @@ async function setup(options: {
 
   const fixture: ComponentFixture<CommunitySelectorComponent> =
     TestBed.createComponent(CommunitySelectorComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   // Flush the async (queueMicrotask) subscription emissions from the Convex
   // mock, then re-run change detection so options() reflects resolved names.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -303,7 +302,6 @@ describe('CommunitySelectorComponent', () => {
       const navigateSpy = vi.spyOn(router, 'navigate');
 
       await harness.selectCommunity(communityB);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(navigateSpy).toHaveBeenCalledWith([], {
@@ -361,7 +359,6 @@ describe('CommunitySelectorComponent', () => {
       });
 
       await harness.clickSetDefaultButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(defaultServiceMock.setDefaultCommunity).toHaveBeenCalledWith(
@@ -488,6 +485,28 @@ describe('CommunitySelectorComponent', () => {
 
       expect(await harness.isDropdownVisible()).toBe(false);
       expect(await harness.isStaticNameVisible()).toBe(false);
+    });
+  });
+
+  describe('resolved slug propagation', () => {
+    const communityA = 'org-a' as Id<'organizers'>;
+    const communityB = 'org-b' as Id<'organizers'>;
+
+    it('publishes resolved slugs to CommunityContextService', async () => {
+      const {ctxMock} = await setup({
+        communities: [communityA, communityB],
+        selectedId: communityA,
+        hasMultiple: true,
+        communityNamesById: {
+          [communityA]: {name: 'Alpha Crew', slug: 'alpha-crew'},
+          [communityB]: {name: 'Beta Crew', slug: null},
+        },
+      });
+
+      const lastCall = ctxMock.setResolvedSlugs.mock.calls.at(-1)?.[0] as
+        Map<string, string> | undefined;
+      expect(lastCall?.get(communityA)).toBe('alpha-crew');
+      expect(lastCall?.has(communityB)).toBe(false);
     });
   });
 });

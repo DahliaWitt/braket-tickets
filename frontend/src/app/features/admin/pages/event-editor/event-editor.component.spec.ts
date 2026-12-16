@@ -61,6 +61,8 @@ type MockAuthService = Pick<AuthService, 'currentUser' | 'userRole'>;
 interface MockCommunityContextService {
   selectedCommunityId: WritableSignal<string>;
   selectedCommunityName: WritableSignal<string>;
+  isLoaded: WritableSignal<boolean>;
+  communities: WritableSignal<string[]>;
   selectCommunity: ReturnType<typeof vi.fn>;
   setResolvedNames: ReturnType<typeof vi.fn>;
 }
@@ -73,7 +75,7 @@ interface MockEventsService {
 }
 interface MockCommunitiesService {
   list: ReturnType<typeof vi.fn>;
-  getBySlugOrId: ReturnType<typeof vi.fn>;
+  getAdminBySlugOrId: ReturnType<typeof vi.fn>;
 }
 interface MockRouter {
   navigate: ReturnType<typeof vi.fn>;
@@ -130,7 +132,6 @@ describe('EventEditorComponent', () => {
   } as EditableEvent;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
@@ -152,7 +153,7 @@ describe('EventEditorComponent', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      getBySlugOrId: vi.fn().mockResolvedValue({
+      getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
         email: 'org1@example.com',
@@ -162,6 +163,8 @@ describe('EventEditorComponent', () => {
     communityContextMock = {
       selectedCommunityId: signal('org1'),
       selectedCommunityName: signal('Community 1'),
+      isLoaded: signal(true),
+      communities: signal(['org1', 'org2']),
       selectCommunity: vi.fn((id: string) =>
         communityContextMock.selectedCommunityId.set(id),
       ),
@@ -213,13 +216,12 @@ describe('EventEditorComponent', () => {
     );
 
     // Initial data loading happens via the route-keyed resource
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Ensure loading is finished to avoid flakiness
     expect(component.isLoading()).toBe(false);
 
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('preserves community query params for events-list navigation', () => {
@@ -241,7 +243,6 @@ describe('EventEditorComponent', () => {
   it('should keep save button enabled when form is modified', async () => {
     expect(await harness.isSaveButtonDisabled()).toBe(false);
     component.eventModel.update((m) => ({...m, title: 'Updated Title'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(false);
@@ -250,7 +251,6 @@ describe('EventEditorComponent', () => {
   it(`should disable save button when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
     component.eventModel.update((m) => ({...m, title: longTitle}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -266,7 +266,6 @@ describe('EventEditorComponent', () => {
   it(`should enable save button when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const exactTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH);
     component.eventModel.update((m) => ({...m, title: exactTitle}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -282,7 +281,6 @@ describe('EventEditorComponent', () => {
   it(`should show error message when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
     component.eventModel.update((m) => ({...m, title: longTitle}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const errorText = await harness.getTitleTooLongErrorText();
@@ -295,7 +293,6 @@ describe('EventEditorComponent', () => {
   it(`should not show title-too-long error when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const exactTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH);
     component.eventModel.update((m) => ({...m, title: exactTitle}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const errorText = await harness.getTitleTooLongErrorText();
@@ -304,7 +301,6 @@ describe('EventEditorComponent', () => {
 
   it('should disable save button when title is whitespace-only', async () => {
     component.eventModel.update((m) => ({...m, title: '   '}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -319,7 +315,6 @@ describe('EventEditorComponent', () => {
 
   it('should show blank title error message when title is whitespace-only', async () => {
     component.eventModel.update((m) => ({...m, title: '   '}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const errorText = await harness.getTitleBlankErrorText();
@@ -334,7 +329,6 @@ describe('EventEditorComponent', () => {
       time: '02:30',
     }));
     component.submitted.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.eventForm.time().errors()).toEqual(
@@ -356,7 +350,6 @@ describe('EventEditorComponent', () => {
       endTime: '06:00',
     }));
     component.submitted.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.eventForm.endTime().errors()).toEqual(
@@ -380,7 +373,6 @@ describe('EventEditorComponent', () => {
       endTime: '20:00',
     }));
     component.submitted.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.eventForm.endTime().errors()).toEqual(
@@ -403,7 +395,6 @@ describe('EventEditorComponent', () => {
       endTime: '20:00',
     }));
     component.submitted.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.eventForm.endTime().errors()).toEqual(
@@ -425,7 +416,6 @@ describe('EventEditorComponent', () => {
       endDate,
       endTime: '06:00',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(false);
@@ -451,7 +441,6 @@ describe('EventEditorComponent', () => {
       endDate: null,
       endTime: '',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('published');
@@ -487,10 +476,9 @@ describe('EventEditorComponent', () => {
         fixture,
         EventEditorHarness,
       );
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(component.isLoading()).toBe(false);
-      fixture.detectChanges();
+      await fixture.whenStable();
     }
 
     it('shows the clear affordance only on the populated optional end date', async () => {
@@ -519,7 +507,6 @@ describe('EventEditorComponent', () => {
       expect(component.isDirty()).toBe(false);
 
       await harness.clearEndDate();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.eventModel().endDate).toBeNull();
@@ -537,7 +524,6 @@ describe('EventEditorComponent', () => {
       await recreateEditor();
 
       await harness.clearEndDate();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // After the save, the backend serves the event without an end date.
@@ -547,8 +533,6 @@ describe('EventEditorComponent', () => {
       });
 
       await component.onSubmit('published');
-      await fixture.whenStable();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
@@ -574,7 +558,6 @@ describe('EventEditorComponent', () => {
       supporterDefaultPrice: '',
       maxTicketsPerUser: '',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('published');
@@ -599,7 +582,6 @@ describe('EventEditorComponent', () => {
       location: 'New Venue',
       supporterDefaultPrice: '40',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('published');
@@ -617,7 +599,6 @@ describe('EventEditorComponent', () => {
     // Simulate the child component emitting a fileChanged event to the parent
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(false);
@@ -632,15 +613,12 @@ describe('EventEditorComponent', () => {
       title: 'Modified Title',
       date: getFutureDate(31),
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(false);
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
@@ -659,13 +637,10 @@ describe('EventEditorComponent', () => {
       title: 'Modified Title',
       date: getFutureDate(31),
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(toastErrorSpy).toHaveBeenCalledWith('Failed to update event');
@@ -697,14 +672,12 @@ describe('EventEditorComponent', () => {
   it('should remain enabled when clearing a selected file (if form is valid)', async () => {
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isSaveButtonDisabled()).toBe(false);
     expect(component.hasPosterChange()).toBe(true);
 
     // Simulate the child emitting null (clear)
     component.onPosterFileChanged(null);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isSaveButtonDisabled()).toBe(false); // Valid form
     expect(component.hasPosterChange()).toBe(false);
@@ -724,16 +697,13 @@ describe('EventEditorComponent', () => {
         title: 'Test Event',
         date: getFutureDate(31),
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const file = new File(['content'], 'poster.jpg', {type: 'image/jpeg'});
       component.onPosterFileChanged(file);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onSubmit('draft');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Should NOT show error toast for abort
@@ -751,16 +721,13 @@ describe('EventEditorComponent', () => {
         title: 'Test Event',
         date: getFutureDate(31),
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const file = new File(['content'], 'poster.jpg', {type: 'image/jpeg'});
       component.onPosterFileChanged(file);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onSubmit('draft');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Should show error toast for non-abort errors
@@ -770,7 +737,6 @@ describe('EventEditorComponent', () => {
 
   it('should allow save when organizerId is empty in edit mode (legacy events)', async () => {
     component.eventModel.update((m) => ({...m, organizerId: ''}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Edit mode: organizerId is optional (some legacy events lack one)
@@ -797,17 +763,14 @@ describe('EventEditorComponent', () => {
 
   it('should update visibility when a radio option is selected', async () => {
     await harness.selectVisibility('public_viewable');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().visibility).toBe('public_viewable');
 
     await harness.selectVisibility('public');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().visibility).toBe('public');
 
     await harness.selectVisibility('private');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().visibility).toBe('private');
   });
@@ -820,13 +783,10 @@ describe('EventEditorComponent', () => {
       date: getFutureDate(31),
       time: '23:15',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const [args, posterFile, onProgress, signal] = eventsServiceMock
@@ -865,7 +825,6 @@ describe('EventEditorComponent', () => {
 
   it('should show error message when totalTickets is a decimal', async () => {
     component.eventModel.update((m) => ({...m, totalTickets: '1.5'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getTotalTicketsErrorText()).toBe(
@@ -875,7 +834,6 @@ describe('EventEditorComponent', () => {
 
   it('should show error message when maxTicketsPerUser is a decimal', async () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '2.5'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
@@ -883,17 +841,8 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should disable save button when totalTickets is a decimal', async () => {
-    component.eventModel.update((m) => ({...m, totalTickets: '1.5'}));
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
   it('should show "Must be at least 1" error when maxTicketsPerUser is 0', async () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '0'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
@@ -911,7 +860,6 @@ describe('EventEditorComponent', () => {
       organizerId: 'org1',
       maxTicketsPerUser: '0',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -924,7 +872,6 @@ describe('EventEditorComponent', () => {
 
   it('should reset to create defaults when the route id is cleared', async () => {
     fixture.componentRef.setInput('id', undefined);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isCreateMode()).toBe(true);
@@ -935,12 +882,10 @@ describe('EventEditorComponent', () => {
 
   it('should preserve unsaved edit-mode changes when community context changes', async () => {
     component.eventModel.update((model) => ({...model, title: 'Unsaved edit'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     communityContextMock.selectedCommunityId.set('org2');
     communityContextMock.selectedCommunityName.set('Community 2');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.eventModel().title).toBe('Unsaved edit');
@@ -963,8 +908,6 @@ describe('EventEditorComponent', () => {
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     // The resource reload resets pristineModel to match the reloaded eventModel.
     expect(component.isDirty()).toBe(false);
@@ -982,7 +925,6 @@ describe('EventEditorComponent', () => {
       title: 'Modified Title',
       date: getFutureDate(31),
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isDirty()).toBe(true);
@@ -1012,7 +954,6 @@ describe('EventEditorComponent', () => {
     expect(component.isDirty()).toBe(false);
 
     await harness.setSlidingScaleEnabled(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSlidingScaleEnabled()).toBe(true);
@@ -1022,7 +963,6 @@ describe('EventEditorComponent', () => {
     expect(component.isDirty()).toBe(true);
 
     await harness.setSlidingScaleEnabled(false);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSlidingScaleEnabled()).toBe(false);
@@ -1037,12 +977,10 @@ describe('EventEditorComponent', () => {
     // which would leave sliding-scale pricing on after a "successful" save and
     // flip the toggle back on when the form reloads.
     await harness.setSlidingScaleEnabled(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isSlidingScaleEnabled()).toBe(true);
 
     await harness.setSlidingScaleEnabled(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isSlidingScaleEnabled()).toBe(false);
 
@@ -1059,7 +997,6 @@ describe('EventEditorComponent', () => {
 
   it('still sends an explicit enable payload when sliding scale is turned on in edit mode', async () => {
     await harness.setSlidingScaleEnabled(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isSlidingScaleEnabled()).toBe(true);
 
@@ -1079,7 +1016,6 @@ describe('EventEditorComponent', () => {
   it('shows publish dialog when save("published") is called', async () => {
     expect(component.showPublishDialog()).toBe(false);
     component.save('published');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showPublishDialog()).toBe(true);
@@ -1090,13 +1026,11 @@ describe('EventEditorComponent', () => {
     const onSubmitSpy = vi.spyOn(component, 'onSubmit');
 
     component.save('published');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublishDialogVisible()).toBe(true);
 
     await harness.cancelPublishDialog();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showPublishDialog()).toBe(false);
@@ -1108,19 +1042,15 @@ describe('EventEditorComponent', () => {
 
     // Open dialog and switch to 'skip' — use harness methods
     await harness.openPublishDialog();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const dialogInstance = fixture.debugElement.query(
       By.directive(EventPublishDialogComponent),
     ).componentInstance as EventPublishDialogComponent;
     dialogInstance.announcementChoice.set('skip');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.confirmPublish();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(onSubmitSpy).toHaveBeenCalledWith('published', {mode: 'skip'});
@@ -1132,14 +1062,12 @@ describe('EventEditorComponent', () => {
 
     // 1. Open the publish dialog via harness
     await harness.openPublishDialog();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublishDialogVisible()).toBe(true);
 
     // 2. Pick "now" announcement option via harness
     await harness.setAnnouncementChoice('now');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // 3. Read recipient count text via harness
@@ -1150,8 +1078,6 @@ describe('EventEditorComponent', () => {
     // 4. Confirm publish via harness
     await harness.confirmPublish();
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     expect(onSubmitSpy).toHaveBeenCalledWith('published', {mode: 'now'});
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
@@ -1159,7 +1085,6 @@ describe('EventEditorComponent', () => {
 
   it('does not show publish dialog when save("draft") is called', async () => {
     component.save('draft');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showPublishDialog()).toBe(false);
@@ -1176,12 +1101,10 @@ describe('EventEditorComponent', () => {
         editEventResource: {reload(): Promise<void>};
       }
     ).editEventResource.reload();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.save('published');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(component.showPublishDialog()).toBe(false);
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
@@ -1213,7 +1136,6 @@ describe('EventEditorComponent - Create Mode', () => {
   };
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
@@ -1230,7 +1152,7 @@ describe('EventEditorComponent - Create Mode', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      getBySlugOrId: vi.fn().mockResolvedValue({
+      getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
         email: 'org1@example.com',
@@ -1278,7 +1200,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
     // Create Mode: Do not set 'id' input (or set undefined implicitly)
 
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -1294,7 +1215,6 @@ describe('EventEditorComponent - Create Mode', () => {
   it('should enable submit button when form is valid', async () => {
     // Fill required fields (using Signal Forms model)
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(false);
@@ -1309,7 +1229,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '5',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getPriceErrorText()).toBe('Price cannot be negative');
@@ -1325,7 +1244,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '105',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getPriceErrorText()).toBe(
@@ -1344,7 +1262,6 @@ describe('EventEditorComponent - Create Mode', () => {
       totalTickets: '0',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getTotalTicketsErrorText()).toBe(
@@ -1365,7 +1282,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -1395,7 +1311,6 @@ describe('EventEditorComponent - Create Mode', () => {
     };
 
     datePicker.onDateChange(selectedDate);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const trigger = fixture.debugElement.query(By.css('bra-date-picker button'))
@@ -1411,11 +1326,9 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('shows the publish dialog before creating a published event', async () => {
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.save('published');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showPublishDialog()).toBe(true);
@@ -1424,17 +1337,13 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('passes announcement settings through when creating from the publish dialog', async () => {
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.openPublishDialog();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.setAnnouncementChoice('now');
     await harness.confirmPublish();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
@@ -1456,13 +1365,10 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('should call createWithPoster and navigate on submit', async () => {
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
@@ -1477,12 +1383,9 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('saves a draft event from the create form and opens event management', async () => {
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.save('draft');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showPublishDialog()).toBe(false);
@@ -1506,10 +1409,8 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('sends the default NOTAFLOF maximum amount when enabled from the create form', async () => {
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
     await harness.setSlidingScaleEnabled(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('draft');
@@ -1538,7 +1439,6 @@ describe('EventEditorComponent - Create Mode', () => {
       slidingScaleMax: '10.50',
       maxTicketsPerUser: '',
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('draft');
@@ -1560,7 +1460,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
   it('rejects exponent notation for supporter and sliding-scale prices', async () => {
     fillValidCreateForm({supporterDefaultPrice: '2.5e1'});
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -1577,7 +1476,6 @@ describe('EventEditorComponent - Create Mode', () => {
       slidingScaleMin: '1e0',
       slidingScaleMax: '10',
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -1592,11 +1490,9 @@ describe('EventEditorComponent - Create Mode', () => {
   it('does not report create failure when navigation fails after a successful create', async () => {
     routerMock.navigate.mockRejectedValueOnce(new Error('Navigation failed'));
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('draft');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
@@ -1615,11 +1511,9 @@ describe('EventEditorComponent - Create Mode', () => {
       new Error('Create failed'),
     );
     fillValidCreateForm();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await component.onSubmit('draft');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(toastErrorSpy).toHaveBeenCalledWith('Failed to create event');
@@ -1636,7 +1530,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       organizerId: '',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.isFormValid()).toBe(false);
@@ -1652,13 +1545,10 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
@@ -1688,7 +1578,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // First submit — enters the method, sets isSubmitting
@@ -1714,7 +1603,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       totalTickets: '1.5',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -1729,7 +1617,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       maxTicketsPerUser: '2.5',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isSaveButtonDisabled()).toBe(true);
@@ -1765,8 +1652,6 @@ describe('EventEditorComponent - Create Mode', () => {
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     // After create-mode save, justSaved is set
     expect(component.isDirty()).toBe(false);
@@ -1781,7 +1666,6 @@ describe('EventEditorComponent - Create Mode', () => {
       supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -1797,7 +1681,6 @@ describe('EventEditorComponent - Create Mode', () => {
   it('should auto-update supporter default price when base price changes in create mode', async () => {
     // Set price to 20
     component.eventModel.update((m) => ({...m, price: '20'}));
-    fixture.detectChanges();
     await fixture.whenStable(); // Allow effect to run
 
     // Supporter should be price + 5 = 25
@@ -1805,7 +1688,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
     // Update price again
     component.eventModel.update((m) => ({...m, price: '30'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Supporter should be 35
@@ -1813,12 +1695,10 @@ describe('EventEditorComponent - Create Mode', () => {
 
     // Manually set supporter price to something higher
     component.eventModel.update((m) => ({...m, supporterDefaultPrice: '50'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Update price to 40 (still less than 50)
     component.eventModel.update((m) => ({...m, price: '40'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Should NOT update automagically because current supporter (50) > price (40)
@@ -1828,7 +1708,6 @@ describe('EventEditorComponent - Create Mode', () => {
   it('does not clobber the supporter price once the user starts editing it', async () => {
     // Base price $20 seeds the supporter default.
     component.eventModel.update((m) => ({...m, price: '20'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('25');
 
@@ -1836,14 +1715,12 @@ describe('EventEditorComponent - Create Mode', () => {
     // old effect re-ran on this keystroke and overwrote it back to '25'.
     component.onSupporterPriceInput();
     component.eventModel.update((m) => ({...m, supporterDefaultPrice: '2'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('2');
 
     // ...and can finish typing '22' without interference.
     component.onSupporterPriceInput();
     component.eventModel.update((m) => ({...m, supporterDefaultPrice: '22'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('22');
   });
@@ -1851,26 +1728,22 @@ describe('EventEditorComponent - Create Mode', () => {
   it('stops auto-filling the supporter price after the user has edited it', async () => {
     // Seed from a base price.
     component.eventModel.update((m) => ({...m, price: '20'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('25');
 
     // User edits the supporter field to a value at/below the base price.
     component.onSupporterPriceInput();
     component.eventModel.update((m) => ({...m, supporterDefaultPrice: '1'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Changing the base price must NOT re-seed over the user's edit.
     component.eventModel.update((m) => ({...m, price: '30'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('1');
   });
 
   it('keeps a DOM-typed supporter price when the base price later changes (pins the (input) binding)', async () => {
     component.eventModel.update((m) => ({...m, price: '20'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('25');
 
@@ -1878,12 +1751,10 @@ describe('EventEditorComponent - Create Mode', () => {
     // (input) handler that marks the field user-edited. If that binding is
     // removed, the later price change below re-seeds over this value.
     await harness.setSupporterPrice('1');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('1');
 
     component.eventModel.update((m) => ({...m, price: '30'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.eventModel().supporterDefaultPrice).toBe('1');
   });
@@ -1892,9 +1763,13 @@ describe('EventEditorComponent - Create Mode', () => {
 describe('EventEditorComponent - Create Mode Community Query Scope', () => {
   interface ScopeSetupOptions {
     resolvedCommunity: {_id: string; name: string; email: string} | null;
+    queryParams?: Record<string, string>;
+    communities?: string[];
+    selectedCommunityId?: string;
   }
 
-  async function setupScopeTest({resolvedCommunity}: ScopeSetupOptions) {
+  async function setupScopeTest(options: ScopeSetupOptions) {
+    const {resolvedCommunity} = options;
     await TestBed.resetTestingModule();
 
     const eventsServiceMock: MockEventsService = {
@@ -1907,12 +1782,21 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn().mockResolvedValue([]),
-      getBySlugOrId: vi.fn().mockResolvedValue(resolvedCommunity),
+      getAdminBySlugOrId: vi.fn().mockResolvedValue(resolvedCommunity),
     };
 
+    const initialSelectedId = options.selectedCommunityId ?? 'auto-org';
+    const initialCommunities =
+      options.communities ??
+      (resolvedCommunity
+        ? [initialSelectedId, resolvedCommunity._id]
+        : [initialSelectedId]);
+
     const communityContextMock: MockCommunityContextService = {
-      selectedCommunityId: signal('auto-org'),
+      selectedCommunityId: signal(initialSelectedId),
       selectedCommunityName: signal('Auto Community'),
+      isLoaded: signal(true),
+      communities: signal(initialCommunities),
       selectCommunity: vi.fn((id: string) =>
         communityContextMock.selectedCommunityId.set(id),
       ),
@@ -1934,7 +1818,9 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
           has: () => false,
           keys: [],
         },
-        queryParamMap: convertToParamMap({community: 'lot-45'}),
+        queryParamMap: convertToParamMap(
+          options.queryParams ?? {community: 'lot-45'},
+        ),
       },
     } as unknown as MockActivatedRoute;
 
@@ -1960,11 +1846,15 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     const fixture = TestBed.createComponent(EventEditorComponent);
     const component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
-    return {component, communitiesServiceMock, communityContextMock};
+    return {
+      fixture,
+      component,
+      eventsServiceMock,
+      communitiesServiceMock,
+      communityContextMock,
+    };
   }
 
   it('uses the resolved community query param as the create organizer', async () => {
@@ -1977,7 +1867,9 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
         },
       });
 
-    expect(communitiesServiceMock.getBySlugOrId).toHaveBeenCalledWith('lot-45');
+    expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
+      'lot-45',
+    );
     expect(component.isCreateCommunityScopeBlocking()).toBe(false);
     expect(component.eventModel().organizerId).toBe('query-org');
     expect(component.communityName()).toBe('Query Community');
@@ -2001,5 +1893,46 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
     expect(component.submitError()).toContain(
       'Could not resolve community "lot-45"',
     );
+  });
+
+  it('blocks saving instead of retargeting an unsaved draft when the bound community is revoked', async () => {
+    const {fixture, component, eventsServiceMock, communityContextMock} =
+      await setupScopeTest({
+        resolvedCommunity: null,
+        queryParams: {},
+        selectedCommunityId: 'org-a',
+        communities: ['org-a', 'org-b'],
+      });
+
+    component.eventModel.update((m) => ({
+      ...m,
+      title: 'Org A Launch Party',
+      date: getFutureDate(14),
+      time: '20:00',
+      price: '20',
+      totalTickets: '50',
+    }));
+    await fixture.whenStable();
+
+    expect(component.eventModel().organizerId).toBe('org-a');
+    expect(component.isCreateCommunityScopeBlocking()).toBe(false);
+
+    // Live revocation drops org-a and CommunityContextService falls back to org-b.
+    communityContextMock.communities.set(['org-b']);
+    communityContextMock.selectedCommunityId.set('org-b');
+    await fixture.whenStable();
+
+    // Must NOT silently rewrite the draft's organizerId to org-b.
+    expect(component.eventModel().organizerId).toBe('org-a');
+    expect(component.communityName()).toBeNull();
+    expect(component.isCreateCommunityScopeBlocking()).toBe(true);
+    expect(component.createCommunityScopeMessage()).toContain(
+      'no longer available',
+    );
+
+    await component.save('published');
+
+    expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
+    expect(component.submitError()).toContain('no longer available');
   });
 });

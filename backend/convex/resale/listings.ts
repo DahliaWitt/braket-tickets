@@ -29,8 +29,6 @@ import {
 import {
   handleSellerRefundCompletionState,
   processSellerRefundState,
-  type SellerRefundResult,
-  type SellerRefundWorkContext,
 } from '../lib/resale/settlement';
 import {
   resaleListingListValidator,
@@ -196,6 +194,13 @@ export const getMyResaleListingsBatch = query({
   },
 });
 
+const sellerRefundResultValidator = v.object({
+  stripeRefundId: v.string(),
+  processorFeeCents: v.optional(v.number()),
+  platformFeeCents: v.optional(v.number()),
+  connectedAccountNetCents: v.optional(v.number()),
+});
+
 /**
  * Process a seller refund via Stripe.
  * Durable order/listing state changes happen in the workpool completion mutation.
@@ -212,12 +217,7 @@ export const processSellerRefund = internalAction({
     lostProcessingFeeCents: v.number(),
     idempotencyKey: v.string(),
   },
-  returns: v.object({
-    stripeRefundId: v.string(),
-    processorFeeCents: v.optional(v.number()),
-    platformFeeCents: v.optional(v.number()),
-    connectedAccountNetCents: v.optional(v.number()),
-  }),
+  returns: sellerRefundResultValidator,
   handler: async (ctx, args) => await processSellerRefundState(ctx, args),
 });
 
@@ -242,20 +242,12 @@ const sellerRefundWorkContextValidator = v.object({
  */
 export const onSellerRefundComplete = stripePool.defineOnComplete<
   DataModel,
-  typeof sellerRefundWorkContextValidator
+  typeof sellerRefundWorkContextValidator,
+  typeof sellerRefundResultValidator
 >({
   context: sellerRefundWorkContextValidator,
-  handler: async (
-    ctx,
-    args: {
-      workId: string;
-      context: SellerRefundWorkContext;
-      result:
-        | {kind: 'success'; returnValue: SellerRefundResult}
-        | {kind: 'failed'; error: string}
-        | {kind: 'canceled'};
-    },
-  ) => {
+  returnValue: sellerRefundResultValidator,
+  handler: async (ctx, args) => {
     await handleSellerRefundCompletionState(ctx, args);
   },
 });

@@ -188,10 +188,6 @@ describe('AttendeeExportService', () => {
     vi.restoreAllMocks();
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
   describe('DEFAULT_EXPORT_FIELDS', () => {
     it('should contain all expected fields', () => {
       const fieldKeys = DEFAULT_EXPORT_FIELDS.map((f) => f.key);

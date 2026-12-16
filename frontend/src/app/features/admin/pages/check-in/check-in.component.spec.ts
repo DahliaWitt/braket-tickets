@@ -132,7 +132,6 @@ describe('CheckInComponent', () => {
   });
   const setUserRole = async (role: UserRole): Promise<void> => {
     userRoleSignal.set(role);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
@@ -292,7 +291,7 @@ describe('CheckInComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckInComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     destroySpy = vi.spyOn(MockWebHaptics.prototype, 'destroy');
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -303,10 +302,6 @@ describe('CheckInComponent', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should initialize audio via CheckInService on init', () => {
@@ -323,7 +318,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     fixture.componentInstance.isProcessing.set(false);
@@ -331,7 +325,6 @@ describe('CheckInComponent', () => {
 
     await fixture.componentInstance.checkInTicket('ticket-123');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const result = fixture.componentInstance.lastResult();
     expect(result).toBeTruthy();
@@ -347,7 +340,6 @@ describe('CheckInComponent', () => {
 
     await fixture.componentInstance.checkInTicket('ticket-123');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const result = fixture.componentInstance.lastResult();
     expect(result).toBeTruthy();
@@ -381,7 +373,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getSoundToggleText()).toContain('Sounds On');
@@ -392,11 +383,10 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickSoundToggle();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(fixture.componentInstance.checkInService.isSoundEnabled()).toBe(
       false,
@@ -410,7 +400,6 @@ describe('CheckInComponent', () => {
       eventId: 'event-1',
     }));
     fixture.componentInstance.checkInService.showEnableSoundFallback.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.hasEnableSoundButton()).toBe(true);
@@ -421,7 +410,7 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.switchTab('Guestlist');
     expect(fixture.componentInstance.activeTab()).toBe('guests');
@@ -435,7 +424,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -457,7 +445,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'Alice',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const filtered = fixture.componentInstance.filteredTickets();
@@ -470,7 +457,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -489,7 +475,6 @@ describe('CheckInComponent', () => {
         status: 'valid',
       } as unknown as Ticket,
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getCheckInButtonLabels()).toEqual([
@@ -516,7 +501,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -527,11 +511,9 @@ describe('CheckInComponent', () => {
         status: 'valid',
       } as unknown as Ticket,
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickCheckInOnItem(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getManualFeedbackText()).toContain(
@@ -713,7 +695,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -724,11 +705,9 @@ describe('CheckInComponent', () => {
         status: 'valid',
       } as unknown as Ticket,
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickCheckInOnItem(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getManualFeedbackText()).toContain(
@@ -742,7 +721,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedGuests('event-1', [
@@ -762,7 +740,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'charlie',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(
       fixture.componentInstance.filteredGuests().map((g) => g.name),
@@ -772,7 +749,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'ARTIST',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(
       fixture.componentInstance.filteredGuests().map((g) => g.name),
@@ -784,7 +760,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedGuests('event-1', [
@@ -799,7 +774,6 @@ describe('CheckInComponent', () => {
         type: 'artist guest',
       } as unknown as Guest,
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.switchTab('Guestlist');
@@ -815,7 +789,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -836,7 +809,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'SUPPORTER',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const filtered = fixture.componentInstance.filteredTickets();
@@ -849,7 +821,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -872,7 +843,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'guest@checkout',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const filtered = fixture.componentInstance.filteredTickets();
@@ -885,7 +855,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     seedTickets('event-1', [
@@ -900,7 +869,6 @@ describe('CheckInComponent', () => {
       ...m,
       filter: 'ZZZNOMATCH',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(fixture.componentInstance.filteredTickets()).toHaveLength(0);
@@ -911,7 +879,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-123',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(fixture.componentInstance.selectedEventId()).toBe('event-123');
@@ -923,13 +890,11 @@ describe('CheckInComponent', () => {
       makeAdminEvent('event-concrete', 'Concrete & Wax'),
       makeAdminEvent('event-low-frequency', 'Low Frequency'),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.hasEventEmptyState()).toBe(true);
 
     await harness.selectEventByLabel('Concrete & Wax');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getSelectedEventValue()).toBe('event-concrete');
@@ -945,13 +910,11 @@ describe('CheckInComponent', () => {
       makeScannerEvent('event-backyard', 'Backyard Sessions'),
       makeScannerEvent('event-low-frequency', 'Low Frequency'),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.hasEventEmptyState()).toBe(true);
 
     await harness.selectEventByLabel('Backyard Sessions');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getSelectedEventValue()).toBe('event-backyard');
@@ -975,7 +938,6 @@ describe('CheckInComponent', () => {
       ...m,
       eventId: 'event-1',
     }));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getManualListCardContentClasses()).toContain(
@@ -996,7 +958,6 @@ describe('CheckInComponent', () => {
         ...m,
         eventId: 'event-a',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       seedTickets('event-a', [
@@ -1007,7 +968,6 @@ describe('CheckInComponent', () => {
           status: 'valid',
         } as unknown as Ticket,
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
@@ -1022,7 +982,6 @@ describe('CheckInComponent', () => {
         ...m,
         eventId: 'event-b',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.isLoadingTickets()).toBe(true);
@@ -1037,7 +996,6 @@ describe('CheckInComponent', () => {
           status: 'valid',
         } as unknown as Ticket,
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
@@ -1049,7 +1007,6 @@ describe('CheckInComponent', () => {
         ...m,
         eventId: 'event-1',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       seedTickets('event-1', [
@@ -1060,16 +1017,13 @@ describe('CheckInComponent', () => {
           status: 'valid',
         } as unknown as Ticket,
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
 
       await harness.switchTab('Guestlist');
-      fixture.detectChanges();
       await fixture.whenStable();
       await harness.switchTab('Tickets');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);

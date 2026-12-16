@@ -61,16 +61,11 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(ExportDialogComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ExportDialogHarness,
     );
-  });
-
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should display all export field checkboxes', async () => {
@@ -116,7 +111,7 @@ describe('ExportDialogComponent', () => {
 
   it('should export PDF when PDF format is selected', async () => {
     await harness.selectPdfFormat();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickExport();
 
@@ -179,7 +174,6 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     const importsFixture = TestBed.createComponent(ExportDialogComponent);
-    importsFixture.detectChanges();
     await importsFixture.whenStable();
     const importsHarness = await TestbedHarnessEnvironment.harnessForFixture(
       importsFixture,
@@ -232,7 +226,6 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     const partialFixture = TestBed.createComponent(ExportDialogComponent);
-    partialFixture.detectChanges();
     await partialFixture.whenStable();
     const partialHarness = await TestbedHarnessEnvironment.harnessForFixture(
       partialFixture,

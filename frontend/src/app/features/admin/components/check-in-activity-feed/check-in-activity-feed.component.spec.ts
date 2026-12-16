@@ -68,12 +68,10 @@ describe('CheckInActivityFeedComponent', () => {
 
     fixture = TestBed.createComponent(CheckInActivityFeedComponent);
     fixture.componentRef.setInput('eventId', EVENT_ID);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

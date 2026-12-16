@@ -11,7 +11,7 @@ import {
   provideRouter,
 } from '@angular/router';
 import {of} from 'rxjs';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {AuthService} from '@/core/services/auth.service';
 import {CompleteSocialSignupComponent} from './complete-social-signup.component';
 
@@ -71,14 +71,8 @@ describe('CompleteSocialSignupComponent', () => {
 
     fixture = TestBed.createComponent(CompleteSocialSignupComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   it('shows an error when the user is no longer authenticated', async () => {
     await setupComponent({}, null);
@@ -96,7 +90,6 @@ describe('CompleteSocialSignupComponent', () => {
     expect(component.error()).toBeNull();
 
     authServiceMock.authInitialized.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');
@@ -111,7 +104,6 @@ describe('CompleteSocialSignupComponent', () => {
     expect(component.state()).toBe('loading');
 
     authServiceMock.authInitialized.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('ready');
@@ -151,7 +143,6 @@ describe('CompleteSocialSignupComponent', () => {
 
     component.acceptedTerms.set(true);
     await component.complete();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');

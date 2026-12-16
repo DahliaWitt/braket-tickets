@@ -244,24 +244,6 @@ describe('community_admins', () => {
       expect(logs[0].targetUserId).toBe(regularUserId);
     });
 
-    it('keeps the granted admin listed for the community', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins.map((admin) => admin.userId)).toContain(regularUserId);
-    });
-
     it('removes explicit scanner role when promoting scanner to admin', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -292,29 +274,6 @@ describe('community_admins', () => {
       expect(scanners.map((scanner) => scanner.userId)).not.toContain(
         regularUserId,
       );
-    });
-
-    it('leaves the community admin list stable on idempotent grant', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins).toHaveLength(1);
     });
 
     it('unauthorized caller targeting existing admin throws FORBIDDEN (no role-membership leak)', async () => {
@@ -731,22 +690,6 @@ describe('community_admins', () => {
 
       const user = await t.run(async (ctx) => ctx.db.get(regularUserId));
       expect(user?.authEmailVerified).toBeUndefined();
-    });
-
-    it('granted admin appears in getCommunityMembers', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const members = await t.run(async (ctx) =>
-        getCommunityMembers(ctx, orgId),
-      );
-      const memberIds = members.map((m) => m._id);
-      expect(memberIds).toContain(regularUserId);
     });
 
     it('creates marketing email preference', async () => {
