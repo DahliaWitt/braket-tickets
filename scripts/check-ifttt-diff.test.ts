@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -97,6 +97,44 @@ describe('checkIftttDiff', () => {
   it('checks uncommitted changes when BASE_SHA is unset', () => {
     writeFileSync(join(origin, 'a.ts'), COUPLED_SOURCE.replace('1', '2'));
     expect(checkIftttDiff({baseSha: undefined, cwd: origin})).toBe(1);
+  });
+
+  // Guards patches/ifttt-lint@0.11.1.patch. Unpatched, a change in one block of a
+  // file with several two-way pairs (like shared/constants.ts) triggered all of them.
+  it('triggers only the changed pair when a file holds several two-way pairs', () => {
+    writeFileSync(
+      join(origin, 'versions.ts'),
+      [
+        '// LINT.IfChange',
+        'export const TERMS = 1;',
+        '// LINT.ThenChange("terms.html")',
+        '// LINT.IfChange',
+        'export const PRIVACY = 1;',
+        '// LINT.ThenChange("privacy.html")',
+        '',
+      ].join('\n'),
+    );
+    for (const page of ['terms', 'privacy']) {
+      writeFileSync(
+        join(origin, `${page}.html`),
+        `<!-- LINT.IfChange -->\n<p>v1</p>\n<!-- LINT.ThenChange("versions.ts") -->\n`,
+      );
+    }
+    const pairsBase = commitAll(origin, 'add pairs');
+
+    writeFileSync(
+      join(origin, 'versions.ts'),
+      readFileSync(join(origin, 'versions.ts'), 'utf8').replace(
+        'PRIVACY = 1',
+        'PRIVACY = 2',
+      ),
+    );
+    writeFileSync(
+      join(origin, 'privacy.html'),
+      readFileSync(join(origin, 'privacy.html'), 'utf8').replace('v1', 'v2'),
+    );
+    commitAll(origin, 'bump privacy');
+    expect(checkIftttDiff({baseSha: pairsBase, cwd: origin})).toBe(0);
   });
 
   it('fails instead of passing when a depth-1 clone cannot build the diff', () => {
