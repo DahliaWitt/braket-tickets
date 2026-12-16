@@ -507,7 +507,7 @@ The repo ships three files:
 | File                     | Tracked | Purpose                                                                                       |
 | ------------------------ | ------- | --------------------------------------------------------------------------------------------- |
 | `.actrc`                 | yes     | Default flags: maps `self-hosted` and `ubuntu-latest` to the custom `braket-act-runner` image |
-| `.github/act/Dockerfile` | yes     | Extends `catthehacker/ubuntu:act-latest` with pnpm via corepack                               |
+| `.github/act/Dockerfile` | yes     | Extends `catthehacker/ubuntu:act-latest` with pinned pnpm installed via npm                   |
 | `.act.secrets`           | no      | Local secrets (copy from `.act.secrets.example`)                                              |
 
 On Apple Silicon Macs, `.actrc` sets `--container-architecture linux/amd64` so the x86_64 Docker images run under Rosetta emulation.

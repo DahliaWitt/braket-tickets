@@ -22,12 +22,7 @@ export default defineConfig({
   cacheDir: './node_modules/.vite/vitest-frontend',
   define: createVitestDefine('development', process.env),
   plugins: [
-    // pnpm hoists dual @types/node (22 vs 25); angular() returns Plugin[]
-    // typed against Vite+@types/node@22 but defineConfig resolves against Vite+@types/node@25,
-    // making the two Plugin types structurally incompatible due to _pluginContextMap.
-    // @ts-expect-error
     angular(),
-    // @ts-expect-error
     codecovVitePlugin({
       enableBundleAnalysis: process.env.CODECOV_TOKEN !== undefined,
       bundleName: 'braket-tickets-frontend',
