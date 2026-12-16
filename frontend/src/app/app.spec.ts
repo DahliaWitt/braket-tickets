@@ -39,12 +39,11 @@ describe('App', () => {
       AppHarness,
     );
 
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.isInitialRouteShellVisible()).toBe(true);
 
     await router.navigateByUrl('/ready');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isInitialRouteShellVisible()).toBe(false);
   });
