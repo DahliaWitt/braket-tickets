@@ -360,13 +360,14 @@ describe('BraCalendarComponent', () => {
   });
 
   it('should reset grid focus after year navigation from grid keyboard events', async () => {
-    vi.useFakeTimers();
     const calendarApi = getCalendarApi();
     const grid = getGrid();
     const resetFocusSpy = vi.spyOn(grid, 'resetFocus');
     calendarApi.currentYearValue.set('2026');
     await fixture.whenStable();
 
+    // Fake timers only for the act: they also stall the zoneless scheduler.
+    vi.useFakeTimers();
     grid.previousYear.emit();
     await vi.runAllTimersAsync();
     await fixture.whenStable();
