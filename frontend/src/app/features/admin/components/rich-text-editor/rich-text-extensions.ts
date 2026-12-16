@@ -20,7 +20,7 @@ import {
  * This is the FRONTEND half of the "identical schema on both sides" contract:
  * the node/mark names produced here MUST match the shared allowlist in
  * `@shared/email/rich-text-schema`, which the backend validator + renderer also
- * consume. `rich-text-extensions.spec.ts` enforces that with a drift test.
+ * consume. `rich-text-extensions.node.spec.ts` enforces that with a drift test.
  *
  * Security posture mirrors the backend:
  *  - links are restricted to the allowlisted URL schemes and never auto-linked

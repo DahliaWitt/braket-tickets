@@ -255,7 +255,7 @@ describe('selectFrontendTestPlan', () => {
       });
     });
 
-    it('includes legal-version-sync.spec.ts when legal templates change', () => {
+    it('includes legal-version-sync.node.spec.ts when legal templates change', () => {
       const plan = selectFrontendTestPlan({
         context: PR_DEVELOP_CONTEXT,
         getChangedFiles: () => [
