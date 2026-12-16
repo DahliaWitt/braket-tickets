@@ -16,6 +16,7 @@ Source of truth:
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/skills-update.yml`
 - `.github/mergify.yml`
 - `.github/renovate.json`
 - `ops/docker-compose.yml`
@@ -26,6 +27,7 @@ Jump to:
 - [Fix Release Please automation](#fix-release-please-automation)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
+- [Vendored agent skills updates](#vendored-agent-skills-updates)
 - [Check self-hosted runner capacity](#check-self-hosted-runner-capacity)
 - [Explain why a deploy was skipped](#explain-why-a-deploy-was-skipped)
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
@@ -43,6 +45,7 @@ Jump to:
 | `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                                  |
 | `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-observability`, `record-deployment`, `publish-release` |
 | `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `deploy-observability-dev`, `record-deployment`    |
+| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                        |
 
 PRs do not deploy. Automatic deploys use `workflow_run` and only pass `deploy-context` after a successful branch-push CI run on `main` or `develop`. Pull request CI completions cannot pass the deploy-context event guard.
 
@@ -98,7 +101,7 @@ How PRs enter the `develop` merge queue:
 
 1. Open the PR against `develop`. Human and agent PRs stay idle until a maintainer signs off.
 2. Sign off by ticking the checkbox in Mergify's PR comment or commenting `@mergifyio queue`. Renovate's five safe minor/patch groups enter the queue automatically via `auto_merge_conditions` matching their `renovate/*` branch names.
-3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks, and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
+3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 2 parallel speculative checks (`max_parallel_checks: 2`; each queue draft runs up to 7 CI jobs, so 5 drafts could need up to 35, over the 20-job hosted-runner cap), and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
 
 Two ordered `queue_rules` lanes handle `develop`:
 
@@ -129,13 +132,48 @@ Dependency updates run via the Mend Renovate GitHub App configured in [`.github/
 
 - **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm-workspace.yaml` `overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
 - **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
-- **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue them into the `deps` `merge-batch` lane (even when conflicting on `package.json` or `pnpm-lock.yaml`) once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
+- **Auto-merge policy:** Renovate sets `automerge: false` so it never merges outside Mergify. Mergify's `auto_merge_conditions` matches `author = renovate[bot]` and the five safe group branches (`renovate/production-minor-patch`, `renovate/development-minor-patch`, `renovate/angular`, `renovate/observability`, `renovate/actions-minor-patch`) to queue them into the `deps` `merge-batch` lane (even when conflicting on `package.json` or `pnpm-lock.yaml`) once all required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, `iyaki/skills-update` (its own `skills-update-action` group, because the [Skills Update workflow](#vendored-agent-skills-updates) runs it with a write token), and all major updates wait for maintainer sign-off via Mergify's PR checkbox.
 - **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
 - **Manual trigger or debugging:** Check the **Dependency Dashboard** issue checkbox ("Check this box to trigger a request for Renovate to run again on this repository"), or inspect recent runs in the Mend Developer Portal (`https://developer.mend.io`). Validate config edits locally before merging:
 
 ```bash
 pnpm --package=renovate dlx renovate-config-validator --strict
 ```
+
+## Vendored agent skills updates
+
+Renovate has no manager for `skills-lock.json`, so the `Skills Update` workflow ([`.github/workflows/skills-update.yml`](../../.github/workflows/skills-update.yml)) keeps the vendored skills in `.agents/skills/` current. `.claude/skills` is a symlink to `.agents/skills`.
+
+- **Schedule:** Mondays at 14:17 UTC (06:17 PST, 07:17 PDT), inside Renovate's `before 9am on monday` window. Run it by hand from the Actions tab or with `gh workflow run skills-update.yml --ref develop`.
+- **What it runs:** the third-party action `iyaki/skills-update`, pinned by commit SHA to v1.0.1. The workflow replaces the action's default `npx` command with `pnpm dlx skills@<SKILLS_CLI_VERSION> update -p -y`. That command updates every `skills-lock.json` entry that records a `skillPath` (see [Skills the workflow cannot update](#skills-the-workflow-cannot-update)), so the workflow keeps no list of skills. The CLI version is pinned in the workflow's `SKILLS_CLI_VERSION` env value, and Renovate does not track it.
+- **Agent targeting:** when the CLI detects no coding agent, it installs for every agent it knows, including into `skills/` and `agent/`. A GitHub runner has none, so the workflow creates `~/.claude` first. The CLI then targets Claude Code and the universal `.agents/skills` directory, and `.claude/skills` links to `.agents/skills`.
+- **Path allowlist:** the action commits only `skills-lock.json` and `.agents/skills/**`. If the update touches any other path, the run fails and opens no PR.
+- **Security audit:** the CLI checks each update against the skills.sh audits and prints flagged skills with review links. It still installs a flagged update under `-y`. The action sets `DISABLE_TELEMETRY` and `DO_NOT_TRACK`, which also turn the audit off, so the workflow unsets both for the CLI. That also turns on the CLI's anonymous usage telemetry to skills.sh.
+- **Output:** each run writes the CLI output to the job summary. When files change, the run pushes the rolling branch `chore/skills-update` and opens or updates one PR against `develop` titled `chore(skills): update vendored agent skills`, with the `dependencies` label. The PR body holds the review steps and links the latest run. Each run also posts its CLI output as a PR comment.
+- **Rolling branch:** the action pushes without `--force`. While an update PR is open, the workflow adds new commits on top of its branch, and the CLI reads `skills-lock.json` from that branch. Lock changes that land on `develop` in the meantime, such as a newly migrated entry, reach the workflow only after the update PR is merged or closed. If the update PR conflicts with `develop`, close it: the next run rebuilds the branch from `develop`. When no update PR is open, it deletes any leftover `chore/skills-update` branch first, because the repo does not delete head branches on merge.
+
+### Review an update PR
+
+Skill text is prompt content that agents execute, so every update PR needs a human review. Never auto-merge it.
+
+1. Read the full diff, especially changed `SKILL.md` files and new commands, URLs, or tool permissions.
+2. Read the audit warnings in every "skills CLI output" comment on the PR and follow the review link for each flagged skill. A run only audits the skills it updates, so an earlier warning appears only in that run's comment.
+3. Close and reopen the PR to start CI. GitHub does not trigger workflows for PRs opened or pushed with `GITHUB_TOKEN`, so the required checks never start on their own. Do this again after each later bot push.
+4. Approve and queue it. The author is `github-actions[bot]`, so Mergify's external-PR protection requires one approving review, and the branch is not in Renovate's `auto_merge_conditions`.
+
+To reject an update, close the PR. The next run deletes the branch and opens a fresh PR from `develop`, so the rejected change comes back every week until the skill is removed from `skills-lock.json`.
+
+The first CLI write migrates `skills-lock.json` from version 1 to version 2 and rewrites the whole file. It sorts each entry's keys and recomputes every `computedHash`. It blanks the hash of any skill whose installed files no longer match the version 1 hash.
+
+### Skills the workflow cannot update
+
+`skills update` only updates lock entries that record a `skillPath`. It lists every other entry under "cannot be updated automatically (installed before skillPath tracking)" in the job summary. List those entries with:
+
+```bash
+jq -r '.skills | to_entries[] | select(.value.skillPath == null) | .key' skills-lock.json
+```
+
+To make an entry updatable, reinstall it in a reviewed PR with the pinned CLI, for example `pnpm dlx skills@1.10.1 add angular/skills --skill angular-developer --agent claude-code -y`. Keep `--agent claude-code`: without it, outside an agent session, the CLI can also write `skills/` and `agent/`. This installs the latest upstream version and records `skillPath` and `commit`. Check `pnpm dlx skills@1.10.1 add <source> --list` first: an upstream repo may have renamed, merged, or moved its skills.
 
 ## Check self-hosted runner capacity
 
