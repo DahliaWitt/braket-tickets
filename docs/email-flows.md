@@ -257,7 +257,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP:
 
 1. **Row Capture**: `backend/convex/lib/email_delivery_wrapper.ts` and `backend/convex/email/resend_actions.ts` write the rendered message to `testEmails`
-2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` retrieves and navigates to emails
+2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` polls `testEmails` and renders the captured HTML in the page
 
 Local and staging preview delivery uses Ethereal SMTP through the existing
 `SMTP_*` variables when the deployment does not look like production. That
@@ -268,7 +268,7 @@ preview path is runtime delivery, separate from `IS_TEST=true` row capture.
 ```typescript
 const emailHarness = new EmailHarness(page, convexHelper);
 
-// Navigate to the latest email for a recipient
+// Render the latest captured email for a recipient
 await emailHarness.navigateToLatestEmail('user@example.com', /subject regex/i);
 
 // Verify text content in email
@@ -276,12 +276,6 @@ await emailHarness.expectText(/expected text/i);
 
 // Click a link in the email (extracts href and navigates)
 await emailHarness.clickLink(/link text/i);
-
-// Verify attachment exists
-await emailHarness.expectAttachment('ticket.pdf');
-
-// Verify QR code image exists
-await emailHarness.expectQRCode();
 ```
 
 ### Running Email E2E Tests

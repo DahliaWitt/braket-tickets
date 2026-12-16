@@ -6,7 +6,7 @@
     "check:authz-boundaries": "tsx scripts/check-authz-boundaries.ts",
     "check:generated": "tsx scripts/check-convex-generated.ts",
     "check:logging": "tsx scripts/check-convex-logging.ts",
-    "lint": "eslint --config eslint.convex.config.mjs \"convex/**/*.ts\"",
+    "lint": "pnpm -w lint:convex",
     "seed": "tsx scripts/seed.ts --target local",
     "seed:dev": "DOPPLER_CONFIG=stg tsx scripts/seed.ts --target dev",
     "seed:dev:clear": "DOPPLER_CONFIG=stg tsx scripts/seed.ts --target dev --clear-only",

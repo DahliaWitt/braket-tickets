@@ -168,6 +168,12 @@
       "groupName": "actions-minor-patch"
     },
     {
+      "description": "Keep iyaki/skills-update out of the auto-queued actions group. The Skills Update workflow runs it with a write token, so each bump needs maintainer sign-off.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["iyaki/skills-update"],
+      "groupName": "skills-update-action"
+    },
+    {
       "description": "Dockerfiles (ops/Dockerfile and infra/runner/Dockerfile): monthly schedule, ci scope, docker label.",
       "matchManagers": ["dockerfile"],
       "schedule": ["before 10am on the first day of the month"],
