@@ -144,31 +144,6 @@ jobs:
           use_pypi: true
           fail_ci_if_error: false
 
-  ab-timing:
-    name: TEMP A/B frontend Vitest timing
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-node-pnpm
-      - env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm install --frozen-lockfile
-      - name: A/B loop
-        working-directory: frontend
-        env:
-          CONVEX_URL: https://placeholder.convex.cloud
-        run: |
-          pnpm run pretest
-          nproc
-          for cfg in vitest.ab-base.config.ts vitest.ab-full.config.ts vitest.config.ts vitest.config.ts vitest.ab-full.config.ts vitest.ab-base.config.ts vitest.ab-base.config.ts vitest.config.ts vitest.ab-full.config.ts; do
-            s=$(date +%s)
-            npx tsx ../scripts/with-env.ts vitest run --coverage --config "$cfg" --coverage.reportsDirectory=/tmp/cov-ab > /tmp/ab.log 2>&1 || { tail -40 /tmp/ab.log; exit 1; }
-            e=$(date +%s)
-            echo "AB $cfg wall=$((e-s))s $(grep -E 'Duration' /tmp/ab.log | sed -E 's/\x1b\[[0-9;]*m//g')"
-            grep -E 'Tests ' /tmp/ab.log | sed -E 's/\x1b\[[0-9;]*m//g'
-          done
-
   stripe-contracts:
     name: Stripe Sandbox Contracts
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
