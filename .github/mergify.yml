@@ -58,8 +58,9 @@ commands_restrictions:
 
 merge_queue:
   mode: serial
-  # Run up to 3 speculative checks in parallel to stay within Stripe sandbox API limits.
-  max_parallel_checks: 3
+  # Up to 5 speculative checks in parallel (Mergify default); GitHub Actions
+  # queues any jobs past the public-repo 20-job concurrency ceiling.
+  max_parallel_checks: 5
   reset_on_external_merge: always
   queued_label: queued
   dequeued_label: dequeued

@@ -97,7 +97,7 @@ How PRs enter the `develop` merge queue:
 
 1. Open the PR against `develop`. Unlabeled PRs stay idle until a maintainer signs off.
 2. Sign off in one of three ways: tick the checkbox in Mergify's PR comment, add the `ready-to-merge` label (`gh pr edit <number> --add-label ready-to-merge`), or comment `@mergifyio queue`.
-3. Mergify injects `develop`'s six GitHub required CI checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 3 parallel speculative checks and dynamic batching (`min: 1`, `max: 5`, `batch_max_wait_time: 1 min`), bisects failed batches automatically, and squash-merges using `pr-title` with an empty commit body to preserve the Release Please contract.
+3. Mergify injects `develop`'s six GitHub required CI checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks and dynamic batching (`min: 1`, `max: 5`, `batch_max_wait_time: 1 min`), bisects failed batches automatically, and squash-merges using `pr-title` with an empty commit body to preserve the Release Please contract.
 
 Security and approval rules enforced by `.github/mergify.yml`:
 
