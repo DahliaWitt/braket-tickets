@@ -229,6 +229,7 @@ overrides:
   zod@^4: 4.6.7
 
 patchedDependencies:
+  ifttt-lint@0.11.1: f4c19646ea8c2706f96ebb6c6eadc4b947947c426924788c0b9ef07e1e71b49e
   pdfkit@0.21.0: bdbd1ff490b6ef81c5d2c565b5c4084b2510be6dd1d83d449f04e89b4773bad7
   unicode-properties@2.0.2: 1f571a77908494c747e9b095e5d63f176a0c46cd7b37472c8c784a538e0f1a4c
 
@@ -274,7 +275,7 @@ importers:
         version: 9.1.7
       ifttt-lint:
         specifier: ^0.11.1
-        version: 0.11.1(supports-color@11.0.0)
+        version: 0.11.1(patch_hash=f4c19646ea8c2706f96ebb6c6eadc4b947947c426924788c0b9ef07e1e71b49e)(supports-color@11.0.0)
       jscpd:
         specifier: ^5.4.3
         version: 5.4.3
@@ -13053,7 +13054,7 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
-  ifttt-lint@0.11.1(supports-color@11.0.0):
+  ifttt-lint@0.11.1(patch_hash=f4c19646ea8c2706f96ebb6c6eadc4b947947c426924788c0b9ef07e1e71b49e)(supports-color@11.0.0):
     dependencies:
       '@vscode/ripgrep': 1.17.1(supports-color@11.0.0)
       commander: 13.1.0

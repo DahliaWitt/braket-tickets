@@ -93,7 +93,15 @@ peerDependencyRules:
 # monorepo externalPackages, or backend PDF generation moves to a bundler-clean
 # library. Verify any removal with `pnpm check:convex-generated` and
 # `pnpm test:e2e -- --grep "guest ticket download uses a PDF Blob URL"`.
+#
+# - ifttt-lint@0.11.1 (latest): when a ThenChange target has its own IfChange
+#   blocks, a change in ANY IfChange block of the source file triggered EVERY
+#   pair in it. shared/constants.ts has two legal-version pairs, so bumping one
+#   version demanded an edit to the other legal page. Patched to trigger each pair
+#   only from its own block. Covered by scripts/check-ifttt-diff.test.ts; drop the
+#   patch once upstream fixes it and that test still passes.
 patchedDependencies:
+  'ifttt-lint@0.11.1': patches/ifttt-lint@0.11.1.patch
   'pdfkit@0.21.0': patches/pdfkit@0.21.0.patch
   'unicode-properties@2.0.2': patches/unicode-properties@2.0.2.patch
 

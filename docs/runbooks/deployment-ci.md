@@ -282,19 +282,18 @@ The `lint` job runs these checks:
 - `pnpm lint`
 - `pnpm typecheck`
 - `pnpm check:convex-logging`
-- `ifttt-lint` against the merge diff
 
 `pnpm lint` runs these package scripts in parallel and fails on the first one
 that fails:
 
-| Script                   | Scope                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                              |
-| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`)   |
-| `lint:other`             | Everything else under the repo root, AST-only                                      |
-| `lint:ifttt`             | `ifttt-lint --scan .` plus `ifttt-lint` on the diff against `BASE_SHA` (or `HEAD`) |
-| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                        |
-| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                                |
+| Script                   | Scope                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                            |
+| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`) |
+| `lint:other`             | Everything else under the repo root, AST-only                                    |
+| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                   |
+| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                      |
+| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                              |
 
 All three ESLint scopes use the single root `eslint.config.mjs`. Each ESLint
 process builds at most one TypeScript program, so the parallel run does not
@@ -323,17 +322,21 @@ pnpm typecheck
 pnpm check:convex-logging
 ```
 
-If the failure is the file-coupling gate, reproduce it with the same pattern used in CI:
+If the failure is the file-coupling gate, reproduce it with the same command CI runs:
 
 ```bash
-BASE_SHA=<base_sha_from_pr_or_push>
-MERGE_BASE=$(git merge-base HEAD "${BASE_SHA:-HEAD~1}" 2>/dev/null || echo "HEAD~1")
-git diff "$MERGE_BASE" HEAD | pnpm exec ifttt-lint -
+BASE_SHA=<base_sha_from_pr_or_push> pnpm check:ifttt-diff
 ```
+
+[`scripts/check-ifttt-diff.ts`](../../scripts/check-ifttt-diff.ts) diffs from `merge-base(HEAD, BASE_SHA)`
+to `HEAD` and runs `ifttt-lint` on it. If the merge-base is missing (force push, all-zero `before` SHA),
+it warns and checks `HEAD~1..HEAD` only. Without `BASE_SHA` it checks uncommitted changes.
+If `git diff` fails, the check fails: it no longer passes on an empty diff.
+The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), the generated-asset mirror tests (`scripts/lib/mirror-directory.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
+The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), the generated-asset mirror tests (`scripts/lib/mirror-directory.test.ts`), the coupling-check tests (`scripts/check-ifttt-diff.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
 
 Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
 
