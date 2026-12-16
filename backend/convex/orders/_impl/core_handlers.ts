@@ -994,7 +994,9 @@ export async function applyExternalRefundHandler(
       stripeRefundId: args.stripeRefundId,
       newlyRecordedRefundCents,
       ticketsCancelled: 0,
+      ticketsExplicit: false,
       refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+      ledgerRefundedAfter,
     });
     return null;
   }
@@ -1089,7 +1091,9 @@ export async function applyExternalRefundHandler(
     stripeRefundId: args.stripeRefundId,
     newlyRecordedRefundCents,
     ticketsCancelled: ticketsToRefund.length,
+    ticketsExplicit: args.ticketIdsToRefund !== undefined,
     refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+    ledgerRefundedAfter,
   });
 
   return null;
@@ -1170,13 +1174,22 @@ async function confirmAppliedRefund(
     stripeRefundId: string | undefined;
     newlyRecordedRefundCents: number;
     ticketsCancelled: number;
+    /** True when the caller named the tickets (admin and force refunds). */
+    ticketsExplicit: boolean;
     /** Best known refunded total after this application, uncapped. */
     refundedTotalAfter: number;
+    /** Ledger refunded total after this application's own row. */
+    ledgerRefundedAfter: number;
   },
 ): Promise<void> {
   const {order} = args;
-  if (args.ticketsCancelled === 0 && args.newlyRecordedRefundCents === 0) {
-    return;
+  if (args.newlyRecordedRefundCents === 0) {
+    // No new money. Only an explicit ticket cancellation (an admin or force
+    // refund whose echo already recorded the money) is worth telling the
+    // buyer about. Tickets auto-selected by a webhook whose cumulative total
+    // carries a refund the ledger has not seen yet are left to that
+    // refund's own email, which reports the money.
+    if (args.ticketsCancelled === 0 || !args.ticketsExplicit) return;
   }
 
   // Post-application ticket state (this transaction's patches are visible).
@@ -1210,16 +1223,20 @@ async function confirmAppliedRefund(
     // tickets (a force refund whose webhook echo landed first and only
     // cancelled the valid tickets) sends corrective copy instead of being
     // suppressed as a duplicate.
-    refundDiscriminator: `${args.stripeRefundId ?? 'zero'}-tickets-${refundedTicketCount}`,
+    //
+    // Without a Stripe refund id (zero-dollar cancellations, or a manual
+    // money application), the ledger total after the application stands in
+    // for the id so two such money refunds never share a key.
+    refundDiscriminator: `${args.stripeRefundId ?? `zero-ledger-${args.ledgerRefundedAfter}`}-tickets-${refundedTicketCount}`,
     refundedAmountCents: args.newlyRecordedRefundCents,
     ticketsRefunded: args.ticketsCancelled,
-    // Paid orders are "complete" once every cent is back, even if a
-    // checked-in ticket survives; free orders (no money to measure) are
-    // complete once no active ticket remains.
+    // Complete once no active ticket remains, or, for paid orders, once
+    // every cent is back even if a checked-in ticket survives. The ticket
+    // test matters for resellers: a kept resale fee means the refunded
+    // total never reaches the order amount.
     isFullRefund:
-      order.amountCents > 0
-        ? args.refundedTotalAfter >= order.amountCents
-        : !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)),
+      !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)) ||
+      (order.amountCents > 0 && args.refundedTotalAfter >= order.amountCents),
   });
 }
 

@@ -34,7 +34,7 @@ Jump to:
 
 Refund confirmations use `source: 'refund'` and are deduplicated with an
 `emailDedup` key of
-`refund-confirmation-{orderId}-{stripeRefundId|zero}-tickets-{N}`;
+`refund-confirmation-{orderId}-{stripeRefundId|zero-ledger-{L}}-tickets-{N}`;
 see [payments.md](payments.md#buyer-refund-confirmation-email) for the
 end-to-end behavior. A refund confirmation whose enqueue failed is parked
 in `refundConfirmationRetries` and retried by the `retry pending refund

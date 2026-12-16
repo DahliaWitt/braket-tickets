@@ -265,25 +265,33 @@ do not go through this handler and send no refund confirmation.
   - Webhooks can arrive in any order, and admin actions snapshot the
     refunded total before refunding. Every refund is still confirmed once,
     with its own amount.
-  - Two partial refunds always produce two emails. When the later refund's
+  - Two partial refunds produce two emails. When the later refund's
     webhook arrives first, its email also reports every ticket its
     cumulative total cancels; the earlier refund's email then reports only
     its money.
-  - An admin refund's own webhook echo, webhook redeliveries, and action
-    retries record no new ledger row and cancel no tickets, so they send
-    nothing. This holds for as long as Stripe redelivers.
-- Full vs partial in the subject is money-based for paid orders: full once
-  the refunded total (the higher of Stripe's cumulative total and the
-  ledger total) reaches the order amount, even if a checked-in ticket
-  survives. It is ticket-based for free orders: full once no active ticket
-  remains.
+  - Webhook redeliveries, action retries, and an admin refund's own webhook
+    echo record no new ledger row, so they send nothing. This holds for as
+    long as Stripe redelivers. An echo whose cumulative total also covers
+    a refund the ledger has not seen may auto-cancel tickets; it still sends
+    nothing, and that refund's own webhook reports the money.
+  - The exception is an application that records no new money but cancels
+    tickets the caller named explicitly (a force refund whose echo landed
+    first). It sends corrective "no additional money" copy.
+- The subject says full (not partial) once no active ticket remains on the
+  order. Paid orders also count as full once the refunded total (the higher
+  of Stripe's cumulative total and the ledger total) reaches the order
+  amount, even if a checked-in ticket survives. The ticket test covers
+  resellers, whose kept resale fee means the money never reaches the order
+  amount.
 - Delivery uses `source: 'refund'` with a
-  `sourceId: {orderId}:{stripeRefundId|zero}-tickets-{N}` discriminator,
-  where N is the order's refunded-ticket count after the application. A
+  `sourceId: {orderId}:{refundKey}-tickets-{N}` discriminator. `refundKey`
+  is the Stripe refund id, or `zero-ledger-{L}` when there is none (L is the
+  ledger refunded total in cents after the application). N is the order's
+  refunded-ticket count after the application. A
   same-refund application that cancels additional tickets (a force refund
   whose echo landed first) gets a distinct N and sends corrective copy.
 - An `emailDedup` row keyed
-  `refund-confirmation-{orderId}-{stripeRefundId|zero}-tickets-{N}` also
+  `refund-confirmation-{orderId}-{refundKey}-tickets-{N}` also
   guards against concurrent duplicates. Those rows are pruned after 24
   hours by the `cleanup stale email dedup keys` cron; the ledger is what
   prevents repeats after that.
@@ -311,8 +319,10 @@ required` under the `payments` scope. To recover:
   1. Check the row's `lastError` and fix the cause.
   2. Force one retry by passing the row's `_id` as `retryId` to
      `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
-  3. Exhausted rows keep the recipient address and rendered email until they
-     are retried or deleted, so do not leave them in place.
+  3. Exhausted rows keep the recipient address and rendered email. The
+     `cleanup exhausted refund confirmation retries` cron (daily) deletes
+     rows whose attempts are exhausted and whose `lastFailedAt` is more than
+     30 days old, so a forced retry must happen within that window.
 - Money-only refunds that match an in-flight resale seller payout send no
   email.
   - In-flight payouts are `completed` listings on the order's tickets whose

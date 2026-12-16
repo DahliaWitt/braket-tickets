@@ -67,3 +67,34 @@ export const retryPendingRefundConfirmations = internalMutation({
     return {enqueued, failed};
   },
 });
+
+const EXHAUSTED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Delete parked refund confirmations that exhausted their automatic
+ * attempts more than 30 days ago. They hold the buyer's address and the
+ * rendered email, so they must not live forever; by then the operator
+ * window for a forced retry has passed. Runs from the
+ * `cleanup exhausted refund confirmation retries` cron.
+ */
+export const cleanupExhaustedRefundConfirmations = internalMutation({
+  args: {},
+  returns: v.object({deleted: v.number()}),
+  handler: async (ctx) => {
+    const cutoff = Date.now() - EXHAUSTED_RETENTION_MS;
+    const exhausted = await ctx.db
+      .query('refundConfirmationRetries')
+      .withIndex('by_attempts', (q) =>
+        q.gte('attempts', REFUND_CONFIRMATION_MAX_ATTEMPTS),
+      )
+      .take(RETRY_BATCH_SIZE * 4);
+    let deleted = 0;
+    for (const row of exhausted) {
+      if (row.lastFailedAt < cutoff) {
+        await ctx.db.delete('refundConfirmationRetries', row._id);
+        deleted += 1;
+      }
+    }
+    return {deleted};
+  },
+});

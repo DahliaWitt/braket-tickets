@@ -669,6 +669,87 @@ describe('refund confirmation emails', () => {
     expect(confirmedAmounts).toEqual(['15.00', '25.00', '5.00']);
   });
 
+  it('an echo that auto-cancels tickets for an unseen refund sends no extra email', async () => {
+    const t = convexTest();
+    const buyerEmail = 'echo-cancel-buyer@example.com';
+    const buyerId = await createUser(t, 'Echo Cancel Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Echo Cancel Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'echo_cancel',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+
+    // A $25 dashboard refund R1 exists but its webhook is delayed. The admin
+    // refunds one ticket for $25.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_echo_cancel_admin',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[0]!._id],
+    });
+    // The admin refund's echo carries cumulative $50 and auto-cancels the
+    // other ticket, but records no money: no email.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 5000,
+      stripeRefundId: 're_echo_cancel_admin',
+      ledgerRefundAmountCents: 2500,
+    });
+    expect(await getRefundEmails(t, buyerEmail)).toHaveLength(1);
+    // R1's webhook reports its $25 and the now-full order.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2500,
+      stripeRefundId: 're_echo_cancel_r1',
+      ledgerRefundAmountCents: 2500,
+    });
+
+    const refundEmails = await getRefundEmails(t, buyerEmail);
+    expect(refundEmails).toHaveLength(2);
+    expect(
+      refundEmails.some((email) => email.html.includes('No additional money')),
+    ).toBe(false);
+    expect(
+      refundEmails.filter(
+        (email) => email.subject === 'Your refund for Echo Cancel Event',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('money refunds without a Stripe refund id are each confirmed', async () => {
+    const t = convexTest();
+    const buyerEmail = 'no-refund-id-buyer@example.com';
+    const buyerId = await createUser(t, 'No Refund Id Buyer', buyerEmail);
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'No Refund Id Event',
+    });
+    const orderId = await settlePaidOrder(t, buyerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'no_refund_id',
+    });
+
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 500,
+    });
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 1000,
+    });
+
+    expect(
+      (await getRefundEmails(t, buyerEmail))
+        .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
+        .sort(),
+    ).toEqual(['5.00', '5.00']);
+  });
+
   it('admin refund followed by its webhook echo sends exactly one email', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin', 'admin-echo@example.com');
@@ -1076,6 +1157,108 @@ describe('refund confirmation emails', () => {
     });
 
     expect(await getRefundEmails(t, sellerEmail)).toHaveLength(1);
+  });
+
+  it('a retrying seller payout is suppressed like a pending one', async () => {
+    const t = convexTest();
+    const sellerEmail = 'retrying-payout-seller@example.com';
+    const sellerId = await createUser(t, 'Retrying Seller', sellerEmail);
+    const buyerId = await createUser(
+      t,
+      'Retrying Buyer',
+      'retrying-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
+    const orderId = await settlePaidOrder(t, sellerId, eventId, {
+      quantity: 1,
+      totalAmount: 2500,
+      piSuffix: 'retrying_payout',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: tickets[0]!._id,
+      eventId,
+      sellerId,
+      buyerId,
+      status: 'completed',
+      sellerRefundAmountCents: 2250,
+      resaleFeeCents: 250,
+      sellerRefundState: 'retrying',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
+      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    });
+
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 2250,
+      stripeRefundId: 're_retrying_payout',
+      ledgerRefundAmountCents: 2250,
+    });
+
+    expect(await getRefundEmails(t, sellerEmail)).toHaveLength(0);
+  });
+
+  it('refunding the last ticket after a fee-bearing resale reads as a full refund', async () => {
+    const t = convexTest();
+    const sellerEmail = 'reseller-full@example.com';
+    const sellerId = await createUser(t, 'Reseller Full', sellerEmail);
+    const buyerId = await createUser(
+      t,
+      'Resale Buyer',
+      'resale-full-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      title: 'Reseller Full Event',
+      resaleEnabled: true,
+    });
+    const orderId = await settlePaidOrder(t, sellerId, eventId, {
+      quantity: 2,
+      totalAmount: 5000,
+      piSuffix: 'reseller_full',
+    });
+    const tickets = await getOrderTickets(t, orderId);
+    // Ticket A was resold; its $22.50 payout settled (fee $2.50 kept).
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: tickets[0]!._id,
+      eventId,
+      sellerId,
+      buyerId,
+      status: 'completed',
+      sellerRefundAmountCents: 2250,
+      resaleFeeCents: 250,
+      sellerRefundState: 'completed',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- mirrors applyResaleTicketTransfer marking the sold ticket refunded, without running the full resale checkout
+      await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
+    });
+    await t.mutation(internal.orders.core.recordFinancialEvent, {
+      orderId,
+      eventId,
+      kind: 'payment_refunded',
+      amountCents: 2250,
+      stripeRefundId: 're_reseller_full_payout',
+    });
+
+    // The event is cancelled; the admin refunds the remaining ticket B.
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      refundedAmountCents: 4750,
+      stripeRefundId: 're_reseller_full_b',
+      ledgerRefundAmountCents: 2500,
+      ticketIdsToRefund: [tickets[1]!._id],
+    });
+
+    const refundEmails = await getRefundEmails(t, sellerEmail);
+    expect(refundEmails).toHaveLength(1);
+    expect(refundEmails[0]!.subject).toBe(
+      'Your refund for Reseller Full Event',
+    );
+    expect(refundEmails[0]!.html).toContain(
+      'Your order is now fully refunded.',
+    );
   });
 
   it('genuine refunds on orders with settled resale history still email', async () => {

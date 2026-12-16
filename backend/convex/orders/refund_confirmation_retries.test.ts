@@ -194,4 +194,48 @@ describe('refund confirmation retries', () => {
     expect(await getRefundEmails(t, buyerEmail)).toHaveLength(1);
     expect(await listRetries(t)).toHaveLength(0);
   });
+
+  it('purges exhausted rows after 30 days but keeps recent ones', async () => {
+    const t = convexTest();
+    const orderId = await seedPaidOrder(t, 'purge-buyer@example.com', 'purge');
+    const now = Date.now();
+    const base = {
+      orderId,
+      sourceId: `${orderId}:x`,
+      recipient: 'purge-buyer@example.com',
+      subject: 'Your refund',
+      html: '<p>refund</p>',
+      lastError: 'scheduler unavailable',
+    };
+    await t.run(async (ctx) => {
+      await ctx.db.insert('refundConfirmationRetries', {
+        ...base,
+        dedupKey: 'old-exhausted',
+        attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
+        lastFailedAt: now - 31 * 24 * 60 * 60 * 1000,
+      });
+      await ctx.db.insert('refundConfirmationRetries', {
+        ...base,
+        dedupKey: 'recent-exhausted',
+        attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
+        lastFailedAt: now - 24 * 60 * 60 * 1000,
+      });
+      await ctx.db.insert('refundConfirmationRetries', {
+        ...base,
+        dedupKey: 'old-pending',
+        attempts: 1,
+        lastFailedAt: now - 31 * 24 * 60 * 60 * 1000,
+      });
+    });
+
+    expect(
+      await t.mutation(
+        internal.orders.refund_confirmation_retries
+          .cleanupExhaustedRefundConfirmations,
+        {},
+      ),
+    ).toEqual({deleted: 1});
+    const remaining = (await listRetries(t)).map((row) => row.dedupKey).sort();
+    expect(remaining).toEqual(['old-pending', 'recent-exhausted']);
+  });
 });

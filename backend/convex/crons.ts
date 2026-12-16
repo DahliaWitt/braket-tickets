@@ -88,6 +88,22 @@ crons.interval(
 );
 
 /**
+ * Cleanup Exhausted Refund Confirmation Retries
+ *
+ * Runs daily to delete parked refund confirmations that exhausted their
+ * automatic retries more than 30 days ago (they hold recipient PII).
+ *
+ * @see convex/orders/refund_confirmation_retries.ts
+ */
+crons.interval(
+  'cleanup exhausted refund confirmation retries',
+  {hours: 24},
+  internal.orders.refund_confirmation_retries
+    .cleanupExhaustedRefundConfirmations,
+  {},
+);
+
+/**
  * Send Daily Vetting Digest Emails
  *
  * Runs every hour to send digest emails to community admins who have configured

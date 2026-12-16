@@ -5485,6 +5485,12 @@ export declare const internal: {
       >;
     };
     refund_confirmation_retries: {
+      cleanupExhaustedRefundConfirmations: FunctionReference<
+        "mutation",
+        "internal",
+        {},
+        { deleted: number }
+      >;
       retryPendingRefundConfirmations: FunctionReference<
         "mutation",
         "internal",
