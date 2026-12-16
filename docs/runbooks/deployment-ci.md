@@ -264,6 +264,9 @@ MERGE_BASE=$(git merge-base HEAD "${BASE_SHA:-HEAD~1}" 2>/dev/null || echo "HEAD
 git diff "$MERGE_BASE" HEAD | pnpm exec ifttt-lint -
 ```
 
+The `lint` job checks out with `fetch-depth: 0` so `BASE_SHA` exists locally. In a shallow
+clone, `git diff` fails, `ifttt-lint` reads an empty diff, and the gate passes without checking anything.
+
 ### `test`
 
 The `test` job runs the frontend selector's own unit tests (`scripts/run-affected-frontend-tests.test.ts`), frontend unit tests, Convex unit tests, and coverage assertions.

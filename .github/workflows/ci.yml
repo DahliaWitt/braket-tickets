@@ -31,6 +31,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The ifttt-lint diff check in `pnpm lint` diffs against BASE_SHA.
+          # A depth-1 clone has neither BASE_SHA nor HEAD~1, so `git diff` fails,
+          # ifttt-lint reads an empty diff, and the check passes without checking anything.
+          fetch-depth: 0
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
