@@ -179,6 +179,7 @@ The current confirmation-page failures are:
 - `Invalid email change link. Please request a new one.` when the page is opened without `ott`, without the email-change flow marker, and the authenticated user does not still have `pendingEmail` (also covers links that only carry unrecognized query params such as `?token=...`)
 - `Email change link has expired. Please request a new one.`
 - `You must be signed in to complete this email change.`
+- `This link belongs to a different account. Sign in to the matching account and try again.`
 - `Unable to find the account for this email change request.`
 
 Use this checklist:
@@ -186,8 +187,8 @@ Use this checklist:
 1. Confirm that the request path used `/confirm/email-change?flow=email-change` as the callback URL.
 2. Confirm that the `users` row sets `pendingEmail` during the request.
 3. Confirm that `auth.public.requestEmailChange` queued the verification email instead of returning a validation failure.
-4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. The first callback from the current inbox can legitimately arrive with `flow=email-change` and no `ott`.
-5. If the marked callback arrives without `ott`, the page should show the "Almost Done" intermediate state even before the frontend resolves an authenticated session. The copy should direct the user to the new inbox without claiming account state was confirmed from the marker alone.
+4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no `.convex.site` session cookie is present) can arrive with `flow=email-change` and no `ott`.
+5. If `flow=email-change` arrives without `ott`, the page waits for auth state to resolve: unauthenticated visitors see neutral pending guidance for both steps, authenticated users with `pendingEmail` set see the "Almost Done" new-inbox prompt, and authenticated users whose `pendingEmail` is already cleared are sent to `/account` without claiming success from the query marker alone.
 6. If the callback succeeds but the UI stays in the pending state, inspect the authenticated user payload and confirm whether `pendingEmail` still remains on the user.
 
 Switch to [Email Delivery](./email-delivery.md) if the change-email message never arrives.

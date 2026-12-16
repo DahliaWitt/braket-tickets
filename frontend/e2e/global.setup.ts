@@ -404,7 +404,7 @@ async function signUpWithBetterAuth(
   for (const header of setCookieHeaders) {
     for (const [name, attrs] of parseSetCookieHeader(header)) {
       const isExpired =
-        attrs['max-age'] === 0 ||
+        (typeof attrs['max-age'] === 'number' && attrs['max-age'] <= 0) ||
         attrs.value === '' ||
         (attrs.expires instanceof Date &&
           attrs.expires.getTime() <= Date.now());

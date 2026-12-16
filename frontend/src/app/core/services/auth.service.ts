@@ -52,6 +52,7 @@ import {
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {AUTH_CLIENT} from './auth-client.token';
 import {
+  hasSessionTokenCookie,
   narrowCachedSession,
   type CachedSessionPeek,
 } from '../../../lib/auth-storage';
@@ -340,7 +341,7 @@ export class AuthService implements ConvexAuthProvider {
 
     return {
       known: true,
-      hasCredential: client.getCookie() !== '',
+      hasCredential: hasSessionTokenCookie(client.getCookie()),
       session: narrowCachedSession(client.getSessionData()),
     };
   }
@@ -1301,10 +1302,22 @@ export class AuthService implements ConvexAuthProvider {
       // Use the authClient's $fetch to call the OTT verification endpoint
       // This ensures the crossDomainClient plugin's hooks can intercept the response
       // Note: Better Auth client automatically prepends /api/auth to all paths
-      await this.authClient.$fetch('/cross-domain/one-time-token/verify', {
-        method: 'POST',
-        body: {token: ott},
-      });
+      const verifyResult = await this.authClient.$fetch(
+        '/cross-domain/one-time-token/verify',
+        {
+          method: 'POST',
+          body: {token: ott},
+        },
+      );
+      if (verifyResult?.error) {
+        throw verifyResult.error instanceof Error
+          ? verifyResult.error
+          : new Error(
+              extractErrorMessage(verifyResult.error) ||
+                'Invalid one-time token',
+              {cause: verifyResult.error},
+            );
+      }
 
       // Give the plugin a moment to process and store the session
       const session = await this.loadSessionAfterAuth('OAuth callback');

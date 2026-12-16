@@ -171,8 +171,10 @@ export async function seedUserAndGetTokensImpl(
     displayName,
   });
 
-  betterAuthUserId = getBetterAuthUserIdFromResponseBody(signUpResult.body);
-  if (betterAuthUserId !== undefined) {
+  const signUpResponseUserId = getBetterAuthUserIdFromResponseBody(
+    signUpResult.body,
+  );
+  if (signUpResponseUserId !== undefined) {
     const rawUser =
       typeof signUpResult.body === 'object' && signUpResult.body !== null
         ? (signUpResult.body as Record<string, unknown>)['user']
@@ -207,13 +209,17 @@ export async function seedUserAndGetTokensImpl(
         email,
       },
     );
+  }
 
-    // Verify BA user separately (each call gets its own execution budget)
-    const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
-    const resolvedAuthUserId = getBetterAuthRecordId(authUser);
+  // Better Auth 1.7 returns HTTP 200 with a synthetic random user.id when
+  // /sign-up/email hits an existing account, so always prefer the real
+  // Better Auth adapter record over the signup response body.
+  const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
+  const resolvedAuthUserId = getBetterAuthRecordId(authUser);
 
-    if (typeof resolvedAuthUserId === 'string') {
-      betterAuthUserId = resolvedAuthUserId;
+  if (typeof resolvedAuthUserId === 'string') {
+    betterAuthUserId = resolvedAuthUserId;
+    if (verifyBetterAuth !== false) {
       await adapterUpdateOne(ctx, {
         model: 'user',
         where: [{field: '_id', operator: 'eq', value: resolvedAuthUserId}],
@@ -223,16 +229,11 @@ export async function seedUserAndGetTokensImpl(
         },
       });
       authEmailVerified = true;
-    }
-  }
-
-  if (betterAuthUserId === undefined) {
-    const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
-    const resolvedAuthUserId = getBetterAuthRecordId(authUser);
-    if (typeof resolvedAuthUserId === 'string') {
-      betterAuthUserId = resolvedAuthUserId;
+    } else {
       authEmailVerified = authUser?.['emailVerified'] === true;
     }
+  } else {
+    betterAuthUserId = signUpResponseUserId;
   }
 
   if (
@@ -329,7 +330,7 @@ export async function seedUserAndGetTokensImpl(
     for (const header of rawHeaders) {
       for (const [name, attrs] of parseSetCookieHeader(header)) {
         const isExpired =
-          attrs['max-age'] === 0 ||
+          (typeof attrs['max-age'] === 'number' && attrs['max-age'] <= 0) ||
           attrs.value === '' ||
           (attrs.expires instanceof Date &&
             attrs.expires.getTime() <= Date.now());

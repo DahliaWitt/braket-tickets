@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
+import {getCookie, getSetCookie} from '@convex-dev/better-auth/client/plugins';
 import {
   BETTER_AUTH_STORAGE_PREFIX,
+  hasSessionTokenCookie,
   narrowCachedSession,
   type CachedBetterAuthSession,
 } from './auth-storage';
@@ -43,5 +45,49 @@ describe('narrowCachedSession', () => {
 
   it('rejects an empty-object snapshot', () => {
     expect(narrowCachedSession({})).toBeNull();
+  });
+});
+
+describe('hasSessionTokenCookie', () => {
+  it('returns false for empty headers or non-session cookies preserved by crossDomainClient 0.13', () => {
+    expect(hasSessionTokenCookie('')).toBe(false);
+    expect(hasSessionTokenCookie('__Secure-better-auth.dont_remember=')).toBe(
+      false,
+    );
+    expect(
+      hasSessionTokenCookie(
+        '__Secure-better-auth.session_token=; __Secure-better-auth.convex_jwt=; __Secure-better-auth.dont_remember=',
+      ),
+    ).toBe(false);
+    expect(hasSessionTokenCookie('better-auth.two_factor=challenge')).toBe(
+      false,
+    );
+  });
+
+  it('returns false for real Better Auth 1.7 / crossDomainClient 0.13 sign-out Set-Cookie output', () => {
+    const signOutSetCookie = [
+      '__Secure-better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None',
+      '__Secure-better-auth.session_data=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None',
+      '__Secure-better-auth.dont_remember=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None',
+      '__Secure-better-auth.convex_jwt=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None',
+    ].join(', ');
+    const stored = getSetCookie(signOutSetCookie);
+    const serialized = getCookie(stored);
+    // Regression guard: crossDomainClient 0.13 serializes Max-Age=0 cookies
+    // with empty values as non-empty strings; hasSessionTokenCookie must still
+    // report logged-out.
+    expect(serialized).not.toBe('');
+    expect(hasSessionTokenCookie(serialized)).toBe(false);
+  });
+
+  it('returns true for non-empty session_token cookies (plain and __Secure-)', () => {
+    expect(hasSessionTokenCookie('better-auth.session_token=tok_123')).toBe(
+      true,
+    );
+    expect(
+      hasSessionTokenCookie(
+        '__Secure-better-auth.dont_remember=; __Secure-better-auth.session_token=tok_456.sig',
+      ),
+    ).toBe(true);
   });
 });

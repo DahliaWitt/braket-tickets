@@ -568,7 +568,7 @@ describe('verifyEmailOttPlugin and session config (Better Auth 1.7 / Convex 0.13
     id?: string;
     hooks?: {
       after?: {
-        matcher: (ctx: {path?: string}) => boolean;
+        matcher: (ctx: {path?: string; headers?: Headers}) => boolean;
         handler: (ctx: unknown) => Promise<void>;
       }[];
     };
@@ -684,5 +684,40 @@ describe('verifyEmailOttPlugin and session config (Better Auth 1.7 / Convex 0.13
 
     expect(createVerificationValue).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('skips expo-origin requests and ignores non-absolute Location redirects without throwing', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    expect(
+      hook?.matcher({
+        path: '/verify-email',
+        headers: new Headers({'expo-origin': 'myapp://'}),
+      }),
+    ).toBe(false);
+
+    const createVerificationValue = vi.fn();
+    const warn = vi.fn();
+    const redirect = vi.fn();
+
+    await expect(
+      hook?.handler({
+        context: {
+          newSession: {session: {token: 'session-token-123'}},
+          responseHeaders: new Headers({
+            location: '/confirm/verification',
+          }),
+          trustedOrigins: ['https://app.example.com'],
+          logger: {warn},
+          internalAdapter: {createVerificationValue},
+        },
+        redirect,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });

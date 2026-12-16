@@ -147,7 +147,7 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
   });
 
-  it('should refresh session and navigate to /account without claiming success when flow=email-change has no pendingEmail and no ott', async () => {
+  it('should navigate to /account without claiming success when flow=email-change has no pendingEmail and no ott', async () => {
     await setupComponent({flow: 'email-change'});
     authServiceMock.user.set({});
     await renderAndSettle();
@@ -157,9 +157,7 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(await harness.getPendingText()).toContain(
       'View your current email in Account Settings',
     );
-    expect(authServiceMock.refreshSessionFromServer).toHaveBeenCalledWith({
-      syncUser: false,
-    });
+    expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
     expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
     expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
   });
@@ -277,6 +275,15 @@ describe('ConfirmEmailChangeComponent', () => {
     await renderAndSettle();
 
     expect(await harness.getErrorText()).toContain('expired');
+  });
+
+  it('should show mapped error for INVALID_USER', async () => {
+    await setupComponent({error: 'INVALID_USER'});
+    await renderAndSettle();
+
+    expect(await harness.getErrorText()).toContain(
+      'This link belongs to a different account',
+    );
   });
 
   it('should show generic fallback for unknown callback error', async () => {

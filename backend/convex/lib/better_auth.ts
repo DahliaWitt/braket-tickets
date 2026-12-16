@@ -153,7 +153,9 @@ const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
   hooks: {
     after: [
       {
-        matcher: (ctx) => ctx.path?.startsWith('/verify-email') ?? false,
+        matcher: (ctx) =>
+          (ctx.path?.startsWith('/verify-email') ?? false) &&
+          !ctx.headers?.has('expo-origin'),
         handler: createAuthMiddleware(async (ctx) => {
           const session = ctx.context.newSession;
           if (!session) {
@@ -165,7 +167,15 @@ const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
             return;
           }
 
-          const url = new URL(redirectTo);
+          let url: URL;
+          try {
+            url = new URL(redirectTo);
+          } catch {
+            ctx.context.logger.warn(
+              'Not appending verify-email one-time token: redirect location is not an absolute URL',
+            );
+            return;
+          }
           if (
             !exactTrustedOrigins(ctx.context.trustedOrigins).has(url.origin)
           ) {

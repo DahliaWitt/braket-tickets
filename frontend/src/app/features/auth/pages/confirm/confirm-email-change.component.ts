@@ -195,15 +195,13 @@ export class ConfirmEmailChangeComponent {
       if (user.pendingEmail) {
         this.state.set('pending');
       } else if (this.isEmailChangeCallback()) {
-        // Better Auth 1.7 updates the email without auto-creating a new session
-        // on cross-domain verify-email redirects, so step 2 returns without an
-        // ott once user.onUpdate has cleared pendingEmail. Because the public
+        // Better Auth 1.7 updates the email without creating a new session on
+        // cross-domain verify-email redirects when no .convex.site session
+        // cookie is present, so step 2 returns without an ott once
+        // user.onUpdate has cleared pendingEmail. Because the public
         // `flow=email-change` query param is not proof of completion on its
-        // own (e.g. a canceled request or manually visited URL), refresh the
-        // session cache and send the user to /account without claiming success.
-        void this.auth
-          .refreshSessionFromServer({syncUser: false})
-          .catch(() => undefined);
+        // own (e.g. a canceled request or manually visited URL), send the
+        // user to /account without claiming success.
         this.pendingDescription.set(
           'No pending email change found. View your current email in Account Settings.',
         );
@@ -267,6 +265,8 @@ export class ConfirmEmailChangeComponent {
         return 'Invalid email change link. Please request a new one.';
       case 'unauthorized':
         return 'You must be signed in to complete this email change.';
+      case 'invalid_user':
+        return 'This link belongs to a different account. Sign in to the matching account and try again.';
       case 'user_not_found':
         return 'Unable to find the account for this email change request.';
       default:

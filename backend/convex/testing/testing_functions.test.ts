@@ -202,6 +202,39 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       }),
     );
   });
+
+  it('prefers the real Better Auth adapter user id over a synthetic signup response id when verifyBetterAuth is false', async () => {
+    const t = convexTest();
+    adapterFindOneMock.mockResolvedValue({
+      _id: 'ba-real-existing-id',
+      emailVerified: true,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          user: {id: 'ba-synthetic-duplicate-id', emailVerified: false},
+        }),
+        {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        },
+      ),
+    );
+
+    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: 'existing-verified@example.com',
+      password: 'Password123!',
+      name: 'Existing Verified',
+      verifyBetterAuth: false,
+    });
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.get('users', result.userId);
+      expect(user?.betterAuthUserId).toBe('ba-real-existing-id');
+      expect(user?.authEmailVerified).toBe(true);
+    });
+    expect(adapterUpdateOneMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('testing/users.makeUserVetted', () => {

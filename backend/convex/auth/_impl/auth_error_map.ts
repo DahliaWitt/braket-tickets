@@ -127,9 +127,14 @@ export function mapLinkAccountError(error: unknown): string {
 }
 
 export function mapUnlinkAccountError(error: unknown): string {
-  if (getBetterAuthErrorCode(error) === 'FAILED_TO_UNLINK_LAST_ACCOUNT') {
-    // Message-substring equivalent: 'last account'.
-    return 'Cannot remove the last login method.';
+  switch (getBetterAuthErrorCode(error)) {
+    case 'FAILED_TO_UNLINK_LAST_ACCOUNT':
+      // Message-substring equivalent: 'last account'.
+      return 'Cannot remove the last login method.';
+    case 'SESSION_NOT_FRESH':
+      return 'Please sign in again before removing this login method.';
+    default:
+      break;
   }
 
   if (normalizedMessage(error).includes('last account')) {

@@ -44,6 +44,22 @@ export interface CachedSessionPeek {
 }
 
 /**
+ * Returns true only when the serialized crossDomain cookie header carries a
+ * non-empty Better Auth session token.
+ *
+ * Do not check `cookieHeader !== ''`: `@convex-dev/better-auth` 0.13's
+ * `crossDomainClient` stores `Max-Age=0` cookies with `expires: null` and
+ * preserves non-session keys such as `__Secure-better-auth.dont_remember=`
+ * across null `/get-session` responses. Treating any non-empty cookie header
+ * as a live credential permanently flags logged-out users as signed in.
+ */
+export function hasSessionTokenCookie(cookieHeader: string): boolean {
+  return /(?:^|;\s*)(?:__Secure-|__Host-)?[^=;]*\.session_token=[^;\s]+/.test(
+    cookieHeader,
+  );
+}
+
+/**
  * Narrows the plugin's `getSessionData()` output into the minimal snapshot the
  * optimistic gate needs. The plugin already returns `null` for `{}`/corrupt
  * data; this only enforces the `user.email` shape the app reads. Anything else

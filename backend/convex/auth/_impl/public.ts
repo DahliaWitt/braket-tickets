@@ -6,6 +6,7 @@ import {
   createAuth,
   getSocialSignupCompletionRequired,
 } from '../../lib/better_auth';
+import {adapterFindOne} from '../../lib/better_auth_adapter';
 import type {AdminAuditAction} from '../../lib/admin_audit_actions';
 import {
   findConflictingEmailOwner,
@@ -486,6 +487,29 @@ export async function requestEmailChangeHandler(
   );
 
   if (exactConflict) {
+    return await fail('Email address already in use');
+  }
+
+  // Better Auth 1.7 returns `{status: true}` without sending mail when the
+  // target email already exists in its `user` table (for example, an
+  // unverified signup not yet synced to app `users`). Reject before setting
+  // `pendingEmail` so the account never gets stuck waiting for an email that
+  // will never arrive.
+  const existingBetterAuthUser = await adapterFindOne(ctx, {
+    model: 'user',
+    where: [{field: 'email', operator: 'eq', value: normalizedNewEmail}],
+  });
+  const existingBetterAuthUserId =
+    typeof existingBetterAuthUser?.['_id'] === 'string'
+      ? existingBetterAuthUser['_id']
+      : typeof existingBetterAuthUser?.['id'] === 'string'
+        ? existingBetterAuthUser['id']
+        : null;
+  if (
+    existingBetterAuthUser &&
+    (!appUser.betterAuthUserId ||
+      existingBetterAuthUserId !== appUser.betterAuthUserId)
+  ) {
     return await fail('Email address already in use');
   }
 
