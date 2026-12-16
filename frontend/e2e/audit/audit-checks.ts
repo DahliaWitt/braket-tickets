@@ -996,10 +996,10 @@ export async function runChecks(
   if (config.llmProvider !== 'skip') {
     try {
       const provider = createLlmProvider(config.llmProvider);
-      const designContext = readFileSync(
-        resolve(__dirname, '..', '..', '..', '.impeccable.md'),
-        'utf-8',
-      );
+      const repoRoot = resolve(__dirname, '..', '..', '..');
+      const designContext = ['PRODUCT.md', 'DESIGN.md']
+        .map((file) => readFileSync(resolve(repoRoot, file), 'utf-8'))
+        .join('\n\n');
       const screenshotBase64 = readFileSync(screenshotPath, 'base64');
       const reviewLabel = theme
         ? `${route.label} (${theme} mode)`

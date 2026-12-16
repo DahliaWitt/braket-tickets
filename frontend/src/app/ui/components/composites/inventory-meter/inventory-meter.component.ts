@@ -133,7 +133,7 @@ import {
   styles: `
     .inventory-meter-held {
       /* Violet with diagonal stripes — held = transient, "count this later".
-         Uses the Pulp --secondary token (violet) so the segment follows
+         Uses the --secondary token (violet) so the segment follows
          light/dark theming instead of a hardcoded hex. */
       background-color: hsl(var(--secondary));
       background-image: repeating-linear-gradient(

@@ -1,6 +1,6 @@
 # Voice Rubric
 
-This rubric evaluates tone, voice, and register consistency. The voice-match check (V1) is **conditional**: run it only when a project voice file exists (`.impeccable.md`, `STYLE.md`, `VOICE.md`, or `WRITING.md` at the project root). If no voice file is found, skip V1 and default to neutral technical style for all other checks.
+This rubric evaluates tone, voice, and register consistency. The voice-match check (V1) is **conditional**: run it only when a project voice file exists (the Voice & Copy section of `PRODUCT.md`, or `STYLE.md`, `VOICE.md`, or `WRITING.md` at the project root). If no voice file is found, skip V1 and default to neutral technical style for all other checks.
 
 ## Checks
 

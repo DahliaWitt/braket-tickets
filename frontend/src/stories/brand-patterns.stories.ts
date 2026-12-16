@@ -42,7 +42,7 @@ import {ZardButtonComponent} from '../app/ui/components/primitives/button/button
       <h3
         class="bg-linear-to-r from-primary to-secondary bg-clip-text font-display text-4xl font-bold text-transparent"
       >
-        Pulp
+        Braket
       </h3>
     </section>
 
