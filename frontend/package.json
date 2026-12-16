@@ -100,7 +100,7 @@
     "chokidar": "^6.0.0",
     "concurrently": "^10.1.0",
     "convex-helpers": "^0.1.139",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.0.0",
     "postcss": "^8.5.35",
     "remark-gfm": "^4.0.1",
     "serve": "^14.2.8",
