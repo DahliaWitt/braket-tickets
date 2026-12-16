@@ -51,8 +51,6 @@ shard.sqlite3
 *.csr
 
 # QA/dev artifacts
-qa-patrol-*.md
-qa-patrol-*.json
 frontend/public/runtime-env.js
 frontend/playwright/.auth
 .playwright-mcp

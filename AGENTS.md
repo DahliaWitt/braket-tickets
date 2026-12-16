@@ -8,7 +8,6 @@ Ticketing and community vetting platform.
 - `frontend/angular.json`: Angular app workspace.
 - `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper.
 - `.claude/rules/`: Claude client-specific rule overlays.
-- `.claude/commands/`: minimal Claude client-specific commands only; reusable workflows belong in `.agents/skills/`.
 
 ## Do
 
@@ -97,7 +96,6 @@ Ticketing and community vetting platform.
 - `ops/`: Operational tooling (log forwarder, infrastructure helpers).
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
 - `docs/plans/`: implementation plans that should stay aligned with current module boundaries.
-- `.claude/commands/`: minimal Claude client-specific commands only.
 - `.claude/rules/`: Claude client-specific rules.
 - `.agents/skills/`: Codex/agent skill library.
 - `docs/runbooks/`: operational guidance.
@@ -128,7 +126,7 @@ Ticketing and community vetting platform.
   - For code or config changes, run targeted validation (`pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, etc.) based on what changed. Reserve `pnpm validate` for the final integration check before merging, or run it in CI.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
-  - Prefer the canonical files: `AGENTS.md`, `docs/rules.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`; use `.claude/commands/` only for tiny Claude-specific shortcuts.
+  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
 
 ## When Stuck
 
@@ -161,19 +159,9 @@ Ticketing and community vetting platform.
 - Coupled files and context artifacts were updated when structure or tooling changed.
 - Commit messages use Conventional Commits: `<type>(<scope>): <description>`.
 
-## Agent skills
+## Issue Tracker
 
-### Issue tracker
-
-Issues are tracked in Linear (via MCP). See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Uses default label strings under a "Triage" group in Linear. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout. See `docs/agents/domain.md`.
+Issues live in Linear (team key `BRA`), through the Linear MCP. Triage state labels use the canonical names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) under the "Triage" label group. For category, map `bug` to `Bug` and `enhancement` to `Feature` or `Improvement`.
 
 <!-- convex-ai-start -->
 
