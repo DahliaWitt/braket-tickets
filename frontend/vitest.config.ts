@@ -16,8 +16,8 @@ const reporters = isCi
     ];
 
 // Specs named *.node.spec.ts run in the `node` project: plain Node, no jsdom,
-// no src/test-setup.ts, no TestBed. Booting jsdom and that setup file is most
-// of a frontend spec's cost, so pure-logic specs should use this suffix.
+// no src/test-setup.ts, no TestBed. Booting jsdom and that setup file is about
+// half of the suite's cumulative time, so pure-logic specs should use this suffix.
 // A spec there that touches the DOM or Angular DI fails loudly (ReferenceError
 // on `document`/`window`, or Angular's JIT/TestBed init error).
 const NODE_SPEC_GLOB = 'src/**/*.node.spec.ts';
