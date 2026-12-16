@@ -1,0 +1,26 @@
+diff --git a/dist/LintEngine.js b/dist/LintEngine.js
+index 42981260a53b29b2b5f233a0c10ad81886ba1d5c..71c4276fb5af5d823cd8eca6a0b20e06768371b0 100644
+--- a/dist/LintEngine.js
++++ b/dist/LintEngine.js
+@@ -360,7 +360,7 @@ async function lintDiff(diffText, concurrency = os.cpus().length, verbose = fals
+                 }
+                 // Check if any changed line falls within any IfChange block
+                 for (const changedLine of allChangedLines) {
+-                    if (ifChangeBlocks.some(block => changedLine >= block.start && changedLine <= block.end)) {
++                    if (ifChangeBlocks.some(block => block.start === p.ifLine && changedLine >= block.start && changedLine <= block.end)) {
+                         triggered = true;
+                         break;
+                     }
+diff --git a/src/LintEngine.ts b/src/LintEngine.ts
+index ea70bf2ccf7204f5a9d404c6ed5e45cc8fa212fd..13a8c8483fbb9076511a8efb0f49c6c472017d52 100644
+--- a/src/LintEngine.ts
++++ b/src/LintEngine.ts
+@@ -358,7 +358,7 @@ export async function lintDiff(
+ 
+         // Check if any changed line falls within any IfChange block
+         for (const changedLine of allChangedLines) {
+-          if (ifChangeBlocks.some(block => changedLine >= block.start && changedLine <= block.end)) {
++          if (ifChangeBlocks.some(block => block.start === p.ifLine && changedLine >= block.start && changedLine <= block.end)) {
+             triggered = true;
+             break;
+           }

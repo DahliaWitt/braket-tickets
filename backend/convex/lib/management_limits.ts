@@ -53,7 +53,9 @@ export const MANAGEMENT_DATASET_LIMITS = {
   resaleNotifications: 1_000,
 } as const;
 
+// LINT.IfChange
 export const MANAGEMENT_DATA_TOO_LARGE_CODE = 'MANAGEMENT_DATA_TOO_LARGE';
+// LINT.ThenChange("../../../frontend/src/app/features/admin/utils/management-data-errors.ts")
 
 export type ManagementDatasetKey = keyof typeof MANAGEMENT_DATASET_LIMITS;
 
