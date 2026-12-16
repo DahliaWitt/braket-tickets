@@ -1,15 +1,15 @@
-import { type HarnessLoader } from '@angular/cdk/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import {type HarnessLoader} from '@angular/cdk/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import type { CalendarDay } from './calendar.types';
-import { BraCalendarGridComponent } from './calendar-grid.component';
-import { BraCalendarGridComponentHarness } from './calendar-grid.harness';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import type {CalendarDay} from './calendar.types';
+import {BraCalendarGridComponent} from './calendar-grid.component';
+import {BraCalendarGridComponentHarness} from './calendar-grid.harness';
 
 const createCalendarDay = (
   day: number,
@@ -45,25 +45,29 @@ const createCalendarDay = (
 })
 class TestHostComponent {
   readonly days = signal<CalendarDay[]>(
-    Array.from({ length: 14 }, (_, index) => createCalendarDay(index + 1)),
+    Array.from({length: 14}, (_, index) => createCalendarDay(index + 1)),
   );
   readonly disabled = signal(false);
 
-  readonly dateSelections = signal<{ date: Date; index: number }[]>([]);
-  readonly previousMonthEvents = signal<{ position: string; dayOfWeek: number }[]>([]);
-  readonly nextMonthEvents = signal<{ position: string; dayOfWeek: number }[]>([]);
+  readonly dateSelections = signal<{date: Date; index: number}[]>([]);
+  readonly previousMonthEvents = signal<
+    {position: string; dayOfWeek: number}[]
+  >([]);
+  readonly nextMonthEvents = signal<{position: string; dayOfWeek: number}[]>(
+    [],
+  );
   readonly previousYearCount = signal(0);
   readonly nextYearCount = signal(0);
 
-  onDateSelect(event: { date: Date; index: number }) {
+  onDateSelect(event: {date: Date; index: number}) {
     this.dateSelections.update((events) => [...events, event]);
   }
 
-  onPreviousMonth(event: { position: string; dayOfWeek: number }) {
+  onPreviousMonth(event: {position: string; dayOfWeek: number}) {
     this.previousMonthEvents.update((events) => [...events, event]);
   }
 
-  onNextMonth(event: { position: string; dayOfWeek: number }) {
+  onNextMonth(event: {position: string; dayOfWeek: number}) {
     this.nextMonthEvents.update((events) => [...events, event]);
   }
 
@@ -83,8 +87,9 @@ describe('BraCalendarGridComponent', () => {
   let gridHarness: BraCalendarGridComponentHarness;
 
   const getGridComponent = (): BraCalendarGridComponent =>
-    fixture.debugElement.query((de) => de.componentInstance instanceof BraCalendarGridComponent)
-      ?.componentInstance as BraCalendarGridComponent;
+    fixture.debugElement.query(
+      (de) => de.componentInstance instanceof BraCalendarGridComponent,
+    )?.componentInstance as BraCalendarGridComponent;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -94,14 +99,16 @@ describe('BraCalendarGridComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     harnessLoader = TestbedHarnessEnvironment.loader(fixture);
-    gridHarness = await harnessLoader.getHarness(BraCalendarGridComponentHarness);
+    gridHarness = await harnessLoader.getHarness(
+      BraCalendarGridComponentHarness,
+    );
   });
 
   it('should emit dateSelect when clicking an enabled day', async () => {
     await gridHarness.clickDayByIndex(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const events = host.dateSelections();
     expect(events).toHaveLength(1);
@@ -111,79 +118,87 @@ describe('BraCalendarGridComponent', () => {
 
   it('should not emit dateSelect when disabled', async () => {
     host.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await gridHarness.clickDayByIndex(2);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(host.dateSelections()).toHaveLength(0);
   });
 
   it('should prioritize focus as selected > today > first enabled day', async () => {
     host.days.set([
-      createCalendarDay(1, { disabled: true }),
-      createCalendarDay(2, { disabled: true }),
+      createCalendarDay(1, {disabled: true}),
+      createCalendarDay(2, {disabled: true}),
       createCalendarDay(3),
-      createCalendarDay(4, { today: true }),
-      createCalendarDay(5, { selected: true }),
+      createCalendarDay(4, {today: true}),
+      createCalendarDay(5, {selected: true}),
       createCalendarDay(6),
       createCalendarDay(7),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await gridHarness.getTabbableDayIndex()).toBe(4);
 
     host.days.set([
-      createCalendarDay(1, { disabled: true }),
-      createCalendarDay(2, { disabled: true }),
+      createCalendarDay(1, {disabled: true}),
+      createCalendarDay(2, {disabled: true}),
       createCalendarDay(3),
-      createCalendarDay(4, { today: true }),
+      createCalendarDay(4, {today: true}),
       createCalendarDay(5),
       createCalendarDay(6),
       createCalendarDay(7),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await gridHarness.getTabbableDayIndex()).toBe(3);
 
     host.days.set([
-      createCalendarDay(1, { disabled: true }),
-      createCalendarDay(2, { disabled: true }),
+      createCalendarDay(1, {disabled: true}),
+      createCalendarDay(2, {disabled: true}),
       createCalendarDay(3),
       createCalendarDay(4),
       createCalendarDay(5),
       createCalendarDay(6),
       createCalendarDay(7),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await gridHarness.getTabbableDayIndex()).toBe(2);
   });
 
   it('should emit previousMonth when ArrowLeft moves before first day', async () => {
-    host.days.set(Array.from({ length: 7 }, (_, index) => createCalendarDay(index + 1)));
-    fixture.detectChanges();
+    host.days.set(
+      Array.from({length: 7}, (_, index) => createCalendarDay(index + 1)),
+    );
+    await fixture.whenStable();
 
     const gridComponent = getGridComponent();
     gridComponent.setFocusedDayIndex(0);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
-    fixture.detectChanges();
+    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'ArrowLeft'}));
+    await fixture.whenStable();
 
-    expect(host.previousMonthEvents()).toEqual([{ position: 'last', dayOfWeek: -1 }]);
+    expect(host.previousMonthEvents()).toEqual([
+      {position: 'last', dayOfWeek: -1},
+    ]);
   });
 
   it('should emit nextMonth with dayOfWeek when ArrowDown crosses month boundary', async () => {
-    host.days.set(Array.from({ length: 14 }, (_, index) => createCalendarDay(index + 1)));
-    fixture.detectChanges();
+    host.days.set(
+      Array.from({length: 14}, (_, index) => createCalendarDay(index + 1)),
+    );
+    await fixture.whenStable();
 
     const gridComponent = getGridComponent();
     gridComponent.setFocusedDayIndex(8); // dayOfWeek = 1
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    fixture.detectChanges();
+    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'ArrowDown'}));
+    await fixture.whenStable();
 
-    expect(host.nextMonthEvents()).toEqual([{ position: 'firstWeek', dayOfWeek: 1 }]);
+    expect(host.nextMonthEvents()).toEqual([
+      {position: 'firstWeek', dayOfWeek: 1},
+    ]);
   });
 
   it('should move focus to first and last enabled day in row with Home/End', async () => {
@@ -195,35 +210,41 @@ describe('BraCalendarGridComponent', () => {
       createCalendarDay(5),
       createCalendarDay(6),
       createCalendarDay(7),
-      createCalendarDay(8, { disabled: true }),
-      createCalendarDay(9, { disabled: true }),
+      createCalendarDay(8, {disabled: true}),
+      createCalendarDay(9, {disabled: true}),
       createCalendarDay(10),
-      createCalendarDay(11, { disabled: true }),
+      createCalendarDay(11, {disabled: true}),
       createCalendarDay(12),
       createCalendarDay(13),
-      createCalendarDay(14, { disabled: true }),
+      createCalendarDay(14, {disabled: true}),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const gridComponent = getGridComponent();
     gridComponent.setFocusedDayIndex(9);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const gridHarness = await harnessLoader.getHarness(BraCalendarGridComponentHarness);
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'Home' }));
-    fixture.detectChanges();
+    const gridHarness = await harnessLoader.getHarness(
+      BraCalendarGridComponentHarness,
+    );
+    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'Home'}));
+    await fixture.whenStable();
     expect(await gridHarness.getTabbableDayIndex()).toBe(9);
 
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'End' }));
-    fixture.detectChanges();
+    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'End'}));
+    await fixture.whenStable();
     expect(await gridHarness.getTabbableDayIndex()).toBe(12);
   });
 
   it('should emit year navigation on ctrl+PageUp/PageDown', () => {
     const gridComponent = getGridComponent();
 
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'PageUp', ctrlKey: true }));
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', { key: 'PageDown', ctrlKey: true }));
+    gridComponent.onKeyDown(
+      new KeyboardEvent('keydown', {key: 'PageUp', ctrlKey: true}),
+    );
+    gridComponent.onKeyDown(
+      new KeyboardEvent('keydown', {key: 'PageDown', ctrlKey: true}),
+    );
 
     expect(host.previousYearCount()).toBe(1);
     expect(host.nextYearCount()).toBe(1);
@@ -231,17 +252,19 @@ describe('BraCalendarGridComponent', () => {
 
   it('should expose accessible aria labels on day buttons', async () => {
     host.days.set([
-      createCalendarDay(1, { today: true }),
-      createCalendarDay(2, { selected: true }),
+      createCalendarDay(1, {today: true}),
+      createCalendarDay(2, {selected: true}),
       createCalendarDay(3),
       createCalendarDay(4),
       createCalendarDay(5),
       createCalendarDay(6),
       createCalendarDay(7),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    const gridHarness = await harnessLoader.getHarness(BraCalendarGridComponentHarness);
+    const gridHarness = await harnessLoader.getHarness(
+      BraCalendarGridComponentHarness,
+    );
     const labelToday = await gridHarness.getAriaLabelByIndex(0);
     const labelSelected = await gridHarness.getAriaLabelByIndex(1);
 

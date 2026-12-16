@@ -51,7 +51,7 @@ describe('BraInventoryMeterComponent', () => {
 
     const fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 

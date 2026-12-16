@@ -1,23 +1,26 @@
-import { type HarnessLoader } from '@angular/cdk/testing';
-import { OverlayContainer, OverlayModule } from '@angular/cdk/overlay';
-import type { ConnectedPosition } from '@angular/cdk/overlay';
-import { PortalModule } from '@angular/cdk/portal';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import {type HarnessLoader} from '@angular/cdk/testing';
+import {OverlayContainer, OverlayModule} from '@angular/cdk/overlay';
+import type {ConnectedPosition} from '@angular/cdk/overlay';
+import {PortalModule} from '@angular/cdk/portal';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {
   type ZardPopoverPlacement,
   type ZardPopoverTrigger,
   ZardPopoverComponent,
   ZardPopoverDirective,
 } from './popover.component';
-import { PopoverContentHarness, PopoverTriggerHarness } from './popover.component.harness';
+import {
+  PopoverContentHarness,
+  PopoverTriggerHarness,
+} from './popover.component.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -70,8 +73,8 @@ interface PopoverDirectiveTestApi {
  * element outside the overlay drives the real outsidePointerEvents() stream.
  */
 function dispatchOutsidePointer(target: EventTarget): void {
-  target.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-  target.dispatchEvent(new Event('click', { bubbles: true }));
+  target.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+  target.dispatchEvent(new Event('click', {bubbles: true}));
 }
 
 describe('ZardPopoverDirective', () => {
@@ -97,7 +100,6 @@ describe('ZardPopoverDirective', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
     documentRootLoader = TestbedHarnessEnvironment.documentRootLoader(fixture);
@@ -107,7 +109,6 @@ describe('ZardPopoverDirective', () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await getOverlayCount()).toBe(1);
@@ -117,7 +118,6 @@ describe('ZardPopoverDirective', () => {
     expect(await content.getText()).toContain('Popover content');
 
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await getOverlayCount()).toBe(0);
@@ -128,12 +128,10 @@ describe('ZardPopoverDirective', () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
     await trigger.keydown('Enter');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     await trigger.keydown(' ');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
   });
@@ -141,12 +139,10 @@ describe('ZardPopoverDirective', () => {
   it('should hide popover on Escape when visible', async () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     await trigger.keydown('Escape');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
   });
@@ -155,12 +151,10 @@ describe('ZardPopoverDirective', () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await getOverlayCount()).toBe(0);
@@ -171,13 +165,11 @@ describe('ZardPopoverDirective', () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     const content = await documentRootLoader.getHarness(PopoverContentHarness);
     await content.clickContent();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await getOverlayCount()).toBe(1);
@@ -186,17 +178,14 @@ describe('ZardPopoverDirective', () => {
 
   it('should NOT dismiss on outside click when zOverlayClickable is false', async () => {
     host.overlayClickable.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const trigger = await loader.getHarness(PopoverTriggerHarness);
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await getOverlayCount()).toBe(1);
@@ -208,10 +197,8 @@ describe('ZardPopoverDirective', () => {
 
     // Open, dismiss via outside click.
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
     expect(hideSpy).toHaveBeenCalledTimes(1);
@@ -219,10 +206,8 @@ describe('ZardPopoverDirective', () => {
     // Reopen: the subscription established at overlay-creation time must still
     // dismiss on outside click (it persists across detach/attach cycles).
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
     expect(hideSpy).toHaveBeenCalledTimes(2);
@@ -236,40 +221,33 @@ describe('ZardPopoverDirective', () => {
     // down. Open via focus (hover mode) and confirm an outside pointer event
     // does NOT dismiss — dismissal in hover mode is via blur/mouseleave only.
     host.trigger.set('hover');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await trigger.focus();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     const hideSpy = vi.spyOn(getApi(), 'hide');
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
     expect(hideSpy).not.toHaveBeenCalled();
 
     await trigger.blur();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
 
     // Switch back to click: outside-click dismissal must be restored, with
     // exactly one live subscription (no stacking from the trigger churn).
     host.trigger.set('click');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     hideSpy.mockClear();
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
     expect(hideSpy).toHaveBeenCalledTimes(1);
@@ -279,26 +257,21 @@ describe('ZardPopoverDirective', () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     // Disable outside-click dismissal at runtime: the outside pointer event is
     // filtered out per-event, so the popover stays open.
     host.overlayClickable.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     // Re-enable: the same subscription now dismisses on outside click.
     host.overlayClickable.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     dispatchOutsidePointer(document.body);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
   });
@@ -308,7 +281,6 @@ describe('ZardPopoverDirective', () => {
       TestBed.inject(OverlayContainer).getContainerElement();
     const trigger = await loader.getHarness(PopoverTriggerHarness);
     await trigger.click();
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
@@ -326,6 +298,7 @@ describe('ZardPopoverDirective', () => {
 
   it('should show/hide popover for hover and focus interactions', async () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     host.trigger.set('hover');
     host.hoverDelay.set(200);
     host.hoverGrace.set(300);
@@ -369,6 +342,7 @@ describe('ZardPopoverDirective', () => {
 
   it('should cancel hover-delay timer when mouseleave fires before delay expires', async () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     host.trigger.set('hover');
     host.hoverDelay.set(200);
     host.hoverGrace.set(300);
@@ -391,6 +365,7 @@ describe('ZardPopoverDirective', () => {
 
   it('should cancel grace timer when mouseenter fires during grace period', async () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     host.trigger.set('hover');
     host.hoverDelay.set(200);
     host.hoverGrace.set(300);
@@ -423,17 +398,15 @@ describe('ZardPopoverDirective', () => {
 
   it('should reflect external zVisible input state changes', async () => {
     host.visible.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
 
     host.visible.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(0);
   });
 
-  it('should compute placement fallbacks for all placements', () => {
+  it('should compute placement fallbacks for all placements', async () => {
     const expectations: Record<ZardPopoverPlacement, ConnectedPosition> = {
       bottom: {
         originX: 'center',
@@ -469,9 +442,11 @@ describe('ZardPopoverDirective', () => {
       },
     };
 
-    for (const placement of Object.keys(expectations) as ZardPopoverPlacement[]) {
+    for (const placement of Object.keys(
+      expectations,
+    ) as ZardPopoverPlacement[]) {
       host.placement.set(placement);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const positions = getApi().getPositions();
       expect(positions).toHaveLength(4);

@@ -5,11 +5,14 @@ import {
   provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { BraAlertDialogComponent, BraAlertDialogOptions } from './alert-dialog.component';
-import { BraAlertDialogHarness } from './alert-dialog.component.harness';
-import { vi } from 'vitest';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {
+  BraAlertDialogComponent,
+  BraAlertDialogOptions,
+} from './alert-dialog.component';
+import {BraAlertDialogHarness} from './alert-dialog.component.harness';
+import {vi} from 'vitest';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -17,7 +20,9 @@ import { vi } from 'vitest';
   imports: [BraAlertDialogComponent],
 })
 class AlertDialogHarnessHostComponent {
-  readonly dialog = viewChild.required<BraAlertDialogComponent<unknown>>(BraAlertDialogComponent);
+  readonly dialog = viewChild.required<BraAlertDialogComponent<unknown>>(
+    BraAlertDialogComponent,
+  );
 }
 
 describe('BraAlertDialogHarness', () => {
@@ -29,9 +34,10 @@ describe('BraAlertDialogHarness', () => {
   ): Promise<BraAlertDialogHarness> => {
     Object.assign(options, config);
     fixture = TestBed.createComponent(AlertDialogHarnessHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
-    return TestbedHarnessEnvironment.loader(fixture).getHarness(BraAlertDialogHarness);
+    return TestbedHarnessEnvironment.loader(fixture).getHarness(
+      BraAlertDialogHarness,
+    );
   };
 
   beforeEach(async () => {
@@ -41,7 +47,7 @@ describe('BraAlertDialogHarness', () => {
       imports: [AlertDialogHarnessHostComponent],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: BraAlertDialogOptions, useFactory: () => options },
+        {provide: BraAlertDialogOptions, useFactory: () => options},
       ],
     }).compileComponents();
   });
@@ -65,7 +71,9 @@ describe('BraAlertDialogHarness', () => {
     fixture.componentInstance.dialog().okTriggered.subscribe(okSpy);
 
     expect(await harness.getTitleText()).toContain('Delete ticket');
-    expect(await harness.getDescriptionText()).toContain('This cannot be undone');
+    expect(await harness.getDescriptionText()).toContain(
+      'This cannot be undone',
+    );
     expect(await harness.getContentText()).toContain('Permanent action');
     expect(await harness.hasCancelButton()).toBe(true);
     expect(await harness.hasOkButton()).toBe(true);

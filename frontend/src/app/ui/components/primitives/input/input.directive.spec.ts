@@ -44,7 +44,7 @@ describe('ZardInputDirective', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
@@ -98,7 +98,6 @@ describe('ZardInputDirective', () => {
     const component = fixture.componentInstance;
 
     component.val.set('programmatic');
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await input.getValue()).toBe('programmatic');
   });

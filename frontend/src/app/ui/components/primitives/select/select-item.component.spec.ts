@@ -49,7 +49,7 @@ describe('ZardSelectItemComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(SelectItemHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
     component = getComponent();
 
@@ -69,7 +69,7 @@ describe('ZardSelectItemComponent', () => {
 
   it('should ignore click when disabled and set data-disabled attribute', async () => {
     fixture.componentInstance.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const harness = await loader.getHarness(ZardSelectItemComponentHarness);
 
     await harness.click();
@@ -81,15 +81,15 @@ describe('ZardSelectItemComponent', () => {
   it('should set data-selected when current value is selected', async () => {
     selectHost.selectedValue = vi.fn(() => ['alpha']);
     component.setSelectHost(selectHost);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const harness = await loader.getHarness(ZardSelectItemComponentHarness);
 
     expect(await harness.isSelected()).toBe(true);
   });
 
-  it('should fallback to false selected state when no select host is attached', () => {
+  it('should fallback to false selected state when no select host is attached', async () => {
     const localFixture = TestBed.createComponent(SelectItemHostComponent);
-    localFixture.detectChanges();
+    await localFixture.whenStable();
     const localComponent = localFixture.debugElement.query(
       By.directive(ZardSelectItemComponent),
     ).componentInstance as ZardSelectItemComponent;
@@ -100,22 +100,22 @@ describe('ZardSelectItemComponent', () => {
     expect(isSelected()).toBe(false);
   });
 
-  it('should use compact stroke width branch for selected icon', () => {
+  it('should use compact stroke width branch for selected icon', async () => {
     const strokeWidth = (component as unknown as {strokeWidth: () => number})
       .strokeWidth;
 
     component.zMode.set('compact');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(strokeWidth()).toBe(3);
 
     component.zMode.set('normal');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(strokeWidth()).toBe(2);
   });
 
-  it('should resolve label from innerText and fallback to empty string', () => {
+  it('should resolve label from innerText and fallback to empty string', async () => {
     const innerTextFixture = TestBed.createComponent(SelectItemHostComponent);
-    innerTextFixture.detectChanges();
+    await innerTextFixture.whenStable();
     const innerTextComponent = innerTextFixture.debugElement.query(
       By.directive(ZardSelectItemComponent),
     ).componentInstance as ZardSelectItemComponent;
@@ -132,7 +132,7 @@ describe('ZardSelectItemComponent', () => {
     expect(innerTextComponent.label()).toBe('From innerText');
 
     const emptyFixture = TestBed.createComponent(SelectItemHostComponent);
-    emptyFixture.detectChanges();
+    await emptyFixture.whenStable();
     const emptyComponent = emptyFixture.debugElement.query(
       By.directive(ZardSelectItemComponent),
     ).componentInstance as ZardSelectItemComponent;
