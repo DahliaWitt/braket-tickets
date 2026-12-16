@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {mockDeep} from 'vitest-mock-extended';
+import {mock, mockDeep} from 'vitest-mock-extended';
 import Stripe from 'stripe';
 import {dispatchStripeEvent} from './webhook_dispatch';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
@@ -11,9 +11,10 @@ type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
 const NOOP_STRIPE = mockDeep<Stripe>();
 
 function paymentIntentSucceededEvent(id: string): Stripe.Event {
-  const paymentIntent = mockDeep<Stripe.PaymentIntent>();
-  paymentIntent.id = 'pi_test';
-  paymentIntent.metadata = {orderId: 'order_test'};
+  const paymentIntent: Stripe.PaymentIntent = mock<Stripe.PaymentIntent>({
+    id: 'pi_test',
+    metadata: {orderId: 'order_test'},
+  });
 
   return {
     id,

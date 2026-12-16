@@ -359,8 +359,8 @@ export function mapV2AccountStatus(
 }
 
 export interface EnsurePaymentMethodDomainResult {
-  applePayStatus: 'active' | 'inactive';
-  googlePayStatus: 'active' | 'inactive';
+  applePayStatus: Stripe.PaymentMethodDomain.ApplePay.Status;
+  googlePayStatus: Stripe.PaymentMethodDomain.GooglePay.Status;
 }
 
 /**
