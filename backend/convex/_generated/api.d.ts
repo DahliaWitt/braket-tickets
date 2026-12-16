@@ -4057,6 +4057,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4076,6 +4077,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4095,6 +4097,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4114,6 +4117,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4134,6 +4138,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4153,6 +4158,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   open: {
                     ipAddress: string;
                     timestamp: string;
@@ -4183,6 +4189,7 @@ export declare const internal: {
                   email_id: string;
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -4203,6 +4210,7 @@ export declare const internal: {
                   failed: { reason: string };
                   from: string | Array<string>;
                   headers?: Array<{ name: string; value: string }>;
+                  message_id?: string;
                   reply_to?: string | Array<string>;
                   subject: string;
                   tags?:
@@ -5546,8 +5554,16 @@ export declare const internal: {
             sellerOrderStripePaymentIntentId?: string;
           };
           result:
-            | { kind: "success"; returnValue: any }
-            | { error: string; kind: "failed" }
+            | {
+                kind: "success";
+                returnValue: {
+                  connectedAccountNetCents?: number;
+                  platformFeeCents?: number;
+                  processorFeeCents?: number;
+                  stripeRefundId: string;
+                };
+              }
+            | { error: string; errorData?: any; kind: "failed" }
             | { kind: "canceled" };
           workId: string;
         },
