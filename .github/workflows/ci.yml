@@ -68,6 +68,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
@@ -77,20 +79,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
+      - name: Unit tests (frontend selector)
+        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts
       - name: Unit tests (frontend)
-        working-directory: ./frontend
-        # Pass --coverage directly without a `--` separator: pnpm v12 forwards
-        # a literal `--` to vitest, which would treat `--coverage` as a file filter.
-        run: pnpm test --coverage
+        id: frontend_tests
+        # On normal PRs targeting develop, runs affected specs via `vitest related`
+        # (with .html/.css/.scss -> owning component .ts mapping) without --coverage.
+        # Runs the full --coverage suite on Mergify merge-queue PRs, main PRs,
+        # branch pushes, and global/high-blast-radius changes.
+        run: pnpm exec tsx scripts/run-affected-frontend-tests.ts
         env:
           CONVEX_URL: https://placeholder.convex.cloud
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Unit tests (convex)
         # Coverage, JSON reporter, and outputFile are configured in backend/vitest.config.ts
-        # when CI=true. Pass --coverage directly without `--` (see frontend step above).
+        # when CI=true. Pass --coverage directly without `--` (pnpm v12 forwards literal `--`).
         run: pnpm test:convex --coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
-        if: always()
+        if: ${{ always() && steps.frontend_tests.outputs.mode == 'full' }}
         run: |
           test -f frontend/coverage/coverage-final.json || {
             echo "Missing frontend coverage report: frontend/coverage/coverage-final.json"
@@ -106,7 +113,7 @@ jobs:
             exit 1
           }
       - name: Upload frontend coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_frontend_coverage.outcome == 'success' && steps.assert_convex_coverage.outcome == 'success' }}
+        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.frontend_tests.outputs.mode == 'full' && steps.assert_frontend_coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}
@@ -125,7 +132,7 @@ jobs:
           # enforced by the assert_*_coverage steps above.
           fail_ci_if_error: false
       - name: Upload convex coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_frontend_coverage.outcome == 'success' && steps.assert_convex_coverage.outcome == 'success' }}
+        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_convex_coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}

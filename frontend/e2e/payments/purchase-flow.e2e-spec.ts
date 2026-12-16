@@ -623,77 +623,9 @@ test.describe('Payment Purchase Flow', () => {
       await expect
         .poll(() => ticketCard.getStatusBadgeText(), {timeout: 10000})
         .toMatch(/valid/i);
+      await expect
+        .poll(() => ticketCard.hasQrRendered(), {timeout: 10000})
+        .toBe(true);
     },
   );
-
-  test('should show purchased ticket immediately on tickets page', async ({
-    page,
-    convexHelper,
-  }) => {
-    test.slow();
-
-    const testEmail = `ticket-purchase-${Date.now()}@example.com`;
-    const testPassword = 'TicketTestPassword123!';
-    const eventTitle = uniqueName('Tickets Immediate Visibility Event');
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password: testPassword,
-      name: 'Ticket Purchase Test User',
-    });
-
-    const immediateOrgId = await seedStripeReadyOrganizer(
-      convexHelper,
-      uniqueName('Immediate Visibility Org'),
-    );
-
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-      price: 2500,
-      totalTickets: 10,
-      status: 'published',
-      visibility: 'public',
-      organizerId: immediateOrgId as Id<'organizers'>,
-      maxTicketsPerUser: 2,
-    });
-
-    await signInUser(page, testEmail, testPassword);
-
-    await page.goto(`/events/${eventId}`);
-    const eventDetails = await getHarnessWhenVisible(page, EventDetailsHarness);
-    await expect(page).toHaveURL(new RegExp(`/events/${eventId}`), {
-      timeout: 15000,
-    });
-    await expect
-      .poll(() => eventDetails.getEventTitle(), {timeout: 20000})
-      .toBe(eventTitle);
-    await expect
-      .poll(() => eventDetails.isGetTicketsButtonVisible(), {timeout: 20000})
-      .toBe(true);
-    await eventDetails.clickGetTickets();
-
-    const checkout = await getHarnessWhenVisible(
-      page,
-      CheckoutSidebarHarness,
-      15000,
-      'attached',
-    );
-    await expect
-      .poll(() => checkout.getHeadingText(), {timeout: 10000})
-      .toBe('Checkout');
-
-    await fillAndSubmitPayment(page);
-
-    await waitForPaymentSuccess(page);
-
-    const ticketsHarness2 = await goToMyTickets(page);
-
-    await expect
-      .poll(() => ticketsHarness2.getTicketCardByEventTitle(eventTitle), {
-        timeout: 30000,
-        message: `Ticket card for "${eventTitle}" not found`,
-      })
-      .toBeTruthy();
-  });
 });
