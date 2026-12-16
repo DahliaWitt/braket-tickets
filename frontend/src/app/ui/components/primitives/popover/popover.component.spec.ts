@@ -10,7 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
   type ZardPopoverPlacement,
   type ZardPopoverTrigger,
@@ -103,6 +103,11 @@ describe('ZardPopoverDirective', () => {
     await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
     documentRootLoader = TestbedHarnessEnvironment.documentRootLoader(fixture);
+  });
+
+  afterEach(() => {
+    // A failed fake-timer test must not stall the scheduler for later tests.
+    vi.useRealTimers();
   });
 
   it('should toggle popover on click trigger and emit visible change', async () => {
