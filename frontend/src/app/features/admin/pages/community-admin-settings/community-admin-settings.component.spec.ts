@@ -223,6 +223,9 @@ async function setup(options?: {
   const fixture: ComponentFixture<CommunityAdminSettingsComponent> =
     TestBed.createComponent(CommunityAdminSettingsComponent);
 
+  // Render synchronously: some callers fake setTimeout first, and the zoneless
+  // scheduler then depends on a timer race that hangs on CI.
+  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1919,6 +1922,8 @@ describe('CommunityAdminSettingsComponent', () => {
 
     describe('door staff member search', () => {
       beforeEach(() => {
+        // Fake setTimeout stalls the zoneless scheduler on CI, so this block keeps
+        // its detectChanges() calls.
         vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       });
 
@@ -1933,6 +1938,7 @@ describe('CommunityAdminSettingsComponent', () => {
       ) {
         await harness.setScannerSearch(term);
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
       }
 
@@ -2186,8 +2192,10 @@ describe('CommunityAdminSettingsComponent', () => {
         // injectQueries effect re-run and register the subscription for "alice".
         await harness.setScannerSearch('alice');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
         expect(resolveSearch('alice', [aliceRow])).toBe(true);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         expect(await harness.getScannerSearchResultCount()).toBe(1);
@@ -2198,6 +2206,7 @@ describe('CommunityAdminSettingsComponent', () => {
         // `results()` entry during the refetch.
         await harness.setScannerSearch('bob');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         // (a) Alice's row must NOT be rendered as a grantable/current result;
@@ -2229,8 +2238,10 @@ describe('CommunityAdminSettingsComponent', () => {
         // Resolve "alice" so there is retained data and a stamp for "alice".
         await harness.setScannerSearch('alice');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
         expect(resolveSearch('alice', [aliceRow])).toBe(true);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         // Fire the debounced query for "bob" but leave it unresolved. Per
@@ -2239,6 +2250,7 @@ describe('CommunityAdminSettingsComponent', () => {
         // so this is exactly the in-flight window.
         await harness.setScannerSearch('bob');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         // The status gate makes results non-current independent of the stamp:
@@ -2265,15 +2277,19 @@ describe('CommunityAdminSettingsComponent', () => {
 
         await harness.setScannerSearch('alice');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
         expect(resolveSearch('alice', [aliceRow])).toBe(true);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         await harness.setScannerSearch('bob');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
         // Now resolve "bob" — results become current for the visible term.
         expect(resolveSearch('bob', [bobRow])).toBe(true);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         expect(await harness.getScannerSearchResultCount()).toBe(1);
@@ -2296,14 +2312,17 @@ describe('CommunityAdminSettingsComponent', () => {
         // Resolve results for the initially-selected community (FAKE_ORG_ID).
         await harness.setScannerSearch('alice');
         await vi.advanceTimersByTimeAsync(300);
+        fixture.detectChanges();
         await fixture.whenStable();
         expect(resolveSearch('alice', [aliceRow], FAKE_ORG_ID)).toBe(true);
+        fixture.detectChanges();
         await fixture.whenStable();
         expect(await harness.getScannerSearchResultCount()).toBe(1);
 
         // Switch the selected community to a different organizer. The rows on
         // screen were fetched for FAKE_ORG_ID and must no longer be grantable.
         ctxMock.selectedCommunityId.set(OTHER_ORG_ID);
+        fixture.detectChanges();
         await fixture.whenStable();
 
         expect(await harness.getScannerSearchResultCount()).toBe(0);

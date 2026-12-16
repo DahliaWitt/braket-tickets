@@ -1050,6 +1050,9 @@ describe('AdminMembersTableComponent', () => {
       searchFixture = TestBed.createComponent(AdminMembersTableComponent);
       searchComponent = searchFixture.componentInstance;
       setOrganizerInput(searchFixture);
+      // Render synchronously: fake setTimeout leaves the zoneless scheduler on a
+      // timer race that hangs on CI.
+      searchFixture.detectChanges();
       await searchFixture.whenStable();
 
       searchHarness = await TestbedHarnessEnvironment.harnessForFixture(
