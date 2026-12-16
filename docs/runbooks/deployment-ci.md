@@ -264,7 +264,7 @@ MERGE_BASE=$(git merge-base HEAD "${BASE_SHA:-HEAD~1}" 2>/dev/null || echo "HEAD
 git diff "$MERGE_BASE" HEAD | pnpm exec ifttt-lint -
 ```
 
-The `lint` job checks out with `fetch-depth: 0` so `BASE_SHA` exists locally. In a shallow
+The `lint` job checks out with `fetch-depth: 0` so `BASE_SHA` exists locally. In a depth-1
 clone, `git diff` fails, `ifttt-lint` reads an empty diff, and the gate passes without checking anything.
 
 ### `test`
