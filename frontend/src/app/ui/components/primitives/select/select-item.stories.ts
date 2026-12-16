@@ -5,7 +5,7 @@ import {
   input,
   viewChild,
 } from '@angular/core';
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {ZardSelectComponent} from './select.component';
 import {ZardSelectItemComponent} from './select-item.component';

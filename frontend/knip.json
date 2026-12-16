@@ -31,7 +31,6 @@
   "ignoreDependencies": [
     "agent",
     "@tailwindcss/typography",
-    "@compodoc/compodoc",
     "@angular-eslint/builder",
     "concurrently",
     "vite-bundle-analyzer"

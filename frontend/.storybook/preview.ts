@@ -1,15 +1,11 @@
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
-import type {Preview} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Preview} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 import {withThemeByClassName} from '@storybook/addon-themes';
-import {setCompodocJson} from '@storybook/addon-docs/angular';
 import {CONVEX} from 'convex-angular';
 import {AuthService} from '@/core/services/auth.service';
 import {createStoryConvexClient} from '../src/storybook/mocks/convex';
-import docJson from './documentation.json';
-
-setCompodocJson(docJson);
 
 @Component({
   selector: 'bt-story-route-stub',

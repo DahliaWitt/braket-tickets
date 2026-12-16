@@ -1,10 +1,16 @@
-import { Meta, StoryObj } from '@storybook/angular';
-import { ChangeDetectionStrategy, Component, signal, afterNextRender, inject } from '@angular/core';
-import { DOCUMENT } from '@angular/common';
+import {Meta, StoryObj} from '@storybook/angular-vite';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  signal,
+  afterNextRender,
+  inject,
+} from '@angular/core';
+import {DOCUMENT} from '@angular/common';
 
 interface TokenGroup {
   label: string;
-  tokens: { name: string; variable: string; value: string }[];
+  tokens: {name: string; variable: string; value: string}[];
 }
 
 @Component({
@@ -13,7 +19,7 @@ interface TokenGroup {
   template: `
     @for (group of groups(); track group.label) {
       <div class="mb-8">
-        <h3 class="font-display text-lg font-bold mb-4">{{ group.label }}</h3>
+        <h3 class="mb-4 font-display text-lg font-bold">{{ group.label }}</h3>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
           @for (token of group.tokens; track token.name) {
             <div class="flex flex-col gap-2">
@@ -21,7 +27,9 @@ interface TokenGroup {
                 class="h-16 w-full rounded-md border border-border"
                 [style.background-color]="'hsl(' + token.value + ')'"
               ></div>
-              <span class="font-mono text-2xs uppercase tracking-widest text-muted-foreground">
+              <span
+                class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+              >
                 {{ token.name }}
               </span>
               <span class="font-mono text-2xs text-muted-foreground/60">
@@ -38,28 +46,31 @@ class ColorPaletteComponent {
   private readonly doc = inject(DOCUMENT);
   groups = signal<TokenGroup[]>([]);
 
-  private readonly TOKEN_MAP: { label: string; tokens: { name: string; variable: string }[] }[] = [
+  private readonly TOKEN_MAP: {
+    label: string;
+    tokens: {name: string; variable: string}[];
+  }[] = [
     {
       label: 'Brand',
       tokens: [
-        { name: 'Deep Plum', variable: '--primary' },
-        { name: 'Violet', variable: '--secondary' },
-        { name: 'Burnt Amber', variable: '--accent' },
-        { name: 'Background', variable: '--background' },
+        {name: 'Deep Plum', variable: '--primary'},
+        {name: 'Violet', variable: '--secondary'},
+        {name: 'Burnt Amber', variable: '--accent'},
+        {name: 'Background', variable: '--background'},
       ],
     },
     {
       label: 'Semantic',
       tokens: [
-        { name: 'Foreground', variable: '--foreground' },
-        { name: 'Muted', variable: '--muted' },
-        { name: 'Muted Foreground', variable: '--muted-foreground' },
-        { name: 'Border', variable: '--border' },
-        { name: 'Ring', variable: '--ring' },
-        { name: 'Destructive', variable: '--destructive' },
-        { name: 'Accent', variable: '--accent' },
-        { name: 'Card', variable: '--card' },
-        { name: 'Popover', variable: '--popover' },
+        {name: 'Foreground', variable: '--foreground'},
+        {name: 'Muted', variable: '--muted'},
+        {name: 'Muted Foreground', variable: '--muted-foreground'},
+        {name: 'Border', variable: '--border'},
+        {name: 'Ring', variable: '--ring'},
+        {name: 'Destructive', variable: '--destructive'},
+        {name: 'Accent', variable: '--accent'},
+        {name: 'Card', variable: '--card'},
+        {name: 'Popover', variable: '--popover'},
       ],
     },
   ];
