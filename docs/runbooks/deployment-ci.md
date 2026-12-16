@@ -16,6 +16,7 @@ Source of truth:
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/mergify.yml`
 - `.github/renovate.json`
 - `ops/docker-compose.yml`
 
@@ -90,19 +91,29 @@ done
 
 ## Auto-merge and branch updates
 
-The repository has GitHub auto-merge enabled. `main` requires branches to be up to date with the base before merging (`required_status_checks.strict: true`); `develop` does **not** (`strict: false`). The intended PR flow on `develop`:
+Merges into `develop` run through the Mergify GitHub App configured in [`.github/mergify.yml`](../../.github/mergify.yml). `main` keeps `required_status_checks.strict: true` and stays outside the merge queue so `develop` -> `main` promotions remain manual merge commits.
 
-1. Open the PR and enable auto-merge: `gh pr merge --auto --squash <number>`.
-2. The PR merges automatically once all required checks pass. Because `develop` is not strict, the branch does **not** need to be up to date first, so the "This branch is out-of-date with the base branch" block never appears and no `gh pr update-branch` step is required for human or Renovate PRs alike.
+How PRs enter the `develop` merge queue:
 
-`strict` was disabled on `develop` on 2026-07-09 to remove the manual `Update branch` click. GitHub has no native, config-only way to auto-update a PR branch: the `Update branch` button is always manual and only appears while `strict` (or "always suggest updating branches") is on, and bot rebasing by default only resolves conflicts, not "behind" branches. The only way to keep `strict` _and_ auto-update branches is a custom GitHub Actions workflow that calls the `update-branch` API with a user PAT (e.g. `RELEASE_PLEASE_TOKEN`) or an external merge queue; `GITHUB_TOKEN` pushes do not re-trigger `pull_request` checks, so a `GITHUB_TOKEN`-driven updater leaves PRs stuck with checks that never report.
+1. Open the PR against `develop`. Unlabeled PRs stay idle until a maintainer signs off.
+2. Sign off in one of three ways: tick the checkbox in Mergify's PR comment, add the `ready-to-merge` label (`gh pr edit <number> --add-label ready-to-merge`), or comment `@mergifyio queue`.
+3. Mergify injects `develop`'s six GitHub required CI checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 5 parallel speculative checks and dynamic batching (`min: 1`, `max: 5`, `batch_max_wait_time: 1 min`), bisects failed batches automatically, and squash-merges using `pr-title` with an empty commit body to preserve the Release Please contract.
 
-**Tradeoff of `strict: false` on `develop`:** two independently-green PRs can merge into a red `develop` via a semantic conflict that does not textually conflict. This is caught by post-merge CI on the `develop` push, and only the dev preview deploys from `develop` (never production). `main` keeps `strict: true` so releases still require a fully up-to-date, re-tested branch. If `develop` starts going red from stale merges often enough to hurt, re-enable strict (`gh api --method PATCH .../branches/develop/protection/required_status_checks -F strict=true`) and add the update-branch workflow described above.
+Security and approval rules enforced by `.github/mergify.yml`:
+
+- External and fork pull requests (any PR with `from-fork` or authored by someone other than `DahliaWitt` or `renovate[bot]`) require at least one approving review from a maintainer (`#approved-reviews-by >= 1`) before they can enter the queue or merge.
+- `queue`, `requeue`, and `dequeue` commands (and Mergify's PR checkbox) require `sender-permission >= write`.
+- PRs that are draft, have merge conflicts, carry the `in-progress` label, or have requested changes (`#changes-requested-reviews-by > 0`) are blocked from queueing and merging.
+- `conflict_resolvers` (`auto: true`, preview) resolves structural conflicts with `develop` (including `pnpm-lock.yaml`, `package.json`, TypeScript, JSON, Markdown, and workflow files) by pushing a resolved merge commit onto non-Renovate PR branches; real overlapping edits still require manual resolution.
+
+**Why `strict: false` stays on `develop`:** GitHub's "Require branches to be up to date before merging" (`strict: true`) blocks Mergify's batched and speculative draft-PR merges because GitHub checks the PR branch rather than the temporary `mergify/merge-queue/*` branch. Leaving `strict: false` on `develop` lets Mergify test every queued batch against the latest `develop` before merging. Avoid bypassing the queue with direct `gh pr merge` while batches are in flight, because `reset_on_external_merge: always` restarts active queue checks on external merges.
+
+**Dashboard requirement:** `auto_merge_conditions` (label-triggered queueing via `ready-to-merge`, including Renovate's safe groups) requires **Merge Protections** to be enabled for `DahliaWitt/braket-tickets` in `https://dashboard.mergify.com`. Until Merge Protections is enabled there, manual queueing via `@mergifyio queue` still works, but adding `ready-to-merge` will not auto-queue.
 
 Verify the live settings with:
 
 ```bash
-gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge}'
+gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge,allow_squash_merge,allow_merge_commit}'
 gh api repos/DahliaWitt/braket-tickets/branches/develop/protection/required_status_checks --jq '{strict, contexts}'
 ```
 
@@ -112,7 +123,7 @@ Dependency updates run via the Mend Renovate GitHub App configured in [`.github/
 
 - **Schedule:** npm updates run weekly before 9am Monday (`America/Los_Angeles`). GitHub Actions and Dockerfiles (`ops/Dockerfile`, `infra/runner/Dockerfile`) run monthly on the 1st before 10am. `.github/act/Dockerfile`, `infra/runner/compose.yml` (local `braket-runner:latest` image), and `pnpm.overrides` (temporary CVE floor pins) are disabled in `.github/renovate.json`.
 - **Cooldowns:** `minimumReleaseAge` is 3 days for patch, 7 days for minor, and 21 days for major, with `internalChecksFilter: "strict"` so Renovate waits out the cooldown before opening a PR. Security advisories bypass cooldown and schedule via `vulnerabilityAlerts`.
-- **Auto-merge policy:** Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on `production-minor-patch`, `development-minor-patch`, `angular` minor/patch, `observability` minor/patch, and `actions-minor-patch`. Every auto-merged PR still must pass all six required CI checks on `develop`. `auth`, `convex`, `stripe`, `storybook`, Dockerfiles, and all major updates have `automerge: false`.
+- **Auto-merge policy:** Renovate sets `automerge: false` and applies the `ready-to-merge` label to `production-minor-patch`, `development-minor-patch`, `angular` minor/patch, `observability` minor/patch, and `actions-minor-patch` so Mergify queues and squash-merges them through the `develop` merge queue once all six required CI checks pass. `convex`, `auth`, `stripe`, `storybook`, Dockerfiles, and all major updates omit `ready-to-merge` and wait for maintainer sign-off.
 - **Major updates:** All major bumps require approval via the **Dependency Dashboard** GitHub issue (`dependencyDashboardApproval: true`) so Angular majors can be run with `ng update` and risky bumps do not open unprompted PRs. Major bumps for `@types/node`, `.nvmrc`, and Docker `node` are disabled and stepped manually to the next even Active LTS line.
 - **Manual trigger or debugging:** Check the **Dependency Dashboard** issue checkbox ("Check this box to trigger a request for Renovate to run again on this repository"), or inspect recent runs in the Mend Developer Portal (`https://developer.mend.io`). Validate config edits locally before merging:
 
