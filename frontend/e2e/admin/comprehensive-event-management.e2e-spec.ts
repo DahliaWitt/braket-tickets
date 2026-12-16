@@ -42,48 +42,15 @@ async function ensureManagementDataLoaded(
   eventId: string,
   opts: {navigate?: boolean} = {},
 ): Promise<void> {
-  const maxAttempts = 3;
-  const manageUrl = `/community-admin/events/${eventId}/manage`;
-  const manageUrlPattern = new RegExp(
-    `/community-admin/events/${eventId}/manage`,
-  );
-  const managementErrorAlert = adminPage
-    .getByRole('alert')
-    .filter({hasText: /Failed to load event management data/i})
-    .first();
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    if (attempt === 1) {
-      if (opts.navigate) {
-        await adminPage.goto(manageUrl);
-      }
-    } else {
-      // TODO: Remove reload — wait for reactive Convex update instead
-      await adminPage.reload();
-    }
-
-    await expect(adminPage).toHaveURL(manageUrlPattern);
-
-    const hasLoadError = await managementErrorAlert
-      .waitFor({state: 'visible', timeout: 5000})
-      .then(() => true)
-      .catch(() => false);
-    if (!hasLoadError) {
-      await expect(adminPage.locator('h1')).toBeVisible({timeout: 10000});
-      return;
-    }
-
-    await adminPage.keyboard.press('Escape');
-    await expect(adminPage.locator('[role="alert"]'))
-      .not.toBeVisible({timeout: 3000})
-      .catch(() => {
-        /* best-effort dismiss */
-      });
+  if (opts.navigate) {
+    await adminPage.goto(`/community-admin/events/${eventId}/manage`);
   }
-
-  throw new Error(
-    `Failed to load event management data after ${maxAttempts} attempts for event ${eventId}`,
+  await expect(adminPage).toHaveURL(
+    new RegExp(`/community-admin/events/${eventId}/manage`),
   );
+  // The event title <h1> renders only once the management summary has loaded;
+  // the skeleton and load-error states render instead of it.
+  await expect(adminPage.locator('h1')).toBeVisible({timeout: 15000});
 }
 
 type GuestDownloadProbeEvent =
