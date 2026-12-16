@@ -46,30 +46,13 @@ describe('BraStatusBadgeComponent', () => {
     expect(await harness.getText()).toBe('Draft');
   });
 
-  it('should render success status', async () => {
-    const {harness} = await setup({status: 'success', text: 'Active'});
-    expect(await harness.getStatus()).toBe('success');
-  });
-
-  it('should render warning status', async () => {
-    const {harness} = await setup({status: 'warning', text: 'Pending'});
-    expect(await harness.getStatus()).toBe('warning');
-  });
-
-  it('should render destructive status', async () => {
-    const {harness} = await setup({status: 'destructive', text: 'Rejected'});
-    expect(await harness.getStatus()).toBe('destructive');
-  });
-
-  it('should render info status', async () => {
-    const {harness} = await setup({status: 'info', text: 'Info'});
-    expect(await harness.getStatus()).toBe('info');
-  });
-
-  it('should render accent status', async () => {
-    const {harness} = await setup({status: 'accent', text: 'Accent'});
-    expect(await harness.getStatus()).toBe('accent');
-  });
+  it.each(['success', 'warning', 'destructive', 'info', 'accent'] as const)(
+    'should render %s status',
+    async (status) => {
+      const {harness} = await setup({status, text: 'Label'});
+      expect(await harness.getStatus()).toBe(status);
+    },
+  );
 
   it('should not have role when live is false', async () => {
     const {harness} = await setup({live: false});

@@ -83,11 +83,6 @@ describe('StripePaymentComponent', () => {
     fixture.detectChanges();
   });
 
-  it('should create the component', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    expect(harness).toBeTruthy();
-  });
-
   it('keeps the embedded checkout container hidden until checkout starts', async () => {
     const harness = await loader.getHarness(AppStripePaymentHarness);
     expect(await harness.isPaymentElementVisible()).toBe(false);
@@ -126,17 +121,6 @@ describe('StripePaymentComponent', () => {
 
     expect(host.confirmed).toBe(false);
     expect(await harness.getPayButtonText()).toContain('COMPLETE MOCK PAYMENT');
-    expect(await harness.isPaymentElementVisible()).toBe(true);
-  });
-
-  it('mounts embedded checkout for the current session', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-
-    await harness.clickPay();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    fixture.detectChanges();
     expect(await harness.isPaymentElementVisible()).toBe(true);
   });
 

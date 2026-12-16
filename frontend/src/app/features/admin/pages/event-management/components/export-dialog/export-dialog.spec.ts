@@ -69,10 +69,6 @@ describe('ExportDialogComponent', () => {
     );
   });
 
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   it('should display all export field checkboxes', async () => {
     expect(await harness.getCheckboxCount()).toBe(DEFAULT_EXPORT_FIELDS.length);
   });

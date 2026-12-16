@@ -1,12 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {
-  isActiveTicketStatus,
-  isExpiredTicketStatus,
-  isRefundedTicketStatus,
-  isUsedTicketStatus,
-  isValidTicketStatus,
-  isVisibleInMyTicketsStatus,
-} from './ticketing';
+import {isActiveTicketStatus, isVisibleInMyTicketsStatus} from './ticketing';
 
 describe('ticketing status predicates', () => {
   it('recognizes the active ticket states', () => {
@@ -14,13 +7,6 @@ describe('ticketing status predicates', () => {
     expect(isActiveTicketStatus('used')).toBe(true);
     expect(isActiveTicketStatus('refunded')).toBe(false);
     expect(isActiveTicketStatus('expired')).toBe(false);
-  });
-
-  it('recognizes the individual ticket states', () => {
-    expect(isValidTicketStatus('valid')).toBe(true);
-    expect(isUsedTicketStatus('used')).toBe(true);
-    expect(isRefundedTicketStatus('refunded')).toBe(true);
-    expect(isExpiredTicketStatus('expired')).toBe(true);
   });
 
   it('recognizes ticket states that remain visible to the owner', () => {

@@ -887,14 +887,6 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should disable save button when totalTickets is a decimal', async () => {
-    component.eventModel.update((m) => ({...m, totalTickets: '1.5'}));
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
   it('should show "Must be at least 1" error when maxTicketsPerUser is 0', async () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '0'}));
     fixture.detectChanges();

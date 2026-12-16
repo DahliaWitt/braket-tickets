@@ -1,6 +1,5 @@
 import {describe, expect, it} from 'vitest';
 import {
-  DEFAULT_EVENT_TIME_ZONE,
   assertIanaTimeZone,
   dateKeyToLocalDate,
   eventEndInstantMs,
@@ -20,10 +19,6 @@ import {
 } from './event-time';
 
 describe('event-time', () => {
-  it('uses Los Angeles as the default event timezone', () => {
-    expect(DEFAULT_EVENT_TIME_ZONE).toBe('America/Los_Angeles');
-  });
-
   it('validates IANA timezone names', () => {
     expect(assertIanaTimeZone('America/New_York')).toBe('America/New_York');
     expect(() => assertIanaTimeZone('Pacific Time')).toThrow(

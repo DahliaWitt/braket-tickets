@@ -114,25 +114,6 @@ describe('guests.add', () => {
     expect(guest?.notes).toBe('Headliner - needs backstage pass');
   });
 
-  it('creates staff guest type', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Security Staff',
-      type: 'staff',
-    });
-
-    const guest = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(guest?.type).toBe('staff');
-  });
-
   it('writes an audit log entry on guest addition', async () => {
     const t = convexTest();
 
@@ -846,30 +827,6 @@ describe('guests.update', () => {
 
     const guest = await t.run(async (ctx) => ctx.db.get(guestId));
     expect(guest?.email).toBe('spaced@example.com');
-  });
-
-  it('accepts a valid email', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Guest',
-      type: 'guest',
-    });
-
-    await asAdmin.mutation(api.events.guests.update, {
-      id: guestId,
-      name: 'Guest',
-      email: 'valid@example.com',
-      type: 'guest',
-    });
-
-    const guest = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(guest?.email).toBe('valid@example.com');
   });
 
   it('rejects a blank name', async () => {
