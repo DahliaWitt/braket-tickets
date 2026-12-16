@@ -430,14 +430,14 @@ export interface BackendBinaryHandle {
   logFile: string;
 }
 
-const SUPPORTED_LOCAL_NODE_MAJORS = new Set([22, 24]);
+const SUPPORTED_LOCAL_NODE_MAJORS = new Set([22, 24, 26]);
 
 function parseNodeMajor(version: string): number | null {
   const match = /^v(\d+)\./.exec(version.trim());
   return match ? Number.parseInt(match[1] ?? '', 10) : null;
 }
 
-function isSupportedLocalNodeVersion(version: string): boolean {
+export function isSupportedLocalNodeVersion(version: string): boolean {
   const major = parseNodeMajor(version);
   return major !== null && SUPPORTED_LOCAL_NODE_MAJORS.has(major);
 }
@@ -459,7 +459,7 @@ function candidateNodePaths(): string[] {
   }
 
   for (const prefix of ['/opt/homebrew/opt', '/usr/local/opt']) {
-    for (const major of [24, 22]) {
+    for (const major of [26, 24, 22]) {
       candidates.add(path.join(prefix, `node@${major}`, 'bin', 'node'));
     }
   }

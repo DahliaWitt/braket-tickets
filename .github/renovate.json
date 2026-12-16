@@ -50,7 +50,7 @@
       "enabled": false
     },
     {
-      "description": "Keep @types/node aligned with the Node 22 LTS pinned in .nvmrc.",
+      "description": "Keep @types/node aligned with the Node 26 LTS pinned in .nvmrc.",
       "matchPackageNames": ["@types/node"],
       "matchUpdateTypes": ["major"],
       "enabled": false
