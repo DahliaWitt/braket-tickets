@@ -132,7 +132,6 @@ describe('EventEditorComponent', () => {
   } as EditableEvent;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
@@ -1209,7 +1208,6 @@ describe('EventEditorComponent - Create Mode', () => {
   };
 
   beforeEach(async () => {
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 

@@ -87,6 +87,14 @@
       "groupName": "development-minor-patch"
     },
     {
+      "description": "Include Vitest catalog entries in development-minor-patch so vitest and @vitest/coverage-v8 move in lockstep.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/*"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development-minor-patch",
+      "semanticCommitScope": "deps-dev"
+    },
+    {
       "description": "Group Angular ecosystem minor/patch updates together; auto-queued by Mergify via branch name once CI passes. Majors stay on the Dependency Dashboard for manual ng update.",
       "matchManagers": ["npm"],
       "matchPackageNames": [

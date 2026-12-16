@@ -140,8 +140,6 @@ describe('AuthService', () => {
   }
 
   beforeEach(() => {
-    // Keep shared setup-file mock implementations intact; reset only call history here.
-    vi.clearAllMocks();
     vi.spyOn(logger, 'info').mockImplementation(() => undefined);
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);

@@ -53,7 +53,6 @@ describe('CheckInScannerComponent', () => {
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 

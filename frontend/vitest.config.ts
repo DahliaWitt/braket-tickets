@@ -10,13 +10,10 @@ const wantsJsonReporter = isCi || process.env.VITEST_JSON === '1';
 
 const reporters = isCi
   ? ['default', 'json', 'github-actions']
-  : wantsVerboseReporter
-    ? wantsJsonReporter
-      ? ['verbose', 'json']
-      : ['verbose']
-    : wantsJsonReporter
-      ? ['agent', 'json']
-      : ['agent'];
+  : [
+      wantsVerboseReporter ? 'verbose' : 'agent',
+      ...(wantsJsonReporter ? ['json'] : []),
+    ];
 
 export default defineConfig({
   cacheDir: './node_modules/.vite/vitest-frontend',
@@ -41,16 +38,12 @@ export default defineConfig({
     },
   },
   test: {
-    experimental: {
-      fsModuleCache: true,
-    },
     globals: true,
     environment: 'jsdom',
     setupFiles: [path.resolve(__dirname, 'src/test-setup.ts')],
     testTimeout: 10_000,
-    // Use forks pool for process isolation - prevents Angular TestBed state leaking between files
+    // Use forks pool for process isolation so Angular TestBed state cannot leak between files.
     pool: 'forks',
-    isolate: true, // forks.isolate moved to top-level in Vitest 4
     // Keep worker teardown reliable while repo validation runs frontend tests,
     // Angular typecheck, and backend tests in parallel.
     maxWorkers: 4,
