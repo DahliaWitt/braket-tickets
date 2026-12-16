@@ -116,9 +116,6 @@ convex-local-backend-aarch64-apple-darwin.zip
 convex-local-backend-x86_64-apple-darwin.zip
 convex-local-backend-x86_64-unknown-linux-gnu.zip
 
-# Automated testing stuff
-/qa-patrol-*
-
 docs/plans/
 
 prod-backups/
