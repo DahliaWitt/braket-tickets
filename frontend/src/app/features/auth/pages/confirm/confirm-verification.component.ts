@@ -143,7 +143,7 @@ export class ConfirmVerificationComponent {
 
       if (!authenticated) {
         this.error.set(
-          "verified, but we couldn't sign you in. try logging in.",
+          "we couldn't sign you in from this link. try logging in.",
         );
         this.state.set('error');
         return;

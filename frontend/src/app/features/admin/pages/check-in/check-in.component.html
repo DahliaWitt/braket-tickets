@@ -261,7 +261,7 @@
                             }}
                           </p>
                           <span
-                            class="shrink-0 rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-primary uppercase"
+                            class="shrink-0 rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground uppercase"
                             >{{ ticket.tier }}</span
                           >
                         </div>
@@ -339,7 +339,7 @@
                                   >Verified</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs opacity-60">{{
+                              <span class="font-mono text-2xs">{{
                                 ticketCheckedInAt(ticket) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -519,7 +519,7 @@
                                   >Checked In</span
                                 >
                               </div>
-                              <span class="font-mono text-2xs opacity-60">{{
+                              <span class="font-mono text-2xs">{{
                                 importedCheckedInAt(entry) | eventDate: 'HH:mm'
                               }}</span>
                             </div>
@@ -625,7 +625,7 @@
                           </button>
                         } @else {
                           <div
-                            class="flex flex-col items-end rounded-lg border border-secondary/20 bg-secondary/10 px-3 py-1.5 text-secondary-text shadow-inner"
+                            class="flex flex-col items-end rounded-lg border border-secondary/20 bg-secondary/10 px-3 py-1.5 text-secondary-text shadow-inner dark:text-foreground"
                           >
                             <div class="flex items-center gap-1">
                               <svg
@@ -646,7 +646,7 @@
                                 >Checked In</span
                               >
                             </div>
-                            <span class="font-mono text-2xs opacity-60">{{
+                            <span class="font-mono text-2xs">{{
                               guestCheckedInAt(guest) | eventDate: 'HH:mm'
                             }}</span>
                           </div>
