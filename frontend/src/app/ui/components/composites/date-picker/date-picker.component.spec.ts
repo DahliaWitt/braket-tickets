@@ -1,5 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {Component, provideZonelessChangeDetection} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
 import {BraDatePickerComponent} from './date-picker.component';
@@ -183,6 +183,21 @@ describe('BraDatePickerComponent', () => {
       expect(await picker.hasClearButton()).toBe(false);
     });
 
+    it('should swap the calendar icon for the clear button when populated', async () => {
+      fixture.componentRef.setInput('clearable', true);
+      component.writeValue(null);
+      await fixture.whenStable();
+
+      const picker = await getPicker();
+      expect(await picker.isCalendarIconVisible()).toBe(true);
+
+      component.writeValue(new Date(2026, 5, 20));
+      await fixture.whenStable();
+
+      expect(await picker.hasClearButton()).toBe(true);
+      expect(await picker.isCalendarIconVisible()).toBe(false);
+    });
+
     it('should not render a clear button when clearable but empty', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(null);
@@ -276,6 +291,76 @@ describe('BraDatePickerComponent', () => {
       await fixture.whenStable();
 
       expect(await picker.isTriggerFocused()).toBe(true);
+    });
+  });
+
+  it('puts aria-invalid and aria-describedby on the focusable trigger', async () => {
+    fixture.componentRef.setInput('ariaInvalid', true);
+    fixture.componentRef.setInput('ariaDescribedBy', 'some-error');
+    await fixture.whenStable();
+
+    const picker = await getPicker();
+    expect(await picker.isAriaInvalid()).toBe(true);
+    expect(await picker.getAriaDescribedBy()).toBe('some-error');
+
+    fixture.componentRef.setInput('ariaInvalid', false);
+    fixture.componentRef.setInput('ariaDescribedBy', '');
+    await fixture.whenStable();
+
+    expect(await picker.isAriaInvalid()).toBe(false);
+    expect(await picker.getAriaDescribedBy()).toBeNull();
+  });
+
+  describe('class routing', () => {
+    @Component({
+      imports: [BraDatePickerComponent],
+      template: `
+        <bra-date-picker
+          class="mt-4 border"
+          triggerClass="rounded-sm border-border px-3"
+          clearable
+          [value]="value"
+        />
+      `,
+    })
+    class HostComponent {
+      readonly value = new Date(2026, 0, 2);
+    }
+
+    let hostFixture: ComponentFixture<HostComponent>;
+
+    const getHostPicker = (): Promise<BraDatePickerComponentHarness> =>
+      TestbedHarnessEnvironment.loader(hostFixture).getHarness(
+        BraDatePickerComponentHarness,
+      );
+
+    beforeEach(async () => {
+      hostFixture = TestBed.createComponent(HostComponent);
+      await hostFixture.whenStable();
+    });
+
+    it('keeps host classes off the trigger so the box is not drawn twice', async () => {
+      const picker = await getHostPicker();
+      const host = await picker.host();
+
+      expect(await host.hasClass('mt-4')).toBe(true);
+      expect(await host.hasClass('block')).toBe(true);
+      expect(await picker.triggerHasClass('mt-4')).toBe(false);
+    });
+
+    it('applies triggerClass to the trigger button', async () => {
+      const picker = await getHostPicker();
+
+      expect(await picker.triggerHasClass('rounded-sm')).toBe(true);
+      expect(await picker.triggerHasClass('border-border')).toBe(true);
+      expect(await (await picker.host()).hasClass('rounded-sm')).toBe(false);
+    });
+
+    it('does not add extra right padding when clearable, so the icon lines up with non-clearable pickers', async () => {
+      const picker = await getHostPicker();
+
+      expect(await picker.triggerHasClass('px-3')).toBe(true);
+      expect(await picker.triggerHasClass('pr-10')).toBe(false);
     });
   });
 });
