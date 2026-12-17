@@ -184,18 +184,14 @@ validate_fast() {
 }
 
 validate_e2e() {
-  print_info "E2E tests (with E2E build)..."
   cd "$PROJECT_ROOT"
   if ! command_exists pnpm; then
     print_error "pnpm not installed; skipping e2e"
     return 1
   fi
-  # Build with E2E config (local Convex URL) and run E2E tests
-  if ! run_with_timeout "pnpm test:e2e -- --build --max-failures=1"; then
-    print_error "E2E tests failed"
-    return 1
-  fi
-  print_success "E2E tests passed"
+  # Builds with the E2E config (local Convex URL) and runs the full suite.
+  # Replays from the Turborepo cache when no input has changed.
+  run_turbo_step "E2E tests" 'frontend#test:e2e:full'
 }
 
 validate_e2e_affected() {

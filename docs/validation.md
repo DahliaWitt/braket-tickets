@@ -28,7 +28,7 @@ This project uses layered validation: automatic checks run continuously, manual 
 ```bash
 pnpm validate               # lint + typecheck + tests + build + Convex codegen freshness
 ./scripts/validate.sh all   # pnpm validate + LLM-selected E2E (local) or affected E2E (CI)
-./scripts/validate.sh full  # all + full E2E suite (all specs)
+./scripts/validate.sh full  # pnpm validate + full E2E suite (all specs, cached)
 ./scripts/validate.sh fast   # staged-scope realtime guard + typecheck(s)
 ./scripts/validate.sh test   # unit tests only (frontend, convex, ESLint rules, root Vitest)
 pnpm affected-e2e            # LLM-selected E2E only (standalone, requires Claude CLI)
@@ -87,8 +87,9 @@ cd frontend && pnpm start
 
 ## validate.sh Modes
 
-Every mode except `e2e` and `affected` runs its checks as Turborepo tasks, in
-parallel, and stops at the first failure.
+Every mode runs its checks as Turborepo tasks, in parallel, and stops at the
+first failure. The exceptions are `affected` and the E2E step of `all`: they
+pick specs from the git diff, so they always run.
 
 | Mode        | What it runs                                                                          |
 | ----------- | ------------------------------------------------------------------------------------- |
@@ -97,7 +98,7 @@ parallel, and stops at the first failure.
 | `typecheck` | Typecheck for every package                                                           |
 | `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                  |
 | `build`     | Frontend production build                                                             |
-| `e2e`       | E2E tests (requires build)                                                            |
+| `e2e`       | Full E2E suite against an E2E build (cached)                                          |
 | `affected`  | Affected E2E tests only                                                               |
 | `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness              |
 | `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                   |
@@ -127,6 +128,21 @@ with the same hash, it replays the stored log instead of running again.
   leaves those files out of its inputs. `frontend#typecheck` still compiles them
   with the same `tsconfig.app.json`, so a type error in them still fails
   validation.
+- **Full E2E suite.** `frontend#test:e2e:full` builds the app with the E2E
+  config, starts a local Convex backend and runs every spec. It replays when
+  the app, specs, Playwright config, Convex functions, `shared/`, root `docs/`,
+  the E2E harness scripts and the hashed env vars are unchanged. Three things
+  follow:
+  - A flaky pass stays cached until an input changes. Run
+    `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
+  - Secrets in its `passThroughEnv` list, such as SMTP credentials, reach the
+    run but do not change the hash. Changing one does not rerun the suite.
+  - The cached log holds no commit SHA or branch name, but it does hold
+    absolute local paths printed by the harness.
+- **Signed remote artifacts.** `remoteCache.signature` is on. When a remote
+  cache is configured, Turborepo signs each artifact it uploads with
+  `TURBO_REMOTE_CACHE_SIGNATURE_KEY` and treats an artifact with a missing or
+  wrong signature as a miss. Without a remote cache, the setting does nothing.
 - **Not cached:** `lint:ifttt`, because it reads the git diff against
   `BASE_SHA`.
 
@@ -144,10 +160,10 @@ with the same hash, it replays the stored log instead of running again.
 4. Prove the inputs: make a breaking edit in each file the check reads and
    confirm `pnpm validate` reruns the check and fails.
 
-The help center is disabled, so frontend tasks do not read the repo-root
-`docs/` tree. If `HELP_CENTER_ENABLED` turns on, add `$TURBO_ROOT$/docs/**` to
-the frontend task inputs in `turbo.json`, because the docs manifest is built
-from it.
+The production `build` does not run `scripts/build-docs-manifest.ts`, so
+`frontend#build` does not read the repo-root `docs/` tree. `build:e2e` does run
+it, so `frontend#test:e2e:full` hashes `$TURBO_ROOT$/docs/**`. If the production
+build starts running the manifest, add the same glob to `frontend#build`.
 
 ## CI Structure
 
