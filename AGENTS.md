@@ -88,7 +88,7 @@ Ticketing and community vetting platform.
 - Repo validation, no cache: `TURBO_FORCE=true pnpm validate`
 - Root Vitest suites (`scripts/`, `shared/`, `ops/`): `pnpm test:root`
 - E2E-inclusive validation: `./scripts/validate.sh all`
-- Full E2E suite: `./scripts/validate.sh full`
+- Full E2E suite: `./scripts/validate.sh full` (replays a cached pass; prefix `TURBO_FORCE=true` to rerun)
 - Coupling check: `pnpm check:ifttt-diff` (set `BASE_SHA` to check committed changes)
 
 ## Repo Map

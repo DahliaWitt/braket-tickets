@@ -41,8 +41,15 @@ MODE=${1:-all}
 
 # Timeout for each long-running command (in seconds). One Turborepo run covers
 # every core check, so a cold run on a busy machine needs more than a single
-# check did.
-TIMEOUT=${2:-1200}
+# check did. `run` mode takes task names as arguments, so it reads the timeout
+# from VALIDATE_TIMEOUT instead.
+if [ "$MODE" = "run" ]; then
+  shift
+  RUN_TASKS=("$@")
+  TIMEOUT=${VALIDATE_TIMEOUT:-1200}
+else
+  TIMEOUT=${2:-1200}
+fi
 
 cd "$PROJECT_ROOT"
 
@@ -80,6 +87,7 @@ LINT_TASKS=(
   '//#lint:other'
   'backend#check:authz-boundaries'
   '//#check:event-time-drift'
+  '//#build:docs-manifest'
   '//#lint:ifttt'
 )
 TYPECHECK_TASKS=(typecheck 'backend#typecheck:scripts')
@@ -184,18 +192,14 @@ validate_fast() {
 }
 
 validate_e2e() {
-  print_info "E2E tests (with E2E build)..."
   cd "$PROJECT_ROOT"
   if ! command_exists pnpm; then
     print_error "pnpm not installed; skipping e2e"
     return 1
   fi
-  # Build with E2E config (local Convex URL) and run E2E tests
-  if ! run_with_timeout "pnpm test:e2e -- --build --max-failures=1"; then
-    print_error "E2E tests failed"
-    return 1
-  fi
-  print_success "E2E tests passed"
+  # Builds with the E2E config (local Convex URL) and runs the full suite.
+  # Replays from the Turborepo cache when no input has changed.
+  run_turbo_step "E2E tests" 'frontend#test:e2e:full'
 }
 
 validate_e2e_affected() {
@@ -294,9 +298,17 @@ case "$MODE" in
   fast)
     validate_fast || exit 1
     ;;
+  run)
+    if [ "${#RUN_TASKS[@]}" -eq 0 ]; then
+      print_error "run mode needs at least one Turborepo task"
+      exit 1
+    fi
+    run_turbo_step "Turborepo tasks: ${RUN_TASKS[*]}" "${RUN_TASKS[@]}" || exit 1
+    ;;
   *)
     print_error "Unknown mode: $MODE"
     echo "Usage: $0 [lint|typecheck|test|build|e2e|affected|all|core|full|fast] [timeout_seconds]"
+    echo "       $0 run <turbo-task>...   (timeout from VALIDATE_TIMEOUT)"
     echo ""
     echo "Modes:"
     echo "  lint       - Run lint tasks only"
@@ -309,6 +321,7 @@ case "$MODE" in
     echo "  core       - Run lint + typecheck + tests + build + Convex codegen freshness"
     echo "  full       - Run core + the full E2E suite"
     echo "  fast       - Run staged-scope realtime guard + typecheck(s)"
+    echo "  run        - Run the named Turborepo tasks (used by CI)"
     exit 1
     ;;
 esac

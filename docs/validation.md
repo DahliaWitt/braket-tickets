@@ -17,7 +17,7 @@ This project uses layered validation: automatic checks run continuously, manual 
 | VS Code TypeScript    | As you type  | No      | Red squiggles in Problems panel                                         |
 | Pre-commit hook       | `git commit` | Yes     | Staged-scope frontend + Convex typecheck (cached)                       |
 | Pre-merge-commit hook | `git merge`  | Yes     | Full `validate.sh all`: lint, typecheck, tests, build, LLM-selected E2E |
-| GitHub Actions CI     | Push / PR    | Yes     | Lint, unit tests, Stripe sandbox contracts, build; affected E2E on PRs  |
+| GitHub Actions CI     | Push / PR    | Yes     | Lint, tests, Stripe contracts, builds, E2E; replays unchanged checks    |
 
 **Setup**: Git hooks are installed automatically by Husky when you run `pnpm install`.
 
@@ -28,7 +28,7 @@ This project uses layered validation: automatic checks run continuously, manual 
 ```bash
 pnpm validate               # lint + typecheck + tests + build + Convex codegen freshness
 ./scripts/validate.sh all   # pnpm validate + LLM-selected E2E (local) or affected E2E (CI)
-./scripts/validate.sh full  # all + full E2E suite (all specs)
+./scripts/validate.sh full  # pnpm validate + full E2E suite (all specs, cached)
 ./scripts/validate.sh fast   # staged-scope realtime guard + typecheck(s)
 ./scripts/validate.sh test   # unit tests only (frontend, convex, ESLint rules, root Vitest)
 pnpm affected-e2e            # LLM-selected E2E only (standalone, requires Claude CLI)
@@ -87,21 +87,23 @@ cd frontend && pnpm start
 
 ## validate.sh Modes
 
-Every mode except `e2e` and `affected` runs its checks as Turborepo tasks, in
-parallel, and stops at the first failure.
+Every mode runs its checks as Turborepo tasks, in parallel, and stops at the
+first failure. The exceptions are `affected` and the E2E step of `all`: they
+pick specs from the git diff, so they always run.
 
-| Mode        | What it runs                                                                          |
-| ----------- | ------------------------------------------------------------------------------------- |
-| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary and event-time drift checks |
-| `fast`      | Staged-scope realtime guard + typecheck(s)                                            |
-| `typecheck` | Typecheck for every package                                                           |
-| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                  |
-| `build`     | Frontend production build                                                             |
-| `e2e`       | E2E tests (requires build)                                                            |
-| `affected`  | Affected E2E tests only                                                               |
-| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness              |
-| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                   |
-| `full`      | core + full E2E suite                                                                 |
+| Mode        | What it runs                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary, event-time drift and docs frontmatter checks |
+| `fast`      | Staged-scope realtime guard + typecheck(s)                                                              |
+| `typecheck` | Typecheck for every package                                                                             |
+| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                                    |
+| `build`     | Frontend production build                                                                               |
+| `e2e`       | Full E2E suite against an E2E build (cached)                                                            |
+| `affected`  | Affected E2E tests only                                                                                 |
+| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness                                |
+| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                                     |
+| `full`      | core + full E2E suite                                                                                   |
+| `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`                         |
 
 ## Cached checks (Turborepo)
 
@@ -113,8 +115,9 @@ with the same hash, it replays the stored log instead of running again.
 - **Shared across worktrees.** Linked git worktrees use the main checkout's
   `.turbo/cache`, so a check one worktree passed replays in another with the same
   files. Leave `cacheDir` unset in `turbo.json`; setting it turns sharing off.
-- **Only pass/fail and logs are cached.** No task stores build output, so a
-  cache hit never restores `dist/`.
+- **Mostly pass/fail and logs.** Most tasks cache only their result and log.
+  Three CI tasks also cache a small report (see [CI tasks](#ci-tasks)). No
+  task caches the app bundle, so a cache hit never restores `dist/browser`.
 - **Packages.** `frontend`, `backend`, `shared` (`@braket/shared`), `ops`
   (`@braket/ops`) and `scripts` (`@braket/scripts`) are workspace packages.
   Their `package.json` dependencies record which packages read which. The
@@ -127,8 +130,72 @@ with the same hash, it replays the stored log instead of running again.
   leaves those files out of its inputs. `frontend#typecheck` still compiles them
   with the same `tsconfig.app.json`, so a type error in them still fails
   validation.
+- **Full E2E suite.** `frontend#test:e2e:full` builds the app with the E2E
+  config, starts a local Convex backend and runs every spec. It replays when
+  the app, specs, Playwright config, Convex functions, `shared/`, the E2E
+  harness scripts and the hashed env vars are unchanged. Three things follow:
+  - A flaky pass stays cached until an input changes. Run
+    `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
+  - `E2E_GREP` narrows the run to the reduced PR tier, and the task hashes it.
+    A smoke run and a full run never share a cached result.
+  - Secrets in its `passThroughEnv` list, such as SMTP credentials, reach the
+    run but do not change the hash. Changing one does not rerun the suite.
+  - The cached log holds no commit SHA or branch name, but it does hold
+    absolute local paths printed by the harness.
+- **Signed remote artifacts.** `remoteCache.signature` is on. When a remote
+  cache is configured, Turborepo signs each artifact it uploads with
+  `TURBO_REMOTE_CACHE_SIGNATURE_KEY` and treats an artifact with a missing or
+  wrong signature as a miss, so the task runs. Local runs use no remote cache.
+  CI uses one; see [Remote cache in CI](#remote-cache-in-ci).
 - **Not cached:** `lint:ifttt`, because it reads the git diff against
   `BASE_SHA`.
+
+### CI tasks
+
+CI runs these tasks in addition to the `validate.sh` lists. Run any of them
+locally with `./scripts/validate.sh run <task>`.
+
+| Task                            | What it runs                                  | Cached with the log                                            |
+| ------------------------------- | --------------------------------------------- | -------------------------------------------------------------- |
+| `frontend#test:coverage`        | Frontend Vitest suite with `--coverage`       | `frontend/coverage/coverage-final.json`                        |
+| `backend#test:coverage`         | Convex Vitest suite with `--coverage`         | `backend/coverage/coverage-final.json`                         |
+| `frontend#build:ci`             | `pnpm build --stats-json`, then size-limit    | `dist/frontend/browser-stats.json`, `reports/bundle-size.json` |
+| `frontend#build-storybook`      | Storybook build                               | Nothing                                                        |
+| `backend#test:stripe-contracts` | Stripe sandbox preflight, then contract tests | Nothing                                                        |
+
+A cache hit restores the coverage files, so Codecov still gets a report.
+
+The Stripe keys and sandbox account ID reach `backend#test:stripe-contracts`
+without changing its hash. A passing contract run replays until the backend
+sources change, even if the sandbox account changes. Run it with
+`TURBO_FORCE=true ./scripts/validate.sh run backend#test:stripe-contracts` to
+check the sandbox itself.
+
+### Remote cache in CI
+
+CI shares one cache across runs through a self-hosted
+[turborepo-remote-cache](https://github.com/AdiRishi/turborepo-remote-cache)
+Worker on Cloudflare, with artifacts in R2. `.github/workflows/ci.yml` sets
+`TURBO_CACHE` for every job:
+
+| Run                                                 | `TURBO_CACHE`          |
+| --------------------------------------------------- | ---------------------- |
+| Push to `develop` or `main`                         | `local:rw,remote:rw`   |
+| Merge-queue PR (`mergify/merge-queue/*`)            | `local:rw,remote:rw`   |
+| Other same-repo PR                                  | `local:rw,remote:r`    |
+| Fork PR, Renovate PR, or any `TURBO_*` secret unset | `local:rw` (no remote) |
+
+With no remote, every task runs on the runner's empty local cache. A missing
+secret never fails the run. The develop push after a merge-queue run has the
+same files as the queue run, so it replays every task the queue run passed.
+
+The E2E job first runs the task with `E2E_REPLAY_ONLY=1`. A cache hit replays
+the passing log. Anything else reaches `scripts/e2e.ts`, which exits at once;
+the job then installs Playwright browsers and runs the suite. A dry run is not
+enough here: `turbo run --dry=json` reports a remote `HIT` without checking
+the artifact's signature.
+
+Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#turborepo-remote-cache).
 
 ### Add or change a check
 
@@ -144,29 +211,42 @@ with the same hash, it replays the stored log instead of running again.
 4. Prove the inputs: make a breaking edit in each file the check reads and
    confirm `pnpm validate` reruns the check and fails.
 
-The help center is disabled, so frontend tasks do not read the repo-root
-`docs/` tree. If `HELP_CENTER_ENABLED` turns on, add `$TURBO_ROOT$/docs/**` to
-the frontend task inputs in `turbo.json`, because the docs manifest is built
-from it.
+No app task reads the repo-root `docs/` tree while the help center is off
+(`HELP_CENTER_ENABLED` in `frontend/src/app/features/help/help-center.config.ts`).
+The help-center manifest that `scripts/build-docs-manifest.ts` writes under
+`frontend/public/docs/` never reaches the bundle, because
+`frontend/scripts/help-center-shipping.ts` leaves `docs/` out of
+`.generated-public`. So a runbook edit reruns neither `frontend#build` nor
+`frontend#test:e2e:full`. The `//#build:docs-manifest` lint task builds the
+manifest from `docs/**` and `frontend/public/docs/**`, so malformed frontmatter
+still fails validation. If the help center turns on, add
+`$TURBO_ROOT$/docs/**` and `$TURBO_ROOT$/scripts/build-docs-manifest.ts` to the
+inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`.
 
 ## CI Structure
 
 ```
 ci.yml
-├── lint (ESLint + tsc + Convex generated files + sanitized logging + file coupling)
-│   └── stripe-contracts (runs against Stripe sandbox)
-├── test (frontend + convex unit suites)
-├── build (frontend production build with bundle analysis)
+├── lint (Convex generated files, ESLint scopes + file coupling, typecheck, sanitized logging)
+│   └── stripe-contracts (Stripe sandbox preflight + contract tests)
+├── test (root + ESLint rule tests, frontend unit tests, Convex unit tests, Codecov)
+├── build (frontend production build with stats + size-limit)
+├── storybook (Storybook build)
 ├── e2e-check (affected test detector)
 │   └── e2e (conditional on e2e-check output)
 ```
 
+Every job except `e2e-check` runs its checks as Turborepo tasks through
+`./scripts/validate.sh`, so a task whose inputs already passed replays from the
+[remote cache](#remote-cache-in-ci).
+
 **Job Details**:
 
-- `lint`: Runs lint, typecheck, Convex sanitized logging, and file coupling checks (ifttt-lint). Convex generated-file freshness is handled by the separate `check:convex-generated` step in this job, and only runs in non-fork CI contexts; forked pull requests skip it.
-- `stripe-contracts`: Runs `pnpm test:convex:sandbox` against Stripe sandbox; needs `lint` to pass
-- `e2e-check`: Detects affected E2E tests; needs `lint`, `test`, and `build` to pass
-- `e2e`: Runs only if `e2e-check` determines tests are needed
+- `lint`: Runs `//#check:convex-generated` (skipped on fork PRs), `./scripts/validate.sh lint`, `./scripts/validate.sh typecheck`, and `backend#check:logging`. `lint:ifttt` reads the git diff, so it is never cached.
+- `test`: Runs `//#test:root` and `//#test:eslint-rules`, frontend tests through `scripts/run-affected-frontend-tests.ts` (`frontend#test:coverage` in `full` mode), and `backend#test:coverage`.
+- `stripe-contracts`: Runs `backend#test:stripe-contracts`; needs `lint` to pass
+- `e2e-check`: Detects affected E2E tests and the tier; starts in parallel with the other jobs
+- `e2e`: Runs only if `e2e-check` determines tests are needed. Skips the browser install when it replays a cached pass.
 
 ## Troubleshooting
 

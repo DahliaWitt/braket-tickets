@@ -167,6 +167,12 @@ replay hid a failure:
    TURBO_FORCE=true pnpm validate
    ```
 
+   For the full E2E suite, which also replays a cached pass:
+
+   ```bash
+   TURBO_FORCE=true ./scripts/validate.sh e2e
+   ```
+
 2. If the forced run fails where the cached run passed, a task in `turbo.json`
    is missing an input. Compare the task's hashed files and env vars with what
    the check reads:

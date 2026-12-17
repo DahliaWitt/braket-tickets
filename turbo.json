@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "ui": "stream",
+  "remoteCache": {"signature": true},
   "globalDependencies": ["tsconfig.base.json"],
   "globalEnv": ["CI"],
   "globalPassThroughEnv": [
@@ -24,6 +25,10 @@
     "test": {
       "dependsOn": ["^transit"],
       "outputs": []
+    },
+    "test:coverage": {
+      "dependsOn": ["^transit"],
+      "outputs": ["coverage/coverage-final.json"]
     },
     "backend#transit": {
       "dependsOn": ["^transit"],
@@ -55,6 +60,17 @@
       ],
       "outputs": []
     },
+    "backend#test:stripe-contracts": {
+      "dependsOn": ["^transit"],
+      "passThroughEnv": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "STRIPE_WEBHOOK_SECRET_V2_EVENTS",
+        "STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID",
+        "STRIPE_CONNECTED_ACCOUNT_ID"
+      ],
+      "outputs": []
+    },
     "frontend#typecheck": {
       "dependsOn": ["^transit"],
       "inputs": [
@@ -81,6 +97,23 @@
       ],
       "outputs": []
     },
+    "frontend#test:coverage": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN"
+      ],
+      "passThroughEnv": ["BUILD_TIMESTAMP"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": ["coverage/coverage-final.json"]
+    },
     "frontend#build": {
       "dependsOn": ["^transit"],
       "env": [
@@ -98,6 +131,114 @@
         "!**/*.stories.ts",
         "$TURBO_ROOT$/scripts/with-env.ts",
         "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": []
+    },
+    "frontend#build:ci": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN"
+      ],
+      "passThroughEnv": ["BUILD_TIMESTAMP"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!e2e/**",
+        "!**/*.spec.ts",
+        "!**/*.stories.ts",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": [
+        "dist/frontend/browser-stats.json",
+        "reports/bundle-size.json"
+      ]
+    },
+    "frontend#build-storybook": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN"
+      ],
+      "passThroughEnv": ["BUILD_TIMESTAMP"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!e2e/**",
+        "!**/*.spec.ts",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": []
+    },
+    "frontend#test:e2e:full": {
+      "dependsOn": ["^transit"],
+      "env": [
+        "PROD_CONVEX_URL",
+        "STRIPE_PUBLISHABLE_KEY",
+        "SENTRY_DSN",
+        "E2E_GREP",
+        "ALL_BROWSERS",
+        "AUDIT_SUITE",
+        "AUDIT_LLM_PROVIDER",
+        "E2E_PROD",
+        "SKIP_BACKEND_RESET",
+        "CONVEX_LOCAL_BACKEND_RELEASE",
+        "CONVEX_LOCAL_BACKEND_MODE",
+        "CONVEX_LOCAL_BACKEND_CONTAINER"
+      ],
+      "passThroughEnv": [
+        "CONVEX_URL",
+        "CONVEX_SITE_URL",
+        "CONVEX_PORT",
+        "E2E_PORT",
+        "SITE_URL",
+        "PW_WORKERS",
+        "NO_COLOR",
+        "BUILD_TIMESTAMP",
+        "FRONTEND_START_TIMEOUT_MS",
+        "BACKEND_START_TIMEOUT_MS",
+        "BACKEND_PROGRESS_LOG_INTERVAL_MS",
+        "E2E_REPLAY_ONLY",
+        "DOPPLER_CONFIG",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USER",
+        "SMTP_PASS",
+        "SMTP_FROM",
+        "EMAIL_FROM",
+        "EMAIL_REPLY_TO",
+        "RESEND_API_KEY",
+        "RESEND_WEBHOOK_SECRET",
+        "BETTER_AUTH_SECRET",
+        "TOKEN_DIGEST_SECRET",
+        "CONVEX_LOCAL_BACKEND_ADMIN_KEY",
+        "CONVEX_LOCAL_BACKEND_INSTANCE_NAME",
+        "CONVEX_LOCAL_BACKEND_INSTANCE_SECRET",
+        "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.spec.ts",
+        "!**/*.stories.ts",
+        "$TURBO_ROOT$/scripts/e2e.ts",
+        "$TURBO_ROOT$/scripts/with-env.ts",
+        "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/convex.json",
+        "$TURBO_ROOT$/backend/package.json",
+        "$TURBO_ROOT$/backend/convex/**",
+        "$TURBO_ROOT$/shared/**",
+        "!$TURBO_ROOT$/backend/convex/**/*.test.ts",
+        "!$TURBO_ROOT$/shared/**/*.test.ts",
+        "!$TURBO_ROOT$/scripts/lib/**/*.test.ts",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
@@ -149,6 +290,19 @@
       ],
       "outputs": []
     },
+    "//#build:docs-manifest": {
+      "inputs": [
+        "docs/**",
+        "!docs/plans/**",
+        "!docs/superpowers/**",
+        "frontend/public/docs/**",
+        "!frontend/public/docs/developers/**",
+        "!frontend/public/docs/manifest.json",
+        "scripts/build-docs-manifest.ts",
+        "scripts/lib/mirror-directory.ts"
+      ],
+      "outputs": []
+    },
     "//#test:eslint-rules": {
       "inputs": ["eslint-rules/**"],
       "outputs": []
@@ -165,6 +319,7 @@
     },
     "//#check:convex-generated": {
       "dependsOn": ["backend#transit"],
+      "passThroughEnv": ["CONVEX_DEPLOYMENT", "CONVEX_DEPLOY_KEY"],
       "inputs": [
         "backend/package.json",
         "backend/convex/**",

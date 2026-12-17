@@ -15,75 +15,25 @@ on:
 permissions:
   contents: read
 
+# Each job runs its checks as Turborepo tasks, so a task whose inputs already
+# passed replays its log instead of running. The remote cache is a self-hosted
+# Cloudflare Worker (docs/runbooks/deployment-ci.md#turborepo-remote-cache).
+# Missing secrets (forks, or before the cache is set up) leave only the empty
+# local cache, so every task runs. Merge-queue runs and branch pushes write;
+# other PRs only read. Renovate PRs never see the token: their dependency code
+# runs before review, and a lockfile change misses the cache anyway.
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+  TURBO_NO_UPDATE_NOTIFIER: '1'
+  TURBO_API: ${{ secrets.TURBO_API }}
+  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+  TURBO_TOKEN: ${{ github.event.pull_request.user.login != 'renovate[bot]' && secrets.TURBO_TOKEN || '' }}
+  TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ github.event.pull_request.user.login != 'renovate[bot]' && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
+  TURBO_CACHE: ${{ (secrets.TURBO_API == '' || secrets.TURBO_TEAM == '' || secrets.TURBO_TOKEN == '' || secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY == '' || github.event.pull_request.user.login == 'renovate[bot]') && 'local:rw' || (github.event_name == 'push' || startsWith(github.head_ref, 'mergify/merge-queue/')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+
 jobs:
-  tested-tree:
-    name: Tested Tree Check
-    # A develop push made by the merge queue has the same git tree as the queue
-    # PR that just passed the full suites. Find that run and skip the repeat:
-    # lint, unit tests, Stripe contracts, Storybook, and the E2E test step.
-    # `build` and the E2E browser install still run so develop keeps saving the
-    # pnpm store, Angular build, and Playwright caches that every PR restores. A skipped or failed check means "not tested".
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    # A timeout or runner failure here must not fail the run: the other jobs
-    # then run in full, and deploy-preview needs a successful conclusion.
-    continue-on-error: true
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      already_tested: ${{ steps.check.outputs.already_tested }}
-    steps:
-      - name: Look for a passed merge-queue run of this tree
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-
-          # Prints the commit's tree SHA, or nothing. `gh api` writes the error
-          # body to stdout on a failed request, so only a bare SHA counts.
-          tree_of() {
-            local out
-            out="$(gh api "repos/${REPO}/git/commits/$1" --jq '.tree.sha' 2>/dev/null)" || return 0
-            if [[ "${out}" =~ ^[0-9a-f]{40}$ ]]; then echo "${out}"; fi
-          }
-
-          already_tested=false
-          tree="$(tree_of "${GITHUB_SHA}")"
-
-          if [ -z "${tree}" ]; then
-            reason='Could not read the pushed tree, so CI runs.'
-          else
-            reason="No passed merge-queue run ran E2E on tree ${tree}, so CI runs."
-            # Same-repo queue PRs only: a fork PR never runs E2E.
-            runs="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=50" \
-              --jq '.workflow_runs[] | select(.head_repository.full_name == env.REPO and ((.head_branch // "") | startswith("mergify/merge-queue/"))) | "\(.head_sha) \(.id) \(.html_url)"' 2>/dev/null)" || runs=''
-            while read -r sha id url; do
-              if [[ "${sha}" =~ ^[0-9a-f]{40}$ ]] && [ "$(tree_of "${sha}")" = "${tree}" ]; then
-                # A queue run skips E2E for changes its gate ignores (docs,
-                # E2E seed helpers). Those still get one E2E run here.
-                e2e="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
-                  --jq '.jobs[] | select(.name == "E2E Tests") | .conclusion' 2>/dev/null)" || e2e=''
-                if [ "${e2e}" = 'success' ]; then
-                  already_tested=true
-                  reason="Tree ${tree} already passed CI in the merge queue: ${url}"
-                  break
-                fi
-              fi
-            done <<< "${runs}"
-          fi
-
-          echo "${reason}"
-          echo "${reason}" >> "${GITHUB_STEP_SUMMARY}"
-          echo "already_tested=${already_tested}" >> "${GITHUB_OUTPUT}"
-
   lint:
     name: Lint + Typecheck (ESLint + tsc)
-    needs: [tested-tree]
-    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -112,22 +62,19 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check Convex generated files are fresh
         if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
-        run: pnpm check:convex-generated
-      - name: Lint (root eslint + convex eslint + angular-eslint rules + ifttt-lint)
+        run: ./scripts/validate.sh run '//#check:convex-generated'
+      - name: Lint (root eslint + convex eslint + authz boundaries + event-time drift + ifttt-lint)
         env:
-          CI: true
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: pnpm lint
-      - name: Typecheck (frontend tsc + convex typecheck)
-        run: pnpm typecheck
+        run: ./scripts/validate.sh lint
+      - name: Typecheck (every package)
+        run: ./scripts/validate.sh typecheck
 
       - name: Enforce Convex sanitized logging
-        run: pnpm check:convex-logging
+        run: ./scripts/validate.sh run backend#check:logging
 
   test:
     name: Unit Tests
-    needs: [tested-tree]
-    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -151,22 +98,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
-      - name: Unit tests (CI scripts)
-        run: pnpm exec vitest run scripts/run-affected-frontend-tests.test.ts scripts/run-affected-e2e.test.ts scripts/lib/mirror-directory.test.ts scripts/check-ifttt-diff.test.ts
+      - name: Unit tests (scripts, shared, ops, ESLint rules)
+        run: ./scripts/validate.sh run '//#test:root' '//#test:eslint-rules'
       - name: Unit tests (frontend)
         id: frontend_tests
         # On normal PRs targeting develop, runs affected specs via `vitest related`
         # (with .html/.css/.scss -> owning component .ts mapping) without --coverage.
         # Runs the full --coverage suite on Mergify merge-queue PRs, main PRs,
-        # branch pushes, and global/high-blast-radius changes.
+        # branch pushes, and global/high-blast-radius changes, as the cached
+        # frontend#test:coverage task.
         run: pnpm exec tsx scripts/run-affected-frontend-tests.ts
         env:
           CONVEX_URL: https://placeholder.convex.cloud
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Unit tests (convex)
-        # Coverage, JSON reporter, and outputFile are configured in backend/vitest.config.ts
-        # when CI=true. Pass --coverage directly without `--` (pnpm v12 forwards literal `--`).
-        run: pnpm test:convex --coverage
+        # JSON reporter and outputFile are configured in backend/vitest.config.ts
+        # when CI=true. A cache hit restores coverage/coverage-final.json.
+        run: ./scripts/validate.sh run backend#test:coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
         if: ${{ always() && steps.frontend_tests.outputs.mode == 'full' }}
@@ -218,9 +166,7 @@ jobs:
 
   stripe-contracts:
     name: Stripe Sandbox Contracts
-    # `needs.lint.result` is spelled out because the implicit success() also
-    # fails on the skipped `tested-tree` job upstream of lint.
-    if: ${{ !cancelled() && needs.lint.result == 'success' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # Gated on lint to conserve Stripe sandbox API quota on obviously-broken pushes.
@@ -244,10 +190,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
-      - name: Run Stripe sandbox preflight checks
-        run: pnpm test:convex:sandbox:preflight
-      - name: Run Stripe sandbox contract tests
-        run: pnpm test:convex:sandbox
+      - name: Run Stripe sandbox preflight checks and contract tests
+        # Cached on the backend sources: a run whose inputs already passed
+        # replays without calling Stripe.
+        run: ./scripts/validate.sh run backend#test:stripe-contracts
 
   build:
     name: Build Frontend
@@ -302,30 +248,22 @@ jobs:
           key: angular-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             angular-build-${{ runner.os }}-
-      - name: Build frontend with stats
+      - name: Build frontend with stats and check bundle size
         id: build_frontend
-        working-directory: ./frontend
-        run: pnpm build --stats-json
+        # frontend#build:ci runs `pnpm build --stats-json` and size-limit. A
+        # cache hit restores browser-stats.json and the size-limit report.
+        run: ./scripts/validate.sh run frontend#build:ci
         env:
           # Use placeholder values for CI build validation
           CONVEX_URL: https://placeholder.convex.cloud
-      - name: Create reports directory
-        run: mkdir -p reports
-      - name: Run size-limit
-        id: size_limit
-        working-directory: ./frontend
-        run: pnpm exec size-limit --json > ../reports/bundle-size.json
-        env:
-          CHROMIUM_EXECUTABLE_PATH: ''
-          PUPPETEER_EXECUTABLE_PATH: ''
       - name: Upload bundle analysis
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-analysis
           path: |
-            frontend/dist/frontend/stats.json
-            reports/bundle-size.json
+            frontend/dist/frontend/browser-stats.json
+            frontend/reports/bundle-size.json
           retention-days: 1
       - name: Report bundle size
         if: always()
@@ -336,20 +274,16 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "## Bundle Size Analysis" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "- size-limit outcome: \`${{ steps.size_limit.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -s reports/bundle-size.json ]; then
+          if [ -s frontend/reports/bundle-size.json ]; then
             echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat reports/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
+            cat frontend/reports/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "size-limit did not produce a JSON report. See the 'Run size-limit' step logs." >> "$GITHUB_STEP_SUMMARY"
+            echo "size-limit did not produce a JSON report. See the build step logs." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   storybook:
     name: Build Storybook
-    needs: [tested-tree]
-    if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -370,8 +304,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Build Storybook
-        working-directory: ./frontend
-        run: pnpm build-storybook
+        run: ./scripts/validate.sh run frontend#build-storybook
         env:
           CONVEX_URL: https://placeholder.convex.cloud
 
@@ -411,15 +344,32 @@ jobs:
     # Isolated on 4 vCPU is slower than the self-hosted box; give headroom over
     # the old 15-min ceiling. Tune down once real durations are known.
     timeout-minutes: 30
-    needs: [tested-tree, e2e-check]
-    # `!cancelled()` because the implicit success() fails while `tested-tree`
-    # is skipped, which is every run except develop pushes.
-    if: ${{ !cancelled() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+    needs: [e2e-check]
+    if: ${{ needs.e2e-check.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     # Never expose production environment secrets to pull_request workflows.
     # PR E2E runs always use development secrets; production is only for direct main pushes.
     environment:
       name: ${{ github.event_name == 'pull_request' && 'development' || github.ref_name == 'main' && 'production' || 'development' }}
       deployment: false
+    env:
+      # Empty for a whole-suite run. An ordinary PR sets it, and scripts/e2e.ts
+      # then runs Chromium plus the @smoke tests on Mobile Chrome; the merge
+      # queue covers WebKit and Mobile Safari. turbo.json hashes it, so a
+      # reduced run never replays as a full one.
+      E2E_GREP: ${{ needs.e2e-check.outputs.grep }}
+      # Safety defaults: E2E must target a local ephemeral Convex backend.
+      # e2e.ts will replace these with per-run ephemeral ports.
+      CONVEX_URL: http://127.0.0.1:3210
+      CONVEX_SITE_URL: http://127.0.0.1:3211
+      # Two browsers leave CPU for the local Convex backend. Running four
+      # workers on a four-vCPU runner caused backend timeouts, 503s, and
+      # session-initialization retries under load.
+      PW_WORKERS: '2'
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM: ${{ secrets.SMTP_FROM }}
 
     steps:
       - name: Checkout code
@@ -433,13 +383,36 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
 
+      - name: Enable Angular build cache on CI
+        # build:e2e runs `ng build`, whose cache the CLI disables under CI by
+        # default. This edits frontend/angular.json, which the E2E task hashes,
+        # so it runs before the replay attempt on every run.
+        working-directory: ./frontend
+        run: pnpm exec ng config cli.cache.environment all
+
+      - name: Replay a cached E2E result
+        id: replay
+        # A cache hit replays the passing log without running anything. On a
+        # miss (or an artifact whose signature does not match), E2E_REPLAY_ONLY
+        # makes scripts/e2e.ts exit at once, and the steps below install the
+        # browsers and run the suite.
+        run: |
+          if E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
+            echo "replayed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No cached pass for these inputs; running the suite."
+            echo "replayed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Resolve Playwright version
         # Cache key for the browser cache — the installed CLI version determines
         # the browser revisions, so keying on it invalidates on a Playwright bump.
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
         id: pw
         run: echo "version=$(pnpm --filter frontend exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browser cache
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
         id: pw-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -447,22 +420,14 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
       - name: Install Playwright browsers
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
         working-directory: ./frontend
         # On a cache hit only the OS deps need (re)installing; on a miss, download
         # the browsers too. --with-deps handles the apt packages either way.
         run: pnpm exec playwright install --with-deps chromium webkit
 
-      - name: Enable Angular build cache on CI
-        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
-        # build:e2e runs `ng build`, whose cache the CLI disables under CI by
-        # default. Enable it for this job so the restored .angular/cache is used.
-        working-directory: ./frontend
-        run: pnpm exec ng config cli.cache.environment all
-
       - name: Restore Angular build cache
-        # Skipped with the tests: without a build, the post step would save a
-        # stale restored cache under the new lockfile key.
-        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: frontend/.angular/cache
@@ -471,28 +436,11 @@ jobs:
             angular-e2e-${{ runner.os }}-
 
       - name: Run E2E tests
-        # On an already-tested develop push this job only refreshes the
-        # Playwright browser cache above.
-        if: ${{ needs.tested-tree.outputs.already_tested != 'true' }}
-        # E2E_GREP is empty for a whole-suite run. An ordinary PR sets it and
-        # runs on Chromium plus the @smoke tests on Mobile Chrome; the merge
-        # queue covers WebKit and Mobile Safari.
-        run: npx tsx scripts/e2e.ts --build ${E2E_GREP:+--project=chromium "--project=Mobile Chrome" --grep "${E2E_GREP}"}
-        env:
-          E2E_GREP: ${{ needs.e2e-check.outputs.grep }}
-          # Safety defaults: E2E must target a local ephemeral Convex backend.
-          # e2e.ts will replace these with per-run ephemeral ports.
-          CONVEX_URL: http://127.0.0.1:3210
-          CONVEX_SITE_URL: http://127.0.0.1:3211
-          # Two browsers leave CPU for the local Convex backend. Running four
-          # workers on a four-vCPU runner caused backend timeouts, 503s, and
-          # session-initialization retries under load.
-          PW_WORKERS: '2'
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        if: ${{ steps.replay.outputs.replayed != 'true' }}
+        # Runs the frontend#test:e2e:full Turborepo task: build with the E2E
+        # config, start a local Convex backend, run Playwright. The second
+        # argument is validate.sh's timeout in seconds, inside the job's 30.
+        run: ./scripts/validate.sh e2e 1680
 
       - name: Upload E2E logs (failure)
         if: ${{ failure() }}
@@ -505,7 +453,7 @@ jobs:
           retention-days: 3
 
       - name: Upload HTML report
-        if: ${{ !cancelled() && needs.tested-tree.outputs.already_tested != 'true' }}
+        if: ${{ !cancelled() && steps.replay.outputs.replayed != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report

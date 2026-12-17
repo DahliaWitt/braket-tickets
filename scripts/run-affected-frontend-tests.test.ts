@@ -7,6 +7,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 
 import {
   assertSafeGitRef,
+  commandsForPlan,
   EXTRA_RELATED_FILES_BY_ASSET,
   extractAngularAssetReferences,
   isGlobalFrontendTestTrigger,
@@ -527,6 +528,57 @@ function collectFilesRecursively(
   }
   return results;
 }
+
+describe('commandsForPlan', () => {
+  const repoRoot = '/repo';
+
+  it('runs nothing in skip mode', () => {
+    expect(
+      commandsForPlan({mode: 'skip', reason: 'docs only'}, repoRoot),
+    ).toEqual([]);
+  });
+
+  it('runs the cached coverage task in full mode', () => {
+    expect(
+      commandsForPlan({mode: 'full', reason: 'merge queue'}, repoRoot),
+    ).toEqual([
+      {
+        command: path.join(repoRoot, 'scripts', 'validate.sh'),
+        args: ['run', 'frontend#test:coverage'],
+        cwd: repoRoot,
+      },
+    ]);
+  });
+
+  it('runs pretest and then vitest related in related mode', () => {
+    const frontendDir = path.join(repoRoot, 'frontend');
+    expect(
+      commandsForPlan(
+        {
+          mode: 'related',
+          reason: 'scoped change',
+          files: ['src/app/a.ts', 'src/app/b.ts'],
+        },
+        repoRoot,
+      ),
+    ).toEqual([
+      {command: 'pnpm', args: ['run', 'pretest'], cwd: frontendDir},
+      {
+        command: 'pnpm',
+        args: [
+          'exec',
+          'vitest',
+          'related',
+          'src/app/a.ts',
+          'src/app/b.ts',
+          '--run',
+          '--passWithNoTests',
+        ],
+        cwd: frontendDir,
+      },
+    ]);
+  });
+});
 
 describe('repository drift guards', () => {
   it('tracks every frontend spec that reads files from disk via fs', () => {
