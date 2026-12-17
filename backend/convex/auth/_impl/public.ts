@@ -7,6 +7,8 @@ import {
   getSocialSignupCompletionRequired,
 } from '../../lib/better_auth';
 import {adapterFindOne} from '../../lib/better_auth_adapter';
+import {hasConfiguredCriticalEmailCredentials} from '../../lib/email_delivery_mode';
+import {isTestEnvironment} from '../../lib/environment';
 import type {AdminAuditAction} from '../../lib/admin_audit_actions';
 import {
   findConflictingEmailOwner,
@@ -511,6 +513,15 @@ export async function requestEmailChangeHandler(
       existingBetterAuthUserId !== appUser.betterAuthUserId)
   ) {
     return await fail('Email address already in use');
+  }
+
+  // Better Auth 1.7 runs sendChangeEmailConfirmation inside
+  // runInBackgroundOrAwait, which logs and swallows thrown errors instead of
+  // rejecting auth.api.changeEmail. Fail closed before patching pendingEmail
+  // when critical email delivery is unconfigured so pendingEmail never gets
+  // stuck with a false verification_queued audit entry.
+  if (!isTestEnvironment() && !hasConfiguredCriticalEmailCredentials()) {
+    return await fail('Email change is currently unavailable');
   }
 
   await ctx.db.patch('users', userId, {

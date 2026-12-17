@@ -290,7 +290,7 @@ expected nor required. If linking or unlinking fails:
    the frontend, so a confirmation-page error can be a false negative while
    the `account.provider.linked` audit row already exists.
 
-Unlinking records the audit action `account.provider.unlinked`. If the UI reports success but the audit trail never appears, investigate the audit path as a second problem.
+Unlinking records the audit action `account.provider.unlinked`. Better Auth 1.7 enforces session freshness (`SESSION_NOT_FRESH`, default 24-hour `freshAge` from `session.createdAt`, which sliding refreshes do not reset) on `unlinkAccount`; sessions older than 24 hours receive `Please sign in again before removing this login method.` and must sign out and back in before disconnecting a provider. If the UI reports success but the audit trail never appears, investigate the audit path as a second problem.
 
 If a user reports landing on the site root (or the default `/confirm/*` path) instead of their expected page after linking or verification, the requested `callbackURL` resolved to an origin outside the frontend allowlist and was replaced with the safe fallback. This is by design: `sanitizeFrontendCallbackUrl` in `backend/convex/lib/better_auth.ts` only permits same-origin/relative paths (plus trusted local-dev origins) and rejects protocol-relative, absolute-external, and backslash-obfuscated values (e.g. `/\evil.com`) to prevent open redirects. In production only `SITE_URL` is trusted, so any localhost/other-origin callbackURL falls back — not a bug.
 

@@ -250,7 +250,7 @@ export async function seedUserAndGetTokensImpl(
   // test fixtures attach tickets and roles to the same user the browser
   // will resolve after login.
   let userId: Id<'users'>;
-  if (betterAuthUserId !== undefined) {
+  if (betterAuthUserId !== undefined && authEmailVerified) {
     const syncResult: {userId: Id<'users'>} = await ctx.runMutation(
       internal.auth.sync.syncUser,
       {
@@ -262,7 +262,8 @@ export async function seedUserAndGetTokensImpl(
     );
     userId = syncResult.userId;
   } else {
-    // Fallback for unexpected Better Auth adapter failures during test seeding.
+    // Fallback for unverified test users (syncUser intentionally rejects
+    // unverified identities) and unexpected Better Auth adapter failures.
     const existingUser = await ctx.runQuery(
       internal.testing.users._getByEmailInternal,
       {email},
@@ -274,6 +275,9 @@ export async function seedUserAndGetTokensImpl(
         {
           email,
           name: displayName,
+          ...(betterAuthUserId !== undefined
+            ? {betterAuthUserId, authEmailVerified}
+            : {}),
         },
       )) as Id<'users'>;
     } else {

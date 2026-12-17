@@ -307,12 +307,13 @@ export class AuthService implements ConvexAuthProvider {
    * guards can decide the common cases without awaiting the async
    * `getSession()` round-trip.
    *
-   * Reads through the crossDomain plugin's own client actions —
-   * `getCookie()` (serialized non-expired cookies, `''` when none is usable)
-   * and `getSessionData()` (the cached `/get-session` snapshot, `null` for
-   * `{}`/corrupt) — so the peek can never disagree with what the plugin would
-   * actually send on a request. `getCookie() !== ''` mirrors the plugin's own
-   * expiry filter, so an all-expired credential provably reads as logged out.
+   * Reads through the crossDomain plugin's own client actions,
+   * `getCookie()` (serialized non-expired cookies) and `getSessionData()`
+   * (the cached `/get-session` snapshot, `null` for `{}`/corrupt), so the peek
+   * never disagrees with what the plugin sends on a request. Checking
+   * `hasSessionTokenCookie(client.getCookie())` requires a non-empty
+   * `.session_token` value, so cleared `Max-Age=0` cookies and non-session
+   * sibling cookies (such as `dont_remember=`) read as logged out.
    *
    * Only meaningful in crossDomain mode. In cookie/E2E mode the credential is
    * an httpOnly cookie invisible to JS, the crossDomain plugin is not

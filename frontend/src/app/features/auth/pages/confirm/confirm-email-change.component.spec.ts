@@ -147,8 +147,21 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
   });
 
-  it('should navigate to /account without claiming success when flow=email-change has no pendingEmail and no ott', async () => {
+  it('should navigate to /account without claiming success or flashing pending when flow=email-change has no pendingEmail and no ott', async () => {
     await setupComponent({flow: 'email-change'});
+    authServiceMock.user.set({});
+    await renderAndSettle();
+
+    expect(await harness.isSuccess()).toBe(false);
+    expect(await harness.isPending()).toBe(false);
+    expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
+    expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
+    expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
+  });
+
+  it('should fall back to neutral pending guidance if navigation to /account fails when flow=email-change has no pendingEmail and no ott', async () => {
+    await setupComponent({flow: 'email-change'});
+    mockRouter.navigate.mockResolvedValue(false);
     authServiceMock.user.set({});
     await renderAndSettle();
 
@@ -157,9 +170,6 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(await harness.getPendingText()).toContain(
       'View your current email in Account Settings',
     );
-    expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
-    expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
-    expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
   });
 
   it('should wait for auth state before resolving a no-ott step-1 callback', async () => {

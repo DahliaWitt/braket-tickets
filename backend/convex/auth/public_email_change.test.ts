@@ -14,7 +14,7 @@ vi.mock('../lib/better_auth_adapter', async () => {
   };
 });
 
-import {convexTest} from '../setup.testing';
+import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {authComponent} from '../lib/better_auth';
@@ -484,6 +484,65 @@ describe('Email Change (Better Auth)', () => {
 
     const appUser = await t.run(async (ctx) => await ctx.db.get(requesterId));
     expect(appUser?.pendingEmail).toBeUndefined();
+  });
+
+  it('rejects email change before setting pendingEmail when critical email delivery is unconfigured', async () => {
+    const envKeys = [
+      'IS_TEST',
+      'CONVEX_CLOUD_URL',
+      'RESEND_API_KEY',
+      'EMAIL_FROM',
+      'SMTP_FROM',
+      'SMTP_USER',
+      'SMTP_PASS',
+    ] as const;
+    const env = snapshotEnv(envKeys);
+    try {
+      const t = convexTest();
+      const requesterId = (await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
+          name: 'Requester',
+          email: 'requester@example.com',
+        },
+      )) as Id<'users'>;
+
+      const changeEmailMock = vi.fn();
+      vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+        auth: {api: {changeEmail: changeEmailMock}} as never,
+        headers: new Headers(),
+      });
+
+      const asUser = t.withIdentity({
+        subject: requesterId,
+        email: 'requester@example.com',
+        name: 'Requester',
+      });
+
+      delete process.env['IS_TEST'];
+      delete process.env['CONVEX_CLOUD_URL'];
+      delete process.env['RESEND_API_KEY'];
+      delete process.env['EMAIL_FROM'];
+      delete process.env['SMTP_FROM'];
+      delete process.env['SMTP_USER'];
+      delete process.env['SMTP_PASS'];
+
+      const result = await asUser.mutation(api.auth.public.requestEmailChange, {
+        newEmail: 'fresh@example.com',
+        callbackURL: 'http://localhost:4200/confirm/email-change',
+      });
+
+      expect(result).toEqual({
+        success: false,
+        message: 'Email change is currently unavailable',
+      });
+      expect(changeEmailMock).not.toHaveBeenCalled();
+
+      const appUser = await t.run(async (ctx) => await ctx.db.get(requesterId));
+      expect(appUser?.pendingEmail).toBeUndefined();
+    } finally {
+      restoreEnv(envKeys, env);
+    }
   });
 
   it('blocks trigger sync when old email matches multiple app users', async () => {

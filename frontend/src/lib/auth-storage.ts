@@ -4,11 +4,14 @@ import {isRecord} from '@shared/type-guards';
  * Storage prefix for the Better Auth crossDomain client plugin.
  *
  * The plugin persists two localStorage keys under this prefix:
- *   - `${prefix}_cookie`       — the session credential (a JSON cookie map).
+ *   - `${prefix}_cookie`       : the session credential (a JSON cookie map).
  *                                In crossDomain mode the request runs with
  *                                `credentials: "omit"`, so this value *is* the
  *                                credential, sent as a `Better-Auth-Cookie`
- *                                header. On logout the plugin sets it to `{}`.
+ *                                header. On logout, `crossDomainClient` clears
+ *                                it to `{}` before the request and then records
+ *                                empty `Max-Age=0` keys from the sign-out
+ *                                response.
  *   - `${prefix}_session_data` — the cached `/get-session` response snapshot
  *                                (`{ user, session }` or `{}`/absent).
  *

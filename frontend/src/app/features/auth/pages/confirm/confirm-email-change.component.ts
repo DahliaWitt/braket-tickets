@@ -200,13 +200,17 @@ export class ConfirmEmailChangeComponent {
         // cookie is present, so step 2 returns without an ott once
         // user.onUpdate has cleared pendingEmail. Because the public
         // `flow=email-change` query param is not proof of completion on its
-        // own (e.g. a canceled request or manually visited URL), send the
-        // user to /account without claiming success.
-        this.pendingDescription.set(
-          'No pending email change found. View your current email in Account Settings.',
-        );
-        this.state.set('pending');
-        void this.navigateToAccount();
+        // own (e.g. a canceled request or manually visited URL), navigate to
+        // /account without claiming success and stay in loading unless
+        // navigation fails.
+        void this.navigateToAccount().then((navigated) => {
+          if (!navigated) {
+            this.pendingDescription.set(
+              'No pending email change found. View your current email in Account Settings.',
+            );
+            this.state.set('pending');
+          }
+        });
       } else {
         this.showMissingTokenError();
       }
@@ -243,13 +247,17 @@ export class ConfirmEmailChangeComponent {
     }
   }
 
-  private async navigateToAccount(): Promise<void> {
+  private async navigateToAccount(): Promise<boolean> {
     if (untracked(() => this.redirectHandled())) {
-      return;
+      return true;
     }
 
     this.redirectHandled.set(true);
-    await this.router.navigate(['/account']);
+    try {
+      return await this.router.navigate(['/account']);
+    } catch {
+      return false;
+    }
   }
 
   private showMissingTokenError(): void {

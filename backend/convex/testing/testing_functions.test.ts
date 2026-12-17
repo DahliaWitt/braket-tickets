@@ -235,6 +235,39 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
     });
     expect(adapterUpdateOneMock).not.toHaveBeenCalled();
   });
+
+  it('seeds a brand-new unverified user without failing syncUser when verifyBetterAuth is false', async () => {
+    const t = convexTest();
+    adapterFindOneMock.mockResolvedValue({
+      _id: 'ba-new-unverified-id',
+      emailVerified: false,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          user: {id: 'ba-new-unverified-id', emailVerified: false},
+        }),
+        {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        },
+      ),
+    );
+
+    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: 'brand-new-unverified@example.com',
+      password: 'Password123!',
+      name: 'New Unverified',
+      verifyBetterAuth: false,
+    });
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.get('users', result.userId);
+      expect(user?.betterAuthUserId).toBe('ba-new-unverified-id');
+      expect(user?.authEmailVerified).toBe(false);
+    });
+    expect(adapterUpdateOneMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('testing/users.makeUserVetted', () => {
