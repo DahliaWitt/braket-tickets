@@ -131,6 +131,7 @@ pnpm convex run --prod orders/core:repairHeldInventoryCount '{"eventId":"<event_
 - `state = completed` + tickets exist: fulfillment succeeded
 - `state = completed` + no tickets: treat as a backend bug, investigate immediately
 - `state = released` + `late_payment_after_release` event exists: late payment was rejected and should auto-refund
+  - The reason is in the Convex logs as `Late payment for <kind> order <order_id> could not be completed`, logged under `orders` by `prepareStripeOrderSettlementHandler` in `backend/convex/orders/_impl/core_handlers.ts`. A warning is a known rejection. An error is an unexpected failure in completion: treat it as a backend bug.
 - `state = open` + Stripe paid: sync/webhook likely failed to finish completion
 
 ### Resolution
