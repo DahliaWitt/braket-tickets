@@ -10,7 +10,7 @@
     "build": "npx tsx ../scripts/with-env.ts tsx ./scripts/run-ng-with-runtime.ts build",
     "build:ci": "pnpm build --stats-json && mkdir -p reports && size-limit --json > reports/bundle-size.json",
     "build:preview": "npx tsx ../scripts/with-env.ts sh -c 'tsx ../scripts/build-docs-manifest.ts && tsx ./scripts/run-ng-with-runtime.ts build --configuration=preview'",
-    "build:e2e": "npx tsx ../scripts/with-env.ts sh -c 'tsx ../scripts/build-docs-manifest.ts && NG_CACHE_DIR=.angular/cache-e2e tsx ./scripts/run-ng-with-runtime.ts build --configuration=e2e'",
+    "build:e2e": "npx tsx ../scripts/with-env.ts sh -c 'NG_CACHE_DIR=.angular/cache-e2e tsx ./scripts/run-ng-with-runtime.ts build --configuration=e2e'",
     "watch": "npx tsx ../scripts/with-env.ts sh -c 'tsx scripts/sync-help-center-shipping.ts && concurrently \"tsx scripts/sync-help-center-shipping.ts --watch\" \"tsx ./scripts/run-ng-with-runtime.ts build --watch --configuration=development\"'",
     "screenshot": "tsx scripts/capture-screenshot.ts",
     "pretest": "tsx scripts/sync-help-center-shipping.ts",

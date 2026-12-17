@@ -332,14 +332,15 @@ The `lint` job runs these checks as Turborepo tasks:
 `./scripts/validate.sh lint` runs these package scripts in parallel and fails
 on the first one that fails. `pnpm lint` runs the same set without the cache:
 
-| Script                   | Scope                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                            |
-| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`) |
-| `lint:other`             | Everything else under the repo root, AST-only                                    |
-| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                   |
-| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                      |
-| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                              |
+| Script                   | Scope                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                                                 |
+| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`)                      |
+| `lint:other`             | Everything else under the repo root, AST-only                                                         |
+| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                                        |
+| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                                           |
+| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                                                   |
+| `build:docs-manifest`    | Builds the help-center manifest; fails on malformed frontmatter in `docs/` or `frontend/public/docs/` |
 
 All three ESLint scopes use the single root `eslint.config.mjs`. Each ESLint
 process builds at most one TypeScript program, so the parallel run does not

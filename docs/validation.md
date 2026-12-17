@@ -91,19 +91,19 @@ Every mode runs its checks as Turborepo tasks, in parallel, and stops at the
 first failure. The exceptions are `affected` and the E2E step of `all`: they
 pick specs from the git diff, so they always run.
 
-| Mode        | What it runs                                                                          |
-| ----------- | ------------------------------------------------------------------------------------- |
-| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary and event-time drift checks |
-| `fast`      | Staged-scope realtime guard + typecheck(s)                                            |
-| `typecheck` | Typecheck for every package                                                           |
-| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                  |
-| `build`     | Frontend production build                                                             |
-| `e2e`       | Full E2E suite against an E2E build (cached)                                          |
-| `affected`  | Affected E2E tests only                                                               |
-| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness              |
-| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                   |
-| `full`      | core + full E2E suite                                                                 |
-| `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`       |
+| Mode        | What it runs                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary, event-time drift and docs frontmatter checks |
+| `fast`      | Staged-scope realtime guard + typecheck(s)                                                              |
+| `typecheck` | Typecheck for every package                                                                             |
+| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                                    |
+| `build`     | Frontend production build                                                                               |
+| `e2e`       | Full E2E suite against an E2E build (cached)                                                            |
+| `affected`  | Affected E2E tests only                                                                                 |
+| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness                                |
+| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                                     |
+| `full`      | core + full E2E suite                                                                                   |
+| `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`                         |
 
 ## Cached checks (Turborepo)
 
@@ -132,9 +132,8 @@ with the same hash, it replays the stored log instead of running again.
   validation.
 - **Full E2E suite.** `frontend#test:e2e:full` builds the app with the E2E
   config, starts a local Convex backend and runs every spec. It replays when
-  the app, specs, Playwright config, Convex functions, `shared/`, root `docs/`,
-  the E2E harness scripts and the hashed env vars are unchanged. Three things
-  follow:
+  the app, specs, Playwright config, Convex functions, `shared/`, the E2E
+  harness scripts and the hashed env vars are unchanged. Three things follow:
   - A flaky pass stays cached until an input changes. Run
     `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
   - `E2E_GREP` narrows the run to the reduced PR tier, and the task hashes it.
@@ -212,10 +211,17 @@ Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#tu
 4. Prove the inputs: make a breaking edit in each file the check reads and
    confirm `pnpm validate` reruns the check and fails.
 
-The production `build` does not run `scripts/build-docs-manifest.ts`, so
-`frontend#build` does not read the repo-root `docs/` tree. `build:e2e` does run
-it, so `frontend#test:e2e:full` hashes `$TURBO_ROOT$/docs/**`. If the production
-build starts running the manifest, add the same glob to `frontend#build`.
+No app task reads the repo-root `docs/` tree while the help center is off
+(`HELP_CENTER_ENABLED` in `frontend/src/app/features/help/help-center.config.ts`).
+The help-center manifest that `scripts/build-docs-manifest.ts` writes under
+`frontend/public/docs/` never reaches the bundle, because
+`frontend/scripts/help-center-shipping.ts` leaves `docs/` out of
+`.generated-public`. So a runbook edit reruns neither `frontend#build` nor
+`frontend#test:e2e:full`. The `//#build:docs-manifest` lint task builds the
+manifest from `docs/**` and `frontend/public/docs/**`, so malformed frontmatter
+still fails validation. If the help center turns on, add
+`$TURBO_ROOT$/docs/**` and `$TURBO_ROOT$/scripts/build-docs-manifest.ts` to the
+inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`.
 
 ## CI Structure
 

@@ -228,8 +228,6 @@
         "!**/*.spec.ts",
         "!**/*.stories.ts",
         "$TURBO_ROOT$/scripts/e2e.ts",
-        "$TURBO_ROOT$/scripts/build-docs-manifest.ts",
-        "$TURBO_ROOT$/docs/**",
         "$TURBO_ROOT$/scripts/with-env.ts",
         "$TURBO_ROOT$/scripts/lib/**",
         "$TURBO_ROOT$/convex.json",
@@ -289,6 +287,17 @@
         "@braket/shared#sources",
         "@braket/ops#sources",
         "@braket/scripts#sources"
+      ],
+      "outputs": []
+    },
+    "//#build:docs-manifest": {
+      "inputs": [
+        "docs/**",
+        "frontend/public/docs/**",
+        "!frontend/public/docs/developers/**",
+        "!frontend/public/docs/manifest.json",
+        "scripts/build-docs-manifest.ts",
+        "scripts/lib/mirror-directory.ts"
       ],
       "outputs": []
     },
