@@ -407,15 +407,67 @@ function writeGithubOutput(mode: FrontendTestPlan['mode']): void {
   fs.appendFileSync(outputPath, `mode=${mode}\n`);
 }
 
-function runPnpmCommand(args: readonly string[], cwd: string): number {
-  const result = spawnSync('pnpm', args, {
+export interface PlanCommand {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+}
+
+/**
+ * The commands a plan runs, in order. `full` runs the cached
+ * `frontend#test:coverage` Turborepo task, so a run whose inputs already
+ * passed (for example a `develop` push after its merge-queue run) replays it
+ * and restores `frontend/coverage/coverage-final.json`.
+ */
+export function commandsForPlan(
+  plan: FrontendTestPlan,
+  repoRoot: string,
+): PlanCommand[] {
+  const frontendDir = path.join(repoRoot, 'frontend');
+
+  switch (plan.mode) {
+    case 'skip':
+      return [];
+    case 'full':
+      return [
+        {
+          command: path.join(repoRoot, 'scripts', 'validate.sh'),
+          args: ['run', 'frontend#test:coverage'],
+          cwd: repoRoot,
+        },
+      ];
+    case 'related':
+      return [
+        {command: 'pnpm', args: ['run', 'pretest'], cwd: frontendDir},
+        {
+          command: 'pnpm',
+          args: [
+            'exec',
+            'vitest',
+            'related',
+            ...plan.files,
+            '--run',
+            '--passWithNoTests',
+          ],
+          cwd: frontendDir,
+        },
+      ];
+    default: {
+      const _exhaustive: never = plan;
+      return _exhaustive;
+    }
+  }
+}
+
+function runCommand({command, args, cwd}: PlanCommand): number {
+  const result = spawnSync(command, args, {
     cwd,
     stdio: 'inherit',
     env: process.env,
   });
   if (result.error) {
     process.stderr.write(
-      `[frontend-tests] Failed to run pnpm ${args.join(' ')}: ${result.error.message}\n`,
+      `[frontend-tests] Failed to run ${command} ${args.join(' ')}: ${result.error.message}\n`,
     );
     return 1;
   }
@@ -423,36 +475,13 @@ function runPnpmCommand(args: readonly string[], cwd: string): number {
 }
 
 function executePlan(plan: FrontendTestPlan, repoRoot: string): number {
-  const frontendDir = path.join(repoRoot, 'frontend');
-
-  switch (plan.mode) {
-    case 'skip':
-      return 0;
-    case 'full':
-      // Pass --coverage directly without `--`: pnpm v12 forwards a literal `--` to vitest.
-      return runPnpmCommand(['test', '--coverage'], frontendDir);
-    case 'related': {
-      const pretestStatus = runPnpmCommand(['run', 'pretest'], frontendDir);
-      if (pretestStatus !== 0) {
-        return pretestStatus;
-      }
-      return runPnpmCommand(
-        [
-          'exec',
-          'vitest',
-          'related',
-          ...plan.files,
-          '--run',
-          '--passWithNoTests',
-        ],
-        frontendDir,
-      );
-    }
-    default: {
-      const _exhaustive: never = plan;
-      return _exhaustive;
+  for (const command of commandsForPlan(plan, repoRoot)) {
+    const status = runCommand(command);
+    if (status !== 0) {
+      return status;
     }
   }
+  return 0;
 }
 
 export function parseCliArgs(argv: readonly string[]): {

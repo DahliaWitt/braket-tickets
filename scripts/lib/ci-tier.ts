@@ -31,3 +31,27 @@ export function fullSuiteReason(context: CiEventContext): string | null {
 
   return null;
 }
+
+/**
+ * Playwright arguments for an E2E run narrowed by `E2E_GREP`, the `--grep`
+ * pattern `scripts/run-affected-e2e.ts --check-only` prints for the reduced
+ * PR tier. An empty pattern means the whole suite on every project.
+ *
+ * The reduced tier runs on Chromium, plus Mobile Chrome when the Playwright
+ * config defines it (`CI` or `ALL_BROWSERS`, see `frontend/playwright.config.ts`).
+ * WebKit and Mobile Safari wait for the merge queue.
+ */
+export function e2eTierPlaywrightArgs(
+  grep: string | undefined,
+  allBrowsers: boolean,
+): string[] {
+  if (grep === undefined || grep === '') {
+    return [];
+  }
+  return [
+    '--project=chromium',
+    ...(allBrowsers ? ['--project=Mobile Chrome'] : []),
+    '--grep',
+    grep,
+  ];
+}

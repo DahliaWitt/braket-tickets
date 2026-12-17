@@ -41,8 +41,15 @@ MODE=${1:-all}
 
 # Timeout for each long-running command (in seconds). One Turborepo run covers
 # every core check, so a cold run on a busy machine needs more than a single
-# check did.
-TIMEOUT=${2:-1200}
+# check did. `run` mode takes task names as arguments, so it reads the timeout
+# from VALIDATE_TIMEOUT instead.
+if [ "$MODE" = "run" ]; then
+  shift
+  RUN_TASKS=("$@")
+  TIMEOUT=${VALIDATE_TIMEOUT:-1200}
+else
+  TIMEOUT=${2:-1200}
+fi
 
 cd "$PROJECT_ROOT"
 
@@ -290,9 +297,17 @@ case "$MODE" in
   fast)
     validate_fast || exit 1
     ;;
+  run)
+    if [ "${#RUN_TASKS[@]}" -eq 0 ]; then
+      print_error "run mode needs at least one Turborepo task"
+      exit 1
+    fi
+    run_turbo_step "Turborepo tasks: ${RUN_TASKS[*]}" "${RUN_TASKS[@]}" || exit 1
+    ;;
   *)
     print_error "Unknown mode: $MODE"
     echo "Usage: $0 [lint|typecheck|test|build|e2e|affected|all|core|full|fast] [timeout_seconds]"
+    echo "       $0 run <turbo-task>...   (timeout from VALIDATE_TIMEOUT)"
     echo ""
     echo "Modes:"
     echo "  lint       - Run lint tasks only"
@@ -305,6 +320,7 @@ case "$MODE" in
     echo "  core       - Run lint + typecheck + tests + build + Convex codegen freshness"
     echo "  full       - Run core + the full E2E suite"
     echo "  fast       - Run staged-scope realtime guard + typecheck(s)"
+    echo "  run        - Run the named Turborepo tasks (used by CI)"
     exit 1
     ;;
 esac
