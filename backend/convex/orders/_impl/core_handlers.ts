@@ -16,6 +16,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {getAppErrorCode} from '../../lib/errors';
 import {logger} from '../../lib/logger';
 import {
   completePrimaryOrderState,
@@ -822,15 +823,6 @@ export async function prepareStripeOrderSettlementHandler(
   try {
     await ctx.runMutation(internal.orders.core.completeReleasedOrder, args);
   } catch (error: unknown) {
-    // Every failure ends in a refund, including an unexpected one. Log the
-    // cause so a bug in completion is not mistaken for an ordinary late
-    // payment.
-    logger.warn(
-      'orders',
-      `Late payment for ${order.kind} order ${args.orderId} could not be completed; refunding`,
-      error,
-    );
-
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
       orderId: args.orderId,
       stripePaymentIntentId: args.stripePaymentIntentId,
@@ -840,6 +832,18 @@ export async function prepareStripeOrderSettlementHandler(
     const outcome = lateInvalid.alreadyRefunded
       ? ('already_refunded' as const)
       : ('refund_required' as const);
+
+    // Every failure ends in a refund, including an unexpected one. A known
+    // rejection (an app error such as "listing no longer available") is a
+    // warning. Anything else is a fault in completion and is logged as an
+    // error so it is not lost among ordinary late payments.
+    const logMessage = `Late payment for ${order.kind} order ${args.orderId} could not be completed (${outcome})`;
+    if (getAppErrorCode(error) === null) {
+      logger.error('orders', logMessage, error);
+    } else {
+      logger.warn('orders', logMessage, error);
+    }
+
     return {
       ...toCheckoutStatus(lateInvalid.order),
       outcome,

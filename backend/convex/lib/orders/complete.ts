@@ -43,9 +43,11 @@ async function enqueueTicketEmailForOrder(
  * Opt-in for completing a released (expired) order. Completion writes before
  * its last step that can throw, and the settlement path turns a failed
  * completion of a released order into a refund that still commits. Passing
- * this value asserts that a throw rolls back every write made here: the
- * caller is `internal.orders.core.completeReleasedOrder`, which other
- * mutations reach only through `ctx.runMutation` (a sub-transaction).
+ * this value asserts that a throw rolls back every write made here. The
+ * one caller that does is the `internal.orders.core.completeReleasedOrder`
+ * mutation, which the settlement path invokes with `ctx.runMutation` (a
+ * sub-transaction). The type only makes the opt-in explicit; it cannot
+ * check that the caller really rolls back.
  */
 export type ReleasedOrderCompletion = 'caller-rolls-back-on-throw';
 
