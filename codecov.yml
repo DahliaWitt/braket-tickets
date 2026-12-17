@@ -2,19 +2,24 @@
 # Docs: https://docs.codecov.com/docs/codecov-yaml
 
 codecov:
-  require_ci_to_pass: true
+  # With `true`, Codecov holds its statuses until every CI check passes, so a
+  # skipped or pending job meant no `codecov/*` status was ever posted.
+  require_ci_to_pass: false
 
 coverage:
   status:
+    # Compare against the base commit and allow 1% of noise. The absolute
+    # floors (70% convex, 60% frontend) are enforced by the Vitest thresholds
+    # in backend/vitest.config.ts and frontend/vitest.config.ts.
     project:
-      # Backend (Convex) — matches vitest.config.ts thresholds
       convex:
-        target: 70%
+        target: auto
+        threshold: 1%
         flags:
           - convex
-      # Frontend (Angular) — matches frontend/vitest.config.ts thresholds
       frontend:
-        target: 60%
+        target: auto
+        threshold: 1%
         flags:
           - frontend
     patch:
@@ -33,19 +38,21 @@ flags:
     carryforward: true
 
 comment:
-  layout: "condensed_header, condensed_files, condensed_footer"
-  require_changes: true
+  layout: 'condensed_header, condensed_files, condensed_footer'
+  # Comment only when project coverage drops past the threshold above, not
+  # every time a PR leaves a few changed lines uncovered.
+  require_changes: 'coverage_drop'
   require_base: false
   require_head: true
 
 ignore:
-  - "backend/convex/_generated/**"
-  - "backend/convex/testing/**"
-  - "frontend/src/test-setup.ts"
-  - "**/*.test.ts"
-  - "**/*.spec.ts"
-  - "**/*.config.ts"
-  - "**/index.ts"
-  - "node_modules/**"
-  - "scripts/**"
-  - "reports/**"
+  - 'backend/convex/_generated/**'
+  - 'backend/convex/testing/**'
+  - 'frontend/src/test-setup.ts'
+  - '**/*.test.ts'
+  - '**/*.spec.ts'
+  - '**/*.config.ts'
+  - '**/index.ts'
+  - 'node_modules/**'
+  - 'scripts/**'
+  - 'reports/**'
