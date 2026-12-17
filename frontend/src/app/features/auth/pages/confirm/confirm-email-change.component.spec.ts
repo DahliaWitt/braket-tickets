@@ -20,6 +20,7 @@ describe('ConfirmEmailChangeComponent', () => {
   };
   let authServiceMock: {
     handleOAuthCallback: ReturnType<typeof vi.fn>;
+    refreshSessionFromServer: ReturnType<typeof vi.fn>;
     authInitialized: ReturnType<typeof signal<boolean>>;
     isAuthenticated: ReturnType<typeof signal<boolean>>;
     user: ReturnType<
@@ -49,6 +50,7 @@ describe('ConfirmEmailChangeComponent', () => {
     };
     authServiceMock = {
       handleOAuthCallback: vi.fn().mockResolvedValue(undefined),
+      refreshSessionFromServer: vi.fn().mockResolvedValue(undefined),
       authInitialized: signal(true),
       isAuthenticated: signal(true),
       user: signal(null),
@@ -115,7 +117,7 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(await harness.getPendingText()).toContain('Request confirmed');
   });
 
-  it('should show pending when the current-inbox callback returns without an ott', async () => {
+  it('should show neutral pending guidance when flow=email-change returns without an ott while unauthenticated', async () => {
     await setupComponent({flow: 'email-change'});
     authServiceMock.isAuthenticated.set(false);
     authServiceMock.user.set(null);
@@ -123,8 +125,49 @@ describe('ConfirmEmailChangeComponent', () => {
 
     expect(await harness.isPending()).toBe(true);
     expect(await harness.isError()).toBe(false);
-    expect(await harness.getPendingText()).toContain('If you just confirmed');
+    expect(await harness.getPendingText()).toContain(
+      'check your new inbox for the final verification link',
+    );
+    expect(await harness.getPendingText()).toContain(
+      'your email has been updated',
+    );
     expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
+  });
+
+  it('should show pending when flow=email-change returns without an ott and pendingEmail is still set', async () => {
+    await setupComponent({flow: 'email-change'});
+    authServiceMock.user.set({pendingEmail: 'new-email@example.com'});
+    await renderAndSettle();
+
+    expect(await harness.isPending()).toBe(true);
+    expect(await harness.isSuccess()).toBe(false);
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+    expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
+  });
+
+  it('should navigate to /account without claiming success or flashing pending when flow=email-change has no pendingEmail and no ott', async () => {
+    await setupComponent({flow: 'email-change'});
+    authServiceMock.user.set({});
+    await renderAndSettle();
+
+    expect(await harness.isSuccess()).toBe(false);
+    expect(await harness.isPending()).toBe(false);
+    expect(authServiceMock.refreshSessionFromServer).not.toHaveBeenCalled();
+    expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
+    expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
+  });
+
+  it('should fall back to neutral pending guidance if navigation to /account fails when flow=email-change has no pendingEmail and no ott', async () => {
+    await setupComponent({flow: 'email-change'});
+    mockRouter.navigate.mockResolvedValue(false);
+    authServiceMock.user.set({});
+    await renderAndSettle();
+
+    expect(await harness.isSuccess()).toBe(false);
+    expect(await harness.isPending()).toBe(true);
+    expect(await harness.getPendingText()).toContain(
+      'View your current email in Account Settings',
+    );
   });
 
   it('should wait for auth state before resolving a no-ott step-1 callback', async () => {
@@ -233,6 +276,22 @@ describe('ConfirmEmailChangeComponent', () => {
     await renderAndSettle();
 
     expect(await harness.getErrorText()).toContain('Invalid email change link');
+  });
+
+  it('should show mapped error for uppercase Better Auth error codes', async () => {
+    await setupComponent({error: 'TOKEN_EXPIRED'});
+    await renderAndSettle();
+
+    expect(await harness.getErrorText()).toContain('expired');
+  });
+
+  it('should show mapped error for INVALID_USER', async () => {
+    await setupComponent({error: 'INVALID_USER'});
+    await renderAndSettle();
+
+    expect(await harness.getErrorText()).toContain(
+      'This link belongs to a different account',
+    );
   });
 
   it('should show generic fallback for unknown callback error', async () => {

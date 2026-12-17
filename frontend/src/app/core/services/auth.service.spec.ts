@@ -1288,6 +1288,22 @@ describe('AuthService', () => {
       );
     });
 
+    it('throws immediately when OTT verification returns an error payload', async () => {
+      vi.mocked(authClient.getSession).mockClear();
+      vi.mocked(authClient.$fetch).mockResolvedValue({
+        data: null,
+        error: {status: 400, message: 'Invalid token'},
+      });
+
+      await expect(
+        service.handleOAuthCallback('expired-ott', {
+          navigateOnSuccess: false,
+        }),
+      ).rejects.toThrow('Invalid token');
+
+      expect(authClient.getSession).not.toHaveBeenCalled();
+    });
+
     it.each([
       {
         blockedReason: 'provider_email_missing' as const,

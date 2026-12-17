@@ -6,6 +6,9 @@ import {
   createAuth,
   getSocialSignupCompletionRequired,
 } from '../../lib/better_auth';
+import {adapterFindOne} from '../../lib/better_auth_adapter';
+import {hasConfiguredCriticalEmailCredentials} from '../../lib/email_delivery_mode';
+import {isTestEnvironment} from '../../lib/environment';
 import type {AdminAuditAction} from '../../lib/admin_audit_actions';
 import {
   findConflictingEmailOwner,
@@ -304,10 +307,21 @@ export async function unlinkSocialAccountHandler(
 
   try {
     const {auth, headers} = await authComponent.getAuth(createAuth, ctx);
+    const accounts = await auth.api.listUserAccounts({headers});
+    const targetAccount = accounts.find(
+      (account) =>
+        account.providerId === args.provider &&
+        (!args.accountId ||
+          account.accountId === args.accountId ||
+          account.id === args.accountId),
+    );
+    if (!targetAccount) {
+      throw new Error('Account not found');
+    }
+
     await auth.api.unlinkAccount({
       body: {
-        providerId: args.provider,
-        ...(args.accountId ? {accountId: args.accountId} : {}),
+        accountId: targetAccount.id,
       },
       headers,
     });
@@ -476,6 +490,38 @@ export async function requestEmailChangeHandler(
 
   if (exactConflict) {
     return await fail('Email address already in use');
+  }
+
+  // Better Auth 1.7 returns `{status: true}` without sending mail when the
+  // target email already exists in its `user` table (for example, an
+  // unverified signup not yet synced to app `users`). Reject before setting
+  // `pendingEmail` so the account never gets stuck waiting for an email that
+  // will never arrive.
+  const existingBetterAuthUser = await adapterFindOne(ctx, {
+    model: 'user',
+    where: [{field: 'email', operator: 'eq', value: normalizedNewEmail}],
+  });
+  const existingBetterAuthUserId =
+    typeof existingBetterAuthUser?.['_id'] === 'string'
+      ? existingBetterAuthUser['_id']
+      : typeof existingBetterAuthUser?.['id'] === 'string'
+        ? existingBetterAuthUser['id']
+        : null;
+  if (
+    existingBetterAuthUser &&
+    (!appUser.betterAuthUserId ||
+      existingBetterAuthUserId !== appUser.betterAuthUserId)
+  ) {
+    return await fail('Email address already in use');
+  }
+
+  // Better Auth 1.7 runs sendChangeEmailConfirmation inside
+  // runInBackgroundOrAwait, which logs and swallows thrown errors instead of
+  // rejecting auth.api.changeEmail. Fail closed before patching pendingEmail
+  // when critical email delivery is unconfigured so pendingEmail never gets
+  // stuck with a false verification_queued audit entry.
+  if (!isTestEnvironment() && !hasConfiguredCriticalEmailCredentials()) {
+    return await fail('Email change is currently unavailable');
   }
 
   await ctx.db.patch('users', userId, {

@@ -10,7 +10,7 @@ import {
 } from './auth_error_map';
 
 /**
- * Real Better Auth 1.6.23 codes + messages, read verbatim from
+ * Real Better Auth 1.7.30 codes + messages, read verbatim from
  * node_modules/@better-auth/core/dist/error/codes.mjs. Not invented — these are
  * exactly what `APIError.from(status, BASE_ERROR_CODES.X)` produces at runtime.
  */
@@ -44,6 +44,11 @@ const BA = {
     code: 'FAILED_TO_UNLINK_LAST_ACCOUNT',
     message: "You can't unlink your last account",
     status: 'BAD_REQUEST',
+  },
+  SESSION_NOT_FRESH: {
+    code: 'SESSION_NOT_FRESH',
+    message: 'Session is not fresh',
+    status: 'FORBIDDEN',
   },
   ACCOUNT_NOT_FOUND: {
     code: 'ACCOUNT_NOT_FOUND',
@@ -176,6 +181,12 @@ describe('mapUnlinkAccountError', () => {
     expect(
       mapUnlinkAccountError(apiError(BA.FAILED_TO_UNLINK_LAST_ACCOUNT)),
     ).toBe('Cannot remove the last login method.');
+  });
+
+  it('routes SESSION_NOT_FRESH to re-authentication guidance', () => {
+    expect(mapUnlinkAccountError(apiError(BA.SESSION_NOT_FRESH))).toBe(
+      'Please sign in again before removing this login method.',
+    );
   });
 
   it('preserves the prior default for ACCOUNT_NOT_FOUND', () => {

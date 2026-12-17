@@ -1,6 +1,7 @@
 'use node';
 
 import {v} from 'convex/values';
+import {parseSetCookieHeader, type CookieAttributes} from 'better-auth/cookies';
 import type {Id} from '../_generated/dataModel';
 import {internal} from '../_generated/api';
 import type {ActionCtx} from '../_generated/server';
@@ -170,8 +171,10 @@ export async function seedUserAndGetTokensImpl(
     displayName,
   });
 
-  betterAuthUserId = getBetterAuthUserIdFromResponseBody(signUpResult.body);
-  if (betterAuthUserId !== undefined) {
+  const signUpResponseUserId = getBetterAuthUserIdFromResponseBody(
+    signUpResult.body,
+  );
+  if (signUpResponseUserId !== undefined) {
     const rawUser =
       typeof signUpResult.body === 'object' && signUpResult.body !== null
         ? (signUpResult.body as Record<string, unknown>)['user']
@@ -206,13 +209,17 @@ export async function seedUserAndGetTokensImpl(
         email,
       },
     );
+  }
 
-    // Verify BA user separately (each call gets its own execution budget)
-    const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
-    const resolvedAuthUserId = getBetterAuthRecordId(authUser);
+  // Better Auth 1.7 returns HTTP 200 with a synthetic random user.id when
+  // /sign-up/email hits an existing account, so always prefer the real
+  // Better Auth adapter record over the signup response body.
+  const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
+  const resolvedAuthUserId = getBetterAuthRecordId(authUser);
 
-    if (typeof resolvedAuthUserId === 'string') {
-      betterAuthUserId = resolvedAuthUserId;
+  if (typeof resolvedAuthUserId === 'string') {
+    betterAuthUserId = resolvedAuthUserId;
+    if (verifyBetterAuth !== false) {
       await adapterUpdateOne(ctx, {
         model: 'user',
         where: [{field: '_id', operator: 'eq', value: resolvedAuthUserId}],
@@ -222,16 +229,11 @@ export async function seedUserAndGetTokensImpl(
         },
       });
       authEmailVerified = true;
-    }
-  }
-
-  if (betterAuthUserId === undefined) {
-    const authUser = await findBetterAuthUserByEmailWithRetry(ctx, email);
-    const resolvedAuthUserId = getBetterAuthRecordId(authUser);
-    if (typeof resolvedAuthUserId === 'string') {
-      betterAuthUserId = resolvedAuthUserId;
+    } else {
       authEmailVerified = authUser?.['emailVerified'] === true;
     }
+  } else {
+    betterAuthUserId = signUpResponseUserId;
   }
 
   if (
@@ -248,7 +250,7 @@ export async function seedUserAndGetTokensImpl(
   // test fixtures attach tickets and roles to the same user the browser
   // will resolve after login.
   let userId: Id<'users'>;
-  if (betterAuthUserId !== undefined) {
+  if (betterAuthUserId !== undefined && authEmailVerified) {
     const syncResult: {userId: Id<'users'>} = await ctx.runMutation(
       internal.auth.sync.syncUser,
       {
@@ -260,7 +262,8 @@ export async function seedUserAndGetTokensImpl(
     );
     userId = syncResult.userId;
   } else {
-    // Fallback for unexpected Better Auth adapter failures during test seeding.
+    // Fallback for unverified test users (syncUser intentionally rejects
+    // unverified identities) and unexpected Better Auth adapter failures.
     const existingUser = await ctx.runQuery(
       internal.testing.users._getByEmailInternal,
       {email},
@@ -272,6 +275,9 @@ export async function seedUserAndGetTokensImpl(
         {
           email,
           name: displayName,
+          ...(betterAuthUserId !== undefined
+            ? {betterAuthUserId, authEmailVerified}
+            : {}),
         },
       )) as Id<'users'>;
     } else {
@@ -296,7 +302,9 @@ export async function seedUserAndGetTokensImpl(
     };
   }
 
-  // 4. Optional legacy path: sign in to collect auth artifacts.
+  // 4. Optional legacy path: sign in and exchange the session for a Convex JWT.
+  // Since @convex-dev/better-auth 0.13, /sign-in/email expires any previous
+  // convex_jwt cookie instead of minting a new one; /convex/token issues it.
   const signInResponse = await fetch(
     `${convexSiteUrl}/api/auth/sign-in/email`,
     {
@@ -314,19 +322,87 @@ export async function seedUserAndGetTokensImpl(
     throw new Error(`Sign-in failed: ${signInResponse.status} ${errorText}`);
   }
 
-  // Better Auth returns convex_jwt in cookie form.
-  const rawCookie = signInResponse.headers.get('set-cookie') || '';
-  const jwtMatch = rawCookie.match(
-    /(?:__Secure-)?better-auth\.convex_jwt=([^;]+)/,
-  );
-  if (!jwtMatch) {
+  const parsedCookies = new Map<string, CookieAttributes>();
+  const collectSetCookies = (response: Response) => {
+    const headers =
+      typeof response.headers.getSetCookie === 'function'
+        ? response.headers.getSetCookie()
+        : [];
+    const fallback =
+      headers.length === 0 ? response.headers.get('set-cookie') : null;
+    const rawHeaders = fallback ? [fallback] : headers;
+    for (const header of rawHeaders) {
+      for (const [name, attrs] of parseSetCookieHeader(header)) {
+        const isExpired =
+          (typeof attrs['max-age'] === 'number' && attrs['max-age'] <= 0) ||
+          attrs.value === '' ||
+          (attrs.expires instanceof Date &&
+            attrs.expires.getTime() <= Date.now());
+        if (isExpired) {
+          parsedCookies.delete(name);
+        } else {
+          parsedCookies.set(name, attrs);
+        }
+      }
+    }
+  };
+
+  collectSetCookies(signInResponse);
+
+  const sessionCookieHeader = [...parsedCookies.entries()]
+    .map(([name, attrs]) => `${name}=${attrs.value}`)
+    .join('; ');
+  if (!sessionCookieHeader) {
+    throw new Error('No session cookies returned from sign-in');
+  }
+
+  const tokenResponse = await fetch(`${convexSiteUrl}/api/auth/convex/token`, {
+    method: 'GET',
+    headers: {
+      Origin: frontendUrl,
+      Cookie: sessionCookieHeader,
+    },
+  });
+
+  if (!tokenResponse.ok) {
+    const errorText = await tokenResponse.text();
     throw new Error(
-      `No convex_jwt cookie in response. Cookies: ${rawCookie.substring(0, 200)}`,
+      `Convex token fetch failed: ${tokenResponse.status} ${errorText}`,
     );
   }
 
-  const token = jwtMatch[1];
-  const cookieStrings = rawCookie.split(/,(?=\s*(?:__Secure-|better-auth\.))/);
+  collectSetCookies(tokenResponse);
+
+  const tokenBody = (await tokenResponse.json().catch(() => null)) as {
+    token?: unknown;
+  } | null;
+  const jwtCookieEntry = [...parsedCookies.entries()].find(([name]) =>
+    /^(?:__Secure-)?better-auth\.convex_jwt$/.test(name),
+  );
+  const token =
+    typeof tokenBody?.token === 'string' && tokenBody.token.length > 0
+      ? tokenBody.token
+      : jwtCookieEntry?.[1].value;
+  if (!token) {
+    throw new Error('No convex_jwt token returned from /api/auth/convex/token');
+  }
+
+  const normalizeSameSite = (
+    value: CookieAttributes['samesite'],
+  ): 'Strict' | 'Lax' | 'None' | undefined => {
+    if (!value) return undefined;
+    switch (value.toLowerCase()) {
+      case 'strict':
+        return 'Strict';
+      case 'lax':
+        return 'Lax';
+      case 'none':
+        return 'None';
+      default:
+        return undefined;
+    }
+  };
+
   const cookies: {
     name: string;
     value: string;
@@ -336,51 +412,19 @@ export async function seedUserAndGetTokensImpl(
     sameSite?: 'Strict' | 'Lax' | 'None';
     httpOnly: boolean;
     secure: boolean;
-  }[] = [];
-
-  for (const cookieStr of cookieStrings) {
-    const parts = cookieStr.split(';');
-    const [nameValue] = parts;
-    const eqIndex = nameValue.indexOf('=');
-    if (eqIndex <= 0) continue;
-
-    const name = nameValue.substring(0, eqIndex).trim();
-    const value = nameValue.substring(eqIndex + 1).trim();
-    if (!name || !value) continue;
-
-    let path = '/';
-    let sameSite: 'Strict' | 'Lax' | 'None' | undefined;
-    let httpOnly = false;
-    let secure = false;
-
-    for (let i = 1; i < parts.length; i++) {
-      const attr = parts[i].trim();
-      const [key, val] = attr.split('=');
-      const keyLower = key?.toLowerCase();
-      if (keyLower === 'path' && val) {
-        path = val;
-      } else if (keyLower === 'samesite' && val) {
-        if (val === 'Strict' || val === 'Lax' || val === 'None') {
-          sameSite = val;
-        }
-      } else if (keyLower === 'httponly') {
-        httpOnly = true;
-      } else if (keyLower === 'secure') {
-        secure = true;
-      }
-    }
-
-    cookies.push({
+  }[] = [...parsedCookies.entries()].map(([name, attrs]) => {
+    const sameSite = normalizeSameSite(attrs.samesite);
+    return {
       name,
-      value,
+      value: attrs.value,
       domain: '127.0.0.1',
-      path,
+      path: attrs.path ?? '/',
       expires: -1,
       ...(sameSite && {sameSite}),
-      httpOnly,
-      secure,
-    });
-  }
+      httpOnly: attrs.httponly === true,
+      secure: attrs.secure === true,
+    };
+  });
 
   return {
     token,
