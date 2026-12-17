@@ -78,6 +78,8 @@ The `tested-tree` job runs only on pushes to `develop`. It compares the pushed c
 
 CI runs in full when no passed queue run has the same tree (a direct merge that bypassed the queue, or an intermediate commit of a batch), when the matching queue run skipped E2E (a change the gate ignores, such as docs, `.github/`, or `backend/convex/testing/`), or when the lookup fails for any reason. The job is `continue-on-error`, so a timeout or runner failure there also runs CI in full without failing the run. Because of this, a direct merge that skips the queue is still tested in full after it lands and cannot deploy to the preview environment until that run passes. Merge through the queue so the full suites run before the merge instead.
 
+Mergify can merge a queued PR without a queue run. When a PR is first in the queue and already up to date with `develop`, a single-step squash rule tests it in place and reuses the PR's own checks, which are the reduced tier. The `develop` queue rule in [`.github/mergify.yml`](../../.github/mergify.yml) sets `max_checks_retries: 1` to turn in-place checks off, so every PR in that lane gets a `mergify/merge-queue/*` draft PR. The side effect is one automatic retry of a failed queue check. The `deps` rule uses `merge-batch`, which Mergify never tests in place. If a PR still merges with "Checks skipped" in its Mergify queue summary, the post-merge `develop` run tests it in full.
+
 Skipped `develop` runs upload no coverage, so Codecov compares PRs against the nearest `develop` commit that has a report.
 
 ### Runner routing

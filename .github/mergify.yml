@@ -63,9 +63,11 @@ commands_restrictions:
 merge_queue:
   # CI tells a queue run from an ordinary PR by its `mergify/merge-queue/*`
   # branch (scripts/lib/ci-tier.ts) and only then runs the full suites. Mergify
-  # tests a PR in place on its own branch, with no such draft PR, when `mode` is
-  # serial and both `batch_size` and `max_parallel_checks` are 1. Do not tune
-  # the queue down to that without changing ci-tier.ts.
+  # skips that draft PR and merges on the PR's own reduced checks when it can
+  # test in place: a single-step rule that is not merge-batch, with the PR first
+  # in the queue and already up to date with develop (#409 merged this way).
+  # `max_checks_retries: 1` on the `develop` rule turns in-place checks off.
+  # Do not remove it without changing ci-tier.ts.
   mode: serial
   # Two speculative checks at a time. Each queue draft runs up to 7 CI jobs, so 5
   # drafts could need up to 35, over the public-repo 20-job cap, and queue PR CI.
@@ -139,6 +141,11 @@ queue_rules:
       min: 1
       max: 5
     batch_max_wait_time: 1 min
+    # Any value above 0 disables in-place checks, so every PR in this lane gets a
+    # `mergify/merge-queue/*` draft PR and the full suites before it merges (see
+    # the note under `merge_queue`). Side effect: a failed queue check is retried
+    # once before the PR is dequeued.
+    max_checks_retries: 1
     queue_conditions:
       - base = develop
       - -draft
