@@ -394,6 +394,8 @@ Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../..
 
 Before merge, only the Mergify merge queue (and PRs targeting `main`) runs the full frontend `--coverage` suite; merging directly through GitHub skips that pre-merge backstop and relies on the post-merge `develop` push run.
 
+Codecov reporting is set in [`codecov.yml`](../../codecov.yml). The `codecov/project/convex` and `codecov/project/frontend` statuses fail only when a flag's coverage drops more than 1% below the base commit. The patch status (80%) is informational and never fails. Codecov posts its PR comment only when project coverage drops, so a PR that leaves a few changed lines uncovered gets no comment. The absolute coverage floors are the Vitest `thresholds` in [`backend/vitest.config.ts`](../../backend/vitest.config.ts) and [`frontend/vitest.config.ts`](../../frontend/vitest.config.ts), which fail the `test` job whenever that suite runs with `--coverage` (frontend only in `full` mode).
+
 Local repro:
 
 ```bash
