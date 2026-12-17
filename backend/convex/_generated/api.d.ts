@@ -5226,6 +5226,18 @@ export declare const internal: {
         { orderId: Id<"ticket_orders">; stripeCheckoutSessionId: string },
         boolean
       >;
+      completeReleasedOrder: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          note?: string;
+          orderId: Id<"ticket_orders">;
+          stripeChargeId?: string;
+          stripeEventId?: string;
+          stripePaymentIntentId?: string;
+        },
+        null
+      >;
       expire: FunctionReference<
         "mutation",
         "internal",

@@ -4,7 +4,34 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {logger} from '../lib/logger';
+import {
+  completePrimaryOrderState,
+  completeResaleOrderState,
+} from '../lib/orders/complete';
+import {stripePool} from '../lib/resilience';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
+
+// Lets one test fail the broadcast catch-up step, which runs after primary
+// completion has written inventory, order state and tickets.
+const broadcastCatchupFailure = vi.hoisted(() => ({
+  error: null as Error | null,
+}));
+vi.mock('../lib/broadcast_catchup', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../lib/broadcast_catchup')>();
+  return {
+    ...actual,
+    scheduleBroadcastCatchup: async (
+      ...args: Parameters<typeof actual.scheduleBroadcastCatchup>
+    ) => {
+      if (broadcastCatchupFailure.error) {
+        throw broadcastCatchupFailure.error;
+      }
+      return actual.scheduleBroadcastCatchup(...args);
+    },
+  };
+});
 
 async function createUser(
   t: ReturnType<typeof convexTest>,
@@ -1846,15 +1873,35 @@ describe('orders', () => {
         status: 'refunded',
       });
 
-      const result = await t.mutation(
-        internal.orders.core.prepareStripeOrderSettlement,
-        {
-          orderId: resaleOrder.orderId,
-          stripePaymentIntentId: 'pi_resale_unfinalizable',
-          stripeChargeId: 'ch_resale_unfinalizable',
-          note: 'resale_test',
-        },
-      );
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      let result;
+      try {
+        result = await t.mutation(
+          internal.orders.core.prepareStripeOrderSettlement,
+          {
+            orderId: resaleOrder.orderId,
+            stripePaymentIntentId: 'pi_resale_unfinalizable',
+            stripeChargeId: 'ch_resale_unfinalizable',
+            note: 'resale_test',
+          },
+        );
+        // A known rejection of the late payment is a warning. Only an
+        // unexpected failure escalates to an error.
+        expect(warnSpy).toHaveBeenCalledWith(
+          'orders',
+          expect.stringContaining(resaleOrder.orderId),
+          expect.anything(),
+        );
+        expect(errorSpy).not.toHaveBeenCalledWith(
+          'orders',
+          expect.anything(),
+          expect.anything(),
+        );
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
       expect(result.outcome).toBe('refund_required');
 
       const afterRefund = await t.run(async (ctx) => ({
@@ -1910,6 +1957,225 @@ describe('orders', () => {
       // its stale hold until the stale-listing cron reopens it.
       expect(final.listing?.status).toBe('pending');
       expect(final.listing?.pendingOrderId).toBe(resaleOrder.orderId);
+    });
+
+    // The seller pays for a real order, so the resale owes them a Stripe
+    // refund that finalization queues on the stripePool workpool after the
+    // ticket transfer. Returns with the buyer's resale order expired.
+    async function setUpExpiredResaleWithPaidSeller(
+      t: ReturnType<typeof convexTest>,
+    ) {
+      const sellerId = await createUser(
+        t,
+        'Paid Seller',
+        'resale-seller-paid@example.com',
+      );
+      const primaryHolderId = await createUser(
+        t,
+        'Primary Holder',
+        'primary-holder-paid@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Buyer',
+        'resale-buyer-paid@example.com',
+      );
+      const {eventId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        resaleEnabled: true,
+      });
+
+      // Seat 1: the seller's paid ticket, listed for resale.
+      const sellerOrder = await t
+        .withIdentity({subject: sellerId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: sellerOrder.orderId,
+        stripePaymentIntentId: 'pi_resale_paid_seller',
+        stripeChargeId: 'ch_resale_paid_seller',
+        note: 'resale_test',
+      });
+      const sellerTicketId = await t.run(async (ctx) => {
+        const ticket = await ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', sellerOrder.orderId))
+          .unique();
+        return ticket!._id;
+      });
+      const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId: sellerTicketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+
+      // Seat 2: an open primary hold keeps the event sold out.
+      await t
+        .withIdentity({subject: primaryHolderId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      const resaleOrder = await t
+        .withIdentity({subject: buyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+
+      return {
+        buyerId,
+        eventId,
+        listingId,
+        resaleOrder,
+        sellerOrderId: sellerOrder.orderId,
+        sellerTicketId,
+      };
+    }
+
+    async function countQueuedSellerRefunds(
+      t: ReturnType<typeof convexTest>,
+    ): Promise<number> {
+      return await t.runInComponent('stripePool', async (ctx) => {
+        const {db} = ctx as {
+          db: {query: (table: 'work') => {collect: () => Promise<unknown[]>}};
+        };
+        return (await db.query('work').collect()).length;
+      });
+    }
+
+    it('queues the seller refund when an expired resale order with a paid seller completes', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, listingId, resaleOrder, sellerTicketId} =
+        await setUpExpiredResaleWithPaidSeller(t);
+
+      const result = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_paid_seller_ok',
+          stripeChargeId: 'ch_resale_paid_seller_ok',
+          note: 'resale_test',
+        },
+      );
+      expect(result.outcome).toBe('completed');
+
+      const after = await t.run(async (ctx) => ({
+        listing: await ctx.db.get('resale_listings', listingId),
+        sellerTicket: await ctx.db.get('tickets', sellerTicketId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+      }));
+      expect(after.listing?.status).toBe('completed');
+      expect(after.listing?.sellerRefundState).toBe('pending');
+      expect(after.sellerTicket?.status).toBe('refunded');
+      expect(after.buyerTickets).toHaveLength(1);
+      // The nested mutation's workpool write commits with the parent.
+      expect(await countQueuedSellerRefunds(t)).toBe(1);
+    });
+
+    it('rolls back the ticket transfer when an expired resale order fails after it', async () => {
+      const t = convexTest();
+      const {
+        buyerId,
+        eventId,
+        listingId,
+        resaleOrder,
+        sellerOrderId,
+        sellerTicketId,
+      } = await setUpExpiredResaleWithPaidSeller(t);
+
+      // Fail after the seller refund is really queued, so the rollback has
+      // tickets, the listing hold and a workpool item to undo.
+      const enqueueSellerRefund = stripePool.enqueueAction.bind(stripePool);
+      const enqueueSpy = vi
+        .spyOn(stripePool, 'enqueueAction')
+        .mockImplementationOnce(async (...args) => {
+          await enqueueSellerRefund(...args);
+          throw new Error('failed after queueing the seller refund');
+        });
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      let result;
+      try {
+        result = await t.mutation(
+          internal.orders.core.prepareStripeOrderSettlement,
+          {
+            orderId: resaleOrder.orderId,
+            stripePaymentIntentId: 'pi_resale_rollback',
+            stripeChargeId: 'ch_resale_rollback',
+            note: 'resale_test',
+          },
+        );
+        expect(enqueueSpy).toHaveBeenCalledTimes(1);
+        // An unexpected failure is logged as an error with its cause, so a
+        // bug-driven refund stands out from an ordinary late payment.
+        expect(errorSpy).toHaveBeenCalledWith(
+          'orders',
+          expect.stringContaining(resaleOrder.orderId),
+          expect.objectContaining({
+            message: 'failed after queueing the seller refund',
+          }),
+        );
+      } finally {
+        enqueueSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+      expect(result.outcome).toBe('refund_required');
+      expect(result.refundedAmountCents).toBe(2500);
+
+      const after = await t.run(async (ctx) => ({
+        order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
+        listing: await ctx.db.get('resale_listings', listingId),
+        sellerTicket: await ctx.db.get('tickets', sellerTicketId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+        financialEvents: await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', resaleOrder.orderId))
+          .collect(),
+        sellerFinancialEvents: await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', sellerOrderId))
+          .collect(),
+      }));
+      // The buyer is refunded, so no ticket may survive for them and the
+      // seller keeps theirs.
+      expect(after.buyerTickets).toHaveLength(0);
+      expect(after.sellerTicket?.status).toBe('valid');
+      expect(after.listing?.status).toBe('listed');
+      expect(after.listing?.pendingOrderId).toBeUndefined();
+      expect(after.listing?.buyerId).toBeUndefined();
+      // The seller is not refunded for a sale that never happened.
+      expect(await countQueuedSellerRefunds(t)).toBe(0);
+      expect(after.sellerFinancialEvents.map((event) => event.kind)).toEqual([
+        'payment_captured',
+      ]);
+      // The late-invalid refund is still recorded.
+      expect(after.order?.state).toBe('released');
+      expect(after.order?.releaseReason).toBe('late_invalid');
+      expect(after.financialEvents.map((event) => event.kind)).toEqual([
+        'late_payment_after_release',
+      ]);
     });
   });
 
@@ -2208,6 +2474,172 @@ describe('orders', () => {
     expect(completedOrder?.stripeCheckoutSessionId).toBe('cs_webhook_first');
     expect(completedOrder?.stripePaymentIntentId).toBe('pi_webhook_first');
     expect(completedOrder?.stripeChargeId).toBe('ch_webhook_first');
+  });
+
+  it('rejects a released primary order before any write unless the caller opts in', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Guard Buyer',
+      'primary-guard@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const order = await t
+      .withIdentity({subject: userId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    await expect(
+      t.run(async (ctx) =>
+        completePrimaryOrderState(ctx, {orderId: order.orderId}),
+      ),
+    ).rejects.toThrow('Released orders complete through');
+
+    const after = await t.run(async (ctx) => ({
+      order: await ctx.db.get('ticket_orders', order.orderId),
+      inventory: await ctx.db.get('event_inventory', inventoryId),
+      tickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    expect(after.order?.state).toBe('released');
+    expect(after.order?.releaseReason).toBe('expired');
+    expect(after.inventory?.soldCount).toBe(0);
+    expect(after.tickets).toHaveLength(0);
+  });
+
+  it('rejects a released resale order before any write unless the caller opts in', async () => {
+    const t = convexTest();
+    const sellerId = await createUser(
+      t,
+      'Guard Seller',
+      'resale-guard-seller@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Guard Resale Buyer',
+      'resale-guard-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      totalTickets: 1,
+      resaleEnabled: true,
+    });
+    const listingId = await createResaleListing(t, {sellerId, eventId});
+    const order = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    await expect(
+      t.run(async (ctx) =>
+        completeResaleOrderState(ctx, {orderId: order.orderId}),
+      ),
+    ).rejects.toThrow('Released orders complete through');
+
+    const after = await t.run(async (ctx) => ({
+      listing: await ctx.db.get('resale_listings', listingId),
+      buyerTickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_user_event', (q) =>
+          q.eq('userId', buyerId).eq('eventId', eventId),
+        )
+        .collect(),
+    }));
+    // The listing is not re-acquired for the released order.
+    expect(after.listing?.status).toBe('listed');
+    expect(after.listing?.pendingOrderId).toBeUndefined();
+    expect(after.buyerTickets).toHaveLength(0);
+  });
+
+  it('rolls back a late primary completion that fails after issuing tickets', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Rollback Buyer',
+      'primary-rollback@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const order = await t
+      .withIdentity({subject: userId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    broadcastCatchupFailure.error = new Error('broadcast catch-up failed');
+    let result;
+    try {
+      result = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: order.orderId,
+          stripePaymentIntentId: 'pi_primary_rollback',
+          stripeChargeId: 'ch_primary_rollback',
+          note: 'primary_rollback',
+        },
+      );
+      // Proves the failure was the injected one, which runs after inventory,
+      // order state and tickets are written.
+      expect(errorSpy).toHaveBeenCalledWith(
+        'orders',
+        expect.stringContaining(order.orderId),
+        expect.objectContaining({message: 'broadcast catch-up failed'}),
+      );
+    } finally {
+      broadcastCatchupFailure.error = null;
+      errorSpy.mockRestore();
+    }
+    expect(result.outcome).toBe('refund_required');
+    expect(result.refundedAmountCents).toBe(5000);
+
+    const after = await t.run(async (ctx) => ({
+      order: await ctx.db.get('ticket_orders', order.orderId),
+      inventory: await ctx.db.get('event_inventory', inventoryId),
+      tickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+      financialEvents: await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    // The buyer is refunded, so no ticket and no sold seat may survive.
+    expect(after.tickets).toHaveLength(0);
+    expect(after.inventory?.soldCount).toBe(0);
+    expect(after.inventory?.heldCount).toBe(0);
+    expect(after.order?.state).toBe('released');
+    expect(after.order?.releaseReason).toBe('late_invalid');
+    expect(after.financialEvents.map((event) => event.kind)).toEqual([
+      'late_payment_after_release',
+    ]);
   });
 
   it('expired-then-paid recovery: releases hold, then completing adds soldCount without re-decrementing heldCount', async () => {

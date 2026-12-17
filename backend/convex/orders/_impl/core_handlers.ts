@@ -16,6 +16,8 @@ import {
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {getAppErrorCode} from '../../lib/errors';
+import {logger} from '../../lib/logger';
 import {
   completePrimaryOrderState,
   completeResaleOrderState,
@@ -770,6 +772,27 @@ export async function releaseForPaymentFailureHandler(
   return null;
 }
 
+export async function completeReleasedOrderHandler(
+  ctx: MutationCtx,
+  args: PrepareStripeOrderSettlementArgs,
+): Promise<null> {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  const completion = {
+    ...args,
+    releasedOrder: 'caller-rolls-back-on-throw' as const,
+  };
+  if (order.kind === 'resale') {
+    await completeResaleOrderState(ctx, completion);
+  } else {
+    await completePrimaryOrderState(ctx, completion);
+  }
+  return null;
+}
+
 export async function prepareStripeOrderSettlementHandler(
   ctx: MutationCtx,
   args: PrepareStripeOrderSettlementArgs,
@@ -779,28 +802,27 @@ export async function prepareStripeOrderSettlementHandler(
     throwOrderError('INVALID_STATE', 'Order not found');
   }
 
-  try {
-    if (order.kind === 'resale') {
-      const result = await completeResaleOrderState(ctx, args);
-      return {
-        ...toCheckoutStatus(result),
-        outcome: 'completed' as const,
-      };
-    }
-
-    const result = await completePrimaryOrderState(ctx, {
-      ...args,
-    });
+  // An open order completes inline. A failure aborts this mutation, so
+  // nothing here may catch it.
+  if (order.state !== 'released') {
+    const result =
+      order.kind === 'resale'
+        ? await completeResaleOrderState(ctx, args)
+        : await completePrimaryOrderState(ctx, args);
     return {
       ...toCheckoutStatus(result),
       outcome: 'completed' as const,
     };
-  } catch (error: unknown) {
-    const currentOrder = await ctx.db.get('ticket_orders', args.orderId);
-    if (!currentOrder || currentOrder.state !== 'released') {
-      throw error;
-    }
+  }
 
+  // A released order that cannot complete is refunded, and that refund must
+  // commit. Completion therefore runs as a nested mutation: a throw rolls
+  // back every completion write (listing hold, tickets, inventory, queued
+  // seller refund) and leaves only the refund below. Keep this `try` around
+  // the nested call alone; inline writes inside it would survive a failure.
+  try {
+    await ctx.runMutation(internal.orders.core.completeReleasedOrder, args);
+  } catch (error: unknown) {
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
       orderId: args.orderId,
       stripePaymentIntentId: args.stripePaymentIntentId,
@@ -810,6 +832,18 @@ export async function prepareStripeOrderSettlementHandler(
     const outcome = lateInvalid.alreadyRefunded
       ? ('already_refunded' as const)
       : ('refund_required' as const);
+
+    // Every failure ends in a refund, including an unexpected one. A known
+    // rejection (an app error such as "listing no longer available") is a
+    // warning. Anything else is a fault in completion and is logged as an
+    // error so it is not lost among ordinary late payments.
+    const logMessage = `Late payment for ${order.kind} order ${args.orderId} could not be completed (${outcome})`;
+    if (getAppErrorCode(error) === null) {
+      logger.error('orders', logMessage, error);
+    } else {
+      logger.warn('orders', logMessage, error);
+    }
+
     return {
       ...toCheckoutStatus(lateInvalid.order),
       outcome,
@@ -820,6 +854,15 @@ export async function prepareStripeOrderSettlementHandler(
       stripeChargeId: args.stripeChargeId ?? lateInvalid.stripeChargeId,
     };
   }
+
+  const completedOrder = await ctx.db.get('ticket_orders', args.orderId);
+  if (!completedOrder) {
+    throwOrderError('INVALID_STATE', 'Completed order could not be loaded');
+  }
+  return {
+    ...toCheckoutStatus(completedOrder),
+    outcome: 'completed' as const,
+  };
 }
 
 export async function settlePaidOrderFromStripeHandler(
