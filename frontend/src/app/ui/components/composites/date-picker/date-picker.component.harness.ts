@@ -33,6 +33,18 @@ export class BraDatePickerComponentHarness extends ComponentHarness {
     return btn.hasClass(className);
   }
 
+  /** Returns true if the trigger button is marked aria-invalid. */
+  async isAriaInvalid(): Promise<boolean> {
+    const btn = await this.getTriggerButton();
+    return (await btn.getAttribute('aria-invalid')) === 'true';
+  }
+
+  /** Returns the trigger button's aria-describedby value. */
+  async getAriaDescribedBy(): Promise<string | null> {
+    const btn = await this.getTriggerButton();
+    return btn.getAttribute('aria-describedby');
+  }
+
   /** Returns true if the trigger button is disabled. */
   async isDisabled(): Promise<boolean> {
     const btn = await this.getTriggerButton();

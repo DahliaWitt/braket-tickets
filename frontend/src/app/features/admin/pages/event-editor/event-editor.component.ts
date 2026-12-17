@@ -148,9 +148,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
    * Date picker trigger styled to match `inputClasses`. The extra classes
    * undo the button defaults (fixed height, medium weight, hover tint) the
    * trigger inherits from z-button. `pr-4` puts the calendar icon at the same
-   * inset as the native time input's clock in Chromium.
+   * inset as the native time input's clock in Chromium. z-button paints a
+   * full-strength red border on aria-invalid; match the /50 that
+   * `errorClasses` gives the native inputs.
    */
-  readonly dateTriggerClasses = `${this.inputClasses} h-auto pr-4 text-base font-normal hover:bg-background`;
+  readonly dateTriggerClasses = `${this.inputClasses} h-auto pr-4 text-base font-normal hover:bg-background aria-invalid:border-destructive/50`;
 
   readonly isCreateMode = computed(() => !this.id());
 

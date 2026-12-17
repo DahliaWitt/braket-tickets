@@ -76,6 +76,8 @@ const HEIGHT_BY_SIZE: Record<
         [attr.aria-expanded]="isOpen()"
         [attr.aria-haspopup]="true"
         [attr.aria-label]="ariaLabel()"
+        [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
+        [attr.aria-describedby]="ariaDescribedBy()"
       >
         <span [class]="textClasses()">
           {{ displayText() }}
@@ -173,6 +175,13 @@ export class BraDatePickerComponent
    */
   readonly clearable = input(false, {transform: booleanAttribute});
   readonly clearLabel = input<string>('clear date');
+  /**
+   * ARIA state for the trigger button. Set these here, not as `attr.aria-*`
+   * on the host: the host is not focusable, so assistive tech never reads it.
+   */
+  readonly ariaInvalid = input(false, {transform: booleanAttribute});
+  /** Space-separated ids of the elements that describe the trigger, e.g. an error message. */
+  readonly ariaDescribedBy = input<string | null>(null);
 
   readonly dateChange = output<Date | null>();
   readonly isOpen = signal(false);

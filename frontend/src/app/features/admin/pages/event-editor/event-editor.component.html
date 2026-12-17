@@ -182,11 +182,9 @@
                     ? ' ' + errorClasses
                     : '')
                 "
-                [attr.aria-invalid]="
+                [ariaInvalid]="
                   isFieldInvalid(eventForm.date) ||
                   hasError(eventForm.date, 'pastDate')
-                    ? 'true'
-                    : null
                 "
               />
               @if (hasError(eventForm.date, 'pastDate')) {
@@ -262,10 +260,8 @@
                   dateTriggerClasses +
                   (endWindowError() ? ' ' + errorClasses : '')
                 "
-                [attr.aria-invalid]="endWindowError() ? 'true' : null"
-                [attr.aria-describedby]="
-                  endWindowError() ? 'end-window-error' : null
-                "
+                [ariaInvalid]="!!endWindowError()"
+                [ariaDescribedBy]="endWindowError() ? 'end-window-error' : null"
               />
             </div>
 
@@ -283,17 +279,28 @@
                 [class]="
                   inputClasses + (endWindowError() ? ' ' + errorClasses : '')
                 "
+                [attr.aria-invalid]="endWindowError() ? 'true' : null"
+                [attr.aria-describedby]="
+                  endWindowError() ? 'end-window-error' : null
+                "
               />
-              @if (endWindowError(); as endError) {
-                <p
-                  id="end-window-error"
-                  data-testid="end-time-error"
-                  class="text-xs text-destructive-text uppercase"
-                >
-                  {{ endError }}
-                </p>
-              }
             </div>
+
+            <!--
+              The end-window rules check end date and end time together, so the
+              message spans both columns instead of sitting under one field.
+              -mt-3 pulls it up from the grid gap to the 8px a field's own
+              message sits at.
+            -->
+            @if (endWindowError(); as endError) {
+              <p
+                id="end-window-error"
+                data-testid="end-window-error"
+                class="-mt-3 text-xs text-destructive-text uppercase md:col-span-2"
+              >
+                {{ endError }}
+              </p>
+            }
 
             <!-- Location -->
             <div class="space-y-2 md:col-span-2">

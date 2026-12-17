@@ -294,6 +294,23 @@ describe('BraDatePickerComponent', () => {
     });
   });
 
+  it('puts aria-invalid and aria-describedby on the focusable trigger', async () => {
+    fixture.componentRef.setInput('ariaInvalid', true);
+    fixture.componentRef.setInput('ariaDescribedBy', 'some-error');
+    await fixture.whenStable();
+
+    const picker = await getPicker();
+    expect(await picker.isAriaInvalid()).toBe(true);
+    expect(await picker.getAriaDescribedBy()).toBe('some-error');
+
+    fixture.componentRef.setInput('ariaInvalid', false);
+    fixture.componentRef.setInput('ariaDescribedBy', null);
+    await fixture.whenStable();
+
+    expect(await picker.isAriaInvalid()).toBe(false);
+    expect(await picker.getAriaDescribedBy()).toBeNull();
+  });
+
   describe('class routing', () => {
     @Component({
       imports: [BraDatePickerComponent],

@@ -109,8 +109,8 @@ export class EventEditorHarness extends ComponentHarness {
   private getDateError = this.locatorForOptional('[data-testid="date-error"]');
   private getTimeError = this.locatorForOptional('[data-testid="time-error"]');
   private getEndTimeInput = this.locatorFor('input#endTime');
-  private getEndTimeError = this.locatorForOptional(
-    '[data-testid="end-time-error"]',
+  private getEndWindowError = this.locatorForOptional(
+    '[data-testid="end-window-error"]',
   );
   private getTotalTicketsError = this.locatorForOptional(
     '[data-testid="totalTickets-error"]',
@@ -342,6 +342,16 @@ export class EventEditorHarness extends ComponentHarness {
     await input.blur();
   }
 
+  async getEndTimeAriaDescribedBy(): Promise<string | null> {
+    const input = await this.getEndTimeInput();
+    return input.getAttribute('aria-describedby');
+  }
+
+  async isEndTimeAriaInvalid(): Promise<boolean> {
+    const input = await this.getEndTimeInput();
+    return (await input.getAttribute('aria-invalid')) === 'true';
+  }
+
   async getEndTimeValue(): Promise<string> {
     const input = await this.getEndTimeInput();
     return input.getProperty('value');
@@ -370,8 +380,9 @@ export class EventEditorHarness extends ComponentHarness {
     await picker.clear();
   }
 
-  async getEndTimeErrorText() {
-    const error = await this.getEndTimeError();
+  /** The shared end date/time error, shown under both end fields. */
+  async getEndWindowErrorText() {
+    const error = await this.getEndWindowError();
     return error ? (await error.text()).trim() : null;
   }
 
