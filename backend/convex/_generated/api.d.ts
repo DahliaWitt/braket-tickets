@@ -2117,13 +2117,13 @@ export declare const api: {
         "mutation",
         "public",
         { token: string },
-        { status: "available" | "unavailable" }
+        { status: "available" | "unavailable" | "retry" }
       >;
       claimSignedIn: FunctionReference<
         "mutation",
         "public",
         { assignmentId: Id<"guestListAssignments"> },
-        { status: "available" | "unavailable" }
+        { status: "available" | "unavailable" | "retry" }
       >;
       getView: FunctionReference<
         "action",
@@ -2142,6 +2142,7 @@ export declare const api: {
           };
         },
         | { status: "unavailable" }
+        | { status: "retry" }
         | {
             assignment: {
               admissionGuestId?: Id<"guests">;
@@ -5117,6 +5118,7 @@ export declare const internal: {
           };
         },
         | { status: "unavailable" }
+        | { status: "retry" }
         | {
             assignment: {
               admissionGuestId?: Id<"guests">;
