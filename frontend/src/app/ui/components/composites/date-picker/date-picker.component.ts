@@ -55,13 +55,10 @@ const HEIGHT_BY_SIZE: Record<
   ],
   template: `
     <!--
-      The wrapper must be inline-level: the component host renders as
-      display:inline, and a block-level child fragments the host's inline box
-      (its border/padding classes then paint around an empty strip). An
-      inline-block also gives the absolute clear affordance a reliable
-      containing block, which an inline host does not.
+      The host is display:block (see host classes), so this wrapper can be a
+      plain block. It is the containing block for the absolute clear button.
     -->
-    <span class="relative inline-block w-full">
+    <span class="relative block w-full">
       <button
         z-button
         type="button"
@@ -80,10 +77,16 @@ const HEIGHT_BY_SIZE: Record<
         [attr.aria-haspopup]="true"
         [attr.aria-label]="ariaLabel()"
       >
-        <z-icon zType="calendar" aria-hidden="true" />
         <span [class]="textClasses()">
           {{ displayText() }}
         </span>
+        <!--
+          Trailing icon, like the native time input's clock. The clear button
+          takes this spot while it is shown.
+        -->
+        @if (!showClearButton()) {
+          <z-icon zType="calendar" aria-hidden="true" />
+        }
       </button>
       @if (showClearButton()) {
         <button
@@ -144,7 +147,15 @@ export class BraDatePickerComponent
     ElementRef<HTMLButtonElement>
   >('triggerButton', {read: ElementRef});
 
+  /**
+   * Layout classes for the host element (width, margins, grid placement).
+   * Angular also writes a static `class` attribute straight onto the host,
+   * so visual styles here would paint a second box around the trigger.
+   * Style the trigger itself with `triggerClass`.
+   */
   readonly class = input<ClassValue>('');
+  /** Visual classes for the trigger button, merged after the defaults. */
+  readonly triggerClass = input<ClassValue>('');
   readonly zType = input<BraDatePickerVariants['zType']>('outline');
   readonly zSize = input<BraDatePickerVariants['zSize']>('default');
   readonly value = model<Date | null>(null);
@@ -164,6 +175,7 @@ export class BraDatePickerComponent
 
   protected readonly classes = computed(() =>
     mergeClasses(
+      'block w-full',
       datePickerVariants({
         zSize: this.zSize(),
       }),
@@ -181,20 +193,27 @@ export class BraDatePickerComponent
       this.zSize() ?? 'default';
     const height = HEIGHT_BY_SIZE[size];
     return mergeClasses(
-      'w-full justify-between border-b-2 bg-transparent text-left font-mono transition-colors',
+      'w-full justify-start border-b-2 bg-transparent text-left font-mono transition-colors',
       'border-input text-foreground hover:border-ring focus-visible:border-ring focus-visible:outline-none',
+      // The trigger reads as a form field, not a button: no drop shadow and
+      // no press-to-shrink.
+      'shadow-none active:scale-100',
       !hasValue && 'text-muted-foreground',
+      height,
+      this.triggerClass(),
       // Reserve space for the overlaid clear affordance whenever it can
       // appear, so the text does not shift when a date is set or cleared.
+      // Merged after triggerClass so a caller's px-* cannot drop it.
       this.clearable() && 'pr-10',
-      height,
-      this.class(),
     );
   });
 
   protected readonly textClasses = computed(() => {
     const hasValue = !!this.value();
-    return mergeClasses(!hasValue && 'text-muted-foreground');
+    return mergeClasses(
+      'min-w-0 flex-1 truncate',
+      !hasValue && 'text-muted-foreground',
+    );
   });
 
   protected readonly popoverClasses = computed(() =>

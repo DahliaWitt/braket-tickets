@@ -175,14 +175,12 @@
                 zFormat="yyyy-MM-dd"
                 zSize="sm"
                 data-testid="start-date-picker"
-                class="!rounded-sm !border !border-b-0 !border-border !bg-background !py-2 !font-sans !text-sm"
-                [class.!border-destructive/50]="
-                  isFieldInvalid(eventForm.date) ||
+                [triggerClass]="
+                  dateTriggerClasses +
+                  (isFieldInvalid(eventForm.date) ||
                   hasError(eventForm.date, 'pastDate')
-                "
-                [class.!text-destructive-text]="
-                  isFieldInvalid(eventForm.date) ||
-                  hasError(eventForm.date, 'pastDate')
+                    ? ' ' + errorClasses
+                    : '')
                 "
                 [attr.aria-invalid]="
                   isFieldInvalid(eventForm.date) ||
@@ -260,9 +258,10 @@
                 clearLabel="clear end date"
                 (dateChange)="onEndDateChange($event)"
                 data-testid="end-date-picker"
-                class="!rounded-sm !border !border-b-0 !border-border !bg-background !py-2 !font-sans !text-sm"
-                [class.!border-destructive/50]="endWindowError()"
-                [class.!text-destructive-text]="endWindowError()"
+                [triggerClass]="
+                  dateTriggerClasses +
+                  (endWindowError() ? ' ' + errorClasses : '')
+                "
                 [attr.aria-invalid]="endWindowError() ? 'true' : null"
                 [attr.aria-describedby]="
                   endWindowError() ? 'end-window-error' : null

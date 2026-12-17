@@ -144,6 +144,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
     'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full focus:outline-none focus:ring-2 focus:ring-primary/50 transition-colors placeholder:text-muted-foreground/40 disabled:opacity-50 disabled:cursor-not-allowed';
   readonly errorClasses =
     'border-destructive/50 text-destructive-text focus:ring-destructive/50';
+  /**
+   * Date picker trigger styled to match `inputClasses`. The extra classes
+   * undo the button defaults (fixed height, medium weight, hover tint) the
+   * trigger inherits from z-button.
+   */
+  readonly dateTriggerClasses = `${this.inputClasses} h-auto text-base font-normal hover:bg-background`;
 
   readonly isCreateMode = computed(() => !this.id());
 

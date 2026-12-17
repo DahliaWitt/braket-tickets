@@ -51,9 +51,10 @@ const datePickerStoryState: DatePickerStoryState = {
             placeholder="Pick a date"
             zFormat="yyyy-MM-dd"
             zSize="sm"
-            class="rounded-sm! border! border-b-0! border-border! bg-background! py-2! font-sans! text-sm!"
-            [class.border-destructive/50!]="isFieldInvalid(eventForm.date)"
-            [class.text-destructive-text!]="isFieldInvalid(eventForm.date)"
+            [triggerClass]="
+              triggerClasses +
+              (isFieldInvalid(eventForm.date) ? ' ' + errorClasses : '')
+            "
           />
           @if (isFieldInvalid(eventForm.date)) {
             <p class="text-xs text-destructive-text uppercase">
@@ -74,7 +75,7 @@ const datePickerStoryState: DatePickerStoryState = {
               placeholder="Ticket sale deadline"
               zFormat="yyyy-MM-dd"
               zSize="sm"
-              class="rounded-sm! border! border-b-0! border-border! bg-background! py-2! font-sans! text-sm!"
+              [triggerClass]="triggerClasses"
             />
             <p class="text-xs text-muted-foreground">
               Optional cutoff used when scheduling ticket sales.
@@ -86,6 +87,11 @@ const datePickerStoryState: DatePickerStoryState = {
   `,
 })
 class DatePickerEventEditorStoryComponent {
+  // Mirrors EventEditorComponent.dateTriggerClasses / errorClasses.
+  readonly triggerClasses =
+    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto text-base font-normal hover:bg-background';
+  readonly errorClasses = 'border-destructive/50 text-destructive-text';
+
   readonly eventModel = signal({
     date: datePickerStoryState.date,
     saleEndDate: datePickerStoryState.saleEndDate,
