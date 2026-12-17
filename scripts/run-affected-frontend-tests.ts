@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import {fullSuiteReason} from './lib/ci-tier';
+
 export type FrontendTestPlan =
   | {
       readonly mode: 'full';
@@ -36,7 +38,6 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 const FRONTEND_PREFIX = 'frontend/';
 const FRONTEND_SRC_PREFIX = 'frontend/src/';
-const MERGIFY_QUEUE_PREFIX = 'mergify/merge-queue/';
 
 const SAFE_GIT_REF_PATTERN = /^(?!-)(?!.*\.\.)(?!.*[\s~^:?*[\]\\])[\w./-]+$/;
 const FRONTEND_TSCONFIG_PATTERN = /^frontend\/tsconfig[^/]*\.json$/;
@@ -57,6 +58,7 @@ const GLOBAL_EXACT_TRIGGERS = new Set([
   'frontend/.postcssrc.json',
   '.github/workflows/ci.yml',
   'scripts/run-affected-frontend-tests.ts',
+  'scripts/lib/ci-tier.ts',
   'scripts/with-env.ts',
 ]);
 
@@ -242,27 +244,9 @@ export function selectFrontendTestPlan(
     options.resolveAssetOwners ??
     ((assetPath: string) => resolveOwningComponentFiles(assetPath, repoRoot));
 
-  if (context.eventName !== 'pull_request') {
-    const label = context.eventName ?? 'unknown';
-    return {
-      mode: 'full',
-      reason: `Event '${label}' requires full frontend coverage suite.`,
-    };
-  }
-
-  if (context.baseRef !== 'develop') {
-    const target = context.baseRef ?? 'unknown';
-    return {
-      mode: 'full',
-      reason: `Pull request targeting '${target}' requires full frontend coverage suite.`,
-    };
-  }
-
-  if (context.headRef?.startsWith(MERGIFY_QUEUE_PREFIX)) {
-    return {
-      mode: 'full',
-      reason: `Mergify merge-queue PR (${context.headRef}) requires full frontend coverage suite.`,
-    };
+  const fullReason = fullSuiteReason(context);
+  if (fullReason !== null) {
+    return {mode: 'full', reason: fullReason};
   }
 
   const baseSha = context.baseSha?.trim();

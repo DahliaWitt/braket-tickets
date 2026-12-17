@@ -152,7 +152,7 @@ test.describe('Payment Purchase Flow', () => {
     },
   );
 
-  test('guest can complete a public ticket purchase', async ({
+  test('guest can complete a public ticket purchase @smoke', async ({
     page,
     convexHelper,
   }) => {

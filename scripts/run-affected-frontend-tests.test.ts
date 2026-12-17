@@ -153,6 +153,7 @@ describe('selectFrontendTestPlan', () => {
       'backend/convex/_generated/api.d.ts',
       '.github/workflows/ci.yml',
       'scripts/run-affected-frontend-tests.ts',
+      'scripts/lib/ci-tier.ts',
       'scripts/with-env.ts',
     ])('forces full suite when %s changes', (triggerFile) => {
       expect(isGlobalFrontendTestTrigger(triggerFile)).toBe(true);
