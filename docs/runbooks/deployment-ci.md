@@ -118,6 +118,29 @@ for branch in develop main; do
 done
 ```
 
+`required_pull_request_reviews` prints `null` for `develop`. Its pull request requirement lives in a repository ruleset instead (see [Pull request requirement on `develop`](#pull-request-requirement-on-develop)).
+
+### Pull request requirement on `develop`
+
+`develop` requires pull requests through the repository ruleset `develop: require pull requests (Mergify exempt)` (ID `29703665`), not through classic branch protection. Classic protection on `develop` still holds the required status checks and blocks force pushes and deletions. `main` keeps its pull request requirement in classic protection.
+
+The ruleset has two bypass actors:
+
+- The Mergify GitHub App (`Integration`, `actor_id: 10562`) with `bypass_mode: exempt`.
+- The repository admin role (`RepositoryRole`, `actor_id: 5`) with `bypass_mode: always`, which matches the previous `enforce_admins: false` behaviour.
+
+**Why a ruleset:** the `deps` lane's `merge_method: merge-batch` can push batch merge commits to `develop` directly instead of merging a pull request, so Mergify must be allowed to bypass the pull request requirement. Without the bypass, the Mergify dashboard reports "Required pull requests block the queue". Classic branch protection cannot grant it on this user-owned repository: setting `bypass_pull_request_allowances` returns HTTP 500.
+
+Do not re-add `required_pull_request_reviews` to `develop`'s classic protection. Classic rules and rulesets both apply, and the classic rule has no Mergify bypass, so it would block the `deps` lane again.
+
+Verify the ruleset with:
+
+```bash
+gh api repos/DahliaWitt/braket-tickets/rulesets/29703665 \
+  --jq '{name, enforcement, bypass_actors, rules: [.rules[].type]}'
+gh api repos/DahliaWitt/braket-tickets/rules/branches/develop --jq '.[].type'
+```
+
 ## Auto-merge and branch updates
 
 Merges into `develop` run through the Mergify GitHub App configured in [`.github/mergify.yml`](../../.github/mergify.yml). `main` keeps `required_status_checks.strict: true` and stays outside the merge queue so `develop` -> `main` promotions remain manual merge commits.
