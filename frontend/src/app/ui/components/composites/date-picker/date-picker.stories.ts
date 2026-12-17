@@ -89,7 +89,7 @@ const datePickerStoryState: DatePickerStoryState = {
 class DatePickerEventEditorStoryComponent {
   // Mirrors EventEditorComponent.dateTriggerClasses / errorClasses.
   readonly triggerClasses =
-    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto text-base font-normal hover:bg-background';
+    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto pr-4 text-base font-normal hover:bg-background';
   readonly errorClasses = 'border-destructive/50 text-destructive-text';
 
   readonly eventModel = signal({

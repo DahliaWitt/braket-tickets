@@ -21,9 +21,10 @@ export class BraDatePickerComponentHarness extends ComponentHarness {
     return span.trim();
   }
 
-  /** Returns true if the trigger shows its trailing calendar icon. */
-  async hasCalendarIcon(): Promise<boolean> {
-    return (await this.getCalendarIconIfPresent()) !== null;
+  /** Returns true if the trigger's trailing calendar icon is visible. */
+  async isCalendarIconVisible(): Promise<boolean> {
+    const icon = await this.getCalendarIconIfPresent();
+    return icon !== null && !(await icon.hasClass('invisible'));
   }
 
   /** Returns true if the trigger button carries the given CSS class. */

@@ -189,13 +189,13 @@ describe('BraDatePickerComponent', () => {
       await fixture.whenStable();
 
       const picker = await getPicker();
-      expect(await picker.hasCalendarIcon()).toBe(true);
+      expect(await picker.isCalendarIconVisible()).toBe(true);
 
       component.writeValue(new Date(2026, 5, 20));
       await fixture.whenStable();
 
       expect(await picker.hasClearButton()).toBe(true);
-      expect(await picker.hasCalendarIcon()).toBe(false);
+      expect(await picker.isCalendarIconVisible()).toBe(false);
     });
 
     it('should not render a clear button when clearable but empty', async () => {
@@ -339,10 +339,11 @@ describe('BraDatePickerComponent', () => {
       expect(await (await picker.host()).hasClass('rounded-sm')).toBe(false);
     });
 
-    it('keeps clear-button padding when triggerClass sets horizontal padding', async () => {
+    it('does not add extra right padding when clearable, so the icon lines up with non-clearable pickers', async () => {
       const picker = await getHostPicker();
 
-      expect(await picker.triggerHasClass('pr-10')).toBe(true);
+      expect(await picker.triggerHasClass('px-3')).toBe(true);
+      expect(await picker.triggerHasClass('pr-10')).toBe(false);
     });
   });
 });

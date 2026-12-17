@@ -81,18 +81,22 @@ const HEIGHT_BY_SIZE: Record<
           {{ displayText() }}
         </span>
         <!--
-          Trailing icon, like the native time input's clock. The clear button
-          takes this spot while it is shown.
+          Trailing icon, like the native time input's clock. It stays in the
+          layout while the clear button covers its slot, so the icon sits at
+          the same x in clearable and non-clearable pickers and the text never
+          runs under the clear button.
         -->
-        @if (!showClearButton()) {
-          <z-icon zType="calendar" aria-hidden="true" />
-        }
+        <z-icon
+          zType="calendar"
+          aria-hidden="true"
+          [class.invisible]="showClearButton()"
+        />
       </button>
       @if (showClearButton()) {
         <button
           type="button"
           data-testid="date-picker-clear"
-          class="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="absolute top-1/2 right-3 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           [attr.aria-label]="clearLabel()"
           (click)="onClearClick()"
           (keydown.escape)="onClearEscape($event)"
@@ -201,10 +205,6 @@ export class BraDatePickerComponent
       !hasValue && 'text-muted-foreground',
       height,
       this.triggerClass(),
-      // Reserve space for the overlaid clear affordance whenever it can
-      // appear, so the text does not shift when a date is set or cleared.
-      // Merged after triggerClass so a caller's px-* cannot drop it.
-      this.clearable() && 'pr-10',
     );
   });
 
