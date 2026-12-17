@@ -39,8 +39,9 @@ flags:
 
 comment:
   layout: 'condensed_header, condensed_files, condensed_footer'
-  # Comment only when project coverage drops past the threshold above, not
-  # every time a PR leaves a few changed lines uncovered.
+  # Comment only when total project coverage drops, not every time a PR leaves
+  # a few changed lines uncovered. Any drop counts: the comment gate reads only
+  # a top-level `project.threshold`, which named statuses cannot set.
   require_changes: 'coverage_drop'
   require_base: false
   require_head: true
