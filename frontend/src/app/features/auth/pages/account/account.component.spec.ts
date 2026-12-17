@@ -2090,6 +2090,55 @@ describe('AccountComponent', () => {
       expect(unlinkAccount).toHaveBeenCalledWith('discord', 'acct-discord');
     });
 
+    it('surfaces mapped backend error copy when unlinking a provider fails', async () => {
+      const unlinkAccount = vi
+        .fn()
+        .mockRejectedValue(
+          new Error('Please sign in again before removing this login method.'),
+        );
+      await TestBed.resetTestingModule();
+      ({
+        mock: currentAuthMock,
+        fixture,
+        component,
+        harness,
+      } = await setupAccountComponent({
+        user: {email: 'user@test.com', hasPassword: true},
+        authMethods: async () => [
+          {
+            id: 'cred-auth-id',
+            provider: 'credential',
+            providerId: 'acct-credential',
+            isEmailVerified: true,
+          },
+          {
+            id: 'google-auth-id',
+            provider: 'google',
+            providerId: 'acct-google',
+            providerEmail: 'user@gmail.com',
+            isEmailVerified: true,
+          },
+        ],
+        unlinkAccount,
+      }));
+
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const googleUnlinkButton =
+        await harness.getProviderUnlinkButton('google');
+      expect(googleUnlinkButton).toBeTruthy();
+      if (googleUnlinkButton) {
+        await googleUnlinkButton.click();
+      }
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.providerWarning()).toBe(
+        'Please sign in again before removing this login method.',
+      );
+    });
+
     it('should show set-password form when account is social-only', async () => {
       await TestBed.resetTestingModule();
       ({

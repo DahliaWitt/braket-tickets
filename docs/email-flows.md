@@ -96,10 +96,10 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 4. Better Auth sends confirmation email to CURRENT address via `auth.user.changeEmail.sendChangeEmailConfirmation`
 5. User clicks the confirmation link in the CURRENT inbox
 6. Better Auth approves the change request and redirects back to `/confirm/email-change?flow=email-change` without an OTT token
-7. The frontend treats that marked callback as an "Almost Done" intermediate state and tells the user to check the new inbox without claiming more than the callback marker proves
+7. Because `user.pendingEmail` is still set, the frontend renders the "Almost Done" state and tells the user to check the new inbox
 8. Better Auth sends a second verification email to the NEW inbox
 9. User clicks the verification link in the NEW inbox
-10. Better Auth redirects to `/confirm/email-change?flow=email-change&ott=...`, the OTT is verified, the app profile syncs to the new Better Auth email, and the email update completes
+10. Better Auth updates the user email (firing the `user.onUpdate` trigger to sync `users.email` and clear `users.pendingEmail`) and redirects to `/confirm/email-change?flow=email-change` (omitting `ott` when no `.convex.site` session cookie is present, or appending `ott` if one exists). The frontend handles both: when `ott` is present it verifies the OTT and navigates to `/account`; when `ott` is absent and the session is authenticated with `pendingEmail` cleared, it navigates to `/account` without claiming success on the callback route (unauthenticated visitors see neutral confirmation guidance and do not navigate).
 
 **E2E Test**: `frontend/e2e/email-delivery.e2e-spec.ts`
 

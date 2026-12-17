@@ -36,8 +36,7 @@ export const authClient = createAuthClient({
     credentials: 'include',
   },
   // Stateless client contract: token refreshes are fetched from Better Auth on demand.
-  // This client does not keep its own access-token cache; Better Auth session caching
-  // (when enabled server-side) is the performance layer.
+  // This client does not keep its own access-token cache.
   plugins: [
     convexClient(),
     // Only include crossDomainClient in production (not E2E)

@@ -52,6 +52,7 @@ import {
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {AUTH_CLIENT} from './auth-client.token';
 import {
+  hasSessionTokenCookie,
   narrowCachedSession,
   type CachedSessionPeek,
 } from '../../../lib/auth-storage';
@@ -306,12 +307,13 @@ export class AuthService implements ConvexAuthProvider {
    * guards can decide the common cases without awaiting the async
    * `getSession()` round-trip.
    *
-   * Reads through the crossDomain plugin's own client actions —
-   * `getCookie()` (serialized non-expired cookies, `''` when none is usable)
-   * and `getSessionData()` (the cached `/get-session` snapshot, `null` for
-   * `{}`/corrupt) — so the peek can never disagree with what the plugin would
-   * actually send on a request. `getCookie() !== ''` mirrors the plugin's own
-   * expiry filter, so an all-expired credential provably reads as logged out.
+   * Reads through the crossDomain plugin's own client actions,
+   * `getCookie()` (serialized non-expired cookies) and `getSessionData()`
+   * (the cached `/get-session` snapshot, `null` for `{}`/corrupt), so the peek
+   * never disagrees with what the plugin sends on a request. Checking
+   * `hasSessionTokenCookie(client.getCookie())` requires a non-empty
+   * `.session_token` value, so cleared `Max-Age=0` cookies and non-session
+   * sibling cookies (such as `dont_remember=`) read as logged out.
    *
    * Only meaningful in crossDomain mode. In cookie/E2E mode the credential is
    * an httpOnly cookie invisible to JS, the crossDomain plugin is not
@@ -340,7 +342,7 @@ export class AuthService implements ConvexAuthProvider {
 
     return {
       known: true,
-      hasCredential: client.getCookie() !== '',
+      hasCredential: hasSessionTokenCookie(client.getCookie()),
       session: narrowCachedSession(client.getSessionData()),
     };
   }
@@ -1301,10 +1303,22 @@ export class AuthService implements ConvexAuthProvider {
       // Use the authClient's $fetch to call the OTT verification endpoint
       // This ensures the crossDomainClient plugin's hooks can intercept the response
       // Note: Better Auth client automatically prepends /api/auth to all paths
-      await this.authClient.$fetch('/cross-domain/one-time-token/verify', {
-        method: 'POST',
-        body: {token: ott},
-      });
+      const verifyResult = await this.authClient.$fetch(
+        '/cross-domain/one-time-token/verify',
+        {
+          method: 'POST',
+          body: {token: ott},
+        },
+      );
+      if (verifyResult?.error) {
+        throw verifyResult.error instanceof Error
+          ? verifyResult.error
+          : new Error(
+              extractErrorMessage(verifyResult.error) ||
+                'Invalid one-time token',
+              {cause: verifyResult.error},
+            );
+      }
 
       // Give the plugin a moment to process and store the session
       const session = await this.loadSessionAfterAuth('OAuth callback');

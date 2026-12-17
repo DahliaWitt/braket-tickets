@@ -130,6 +130,144 @@ describe('testing/users_node.seedUserAndGetTokens', () => {
       expect(user?.authEmailVerified).toBe(true);
     });
   });
+
+  it('exchanges sign-in session cookies at /api/auth/convex/token when includeAuthArtifacts is true', async () => {
+    const t = convexTest();
+    const signInHeaders = new Headers({'content-type': 'application/json'});
+    signInHeaders.append(
+      'set-cookie',
+      'better-auth.session_token=sess-tok-123; Path=/; HttpOnly; SameSite=Lax',
+    );
+    // @convex-dev/better-auth 0.13 expires convex_jwt on /sign-in/email.
+    signInHeaders.append(
+      'set-cookie',
+      'better-auth.convex_jwt=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax',
+    );
+
+    const tokenHeaders = new Headers({'content-type': 'application/json'});
+    tokenHeaders.append(
+      'set-cookie',
+      'better-auth.convex_jwt=fresh-jwt-abc; Max-Age=900; Path=/; HttpOnly; SameSite=Lax',
+    );
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({user: {id: 'ba-user-1'}}), {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({token: 'sess-tok-123'}), {
+          status: 200,
+          headers: signInHeaders,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({token: 'fresh-jwt-abc'}), {
+          status: 200,
+          headers: tokenHeaders,
+        }),
+      );
+
+    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: 'artifacts@example.com',
+      password: 'Password123!',
+      name: 'Artifacts User',
+      includeAuthArtifacts: true,
+    });
+
+    expect(result.token).toBe('fresh-jwt-abc');
+    expect(result.cookies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'better-auth.session_token',
+          value: 'sess-tok-123',
+        }),
+        expect.objectContaining({
+          name: 'better-auth.convex_jwt',
+          value: 'fresh-jwt-abc',
+        }),
+      ]),
+    );
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining('/api/auth/convex/token'),
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({
+          Cookie: 'better-auth.session_token=sess-tok-123',
+        }),
+      }),
+    );
+  });
+
+  it('prefers the real Better Auth adapter user id over a synthetic signup response id when verifyBetterAuth is false', async () => {
+    const t = convexTest();
+    adapterFindOneMock.mockResolvedValue({
+      _id: 'ba-real-existing-id',
+      emailVerified: true,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          user: {id: 'ba-synthetic-duplicate-id', emailVerified: false},
+        }),
+        {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        },
+      ),
+    );
+
+    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: 'existing-verified@example.com',
+      password: 'Password123!',
+      name: 'Existing Verified',
+      verifyBetterAuth: false,
+    });
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.get('users', result.userId);
+      expect(user?.betterAuthUserId).toBe('ba-real-existing-id');
+      expect(user?.authEmailVerified).toBe(true);
+    });
+    expect(adapterUpdateOneMock).not.toHaveBeenCalled();
+  });
+
+  it('seeds a brand-new unverified user without failing syncUser when verifyBetterAuth is false', async () => {
+    const t = convexTest();
+    adapterFindOneMock.mockResolvedValue({
+      _id: 'ba-new-unverified-id',
+      emailVerified: false,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          user: {id: 'ba-new-unverified-id', emailVerified: false},
+        }),
+        {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        },
+      ),
+    );
+
+    const result = await t.action(api.testing.users_node.seedUserAndGetTokens, {
+      email: 'brand-new-unverified@example.com',
+      password: 'Password123!',
+      name: 'New Unverified',
+      verifyBetterAuth: false,
+    });
+
+    await t.run(async (ctx) => {
+      const user = await ctx.db.get('users', result.userId);
+      expect(user?.betterAuthUserId).toBe('ba-new-unverified-id');
+      expect(user?.authEmailVerified).toBe(false);
+    });
+    expect(adapterUpdateOneMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('testing/users.makeUserVetted', () => {
