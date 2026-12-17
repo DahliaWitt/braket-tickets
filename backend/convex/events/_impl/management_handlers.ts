@@ -179,6 +179,38 @@ async function deleteImportedEntriesForEvent(
   return batches.length === EVENT_CLEANUP_BATCH_SIZE;
 }
 
+/**
+ * Deletes the event's guest-list assignments (delegate name, email and token
+ * digest) and its counter snapshot. Audit rows stay for their retention
+ * window and are removed by `guest_list/maintenance.cleanupAuditEvents`.
+ * `guests` rows (including holder admissions and their `sourceDisplayName`)
+ * are not deleted here, matching how event removal has always treated guests.
+ */
+async function deleteGuestListRowsForEvent(
+  db: EventCleanupDb,
+  eventId: Id<'events'>,
+): Promise<boolean> {
+  const assignments = await db
+    .query('guestListAssignments')
+    .withIndex('by_eventId_and_createdAt', (q) => q.eq('eventId', eventId))
+    .take(EVENT_CLEANUP_BATCH_SIZE);
+  for (const assignment of assignments) {
+    await db.delete('guestListAssignments', assignment._id);
+  }
+  if (assignments.length === EVENT_CLEANUP_BATCH_SIZE) {
+    return true;
+  }
+
+  const stats = await db
+    .query('guestListEventStats')
+    .withIndex('by_eventId', (q) => q.eq('eventId', eventId))
+    .take(EVENT_CLEANUP_BATCH_SIZE);
+  for (const row of stats) {
+    await db.delete('guestListEventStats', row._id);
+  }
+  return stats.length === EVENT_CLEANUP_BATCH_SIZE;
+}
+
 async function finalizeEventRemoval(
   db: EventCleanupDb,
   event: Doc<'events'>,
@@ -220,7 +252,12 @@ async function runEventRemovalCleanupBatch(
     db,
     eventId,
   );
-  return hasMoreOpenOrders || hasMoreReleasedOrders || hasMoreImportedEntries;
+  if (hasMoreOpenOrders || hasMoreReleasedOrders || hasMoreImportedEntries) {
+    return true;
+  }
+  // Last, so these rows are only removed once every other check and cleanup
+  // has passed. Usually it fits in the same transaction as the final delete.
+  return await deleteGuestListRowsForEvent(db, eventId);
 }
 
 async function runGatedManagementAction<T>(
@@ -490,6 +527,13 @@ export async function update(
   }
   if (hasPatch) {
     await ctx.db.patch('events', id, patch);
+    if (patch.date !== undefined) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.guest_list.maintenance.syncAssignmentEventDate,
+        {eventId: id, eventDate: patch.date},
+      );
+    }
   }
 
   const replacedPosterId = event.poster ? asStorageId(event.poster) : null;

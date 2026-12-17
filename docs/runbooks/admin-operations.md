@@ -323,3 +323,193 @@ Batch-level, in the `check-in`/import audit categories (values in
 
 Audit entries and error messages carry counts, batch keys, and row indexes
 only — never raw names or emails.
+
+## Self-service guest-list rollout and operations
+
+Community artist/staff defaults are copied onto each new per-event assignment;
+changing a default never changes existing grants. Community Settings keeps the
+defaults form unavailable until confirmed values load, so unresolved or failed
+reads cannot overwrite saved values with the effective 2/2 fallback. Per-event
+slot overrides accept whole numbers from 0 through 100. Selecting a community
+member links that account only while the entered email still matches; editing
+the address unlinks the hidden account identity, and “Use email only” does so
+explicitly. Search results remain a native list of buttons rather than an
+incomplete listbox widget. Reducing a grant below usage or revoking an
+assignment preserves every existing guest and its snapshotted
+source attribution. Tickets for guests the delegate added are still delivered
+after revocation, including after an organizer email correction. The holder's
+own admission ticket is not: revoking stops it, like the invite email. The
+holder's admission row stays on the door roster; remove it from the guests tab
+if the revoke was for a mistyped email. Re-inviting the same email re-attributes
+that row and sends its ticket if it was never sent. An
+assignment holder gets their own admission unless they already hold a valid
+ticket for the event, or the event already has an organizer guest row or an
+earlier assignment admission for that email. Another delegate's self-service
+guest with the same email does not count. Deleting an event deletes its
+assignments and `guestListEventStats` row as the last cleanup step. Its
+`guests` rows and audit events stay; audit events are removed by the retention
+cleanup. Revocation immediately ends both signed-in and emailed-link
+access. Organizer edits to a self-service guest keep the source attribution and
+require a valid email; changing that email queues a fresh ticket for the
+corrected recipient. Organizer removal of a self-service guest uses the same
+counter-maintaining path as delegate removal. The assignment holder's admission
+cannot be deleted from the generic guest roster while the assignment is active.
+Bulk staff import uses durable target `assignmentStaff` and accepts name, email,
+and optional `slotOverride`. This target has a guest-list-specific
+50-row cap because every accepted row may create an assignment, admission,
+audit record, counters, and scheduled delivery work in one transaction. Split
+larger rosters into separately keyed batches.
+
+Delegates (signed-in or emailed-link) cannot edit or remove a guest who has
+already checked in (`GUEST_CHECKED_IN`), and cannot add or change a guest to an
+email that already has a guest row for the event (`DUPLICATE_GUEST`). Each
+assignment may trigger at most 3 ticket emails per granted slot over its
+lifetime (`guestListAssignments.selfServiceSendCount`, counted on every delegate
+add and every email change). Removing a guest frees the slot but not the send
+budget; once the budget is spent, delegate adds and email changes fail with
+`SEND_LIMIT` and the organizer handles further changes. Emailed-link tokens
+are resolved by a read-only digest lookup first; unknown or malformed tokens
+answer `unavailable` without any rate-limit write. A resolved token is limited
+to 120 resolutions per minute per assignment (`guestListTokenResolve` in
+[`backend/convex/lib/rate_limits.ts`](../../backend/convex/lib/rate_limits.ts)).
+A captured emailed-link token is held in that browser tab's sessionStorage
+until the server answers definitively, so a reload after a transient failure
+resumes. Signing out clears it only in the tab that signs out; it is gone
+when the tab closes. Delegate resolution (`authorizeToken`, `claimSignedIn`, `getView`) answers
+`retry` while the feature is disabled, when that limit is hit, or on an
+unexpected server error. The delegate page then shows a retryable error and
+keeps the browser's saved link. Only `unavailable` (unknown, revoked, ended or
+cancelled) makes it forget the link. A delegate can also learn whether an email
+is already on the event's guest list from a `DUPLICATE_GUEST` rejection. That
+check is bounded by the delegate add and edit rate limits.
+Guest and assignment pages are capped at 100 rows per request.
+
+Each event supports at most 500 active artist/staff assignments and 5,000 total
+guest admissions across manual guests, guest imports, assignment-holder
+admissions, and self-service additions. Revoked assignment history does not
+count toward the active-assignment cap. Capacity failures use stable
+`ACTIVE_ASSIGNMENT_CAP_EXCEEDED`, `GUEST_ADMISSION_CAP_EXCEEDED`, or
+`IMPORT_CAP_EXCEEDED` error codes. Legacy data that is already over a cap and
+has no counter snapshot reports `GUEST_LIST_EVENT_CAP_EXCEEDED` on new writes,
+but removals and revocations remain available so an operator can reduce it back
+to the supported boundary.
+
+The assignment list keeps only its first page reactive. Loaded later pages are
+deduplicated by assignment ID and discarded when the first-page boundary
+changes. Expanded guest rows are bounded snapshots, not live subscriptions;
+when an expanded assignment's live usage changes, its first guest page is
+refetched, and additional pages require Load more again.
+
+The feature remains fail-closed until both guest-list verification flags are
+complete and `guest_list/maintenance.enable` records `enabledAt`. Enablement
+also gates on three component-tracked migrations: the email-delivery
+recipient-key backfill, the ticket roster projection backfill, and the
+per-event guest-list stats backfill. Use the
+runner entrypoints below rather than invoking the migration functions directly
+— the runners record component state under the exact names `enable` checks.
+
+`migrations:runGuestListBackfills` runs four steps in order — guest email keys,
+ticket roster projection, per-event stats, assignment date projection. Each
+step uses its own batch size: the row-oriented steps advance in normal batches,
+while the event-stats step processes one event per transaction because a dense
+event may read its full bounded guest and assignment rosters. An
+operator-supplied `batchSize` is accepted but ignored so it cannot raise the
+event-stats bound.
+
+```bash
+pnpm convex run migrations:runGuestListBackfills '{"dryRun":true}'
+pnpm convex run migrations:runGuestListBackfills
+pnpm convex run migrations:runEmailDeliveryRecipientKeyBackfill '{"dryRun":true}'
+pnpm convex run migrations:runEmailDeliveryRecipientKeyBackfill
+pnpm convex run migrations:runTicketRosterEmailBackfill
+pnpm convex run migrations:runGuestListEventStatsBackfill
+pnpm convex run guest_list/maintenance:recordBackfillVerification
+```
+
+(`runTicketRosterEmailBackfill` and `runGuestListEventStatsBackfill` re-run
+those steps standalone; both are already part of `runGuestListBackfills`, but
+running them through their own entrypoints also records the completion state
+`enable` reads.)
+
+Poll the feature state while the verifier advances through its scheduled
+batches:
+
+```bash
+pnpm convex run guest_list/maintenance:getFeatureState
+```
+
+Wait until `verificationInProgress` is `false`, both completion flags are
+`true`, and `verificationCompletedAt` is present. Then enable the feature:
+
+```bash
+pnpm convex run guest_list/maintenance:enable
+```
+
+A rejected enablement throws `GUEST_LIST_ENABLE_BLOCKED` and lists every
+blocker in `error.data.blockers` (for example
+`recipientKeyBackfillIncomplete`, `ticketRosterEmailBackfillIncomplete`,
+`guestListEventStatsBackfillIncomplete`, or `guestCountBackfillIncomplete`).
+
+The recipient-key migration must finish before `enable`. New email-delivery
+rows always write a normalized key (unnormalizable recipients get a sentinel
+key so they never join the legacy scan). Until the backfill completes,
+recipient-scoped deduplication checks the normalized and exact indexes, then a
+maximum of 100 unkeyed legacy deliveries for the same source; above that cap it
+fails closed with `EMAIL_DELIVERY_LEGACY_RECIPIENT_SCAN_EXCEEDED` rather than
+scanning further or risking a duplicate ticket.
+
+**Oversized legacy events.** An event holding more than 5000 guest admissions
+or 500 active assignments cannot be counted. The stats backfill skips it and
+logs the overage instead of stopping the series, and verification reports it
+and keeps `guestCountBackfillComplete` false. To move forward:
+
+```bash
+pnpm convex run guest_list/maintenance:listEventsMissingGuestListStats
+pnpm convex run guest_list/maintenance:describeGuestListEventLoad '{"eventId":"<id>"}'
+```
+
+The list also includes events created after the backfill with no guest-list
+activity yet; those are normal. Only an event whose `describeGuestListEventLoad`
+result has a non-null `overage` is oversized.
+
+Either reduce the event's roster below the caps and run
+`guest_list/maintenance:reconcileEventCounters` for it, or explicitly
+acknowledge it:
+
+```bash
+pnpm convex run guest_list/maintenance:recordBackfillVerification \
+  '{"acknowledgedOversizedEventIds":["<id>"]}'
+```
+
+An acknowledgement only applies to an event that is currently uncountable, is
+logged on every verification batch that consumes it, and never fabricates
+counters — guest-list writes for that event keep failing closed with
+`GUEST_LIST_EVENT_CAP_EXCEEDED` until its roster is reduced and reconciled.
+
+Inspect `guest_list/maintenance.getFeatureState` before exposing the organizer
+UI. Verification is cursor-batched and self-schedules until every guest and
+event has been checked; `enable` rejects while `verificationInProgress` is true
+or either completed scan found a mismatch. Re-run
+`recordBackfillVerification` after correcting a mismatch to start a fresh
+authoritative scan. Starting a run (no `runId`) clears both completion flags
+and `enabledAt`, so on a live deployment it disables the feature until the scan
+finishes and `enable` is run again. Events with no `guestListEventStats` row
+yet (for example, created after the backfill with no guest-list activity)
+pass verification, because the first guest-list write counts that row from the
+roster. While it is off, delegate pages show a
+retryable error and keep their saved links. If counters drift, run
+`guest_list/maintenance.reconcileEventCounters` with the affected `eventId`.
+Rollback is fail-closed: run `pnpm convex run guest_list/maintenance:disable`;
+delegate access and the guest-list assignment and delegate mutations stop
+immediately, with one deliberate exception — organizers can still revoke an
+assignment while the feature is disabled, because revocation is the
+containment action for a leaked invite link and permanently invalidates its
+credentials. The flag does not stop invite and ticket emails that were already
+scheduled (`guest_list/invites.sendInviteAttempt`, automatic guest tickets), or
+the generic organizer guest roster edit and remove. Do not delete
+assignments or sourced guests, because those rows preserve ticket validity and
+attribution.
+
+Guest-list audit events follow the same 365-day retention window as admin audit
+logs. `guest_list/maintenance.cleanupAuditEvents` deletes them in resumable
+500-row batches and self-schedules while a full expired batch remains.
