@@ -560,3 +560,164 @@ describe('password change route boundary', () => {
     expect(auth.api.changePassword).toBeTypeOf('function');
   });
 });
+
+describe('verifyEmailOttPlugin and session config (Better Auth 1.7 / Convex 0.13)', () => {
+  const originalEnv = {...process.env};
+
+  interface VerifyEmailPluginShape {
+    id?: string;
+    hooks?: {
+      after?: {
+        matcher: (ctx: {path?: string; headers?: Headers}) => boolean;
+        handler: (ctx: unknown) => Promise<void>;
+      }[];
+    };
+  }
+
+  beforeEach(() => {
+    process.env.AUTH_BASE_URL = 'https://auth.example.com';
+    process.env.SITE_URL = 'https://app.example.com';
+    delete process.env.IS_TEST;
+  });
+
+  afterEach(() => {
+    process.env = {...originalEnv};
+  });
+
+  async function getConfig() {
+    const {createAuth} =
+      await vi.importActual<typeof import('../lib/better_auth')>(
+        '../lib/better_auth',
+      );
+    return createAuth({runAction: runActionMock} as never) as {
+      session?: {cookieCache?: unknown};
+      plugins?: VerifyEmailPluginShape[];
+    };
+  }
+
+  it('omits session.cookieCache because @convex-dev/better-auth 0.13 disables it', async () => {
+    const config = await getConfig();
+    expect(config.session?.cookieCache).toBeUndefined();
+  });
+
+  it('stores OTT under cross-domain-ott: prefix and appends ott for trusted redirect origins', async () => {
+    const config = await getConfig();
+    const plugin = config.plugins?.find((p) => p.id === 'verify-email-ott');
+    const hook = plugin?.hooks?.after?.[0];
+    expect(hook).toBeDefined();
+    expect(hook?.matcher({path: '/verify-email'})).toBe(true);
+    expect(hook?.matcher({path: '/sign-in/email'})).toBe(false);
+
+    const createVerificationValue = vi.fn().mockResolvedValue(undefined);
+    const redirect = vi.fn((url: string) => new Error(`REDIRECT:${url}`));
+
+    await expect(
+      hook?.handler({
+        context: {
+          newSession: {session: {token: 'session-token-123'}},
+          responseHeaders: new Headers({
+            location: 'https://app.example.com/confirm/verification',
+          }),
+          trustedOrigins: ['https://app.example.com'],
+          logger: {warn: vi.fn()},
+          internalAdapter: {createVerificationValue},
+        },
+        redirect,
+      }),
+    ).rejects.toThrow(
+      'REDIRECT:https://app.example.com/confirm/verification?ott=mock-token',
+    );
+
+    expect(createVerificationValue).toHaveBeenCalledWith({
+      value: 'session-token-123',
+      identifier: 'cross-domain-ott:mock-token',
+      expiresAt: expect.any(Date),
+    });
+  });
+
+  it('refuses to issue OTT when the redirect origin is not an exact trusted origin', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    const createVerificationValue = vi.fn();
+    const warn = vi.fn();
+    const redirect = vi.fn();
+
+    await hook?.handler({
+      context: {
+        newSession: {session: {token: 'session-token-123'}},
+        responseHeaders: new Headers({
+          location: 'https://evil.example.com/confirm/verification',
+        }),
+        trustedOrigins: ['https://app.example.com', 'https://*.example.com'],
+        logger: {warn},
+        internalAdapter: {createVerificationValue},
+      },
+      redirect,
+    });
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when verify-email completes without creating a new session', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    const createVerificationValue = vi.fn();
+    const redirect = vi.fn();
+
+    await hook?.handler({
+      context: {
+        newSession: null,
+        responseHeaders: new Headers({
+          location:
+            'https://app.example.com/confirm/email-change?flow=email-change',
+        }),
+        trustedOrigins: ['https://app.example.com'],
+        logger: {warn: vi.fn()},
+        internalAdapter: {createVerificationValue},
+      },
+      redirect,
+    });
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('skips expo-origin requests and ignores non-absolute Location redirects without throwing', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    expect(
+      hook?.matcher({
+        path: '/verify-email',
+        headers: new Headers({'expo-origin': 'myapp://'}),
+      }),
+    ).toBe(false);
+
+    const createVerificationValue = vi.fn();
+    const warn = vi.fn();
+    const redirect = vi.fn();
+
+    await expect(
+      hook?.handler({
+        context: {
+          newSession: {session: {token: 'session-token-123'}},
+          responseHeaders: new Headers({
+            location: '/confirm/verification',
+          }),
+          trustedOrigins: ['https://app.example.com'],
+          logger: {warn},
+          internalAdapter: {createVerificationValue},
+        },
+        redirect,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});

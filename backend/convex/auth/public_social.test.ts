@@ -66,6 +66,13 @@ describe('social auth public flows', () => {
       authEmailVerified: true,
     })) as Id<'users'>;
 
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-google-only',
+        providerId: 'google',
+        accountId: 'google-sub-only',
+      },
+    ]);
     const unlinkAccountMock = vi.fn().mockRejectedValue(
       // Real code from better-auth account.mjs unlink-account; message rewritten
       // to prove routing is by code, not substring.
@@ -75,7 +82,12 @@ describe('social auth public flows', () => {
       }),
     );
     vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
-      auth: {api: {unlinkAccount: unlinkAccountMock}} as never,
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
       headers: new Headers(),
     });
 
@@ -98,6 +110,121 @@ describe('social auth public flows', () => {
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
     expect(data.message).toBe('Cannot remove the last login method.');
+    expect(unlinkAccountMock).toHaveBeenCalledWith({
+      body: {accountId: 'ba-row-google-only'},
+      headers: new Headers(),
+    });
+  });
+
+  it('resolves the Better Auth row id from provider and external accountId when unlinking', async () => {
+    const t = convexTest();
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'linked@example.com',
+      name: 'Linked User',
+      betterAuthUserId: 'ba-user-linked',
+      authEmailVerified: true,
+    })) as Id<'users'>;
+
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-credential',
+        providerId: 'credential',
+        accountId: 'ba-user-linked',
+      },
+      {
+        id: 'ba-row-google',
+        providerId: 'google',
+        accountId: 'google-sub-123',
+      },
+    ]);
+    const unlinkAccountMock = vi.fn().mockResolvedValue({status: true});
+    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
+      headers: new Headers(),
+    });
+
+    const asUser = t.withIdentity({
+      subject: userId,
+      email: 'linked@example.com',
+      name: 'Linked User',
+    });
+
+    await asUser.mutation(api.auth.public.unlinkSocialAccount, {
+      provider: 'google',
+      accountId: 'google-sub-123',
+    });
+
+    expect(listUserAccountsMock).toHaveBeenCalledWith({
+      headers: new Headers(),
+    });
+    expect(unlinkAccountMock).toHaveBeenCalledWith({
+      body: {accountId: 'ba-row-google'},
+      headers: new Headers(),
+    });
+
+    await t.run(async (ctx) => {
+      const latestAudit = await ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
+        .order('desc')
+        .first();
+      expect(latestAudit?.action).toBe('account.provider.unlinked');
+      expect(latestAudit?.reason).toBe('google');
+    });
+  });
+
+  it('rejects unlinking when no linked account matches the requested provider', async () => {
+    const t = convexTest();
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'linked@example.com',
+      name: 'Linked User',
+      betterAuthUserId: 'ba-user-linked',
+      authEmailVerified: true,
+    })) as Id<'users'>;
+
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-credential',
+        providerId: 'credential',
+        accountId: 'ba-user-linked',
+      },
+    ]);
+    const unlinkAccountMock = vi.fn();
+    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
+      headers: new Headers(),
+    });
+
+    const asUser = t.withIdentity({
+      subject: userId,
+      email: 'linked@example.com',
+      name: 'Linked User',
+    });
+
+    let caught: unknown;
+    try {
+      await asUser.mutation(api.auth.public.unlinkSocialAccount, {
+        provider: 'discord',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ConvexError);
+    const data = parseAppErrorData(caught);
+    expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
+    expect(data.message).toBe('Unable to remove this login method right now.');
+    expect(unlinkAccountMock).not.toHaveBeenCalled();
   });
 
   it('maps an already-linked link APIError by machine code', async () => {

@@ -273,7 +273,9 @@ export class AccountComponent {
       );
       await this.refreshProviderStates();
     } catch (err: unknown) {
-      this.providerWarning.set('Unable to unlink provider.');
+      this.providerWarning.set(
+        cleanErrorMessage(err, 'Unable to unlink provider.'),
+      );
       logger.error('Failed to unlink provider', err);
     } finally {
       this.providerLoading.set(false);

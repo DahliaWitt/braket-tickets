@@ -15,15 +15,15 @@ packages:
 # Single-source version pins for lockstep packages:
 # - better-auth (frontend/backend) and @convex-dev/better-auth speak the same
 #   wire protocol and move in lockstep (@convex-dev/better-auth peer-requires
-#   better-auth >=1.6.11 <1.7.0). Renovate's "auth" group updates them together.
+#   better-auth >=1.7.25 <1.8.0). Renovate's "auth" group updates them together.
 # - vitest (root/frontend/backend) and @vitest/coverage-v8 (frontend/backend)
 #   must stay on the exact same version because @vitest/coverage-v8 pins an
 #   exact peer dependency on vitest. Renovate groups both in
 #   "development-minor-patch".
 catalog:
-  '@convex-dev/better-auth': ^0.12.5
+  '@convex-dev/better-auth': ^0.13.0
   '@vitest/coverage-v8': ^5.1.2
-  better-auth: 1.6.25
+  better-auth: 1.7.30
   vitest: ^5.1.2
 
 # Temporary security overrides:
@@ -74,9 +74,6 @@ overrides:
 peerDependencyRules:
   allowedVersions:
     '@codecov/vite-plugin>vite': '8'
-    # TODO: Remove once `better-auth` is upgraded to >=1.7.0 (PR #336), which
-    # declares Vitest 5 support in its optional peerDependencies.
-    'better-auth>vitest': '5'
 
 # TODO: Find a durable replacement for these temporary patches, required for
 # @react-pdf/renderer >= 4.9.1 to run inside Convex's esbuild-bundled Node

@@ -183,8 +183,8 @@ These are foundational. They sit underneath every other journey on the platform.
 2. The system validates the new email and checks for conflicts.
 3. The system marks the change pending and sends a confirmation link to the **old** email address. This is the takeover defense: the legitimate owner can refuse the change by ignoring it.
 4. User clicks the old-inbox link and lands on `/confirm/email-change`. The page acknowledges the request and prompts the user to verify the new inbox.
-5. A second link is sent to the new inbox. User clicks it, which opens `/confirm/email-change?ott=...`.
-6. The token is validated and the email is updated. User is returned to `/account` with the new email shown.
+5. A second link is sent to the new inbox. User clicks it, which opens `/confirm/email-change?flow=email-change` (with `ott=...` only when a `.convex.site` session cookie was present during verification).
+6. The email is updated and synced to the user record. Authenticated users are returned to `/account` with the new email shown; unauthenticated visitors see guidance to sign in with the updated email.
 
 **Failure modes**
 
