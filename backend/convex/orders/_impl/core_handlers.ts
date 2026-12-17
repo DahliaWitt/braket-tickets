@@ -770,6 +770,44 @@ export async function releaseForPaymentFailureHandler(
   return null;
 }
 
+export async function completeResaleOrderHandler(
+  ctx: MutationCtx,
+  args: PrepareStripeOrderSettlementArgs,
+): Promise<null> {
+  await completeResaleOrderState(ctx, args);
+  return null;
+}
+
+/**
+ * A failed completion of a released order does not abort settlement: the
+ * catch in prepareStripeOrderSettlementHandler records a late-invalid refund
+ * and commits. Completion writes before its last throwing step (listing
+ * re-acquire, buyer ticket, seller ticket, seller refund enqueue), so for a
+ * released order it runs as a nested mutation. A throw then rolls back only
+ * that sub-transaction and the refund commits against untouched resale
+ * state. Open orders complete inline: their failure aborts the whole
+ * mutation.
+ */
+async function completeResaleOrderForSettlement(
+  ctx: MutationCtx,
+  order: Doc<'ticket_orders'>,
+  args: PrepareStripeOrderSettlementArgs,
+): Promise<Doc<'ticket_orders'>> {
+  if (order.state !== 'released') {
+    return await completeResaleOrderState(ctx, args);
+  }
+
+  await ctx.runMutation(internal.orders.core.completeResaleOrder, args);
+  const completedOrder = await ctx.db.get('ticket_orders', args.orderId);
+  if (!completedOrder) {
+    throwOrderError(
+      'INVALID_STATE',
+      'Completed resale order could not be loaded',
+    );
+  }
+  return completedOrder;
+}
+
 export async function prepareStripeOrderSettlementHandler(
   ctx: MutationCtx,
   args: PrepareStripeOrderSettlementArgs,
@@ -781,7 +819,7 @@ export async function prepareStripeOrderSettlementHandler(
 
   try {
     if (order.kind === 'resale') {
-      const result = await completeResaleOrderState(ctx, args);
+      const result = await completeResaleOrderForSettlement(ctx, order, args);
       return {
         ...toCheckoutStatus(result),
         outcome: 'completed' as const,

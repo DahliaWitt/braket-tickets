@@ -10,7 +10,6 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
-import {reopenResaleListing} from '../resale/helpers';
 import {finalizeResaleState} from '../resale/settlement';
 import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
@@ -164,6 +163,16 @@ export async function completePrimaryOrderState(
   return completedOrder;
 }
 
+/**
+ * Completes a paid resale order: re-acquires the listing for an expired
+ * order, transfers the ticket, then marks the order completed.
+ *
+ * Writes start before the last step that can throw (the listing re-acquire,
+ * then the ticket transfer inside finalizeResaleState). A caller that catches
+ * an error from this function and still commits must run it in its own
+ * sub-transaction, as prepareStripeOrderSettlementHandler does through
+ * `internal.orders.core.completeResaleOrder`, so those writes roll back.
+ */
 export async function completeResaleOrderState(
   ctx: MutationCtx,
   args: {
@@ -205,7 +214,6 @@ export async function completeResaleOrderState(
     throwOrderError('INVALID_STATE', 'Order can no longer be completed');
   }
 
-  let reacquiredListing = false;
   if (order.state === 'released' && order.releaseReason === 'expired') {
     if (isListedResaleListingStatus(listing.status)) {
       if (!order.userId) {
@@ -220,7 +228,6 @@ export async function completeResaleOrderState(
           pendingOrderId: order._id,
         }),
       );
-      reacquiredListing = true;
     } else if (
       !isPendingResaleListingStatus(listing.status) ||
       listing.pendingOrderId !== order._id
@@ -232,28 +239,10 @@ export async function completeResaleOrderState(
     }
   }
 
-  try {
-    await finalizeResaleState(ctx, {
-      orderId: order._id,
-      now,
-    });
-  } catch (error: unknown) {
-    // prepareStripeOrderSettlementHandler turns a failure on a released order
-    // into a late-invalid refund and commits the transaction. Undo the
-    // re-acquire above so the listing does not stay `pending` on a refunded
-    // order until the stale-listing cron reopens it.
-    if (reacquiredListing) {
-      const current = await ctx.db.get('resale_listings', listing._id);
-      if (
-        current &&
-        isPendingResaleListingStatus(current.status) &&
-        current.pendingOrderId === order._id
-      ) {
-        await reopenResaleListing(ctx.db, listing._id);
-      }
-    }
-    throw error;
-  }
+  await finalizeResaleState(ctx, {
+    orderId: order._id,
+    now,
+  });
 
   await patchOrderState(ctx.db, order, {
     state: 'completed',

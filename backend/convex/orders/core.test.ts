@@ -4,6 +4,7 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {stripePool} from '../lib/resilience';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 async function createUser(
@@ -1910,6 +1911,131 @@ describe('orders', () => {
       // its stale hold until the stale-listing cron reopens it.
       expect(final.listing?.status).toBe('pending');
       expect(final.listing?.pendingOrderId).toBe(resaleOrder.orderId);
+    });
+
+    it('rolls back the ticket transfer when an expired resale order fails after it', async () => {
+      const t = convexTest();
+      const sellerId = await createUser(
+        t,
+        'Paid Seller',
+        'resale-seller-rollback@example.com',
+      );
+      const primaryHolderId = await createUser(
+        t,
+        'Primary Holder',
+        'primary-holder-rollback@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Buyer',
+        'resale-buyer-rollback@example.com',
+      );
+      const {eventId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        resaleEnabled: true,
+      });
+
+      // Seat 1: the seller pays for a real order, so the resale owes them a
+      // Stripe refund. That is the step made to fail below, and it runs
+      // after the ticket transfer.
+      const sellerOrder = await t
+        .withIdentity({subject: sellerId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: sellerOrder.orderId,
+        stripePaymentIntentId: 'pi_resale_rollback_seller',
+        stripeChargeId: 'ch_resale_rollback_seller',
+        note: 'resale_test',
+      });
+      const sellerTicketId = await t.run(async (ctx) => {
+        const ticket = await ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', sellerOrder.orderId))
+          .unique();
+        return ticket!._id;
+      });
+      const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId: sellerTicketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+
+      // Seat 2: an open primary hold keeps the event sold out.
+      await t
+        .withIdentity({subject: primaryHolderId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      const resaleOrder = await t
+        .withIdentity({subject: buyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+
+      const enqueueSpy = vi
+        .spyOn(stripePool, 'enqueueAction')
+        .mockRejectedValueOnce(new Error('seller refund enqueue failed'));
+      let result;
+      try {
+        result = await t.mutation(
+          internal.orders.core.prepareStripeOrderSettlement,
+          {
+            orderId: resaleOrder.orderId,
+            stripePaymentIntentId: 'pi_resale_rollback',
+            stripeChargeId: 'ch_resale_rollback',
+            note: 'resale_test',
+          },
+        );
+        expect(enqueueSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        enqueueSpy.mockRestore();
+      }
+      expect(result.outcome).toBe('refund_required');
+      expect(result.refundedAmountCents).toBe(2500);
+
+      const after = await t.run(async (ctx) => ({
+        order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
+        listing: await ctx.db.get('resale_listings', listingId),
+        sellerTicket: await ctx.db.get('tickets', sellerTicketId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+        financialEvents: await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', resaleOrder.orderId))
+          .collect(),
+      }));
+      // The buyer is refunded, so no ticket may survive for them and the
+      // seller keeps theirs.
+      expect(after.buyerTickets).toHaveLength(0);
+      expect(after.sellerTicket?.status).toBe('valid');
+      expect(after.listing?.status).toBe('listed');
+      expect(after.listing?.pendingOrderId).toBeUndefined();
+      expect(after.listing?.buyerId).toBeUndefined();
+      // The late-invalid refund is still recorded.
+      expect(after.order?.state).toBe('released');
+      expect(after.order?.releaseReason).toBe('late_invalid');
+      expect(after.financialEvents.map((event) => event.kind)).toEqual([
+        'late_payment_after_release',
+      ]);
     });
   });
 

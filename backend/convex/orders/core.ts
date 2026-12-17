@@ -40,6 +40,7 @@ import {
   expireHandler,
   releaseForPaymentFailureHandler,
   prepareStripeOrderSettlementHandler,
+  completeResaleOrderHandler,
   settlePaidOrderFromStripeHandler,
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
@@ -284,16 +285,29 @@ const stripeOrderSettlementResultValidator = v.object({
   stripeChargeId: v.optional(v.string()),
 });
 
+const stripeOrderSettlementArgs = {
+  orderId: v.id('ticket_orders'),
+  stripePaymentIntentId: v.optional(v.string()),
+  stripeChargeId: v.optional(v.string()),
+  stripeEventId: v.optional(v.string()),
+  note: v.optional(v.string()),
+};
+
 export const prepareStripeOrderSettlement = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripePaymentIntentId: v.optional(v.string()),
-    stripeChargeId: v.optional(v.string()),
-    stripeEventId: v.optional(v.string()),
-    note: v.optional(v.string()),
-  },
+  args: stripeOrderSettlementArgs,
   returns: stripeOrderSettlementResultValidator,
   handler: prepareStripeOrderSettlementHandler,
+});
+
+/**
+ * Sub-transaction for prepareStripeOrderSettlement: completes a released
+ * resale order so a throw rolls back every completion write. Call it only
+ * from that mutation.
+ */
+export const completeResaleOrder = internalMutation({
+  args: stripeOrderSettlementArgs,
+  returns: v.null(),
+  handler: completeResaleOrderHandler,
 });
 
 export const settlePaidOrderFromStripe = internalAction({
