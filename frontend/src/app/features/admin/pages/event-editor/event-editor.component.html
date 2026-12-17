@@ -112,7 +112,9 @@
                 placeholder="Event Title"
                 [class]="
                   inputClasses +
-                  (isFieldInvalid(eventForm.title) ? ' ' + errorClasses : '')
+                  (isFieldInvalidOrDirty(eventForm.title)
+                    ? ' ' + errorClasses
+                    : '')
                 "
               />
               <div class="flex items-center justify-between">
@@ -125,7 +127,7 @@
                   </p>
                 } @else if (
                   hasError(eventForm.title, 'required') &&
-                  (isFieldInvalid(eventForm.title) ||
+                  (isFieldInvalidOrDirty(eventForm.title) ||
                     eventModel().title.length > 0)
                 ) {
                   <p

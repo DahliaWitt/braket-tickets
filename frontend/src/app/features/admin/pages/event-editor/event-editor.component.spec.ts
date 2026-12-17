@@ -322,6 +322,19 @@ describe('EventEditorComponent', () => {
     expect(errorText).toContain('Title is required');
   });
 
+  it('shows the blank title error as soon as a loaded title is cleared, before blur', async () => {
+    expect(component.eventModel().title.length).toBeGreaterThan(0);
+
+    component.eventModel.update((m) => ({...m, title: ''}));
+    component.eventForm.title().markAsDirty();
+    await fixture.whenStable();
+
+    expect(component.eventForm.title().touched()).toBe(false);
+    expect(await harness.getTitleBlankErrorText()).toContain(
+      'Title is required',
+    );
+  });
+
   it('should reject nonexistent event-local times during spring-forward DST', async () => {
     component.eventModel.update((m) => ({
       ...m,

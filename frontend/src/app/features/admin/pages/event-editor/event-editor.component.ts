@@ -592,6 +592,17 @@ export class EventEditorComponent implements HasUnsavedChanges {
     return isSignalFormFieldInvalid(field, this.submitted());
   }
 
+  /**
+   * Like isFieldInvalid, but also reports invalid as soon as the user edits
+   * the field, so clearing a loaded title shows the error before blur.
+   * A pristine empty create form stays quiet.
+   */
+  isFieldInvalidOrDirty<T>(field: MaybeFieldTree<T>): boolean {
+    return isSignalFormFieldInvalid(field, this.submitted(), {
+      includeDirty: true,
+    });
+  }
+
   hasError<T>(field: MaybeFieldTree<T>, errorKind: string): boolean {
     return signalFormFieldHasError(field, errorKind);
   }

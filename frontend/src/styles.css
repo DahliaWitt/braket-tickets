@@ -427,10 +427,6 @@
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
-
-  .dark .glass-panel {
-    background-color: hsl(var(--card) / 0.72);
-  }
 }
 
 @layer components {

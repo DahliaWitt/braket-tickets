@@ -199,7 +199,7 @@ type RouteQueryParams = Readonly<
             } @empty {
               <tr>
                 <td colspan="5" class="p-0">
-                  <app-empty-state title="no events yet — go make some noise" />
+                  <app-empty-state [title]="emptyStateTitle()" />
                 </td>
               </tr>
             }
@@ -322,7 +322,7 @@ type RouteQueryParams = Readonly<
             </div>
           </z-card>
         } @empty {
-          <app-empty-state title="no events yet — go make some noise" />
+          <app-empty-state [title]="emptyStateTitle()" />
         }
       }
     </div>
@@ -358,6 +358,13 @@ export class AdminEventsTableComponent {
     ),
   );
   isLoading = this.eventsQuery.isLoading;
+
+  /** A failed query also yields no rows, so say so instead of "no events yet". */
+  protected readonly emptyStateTitle = computed(() =>
+    this.eventsQuery.error()
+      ? "couldn't load events — try again later"
+      : 'no events yet — go make some noise',
+  );
 
   protected eventDisplayStatus(event: AdminEventListItem): EventDisplayStatus {
     const status = event.status || 'draft';

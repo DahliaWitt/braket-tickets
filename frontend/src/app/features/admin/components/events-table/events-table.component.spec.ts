@@ -3,6 +3,7 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {AdminEventsTableComponent} from './events-table.component';
 import {AdminEventsTableHarness} from './events-table.component.harness';
+import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
 import {EventsService} from '@/features/admin/services/events.service';
 import {CONVEX} from 'convex-angular';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
@@ -573,5 +574,53 @@ describe('AdminEventsTableComponent', () => {
       }),
     );
     expect(eventsServiceMock.delete).not.toHaveBeenCalled();
+  });
+
+  describe('empty state', () => {
+    async function renderWith(
+      deliver: (
+        onData: (data: AdminEventDoc[]) => void,
+        onError: (error: Error) => void,
+      ) => void,
+    ): Promise<string[]> {
+      convexClientMock.client.onUpdate.mockReset();
+      convexClientMock.client.onUpdate.mockImplementation(
+        (
+          _query: unknown,
+          _args: unknown,
+          onData: (data: AdminEventDoc[]) => void,
+          onError: (error: Error) => void,
+        ) => {
+          deliver(onData, onError);
+          return () => void 0;
+        },
+      );
+      fixture = TestBed.createComponent(AdminEventsTableComponent);
+      await fixture.whenStable();
+      const emptyStates = await TestbedHarnessEnvironment.loader(
+        fixture,
+      ).getAllHarnesses(EmptyStateComponentHarness);
+      return Promise.all(emptyStates.map((state) => state.getTitle()));
+    }
+
+    it('invites the admin to create an event when the list is empty', async () => {
+      const titles = await renderWith((onData) => onData([]));
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe('no events yet — go make some noise');
+      }
+    });
+
+    it('reports a load failure instead of claiming there are no events', async () => {
+      const titles = await renderWith((_onData, onError) =>
+        onError(new Error('network')),
+      );
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe("couldn't load events — try again later");
+      }
+    });
   });
 });

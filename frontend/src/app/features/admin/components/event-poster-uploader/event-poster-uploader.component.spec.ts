@@ -137,6 +137,22 @@ describe('EventPosterUploaderComponent', () => {
     });
   });
 
+  describe('controls label after picking a file', () => {
+    it('switches to "Replace Flyer" once a file is selected and previewed', async () => {
+      const {component, harness} = await setup();
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake-url');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+
+      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
+      component.onFileChange({
+        target: {files: [file]},
+      } as unknown as globalThis.Event);
+
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+      vi.restoreAllMocks();
+    });
+  });
+
   describe('effectivePosterUrl computed', () => {
     it('returns currentPosterUrl when no preview is set', async () => {
       const {component} = await setup({

@@ -3,6 +3,7 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {AdminApplicationsTableComponent} from './applications-table.component';
 import {AdminApplicationsTableHarness} from './applications-table.component.harness';
+import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
@@ -395,6 +396,40 @@ describe('AdminApplicationsTableComponent', () => {
 
     expect(await harness.getNoAnswersCount()).toBe(0);
   });
+
+  it.each([
+    ['pending', 'no pending applications right now'],
+    ['history', 'no application history yet'],
+  ] as const)(
+    'reads naturally when the %s table is empty',
+    async (tableType, expected) => {
+      convexClientMock.client.onUpdate.mockImplementation(
+        (
+          _query: unknown,
+          _args: unknown,
+          onData: (apps: Application[]) => void,
+        ) => {
+          onData([]);
+          return () => void 0;
+        },
+      );
+
+      // Fresh fixture so the query subscribes after the empty mock is in place.
+      const emptyFixture = TestBed.createComponent(
+        AdminApplicationsTableComponent,
+      );
+      emptyFixture.componentRef.setInput('tableType', tableType);
+      await emptyFixture.whenStable();
+
+      const emptyStates = await TestbedHarnessEnvironment.loader(
+        emptyFixture,
+      ).getAllHarnesses(EmptyStateComponentHarness);
+      expect(emptyStates.length).toBeGreaterThan(0);
+      for (const state of emptyStates) {
+        expect(await state.getTitle()).toBe(expected);
+      }
+    },
+  );
 
   describe('search filtering', () => {
     const multiApps: Application[] = [

@@ -94,7 +94,7 @@ import {queryLoadState} from '@/utils/resource';
                         }
                       </div>
                       <span
-                        class="inline-flex items-center gap-1 font-mono text-xs tracking-widest text-primary/70 uppercase transition-colors group-hover:text-primary"
+                        class="inline-flex items-center gap-1 font-mono text-xs tracking-widest text-primary uppercase transition-colors group-hover:text-foreground"
                       >
                         View Events <span aria-hidden="true">&rarr;</span>
                       </span>

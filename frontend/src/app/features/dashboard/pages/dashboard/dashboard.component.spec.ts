@@ -812,7 +812,7 @@ describe('DashboardComponent', () => {
       expect(await harness.getVettingLockCount()).toBe(1);
     });
 
-    it('shows a "no flier yet" placeholder for teaser events without a poster', async () => {
+    it('shows a "no flyer yet" placeholder for teaser events without a poster', async () => {
       setup({
         approvals: [],
         myApplications: [],

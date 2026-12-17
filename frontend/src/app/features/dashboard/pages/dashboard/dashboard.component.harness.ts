@@ -111,7 +111,7 @@ export class DashboardComponentHarness extends ComponentHarness {
     return hrefs;
   }
 
-  /** Count the "no flier yet" placeholders on teaser cards without a poster. */
+  /** Count the "no flyer yet" placeholders on teaser cards without a poster. */
   async getPosterFallbackCount(): Promise<number> {
     return this.countByTestId('dashboard-poster-fallback');
   }

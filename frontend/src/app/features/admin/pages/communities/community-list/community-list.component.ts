@@ -191,7 +191,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
               } @empty {
                 <tr>
                   <td colspan="4" class="p-0">
-                    <app-empty-state title="no communities yet" />
+                    <app-empty-state [title]="emptyStateTitle()" />
                   </td>
                 </tr>
               }
@@ -318,7 +318,7 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
               </div>
             </z-card>
           } @empty {
-            <app-empty-state title="no communities yet" />
+            <app-empty-state [title]="emptyStateTitle()" />
           }
         }
       </div>
@@ -338,6 +338,13 @@ export class AdminCommunityListComponent {
     () => this.communitiesQuery.data() ?? [],
   );
   protected readonly isLoading = this.communitiesQuery.isLoading;
+
+  /** A failed query also yields no rows, so say so instead of "no communities yet". */
+  protected readonly emptyStateTitle = computed(() =>
+    this.communitiesQuery.error()
+      ? "couldn't load communities — try again later"
+      : 'no communities yet',
+  );
 
   loadCommunities() {
     this.communitiesQuery.refetch();

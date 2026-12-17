@@ -154,7 +154,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
           <span
             class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
             data-testid="poster-controls-label"
-            >{{ currentPosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
+            >{{ effectivePosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
           >
           <div class="flex items-center gap-4">
             <label

@@ -104,7 +104,9 @@ export class AdminApplicationsTableComponent {
     const query = this.searchQuery();
     return query
       ? `no results for “${query}”`
-      : `no ${this.tableType()} applications right now`;
+      : this.tableType() === 'history'
+        ? 'no application history yet'
+        : 'no pending applications right now';
   });
 
   readonly filteredApplications = computed<Application[]>(() => {
