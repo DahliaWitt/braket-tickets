@@ -1,0 +1,11 @@
+{
+  "name": "@braket/ops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@braket/shared": "workspace:*"
+  }
+}

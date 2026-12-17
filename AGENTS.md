@@ -6,7 +6,8 @@ Ticketing and community vetting platform.
 
 - `package.json`: `pnpm` workspace with Angular frontend, a backend package under `backend/` for Convex, Vitest, Playwright, Doppler-backed scripts, and `pnpm validate` as the repo-wide validation command.
 - `frontend/angular.json`: Angular app workspace.
-- `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper.
+- `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper. It runs each check as a Turborepo task.
+- `turbo.json`: Turborepo task graph. It lists the files and env vars each check reads, so `pnpm validate` replays unchanged checks from a cache that all worktrees share. See `docs/validation.md`.
 - `.claude/rules/`: Claude client-specific rule overlays.
 
 ## Do
@@ -83,7 +84,9 @@ Ticketing and community vetting platform.
 - Typecheck scripts: `pnpm typecheck:scripts`
 - Typecheck shared: `pnpm typecheck:shared`
 - Typecheck ops: `pnpm typecheck:ops`
-- Repo validation: `pnpm validate`
+- Repo validation: `pnpm validate` (replays checks whose inputs are unchanged)
+- Repo validation, no cache: `TURBO_FORCE=true pnpm validate`
+- Root Vitest suites (`scripts/`, `shared/`, `ops/`): `pnpm test:root`
 - E2E-inclusive validation: `./scripts/validate.sh all`
 - Full E2E suite: `./scripts/validate.sh full`
 - Coupling check: `pnpm check:ifttt-diff` (set `BASE_SHA` to check committed changes)
@@ -95,6 +98,7 @@ Ticketing and community vetting platform.
 - `shared/`: Domain types shared between frontend and backend (contracts, domain models, validators).
 - `ops/`: Operational tooling (log forwarder, infrastructure helpers).
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
+- `turbo.json`: task inputs and env for `scripts/validate.sh`. Update it when a check starts reading new files or env vars.
 - `docs/plans/`: implementation plans that should stay aligned with current module boundaries.
 - `.claude/rules/`: Claude client-specific rules.
 - `.agents/skills/`: Codex/agent skill library.
