@@ -4,6 +4,7 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {logger} from '../lib/logger';
 import {stripePool} from '../lib/resilience';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
@@ -1990,6 +1991,7 @@ describe('orders', () => {
       const enqueueSpy = vi
         .spyOn(stripePool, 'enqueueAction')
         .mockRejectedValueOnce(new Error('seller refund enqueue failed'));
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       let result;
       try {
         result = await t.mutation(
@@ -2002,8 +2004,16 @@ describe('orders', () => {
           },
         );
         expect(enqueueSpy).toHaveBeenCalledTimes(1);
+        // The cause is logged, so a bug-driven refund is distinguishable
+        // from an ordinary late payment.
+        expect(warnSpy).toHaveBeenCalledWith(
+          'orders',
+          expect.stringContaining(resaleOrder.orderId),
+          expect.objectContaining({message: 'seller refund enqueue failed'}),
+        );
       } finally {
         enqueueSpy.mockRestore();
+        warnSpy.mockRestore();
       }
       expect(result.outcome).toBe('refund_required');
       expect(result.refundedAmountCents).toBe(2500);

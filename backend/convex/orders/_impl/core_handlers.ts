@@ -16,6 +16,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {logger} from '../../lib/logger';
 import {
   completePrimaryOrderState,
   completeResaleOrderState,
@@ -838,6 +839,15 @@ export async function prepareStripeOrderSettlementHandler(
     if (!currentOrder || currentOrder.state !== 'released') {
       throw error;
     }
+
+    // Every failure on a released order ends in a refund, including an
+    // unexpected one. Log the cause so a bug in completion is not mistaken
+    // for an ordinary late payment.
+    logger.warn(
+      'orders',
+      `Late payment for ${order.kind} order ${args.orderId} could not be completed; refunding`,
+      error,
+    );
 
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
       orderId: args.orderId,
