@@ -696,9 +696,10 @@ async function enqueueSellerRefundIfNeeded(
  * listing record is the single source of truth for both settlement
  * amounts and refund state.
  *
- * Enqueue runs before the listing patch so a failing enqueue rolls back
- * the whole mutation (Convex transactional guarantee) rather than
- * leaving a `'completed'` listing with no workpool entry to follow up.
+ * Enqueue runs before the listing patch so a failing enqueue never leaves
+ * a `'completed'` listing with no workpool entry to follow up. The throw
+ * rolls back the mutation only if it propagates; see the ordering contract
+ * on `finalizeResaleState` for the expired-order path where it does not.
  */
 async function applySellerRefundAndCompleteListing(
   ctx: ResaleSettlementMutationCtx,
@@ -766,8 +767,11 @@ async function queueResaleSideEffects(
  * Steps 1–3 leave the DB untouched; a throw from any of them is free.
  *
  * Steps 4–6 all run inside the same Convex mutation transaction. A throw
- * from any of them rolls back the entire mutation, including the
- * earlier-in-pipeline writes. The *async actions* that steps 5 and 6
+ * from any of them rolls back the entire mutation only if it propagates
+ * out of the mutation. prepareStripeOrderSettlementHandler catches errors
+ * for released (expired) orders and commits a late-invalid refund, so on
+ * that path writes from steps 4–5 that ran before the throw are kept.
+ * The *async actions* that steps 5 and 6
  * schedule (Stripe seller refund on the `queued` branch, ticket-delivery
  * email) execute outside the transaction and may fail independently;
  * the scheduling itself is transactional.

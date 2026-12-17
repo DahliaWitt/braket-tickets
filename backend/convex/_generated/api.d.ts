@@ -3111,7 +3111,9 @@ export declare const api: {
         "mutation",
         "public",
         {
+          buyerId?: Id<"users">;
           listingId: Id<"resale_listings">;
+          pendingOrderId?: Id<"ticket_orders">;
           status: "listed" | "pending" | "completed" | "cancelled";
         },
         null
@@ -3139,6 +3141,15 @@ export declare const api: {
           userId: Id<"users">;
         },
         Id<"tickets">
+      >;
+      setTicketStatus: FunctionReference<
+        "mutation",
+        "public",
+        {
+          status: "valid" | "used" | "refunded" | "expired";
+          ticketId: Id<"tickets">;
+        },
+        null
       >;
     };
     token_migration_fixtures: {
