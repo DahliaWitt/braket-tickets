@@ -371,9 +371,26 @@ describe('EventEditorComponent', () => {
       ]),
     );
     expect(await harness.isSaveButtonDisabled()).toBe(true);
-    expect(await harness.getEndTimeErrorText()).toContain(
+    expect(await harness.getEndWindowErrorText()).toContain(
       'Set both end date and time',
     );
+  });
+
+  it('describes both end fields with the shared end-window error', async () => {
+    component.eventModel.update((m) => ({
+      ...m,
+      date: getFutureDate(31),
+      endTime: '06:00',
+    }));
+    component.submitted.set(true);
+    await fixture.whenStable();
+
+    const endDate = await harness.getEndDatePicker();
+    expect(await harness.getEndWindowErrorText()).toBeTruthy();
+    expect(await endDate.isAriaInvalid()).toBe(true);
+    expect(await endDate.getAriaDescribedBy()).toBe('end-window-error');
+    expect(await harness.isEndTimeAriaInvalid()).toBe(true);
+    expect(await harness.getEndTimeAriaDescribedBy()).toBe('end-window-error');
   });
 
   it('should reject an end before the event start', async () => {
@@ -394,7 +411,7 @@ describe('EventEditorComponent', () => {
       ]),
     );
     expect(await harness.isSaveButtonDisabled()).toBe(true);
-    expect(await harness.getEndTimeErrorText()).toContain(
+    expect(await harness.getEndWindowErrorText()).toContain(
       'End date must be after the event start',
     );
   });
@@ -414,7 +431,7 @@ describe('EventEditorComponent', () => {
       expect.arrayContaining([expect.objectContaining({kind: 'endTooFar'})]),
     );
     expect(await harness.isSaveButtonDisabled()).toBe(true);
-    expect(await harness.getEndTimeErrorText()).toContain(
+    expect(await harness.getEndWindowErrorText()).toContain(
       'within 30 days of the event start',
     );
   });
@@ -526,7 +543,7 @@ describe('EventEditorComponent', () => {
       expect(component.eventModel().endTime).toBe('');
       expect(await harness.getEndTimeValue()).toBe('');
       // No dangling half of the pair, so the pair validator must stay quiet.
-      expect(await harness.getEndTimeErrorText()).toBeNull();
+      expect(await harness.getEndWindowErrorText()).toBeNull();
       expect(component.isDirty()).toBe(true);
       expect(await harness.isSaveButtonDisabled()).toBe(false);
     });
