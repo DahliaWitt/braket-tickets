@@ -23,7 +23,7 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
     >
       <z-icon
         zType="book-open-text"
-        class="h-3.5 w-3.5 text-muted-foreground/60 transition-colors group-hover:text-secondary/80"
+        class="h-3.5 w-3.5 text-muted-foreground transition-colors group-hover:text-secondary-text"
       />
       <span
         class="underline decoration-muted-foreground/30 underline-offset-4 transition-colors group-hover:decoration-secondary/50"

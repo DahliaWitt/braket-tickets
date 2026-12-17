@@ -1,5 +1,5 @@
 <div class="space-y-8">
-  <div class="grid gap-4 lg:grid-cols-2">
+  <div class="grid items-start gap-4 lg:grid-cols-2">
     <z-card class="border-border bg-card/80">
       <div class="space-y-4">
         <div class="flex items-center justify-between">
@@ -459,7 +459,7 @@
               Live check-ins
             </p>
             <div
-              class="max-h-[28rem] min-h-64 overflow-y-auto rounded-xl border border-border/60 bg-card/60 p-4"
+              class="max-h-[28rem] min-h-64 overflow-y-auto rounded-lg border border-border/60 bg-card/60 p-4"
             >
               <app-check-in-activity-feed [eventId]="eventId()!" />
             </div>
@@ -492,7 +492,7 @@
           <div class="space-y-3" data-testid="feed-section">
             <p class="mono-label text-xs text-muted-foreground">Check-in log</p>
             <div
-              class="max-h-64 overflow-y-auto rounded-xl border border-border/60 bg-card/60 p-4"
+              class="max-h-64 overflow-y-auto rounded-lg border border-border/60 bg-card/60 p-4"
             >
               <app-check-in-activity-feed [eventId]="eventId()!" />
             </div>

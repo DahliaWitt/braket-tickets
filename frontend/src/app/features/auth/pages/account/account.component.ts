@@ -14,6 +14,7 @@ import {
   required,
   email,
 } from '@angular/forms/signals';
+import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -71,6 +72,7 @@ interface EmailPreferenceRollback {
   selector: 'app-account',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ContentLayoutComponent,
     RouterLink,
     FormField,
     ZardButtonComponent,

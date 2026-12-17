@@ -382,13 +382,8 @@ export class EventAnalyticsTabComponent {
       dataLabels: {enabled: false},
       stroke: {curve: 'smooth', width: 2},
       fill: {
-        type: 'gradient',
-        gradient: {
-          shadeIntensity: 1,
-          opacityFrom: 0.4,
-          opacityTo: 0.05,
-          stops: [0, 100],
-        },
+        type: 'solid',
+        opacity: 0.15,
       },
       grid: {
         borderColor: border,

@@ -153,7 +153,8 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
         <div class="space-y-2">
           <span
             class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-            >Replace Flyer</span
+            data-testid="poster-controls-label"
+            >{{ effectivePosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
           >
           <div class="flex items-center gap-4">
             <label
@@ -172,7 +173,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
                 type="button"
                 data-testid="poster-clear-btn"
                 (click)="clearFile(); $event.stopPropagation()"
-                class="font-mono text-xs text-destructive-text uppercase hover:text-destructive-text/80"
+                class="font-mono text-xs text-destructive-text uppercase hover:text-destructive-text"
                 aria-label="Cancel file upload"
               >
                 [ cancel ]

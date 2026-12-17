@@ -114,7 +114,7 @@ function formatTimestampFull(ms: number): string {
               </th>
               @if (showEmailColumn()) {
                 <th
-                  class="px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                  class="hidden px-4 py-3 text-left font-mono text-xs tracking-wider text-muted-foreground uppercase sm:table-cell"
                 >
                   Email
                 </th>
@@ -184,10 +184,18 @@ function formatTimestampFull(ms: number): string {
                 >
                   <td class="px-4 py-3 text-foreground">
                     {{ row.attendeeName }}
+                    @if (showEmailColumn() && row.email) {
+                      <span
+                        class="block font-mono text-xs break-all text-muted-foreground sm:hidden"
+                        data-testid="roster-row-email-mobile"
+                      >
+                        {{ row.email }}
+                      </span>
+                    }
                   </td>
                   @if (showEmailColumn()) {
                     <td
-                      class="max-w-[220px] truncate px-4 py-3 font-mono text-xs text-muted-foreground"
+                      class="hidden max-w-[220px] truncate px-4 py-3 font-mono text-xs text-muted-foreground sm:table-cell"
                       [title]="row.email"
                     >
                       {{ row.email }}

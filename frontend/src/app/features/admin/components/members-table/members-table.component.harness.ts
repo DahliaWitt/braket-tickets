@@ -97,6 +97,23 @@ export class AdminMembersTableHarness extends ComponentHarness {
     return label ? (await label.text()).trim().replace(/\s+/g, ' ') : null;
   }
 
+  /** True if the desktop row at the given index shows the "no actions" dash. */
+  async hasNoActionsPlaceholderAt(index: number): Promise<boolean> {
+    const rows = await this.getRows();
+    if (!rows[index]) return false;
+
+    const placeholder = await this.locatorForOptional(
+      `[data-testid="member-row"]:nth-of-type(${index + 1}) [data-testid="member-no-actions"]`,
+    )();
+    return placeholder !== null;
+  }
+
+  /** Count of "no actions" dashes across the desktop table and mobile cards. */
+  async getNoActionsPlaceholderCount(): Promise<number> {
+    return (await this.locatorForAll('[data-testid="member-no-actions"]')())
+      .length;
+  }
+
   /** Returns true if the REVOKE MEMBERSHIP button is absent for the row at the given index. */
   async isRevokeMembershipHiddenAt(index: number): Promise<boolean> {
     const labels = await this.getActionLabelsAt(index);

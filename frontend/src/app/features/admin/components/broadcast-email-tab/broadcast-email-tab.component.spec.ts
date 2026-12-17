@@ -156,6 +156,13 @@ describe('BroadcastEmailTabComponent', () => {
     expect(countText).toContain('including 0 external ticket holders');
   });
 
+  it('omits external holders from the audience label when none are reachable', async () => {
+    // Toggle is ON by default, but zero reachable imports means nobody external is added.
+    expect(await harness.getRecipientCount()).toContain(
+      '2 recipients (ticket holders + guests).',
+    );
+  });
+
   it('reads as excluded when the toggle is off', async () => {
     await harness.clickIncludeExternalToggle();
     expect(await harness.isIncludeExternalToggled()).toBe(false);
@@ -203,6 +210,15 @@ describe('BroadcastEmailTabComponent', () => {
     const countText = await harness.getIncludeExternalCountText();
     expect(countText).toContain('including 3 external ticket holders');
     expect(countText).toContain("2 without an email can't be reached");
+
+    expect(await harness.getRecipientCount()).toContain(
+      '5 recipients (ticket holders + guests + external).',
+    );
+    await harness.clickIncludeExternalToggle();
+    await fixture.whenStable();
+    expect(await harness.getRecipientCount()).toContain(
+      '(ticket holders + guests).',
+    );
   });
 
   it('sends with includeExternalTicketHolders false when toggled off', async () => {

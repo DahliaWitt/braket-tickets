@@ -112,7 +112,9 @@
                 placeholder="Event Title"
                 [class]="
                   inputClasses +
-                  (isFieldInvalid(eventForm.title) ? ' ' + errorClasses : '')
+                  (isFieldInvalidOrDirty(eventForm.title)
+                    ? ' ' + errorClasses
+                    : '')
                 "
               />
               <div class="flex items-center justify-between">
@@ -123,7 +125,11 @@
                   >
                     Title cannot exceed {{ maxEventTitleLength }} characters
                   </p>
-                } @else if (hasError(eventForm.title, 'required')) {
+                } @else if (
+                  hasError(eventForm.title, 'required') &&
+                  (isFieldInvalidOrDirty(eventForm.title) ||
+                    eventModel().title.length > 0)
+                ) {
                   <p
                     data-testid="title-blank-error"
                     class="text-xs text-destructive-text uppercase"
@@ -142,7 +148,7 @@
                   [class.text-muted-foreground]="
                     eventModel().title.length < eventTitleWarningLength
                   "
-                  [class.text-accent]="
+                  [class.text-accent-text]="
                     eventModel().title.length >= eventTitleWarningLength &&
                     eventModel().title.length < maxEventTitleLength
                   "
@@ -540,10 +546,6 @@
               for="supporterDefaultPrice"
               class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
             >
-              <span
-                class="inline-block h-2 w-2 rounded-full bg-primary"
-                aria-hidden="true"
-              ></span>
               Supporter Tier Default Price (USD)
             </label>
             <p class="-mt-2 font-mono text-2xs text-muted-foreground">
@@ -601,10 +603,6 @@
               for="maxTicketsPerUser"
               class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
             >
-              <span
-                class="inline-block h-2 w-2 rounded-full bg-secondary"
-                aria-hidden="true"
-              ></span>
               Max Tickets Per User
             </label>
             <p class="-mt-2 font-mono text-2xs text-muted-foreground">
@@ -651,10 +649,6 @@
               <div
                 class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
               >
-                <span
-                  class="inline-block h-2 w-2 rounded-full bg-accent"
-                  aria-hidden="true"
-                ></span>
                 Community
               </div>
               <div
@@ -832,7 +826,7 @@
             [routerLink]="eventsListRoute"
             [queryParams]="eventsListQueryParams() ?? undefined"
             [zDisabled]="isSubmitting()"
-            class="order-3 sm:order-1"
+            class="order-3 font-mono text-2xs tracking-widest uppercase sm:order-1"
           >
             Cancel
           </button>
@@ -845,7 +839,7 @@
             (click)="save('draft')"
             [zLoading]="isSubmitting()"
             [zDisabled]="!isFormValid() || isSubmitting()"
-            class="order-2 w-full sm:w-auto sm:min-w-[140px]"
+            class="order-2 w-full font-mono text-2xs tracking-widest uppercase sm:w-auto sm:min-w-[140px]"
             data-testid="save-draft-btn"
           >
             {{
@@ -863,7 +857,7 @@
             (click)="save('published')"
             [zLoading]="isSubmitting()"
             [zDisabled]="!isFormValid() || isSubmitting()"
-            class="order-1 w-full transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
+            class="order-1 w-full font-mono text-2xs tracking-widest uppercase transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
             data-testid="publish-save-btn"
           >
             {{

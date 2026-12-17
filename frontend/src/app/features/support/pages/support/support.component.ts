@@ -34,20 +34,23 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
               <z-icon zType="calendar" class="size-5" />
               Event Questions?
             </h2>
-            <p class="mb-4 text-muted-foreground">
-              For questions about tickets, times, or venue details for a
-              specific event, please
-              <strong>contact the event organizer directly</strong>.
+            <p class="text-muted-foreground">
+              tickets, set times, door, venue details: that's the organizer's
+              world. <strong>reach out to them directly</strong> and they'll
+              sort you out.
             </p>
           </div>
 
           <!-- Platform Support -->
-          <div class="rounded-none border border-border bg-card/30 p-8 md:p-10">
+          <div
+            class="rounded-none border border-border bg-card/30 p-8 text-left md:p-10"
+          >
             <h2 class="mb-4 font-display text-xl font-bold text-foreground">
               Platform Support
             </h2>
             <p class="mb-8 text-muted-foreground">
-              For account issues, technical problems, or official Braket events:
+              account trouble, something broken, or a question about a
+              braket-run event? that's us.
             </p>
 
             <button

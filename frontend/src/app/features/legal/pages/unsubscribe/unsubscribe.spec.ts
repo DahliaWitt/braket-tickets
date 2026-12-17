@@ -93,7 +93,9 @@ describe('UnsubscribeComponent', () => {
     const {harness} = await setup({error: 'invalid'});
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('contact support');
+    expect(await harness.getErrorText()).toContain('reach out');
+    // The cause of an invalid link is unknown, so the copy must not assert one.
+    expect(await harness.getErrorText()).toContain('may have expired');
     expect(await harness.getSupportHref()).toBe(
       'mailto:contact@braket.gay?subject=Unsubscribe%20help',
     );
@@ -128,7 +130,7 @@ describe('UnsubscribeComponent', () => {
     );
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('Sign in to manage');
+    expect(await harness.getErrorText()).toContain('sign in to manage');
   });
 
   it('shows invalid-link recovery when a direct token link cannot load preferences', async () => {
@@ -143,7 +145,7 @@ describe('UnsubscribeComponent', () => {
     );
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('Sign in to manage');
+    expect(await harness.getErrorText()).toContain('sign in to manage');
   });
 
   it('shows the preference center for a valid direct token link', async () => {

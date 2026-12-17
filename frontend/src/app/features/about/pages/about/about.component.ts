@@ -12,7 +12,7 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
     <app-content-layout>
       <div class="flex grow flex-col py-4 md:py-8">
         <!-- Section 1: About Braket -->
-        <section class="fade-in max-w-2xl">
+        <section class="fade-in mx-auto max-w-2xl">
           <h1
             class="mb-8 font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
           >
@@ -41,7 +41,7 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
         </section>
 
         <!-- Section 2: Work With Us -->
-        <section class="fade-in-delay-1 max-w-2xl pt-16 md:pt-24">
+        <section class="fade-in-delay-1 mx-auto max-w-2xl pt-16 md:pt-24">
           <h2
             class="mb-8 font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
           >
@@ -70,7 +70,7 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
         </section>
 
         <!-- Section 3: Platform & Security -->
-        <section class="fade-in-delay-2 max-w-2xl pt-16 md:pt-24">
+        <section class="fade-in-delay-2 mx-auto max-w-2xl pt-16 md:pt-24">
           <h2
             class="mb-8 font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
           >
@@ -90,18 +90,18 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
               For the full details, read our
               <a
                 routerLink="/privacy"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Privacy Policy</a
               >
               and
               <a
                 routerLink="/terms"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Terms of Service</a
               >. If something feels off, reach out via our
               <a
                 routerLink="/support"
-                class="text-primary underline underline-offset-4 transition-colors hover:text-primary/80"
+                class="text-primary underline underline-offset-4 transition-colors hover:text-foreground"
                 >Support</a
               >
               page.
