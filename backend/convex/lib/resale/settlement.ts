@@ -770,9 +770,10 @@ async function queueResaleSideEffects(
  * abort the transaction it ran in. prepareStripeOrderSettlementHandler
  * catches errors for released (expired) orders and commits a late-invalid
  * refund, so it runs completion for those orders in a nested mutation
- * (`internal.orders.core.completeResaleOrder`): the throw aborts that
+ * (`internal.orders.core.completeReleasedOrder`): the throw aborts that
  * sub-transaction and the refund commits without any write from steps 4–6.
- * Any new caller that catches and still commits must do the same.
+ * completeResaleOrderState rejects a released order before any write unless
+ * its caller opts in, so no other path reaches these steps for one.
  * The *async actions* that steps 5 and 6
  * schedule (Stripe seller refund on the `queued` branch, ticket-delivery
  * email) execute outside the transaction and may fail independently;

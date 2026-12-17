@@ -40,7 +40,7 @@ import {
   expireHandler,
   releaseForPaymentFailureHandler,
   prepareStripeOrderSettlementHandler,
-  completeResaleOrderHandler,
+  completeReleasedOrderHandler,
   settlePaidOrderFromStripeHandler,
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
@@ -300,14 +300,14 @@ export const prepareStripeOrderSettlement = internalMutation({
 });
 
 /**
- * Sub-transaction for prepareStripeOrderSettlement: completes a released
- * resale order so a throw rolls back every completion write. Call it only
- * from that mutation.
+ * Completes a released (expired) order of either kind. prepareStripeOrderSettlement
+ * calls it through ctx.runMutation, so a throw rolls back every completion
+ * write and the late-invalid refund commits alone.
  */
-export const completeResaleOrder = internalMutation({
+export const completeReleasedOrder = internalMutation({
   args: stripeOrderSettlementArgs,
   returns: v.null(),
-  handler: completeResaleOrderHandler,
+  handler: completeReleasedOrderHandler,
 });
 
 export const settlePaidOrderFromStripe = internalAction({

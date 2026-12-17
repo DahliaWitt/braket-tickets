@@ -8,6 +8,27 @@ import {logger} from '../lib/logger';
 import {stripePool} from '../lib/resilience';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
+// Lets one test fail the broadcast catch-up step, which runs after primary
+// completion has written inventory, order state and tickets.
+const broadcastCatchupFailure = vi.hoisted(() => ({
+  error: null as Error | null,
+}));
+vi.mock('../lib/broadcast_catchup', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../lib/broadcast_catchup')>();
+  return {
+    ...actual,
+    scheduleBroadcastCatchup: async (
+      ...args: Parameters<typeof actual.scheduleBroadcastCatchup>
+    ) => {
+      if (broadcastCatchupFailure.error) {
+        throw broadcastCatchupFailure.error;
+      }
+      return actual.scheduleBroadcastCatchup(...args);
+    },
+  };
+});
+
 async function createUser(
   t: ReturnType<typeof convexTest>,
   name: string,
@@ -2344,6 +2365,72 @@ describe('orders', () => {
     expect(completedOrder?.stripeCheckoutSessionId).toBe('cs_webhook_first');
     expect(completedOrder?.stripePaymentIntentId).toBe('pi_webhook_first');
     expect(completedOrder?.stripeChargeId).toBe('ch_webhook_first');
+  });
+
+  it('rolls back a late primary completion that fails after issuing tickets', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Rollback Buyer',
+      'primary-rollback@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const order = await t
+      .withIdentity({subject: userId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    broadcastCatchupFailure.error = new Error('broadcast catch-up failed');
+    let result;
+    try {
+      result = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: order.orderId,
+          stripePaymentIntentId: 'pi_primary_rollback',
+          stripeChargeId: 'ch_primary_rollback',
+          note: 'primary_rollback',
+        },
+      );
+    } finally {
+      broadcastCatchupFailure.error = null;
+      warnSpy.mockRestore();
+    }
+    expect(result.outcome).toBe('refund_required');
+    expect(result.refundedAmountCents).toBe(5000);
+
+    const after = await t.run(async (ctx) => ({
+      order: await ctx.db.get('ticket_orders', order.orderId),
+      inventory: await ctx.db.get('event_inventory', inventoryId),
+      tickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+      financialEvents: await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    // The buyer is refunded, so no ticket and no sold seat may survive.
+    expect(after.tickets).toHaveLength(0);
+    expect(after.inventory?.soldCount).toBe(0);
+    expect(after.inventory?.heldCount).toBe(0);
+    expect(after.order?.state).toBe('released');
+    expect(after.order?.releaseReason).toBe('late_invalid');
+    expect(after.financialEvents.map((event) => event.kind)).toEqual([
+      'late_payment_after_release',
+    ]);
   });
 
   it('expired-then-paid recovery: releases hold, then completing adds soldCount without re-decrementing heldCount', async () => {

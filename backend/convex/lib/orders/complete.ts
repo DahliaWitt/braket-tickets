@@ -39,16 +39,50 @@ async function enqueueTicketEmailForOrder(
   await enqueueTicketEmailDelivery(ctx, {orderId: order._id});
 }
 
+/**
+ * Opt-in for completing a released (expired) order. Completion writes before
+ * its last step that can throw, and the settlement path turns a failed
+ * completion of a released order into a refund that still commits. Passing
+ * this value asserts that a throw rolls back every write made here: the
+ * caller is `internal.orders.core.completeReleasedOrder`, which other
+ * mutations reach only through `ctx.runMutation` (a sub-transaction).
+ */
+export type ReleasedOrderCompletion = 'caller-rolls-back-on-throw';
+
+type CompleteOrderArgs = {
+  orderId: Id<'ticket_orders'>;
+  stripePaymentIntentId?: string;
+  stripeChargeId?: string;
+  stripeEventId?: string;
+  now?: number;
+  note?: string;
+  /** Required to complete a released order. See ReleasedOrderCompletion. */
+  releasedOrder?: ReleasedOrderCompletion;
+};
+
+/**
+ * Rejects a released order before any write unless the caller opted in.
+ * Without the opt-in a caller that catches the error and commits cannot
+ * leave a half-completed order behind, because nothing was written.
+ */
+function assertReleasedCompletionAllowed(
+  order: Pick<Doc<'ticket_orders'>, 'state'>,
+  releasedOrder: ReleasedOrderCompletion | undefined,
+): void {
+  if (
+    order.state === 'released' &&
+    releasedOrder !== 'caller-rolls-back-on-throw'
+  ) {
+    throwOrderError(
+      'INVALID_STATE',
+      'Released orders complete through internal.orders.core.completeReleasedOrder',
+    );
+  }
+}
+
 export async function completePrimaryOrderState(
   ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripePaymentIntentId?: string;
-    stripeChargeId?: string;
-    stripeEventId?: string;
-    now?: number;
-    note?: string;
-  },
+  args: CompleteOrderArgs,
 ): Promise<Doc<'ticket_orders'>> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order || order.kind !== 'primary') {
@@ -59,6 +93,7 @@ export async function completePrimaryOrderState(
   if (order.state === 'completed') {
     return order;
   }
+  assertReleasedCompletionAllowed(order, args.releasedOrder);
 
   const {event, inventory} = await requireEventWithInventory(
     {db: ctx.db},
@@ -168,21 +203,13 @@ export async function completePrimaryOrderState(
  * order, transfers the ticket, then marks the order completed.
  *
  * Writes start before the last step that can throw (the listing re-acquire,
- * then the ticket transfer inside finalizeResaleState). A caller that catches
- * an error from this function and still commits must run it in its own
- * sub-transaction, as prepareStripeOrderSettlementHandler does through
- * `internal.orders.core.completeResaleOrder`, so those writes roll back.
+ * then the ticket transfer inside finalizeResaleState). A released order is
+ * rejected before any write unless `releasedOrder` is passed; see
+ * ReleasedOrderCompletion.
  */
 export async function completeResaleOrderState(
   ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripePaymentIntentId?: string;
-    stripeChargeId?: string;
-    stripeEventId?: string;
-    now?: number;
-    note?: string;
-  },
+  args: CompleteOrderArgs,
 ): Promise<Doc<'ticket_orders'>> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order || order.kind !== 'resale' || !order.resaleListingId) {
@@ -193,6 +220,7 @@ export async function completeResaleOrderState(
   if (order.state === 'completed') {
     return order;
   }
+  assertReleasedCompletionAllowed(order, args.releasedOrder);
 
   const {event} = await requireEventWithInventory({db: ctx.db}, order.eventId);
   // The sold-out gate runs only when the resale order opens

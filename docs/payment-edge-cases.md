@@ -115,7 +115,7 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 
 The sold-out requirement is checked only when the resale order opens (`openResaleOrderState` in `backend/convex/lib/orders/open.ts`). Settlement does not re-check it, so a primary hold that expires while the resale buyer is paying does not block delivery or trigger a refund.
 
-A late payment on an expired resale order completes in a nested mutation (`internal.orders.core.completeResaleOrder`). If it cannot be finalized, that sub-transaction rolls back: the listing returns to `listed`, the seller keeps a `valid` ticket, no buyer ticket or seller refund is created, and the refund path then runs. A released resale order whose release reason is anything other than `expired` (for example `late_invalid`) never completes, even if its payment webhook is redelivered.
+A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes. For a resale order the listing returns to `listed`, the seller keeps a `valid` ticket, and no buyer ticket or seller refund is created. For a primary order no ticket is issued and `soldCount` is unchanged. The cause is logged as a warning under `orders`. A released resale order whose release reason is anything other than `expired` (for example `late_invalid`) never completes, even if its payment webhook is redelivered.
 
 ### Fallback
 

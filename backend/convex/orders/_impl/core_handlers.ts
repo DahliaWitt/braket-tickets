@@ -771,42 +771,25 @@ export async function releaseForPaymentFailureHandler(
   return null;
 }
 
-export async function completeResaleOrderHandler(
+export async function completeReleasedOrderHandler(
   ctx: MutationCtx,
   args: PrepareStripeOrderSettlementArgs,
 ): Promise<null> {
-  await completeResaleOrderState(ctx, args);
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  const completion = {
+    ...args,
+    releasedOrder: 'caller-rolls-back-on-throw' as const,
+  };
+  if (order.kind === 'resale') {
+    await completeResaleOrderState(ctx, completion);
+  } else {
+    await completePrimaryOrderState(ctx, completion);
+  }
   return null;
-}
-
-/**
- * A failed completion of a released order does not abort settlement: the
- * catch in prepareStripeOrderSettlementHandler records a late-invalid refund
- * and commits. Completion writes before its last throwing step (listing
- * re-acquire, buyer ticket, seller ticket, seller refund enqueue), so for a
- * released order it runs as a nested mutation. A throw then rolls back only
- * that sub-transaction and the refund commits against untouched resale
- * state. Open orders complete inline: their failure aborts the whole
- * mutation.
- */
-async function completeResaleOrderForSettlement(
-  ctx: MutationCtx,
-  order: Doc<'ticket_orders'>,
-  args: PrepareStripeOrderSettlementArgs,
-): Promise<Doc<'ticket_orders'>> {
-  if (order.state !== 'released') {
-    return await completeResaleOrderState(ctx, args);
-  }
-
-  await ctx.runMutation(internal.orders.core.completeResaleOrder, args);
-  const completedOrder = await ctx.db.get('ticket_orders', args.orderId);
-  if (!completedOrder) {
-    throwOrderError(
-      'INVALID_STATE',
-      'Completed resale order could not be loaded',
-    );
-  }
-  return completedOrder;
 }
 
 export async function prepareStripeOrderSettlementHandler(
@@ -818,31 +801,30 @@ export async function prepareStripeOrderSettlementHandler(
     throwOrderError('INVALID_STATE', 'Order not found');
   }
 
-  try {
-    if (order.kind === 'resale') {
-      const result = await completeResaleOrderForSettlement(ctx, order, args);
-      return {
-        ...toCheckoutStatus(result),
-        outcome: 'completed' as const,
-      };
-    }
-
-    const result = await completePrimaryOrderState(ctx, {
-      ...args,
-    });
+  // An open order completes inline. A failure aborts this mutation, so
+  // nothing here may catch it.
+  if (order.state !== 'released') {
+    const result =
+      order.kind === 'resale'
+        ? await completeResaleOrderState(ctx, args)
+        : await completePrimaryOrderState(ctx, args);
     return {
       ...toCheckoutStatus(result),
       outcome: 'completed' as const,
     };
-  } catch (error: unknown) {
-    const currentOrder = await ctx.db.get('ticket_orders', args.orderId);
-    if (!currentOrder || currentOrder.state !== 'released') {
-      throw error;
-    }
+  }
 
-    // Every failure on a released order ends in a refund, including an
-    // unexpected one. Log the cause so a bug in completion is not mistaken
-    // for an ordinary late payment.
+  // A released order that cannot complete is refunded, and that refund must
+  // commit. Completion therefore runs as a nested mutation: a throw rolls
+  // back every completion write (listing hold, tickets, inventory, queued
+  // seller refund) and leaves only the refund below. Keep this `try` around
+  // the nested call alone; inline writes inside it would survive a failure.
+  try {
+    await ctx.runMutation(internal.orders.core.completeReleasedOrder, args);
+  } catch (error: unknown) {
+    // Every failure ends in a refund, including an unexpected one. Log the
+    // cause so a bug in completion is not mistaken for an ordinary late
+    // payment.
     logger.warn(
       'orders',
       `Late payment for ${order.kind} order ${args.orderId} could not be completed; refunding`,
@@ -868,6 +850,15 @@ export async function prepareStripeOrderSettlementHandler(
       stripeChargeId: args.stripeChargeId ?? lateInvalid.stripeChargeId,
     };
   }
+
+  const completedOrder = await ctx.db.get('ticket_orders', args.orderId);
+  if (!completedOrder) {
+    throwOrderError('INVALID_STATE', 'Completed order could not be loaded');
+  }
+  return {
+    ...toCheckoutStatus(completedOrder),
+    outcome: 'completed' as const,
+  };
 }
 
 export async function settlePaidOrderFromStripeHandler(
