@@ -122,3 +122,6 @@ prod-backups/
 # impeccable: local overrides and the downloaded engine binary
 .impeccable/config.local.json
 .agents/skills/impeccable/scripts/bin/
+
+# Turborepo task logs and local cache
+.turbo/

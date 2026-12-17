@@ -17,6 +17,8 @@ Source of truth:
 - `frontend/package.json`
 - `scripts/dev.ts`
 - `scripts/e2e-serve.ts`
+- `scripts/validate.sh`
+- `turbo.json`
 
 Jump to:
 
@@ -27,6 +29,7 @@ Jump to:
 - [Capture a frontend screenshot](#capture-a-frontend-screenshot)
 - [Fix local seeding](#fix-local-seeding)
 - [Run the smallest failing local check](#run-the-smallest-failing-local-check)
+- [Distrust a cached validation result](#distrust-a-cached-validation-result)
 
 ## Golden Rules
 
@@ -150,6 +153,36 @@ If the issue only appears in the frontend build path, reproduce with the exact f
 cd frontend
 pnpm build
 ```
+
+## Distrust a cached validation result
+
+`pnpm validate` replays checks whose inputs have not changed (see
+[Validation](../validation.md#cached-checks-turborepo)). A replayed check prints
+`cache hit, replaying logs` or `cache hit, suppressing logs`. If you think a
+replay hid a failure:
+
+1. Rerun every check without reading the cache:
+
+   ```bash
+   TURBO_FORCE=true pnpm validate
+   ```
+
+2. If the forced run fails where the cached run passed, a task in `turbo.json`
+   is missing an input. Compare the task's hashed files and env vars with what
+   the check reads:
+
+   ```bash
+   pnpm exec turbo run frontend#build --dry=json
+   ```
+
+   Add the missing file or env var to that task in `turbo.json`.
+
+3. To clear the cache, delete the main checkout's cache directory. Every linked
+   worktree shares it:
+
+   ```bash
+   rm -rf "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.turbo/cache"
+   ```
 
 ## Escalate to the matching runbook
 
