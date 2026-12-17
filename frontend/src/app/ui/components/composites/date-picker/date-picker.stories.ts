@@ -55,6 +55,7 @@ const datePickerStoryState: DatePickerStoryState = {
               triggerClasses +
               (isFieldInvalid(eventForm.date) ? ' ' + errorClasses : '')
             "
+            [ariaInvalid]="isFieldInvalid(eventForm.date)"
           />
           @if (isFieldInvalid(eventForm.date)) {
             <p class="text-xs text-destructive-text uppercase">
@@ -89,7 +90,7 @@ const datePickerStoryState: DatePickerStoryState = {
 class DatePickerEventEditorStoryComponent {
   // Mirrors EventEditorComponent.dateTriggerClasses / errorClasses.
   readonly triggerClasses =
-    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto pr-4 text-base font-normal hover:bg-background';
+    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto pr-4 text-base font-normal hover:bg-background dark:bg-background dark:hover:bg-background aria-invalid:border-destructive/50';
   readonly errorClasses = 'border-destructive/50 text-destructive-text';
 
   readonly eventModel = signal({

@@ -77,7 +77,7 @@ const HEIGHT_BY_SIZE: Record<
         [attr.aria-haspopup]="true"
         [attr.aria-label]="ariaLabel()"
         [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
-        [attr.aria-describedby]="ariaDescribedBy()"
+        [attr.aria-describedby]="ariaDescribedBy() || null"
       >
         <span [class]="textClasses()">
           {{ displayText() }}

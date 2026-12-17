@@ -304,7 +304,7 @@ describe('BraDatePickerComponent', () => {
     expect(await picker.getAriaDescribedBy()).toBe('some-error');
 
     fixture.componentRef.setInput('ariaInvalid', false);
-    fixture.componentRef.setInput('ariaDescribedBy', null);
+    fixture.componentRef.setInput('ariaDescribedBy', '');
     await fixture.whenStable();
 
     expect(await picker.isAriaInvalid()).toBe(false);
