@@ -234,9 +234,10 @@ ci.yml
 ├── storybook (Storybook build)
 ├── e2e-check (affected test detector)
 │   └── e2e (conditional on e2e-check output)
+└── merge-queue-gate (merge-queue drafts only; needs every job above)
 ```
 
-Every job except `e2e-check` runs its checks as Turborepo tasks through
+Every job except `e2e-check` and `merge-queue-gate` runs its checks as Turborepo tasks through
 `./scripts/validate.sh`, so a task whose inputs already passed replays from the
 [remote cache](#remote-cache-in-ci).
 
@@ -247,6 +248,7 @@ Every job except `e2e-check` runs its checks as Turborepo tasks through
 - `stripe-contracts`: Runs `backend#test:stripe-contracts`; needs `lint` to pass
 - `e2e-check`: Detects affected E2E tests and the tier; starts in parallel with the other jobs
 - `e2e`: Runs only if `e2e-check` determines tests are needed. Skips the browser install when it replays a cached pass.
+- `merge-queue-gate`: Runs only on `mergify/merge-queue/*` drafts and fails if any other job failed or was cancelled. The `develop` queue rule requires it, so no PR merges on its own reduced-tier checks (see [Two-step CI](runbooks/deployment-ci.md#two-step-ci-and-the-remote-cache)).
 
 ## Troubleshooting
 
