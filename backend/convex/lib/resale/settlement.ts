@@ -696,9 +696,10 @@ async function enqueueSellerRefundIfNeeded(
  * listing record is the single source of truth for both settlement
  * amounts and refund state.
  *
- * Enqueue runs before the listing patch so a failing enqueue rolls back
- * the whole mutation (Convex transactional guarantee) rather than
- * leaving a `'completed'` listing with no workpool entry to follow up.
+ * Enqueue runs before the listing patch so a failing enqueue never leaves
+ * a `'completed'` listing with no workpool entry to follow up. The throw
+ * rolls back the mutation only if it propagates; see the ordering contract
+ * on `finalizeResaleState` for the expired-order path where it does not.
  */
 async function applySellerRefundAndCompleteListing(
   ctx: ResaleSettlementMutationCtx,

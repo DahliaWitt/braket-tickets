@@ -1900,6 +1900,10 @@ describe('orders', () => {
       expect(final.order?.state).toBe('released');
       expect(final.order?.releaseReason).toBe('late_invalid');
       expect(final.buyerTickets).toHaveLength(0);
+      // The redelivery is rejected before any write, so the listing keeps
+      // its stale hold until the stale-listing cron reopens it.
+      expect(final.listing?.status).toBe('pending');
+      expect(final.listing?.pendingOrderId).toBe(resaleOrder.orderId);
     });
   });
 
