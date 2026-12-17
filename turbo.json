@@ -293,6 +293,8 @@
     "//#build:docs-manifest": {
       "inputs": [
         "docs/**",
+        "!docs/plans/**",
+        "!docs/superpowers/**",
         "frontend/public/docs/**",
         "!frontend/public/docs/developers/**",
         "!frontend/public/docs/manifest.json",
