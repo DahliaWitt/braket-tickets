@@ -1839,7 +1839,7 @@ describe('orders', () => {
         const listing = await ctx.db.get('resale_listings', listingId);
         return listing!.ticketId;
       });
-      // markOrderRefunded refunds tickets without touching their listing, so
+      // applyExternalRefund refunds tickets without touching their listing, so
       // a `listed` listing can sit on a refunded seller ticket.
       await t.mutation(api.testing.tickets.setTicketStatus, {
         ticketId: sellerTicketId,
@@ -1880,12 +1880,18 @@ describe('orders', () => {
         ticketId: sellerTicketId,
         status: 'valid',
       });
-      await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
-        orderId: resaleOrder.orderId,
-        stripePaymentIntentId: 'pi_resale_unfinalizable',
-        stripeChargeId: 'ch_resale_unfinalizable',
-        note: 'resale_test_redelivery',
-      });
+      const redelivery = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_unfinalizable',
+          stripeChargeId: 'ch_resale_unfinalizable',
+          note: 'resale_test_redelivery',
+        },
+      );
+      // The first refund was never marked issued, so the redelivery still
+      // asks for one; the Stripe idempotency key keeps it to a single refund.
+      expect(redelivery.outcome).toBe('refund_required');
 
       const final = await t.run(async (ctx) => ({
         order: await ctx.db.get('ticket_orders', resaleOrder.orderId),

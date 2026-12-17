@@ -158,9 +158,11 @@ export const seedTicket = testingMutation({
 });
 
 /**
- * Sets a ticket's status and keeps its roster projection in step, the same
- * way production status changes do. Use it to simulate a ticket being
- * refunded or restored outside the path under test.
+ * Sets a ticket's status and keeps its roster projection in step. It does
+ * not touch `event_inventory`: production refunds also lower `soldCount`,
+ * so do not use it for tests that depend on sold-out or inventory math.
+ * Use it to simulate a ticket being refunded or restored outside the path
+ * under test.
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
 export const setTicketStatus = testingMutation({
