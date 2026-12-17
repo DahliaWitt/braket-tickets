@@ -459,3 +459,25 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report
           retention-days: 3
+
+  merge-queue-gate:
+    name: Merge Queue Gate
+    # The `develop` queue rule in .github/mergify.yml requires this check on the
+    # queue draft PR. Only `mergify/merge-queue/*` runs report it, so a PR's own
+    # reduced-tier checks can never satisfy the merge (see the merge_queue note).
+    if: ${{ always() && startsWith(github.head_ref, 'mergify/merge-queue/') }}
+    needs: [lint, test, stripe-contracts, build, storybook, e2e-check, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every full-suite job to pass
+        # `e2e` is skipped when the E2E gate finds no change that can affect
+        # the app, so a skipped job passes; a failed or cancelled one does not.
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Job results: $RESULTS"
+          if jq -e 'any(.[]; . == "failure" or . == "cancelled")' <<<"$RESULTS" > /dev/null; then
+            echo "::error::A full-suite job failed or was cancelled."
+            exit 1
+          fi
