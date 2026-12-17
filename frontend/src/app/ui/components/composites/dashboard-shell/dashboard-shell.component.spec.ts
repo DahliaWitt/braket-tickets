@@ -217,6 +217,11 @@ describe('DashboardShellComponent', () => {
     expect(mobileNavClass).toContain('lg:hidden');
   });
 
+  it('shows both section navs when there are multiple sections', async () => {
+    expect(await harness.isMobileSectionNavHidden()).toBe(false);
+    expect(await harness.isDesktopSectionNavSuppressed()).toBe(false);
+  });
+
   it('should project default content', async () => {
     const text = await harness.getProjectedContentText();
     expect(text).toBe('Tab content here');
@@ -474,6 +479,11 @@ describe('DashboardShellComponent (custom header)', () => {
   it('should still render tabs in custom header mode', async () => {
     const labels = await harness.getTabLabels();
     expect(labels).toEqual(['Tab A']);
+  });
+
+  it('hides the section navs when there is only one section', async () => {
+    expect(await harness.isMobileSectionNavHidden()).toBe(true);
+    expect(await harness.isDesktopSectionNavSuppressed()).toBe(true);
   });
 
   it('should still project default content in custom header mode', async () => {

@@ -15,6 +15,7 @@ import {type Id} from '@convex/_generated/dataModel';
 import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {logger} from '@/utils/logger';
 import {readInputValue} from '@ui/utils/dom-event';
@@ -106,6 +107,7 @@ function humanizeMarketingError(
     ZardButtonComponent,
     ZardCardComponent,
     ZardIconComponent,
+    ZardInputDirective,
   ],
   template: `
     <z-card
@@ -191,7 +193,8 @@ function humanizeMarketingError(
                 class="font-mono text-xs text-muted-foreground"
                 data-testid="marketing-announcement-sent-at"
               >
-                Sent {{
+                Sent
+                {{
                   status.sentAt ?? status.scheduledFor | date: ADMIN_DATETIME
                 }}
                 @if (status.recipientCount !== undefined) {
@@ -220,7 +223,7 @@ function humanizeMarketingError(
                 </p>
               </div>
               <p
-                class="text-2xs text-muted-foreground/80"
+                class="text-2xs text-muted-foreground"
                 data-testid="marketing-announcement-tracking-disclaimer"
               >
                 Open and click metrics are directional. Link scanners and
@@ -248,7 +251,9 @@ function humanizeMarketingError(
 
         @if (hasTrustLinks()) {
           <fieldset class="space-y-2" data-testid="audience-scope-fieldset">
-            <legend class="text-sm font-medium text-foreground">Send to</legend>
+            <legend class="mono-label text-2xs text-muted-foreground">
+              send to
+            </legend>
             <label
               class="flex cursor-pointer items-center gap-2 text-sm text-foreground"
             >
@@ -329,9 +334,10 @@ function humanizeMarketingError(
               <input
                 id="marketing-schedule-date"
                 type="date"
+                zInput
                 [value]="scheduledDateIso()"
                 (change)="onScheduledDateChange($event)"
-                class="w-full rounded-md border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                class="w-full"
                 data-testid="marketing-schedule-date"
               />
             </div>
@@ -345,9 +351,10 @@ function humanizeMarketingError(
               <input
                 id="marketing-schedule-time"
                 type="time"
+                zInput
                 [value]="scheduledTime()"
                 (input)="onScheduledTimeChange($event)"
-                class="w-full rounded-md border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                class="w-full"
                 data-testid="marketing-schedule-time"
               />
             </div>

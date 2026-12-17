@@ -96,7 +96,7 @@ export class BraCommunityAvatarComponent {
   protected readonly initialClasses = computed(() =>
     mergeClasses(
       communityAvatarInitialVariants({size: this.size()}),
-      this.muted() ? 'text-muted-foreground/60' : 'text-primary',
+      this.muted() ? 'text-muted-foreground' : 'text-primary',
     ),
   );
 }

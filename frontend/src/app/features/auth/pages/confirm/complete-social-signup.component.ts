@@ -30,7 +30,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
       class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
     >
       <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border shadow-2xl"
+        class="animate-fade-in relative z-10 w-full max-w-md border-border"
       >
         <div class="space-y-6 p-6">
           @if (state() === 'error') {
@@ -52,7 +52,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
           } @else {
             <div class="space-y-4">
               <p
-                class="font-mono text-2xs tracking-widest text-primary/80 uppercase"
+                class="font-mono text-2xs tracking-widest text-primary uppercase"
               >
                 One Last Step
               </p>
@@ -111,7 +111,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
             <button
               z-button
               type="button"
-              class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+              class="w-full font-display tracking-wider uppercase"
               [zLoading]="state() === 'submitting'"
               [zDisabled]="continueDisabled()"
               (click)="complete()"

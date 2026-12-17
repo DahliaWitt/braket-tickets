@@ -15,9 +15,9 @@ import type {ZardIcon} from '@ui/components/primitives/icon/icons';
  */
 const VARIANT_STYLES = {
   loading: {bg: 'bg-primary/20', color: 'text-primary'},
-  success: {bg: 'bg-secondary/10', color: 'text-secondary'},
+  success: {bg: 'bg-secondary/10', color: 'text-secondary-text'},
   error: {bg: 'bg-destructive/20', color: 'text-destructive-text'},
-  warning: {bg: 'bg-accent/20', color: 'text-accent'},
+  warning: {bg: 'bg-accent/20', color: 'text-accent-text'},
   info: {bg: 'bg-primary/20', color: 'text-primary'},
 } as const;
 

@@ -51,7 +51,7 @@ export interface InviteAdminDialogCloseResult {
         </div>
         <div class="space-y-2">
           <h3
-            class="font-display text-xl tracking-tight text-secondary uppercase"
+            class="font-display text-xl tracking-tight text-secondary-text uppercase"
           >
             Invite Sent
           </h3>

@@ -21,7 +21,7 @@
     <div class="min-w-0 flex-1 space-y-1">
       <h2
         id="sidebar-checkout-heading"
-        class="font-display text-sm tracking-[0.2em] text-secondary uppercase"
+        class="font-display text-sm tracking-[0.2em] text-secondary-text uppercase"
       >
         Checkout
       </h2>
@@ -30,7 +30,7 @@
       </p>
       @if (isResalePurchase()) {
         <span
-          class="font-mono text-[9px] tracking-[0.15em] text-primary/60 uppercase"
+          class="font-mono text-2xs tracking-[0.15em] text-primary uppercase"
         >
           Resale Purchase
         </span>
@@ -68,7 +68,7 @@
 
           <div class="space-y-2">
             <div
-              class="group rounded-sm border border-border bg-card focus-within:border-secondary/50 focus-within:shadow-[0_0_15px_-5px_hsl(var(--secondary)/0.3)]"
+              class="group rounded-sm border border-border bg-card focus-within:border-secondary/50"
             >
               <input
                 id="guest-sidebar-email"
@@ -97,7 +97,7 @@
             data-testid="guest-sidebar-continue"
             (click)="submitGuestEmail()"
             [zDisabled]="guestEmailForm().invalid()"
-            class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase shadow-[0_0_20px_-5px_hsl(var(--primary)/0.4)] hover:bg-primary/90"
+            class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase hover:bg-primary/90"
           >
             Continue
           </z-button>
@@ -216,15 +216,12 @@
                 [class.pointer-events-none]="checkoutLocked()"
                 [class.opacity-60]="checkoutLocked()"
                 [class.border-secondary]="selectedTier() === 'regular'"
-                [class.shadow-[0_0_15px_-5px_hsl(var(--secondary)/0.15)]]="
-                  selectedTier() === 'regular'
-                "
                 [class.border-border]="selectedTier() !== 'regular'"
               >
                 <div class="mb-1 flex items-center justify-between">
                   <span
                     class="font-display text-sm tracking-wide uppercase transition-colors"
-                    [class.text-secondary]="selectedTier() === 'regular'"
+                    [class.text-secondary-text]="selectedTier() === 'regular'"
                     [class.text-foreground]="selectedTier() !== 'regular'"
                     >Regular</span
                   >
@@ -250,9 +247,6 @@
                 [class.pointer-events-none]="checkoutLocked()"
                 [class.opacity-60]="checkoutLocked()"
                 [class.border-primary]="selectedTier() === 'supporter'"
-                [class.shadow-[0_0_15px_-5px_hsl(var(--primary)/0.15)]]="
-                  selectedTier() === 'supporter'
-                "
                 [class.border-border]="selectedTier() !== 'supporter'"
               >
                 <div class="mb-1 flex items-start justify-between">
@@ -353,9 +347,6 @@
                   [class.pointer-events-none]="checkoutLocked()"
                   [class.opacity-60]="checkoutLocked()"
                   [class.border-success]="selectedTier() === 'notaflof'"
-                  [class.shadow-[0_0_15px_-5px_hsl(var(--success)/0.15)]]="
-                    selectedTier() === 'notaflof'
-                  "
                   [class.border-border]="selectedTier() !== 'notaflof'"
                 >
                   <div class="mb-1 flex items-center justify-between">
@@ -427,14 +418,14 @@
 
           <!-- Total -->
           <div
-            class="space-y-4 rounded-xl border border-border bg-muted/30 p-6"
+            class="space-y-4 rounded-lg border border-border bg-muted/30 p-6"
           >
             @if (checkoutLocked()) {
               <div
                 class="rounded-lg border border-primary/30 bg-primary/10 p-3"
               >
                 <p
-                  class="font-mono text-[10px] tracking-[0.18em] text-primary uppercase"
+                  class="font-mono text-2xs tracking-[0.18em] text-primary uppercase"
                 >
                   Reservation locked while secure checkout is active
                 </p>
@@ -459,7 +450,7 @@
               >
               <span
                 data-testid="checkout-total"
-                class="font-mono text-xl font-bold tracking-tight text-secondary"
+                class="font-mono text-xl font-bold tracking-tight text-secondary-text"
                 >{{ totalAmount() / 100 | currency: 'USD' }}</span
               >
             </div>
@@ -480,11 +471,11 @@
               <div class="flex items-start gap-3">
                 <z-icon
                   zType="shield"
-                  class="mt-0.5 shrink-0 text-secondary/70"
+                  class="mt-0.5 shrink-0 text-secondary-text"
                 />
                 <div>
                   <p
-                    class="mb-1.5 font-mono text-2xs tracking-widest text-secondary uppercase"
+                    class="mb-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase"
                   >
                     vetted community
                   </p>
@@ -495,7 +486,7 @@
                     <a
                       routerLink="/login"
                       [queryParams]="loginQueryParams()"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                       data-testid="checkout-vetting-sign-in"
                     >
                       sign in to get started
@@ -507,7 +498,7 @@
                         '/vetting',
                         event().organizer?.slug ?? event().organizerId,
                       ]"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
                       data-testid="checkout-apply-for-vetting"
                     >
                       apply for vetting
@@ -540,7 +531,7 @@
               <z-button
                 data-testid="checkout-amount-invalid-cta"
                 [zDisabled]="true"
-                class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase opacity-60 shadow-[0_0_20px_-5px_hsl(var(--primary)/0.4)]"
+                class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase opacity-60"
               >
                 Continue to Secure Checkout
               </z-button>
@@ -581,7 +572,7 @@
                 data-testid="checkout-free-ticket"
                 (click)="freeTicketClaimed.emit()"
                 [zDisabled]="isGuest() && !termsAccepted()"
-                class="w-full border-none bg-success py-6 font-display tracking-widest text-success-foreground uppercase shadow-[0_0_20px_-5px_hsl(var(--success)/0.4)] hover:bg-success/90"
+                class="w-full border-none bg-success py-6 font-display tracking-widest text-success-foreground uppercase hover:bg-success/90"
               >
                 GET TICKET
               </z-button>
@@ -599,7 +590,7 @@
           ></div>
         </div>
         <p
-          class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary uppercase"
+          class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
         >
           Processing Transaction...<br />
           <span
@@ -675,7 +666,7 @@
             Transaction Failed
           </h3>
           <p
-            class="mx-auto max-w-[250px] font-mono text-sm wrap-break-word text-destructive-text/80"
+            class="mx-auto max-w-[250px] font-mono text-sm wrap-break-word text-destructive-text"
           >
             {{ paymentErrorMessage() }}
           </p>

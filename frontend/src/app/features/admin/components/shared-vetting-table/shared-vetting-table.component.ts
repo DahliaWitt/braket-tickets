@@ -73,6 +73,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
             type="button"
             z-button
             zType="outline"
+            class="font-mono text-2xs tracking-widest uppercase"
             data-testid="create-trust-link"
             (click)="openCreateDialog()"
           >
@@ -84,7 +85,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
         @if (outgoingLoading()) {
           <!-- Loading Skeleton - Desktop -->
           <div
-            class="hidden overflow-hidden rounded-xl border border-border/50 bg-card md:block"
+            class="hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             aria-busy="true"
           >
             <table class="min-w-full border-collapse text-left">
@@ -118,7 +119,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
           <div class="space-y-4 md:hidden" aria-busy="true">
             @for (i of [1, 2, 3]; track i) {
               <div
-                class="space-y-4 rounded-xl border border-border bg-card/80 p-5"
+                class="space-y-4 rounded-lg border border-border bg-card/80 p-5"
               >
                 <div class="flex items-center justify-between">
                   <z-skeleton class="h-5 w-32" />
@@ -139,7 +140,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
         } @else {
           <!-- Desktop Table -->
           <div
-            class="hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+            class="hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
           >
             <div class="overflow-x-auto">
               <table class="min-w-full border-collapse text-left">
@@ -205,7 +206,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
           <div class="space-y-4 md:hidden">
             @for (link of outgoingLinks(); track link.trustedOrganizerId) {
               <div
-                class="space-y-4 rounded-xl border border-border bg-card/80 p-5"
+                class="space-y-4 rounded-lg border border-border bg-card/80 p-5"
                 data-testid="outgoing-card"
                 [attr.data-org-name]="link.trustedOrganizerName"
               >

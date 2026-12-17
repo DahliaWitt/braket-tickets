@@ -61,9 +61,10 @@ export interface DashboardTab {
         <!-- Custom header slot (used by community admin for community-identity hero) -->
         <ng-content select="[dashboardHeader]" />
 
-        <!-- Mobile / Tablet Section Navigation -->
+        <!-- Mobile / Tablet Section Navigation (hidden when there is only one section) -->
         <nav
           class="lg:hidden"
+          [hidden]="tabs().length < 2"
           aria-label="Dashboard sections"
           data-testid="mobile-section-nav"
         >
@@ -92,6 +93,7 @@ export interface DashboardTab {
           <!-- Desktop Nav Rail -->
           <nav
             class="sticky top-10 hidden max-h-[calc(100dvh-5rem)] w-48 shrink-0 overflow-y-auto lg:block"
+            [class.lg:hidden]="tabs().length < 2"
             aria-label="Dashboard sections"
             data-testid="desktop-section-nav"
           >

@@ -41,7 +41,9 @@ function formatHour(timestampMs: number): string {
   const end = part(endParts, 'hour');
   const startSuffix = part(startParts, 'dayPeriod');
   const endSuffix = part(endParts, 'dayPeriod');
-  return `${start}–${end} ${endSuffix !== startSuffix ? startSuffix + '/' : ''}${endSuffix}`;
+  return endSuffix === startSuffix
+    ? `${start}–${end} ${endSuffix}`
+    : `${start} ${startSuffix} – ${end} ${endSuffix}`;
 }
 
 @Component({

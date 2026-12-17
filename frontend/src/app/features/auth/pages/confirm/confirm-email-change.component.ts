@@ -29,7 +29,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
       class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
     >
       <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border shadow-2xl"
+        class="animate-fade-in relative z-10 w-full max-w-md border-border"
       >
         <div class="space-y-6 p-6 text-center">
           @switch (state()) {
@@ -55,7 +55,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
                   routerLink="/account"
                   z-button
                   zType="default"
-                  class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                  class="w-full font-display tracking-wider uppercase"
                 >
                   Go to Account Settings
                 </a>

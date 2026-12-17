@@ -48,7 +48,7 @@
       } @else if (unresolvedCommunitySlug()) {
         <div class="flex min-w-0 items-center gap-4">
           <h1
-            class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             Community not found
           </h1>
@@ -76,7 +76,7 @@
         }
         <div class="flex min-w-0 items-center gap-4">
           <h1
-            class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             {{ name }}
           </h1>
@@ -115,7 +115,7 @@
       class="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3"
     >
       @for (i of [1, 2, 3]; track i) {
-        <div class="rounded-xl border border-border bg-card/80 p-6">
+        <div class="rounded-lg border border-border bg-card/80 p-6">
           <z-skeleton class="mb-3 h-3 w-20" />
           <z-skeleton class="h-8 w-16" />
         </div>
@@ -123,7 +123,7 @@
     </div>
     <div class="space-y-4">
       @for (i of [1, 2, 3]; track i) {
-        <div class="space-y-3 rounded-xl border border-border bg-card/80 p-6">
+        <div class="space-y-3 rounded-lg border border-border bg-card/80 p-6">
           <div class="flex items-center justify-between">
             <z-skeleton class="h-5 w-32" />
             <z-skeleton class="h-5 w-16" />
@@ -141,7 +141,7 @@
     <div
       data-testid="communities-load-error"
       role="alert"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div
         class="rounded-full border border-destructive/30 bg-destructive/10 p-4"
@@ -160,7 +160,7 @@
     <!-- Unresolved community slug error card -->
     <div
       data-testid="unresolved-community-error"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div
         class="rounded-full border border-destructive/30 bg-destructive/10 p-4"
@@ -172,8 +172,7 @@
       </p>
       <p class="max-w-md text-center text-muted-foreground">
         Could not find a community matching
-        <strong>{{ unresolvedCommunitySlug() }}</strong
-        >.
+        <strong>{{ unresolvedCommunitySlug() }}</strong>.
         @if (communityCtx.communities().length > 0) {
           Pick one from the list below to continue.
         }
@@ -199,7 +198,7 @@
     <!-- No Community Assigned State -->
     <div
       data-testid="empty-state"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div class="rounded-full border border-border bg-muted/50 p-4">
         <z-icon zType="users" class="h-8 w-8 text-muted-foreground" />
@@ -278,7 +277,7 @@
               z-button
               zType="default"
               (click)="openCreateDialog()"
-              class="shrink-0 self-start md:self-center"
+              class="shrink-0 self-start font-mono text-2xs tracking-widest uppercase md:self-center"
             >
               <z-icon zType="plus" class="mr-2 h-4 w-4" />
               create link
@@ -289,7 +288,7 @@
           <!-- Magic Links Loading State -->
           <div class="ph-no-capture mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
             @for (i of [1, 2, 3]; track i) {
-              <div class="rounded-xl border border-border bg-card/80 p-6">
+              <div class="rounded-lg border border-border bg-card/80 p-6">
                 <z-skeleton class="mb-3 h-3 w-20" />
                 <z-skeleton class="h-8 w-16" />
               </div>
@@ -298,7 +297,7 @@
           <div class="ph-no-capture space-y-4">
             @for (i of [1, 2, 3]; track i) {
               <div
-                class="space-y-3 rounded-xl border border-border bg-card/80 p-6"
+                class="space-y-3 rounded-lg border border-border bg-card/80 p-6"
               >
                 <div class="flex items-center justify-between">
                   <z-skeleton class="h-5 w-32" />
@@ -315,7 +314,7 @@
         } @else if (links().length === 0 && pastLinksCount() === 0) {
           <!-- Empty State: both lists empty -->
           <div
-            class="ph-no-capture flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+            class="ph-no-capture flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
             data-testid="magic-links-empty-state"
           >
             <div class="rounded-full border border-border bg-muted/50 p-4">
@@ -354,6 +353,7 @@
               zSize="sm"
               data-testid="magic-links-filter-active"
               (click)="linksFilter.set('active')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Active
             </button>
@@ -364,6 +364,7 @@
               zSize="sm"
               data-testid="magic-links-filter-past"
               (click)="linksFilter.set('past')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Past
               @if (pastLinksCount() > 0) {
@@ -390,7 +391,7 @@
             <div
               class="ph-no-capture mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3"
             >
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   TOTAL LINKS
                 </p>
@@ -398,7 +399,7 @@
                   {{ totalLinks() }}
                 </p>
               </div>
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   TOTAL REDEMPTIONS
                 </p>
@@ -406,7 +407,7 @@
                   {{ totalRedemptions() }}
                 </p>
               </div>
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   ACTIVE LINKS
                 </p>
@@ -418,7 +419,7 @@
 
             <!-- Desktop Table View -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead
@@ -461,7 +462,7 @@
                       class="transition-colors hover:bg-muted/30"
                       data-testid="magic-link-active-row"
                     >
-                      <td class="max-w-0 p-5 align-middle">
+                      <td class="w-[40%] max-w-0 p-5 align-middle">
                         <span
                           class="block truncate font-display font-bold tracking-wide text-foreground"
                           data-testid="magic-link-label"
@@ -640,7 +641,7 @@
             <div class="ph-no-capture space-y-4 md:hidden">
               @for (link of links(); track link._id; let i = $index) {
                 <div
-                  class="space-y-4 rounded-xl border border-border/50 bg-card/80 p-5"
+                  class="space-y-4 rounded-lg border border-border/50 bg-card/80 p-5"
                 >
                   <!-- Card Header -->
                   <div class="flex items-start justify-between gap-3">
@@ -842,7 +843,7 @@
           } @else {
             <!-- Past Links Desktop Table -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead
@@ -946,7 +947,7 @@
             <div class="ph-no-capture space-y-4 md:hidden">
               @for (link of pastLinks(); track link._id) {
                 <div
-                  class="space-y-3 rounded-xl border border-border/50 bg-muted/30 p-5"
+                  class="space-y-3 rounded-lg border border-border/50 bg-muted/30 p-5"
                   data-testid="magic-link-past-card"
                 >
                   <div class="flex items-start justify-between gap-3">
@@ -1050,7 +1051,7 @@
             ></div>
             <!-- Dialog Content -->
             <div
-              class="ph-no-capture relative z-10 mx-4 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl"
+              class="ph-no-capture relative z-10 mx-4 w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-2xl"
               cdkTrapFocus
               [cdkTrapFocusAutoCapture]="true"
             >

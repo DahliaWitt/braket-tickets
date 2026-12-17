@@ -1,6 +1,10 @@
 <div class="ph-no-capture space-y-4">
   <div class="flex items-center justify-between">
-    <h2 class="font-display text-xl text-foreground">buyer list</h2>
+    <h2
+      class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+    >
+      buyer list
+    </h2>
     <div class="flex items-center gap-3">
       <span
         class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -514,7 +518,7 @@
                 [attr.aria-busy]="isRefunding() === purchase.id"
                 data-testid="force-refund-all-action"
                 [attr.data-purchase-id]="purchase.id"
-                class="w-full border-destructive/30 text-destructive-text hover:bg-destructive/10"
+                class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
                 [attr.aria-label]="
                   'Force refund all tickets for ' + buyerActionLabel(purchase)
                 "

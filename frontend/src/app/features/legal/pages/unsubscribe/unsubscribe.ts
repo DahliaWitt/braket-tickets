@@ -53,8 +53,8 @@ import {
               Invalid unsubscribe link
             </p>
             <p class="text-sm text-muted-foreground">
-              This link may have expired or already been used. Sign in to manage
-              your preferences, or contact support if you need help.
+              this link may have expired or already been used. sign in to manage
+              your preferences, or reach out if you're stuck.
             </p>
             <a
               routerLink="/account"
@@ -113,8 +113,7 @@ import {
                     You've been unsubscribed from
                     <strong data-testid="unsub-org-name">{{
                       unsubscribedFrom()!.organizerName
-                    }}</strong
-                    >.
+                    }}</strong>.
                   </p>
                   <p class="mt-1 font-sans text-sm text-muted-foreground">
                     You'll still receive transactional emails for tickets you've

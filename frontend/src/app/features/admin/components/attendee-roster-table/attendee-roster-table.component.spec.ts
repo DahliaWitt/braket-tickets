@@ -225,6 +225,29 @@ describe('AttendeeRosterTableComponent', () => {
     expect(await harness.hasColumnHeader('Email')).toBe(false);
   });
 
+  it('shows the attendee email under the name for narrow screens', async () => {
+    const rows = [
+      makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),
+      makeRow({attendeeName: 'Jordan Lee', email: null}),
+    ];
+    await setup(makeMockConvex(rows));
+    const harness = await getHarness(fixture);
+    expect(await harness.getMobileEmailByEmail('alex@test.com')).toBe(
+      'alex@test.com',
+    );
+    expect(await harness.getMobileEmailLineCount()).toBe(1);
+  });
+
+  it('omits the narrow-screen email line when emails are withheld (door staff PII boundary)', async () => {
+    const rows = [
+      makeRow({attendeeName: 'Cheryl Tunt', email: null}),
+      makeRow({attendeeName: 'Jordan Lee', email: null}),
+    ];
+    await setup(makeMockConvex(rows));
+    const harness = await getHarness(fixture);
+    expect(await harness.getMobileEmailLineCount()).toBe(0);
+  });
+
   it('should find row by email', async () => {
     const rows = [
       makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),

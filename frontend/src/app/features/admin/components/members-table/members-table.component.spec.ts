@@ -869,6 +869,12 @@ describe('AdminMembersTableComponent', () => {
       expect(await harness.isRevokeMembershipHiddenAt(0)).toBe(true);
       // Row 1 is another member — REVOKE MEMBERSHIP must appear
       expect(await harness.isRevokeMembershipHiddenAt(1)).toBe(false);
+
+      // A row with no available action shows a dash instead of an empty
+      // cell, in both the desktop table and the mobile card.
+      expect(await harness.hasNoActionsPlaceholderAt(0)).toBe(true);
+      expect(await harness.hasNoActionsPlaceholderAt(1)).toBe(false);
+      expect(await harness.getNoActionsPlaceholderCount()).toBe(2);
     });
 
     it('member without email: shows "No email" instead of blank cell', async () => {

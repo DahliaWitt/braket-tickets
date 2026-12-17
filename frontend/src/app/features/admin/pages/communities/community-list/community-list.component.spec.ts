@@ -4,6 +4,7 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {Subject} from 'rxjs';
 import {AdminCommunityListComponent} from './community-list.component';
 import {AdminCommunityListComponentHarness} from './community-list.component.harness';
+import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -139,6 +140,50 @@ async function setupLoading() {
   );
 
   return {loadingFixture, loadingHarness};
+}
+
+/**
+ * Render the list with a query that either returns `rows` or fails, and
+ * return the titles of every rendered empty state (desktop and mobile).
+ */
+async function renderEmptyStateTitles(
+  outcome: {rows: unknown[]} | {error: Error},
+): Promise<string[]> {
+  const convex = createMockConvexClient();
+  const onUpdate = vi.fn(
+    (
+      _query: unknown,
+      _args: unknown,
+      onData: (v: unknown) => void,
+      onError: (error: Error) => void,
+    ) => {
+      if ('error' in outcome) {
+        onError(outcome.error);
+      } else {
+        onData(outcome.rows);
+      }
+      return () => void 0;
+    },
+  );
+  convex.onUpdate = onUpdate;
+  convex.client.onUpdate = onUpdate;
+
+  await TestBed.configureTestingModule({
+    imports: [AdminCommunityListComponent],
+    providers: [
+      provideZonelessChangeDetection(),
+      provideRouter([]),
+      {provide: CONVEX, useValue: convex},
+      {provide: BraDialogService, useValue: {create: vi.fn()}},
+    ],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(AdminCommunityListComponent);
+  await fixture.whenStable();
+  const emptyStates = await TestbedHarnessEnvironment.loader(
+    fixture,
+  ).getAllHarnesses(EmptyStateComponentHarness);
+  return Promise.all(emptyStates.map((state) => state.getTitle()));
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +446,28 @@ describe('AdminCommunityListComponent', () => {
       expect(skeletons.length).toBeGreaterThan(0);
       for (const skeleton of skeletons) {
         expect(await skeleton.getAnimation()).toBe('shimmer');
+      }
+    });
+  });
+
+  describe('empty state', () => {
+    it('says there are no communities yet when the list is empty', async () => {
+      const titles = await renderEmptyStateTitles({rows: []});
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe('no communities yet');
+      }
+    });
+
+    it('reports a load failure instead of claiming there are no communities', async () => {
+      const titles = await renderEmptyStateTitles({
+        error: new Error('network'),
+      });
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe("couldn't load communities — try again later");
       }
     });
   });

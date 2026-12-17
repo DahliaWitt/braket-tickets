@@ -123,6 +123,34 @@ describe('EventPosterUploaderComponent', () => {
       expect(await harness.getCurrentImageLoading()).toBe('eager');
       expect(await harness.isEmpty()).toBe(false);
     });
+
+    it('labels the controls "Replace Flyer" when a poster already exists', async () => {
+      const {harness} = await setup({
+        currentPosterUrl: 'https://example.com/poster.jpg',
+      });
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+    });
+
+    it('labels the controls "Add Flyer" when there is no poster yet', async () => {
+      const {harness} = await setup();
+      expect(await harness.getControlsLabel()).toBe('Add Flyer');
+    });
+  });
+
+  describe('controls label after picking a file', () => {
+    it('switches to "Replace Flyer" once a file is selected and previewed', async () => {
+      const {component, harness} = await setup();
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake-url');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+
+      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
+      component.onFileChange({
+        target: {files: [file]},
+      } as unknown as globalThis.Event);
+
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+      vi.restoreAllMocks();
+    });
   });
 
   describe('effectivePosterUrl computed', () => {
