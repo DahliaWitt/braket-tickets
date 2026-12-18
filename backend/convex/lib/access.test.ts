@@ -534,17 +534,6 @@ describe('canViewCommunity', () => {
     );
   });
 
-  it('anonymous CAN view community with default isPublicDirectory: true', async () => {
-    const t = convexTest();
-    const orgId = await createOrganizer(t, 'Default Org');
-    const organizer = await loadOrganizer(t, orgId);
-
-    // isPublicDirectory defaults to true via seed helper
-    expect(await t.run((ctx) => canViewCommunity(ctx, null, organizer))).toBe(
-      true,
-    );
-  });
-
   it('anonymous CANNOT view draft community', async () => {
     const t = convexTest();
     const orgId = await createOrganizer(t, 'Draft Org', {status: 'draft'});

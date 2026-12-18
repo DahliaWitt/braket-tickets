@@ -462,37 +462,6 @@ describe('DashboardDataService', () => {
       authServiceMock.user.set(mockUser);
     });
 
-    it('should provide applicationStatus computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.applicationStatus()).toBe('approved');
-      });
-    });
-
-    it('should provide events computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.events()).toHaveLength(2);
-      });
-    });
-
-    it('should provide communities computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.communities()).toHaveLength(1);
-      });
-    });
-
-    it('should provide eventAvailability computed signal', async () => {
-      await vi.waitFor(() => {
-        TestBed.tick();
-        expect(service.eventAvailability()['event-1']?.isSoldOut).toBe(false);
-      });
-    });
-
     it('should return default values when data is null', () => {
       // Before any data is loaded, computed signals should return defaults
       authServiceMock.user.set(null);

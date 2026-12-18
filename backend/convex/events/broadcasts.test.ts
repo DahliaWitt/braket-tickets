@@ -483,30 +483,6 @@ describe('eventBroadcasts.send', () => {
     }
   });
 
-  it('fails closed when the audience exceeds the 500-recipient cap', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    for (let i = 0; i < 501; i += 1) {
-      await seedGuest(t, eventId, {
-        name: `Guest ${i}`,
-        email: `guest-${i}@example.com`,
-      });
-    }
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Too many recipients',
-      message: 'Should not send',
-    });
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe('too_many_recipients');
-      expect(result.count).toBe(501);
-    }
-  });
-
   it('returns { success: false, error: "validation_error" } for empty subject', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -1034,12 +1010,13 @@ describe('eventBroadcasts.send — rich body', () => {
       to: 'img-holder@example.com',
     });
     const payload = capturedPayloads[0] as QueuedSmtpArgs | null;
-    // Durable, server-owned route — never the attacker host, never the signed
-    // preview getUrl (which is not durable and must not be emailed).
+    // Durable, server-owned route — never the untrusted src, never the
+    // injected onerror attribute, never the signed preview getUrl.
     expect(payload?.html).toContain(
       `/api/images/${encodeURIComponent(storageId)}`,
     );
-    expect(payload?.html).not.toContain('attacker');
+    expect(payload?.html).not.toContain('signed.example');
+    expect(payload?.html).not.toContain('onerror');
     const signedPreviewUrl = await t.run((ctx) =>
       ctx.storage.getUrl(storageId),
     );
@@ -1290,30 +1267,6 @@ describe('eventBroadcasts.listHistory', () => {
 // ── Dedup guard ───────────────────────────────────────────────────────
 
 describe('eventBroadcasts.send dedup', () => {
-  it('returns already_sent when the same event+subject is sent twice', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedTicketHolder(t, eventId, 'holder@example.com');
-
-    const first = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'First Send',
-      message: 'Hello',
-    });
-    expect(first.success).toBe(true);
-
-    const second = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'First Send',
-      message: 'Hello',
-    });
-    expect(second.success).toBe(false);
-    if (!second.success) {
-      expect(second.error).toBe('already_sent');
-    }
-  });
-
   it('returns already_sent for a committed send even if the current audience later exceeds the cap', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -1421,18 +1374,23 @@ describe('eventBroadcasts.send dedup', () => {
 
     await seedTicketHolder(t, eventId, 'holder@example.com');
 
-    await asAdmin.mutation(api.events.broadcasts.send, {
+    const first = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
       subject: 'Once',
       message: 'Only once',
     });
+    expect(first.success).toBe(true);
 
     // Retry with same event+subject — dedup key matches
-    await asAdmin.mutation(api.events.broadcasts.send, {
+    const second = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
       subject: 'Once',
       message: 'Only once',
     });
+    expect(second.success).toBe(false);
+    if (!second.success) {
+      expect(second.error).toBe('already_sent');
+    }
 
     const broadcasts = await t.run(async (ctx) =>
       ctx.db

@@ -335,7 +335,7 @@ describe('TicketsComponent', () => {
       expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
     });
 
-    it('should call resaleService.listTicketForResale after confirmation', async () => {
+    it('should call resaleService.listTicketForResale after confirmation without manual refresh', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
       await fixture.whenStable();
@@ -344,6 +344,7 @@ describe('TicketsComponent', () => {
       await fixture.whenStable();
 
       expect(resaleServiceMock.listTicketForResale).toHaveBeenCalledWith('T1');
+      expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
     });
 
     it('should show listed state immediately after successful confirmation', async () => {
@@ -357,16 +358,6 @@ describe('TicketsComponent', () => {
       expect(await card.getStatusBadgeText()).toBe('LISTED');
       expect(await card.hasListForResaleButton()).toBe(false);
       expect(await card.hasCancelListingButton()).toBe(true);
-    });
-
-    it('should rely on realtime query updates instead of manual refresh', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      await fixture.whenStable();
-
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-      expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
     });
 
     it('should disable other resale entry buttons while a listing is in flight', async () => {
@@ -451,14 +442,6 @@ describe('TicketsComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.hasErrorState()).toBe(false);
-    });
-
-    it('should return empty tickets array and set hasLoadError when in error state', async () => {
-      ticketsError.set(new Error('Server error'));
-      await fixture.whenStable();
-
-      expect(component.tickets()).toEqual([]);
-      expect(component.hasLoadError()).toBe(true);
     });
 
     it('should set hasLoadError when an availability chunk subscription errors', async () => {

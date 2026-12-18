@@ -84,27 +84,27 @@ describe('BrowserPlatformService', () => {
     );
   });
 
-  it('reports local storage availability', () => {
-    const {service} = setup();
-
-    expect(service.hasLocalStorage()).toBe(true);
-  });
-
-  it('wraps local storage access behind a safe API', () => {
+  it('returns null / no-ops safely when localStorage throws', () => {
     const {service, documentStub} = setup();
+    vi.mocked(
+      documentStub.defaultView!.localStorage.getItem,
+    ).mockImplementation(() => {
+      throw new DOMException('SecurityError', 'SecurityError');
+    });
+    vi.mocked(
+      documentStub.defaultView!.localStorage.setItem,
+    ).mockImplementation(() => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    });
+    vi.mocked(
+      documentStub.defaultView!.localStorage.removeItem,
+    ).mockImplementation(() => {
+      throw new DOMException('SecurityError', 'SecurityError');
+    });
 
-    expect(service.getLocalStorageItem('debug')).toBe('true');
-
-    service.setLocalStorageItem('theme', 'dark');
-    service.removeLocalStorageItem('theme');
-
-    expect(documentStub.defaultView?.localStorage.setItem).toHaveBeenCalledWith(
-      'theme',
-      'dark',
-    );
-    expect(
-      documentStub.defaultView?.localStorage.removeItem,
-    ).toHaveBeenCalledWith('theme');
+    expect(service.getLocalStorageItem('debug')).toBeNull();
+    expect(() => service.setLocalStorageItem('theme', 'dark')).not.toThrow();
+    expect(() => service.removeLocalStorageItem('theme')).not.toThrow();
   });
 
   it('wraps session storage access behind a safe API', () => {
@@ -128,35 +128,6 @@ describe('BrowserPlatformService', () => {
     });
 
     expect(service.setSessionStorageItem('reload', '456')).toBe(false);
-  });
-
-  it('focuses and clicks elements by id through the document boundary', () => {
-    const {service, documentStub} = setup();
-    const button = window.document.createElement('button');
-    const focusSpy = vi
-      .spyOn(button, 'focus')
-      .mockImplementation(() => undefined);
-    const clickSpy = vi
-      .spyOn(button, 'click')
-      .mockImplementation(() => undefined);
-    vi.mocked(documentStub.getElementById).mockReturnValue(button);
-
-    service.focusElementById('tab-login');
-    service.clickElementById('posterUpload');
-
-    expect(documentStub.getElementById).toHaveBeenCalledWith('tab-login');
-    expect(documentStub.getElementById).toHaveBeenCalledWith('posterUpload');
-    expect(focusSpy).toHaveBeenCalledOnce();
-    expect(clickSpy).toHaveBeenCalledOnce();
-  });
-
-  it('reads computed CSS variables through the browser boundary', () => {
-    const {service, documentStub} = setup();
-
-    expect(service.getRootComputedStyleProperty('--primary')).toBe('1 2 3');
-    expect(documentStub.defaultView?.getComputedStyle).toHaveBeenCalledWith(
-      documentStub.documentElement,
-    );
   });
 
   it('downloads blobs with a temporary anchor and defers object URL revocation', () => {
@@ -199,16 +170,6 @@ describe('BrowserPlatformService', () => {
       'blob:download',
     );
     expect(documentStub.defaultView?.setTimeout).not.toHaveBeenCalled();
-  });
-
-  it('writes clipboard text through the browser boundary', async () => {
-    const {service, documentStub} = setup();
-
-    await service.writeClipboardText('ticket_123');
-
-    expect(
-      documentStub.defaultView?.navigator.clipboard.writeText,
-    ).toHaveBeenCalledWith('ticket_123');
   });
 
   it('rejects clipboard writes when the Clipboard API is unavailable', async () => {

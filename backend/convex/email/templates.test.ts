@@ -265,9 +265,9 @@ describe('purchasedTicketTemplate', () => {
   it('ignores an end date that is not after the start', () => {
     const {html} = purchasedTicketTemplate(
       {
-        title: 'Zero-Length Ticket',
+        title: 'Invalid Range Ticket',
         date: '2026-02-27T07:30:00.000Z',
-        endDate: '2026-02-27T07:30:00.000Z',
+        endDate: '2026-02-26T07:30:00.000Z',
         location: 'Afterhours',
       },
       'Guest',
@@ -276,7 +276,7 @@ describe('purchasedTicketTemplate', () => {
     );
 
     expect(html).toContain('Thu, Feb 26, 2026, 11:30 PM PST');
-    expect(html.replace(/\s+/g, ' ')).not.toContain('PST – ');
+    expect(html.replace(/\s+/g, ' ')).not.toContain('–');
   });
 
   it('formats legacy date-only event rows as platform-local dates', () => {

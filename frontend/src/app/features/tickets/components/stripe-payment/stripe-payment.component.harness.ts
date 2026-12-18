@@ -48,4 +48,10 @@ export class AppStripePaymentHarness extends ComponentHarness {
     if (!btn) return null;
     return btn.text();
   }
+
+  async getPaymentElementText(): Promise<string | null> {
+    const el = await this._paymentElement();
+    if (!el) return null;
+    return el.text();
+  }
 }

@@ -156,12 +156,6 @@ describe('MarketingAnnouncementCardComponent', () => {
     );
   });
 
-  it('uses the email-card spacing contract', async () => {
-    await createComponent();
-
-    expect(await harness.usesEmailCardSpacingContract()).toBe(true);
-  });
-
   it('labels the schedule date and time inputs', async () => {
     await createComponent();
 

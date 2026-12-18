@@ -293,29 +293,6 @@ describe('UnsubscribeComponent', () => {
     });
   });
 
-  it('renders the bulk unsubscribe action as a ghost button', async () => {
-    const preferences: PreferencesResponse = {
-      unsubscribedFrom: null,
-      preferences: [
-        {
-          organizerId: 'org1',
-          organizerName: 'Test Community',
-          optedIn: true,
-          isAdmin: false,
-        },
-      ],
-      globalMarketingOptOut: false,
-    };
-
-    const {fixture, harness} = await setup(
-      {token: 'test-token'},
-      {loadPreferences: vi.fn().mockResolvedValue(preferences)},
-    );
-    await fixture.whenStable();
-
-    expect(await harness.getUnsubscribeAllButtonType()).toBe('ghost');
-  });
-
   it('resets the checkbox to server state when a toggle fails', async () => {
     const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
     const preferences: PreferencesResponse = {

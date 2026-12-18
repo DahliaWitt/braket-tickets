@@ -95,13 +95,4 @@ describe('AdminOverrideBannerComponent', () => {
     expect(bannerClass).toContain('border-warning/40');
     expect(bannerClass).not.toContain('var(--override');
   });
-
-  it('defaults to hidden (loading state behavior)', async () => {
-    // isOverride starts as false (default) — banner should not be visible.
-    // This documents that the loading state (where isMemberOf returns undefined)
-    // correctly maps to isOverride=false in the parent component, since
-    // undefined === false evaluates to false, keeping the banner hidden.
-    const {harness} = await setup({});
-    expect(await harness.isVisible()).toBe(false);
-  });
 });

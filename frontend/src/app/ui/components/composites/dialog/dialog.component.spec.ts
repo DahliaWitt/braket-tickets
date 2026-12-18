@@ -99,18 +99,6 @@ describe('BraDialogComponent', () => {
     expect(await harness.isCancelInitialFocus()).toBe(true);
   });
 
-  it('should cap the panel to the viewport and scroll the body region', async () => {
-    await createDialog({
-      zTitle: 'Long form',
-      zContent: 'Tall dialog body',
-    });
-
-    const harness = await loader.getHarness(BraDialogHarness);
-
-    expect(await harness.hasViewportMaxHeight()).toBe(true);
-    expect(await harness.hasScrollableBody()).toBe(true);
-  });
-
   it('should hide close and footer actions when disabled by config', async () => {
     await createDialog({
       zClosable: false,

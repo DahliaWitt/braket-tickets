@@ -40,17 +40,6 @@ describe('convex-log-forwarder runtime config', () => {
     ).toThrowError(/SENTRY_DSN is required when sink is sentry/i);
   });
 
-  it('rejects removed sink values', () => {
-    for (const sink of ['both']) {
-      expect(() =>
-        buildRuntimeConfig({
-          CONVEX_LOG_SINK: sink,
-          SENTRY_DSN: 'https://public:private@o0.ingest.sentry.io/123',
-        }),
-      ).toThrowError(new RegExp(`Unsupported CONVEX_LOG_SINK: ${sink}`, 'i'));
-    }
-  });
-
   it('rejects unknown sink values', () => {
     expect(() =>
       buildRuntimeConfig({

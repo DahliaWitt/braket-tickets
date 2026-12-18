@@ -363,13 +363,6 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
     harness = await loader.getHarness(DashboardShellHarness);
   });
 
-  it('should not call guard when beforeTabChange is not set', async () => {
-    const guardSpy = vi.fn().mockReturnValue(true);
-    // Guard is not set — spy should never be called on click
-    await harness.clickTabByLabel('Tab A');
-    expect(guardSpy).not.toHaveBeenCalled();
-  });
-
   it('should call guard with the clicked tab when beforeTabChange is set', async () => {
     let capturedTab: DashboardTab | undefined;
     fixture.componentInstance.guardFn.set((tab) => {

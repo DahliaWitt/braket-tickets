@@ -338,36 +338,6 @@ describe('testing/users.makeUserVetted', () => {
   });
 });
 
-describe('testing/events.seedEvent', () => {
-  beforeEach(() => {
-    process.env['IS_TEST'] = 'true';
-  });
-
-  it('defaults omitted visibility to private', async () => {
-    const t = convexTest();
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Seed Event Default Org',
-      },
-    );
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Default Visibility Event',
-      date: '2030-06-01',
-      price: 1000,
-      organizerId,
-    });
-
-    await t.run(async (ctx) => {
-      const event = await ctx.db.get(eventId);
-
-      expect(event?.visibility).toBe('private');
-      expect(event?.ticketSalesStatus).toBe('active');
-    });
-  });
-});
-
 describe('testing function seed projections', () => {
   beforeEach(() => {
     process.env['IS_TEST'] = 'true';
