@@ -9,7 +9,7 @@ import {
   isVisibleInMyTicketsStatus,
   rosterStatusValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {canViewEventRoster, requireEventForRoster} from '../lib/access';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
@@ -25,7 +25,7 @@ const ticketDocFields = {
   guestSessionId: v.optional(v.id('guest_sessions')),
   guestEmailLower: v.optional(v.string()),
   status: ticketStatusValidator,
-  tier: tierValidator,
+  tier: ticketTierIdValidator,
   qrCode: v.optional(v.string()),
   checkedInAt: v.optional(v.number()),
   checkedInBy: v.optional(v.id('users')),

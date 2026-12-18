@@ -3,7 +3,6 @@ import {EventAnalyticsTabHarness} from '@/features/admin/components/event-analyt
 import {TicketReminderTabHarness} from '@/features/admin/components/ticket-reminder-tab/ticket-reminder-tab.component.harness';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {EventManagementBuyersTabHarness} from './components/event-management-buyers-tab/event-management-buyers-tab.component.harness';
-import type {TicketTier} from '@shared/domain/ticket-tier';
 
 export class EventManagementHarness extends ComponentHarness {
   static hostSelector = 'app-event-management';
@@ -20,8 +19,15 @@ export class EventManagementHarness extends ComponentHarness {
   private getPurchaseCount = this.locatorForOptional(
     '[data-testid="purchase-count"]',
   );
-  private readonly getRevenueTierRow = (tier: TicketTier) =>
-    this.locatorForOptional(`[data-testid="revenue-tier-${tier}"]`);
+  private getAllTiersStoppedBanner = this.locatorForOptional(
+    '[data-testid="all-tiers-stopped-banner"]',
+  );
+  private readonly getTicketTierSoldEls = this.locatorForAll(
+    '[data-testid="ticket-tier-sold"]',
+  );
+  private readonly getTicketTierNameEls = this.locatorForAll(
+    '[data-testid="ticket-tier-name"]',
+  );
   private readonly getReminderTabHarness = this.locatorFor(
     TicketReminderTabHarness,
   );
@@ -84,6 +90,13 @@ export class EventManagementHarness extends ComponentHarness {
     return (await el.text()).replace(/\s+/g, ' ').trim();
   }
 
+  /** The "sales stopped" banner shown when every tier has sales stopped. */
+  async getAllTiersStoppedBannerText(): Promise<string | null> {
+    const el = await this.getAllTiersStoppedBanner();
+    if (!el) return null;
+    return (await el.text()).replace(/\s+/g, ' ').trim();
+  }
+
   async getPurchaseCountText() {
     const el = await this.getPurchaseCount();
     if (!el) return null;
@@ -91,9 +104,35 @@ export class EventManagementHarness extends ComponentHarness {
     return typeof textContent === 'string' ? textContent.trim() : '';
   }
 
-  async getRevenueTierText(tier: TicketTier): Promise<string | null> {
-    const row = await this.getRevenueTierRow(tier)();
-    return row ? (await row.text()).trim() : null;
+  /** Tier names in the "Ticket Tiers" card, in rendered order. */
+  async getTicketTierNames(): Promise<string[]> {
+    const els = await this.getTicketTierNameEls();
+    return Promise.all(els.map(async (el) => (await el.text()).trim()));
+  }
+
+  /** Tickets-sold text per tier ("37 / 50" or "1"), in rendered order. */
+  async getTicketTierSoldTexts(): Promise<string[]> {
+    const els = await this.getTicketTierSoldEls();
+    return Promise.all(
+      els.map(async (el) => (await el.text()).replace(/\s+/g, ' ').trim()),
+    );
+  }
+
+  /** Tickets-sold text of the named tier ("37 / 50"), or null when absent. */
+  async getTicketTierSoldText(name: string): Promise<string | null> {
+    const names = await this.getTicketTierNames();
+    // Browsers report CSS-uppercased text; jsdom reports the source text.
+    const index = names.findIndex(
+      (candidate) => candidate.toLowerCase() === name.toLowerCase(),
+    );
+    if (index === -1) return null;
+    return (await this.getTicketTierSoldTexts())[index] ?? null;
+  }
+
+  /** Revenue-by-ticket-type row text for the named tier (analytics tab). */
+  async getRevenueTierText(name: string): Promise<string | null> {
+    const analytics = await this.getAnalyticsTabHarness();
+    return analytics ? analytics.getRevenueTierText(name) : null;
   }
 
   async clickPurchaseTicketsToggle(purchaseId: string): Promise<void> {

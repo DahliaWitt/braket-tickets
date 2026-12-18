@@ -6,7 +6,11 @@ import {
 } from '@angular/common/http/testing';
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {environment} from '../../../environments/environment';
-import {PublicEventsService, type PublicEventCard} from './public-events.service';
+import {
+  PUBLIC_EVENTS_SHAPE_QUERY,
+  PublicEventsService,
+  type PublicEventCard,
+} from './public-events.service';
 
 describe('PublicEventsService', () => {
   let service: PublicEventsService;
@@ -35,7 +39,13 @@ describe('PublicEventsService', () => {
         _id: 'evt-1' as PublicEventCard['_id'],
         title: 'Queer Rave',
         date: '2030-06-15T00:00:00.000Z',
-        price: 2000,
+        ticketTiers: [
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 2000},
+          },
+        ],
         totalTickets: 100,
         soldCount: 0,
         isSoldOut: false,
@@ -46,7 +56,9 @@ describe('PublicEventsService', () => {
     ];
 
     const requestPromise = service.listUpcoming();
-    const request = httpMock.expectOne(`${environment.convexSiteUrl}/api/events/upcoming`);
+    const request = httpMock.expectOne(
+      `${environment.convexSiteUrl}/api/events/upcoming?${PUBLIC_EVENTS_SHAPE_QUERY}`,
+    );
     expect(request.request.method).toBe('GET');
     request.flush(expected);
 
@@ -57,9 +69,14 @@ describe('PublicEventsService', () => {
     // The service itself doesn't handle errors — the resource() in the component does.
     // Just verify the URL and method are correct for a failed request.
     const requestPromise = service.listUpcoming();
-    const request = httpMock.expectOne(`${environment.convexSiteUrl}/api/events/upcoming`);
+    const request = httpMock.expectOne(
+      `${environment.convexSiteUrl}/api/events/upcoming?${PUBLIC_EVENTS_SHAPE_QUERY}`,
+    );
     expect(request.request.method).toBe('GET');
-    request.flush('Internal Server Error', {status: 500, statusText: 'Internal Server Error'});
+    request.flush('Internal Server Error', {
+      status: 500,
+      statusText: 'Internal Server Error',
+    });
 
     await expect(requestPromise).rejects.toThrow();
   });

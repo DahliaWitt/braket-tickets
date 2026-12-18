@@ -2,6 +2,10 @@
 
 /* eslint-disable @convex-dev/import-wrong-runtime -- Stripe action implementations run in the Node runtime and compose Node-only Stripe helpers. */
 
+import {
+  formatTicketTierLineDescription,
+  getTicketTierName,
+} from '../../lib/events/ticket_tiers';
 import type Stripe from 'stripe';
 import type {ActionCtx} from '../../_generated/server';
 import type {Doc, Id} from '../../_generated/dataModel';
@@ -27,6 +31,7 @@ import {
   throwUnauthorized,
 } from '../../lib/errors';
 import {throwPaymentAppError} from '../../lib/payment_errors';
+import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
 import {isTestEnvironment, isUnitTestRuntime} from '../../lib/environment';
 import {resolveSiteUrl} from '../../lib/site_url';
 import {summarizeStripeError} from '../../lib/stripe';
@@ -350,6 +355,7 @@ export async function startTicketOrderCheckoutSessionImpl(
   if (order.expiresAt <= Date.now()) {
     throwPaymentAppError('RESERVATION_EXPIRED', 'This reservation has expired');
   }
+  assertPaidOrderMinAmount(order.amountCents);
 
   const safeExpiresAtMs = Math.max(
     order.expiresAt,
@@ -502,10 +508,10 @@ export async function startTicketOrderCheckoutSessionImpl(
     kind: order.kind,
     eventId: order.eventId,
   };
-  const ticketDescription =
-    order.kind === 'resale'
-      ? `${order.tier} resale ticket`
-      : `${order.tier} ticket`;
+  const ticketDescription = formatTicketTierLineDescription(
+    getTicketTierName(event.ticketTiers, order.tier),
+    order.kind,
+  );
 
   const sessionResult = await withRetry(
     async () => {

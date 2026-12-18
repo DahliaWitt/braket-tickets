@@ -32,6 +32,7 @@ import {
   type MockConvexClient,
 } from '@/testing/mock-types';
 import {EventDetailsHarness} from './event-details.component.harness';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {CheckoutSidebarHarness} from '../../components/checkout-sidebar/checkout-sidebar.component.harness';
 import {
   ContactCommunityDialogComponent,
@@ -62,8 +63,11 @@ interface AvailabilityForEventDetails {
   remainingTickets: number;
   ticketSalesStatus: 'active' | 'scheduled' | 'paused' | 'ended' | null;
   isSoldOut: boolean;
+  soldOutTierIds?: string[];
+  tierRemaining?: Record<string, number>;
   userTicketCount: number;
   resaleAvailable?: number;
+  resaleTierIds?: string[];
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: {
@@ -125,6 +129,13 @@ interface MockPaymentServiceForEventDetails {
   initiateGuestSession: Mock<() => Promise<{sessionToken: string}>>;
   rememberGuestSessionToken: Mock;
   triggerRefresh: Mock;
+  claimFreeTicket: Mock<
+    (
+      eventId: string,
+      quantity: number,
+      tier: string,
+    ) => Promise<{success: boolean}>
+  >;
 }
 
 interface MockResaleServiceForEventDetails {
@@ -204,15 +215,26 @@ describe('EventDetailsComponent', () => {
     _creationTime: eventCreationTime,
     title: 'Test Event',
     date: '2025-01-01T12:00:00Z',
-    price: 1000,
     totalTickets: 100,
-    slidingScaleEnabled: true,
-    slidingScaleMin: 500,
-    // A defined slidingScaleMax is a real ceiling (backend pricing.ts enforces
-    // when `!== undefined`); "no max" is the field being absent, not 0. Use the
-    // realistic editor default ($10 = the event price) so $10 stays valid.
-    slidingScaleMax: 1000,
-    supporterDefaultPrice: 4000,
+    // The seeded classic tier set: a $10 regular price, a supporter tier from
+    // $40 with no ceiling, and a $5-$10 community tier.
+    ticketTiers: [
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 1000},
+      },
+      {
+        id: 'supporter',
+        name: 'Supporter',
+        pricing: {kind: 'range', minCents: 4000},
+      },
+      {
+        id: 'notaflof',
+        name: 'Community',
+        pricing: {kind: 'range', minCents: 500, maxCents: 1000},
+      },
+    ],
     status: 'published',
     organizerId: 'org1',
   } as unknown as EventDetail;
@@ -317,6 +339,7 @@ describe('EventDetailsComponent', () => {
         .mockResolvedValue({sessionToken: 'guest_session_123'}),
       rememberGuestSessionToken: vi.fn(),
       triggerRefresh: vi.fn(),
+      claimFreeTicket: vi.fn().mockResolvedValue({success: true}),
     };
 
     mockAppsService = {
@@ -483,7 +506,7 @@ describe('EventDetailsComponent', () => {
 
     expect(component.isPaymentSidebarOpen()).toBe(true);
     expect(component.paymentStatus()).toBe('processing');
-    expect(component.selectedTier()).toBe('supporter');
+    expect(component.selectedTier()?.id).toBe('supporter');
     expect(component.ticketQuantity()).toBe(2);
   });
 
@@ -630,11 +653,11 @@ describe('EventDetailsComponent', () => {
     component.ticketQuantity.set(1);
     component.selectTier('supporter');
 
-    // Default supporter price
+    // Starts at the supporter minimum
     expect(component.totalAmount()).toBe(4000);
 
     // Custom supporter amount
-    component.customAmount.set(5000);
+    component.onCustomAmountInput('50');
     expect(component.totalAmount()).toBe(5000);
   });
 
@@ -645,8 +668,10 @@ describe('EventDetailsComponent', () => {
 
     expect(component.totalAmount()).toBe(500); // min
 
-    component.customAmount.set(0);
+    component.onCustomAmountInput('0');
     expect(component.totalAmount()).toBe(0);
+    // A $0 amount below the $5 minimum is never a free ticket.
+    expect(component.amountError()).toBe('Minimum amount is $5.00');
   });
 
   it('should validate amounts based on tier', async () => {
@@ -655,18 +680,21 @@ describe('EventDetailsComponent', () => {
     // Supporter
     component.selectTier('supporter');
     component.onCustomAmountInput('20'); // Below 40
-    expect(component.slidingScaleError()).toBeTruthy();
+    expect(component.amountError()).toBeTruthy();
 
     component.onCustomAmountInput('50'); // OK
-    expect(component.slidingScaleError()).toBeNull();
+    expect(component.amountError()).toBeNull();
 
     // NOTAFLOF
     component.selectTier('notaflof');
     component.onCustomAmountInput('2'); // below min 5
-    expect(component.slidingScaleError()).toBeTruthy();
+    expect(component.amountError()).toBeTruthy();
 
     component.onCustomAmountInput('10'); // OK
-    expect(component.slidingScaleError()).toBeNull();
+    expect(component.amountError()).toBeNull();
+
+    component.onCustomAmountInput('11'); // above max 10
+    expect(component.amountError()).toBe('Maximum amount is $10.00');
   });
 
   it('opens the contact dialog from the event details page', async () => {
@@ -782,6 +810,31 @@ describe('EventDetailsComponent', () => {
       expect(component.resaleEnabled()).toBe(true);
       expect(component.resaleAvailable()).toBe(2);
       expect(component.isResalePurchase()).toBe(true);
+    });
+
+    it('preselects a tier that has a listed resale ticket', async () => {
+      availabilityByEventId.set('resale-tier-test', {
+        totalTickets: 100,
+        soldCount: 100,
+        remainingTickets: 0,
+        ticketSalesStatus: 'active',
+        isSoldOut: true,
+        userTicketCount: 0,
+        resaleAvailable: 1,
+        resaleTierIds: ['supporter'],
+        resaleEnabled: true,
+        purchaseAccess: {allowed: true, source: 'direct'},
+      });
+
+      fixture.componentRef.setInput('id', 'resale-tier-test');
+      await fixture.whenStable();
+
+      expect(component.isResalePurchase()).toBe(true);
+      expect(component.selectedTier()?.id).toBe('supporter');
+      expect([...component.soldOutTierIdSet()]).toEqual([
+        'regular',
+        'notaflof',
+      ]);
     });
 
     it('should force resale checkout totals to a single ticket even when quantity was higher', async () => {
@@ -1288,7 +1341,18 @@ describe('EventDetailsComponent', () => {
       eventDocsById.set('notaflof-total-checkout-test', {
         ...mockEvent,
         _id: 'notaflof-total-checkout-test',
-        slidingScaleMin: 1500,
+        ticketTiers: [
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 1000},
+          },
+          {
+            id: 'notaflof',
+            name: 'Community',
+            pricing: {kind: 'range', minCents: 1500, maxCents: 3000},
+          },
+        ],
       } as unknown as EventDetail);
       fixture.componentRef.setInput('id', 'notaflof-total-checkout-test');
       await fixture.whenStable();
@@ -1309,6 +1373,664 @@ describe('EventDetailsComponent', () => {
         3000,
         'light',
       );
+    });
+  });
+
+  describe('organizer-defined tiers', () => {
+    const tierEventId = 'tier-sold-out-test';
+    let emitAvailabilityUpdate: ((data: unknown) => void) | null;
+    let emitEventUpdates: ((data: unknown) => void)[];
+
+    /** Loads a tier event and keeps the availability callback for live pushes. */
+    async function loadTierEvent(
+      availability: Partial<AvailabilityForEventDetails> = {},
+      ticketTiers: EventDetail['ticketTiers'] = mockEvent.ticketTiers,
+    ): Promise<void> {
+      emitAvailabilityUpdate = null;
+      emitEventUpdates = [];
+      eventDocsById.set(tierEventId, {
+        ...mockEvent,
+        _id: tierEventId,
+        ticketTiers,
+      } as unknown as EventDetail);
+      const initialAvailability = {...defaultAvailability, ...availability};
+      const liveOnUpdate = vi
+        .fn()
+        .mockImplementation(
+          (queryRef, args, onData: (data: unknown) => void) => {
+            void queryRef;
+            const typedArgs = args as Record<string, string>;
+            if ('id' in typedArgs) {
+              if (typedArgs.id === tierEventId) emitEventUpdates.push(onData);
+              emitAsync(onData, eventDocsById.get(typedArgs.id) ?? null);
+            } else if ('eventId' in typedArgs) {
+              emitAvailabilityUpdate = onData;
+              emitAsync(onData, initialAvailability);
+            } else if ('organizerId' in typedArgs) {
+              emitAsync(onData, {trusted: true, source: 'direct', via: null});
+            } else {
+              emitAsync(onData, null);
+            }
+            return () => void 0;
+          },
+        );
+      mockConvexClient.onUpdate = liveOnUpdate;
+      mockConvexClient.client.onUpdate = liveOnUpdate;
+
+      fixture.componentRef.setInput('id', tierEventId);
+      await fixture.whenStable();
+    }
+
+    async function pushAvailability(
+      availability: Partial<AvailabilityForEventDetails>,
+    ): Promise<void> {
+      expect(emitAvailabilityUpdate).not.toBeNull();
+      emitAvailabilityUpdate!({...defaultAvailability, ...availability});
+      await fixture.whenStable();
+    }
+
+    /** Pushes a live update of the event document, as Convex would. */
+    async function pushEvent(overrides: Partial<EventDetail>): Promise<void> {
+      expect(emitEventUpdates.length).toBeGreaterThan(0);
+      const doc = {...mockEvent, _id: tierEventId, ...overrides};
+      for (const emit of emitEventUpdates) emit(doc);
+      await fixture.whenStable();
+    }
+
+    async function pushTiers(
+      ticketTiers: EventDetail['ticketTiers'],
+    ): Promise<void> {
+      await pushEvent({ticketTiers});
+    }
+
+    function stopTier(tierId: string): EventDetail['ticketTiers'] {
+      return mockEvent.ticketTiers.map((tier) =>
+        tier.id === tierId ? {...tier, salesStopped: true} : tier,
+      );
+    }
+
+    it('starts on the first tier still on sale and shows a stopped tier as sales ended', async () => {
+      await loadTierEvent({}, stopTier('regular'));
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+
+      expect(component.selectedTier()?.id).toBe('supporter');
+
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.getTierNames()).toEqual([
+        'Regular',
+        'Supporter',
+        'Community',
+      ]);
+      expect(await checkout.isTierSalesStopped('regular')).toBe(true);
+      expect(await checkout.isTierDisabled('regular')).toBe(true);
+      expect(await checkout.isTierSelected('supporter')).toBe(true);
+    });
+
+    it('moves the buyer off a tier the organizer stops while they are choosing', async () => {
+      await loadTierEvent();
+      component.openPaymentSidebar(false);
+      component.selectTier('notaflof');
+      component.onCustomAmountInput('8');
+
+      await pushTiers(stopTier('notaflof'));
+
+      expect(component.selectedTier()?.id).toBe('regular');
+      expect(component.totalAmount()).toBe(1000);
+      await component.createCheckoutSession();
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+    });
+
+    it('shows TIER_NOT_ON_SALE and lets the buyer retry with another tier', async () => {
+      await loadTierEvent();
+      component.openPaymentSidebar(false);
+      component.selectTier('notaflof');
+
+      // PaymentService maps the TIER_NOT_ON_SALE code to its buyer-facing copy.
+      const notOnSaleMessage =
+        'That tier is no longer on sale. Choose another tier.';
+      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
+        new Error(notOnSaleMessage),
+      );
+      await expect(component.createCheckoutSession()).rejects.toThrow(
+        notOnSaleMessage,
+      );
+      component.onStripePaymentError(notOnSaleMessage);
+      await pushTiers(stopTier('notaflof'));
+
+      expect(component.paymentStatus()).toBe('error');
+      expect(component.paymentErrorMessage()).toBe(notOnSaleMessage);
+      expect(component.canBuyTickets()).toBe(true);
+
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      await checkout.clickRetry();
+      await fixture.whenStable();
+
+      expect(component.paymentStatus()).toBe('idle');
+      expect(component.selectedTier()?.id).toBe('regular');
+      expect(await checkout.isTierSalesStopped('notaflof')).toBe(true);
+
+      await checkout.selectTier('notaflof');
+      await fixture.whenStable();
+      expect(component.selectedTier()?.id).toBe('regular');
+
+      await component.createCheckoutSession();
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+    });
+
+    it('shows a disabled checkout with the reason when every tier is stopped or sold out', async () => {
+      await loadTierEvent(
+        {soldOutTierIds: ['regular']},
+        mockEvent.ticketTiers.map((tier) =>
+          tier.id === 'regular' ? tier : {...tier, salesStopped: true},
+        ),
+      );
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+
+      expect(component.selectedTier()).toBeNull();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.isStripePaymentVisible()).toBe(false);
+      expect(await checkout.isFreeTicketVisible()).toBe(false);
+      expect(await checkout.isAmountInvalidCtaDisabled()).toBe(true);
+      expect(await checkout.getAmountInvalidMessage()).toBe(
+        'No tiers are available',
+      );
+      await expect(component.createCheckoutSession()).rejects.toThrow(
+        'No tiers are available',
+      );
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('starts on the first tier that is not sold out and shows sold-out tiers as unavailable', async () => {
+      await loadTierEvent({soldOutTierIds: ['regular']});
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+
+      expect(component.selectedTier()?.id).toBe('supporter');
+
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.isTierSoldOut('regular')).toBe(true);
+      expect(await checkout.isTierDisabled('regular')).toBe(true);
+      expect(await checkout.isTierSelected('supporter')).toBe(true);
+      expect(await checkout.getTotalText()).toBe('$40.00');
+    });
+
+    it('moves the buyer off a tier that sells out while they are choosing', async () => {
+      await loadTierEvent();
+      component.openPaymentSidebar(false);
+      component.selectTier('notaflof');
+      component.onCustomAmountInput('8');
+      expect(component.totalAmount()).toBe(800);
+
+      await pushAvailability({soldOutTierIds: ['notaflof']});
+
+      expect(component.selectedTier()?.id).toBe('regular');
+      expect(component.totalAmount()).toBe(1000);
+      expect(component.amountError()).toBeNull();
+    });
+
+    it('shows TIER_SOLD_OUT, keeps the event on sale, and lets the buyer retry with another tier', async () => {
+      await loadTierEvent();
+      component.openPaymentSidebar(false);
+      component.selectTier('notaflof');
+
+      // PaymentService maps the TIER_SOLD_OUT code to its buyer-facing copy.
+      const tierSoldOutMessage =
+        'There are not enough tickets left in that tier. Choose fewer tickets or another tier.';
+      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
+        new Error(tierSoldOutMessage),
+      );
+      await expect(component.createCheckoutSession()).rejects.toThrow(
+        tierSoldOutMessage,
+      );
+      // The embedded checkout reports the failure back to the page.
+      component.onStripePaymentError(tierSoldOutMessage);
+      await pushAvailability({soldOutTierIds: ['notaflof']});
+
+      expect(component.paymentStatus()).toBe('error');
+      expect(component.paymentErrorMessage()).toBe(tierSoldOutMessage);
+      expect(component.isSoldOut()).toBe(false);
+      expect(component.canBuyTickets()).toBe(true);
+      const page = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventDetailsHarness,
+      );
+      expect(await page.isSoldOutBannerVisible()).toBe(false);
+
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      await checkout.clickRetry();
+      await fixture.whenStable();
+
+      expect(component.paymentStatus()).toBe('idle');
+      expect(component.selectedTier()?.id).toBe('regular');
+      expect(await checkout.isTierSoldOut('notaflof')).toBe(true);
+
+      await checkout.selectTier('supporter');
+      await fixture.whenStable();
+      expect(component.selectedTier()?.id).toBe('supporter');
+
+      await component.createCheckoutSession();
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenLastCalledWith(tierEventId, 1, 'supporter', 4000, 'light');
+    });
+
+    it('claims a free tier through the free-ticket path with its tier id', async () => {
+      await loadTierEvent();
+      eventDocsById.set('free-tier-test', {
+        ...mockEvent,
+        _id: 'free-tier-test',
+        ticketTiers: [
+          {
+            id: 'tier_doors',
+            name: 'Doors',
+            pricing: {kind: 'fixed', priceCents: 0},
+          },
+        ],
+      } as unknown as EventDetail);
+      fixture.componentRef.setInput('id', 'free-tier-test');
+      await fixture.whenStable();
+
+      expect(component.totalAmount()).toBe(0);
+      await component.onFreeTicketClaimed();
+
+      expect(mockPaymentService.claimFreeTicket).toHaveBeenCalledWith(
+        'free-tier-test',
+        1,
+        'tier_doors',
+      );
+      expect(component.paymentStatus()).toBe('success');
+    });
+
+    describe('after the buyer closes checkout', () => {
+      const thirtyMinutesFromNow = (): number => Date.now() + 30 * 60 * 1000;
+
+      async function openSidebar(): Promise<CheckoutSidebarHarness> {
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        return TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          CheckoutSidebarHarness,
+        );
+      }
+
+      it('does not let their own hold sell their tier out to them', async () => {
+        await loadTierEvent({tierRemaining: {regular: 2}});
+        mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+          orderId: 'order_123',
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'secret_123',
+          connectedAccountId: null,
+          expiresAt: thirtyMinutesFromNow(),
+        } as Awaited<
+          ReturnType<typeof mockPaymentService.startPrimaryCheckoutSession>
+        >);
+        let checkout = await openSidebar();
+        await checkout.increaseQuantity();
+        await component.createCheckoutSession();
+        component.closePaymentSidebar();
+
+        // Their two-ticket hold is what used up the tier and the event.
+        await pushAvailability({
+          isSoldOut: true,
+          soldOutTierIds: ['regular'],
+          tierRemaining: {regular: 0},
+        });
+
+        expect(component.isSoldOut()).toBe(false);
+        expect(component.canBuyTickets()).toBe(true);
+        const page = await TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          EventDetailsHarness,
+        );
+        expect(await page.isSoldOutBannerVisible()).toBe(false);
+
+        checkout = await openSidebar();
+        expect(await checkout.isTierSoldOut('regular')).toBe(false);
+        expect(await checkout.isTierSelected('regular')).toBe(true);
+      });
+
+      it('ignores a session that finishes being created after checkout closed', async () => {
+        await loadTierEvent();
+        let resolveSession!: (value: {
+          orderId: string;
+          stripeCheckoutSessionId: string;
+          clientSecret: string;
+          connectedAccountId: string | null;
+        }) => void;
+        mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveSession = resolve;
+          }),
+        );
+        await openSidebar();
+        const pending = component.createCheckoutSession();
+        component.closePaymentSidebar();
+        expect(component.checkoutLocked()).toBe(false);
+
+        resolveSession({
+          orderId: 'order_late',
+          stripeCheckoutSessionId: 'cs_late',
+          clientSecret: 'secret_late',
+          connectedAccountId: null,
+        });
+        await pending;
+
+        const checkout = await openSidebar();
+        expect(component.checkoutLocked()).toBe(false);
+        expect(component.activeCheckoutSessionId()).toBeNull();
+        expect(await checkout.isTierDisabled('regular')).toBe(false);
+      });
+    });
+
+    it('says sales ended, not sold out, when every tier is stopped', async () => {
+      await loadTierEvent(
+        {isSoldOut: true, resaleEnabled: true},
+        mockEvent.ticketTiers.map((tier) => ({...tier, salesStopped: true})),
+      );
+
+      const page = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventDetailsHarness,
+      );
+      expect(await page.isSalesEndedBannerVisible()).toBe(true);
+      expect(await page.isSoldOutBannerVisible()).toBe(false);
+      expect(await page.isResaleNotifyButtonVisible()).toBe(true);
+    });
+
+    it('does not open a primary guest order for a resale purchase', async () => {
+      userSubject.next(null);
+      await loadTierEvent({
+        isSoldOut: true,
+        resaleEnabled: true,
+        resaleAvailable: 1,
+      });
+      component.checkoutStore.setGuestSession('guest@example.com', 'tok_1');
+      expect(component.isResalePurchase()).toBe(true);
+
+      await expect(component.createCheckoutSession()).rejects.toThrow(
+        'Sign in to buy a resale ticket',
+      );
+      expect(
+        mockPaymentService.startGuestCheckoutSession,
+      ).not.toHaveBeenCalled();
+      expect(component.checkoutLocked()).toBe(false);
+    });
+
+    it('never sends a $0 resale purchase down the free-claim path', async () => {
+      await loadTierEvent(
+        {isSoldOut: true, resaleEnabled: true, resaleAvailable: 1},
+        [
+          {
+            id: 'pwyc',
+            name: 'Pay what you can',
+            pricing: {kind: 'range', minCents: 0, maxCents: 2000},
+          },
+        ],
+      );
+      expect(component.isResalePurchase()).toBe(true);
+      expect(component.totalAmount()).toBe(0);
+
+      await component.onFreeTicketClaimed();
+
+      expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
+      expect(component.paymentStatus()).toBe('idle');
+      const checkout = await openSidebar();
+      expect(await checkout.isFreeTicketVisible()).toBe(false);
+      expect(await checkout.getAmountErrorText()).toBe(
+        'Resale tickets need an amount above $0',
+      );
+
+      async function openSidebar(): Promise<CheckoutSidebarHarness> {
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        return TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          CheckoutSidebarHarness,
+        );
+      }
+    });
+
+    describe('an open checkout keeps the price it started with', () => {
+      // The server charges the amount the order was opened with. Organizer
+      // edits and inventory changes during checkout apply to later checkouts.
+      function editTier(
+        tierId: string,
+        edit: Partial<EventDetail['ticketTiers'][number]>,
+      ): EventDetail['ticketTiers'] {
+        return mockEvent.ticketTiers.map((tier) =>
+          tier.id === tierId ? {...tier, ...edit} : tier,
+        );
+      }
+
+      async function openCheckout(): Promise<CheckoutSidebarHarness> {
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        return TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          CheckoutSidebarHarness,
+        );
+      }
+
+      /** Starts a paid session the way the buyer does: the Stripe button. */
+      async function startSession(
+        checkout: CheckoutSidebarHarness,
+      ): Promise<void> {
+        await checkout.clickStripePayButton();
+        await fixture.whenStable();
+        expect(component.activeCheckoutSessionId()).not.toBeNull();
+      }
+
+      it('keeps the Stripe form, amount, and total when the organizer raises a range minimum', async () => {
+        await loadTierEvent();
+        const checkout = await openCheckout();
+        await checkout.selectTier('notaflof');
+        await checkout.setCustomAmount('6');
+        await checkout.increaseQuantity();
+        await startSession(checkout);
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).toHaveBeenLastCalledWith(tierEventId, 2, 'notaflof', 1200, 'light');
+
+        await pushTiers(
+          editTier('notaflof', {
+            pricing: {kind: 'range', minCents: 2000, maxCents: 3000},
+          }),
+        );
+
+        expect(await checkout.isStripePaymentVisible()).toBe(true);
+        expect(await checkout.isAmountInvalidVisible()).toBe(false);
+        expect(await checkout.getAmountErrorText()).toBeNull();
+        expect(await checkout.getUnitPriceText()).toBe('$6.00');
+        expect(await checkout.getTotalText()).toBe('$12.00');
+        expect(await checkout.getTierPriceLabel('notaflof')).toBe('$5-$10');
+      });
+
+      it('keeps the total of a repriced fixed tier and never offers the free claim', async () => {
+        await loadTierEvent();
+        const checkout = await openCheckout();
+        await startSession(checkout);
+
+        await pushTiers(
+          editTier('regular', {pricing: {kind: 'fixed', priceCents: 1500}}),
+        );
+        expect(await checkout.getTierPriceText('regular')).toBe('$10.00');
+        expect(await checkout.getTotalText()).toBe('$10.00');
+
+        await pushTiers(
+          editTier('regular', {pricing: {kind: 'fixed', priceCents: 0}}),
+        );
+        expect(await checkout.isFreeTicketVisible()).toBe(false);
+        expect(await checkout.isStripePaymentVisible()).toBe(true);
+        expect(await checkout.getTotalText()).toBe('$10.00');
+
+        // Completing the mock payment still confirms a paid order.
+        await checkout.clickStripePayButton();
+        await fixture.whenStable();
+        expect(await checkout.getHostText()).toContain('Payment successful.');
+        expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
+      });
+
+      it('stays a one-ticket resale purchase when primary stock reopens', async () => {
+        await loadTierEvent();
+        const checkout = await openCheckout();
+        await checkout.increaseQuantity();
+        await checkout.increaseQuantity();
+        await pushAvailability({
+          isSoldOut: true,
+          remainingTickets: 0,
+          resaleEnabled: true,
+          resaleAvailable: 1,
+        });
+        expect(await checkout.getHostText()).toContain('Resale Purchase');
+        await startSession(checkout);
+        expect(
+          mockPaymentService.startResaleCheckoutSession,
+        ).toHaveBeenLastCalledWith(tierEventId, 'regular', 1000, 'light');
+
+        await pushAvailability({});
+
+        expect(await checkout.getHostText()).toContain('Resale Purchase');
+        expect(await checkout.getQuantity()).toBeNull();
+        expect(await checkout.getTotalText()).toBe('$10.00');
+      });
+
+      it('keeps the Stripe form when organizer payment setup turns incomplete', async () => {
+        await loadTierEvent();
+        const checkout = await openCheckout();
+        await startSession(checkout);
+
+        await pushEvent({organizerPaymentReady: false});
+
+        expect(await checkout.isPaymentSetupIncomplete()).toBe(false);
+        expect(await checkout.isStripePaymentVisible()).toBe(true);
+        expect(await checkout.getTotalText()).toBe('$10.00');
+      });
+
+      it("does not show the buyer's tier as sold out or stopped mid-checkout", async () => {
+        await loadTierEvent({tierRemaining: {regular: 2}});
+        const checkout = await openCheckout();
+        await checkout.increaseQuantity();
+        await startSession(checkout);
+
+        // The buyer's own hold is what uses the tier up.
+        await pushAvailability({
+          tierRemaining: {regular: 0},
+          soldOutTierIds: ['regular'],
+        });
+        expect(await checkout.isTierSoldOut('regular')).toBe(false);
+        expect(await checkout.isTierSelected('regular')).toBe(true);
+        expect(await checkout.getHostText()).toContain(
+          'Only 2 left in the Regular tier.',
+        );
+        expect(await checkout.getTotalText()).toBe('$20.00');
+
+        await pushTiers(stopTier('regular'));
+        expect(await checkout.isTierSalesStopped('regular')).toBe(false);
+        expect(await checkout.isStripePaymentVisible()).toBe(true);
+        expect(await checkout.getTotalText()).toBe('$20.00');
+      });
+
+      it('prices the next checkout from live data once the buyer closes this one', async () => {
+        await loadTierEvent();
+        let checkout = await openCheckout();
+        await startSession(checkout);
+        await pushTiers(
+          editTier('regular', {pricing: {kind: 'fixed', priceCents: 1500}}),
+        );
+        expect(await checkout.getTotalText()).toBe('$10.00');
+
+        await checkout.close();
+        await fixture.whenStable();
+        checkout = await openCheckout();
+
+        expect(await checkout.getTierPriceText('regular')).toBe('$15.00');
+        expect(await checkout.getTotalText()).toBe('$15.00');
+        await startSession(checkout);
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1500, 'light');
+      });
+
+      it('holds the price while the session is created, then prices the retry from live data if it fails', async () => {
+        await loadTierEvent();
+        const checkout = await openCheckout();
+        let rejectSession!: (error: Error) => void;
+        mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
+          new Promise((_resolve, reject) => {
+            rejectSession = reject;
+          }),
+        );
+        await checkout.clickStripePayButton();
+
+        await pushTiers(
+          editTier('regular', {pricing: {kind: 'fixed', priceCents: 1500}}),
+        );
+        expect(await checkout.getTotalText()).toBe('$10.00');
+
+        rejectSession(new Error('stripe unavailable'));
+        await waitForHarnessCondition(() => checkout.isRetryVisible(), {
+          description: 'checkout retry after the failed session',
+        });
+        await checkout.clickRetry();
+        await fixture.whenStable();
+
+        expect(await checkout.getTotalText()).toBe('$15.00');
+      });
+
+      it('keeps free-claim copy when the organizer prices the tier mid-claim', async () => {
+        const doors = {
+          id: 'tier_doors',
+          name: 'Doors',
+          pricing: {kind: 'fixed', priceCents: 0},
+        } as const;
+        await loadTierEvent({}, [doors]);
+        const checkout = await openCheckout();
+        let resolveClaim!: (value: {success: boolean}) => void;
+        mockPaymentService.claimFreeTicket.mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveClaim = resolve;
+          }),
+        );
+
+        await checkout.claimFreeTicket();
+        await pushTiers([
+          {...doors, pricing: {kind: 'fixed', priceCents: 1000}},
+        ]);
+        resolveClaim({success: true});
+        await fixture.whenStable();
+
+        expect(mockPaymentService.claimFreeTicket).toHaveBeenCalledWith(
+          tierEventId,
+          1,
+          'tier_doors',
+        );
+        const text = await checkout.getHostText();
+        expect(text).toContain('Ticket claimed.');
+        expect(text).not.toContain('Payment successful.');
+      });
     });
   });
 
@@ -1372,8 +2094,8 @@ describe('EventDetailsComponent', () => {
       // collapses to 0 but a validation error is set. The free-claim path must
       // refuse rather than hard-fail against the backend minimum.
       component.selectTier('notaflof');
-      component.customAmount.set(0);
-      component.slidingScaleError.set('Minimum amount is $5.00');
+      component.onCustomAmountInput('0');
+      expect(component.amountError()).toBe('Minimum amount is $5.00');
       expect(component.totalAmount()).toBe(0);
 
       await component.onFreeTicketClaimed();

@@ -2,7 +2,11 @@ import {describe, expect, it} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
-import {markSellerOrderRefundedState} from '../lib/resale/settlement';
+import {
+  handleSellerRefundCompletionState,
+  markSellerOrderRefundedState,
+} from '../lib/resale/settlement';
+import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
@@ -224,5 +228,95 @@ describe('resale seller refunds', () => {
       processorFeeCents: 30,
       note: 'resale_seller_refund_lost_fee:88',
     });
+  });
+
+  it('caps resale seller settlement by remaining refundable and buyer paid amount', () => {
+    // Seller paid $100 on a range tier; resale buyer paid $20.
+    // Must not drain $80 from the organizer.
+    const rangeCapped = calculateResaleSellerSettlement(
+      {amountCents: 10_000, quantity: 1, stripePaymentIntentId: 'pi_1'},
+      undefined,
+      0,
+      {
+        remainingRefundableCents: 10_000,
+        buyerPaidAmountCents: 2_000,
+      },
+    );
+    expect(rangeCapped.sellerPaidAmount).toBe(2_000);
+    expect(rangeCapped.sellerRefundAmount).toBe(2_000);
+
+    // 3-for-$20 order ($6.67 per ticket rounded): 3rd resale only has 666 cents left.
+    const roundingCapped = calculateResaleSellerSettlement(
+      {amountCents: 2_000, quantity: 3, stripePaymentIntentId: 'pi_2'},
+      undefined,
+      0,
+      {
+        remainingRefundableCents: 666,
+        buyerPaidAmountCents: 2_000,
+      },
+    );
+    expect(roundingCapped.sellerPaidAmount).toBe(666);
+    expect(roundingCapped.sellerRefundAmount).toBe(666);
+  });
+
+  it('marks permanent Stripe refund errors as failed instead of retrying forever', async () => {
+    const t = convexTest();
+    const sellerId = await seedUser(t, 'seller-perm-err@example.com');
+    const eventId = await seedEvent(t);
+    const sellerOrderId = await t.mutation(api.testing.orders.seedPayment, {
+      userId: sellerId,
+      eventId,
+      amount: 2500,
+      quantity: 1,
+      status: 'completed',
+      tier: 'regular',
+      stripePaymentIntentId: 'pi_perm_err',
+      trustSource: 'open_access',
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      orderId: sellerOrderId,
+      status: 'refunded',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'completed',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: set listing into retrying refund state.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundState: 'retrying',
+        sellerRefundAttempts: 1,
+      });
+    });
+
+    await t.run(async (ctx) =>
+      handleSellerRefundCompletionState(ctx, {
+        context: {
+          listingId,
+          sellerOrderId,
+          eventId,
+          idempotencyKey: `resale_seller_refund_${listingId}`,
+          refundAmountCents: 2500,
+          lostProcessingFeeCents: 0,
+          retryCount: 1,
+        },
+        result: {
+          kind: 'failed',
+          error:
+            'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
+        },
+      }),
+    );
+
+    const updated = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(updated?.sellerRefundState).toBe('failed');
   });
 });

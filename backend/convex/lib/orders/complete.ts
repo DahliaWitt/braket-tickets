@@ -15,9 +15,11 @@ import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
 import {
   assertInventoryCanCoverQuantity,
+  withTicketTierCountDelta,
   requireEventWithInventory,
 } from './inventory';
 import {patchOrderState} from './release';
+import {findEventTicketTier} from '../events/ticket_tiers';
 
 function extractOwnerFieldsFromOrder(
   order: Pick<Doc<'ticket_orders'>, 'userId' | 'guestSessionId'>,
@@ -107,16 +109,36 @@ export async function completePrimaryOrderState(
     await ctx.db.patch('event_inventory', inventory._id, {
       heldCount: Math.max(0, inventory.heldCount - order.quantity),
       soldCount: inventory.soldCount + order.quantity,
+      tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+        held: -order.quantity,
+        sold: order.quantity,
+      }),
     });
   } else if (order.releaseReason === 'expired') {
     assertEventStillFulfillable(event);
+    // An expired hold no longer protects its tier from removal. If the
+    // organizer removed it since, refund instead of issuing tickets for a
+    // tier the event does not have.
+    if (!findEventTicketTier(event, order.tier)) {
+      throwOrderError(
+        'INVALID_STATE',
+        'This ticket tier is no longer sold for this event',
+      );
+    }
     assertInventoryCanCoverQuantity({
       event,
       inventory,
       quantity: order.quantity,
     });
+    // A payment that lands after its hold expired is honored whenever the
+    // event still has capacity. The tier's own limit and whether its sales
+    // were stopped are not re-checked: going over a limit, or selling just
+    // past a stop, beats refunding a buyer who already paid.
     await ctx.db.patch('event_inventory', inventory._id, {
       soldCount: inventory.soldCount + order.quantity,
+      tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+        sold: order.quantity,
+      }),
     });
   } else {
     throwOrderError('INVALID_STATE', 'Order can no longer be completed');

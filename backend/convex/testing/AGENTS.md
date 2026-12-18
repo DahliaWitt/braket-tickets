@@ -48,7 +48,10 @@ const asAlice = t.withIdentity({subject: userId});
 const eventId = await asAlice.mutation(api.events.management.create, {
   title: 'Test Event',
   date: '2030-06-01T00:00:00.000Z',
-  price: 1000,
+  ticketTiers: [{name: 'Regular', pricing: {kind: 'fixed', priceCents: 1000}}],
+  totalTickets: 100,
+  status: 'draft',
+  visibility: 'private',
   organizerId,
 });
 ```

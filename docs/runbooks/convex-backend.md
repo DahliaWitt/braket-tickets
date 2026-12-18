@@ -94,10 +94,103 @@ Every backfill is a `migrations.define` (from `@convex-dev/migrations`) in `back
 
 Verified examples from the current repo:
 
-| Migration                    | Invocation                                                                                                 | Notes                                                                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run          | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                 |
-| Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`) |
+| Migration                    | Invocation                                                                                                                                                                              | Notes                                                                                                                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run                                                                                       | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                 |
+| Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run                                                                              | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`) |
+| Custom ticket tier backfill  | `pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'` and `migrations:backfillInventoryTierCounts '{"dryRun":true}'`, then `migrations:runTicketTierBackfills` | Uses `@convex-dev/migrations`; moves legacy event pricing columns into `ticketTiers`, then rebuilds `event_inventory.tierCounts`              |
+
+### Custom ticket tier migration
+
+Events used to store pricing in fixed columns (`price`, `slidingScaleEnabled`,
+`slidingScaleMin`, `slidingScaleMax`, `supporterDefaultPrice`). They now store
+an organizer-defined `ticketTiers` list, and `event_inventory.tierCounts`
+tracks sold and held tickets per tier so a tier's own limit can be enforced.
+Source: `backend/convex/migrations.ts` (`backfillEventTicketTiers`,
+`backfillInventoryTierCounts`, `runTicketTierBackfills`).
+
+The widened schema keeps the legacy columns optional, and every read goes
+through `resolveEventTicketTiers` (`backend/convex/lib/events/ticket_tiers.ts`),
+which derives the same tiers from the legacy columns when `ticketTiers` is
+absent. The app therefore behaves the same before and after the backfill; the
+backfill only moves the data. Orders and tickets are not migrated: the derived
+tiers keep the ids `regular`, `notaflof`, and `supporter` that existing rows
+already store in `tier`.
+
+The derived supporter tier accepts what the old backend accepted: at least
+`supporterDefaultPrice` and at least one cent above `price`. Checkout starts at
+the larger of `supporterDefaultPrice` and `price` + $1, as the old checkout did.
+
+New orders record `ticket_orders.tierPricingKind` (the tier's pricing kind when
+the order opened) for the price-spread stats. Older orders are not backfilled:
+the stats read `regular` as fixed and `supporter` and `notaflof` as ranges, and
+any other tier by its current pricing.
+
+Run after the deploy that contains the widened schema:
+
+1. Dry run each migration individually (`runTicketTierBackfills '{"dryRun":true}'` stops after the first migration's dry-run throw):
+
+```bash
+pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'
+pnpm convex run --prod migrations:backfillInventoryTierCounts '{"dryRun":true}'
+```
+
+2. Real run:
+
+```bash
+pnpm convex run --prod migrations:runTicketTierBackfills
+```
+
+3. Watch component progress:
+
+```bash
+pnpm convex run --prod --component migrations lib:getStatus --watch
+```
+
+Both migrations are idempotent. `backfillInventoryTierCounts` recomputes each
+event's per-tier counts from its tickets and open orders and overwrites what
+is stored, so it can be re-run later as a repair if per-tier counts drift.
+Because `@convex-dev/migrations` treats a finished migration as a no-op unless
+reset, pass `reset: true` when re-running it as a repair:
+
+```bash
+pnpm convex run --prod migrations:backfillInventoryTierCounts '{"reset":true}'
+```
+
+It uses the same definition as the counters that checkout and refunds keep, so
+re-running it on an event whose counts are correct changes nothing
+(`calculateTicketTierCounts` in
+`backend/convex/lib/orders/inventory_reconciliation.ts`):
+
+- Held: the quantity of the tier's open primary orders.
+- Sold: the tier's `valid` and `used` tickets, plus tickets that were bought on
+  resale and then refunded. A primary sale adds one and only a refund of that
+  primary order takes it away. A resale moves the seat to the buyer's new
+  ticket (the seller's ticket becomes `refunded`) without changing the count,
+  and refunding a resale buyer does not put the seat back on sale. The per-tier
+  sold counts therefore add up to `event_inventory.soldCount`.
+
+It processes one inventory row per transaction because it reads every `valid`,
+`used`, and `refunded` ticket of that event.
+
+An inventory row with no `tierCounts` is one that sold tickets before per-tier
+counting and has not been rebuilt yet. Checkout leaves such a row without
+counts rather than starting a partial count. The counts are built in full
+either by `backfillInventoryTierCounts` or, for a single event, the first time
+an organizer saves its ticket tiers (`ensureTicketTierCounts` in
+`backend/convex/lib/orders/inventory_reconciliation.ts`), so a tier limit
+always counts earlier sales. Events created after the deploy start with an
+empty record and need neither.
+Until then, the editor's `events.management.getForEdit` does not rebuild them:
+its per-tier `ticketTierStats` report `soldCount: null` (unknown) and
+`canRemove: false` for every tier of such an event
+(`backend/convex/lib/events/ticket_tier_stats.ts`). Saving the event's tiers
+or running the backfill makes the real counts appear.
+
+Do not remove the legacy columns or the fallback in `resolveEventTicketTiers`
+until the backfill has completed in every deployment. The schema-narrowing
+deploy is its own check: Convex rejects a schema without those columns while
+any event document still has one.
 
 ### Bearer token digest migration
 

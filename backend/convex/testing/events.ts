@@ -5,8 +5,23 @@ import {assertCommunityNotDraft} from '../lib/events/community_guards';
 import {
   toEventCreateFields,
   validateCreateEventInput,
+  type CreateEventInput,
 } from '../lib/events/writes';
+import {deriveLegacyTicketTiers} from '../lib/events/ticket_tiers';
+import {throwInvalidInput} from '../lib/errors';
+import {
+  eventTicketTierValidator,
+  ticketTierCountValidator,
+  ticketTierIdValidator,
+} from '../lib/validators/ticketing';
+import {
+  LEGACY_TICKET_TIER_IDS,
+  validateTicketTiers,
+  type EventTicketTier,
+  type TicketTierId,
+} from '@shared/domain/ticket-tier';
 import {canonicalEventDocValidator} from '../lib/events/validators';
+import {toEventDocShape} from '../lib/events/read_models';
 import {
   eventStatusValidator,
   eventVisibilityValidator,
@@ -20,7 +35,15 @@ const seedEventArgsValidator = {
   title: v.string(),
   date: v.string(),
   endDate: v.optional(v.string()),
-  price: v.number(),
+  /**
+   * Shorthand for the classic tier set: a regular tier at `price`, a supporter
+   * tier, and a community tier when `slidingScaleEnabled`. The seeded tiers get
+   * the ids 'regular', 'supporter', and 'notaflof'. Ignored when `ticketTiers`
+   * is given; defaults to 0.
+   */
+  price: v.optional(v.number()),
+  /** Explicit tiers, ids included, for tests of custom tiers and limits. */
+  ticketTiers: v.optional(v.array(eventTicketTierValidator)),
   organizerId: v.id('organizers'),
   description: v.optional(v.string()),
   location: v.optional(v.string()),
@@ -57,19 +80,31 @@ function applySeedEventDefaults(
   };
 }
 
-// 70% regular, 20% supporter, 10% notaflof — rounded so the sum is
-// always exactly `count`. Distribution is deterministic so seed output
-// stays stable across runs.
+const CLASSIC_PHANTOM_TIER_IDS = [
+  LEGACY_TICKET_TIER_IDS.regular,
+  LEGACY_TICKET_TIER_IDS.supporter,
+  LEGACY_TICKET_TIER_IDS.community,
+];
+
+// 70% to the first tier, 20% to the second, 10% to the third, rounded so the
+// sum is preserved. With fewer than three tiers the leftover goes to the first.
+// Exported for unit testing.
 export function distributePhantomTiers(
   count: number,
-): Array<'regular' | 'supporter' | 'notaflof'> {
-  const regularCount = Math.round(count * 0.7);
-  const supporterCount = Math.round(count * 0.2);
-  const notaflofCount = count - regularCount - supporterCount;
-  const tiers: Array<'regular' | 'supporter' | 'notaflof'> = [];
-  for (let i = 0; i < regularCount; i++) tiers.push('regular');
-  for (let i = 0; i < supporterCount; i++) tiers.push('supporter');
-  for (let i = 0; i < notaflofCount; i++) tiers.push('notaflof');
+  tierIds: ReadonlyArray<TicketTierId> = CLASSIC_PHANTOM_TIER_IDS,
+): TicketTierId[] {
+  const [first, second, third] = tierIds;
+  if (first === undefined) return [];
+  const secondCount = second === undefined ? 0 : Math.round(count * 0.2);
+  const thirdCount =
+    third === undefined
+      ? 0
+      : count - Math.round(count * 0.7) - Math.round(count * 0.2);
+  const firstCount = count - secondCount - thirdCount;
+  const tiers: TicketTierId[] = [];
+  for (let i = 0; i < firstCount; i++) tiers.push(first);
+  for (let i = 0; i < secondCount; i++) tiers.push(second as TicketTierId);
+  for (let i = 0; i < thirdCount; i++) tiers.push(third as TicketTierId);
   return tiers;
 }
 
@@ -77,7 +112,8 @@ interface InsertSeedEventArgs {
   title: string;
   date: string;
   endDate?: string;
-  price: number;
+  price?: number;
+  ticketTiers?: EventTicketTier[];
   organizerId: Id<'organizers'>;
   description?: string;
   location?: string;
@@ -121,53 +157,58 @@ export async function insertSeedEvent(
         ? args.endDate
         : `${args.endDate}T12:00:00.000Z`;
 
-  const sliderConfig = args.slidingScaleEnabled
-    ? {
-        enabled: true,
-        min: args.slidingScaleMin,
-        max: args.slidingScaleMax,
-      }
-    : args.slidingScaleEnabled === false
-      ? {enabled: false}
-      : undefined;
+  // Explicit tiers keep the ids the test chose. Otherwise build the classic
+  // set from the price shorthand, with its well-known legacy ids.
+  const ticketTiers =
+    args.ticketTiers ??
+    deriveLegacyTicketTiers({
+      price: args.price ?? 0,
+      supporterDefaultPrice: args.supporterDefaultPrice,
+      slidingScaleEnabled: args.slidingScaleEnabled,
+      slidingScaleMin: args.slidingScaleMin,
+      slidingScaleMax: args.slidingScaleMax,
+    });
+  const tierError = validateTicketTiers(ticketTiers);
+  if (tierError) {
+    throwInvalidInput(tierError.message, {field: 'ticketTiers'});
+  }
 
   await assertCommunityNotDraft(
     ctx.db,
     args.organizerId,
     args.status ?? 'published',
   );
-  validateCreateEventInput({
+  const createInput: CreateEventInput = {
     title: args.title,
     description: args.description,
     date: normalizedDate,
     endDate: normalizedEndDate,
     location: args.location,
-    price: args.price,
+    ticketTiers,
     totalTickets: args.totalTickets ?? 100,
     status: args.status ?? 'published',
     poster: args.poster,
     organizerId: args.organizerId,
-    supporterDefaultPrice: args.supporterDefaultPrice,
     maxTicketsPerUser: args.maxTicketsPerUser,
     visibility: args.visibility ?? 'private',
-    sliderConfig,
-  });
-  const fields = toEventCreateFields({
-    title: args.title,
-    description: args.description,
-    date: normalizedDate,
-    endDate: normalizedEndDate,
-    location: args.location,
-    price: args.price,
-    totalTickets: args.totalTickets ?? 100,
-    status: args.status ?? 'published',
-    poster: args.poster,
-    organizerId: args.organizerId,
-    supporterDefaultPrice: args.supporterDefaultPrice,
-    maxTicketsPerUser: args.maxTicketsPerUser,
-    visibility: args.visibility ?? 'private',
-    sliderConfig,
-  });
+  };
+  validateCreateEventInput(createInput);
+  const fields = toEventCreateFields(createInput, ticketTiers);
+
+  const phantomTiers = distributePhantomTiers(
+    args.soldCount ?? 0,
+    args.ticketTiers?.map((tier) => tier.id),
+  );
+  const tierCounts: Record<
+    TicketTierId,
+    {soldCount: number; heldCount: number}
+  > = {};
+  for (const tierId of phantomTiers) {
+    tierCounts[tierId] = {
+      soldCount: (tierCounts[tierId]?.soldCount ?? 0) + 1,
+      heldCount: 0,
+    };
+  }
 
   const eventId = await ctx.db.insert('events', {
     ...fields,
@@ -180,6 +221,7 @@ export async function insertSeedEvent(
     eventId,
     soldCount: args.soldCount ?? 0,
     heldCount: 0,
+    tierCounts,
   });
   await ctx.db.patch('events', eventId, {inventoryId});
 
@@ -201,8 +243,7 @@ export async function insertSeedEvent(
       expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
     });
 
-    const tiers = distributePhantomTiers(phantomCount);
-    for (const tier of tiers) {
+    for (const tier of phantomTiers) {
       await ctx.db.insert('tickets', {
         eventId,
         guestSessionId: phantomSessionId,
@@ -266,7 +307,7 @@ export const seedEventWithInventory = testingMutation({
   handler: async ({db}, args) => {
     const eventId = await db.insert('events', {
       title: args.title,
-      price: 1000,
+      ticketTiers: deriveLegacyTicketTiers({price: 1000}),
       totalTickets: args.totalTickets,
       date: '2030-12-15T12:00:00.000Z',
       status: 'published',
@@ -301,7 +342,7 @@ export const seedEventWithoutInventory = testingMutation({
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally invalid state: event without inventory for edge-case tests
     return db.insert('events', {
       title: args.title,
-      price: 1000,
+      ticketTiers: deriveLegacyTicketTiers({price: 1000}),
       totalTickets: args.totalTickets,
       date: '2030-12-15T12:00:00.000Z',
       status: 'published',
@@ -329,7 +370,7 @@ export const seedEventWithMismatchedInventory = testingMutation({
   handler: async ({db}, args) => {
     const eventId = await db.insert('events', {
       title: 'Broken Event',
-      price: 1000,
+      ticketTiers: deriveLegacyTicketTiers({price: 1000}),
       totalTickets: 10,
       date: '2030-12-15T12:00:00.000Z',
       status: 'published',
@@ -338,7 +379,7 @@ export const seedEventWithMismatchedInventory = testingMutation({
     });
     const otherEventId = await db.insert('events', {
       title: 'Other Event',
-      price: 1000,
+      ticketTiers: deriveLegacyTicketTiers({price: 1000}),
       totalTickets: 10,
       date: '2030-12-15T12:00:00.000Z',
       status: 'published',
@@ -357,6 +398,75 @@ export const seedEventWithMismatchedInventory = testingMutation({
 });
 
 /**
+ * Overwrites an event's inventory counters, including the per-tier split.
+ * Simulates counter drift for the backfill tests; no production mutation sets
+ * these directly.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overrideInventoryCounts = testingMutation({
+  args: {
+    eventId: v.id('events'),
+    soldCount: v.optional(v.number()),
+    heldCount: v.optional(v.number()),
+    tierCounts: v.optional(
+      v.record(ticketTierIdValidator, ticketTierCountValidator),
+    ),
+  },
+  returns: v.null(),
+  handler: async ({db}, {eventId, ...counts}) => {
+    const event = await db.get('events', eventId);
+    if (!event?.inventoryId) {
+      throw new Error('Test seed error: event has no inventory row');
+    }
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally inconsistent counters for drift-repair tests
+    await db.patch('event_inventory', event.inventoryId, counts);
+    return null;
+  },
+});
+
+/**
+ * Seeds an event in the pre-custom-tiers shape: legacy pricing columns and no
+ * `ticketTiers`, with an inventory row that has no `tierCounts`. Production
+ * mutations no longer write this shape; it exists so tests can cover the
+ * legacy read fallback and the backfill migrations.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedLegacyPricedEvent = testingMutation({
+  args: {
+    organizerId: v.id('organizers'),
+    title: v.string(),
+    price: v.number(),
+    totalTickets: v.optional(v.number()),
+    supporterDefaultPrice: v.optional(v.number()),
+    slidingScaleEnabled: v.optional(v.boolean()),
+    slidingScaleMin: v.optional(v.number()),
+    slidingScaleMax: v.optional(v.number()),
+    soldCount: v.optional(v.number()),
+  },
+  returns: v.id('events'),
+  /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Legacy document shape that production mutations no longer produce */
+  handler: async ({db}, args) => {
+    const {soldCount, totalTickets, ...legacyFields} = args;
+    const eventId = await db.insert('events', {
+      ...legacyFields,
+      totalTickets: totalTickets ?? 100,
+      date: '2030-12-15T12:00:00.000Z',
+      status: 'published',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+    });
+    const inventoryId = await db.insert('event_inventory', {
+      eventId,
+      soldCount: soldCount ?? 0,
+      heldCount: 0,
+    });
+    await db.patch('events', eventId, {inventoryId});
+    return eventId;
+  },
+  /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+});
+
+/**
  * Gets an event by ID, bypassing RLS.
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
@@ -364,6 +474,7 @@ export const getEvent = testingQuery({
   args: {eventId: v.id('events')},
   returns: v.union(canonicalEventDocValidator, v.null()),
   handler: async ({db}, {eventId}) => {
-    return await db.get('events', eventId);
+    const event = await db.get('events', eventId);
+    return event ? toEventDocShape(event) : null;
   },
 });

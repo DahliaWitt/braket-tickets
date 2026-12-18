@@ -12,12 +12,25 @@ import {AuthService} from '@/core/services/auth.service';
 import {EventsService} from '@/features/admin/services/events.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
 import {CommunitiesService} from '@/core/services/communities.service';
+import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {CONVEX} from 'convex-angular';
+import {ConvexError} from 'convex/values';
 import {toast} from 'ngx-sonner';
-import {vi, describe, it, expect, beforeEach} from 'vitest';
+import {
+  vi,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  beforeAll,
+  afterAll,
+} from 'vitest';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {createMockConvexClient} from '@/testing/mock-types';
 import {type EditableEvent} from '@/core/models/event.types';
+import {type Id} from '@convex/_generated/dataModel';
 import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
+import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
 
 /** Minimal Convex client mock that satisfies injectConvexQuery + injectConvexMutation. */
@@ -96,6 +109,34 @@ function getFutureDateYmd(daysAhead = 30): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * An invalid form keeps its save buttons enabled: pressing one saves nothing
+ * and says what is wrong.
+ */
+async function expectSaveBlocked(
+  harness: EventEditorHarness,
+  message = 'Fix the highlighted fields before saving.',
+): Promise<void> {
+  expect(await harness.isSaveButtonDisabled()).toBe(false);
+  await harness.clickSaveDraft();
+  expect(await harness.getSubmitErrorText()).toBe(message);
+}
+
+// jsdom has no scrollIntoView; the editor scrolls a tier row into view when
+// it opens one for the organizer.
+const scrollIntoView = vi.fn();
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});
+beforeEach(() => scrollIntoView.mockClear());
+
 describe('EventEditorComponent', () => {
   let fixture: ComponentFixture<EventEditorComponent>;
   let component: EventEditorComponent;
@@ -110,22 +151,38 @@ describe('EventEditorComponent', () => {
   let toastErrorSpy: ReturnType<typeof vi.spyOn>;
 
   const mockEvent: EditableEvent = {
-    _id: 'evt123',
+    _id: 'evt123' as Id<'events'>,
     _creationTime: Date.now(),
     title: 'Test Event',
     date: '2026-06-05T06:30:00.000Z',
     location: 'Test Location',
     description: 'Test Description',
-    price: 2000,
-    supporterDefaultPrice: 2500, // Must be > price
-    slidingScaleEnabled: false,
-    slidingScaleMin: 0,
-    slidingScaleMax: 0,
+    ticketTiers: [
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+      {
+        id: 'supporter',
+        name: 'Supporter',
+        description: 'Pay more to support the event.',
+        pricing: {kind: 'range', minCents: 2500},
+      },
+    ],
+    ticketTierStats: {
+      regular: {soldCount: 86, canRemove: false},
+      supporter: {soldCount: 0, canRemove: true},
+    },
     totalTickets: 100,
     poster: 'poster.jpg',
-    organizerId: 'org1',
+    posterUrl: null,
+    organizerId: 'org1' as Id<'organizers'>,
+    organizerPaymentReady: true,
+    isPlatformOrganizer: false,
+    visibility: 'private',
     status: 'draft',
-  } as EditableEvent;
+  };
 
   beforeEach(async () => {
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
@@ -231,19 +288,11 @@ describe('EventEditorComponent', () => {
     expect(component.eventModel().date?.getDate()).toBe(4);
     expect(component.eventModel().time).toBe('23:30');
 
-    expect(await harness.isSaveButtonDisabled()).toBe(false); // Valid form = Enabled
+    expect(component.isFormValid()).toBe(true);
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledWith('evt123');
   });
 
-  it('should keep save button enabled when form is modified', async () => {
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-    component.eventModel.update((m) => ({...m, title: 'Updated Title'}));
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-  });
-
-  it(`should disable save button when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
+  it(`should block save when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
     component.eventModel.update((m) => ({...m, title: longTitle}));
     await fixture.whenStable();
@@ -255,10 +304,10 @@ describe('EventEditorComponent', () => {
         .some((e) => e.kind === 'maxLength'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
-  it(`should enable save button when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
+  it(`should keep the form valid when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const exactTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH);
     component.eventModel.update((m) => ({...m, title: exactTitle}));
     await fixture.whenStable();
@@ -270,7 +319,6 @@ describe('EventEditorComponent', () => {
         .some((e) => e.kind === 'maxLength'),
     ).toBe(false);
     expect(component.isFormValid()).toBe(true);
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
   it(`should show error message when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
@@ -294,7 +342,7 @@ describe('EventEditorComponent', () => {
     expect(errorText).toBeNull();
   });
 
-  it('should disable save button when title is whitespace-only', async () => {
+  it('should block save when title is whitespace-only', async () => {
     component.eventModel.update((m) => ({...m, title: '   '}));
     await fixture.whenStable();
 
@@ -305,7 +353,7 @@ describe('EventEditorComponent', () => {
         .some((e) => e.kind === 'required'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
   it('should show blank title error message when title is whitespace-only', async () => {
@@ -345,7 +393,7 @@ describe('EventEditorComponent', () => {
       ]),
     );
     expect(component.isFormValid()).toBe(false);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
     expect(await harness.getTimeErrorText()).toContain(
       'Choose a valid time for this date',
     );
@@ -365,7 +413,7 @@ describe('EventEditorComponent', () => {
         expect.objectContaining({kind: 'endDateTimePair'}),
       ]),
     );
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
     expect(await harness.getEndWindowErrorText()).toContain(
       'Set both end date and time',
     );
@@ -405,7 +453,7 @@ describe('EventEditorComponent', () => {
         expect.objectContaining({kind: 'endBeforeStart'}),
       ]),
     );
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
     expect(await harness.getEndWindowErrorText()).toContain(
       'End date must be after the event start',
     );
@@ -425,7 +473,7 @@ describe('EventEditorComponent', () => {
     expect(component.eventForm.endTime().errors()).toEqual(
       expect.arrayContaining([expect.objectContaining({kind: 'endTooFar'})]),
     );
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
     expect(await harness.getEndWindowErrorText()).toContain(
       'within 30 days of the event start',
     );
@@ -442,8 +490,6 @@ describe('EventEditorComponent', () => {
       endTime: '06:00',
     }));
     await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
 
     await component.onSubmit('published');
     await fixture.whenStable();
@@ -540,7 +586,7 @@ describe('EventEditorComponent', () => {
       // No dangling half of the pair, so the pair validator must stay quiet.
       expect(await harness.getEndWindowErrorText()).toBeNull();
       expect(component.isDirty()).toBe(true);
-      expect(await harness.isSaveButtonDisabled()).toBe(false);
+      expect(component.isFormValid()).toBe(true);
     });
 
     it('saves endDate null after clearing via the UI and stays absent after reload', async () => {
@@ -575,12 +621,11 @@ describe('EventEditorComponent', () => {
     });
   });
 
-  it('should submit null for location, description, supporterDefaultPrice, and maxTicketsPerUser when cleared in edit mode', async () => {
+  it('should submit null for location, description, and maxTicketsPerUser when cleared in edit mode', async () => {
     component.eventModel.update((m) => ({
       ...m,
       location: '',
       description: '',
-      supporterDefaultPrice: '',
       maxTicketsPerUser: '',
     }));
     await fixture.whenStable();
@@ -592,7 +637,6 @@ describe('EventEditorComponent', () => {
       expect.objectContaining({
         location: null,
         description: null,
-        supporterDefaultPrice: null,
         maxTicketsPerUser: null,
       }),
       undefined,
@@ -601,11 +645,10 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should submit new values (not null) when location and supporter price are set in edit mode', async () => {
+  it('should submit new values (not null) when location is set in edit mode', async () => {
     component.eventModel.update((m) => ({
       ...m,
       location: 'New Venue',
-      supporterDefaultPrice: '40',
     }));
     await fixture.whenStable();
 
@@ -614,19 +657,16 @@ describe('EventEditorComponent', () => {
 
     const submitted = eventsServiceMock.updateWithPoster.mock.calls[0][0] as {
       location: string | null;
-      supporterDefaultPrice: number | null;
     };
     expect(submitted.location).toBe('New Venue');
-    expect(submitted.supporterDefaultPrice).toBe(4000);
   });
 
-  it('should enable save button when a file is selected', async () => {
+  it('should track a selected poster file', async () => {
     // Simulate the child component emitting a fileChanged event to the parent
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
     await fixture.whenStable();
 
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
     // Parent tracks the file for upload purposes
     expect(component.posterFile()).toBe(mockFile);
     expect(component.hasPosterChange()).toBe(true);
@@ -639,8 +679,6 @@ describe('EventEditorComponent', () => {
       date: getFutureDate(31),
     }));
     await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
 
     // Call onSubmit directly — the save button now opens the publish dialog
     await component.onSubmit('published');
@@ -672,14 +710,6 @@ describe('EventEditorComponent', () => {
     expect(await harness.isSaveButtonDisabled()).toBe(false); // Should still be enabled if failed
   });
 
-  it('wires the price input wheel guard so scrolling cannot change dollars', async () => {
-    const preventWheelSpy = vi.spyOn(component, 'preventNumericInputWheel');
-
-    await harness.wheelPriceInput();
-
-    expect(preventWheelSpy).toHaveBeenCalledTimes(1);
-  });
-
   it('prevents numeric input wheel defaults and blurs the focused field', () => {
     const input = document.createElement('input');
     const blurSpy = vi.spyOn(input, 'blur');
@@ -694,17 +724,15 @@ describe('EventEditorComponent', () => {
     expect(blurSpy).toHaveBeenCalled();
   });
 
-  it('should remain enabled when clearing a selected file (if form is valid)', async () => {
+  it('should clear poster change state when clearing a selected file', async () => {
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
     await fixture.whenStable();
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
     expect(component.hasPosterChange()).toBe(true);
 
     // Simulate the child emitting null (clear)
     component.onPosterFileChanged(null);
     await fixture.whenStable();
-    expect(await harness.isSaveButtonDisabled()).toBe(false); // Valid form
     expect(component.hasPosterChange()).toBe(false);
     expect(component.posterFile()).toBeNull();
   });
@@ -766,7 +794,6 @@ describe('EventEditorComponent', () => {
 
     // Edit mode: organizerId is optional (some legacy events lack one)
     expect(component.isFormValid()).toBe(true);
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
   it('should render visibility selector defaulting to private', async () => {
@@ -875,19 +902,17 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should disable save when maxTicketsPerUser is 0', async () => {
+  it('should block save when maxTicketsPerUser is 0', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
       maxTicketsPerUser: '0',
     }));
     await fixture.whenStable();
 
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
   it('should not be dirty after loading event data (edit mode)', () => {
@@ -954,15 +979,21 @@ describe('EventEditorComponent', () => {
 
     expect(component.isDirty()).toBe(true);
 
-    await component.onSubmit('published');
+    const submitPromise = component.onSubmit('published');
+    await vi.waitFor(() => {
+      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+    });
 
     expect(component.isDirty()).toBe(false);
+    expect(component.isSubmitting()).toBe(true);
 
     resolveReload?.({
       ...mockEvent,
       title: 'Modified Title',
       date: getFutureDateYmd(31),
     });
+    await submitPromise;
+    expect(component.isSubmitting()).toBe(false);
   });
 
   it('should detect date changes as dirty', () => {
@@ -970,70 +1001,732 @@ describe('EventEditorComponent', () => {
     expect(component.isDirty()).toBe(true);
   });
 
+  describe('reload and tab close', () => {
+    function dispatchBeforeUnload(): Event {
+      const event = new Event('beforeunload', {cancelable: true});
+      window.dispatchEvent(event);
+      return event;
+    }
+
+    it('asks the browser to confirm while there are unsaved edits', async () => {
+      await harness.setTitle('Renamed Event');
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+    });
+
+    it('lets the page go when nothing changed', () => {
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    });
+
+    it('lets the page go right after a save', async () => {
+      await harness.setTitle('Renamed Event');
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    });
+  });
+
   it('should detect visibility changes as dirty', () => {
     component.eventModel.update((m) => ({...m, visibility: 'public' as const}));
     expect(component.isDirty()).toBe(true);
   });
 
-  it('defaults the NOTAFLOF maximum amount through the rendered toggle', async () => {
-    expect(component.isDirty()).toBe(false);
+  describe('ticket tiers', () => {
+    const lastUpdateArgs = (): Record<string, unknown> =>
+      eventsServiceMock.updateWithPoster.mock.calls.at(-1)?.[0] as Record<
+        string,
+        unknown
+      >;
 
-    await harness.setSlidingScaleEnabled(true);
-    await fixture.whenStable();
+    it('loads the saved tiers in display order', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      expect(await tiersEditor.getTierNames()).toEqual([
+        'Regular',
+        'Supporter',
+      ]);
 
-    expect(await harness.isSlidingScaleEnabled()).toBe(true);
-    expect(component.eventModel().slidingScaleEnabled).toBe(true);
-    expect(component.eventModel().slidingScaleMax).toBe('10');
-    expect(await harness.getSlidingScaleMaxValue()).toBe('10');
-    expect(component.isDirty()).toBe(true);
+      const regular = await tiersEditor.getTier(0);
+      expect(await regular.getPricingKind()).toBe('fixed');
+      expect(await regular.getPrice()).toBe('20');
 
-    await harness.setSlidingScaleEnabled(false);
-    await fixture.whenStable();
+      const supporter = await tiersEditor.getTier(1);
+      expect(await supporter.getPricingKind()).toBe('range');
+      expect(await supporter.getMinPrice()).toBe('25');
+      expect(await supporter.getMaxPrice()).toBe('');
+      expect(await supporter.getDescription()).toBe(
+        'Pay more to support the event.',
+      );
+    });
 
-    expect(await harness.isSlidingScaleEnabled()).toBe(false);
-    expect(component.eventModel().slidingScaleEnabled).toBe(false);
-    expect(component.isDirty()).toBe(false);
+    it('marks the form dirty on a tier edit and clean again when reverted', async () => {
+      const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+
+      await regular.setPrice('22');
+      expect(component.isDirty()).toBe(true);
+
+      await regular.setPrice('20');
+      expect(component.isDirty()).toBe(false);
+    });
+
+    it('does not send tiers when they were not changed', async () => {
+      await harness.setTitle('Renamed Event');
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(lastUpdateArgs()).not.toHaveProperty('ticketTiers');
+    });
+
+    it('sends the full list with ids for saved tiers and no id for new ones', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).setName('General');
+      await tiersEditor.addTier();
+      const door = await tiersEditor.getTier(2);
+      await door.setName('Door');
+      await door.setPrice('15');
+      await door.setLimit('20');
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(lastUpdateArgs()['ticketTiers']).toEqual([
+        {
+          id: 'regular',
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2000},
+        },
+        {
+          id: 'supporter',
+          name: 'Supporter',
+          description: 'Pay more to support the event.',
+          pricing: {kind: 'range', minCents: 2500},
+        },
+        {name: 'Door', pricing: {kind: 'fixed', priceCents: 1500}, limit: 20},
+      ]);
+    });
+
+    it('sends tiers in their new order after a move', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).moveDown();
+
+      expect(await tiersEditor.getTierNames()).toEqual([
+        'Supporter',
+        'Regular',
+      ]);
+      expect(component.isDirty()).toBe(true);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      const sent = lastUpdateArgs()['ticketTiers'] as {id?: string}[];
+      expect(sent.map((tier) => tier.id)).toEqual(['supporter', 'regular']);
+    });
+
+    it('shows the backend message and puts the tier back when its removal is refused', async () => {
+      const message =
+        'The "Supporter" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.';
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message,
+          field: 'ticketTiers',
+          reason: 'tier_in_use',
+          tierIds: ['supporter'],
+        }),
+      );
+
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(1)).remove();
+      expect(await tiersEditor.getTierNames()).toEqual(['Regular']);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      const sent = lastUpdateArgs()['ticketTiers'] as {id?: string}[];
+      expect(sent.map((tier) => tier.id)).toEqual(['regular']);
+      expect(await harness.getSubmitErrorText()).toBe(message);
+      expect(toastErrorSpy).toHaveBeenCalledWith(message);
+      expect(
+        await (await harness.getTicketTiersEditor()).getTierNames(),
+      ).toEqual(['Regular', 'Supporter']);
+      expect(component.isDirty()).toBe(false);
+    });
+
+    it('puts a refused removal back even when the save started from another section', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message:
+            'The "Supporter" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+          field: 'ticketTiers',
+          reason: 'tier_in_use',
+          tierIds: ['supporter'],
+        }),
+      );
+      await (await (await harness.getTicketTiersEditor()).getTier(1)).remove();
+      await harness.setTitle('Renamed Event');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getTierNames(),
+      ).toEqual(['Regular', 'Supporter']);
+    });
+
+    it('keeps deleted tiers deleted when the save fails for another tier reason', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message: 'Tier names must be unique',
+          field: 'ticketTiers',
+          tierIndex: 0,
+          tierField: 'name',
+        }),
+      );
+      await (await (await harness.getTicketTiersEditor()).getTier(1)).remove();
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(
+        await (await harness.getTicketTiersEditor()).getTierNames(),
+      ).toEqual(['Regular']);
+    });
+
+    it('puts back the tier the server refused to drop and opens it', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message:
+            'The "Supporter" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+          field: 'ticketTiers',
+          reason: 'tier_in_use',
+          tierIds: ['supporter'],
+        }),
+      );
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      await (await tiersEditor.getTier(2)).setName('Door');
+      await (await tiersEditor.getTier(2)).setPrice('15');
+      await (await tiersEditor.getTier(1)).remove();
+      expect(await tiersEditor.getTierNames()).toEqual(['Regular', 'Door']);
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      const after = await harness.getTicketTiersEditor();
+      expect(await after.getTierNames()).toEqual([
+        'Regular',
+        'Supporter',
+        'Door',
+      ]);
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(await after.getOpenTierIndex()).toBe(1);
+    });
+
+    it('puts back only the tiers the server names', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message:
+            'The "Regular" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+          field: 'ticketTiers',
+          reason: 'tier_in_use',
+          tierIds: ['regular'],
+        }),
+      );
+      await (await (await harness.getTicketTiersEditor()).getTier(1)).remove();
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(
+        await (await harness.getTicketTiersEditor()).getTierNames(),
+      ).toEqual(['Regular']);
+    });
+
+    it('opens tickets and the named tier when the server rejects a tier', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message: 'Tier names must be unique',
+          field: 'ticketTiers',
+          tierIndex: 1,
+          tierField: 'name',
+        }),
+      );
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(1)).setName('Backstage');
+      await harness.openSection('description');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
+      ).toBe(1);
+      expect(await harness.getFocusedTierKey()).toBe('supporter');
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(await harness.getSubmitErrorText()).toBe(
+        'Tier names must be unique',
+      );
+    });
+
+    it('opens tickets for a tier-list error that names no tier', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message:
+            'The "Regular" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+          field: 'ticketTiers',
+        }),
+      );
+      await harness.setTitle('Renamed Event');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
+      ).toBeNull();
+    });
+
+    it('is clean right after a save that changed tiers, before the reload lands', async () => {
+      let resolveReload: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveReload = resolve;
+        }),
+      );
+      const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+      await regular.setPrice('30');
+      expect(component.isDirty()).toBe(true);
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      });
+
+      expect(component.isDirty()).toBe(false);
+      expect(component.isSubmitting()).toBe(true);
+
+      resolveReload?.(mockEvent);
+      await submitPromise;
+      expect(component.isSubmitting()).toBe(false);
+    });
   });
 
-  it('sends an explicit disable so turning sliding scale off in edit mode persists', async () => {
-    // Turn NOTAFLOF on, then back off, then save. The submitted payload must
-    // carry `{enabled: false}`. Sending `undefined` is a silent backend no-op
-    // (lib/events/writes.ts skips slidingScale* when sliderConfig is undefined),
-    // which would leave sliding-scale pricing on after a "successful" save and
-    // flip the toggle back on when the form reloads.
-    await harness.setSlidingScaleEnabled(true);
-    await fixture.whenStable();
-    expect(await harness.isSlidingScaleEnabled()).toBe(true);
+  describe('sections', () => {
+    it('arrives on details in edit mode, with the rest closed', async () => {
+      expect(await harness.getOpenSection()).toBe('details');
+    });
 
-    await harness.setSlidingScaleEnabled(false);
-    await fixture.whenStable();
-    expect(await harness.isSlidingScaleEnabled()).toBe(false);
+    it('puts a compact poster uploader in the details section', async () => {
+      const poster = await harness.getPosterUploader();
+      expect(await poster.isCompact()).toBe(true);
+      expect(await harness.getFileName()).toBe('');
+      expect(await harness.hasClearFileButton()).toBe(false);
+    });
 
-    await component.onSubmit('published');
-    await fixture.whenStable();
+    it('hides the closed details panel, which stays mounted for the poster preview', async () => {
+      await harness.openSection('tickets');
+      const details = await harness.getSection('details');
+      // [hidden] is display:none, so the fields leave the tab order and the
+      // accessibility tree while the uploader keeps its picked file.
+      expect(await details.isPanelVisible()).toBe(false);
+      expect(await details.getPanelText()).toContain('title');
 
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
-    const args = eventsServiceMock.updateWithPoster.mock.calls[0][0] as Record<
-      string,
-      unknown
-    >;
-    expect(args['sliderConfig']).toEqual({enabled: false});
+      await harness.openSection('details');
+      expect(await details.isPanelVisible()).toBe(true);
+    });
+
+    it('summarises each section from the live form values', async () => {
+      expect(await harness.getSectionSummary('details')).toMatch(
+        /^Test Event, \w{3}, \w{3} \d{1,2}, \d{1,2}:\d{2} [AP]M$/,
+      );
+      expect(await harness.getSectionSummary('tickets')).toBe(
+        '2 tiers, 100 tickets total',
+      );
+      expect(await harness.getSectionSummary('access')).toBe(
+        'private · Community 1',
+      );
+      expect(await harness.getHeaderCommunityName()).toBe('Community 1');
+      expect(await harness.getSectionSummary('description')).toBe('written');
+
+      await harness.setTitle('Renamed');
+      await harness.setTotalTickets('150');
+      await harness.selectVisibility('public');
+      await harness.setDescription('');
+
+      expect(await harness.getSectionSummary('details')).toMatch(/^Renamed, /);
+      expect(await harness.getSectionSummary('tickets')).toBe(
+        '2 tiers, 150 tickets total',
+      );
+      expect(await harness.getSectionSummary('access')).toContain('public');
+      expect(await harness.getSectionSummary('description')).toBe(
+        'not written yet',
+      );
+    });
+
+    it('marks a closed section that holds a field showing an error', async () => {
+      await harness.setTotalTickets('0');
+      expect(await harness.getTotalTicketsErrorText()).toBe(
+        'Must have at least 1 ticket',
+      );
+      // Open sections do not repeat the marker; their errors are in view.
+      expect(await harness.sectionHasProblem('tickets')).toBe(false);
+
+      await harness.openSection('details');
+      expect(await harness.sectionHasProblem('tickets')).toBe(true);
+      expect(await (await harness.getSection('tickets')).getMeta()).toBe(
+        'needs attention',
+      );
+      expect(await harness.sectionHasProblem('access')).toBe(false);
+      expect(await harness.sectionHasProblem('description')).toBe(false);
+    });
+
+    it('marks details for the whitespace-only title once it is closed', async () => {
+      await harness.setTitle('   ');
+      expect(await harness.getTitleBlankErrorText()).toContain(
+        'Title is required',
+      );
+      await harness.openSection('description');
+      expect(await harness.sectionHasProblem('details')).toBe(true);
+    });
+
+    it('marks tickets for a tier problem while the tier list is closed', async () => {
+      const tier = await (await harness.getTicketTiersEditor()).getTier(0);
+      await tier.setPrice('-1');
+      await harness.openSection('details');
+      expect(await harness.sectionHasProblem('tickets')).toBe(true);
+    });
+
+    it('opens the first problem section on a failed save and focuses its first invalid field', async () => {
+      await harness.setTitle('   ');
+      await harness.openSection('description');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
+      expect(await harness.getOpenSection()).toBe('details');
+      expect(await harness.isFocusInSection('details')).toBe(true);
+      expect(await harness.getSubmitErrorText()).toBe(
+        'Fix the highlighted fields before saving.',
+      );
+    });
+
+    it('skips sections without problems when revealing one', async () => {
+      await harness.setMaxTicketsPerUser('0');
+      await harness.openSection('description');
+
+      await harness.clickSave();
+      await fixture.whenStable();
+
+      expect(await harness.isPublishDialogVisible()).toBe(false);
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(await harness.isFocusInSection('tickets')).toBe(true);
+    });
+
+    it("opens an invalid tier's row on a failed save and focuses its invalid field", async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      const supporter = await tiersEditor.getTier(1);
+      await supporter.setMinPrice('-1');
+      await supporter.close();
+      await harness.openSection('access');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
+      ).toBe(1);
+      expect(await harness.getFocusedTierKey()).toBe('supporter');
+      expect(await harness.isInvalidTierFieldFocused()).toBe(true);
+      expect(scrollIntoView).toHaveBeenCalled();
+    });
+
+    it('marks every invalid tier after a failed save, not just the first', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).setName('Door (removed)');
+      await (await tiersEditor.getTier(0)).close();
+      await (await tiersEditor.getTier(1)).setMinPrice('-1');
+      await (await tiersEditor.getTier(1)).close();
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
+      const after = await harness.getTicketTiersEditor();
+      expect(await after.getOpenTierIndex()).toBe(0);
+      const supporter = await after.getTier(1);
+      expect(await supporter.hasErrorMarker()).toBe(true);
+      expect(await supporter.getErrorText()).toBe('Price cannot be negative');
+      await supporter.open();
+      expect(await (await after.getTier(0)).getErrorText()).toBe(
+        'Tier names cannot end with "(removed)"',
+      );
+    });
+
+    it('focuses total tickets before an invalid tier, as it comes first', async () => {
+      await harness.setTotalTickets('0');
+      await (
+        await (await harness.getTicketTiersEditor()).getTier(1)
+      ).setMinPrice('-1');
+      await harness.openSection('access');
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(await harness.isFocusInSection('tickets')).toBe(true);
+      expect(await harness.getFocusedTierKey()).toBeNull();
+    });
+
+    it('saves the same payload when every field is set through its section', async () => {
+      await harness.setTitle('Harness Event');
+      await harness.setLocation('The Warehouse');
+      await harness.setTotalTickets('150');
+      await harness.setMaxTicketsPerUser('6');
+      await harness.selectVisibility('public_viewable');
+      await harness.setDescription('Bring friends.');
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'evt123',
+          title: 'Harness Event',
+          location: 'The Warehouse',
+          description: 'Bring friends.',
+          totalTickets: 150,
+          maxTicketsPerUser: 6,
+          visibility: 'public_viewable',
+          status: 'draft',
+          organizerId: 'org1',
+        }),
+        undefined,
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
+    });
   });
 
-  it('still sends an explicit enable payload when sliding scale is turned on in edit mode', async () => {
-    await harness.setSlidingScaleEnabled(true);
-    await fixture.whenStable();
-    expect(await harness.isSlidingScaleEnabled()).toBe(true);
+  describe('when band', () => {
+    it('keeps the end date behind its reveal while the event ends on its start day', async () => {
+      expect(await harness.isEndDayShown()).toBe(false);
+      expect(await harness.getWhenHelpText()).toBe(
+        'no end time. buyers see the start time only.',
+      );
 
-    await component.onSubmit('published');
-    await fixture.whenStable();
+      await harness.setEndTime('23:45');
 
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
-    const args = eventsServiceMock.updateWithPoster.mock.calls[0][0] as Record<
-      string,
-      unknown
-    >;
-    expect(args['sliderConfig']).toMatchObject({enabled: true});
+      const model = component.eventModel();
+      expect(model.endTime).toBe('23:45');
+      expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
+      expect(await harness.getWhenHelpText()).toMatch(
+        /^runs .* to 11:45 PM\. an end time before the start counts as the next morning\.$/,
+      );
+      expect(await harness.getEndWindowErrorText()).toBeNull();
+
+      await harness.setEndTime('');
+      expect(component.eventModel().endDate).toBeNull();
+    });
+
+    it('shows the end date after "+ ends on a different day"', async () => {
+      await harness.revealEndDay();
+      expect(await harness.isEndDayShown()).toBe(true);
+      expect(await harness.getEndDatePicker()).toBeTruthy();
+    });
+
+    it('reads an end time before the start as the next morning while the end date is hidden', async () => {
+      await harness.setStartTime('22:00');
+      await harness.setEndTime('02:00');
+
+      expect(await harness.isEndDayShown()).toBe(false);
+      expect(await harness.getWhenHelpText()).toBe(
+        'runs 10:00 PM to 2:00 AM the next morning.',
+      );
+      expect(await harness.getEndWindowErrorText()).toBeNull();
+
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      const sent = eventsServiceMock.updateWithPoster.mock.calls[0][0] as {
+        date: string;
+        endDate: string;
+      };
+      expect(
+        new Date(sent.endDate).getTime() - new Date(sent.date).getTime(),
+      ).toBe(4 * 60 * 60 * 1000);
+    });
+
+    it('moves the hidden end date back to the start day when the start time moves before it', async () => {
+      await harness.setStartTime('22:00');
+      await harness.setEndTime('02:00');
+      await harness.setStartTime('01:00');
+
+      expect(await harness.getWhenHelpText()).toBe(
+        'runs 1:00 AM to 2:00 AM. an end time before the start counts as the next morning.',
+      );
+      const model = component.eventModel();
+      expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
+    });
+
+    it("keeps an overnight event's end date hidden on arrival", async () => {
+      const start = getFutureDate(31);
+      start.setHours(22, 0, 0, 0);
+      const end = getFutureDate(32);
+      end.setHours(6, 0, 0, 0);
+      eventsServiceMock.getOneForEdit.mockResolvedValue({
+        ...mockEvent,
+        date: start.toISOString(),
+        endDate: end.toISOString(),
+      });
+      fixture = TestBed.createComponent(EventEditorComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput('id', 'evt123');
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventEditorHarness,
+      );
+      await fixture.whenStable();
+
+      expect(await harness.isEndDayShown()).toBe(false);
+      expect(await harness.getWhenHelpText()).toBe(
+        'runs 10:00 PM to 6:00 AM the next morning.',
+      );
+    });
+
+    it('shows the end date on arrival when the event ends two or more days later', async () => {
+      const start = getFutureDate(31);
+      start.setHours(22, 0, 0, 0);
+      const end = getFutureDate(33);
+      end.setHours(6, 0, 0, 0);
+      eventsServiceMock.getOneForEdit.mockResolvedValue({
+        ...mockEvent,
+        date: start.toISOString(),
+        endDate: end.toISOString(),
+      });
+      fixture = TestBed.createComponent(EventEditorComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput('id', 'evt123');
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventEditorHarness,
+      );
+      await fixture.whenStable();
+
+      expect(await harness.isEndDayShown()).toBe(true);
+      expect(await harness.getWhenHelpText()).toMatch(/, ending \w{3} \d+\.$/);
+    });
+  });
+
+  describe('buyer view', () => {
+    it('appears only while tickets is open, and is inert otherwise', async () => {
+      expect(await harness.isBuyerViewShown()).toBe(false);
+      expect(await harness.isBuyerViewInert()).toBe(true);
+
+      await harness.openSection('tickets');
+      expect(await harness.isBuyerViewShown()).toBe(true);
+      expect(await harness.isBuyerViewInert()).toBe(false);
+
+      await harness.openSection('access');
+      expect(await harness.isBuyerViewShown()).toBe(false);
+      expect(await harness.isBuyerViewInert()).toBe(true);
+    });
+
+    it('previews the drafts with the checkout card and the live title', async () => {
+      await harness.openSection('tickets');
+      const preview = await harness.getBuyerView();
+      expect(await preview.getTierNames()).toEqual(['Regular', 'Supporter']);
+      expect(await preview.getEventTitle()).toBe('Test Event');
+      expect(await preview.getTotal()).toBe('$20.00');
+      expect(await preview.hasFormControls()).toBe(false);
+
+      const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+      await regular.setName('General');
+      expect(await preview.getTierNames()).toEqual(['General', 'Supporter']);
+    });
+
+    it('opens a tier in the editor when it is clicked in the preview', async () => {
+      await harness.openSection('tickets');
+      const preview = await harness.getBuyerView();
+      await preview.clickTier('supporter');
+
+      const tiersEditor = await harness.getTicketTiersEditor();
+      expect(await tiersEditor.getOpenTierIndex()).toBe(1);
+      expect(component.openTierKey()).toBe('supporter');
+      expect(await preview.getSelectedTierName()).toBe('Supporter');
+      expect(await preview.getAmountText()).toContain('$25.00');
+    });
+
+    it('scrolls to the tier opened from the preview and focuses its header', async () => {
+      await harness.openSection('tickets');
+      await (await harness.getBuyerView()).clickTier('supporter');
+      await fixture.whenStable();
+
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+      expect(await harness.getFocusedTierKey()).toBe('supporter');
+      expect(await harness.isTierHeaderFocused()).toBe(true);
+    });
+
+    it('caps the side panel to the viewport so a long list scrolls inside it', async () => {
+      expect(await harness.isBuyerViewPanelScrollable()).toBe(true);
+    });
+
+    it('selects the tier opened in the editor', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(1)).open();
+      const preview = await harness.getBuyerView();
+      expect(await preview.getSelectedTierName()).toBe('Supporter');
+
+      await (await tiersEditor.getTier(0)).open();
+      expect(await preview.getSelectedTierName()).toBe('Regular');
+    });
+
+    it('opens the preview in a sheet on narrow screens; picking a tier closes it and opens the tier', async () => {
+      const sheet = await harness.openBuyerViewSheet();
+      expect(await sheet.getTierNames()).toEqual(['Regular', 'Supporter']);
+
+      await sheet.clickTier('Supporter');
+      await fixture.whenStable();
+
+      expect(await harness.getBuyerViewSheet()).toBeNull();
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
+      ).toBe(1);
+    });
+
+    it('moves focus from the closed sheet to the picked tier, not back to its button', async () => {
+      const sheet = await harness.openBuyerViewSheet();
+      await sheet.clickTier('Supporter');
+
+      await waitForHarnessCondition(
+        async () => (await harness.getFocusedTierKey()) === 'supporter',
+        {description: 'focus on the picked tier row'},
+      );
+      expect(await harness.isTierHeaderFocused()).toBe(true);
+      expect(await harness.isSeeBuyerViewFocused()).toBe(false);
+      expect(scrollIntoView).toHaveBeenCalled();
+    });
+
+    it('closes the sheet from "[ back to editing ]"', async () => {
+      await harness.openBuyerViewSheet();
+      await harness.closeBuyerViewSheet();
+      await fixture.whenStable();
+      expect(await harness.getBuyerViewSheet()).toBeNull();
+    });
   });
 
   // ── Publish dialog ──────────────────────────────────────────────────
@@ -1145,6 +1838,7 @@ describe('EventEditorComponent - Create Mode', () => {
   let routerMock: MockRouter;
   let toastSuccessSpy: ReturnType<typeof vi.spyOn>;
   let toastErrorSpy: ReturnType<typeof vi.spyOn>;
+  let alertDialogMock: {confirm: ReturnType<typeof vi.fn>};
 
   const fillValidCreateForm = (
     statusOverrides: Partial<ReturnType<typeof component.eventModel>> = {},
@@ -1153,8 +1847,6 @@ describe('EventEditorComponent - Create Mode', () => {
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
       ...statusOverrides,
     }));
@@ -1163,6 +1855,7 @@ describe('EventEditorComponent - Create Mode', () => {
   beforeEach(async () => {
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    alertDialogMock = {confirm: vi.fn()};
 
     eventsServiceMock = {
       getOne: vi.fn(),
@@ -1212,6 +1905,7 @@ describe('EventEditorComponent - Create Mode', () => {
         {provide: Router, useValue: routerMock},
         {provide: ActivatedRoute, useValue: activatedRouteMock},
         {provide: CONVEX, useValue: makeConvexClientMock()},
+        {provide: BraAlertDialogService, useValue: alertDialogMock},
       ],
     }).compileComponents();
 
@@ -1227,62 +1921,49 @@ describe('EventEditorComponent - Create Mode', () => {
     await fixture.whenStable();
   });
 
+  it('shows the missing date and opens details when publish is pressed without one', async () => {
+    await harness.setTitle('Warehouse Night');
+    await harness.openSection('tickets');
+    // The date picker was never touched, so nothing is flagged yet.
+    expect(await harness.sectionHasProblem('details')).toBe(false);
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
+
+    await harness.clickSave();
+    await fixture.whenStable();
+
+    expect(await harness.isPublishDialogVisible()).toBe(false);
+    expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
+    expect(await harness.getSubmitErrorText()).toBe(
+      'Fix the highlighted fields before saving.',
+    );
+    expect(await harness.getOpenSection()).toBe('details');
+    expect(await harness.getDateErrorText()).toBe('Date is required');
+  });
+
+  it('keeps the save buttons unavailable while a save is running', async () => {
+    eventsServiceMock.createWithPoster.mockReturnValue(
+      new Promise(() => undefined),
+    );
+    fillValidCreateForm();
+    await fixture.whenStable();
+
+    await harness.clickSaveDraft();
+    await fixture.whenStable();
+
+    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    expect(eventsServiceMock.createWithPoster).toHaveBeenCalledTimes(1);
+  });
+
   it('should be in create mode when no id param', () => {
     expect(fixture.componentInstance.isCreateMode()).toBe(true);
     expect(eventsServiceMock.getOneForEdit).not.toHaveBeenCalled();
   });
 
-  it('should default NOTAFLOF maximum amount to 10 in create mode', () => {
-    expect(component.eventModel().slidingScaleMax).toBe('10');
-  });
-
-  it('should enable submit button when form is valid', async () => {
-    // Fill required fields (using Signal Forms model)
-    fillValidCreateForm();
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-  });
-
-  it('should show an inline error and disable save when price is negative', async () => {
+  it('should show an inline error and block save when totalTickets is zero', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(31),
-      price: '-10',
-      supporterDefaultPrice: '5',
-      organizerId: 'org1',
-    }));
-    await fixture.whenStable();
-
-    expect(await harness.getPriceErrorText()).toBe('Price cannot be negative');
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
-  it('should reject exponent notation in the base price field', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(31),
-      price: '1e2',
-      supporterDefaultPrice: '105',
-      organizerId: 'org1',
-    }));
-    await fixture.whenStable();
-
-    expect(await harness.getPriceErrorText()).toBe(
-      'Use a dollar amount like 20 or 20.00',
-    );
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
-  it('should show an inline error and disable save when totalTickets is zero', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(31),
-      price: '20',
-      supporterDefaultPrice: '25',
       totalTickets: '0',
       organizerId: 'org1',
     }));
@@ -1291,10 +1972,10 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(await harness.getTotalTicketsErrorText()).toBe(
       'Must have at least 1 ticket',
     );
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
-  it('should disable save and show an inline error when the create mode date is in the past', async () => {
+  it('should block save and show an inline error when the create mode date is in the past', async () => {
     const yesterday = new Date(getStartOfToday());
     yesterday.setDate(yesterday.getDate() - 1);
 
@@ -1302,8 +1983,6 @@ describe('EventEditorComponent - Create Mode', () => {
       ...m,
       title: 'New Event',
       date: yesterday,
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
     await fixture.whenStable();
@@ -1315,7 +1994,7 @@ describe('EventEditorComponent - Create Mode', () => {
         .some((e) => e.kind === 'pastDate'),
     ).toBe(true);
     expect(await harness.getDateErrorText()).toBe('Date cannot be in the past');
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
   it('should set today as the minimum selectable date in create mode', async () => {
@@ -1431,86 +2110,6 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(await harness.getSubmitErrorText()).toBeNull();
   });
 
-  it('sends the default NOTAFLOF maximum amount when enabled from the create form', async () => {
-    fillValidCreateForm();
-    await fixture.whenStable();
-    await harness.setSlidingScaleEnabled(true);
-    await fixture.whenStable();
-
-    await component.onSubmit('draft');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sliderConfig: {
-          enabled: true,
-          min: 0,
-          max: 1000,
-        },
-      }),
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
-    );
-  });
-
-  it('serializes decimal price fields with the strict parser and omits blank max tickets', async () => {
-    fillValidCreateForm({
-      price: '20.50',
-      supporterDefaultPrice: '25.75',
-      slidingScaleEnabled: true,
-      slidingScaleMin: '5.25',
-      slidingScaleMax: '10.50',
-      maxTicketsPerUser: '',
-    });
-    await fixture.whenStable();
-
-    await component.onSubmit('draft');
-    await fixture.whenStable();
-
-    const args = eventsServiceMock.createWithPoster.mock.calls[0][0] as Record<
-      string,
-      unknown
-    >;
-    expect(args['price']).toBe(2050);
-    expect(args['supporterDefaultPrice']).toBe(2575);
-    expect(args['sliderConfig']).toEqual({
-      enabled: true,
-      min: 525,
-      max: 1050,
-    });
-    expect(args['maxTicketsPerUser']).toBeUndefined();
-  });
-
-  it('rejects exponent notation for supporter and sliding-scale prices', async () => {
-    fillValidCreateForm({supporterDefaultPrice: '2.5e1'});
-    await fixture.whenStable();
-
-    expect(
-      component.eventForm
-        .supporterDefaultPrice()
-        .errors()
-        .some((error) => error.kind === 'invalidDecimal'),
-    ).toBe(true);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-
-    fillValidCreateForm({
-      supporterDefaultPrice: '25',
-      slidingScaleEnabled: true,
-      slidingScaleMin: '1e0',
-      slidingScaleMax: '10',
-    });
-    await fixture.whenStable();
-
-    expect(
-      component.eventForm
-        .slidingScaleMin()
-        .errors()
-        .some((error) => error.kind === 'invalidDecimal'),
-    ).toBe(true);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
   it('does not report create failure when navigation fails after a successful create', async () => {
     routerMock.navigate.mockRejectedValueOnce(new Error('Navigation failed'));
     fillValidCreateForm();
@@ -1545,19 +2144,20 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(routerMock.navigate).not.toHaveBeenCalled();
   });
 
-  it('should disable save when organizerId is empty in create mode', async () => {
+  it('should block save when organizerId is empty in create mode', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: '',
     }));
     await fixture.whenStable();
 
     expect(component.isFormValid()).toBe(false);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(
+      harness,
+      'Choose a community for this event before saving. Go back to events and pick one.',
+    );
   });
 
   it('should include organizerId when creating event', async () => {
@@ -1565,8 +2165,6 @@ describe('EventEditorComponent - Create Mode', () => {
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
     await fixture.whenStable();
@@ -1598,8 +2196,6 @@ describe('EventEditorComponent - Create Mode', () => {
       ...m,
       title: 'Double Click Test',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
     await fixture.whenStable();
@@ -1618,32 +2214,28 @@ describe('EventEditorComponent - Create Mode', () => {
     await firstSubmit;
   });
 
-  it('should disable save button when totalTickets is a decimal', async () => {
+  it('should block save when totalTickets is a decimal', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       totalTickets: '1.5',
     }));
     await fixture.whenStable();
 
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
-  it('should disable save button when maxTicketsPerUser is a decimal', async () => {
+  it('should block save when maxTicketsPerUser is a decimal', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       maxTicketsPerUser: '2.5',
     }));
     await fixture.whenStable();
 
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
   it('should not be dirty when form is untouched (create mode)', () => {
@@ -1667,8 +2259,6 @@ describe('EventEditorComponent - Create Mode', () => {
       ...m,
       title: 'New Event',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
     expect(component.isDirty()).toBe(true);
@@ -1710,13 +2300,11 @@ describe('EventEditorComponent - Create Mode', () => {
     );
   });
 
-  it('should disable save button when title is whitespace-only (create mode)', async () => {
+  it('should block save when title is whitespace-only (create mode)', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: '   ',
       date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
       organizerId: 'org1',
     }));
     await fixture.whenStable();
@@ -1728,88 +2316,211 @@ describe('EventEditorComponent - Create Mode', () => {
         .some((e) => e.kind === 'required'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    expect(await harness.isSaveButtonDisabled()).toBe(true);
+    await expectSaveBlocked(harness);
   });
 
-  it('should auto-update supporter default price when base price changes in create mode', async () => {
-    // Set price to 20
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable(); // Allow effect to run
+  describe('sections', () => {
+    it('arrives on details in create mode', async () => {
+      expect(await harness.getOpenSection()).toBe('details');
+    });
 
-    // Supporter should be price + 5 = 25
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
+    it('creates with the same payload when fields are set through their sections', async () => {
+      component.eventModel.update((m) => ({
+        ...m,
+        date: getFutureDate(30),
+        organizerId: 'org1',
+      }));
+      await harness.setTitle('Harness Launch');
+      await harness.setLocation('Dock 4');
+      await harness.setTotalTickets('80');
+      await harness.setMaxTicketsPerUser('2');
+      await harness.selectVisibility('public');
+      await harness.setDescription('Doors at nine.');
 
-    // Update price again
-    component.eventModel.update((m) => ({...m, price: '30'}));
-    await fixture.whenStable();
+      await component.onSubmit('draft');
+      await fixture.whenStable();
 
-    // Supporter should be 35
-    expect(component.eventModel().supporterDefaultPrice).toBe('35');
+      expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Harness Launch',
+          location: 'Dock 4',
+          description: 'Doors at nine.',
+          totalTickets: 80,
+          maxTicketsPerUser: 2,
+          visibility: 'public',
+          status: 'draft',
+          organizerId: 'org1',
+        }),
+        undefined,
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
+    });
 
-    // Manually set supporter price to something higher
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '50'}));
-    await fixture.whenStable();
-
-    // Update price to 40 (still less than 50)
-    component.eventModel.update((m) => ({...m, price: '40'}));
-    await fixture.whenStable();
-
-    // Should NOT update automagically because current supporter (50) > price (40)
-    expect(component.eventModel().supporterDefaultPrice).toBe('50');
+    it('shows 0 sold on a new event tier', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      expect(await (await tiersEditor.getTier(0)).getRowSoldText()).toBe(
+        '0 sold',
+      );
+    });
   });
 
-  it('does not clobber the supporter price once the user starts editing it', async () => {
-    // Base price $20 seeds the supporter default.
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
+  describe('ticket tiers', () => {
+    const lastCreateArgs = (): Record<string, unknown> =>
+      eventsServiceMock.createWithPoster.mock.calls.at(-1)?.[0] as Record<
+        string,
+        unknown
+      >;
 
-    // User selects the field and types '2' ($2, at/below the base price). The
-    // old effect re-ran on this keystroke and overwrote it back to '25'.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '2'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('2');
+    it('starts a new event from the default tier list', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      expect(await tiersEditor.getTierNames()).toEqual(['Regular']);
+      const regular = await tiersEditor.getTier(0);
+      expect(await regular.getPricingKind()).toBe('fixed');
+      expect(await regular.getPrice()).toBe('0');
+      expect(await regular.isRemoveDisabled()).toBe(true);
+      expect(component.isDirty()).toBe(false);
+    });
 
-    // ...and can finish typing '22' without interference.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '22'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('22');
-  });
+    it('sends the tier list without ids when creating', async () => {
+      fillValidCreateForm();
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).setPrice('20');
+      await tiersEditor.addTier();
+      const community = await tiersEditor.getTier(1);
+      await community.setName('Community');
+      await community.setPricingKind('range');
+      await community.setMinPrice('0');
+      await community.setMaxPrice('10');
 
-  it('stops auto-filling the supporter price after the user has edited it', async () => {
-    // Seed from a base price.
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
+      await component.onSubmit('draft');
+      await fixture.whenStable();
 
-    // User edits the supporter field to a value at/below the base price.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '1'}));
-    await fixture.whenStable();
+      expect(lastCreateArgs()['ticketTiers']).toEqual([
+        {
+          name: 'Regular',
+          description: 'Standard admission',
+          pricing: {kind: 'fixed', priceCents: 2000},
+        },
+        {
+          name: 'Community',
+          pricing: {kind: 'range', minCents: 0, maxCents: 1000},
+        },
+      ]);
+    });
 
-    // Changing the base price must NOT re-seed over the user's edit.
-    component.eventModel.update((m) => ({...m, price: '30'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('1');
-  });
+    it('converts dollar strings to cents and trims names and descriptions', async () => {
+      fillValidCreateForm({maxTicketsPerUser: ''});
+      const tier = await (await harness.getTicketTiersEditor()).getTier(0);
+      await tier.setName('  Early Bird  ');
+      await tier.setPricingKind('range');
+      await tier.setMinPrice('5.25');
+      await tier.setMaxPrice('10.50');
+      await tier.setLimit('50');
+      await tier.setDescription('  first fifty  ');
 
-  it('keeps a DOM-typed supporter price when the base price later changes (pins the (input) binding)', async () => {
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
+      await component.onSubmit('draft');
+      await fixture.whenStable();
 
-    // Type a low value through the real input element — this fires the native
-    // (input) handler that marks the field user-edited. If that binding is
-    // removed, the later price change below re-seeds over this value.
-    await harness.setSupporterPrice('1');
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('1');
+      const args = lastCreateArgs();
+      expect(args['ticketTiers']).toEqual([
+        {
+          name: 'Early Bird',
+          description: 'first fifty',
+          pricing: {kind: 'range', minCents: 525, maxCents: 1050},
+          limit: 50,
+        },
+      ]);
+      expect(args['maxTicketsPerUser']).toBeUndefined();
+    });
 
-    component.eventModel.update((m) => ({...m, price: '30'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('1');
+    it('shows an inline error and blocks save for a negative price', async () => {
+      fillValidCreateForm();
+      const tier = await (await harness.getTicketTiersEditor()).getTier(0);
+      await tier.setPrice('-10');
+
+      expect(await tier.getErrorText()).toBe('Price cannot be negative');
+      await expectSaveBlocked(harness);
+      expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
+    });
+
+    it('reports shared-rule problems on the tier they belong to', async () => {
+      fillValidCreateForm();
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      const second = await tiersEditor.getTier(1);
+      // A new tier stays quiet until it is touched or a save is tried.
+      expect(await second.getErrorText()).toBeNull();
+      await expectSaveBlocked(harness);
+      expect(await second.getErrorText()).toBe('Tier name is required');
+
+      await second.setName('regular');
+      await second.setPrice('5');
+      expect(await second.getErrorText()).toBe('Tier names must be unique');
+
+      await second.setName('Late');
+      await second.setPricingKind('range');
+      await second.setMinPrice('10');
+      await second.setMaxPrice('10');
+      expect(await second.getErrorText()).toBe(
+        'Maximum must be greater than the minimum',
+      );
+      expect(await (await tiersEditor.getTier(0)).getErrorText()).toBeNull();
+      await expectSaveBlocked(harness);
+
+      await second.setMaxPrice('');
+      await second.setLimit('0');
+      expect(await second.getErrorText()).toBe(
+        'Tier limit must be a whole number of at least 1',
+      );
+
+      await second.setLimit('');
+      expect(await second.getErrorText()).toBeNull();
+      expect(component.isFormValid()).toBe(true);
+    });
+
+    it('marks a new event dirty once its tiers change', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      expect(component.isDirty()).toBe(true);
+
+      await (await tiersEditor.getTier(1)).remove();
+      expect(component.isDirty()).toBe(false);
+    });
+
+    it('applies a preset straight away when the tiers are untouched', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      expect(await tiersEditor.getPresetNames()).toEqual([
+        CLASSIC_TICKET_TIER_PRESET.name,
+      ]);
+
+      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
+
+      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
+      expect(await tiersEditor.getTierNames()).toEqual(
+        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
+      );
+    });
+
+    it('asks before a preset replaces tiers the organizer changed', async () => {
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).setName('Door');
+
+      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
+
+      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(1);
+      expect(await tiersEditor.getTierNames()).toEqual(['Door']);
+
+      const config = alertDialogMock.confirm.mock.calls[0][0] as {
+        zOnOk: () => void;
+      };
+      config.zOnOk();
+      await fixture.whenStable();
+
+      expect(await tiersEditor.getTierNames()).toEqual(
+        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
+      );
+    });
   });
 });
 
@@ -1947,6 +2658,48 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
     );
   });
 
+  it('shows a community that cannot be resolved above the sections, whichever is open', async () => {
+    const {fixture} = await setupScopeTest({resolvedCommunity: null});
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      EventEditorHarness,
+    );
+
+    expect(await harness.getOpenSection()).toBe('details');
+    expect(await harness.getCommunityScopeMessage()).toContain(
+      'Could not resolve community "lot-45"',
+    );
+    await harness.openSection('tickets');
+    expect(await harness.getCommunityScopeMessage()).toContain(
+      'Could not resolve community "lot-45"',
+    );
+  });
+
+  it('opens "who can buy" when saving is blocked by the community scope', async () => {
+    const {fixture, component} = await setupScopeTest({
+      resolvedCommunity: null,
+    });
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      EventEditorHarness,
+    );
+    // Details is complete, so the community scope is the first problem.
+    component.eventModel.update((m) => ({
+      ...m,
+      title: 'Scoped Event',
+      date: getFutureDate(14),
+    }));
+    await harness.openSection('description');
+    expect(await harness.sectionHasProblem('details')).toBe(false);
+    expect(await harness.sectionHasProblem('access')).toBe(true);
+
+    await harness.clickSaveDraft();
+    await fixture.whenStable();
+
+    expect(await harness.getOpenSection()).toBe('access');
+    expect(await harness.isSectionTriggerFocused('access')).toBe(true);
+  });
+
   it('blocks saving instead of retargeting an unsaved draft when the bound community is revoked', async () => {
     const {fixture, component, eventsServiceMock, communityContextMock} =
       await setupScopeTest({
@@ -1961,7 +2714,6 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
       title: 'Org A Launch Party',
       date: getFutureDate(14),
       time: '20:00',
-      price: '20',
       totalTickets: '50',
     }));
     await fixture.whenStable();

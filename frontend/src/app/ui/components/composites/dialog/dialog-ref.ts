@@ -131,13 +131,15 @@ export class BraDialogRef<T = unknown, R = unknown, U = unknown> {
   }
 
   private dispose(): void {
-    this.releaseDocumentInert();
-
-    if (this.overlayRef) {
-      if (this.overlayRef.hasAttached()) {
-        this.overlayRef.detachBackdrop();
+    try {
+      if (this.overlayRef) {
+        if (this.overlayRef.hasAttached()) {
+          this.overlayRef.detachBackdrop();
+        }
+        this.overlayRef.dispose();
       }
-      this.overlayRef.dispose();
+    } finally {
+      this.releaseDocumentInert();
     }
 
     if (!this.destroy$.closed) {

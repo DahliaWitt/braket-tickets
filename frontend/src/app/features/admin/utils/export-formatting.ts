@@ -12,11 +12,12 @@
  *    wrapped in double quotes with internal quotes doubled.
  */
 export function escapeCsvValue(value: string): string {
-  const formulaSafe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  const formulaSafe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   if (
     formulaSafe.includes(',') ||
     formulaSafe.includes('"') ||
-    formulaSafe.includes('\n')
+    formulaSafe.includes('\n') ||
+    formulaSafe.includes('\r')
   ) {
     return `"${formulaSafe.replace(/"/g, '""')}"`;
   }

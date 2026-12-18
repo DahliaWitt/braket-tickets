@@ -72,30 +72,35 @@ describe('DashboardDataService', () => {
     _id: Id<'events'>;
     title: string;
     date: string;
-    price: number;
+    priceCents: number;
     totalTickets: number;
-  }): UpcomingEvent => ({
-    _creationTime: Date.now(),
-    status: 'published',
-    organizerId: 'org-1' as Id<'organizers'>,
-    posterUrl: null,
-    visibility: 'public',
-    ...overrides,
-  });
-
+  }): UpcomingEvent => {
+    const {priceCents, ...fields} = overrides;
+    return {
+      _creationTime: Date.now(),
+      status: 'published',
+      organizerId: 'org-1' as Id<'organizers'>,
+      posterUrl: null,
+      visibility: 'public',
+      ticketTiers: [
+        {id: 'regular', name: 'Regular', pricing: {kind: 'fixed', priceCents}},
+      ],
+      ...fields,
+    };
+  };
   const mockEvents: UpcomingEvent[] = [
     makeUpcomingEvent({
       _id: 'event-1' as Id<'events'>,
       title: 'Event 1',
       date: '2024-06-01T18:00:00Z',
-      price: 1000,
+      priceCents: 1000,
       totalTickets: 100,
     }),
     makeUpcomingEvent({
       _id: 'event-2' as Id<'events'>,
       title: 'Event 2',
       date: '2024-07-01T20:00:00Z',
-      price: 2000,
+      priceCents: 2000,
       totalTickets: 50,
     }),
   ];
@@ -376,6 +381,26 @@ describe('DashboardDataService', () => {
         const availability = service.eventAvailability()['event-1'];
         expect(availability?.userTicketCount).toBe(0);
         expect(availability?.ticketSalesStatus).toBe('active');
+      });
+    });
+
+    it('keeps the tiers each event reports sold out', async () => {
+      availabilityByKey = {
+        'event-1': {
+          'event-1': {
+            isSoldOut: false,
+            soldOutTierIds: ['early'],
+            purchaseAccess: {allowed: true, source: 'direct'},
+          },
+        },
+      };
+      eventsServiceMock.getUpcoming.mockResolvedValue([mockEvents[0]]);
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(service.eventAvailability()['event-1']?.soldOutTierIds).toEqual([
+          'early',
+        ]);
       });
     });
   });

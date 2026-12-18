@@ -8,6 +8,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {PublicCommunitiesService} from '@/core/services/public-communities.service';
 import {PublicEventsService} from '@/core/services/public-events.service';
 import {CONVEX} from 'convex-angular';
+import type {PublicEventCard} from '@shared/contracts/public-event';
 import {Router, provideRouter} from '@angular/router';
 import {signal} from '@angular/core';
 import {vi, describe, it, expect} from 'vitest';
@@ -24,7 +25,7 @@ interface MockEvent {
   _id: string;
   title: string;
   date: string;
-  price: number;
+  ticketTiers: PublicEventCard['ticketTiers'];
   totalTickets: number;
   soldCount: number;
   posterUrl: string | null;
@@ -52,7 +53,13 @@ function makeEvent(
 ): MockEvent {
   return {
     date: new Date(2030, 5, 15).toISOString(),
-    price: 2000,
+    ticketTiers: [
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+    ],
     totalTickets: 100,
     soldCount: 0,
     posterUrl: null,
@@ -192,6 +199,33 @@ describe('LandingComponent', () => {
       const eventsText = await landingHarness.getEventsText();
       expect(eventsText).toContain('Sign in for pricing');
       expect(eventsText).not.toContain('$20');
+    });
+
+    it("shows the first tier's price for public events", async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-tiers',
+          title: 'Tiered Event',
+          visibility: 'public',
+          ticketTiers: [
+            {
+              id: 'tier_a',
+              name: 'Sliding scale',
+              pricing: {kind: 'range', minCents: 1500, maxCents: 4000},
+            },
+            {
+              id: 'tier_b',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 500},
+            },
+          ],
+        }),
+      ];
+
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('$15-$40');
+      expect(eventsText).not.toContain('Sign in for pricing');
     });
   });
 

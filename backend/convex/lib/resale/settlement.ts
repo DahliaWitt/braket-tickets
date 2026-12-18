@@ -95,6 +95,20 @@ type FinalizeResaleArgs = {
 
 const SELLER_REFUND_RETRY_BASE_DELAY_MS = 1_000;
 const SELLER_REFUND_RETRY_MAX_DELAY_MS = 60 * 60 * 1000;
+const MAX_SELLER_REFUND_ATTEMPTS = 10;
+
+const PERMANENT_SELLER_REFUND_ERROR_PATTERNS = [
+  /amount_greater_than_remaining/i,
+  /charge_already_refunded/i,
+  /resource_missing/i,
+  /invalid_request_error/i,
+];
+
+function isPermanentSellerRefundError(errorMessage: string): boolean {
+  return PERMANENT_SELLER_REFUND_ERROR_PATTERNS.some((pattern) =>
+    pattern.test(errorMessage),
+  );
+}
 
 function buildSellerRefundActionArgs(
   context: SellerRefundWorkContext,
@@ -257,16 +271,37 @@ export async function handleSellerRefundCompletionState(
     args.result.kind === 'failed'
       ? args.result.error
       : 'Seller refund work item was canceled before completion';
+  const nextAttempts = args.context.retryCount + 1;
+  const isPermanentFailure =
+    nextAttempts >= MAX_SELLER_REFUND_ATTEMPTS ||
+    isPermanentSellerRefundError(errorMessage);
+
+  if (isPermanentFailure) {
+    await ctx.db.patch('resale_listings', listing._id, {
+      sellerRefundState: 'failed',
+      sellerRefundAttempts: nextAttempts,
+      sellerRefundFailedAt: Date.now(),
+      sellerRefundNextRetryAt: null,
+      sellerRefundLastError: errorMessage,
+    });
+    logger.error(
+      'resale',
+      `Seller refund permanently failed for listing ${listing._id} after ${nextAttempts} attempt(s)`,
+      errorMessage,
+    );
+    return null;
+  }
+
   const delayMs = getSellerRefundRetryDelayMs(args.context.retryCount);
   const nextRetryAt = Date.now() + delayMs;
   const nextContext: SellerRefundWorkContext = {
     ...args.context,
-    retryCount: args.context.retryCount + 1,
+    retryCount: nextAttempts,
   };
 
   await ctx.db.patch('resale_listings', listing._id, {
     sellerRefundState: 'retrying',
-    sellerRefundAttempts: args.context.retryCount + 1,
+    sellerRefundAttempts: nextAttempts,
     sellerRefundFailedAt: Date.now(),
     sellerRefundNextRetryAt: nextRetryAt,
     sellerRefundLastError: errorMessage,
@@ -417,6 +452,7 @@ export type PreflightedResale = {
  * which is the regression net this narrow buys.
  */
 export type DeriveSettlementInput = {
+  order?: Pick<Doc<'ticket_orders'>, 'amountCents'>;
   sellerTicket: Pick<Doc<'tickets'>, 'orderId'>;
   event: Pick<Doc<'events'>, 'resaleFeePct'>;
   sellerOrder: Pick<
@@ -570,7 +606,14 @@ async function preflightResaleFinalization(
 export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
 ): ResaleSettlement {
-  const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
+  const {order, sellerOrder, sellerFinancial, event, sellerTicket} = pre;
+  const remainingRefundableCents =
+    sellerOrder && sellerFinancial
+      ? Math.max(
+          0,
+          sellerOrder.amountCents - sellerFinancial.refundedAmountCents,
+        )
+      : undefined;
   const {
     sellerPaidAmount,
     resaleFeeCents,
@@ -580,6 +623,10 @@ export function deriveResaleSettlement(
     sellerOrder,
     sellerFinancial?.originalProcessorFeeCents,
     event.resaleFeePct,
+    {
+      remainingRefundableCents,
+      buyerPaidAmountCents: order?.amountCents,
+    },
   );
 
   // `loadOrderFinancial` already returns null unless the seller order is
