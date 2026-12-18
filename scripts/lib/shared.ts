@@ -637,7 +637,7 @@ export function assertDockerContainerName(name: string): void {
  * Starts the convex-local-backend via Docker container.
  * Only supported on Linux (DinD / CI environments).
  */
-function startWithDocker(
+export function startWithDocker(
   binaryPath: string,
   args: string[],
   containerName: string,
