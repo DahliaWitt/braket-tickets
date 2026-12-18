@@ -3997,7 +3997,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         boolean
@@ -4025,7 +4026,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         null
@@ -4048,7 +4050,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
         },
         null
@@ -4281,7 +4284,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
           subject: string;
           text?: string;
@@ -4319,7 +4323,8 @@ export declare const internal: {
             | "payout"
             | "resale_available"
             | "auth"
-            | "resale_sold";
+            | "resale_sold"
+            | "refund";
           sourceId: string;
           subject: string;
           text?: string;
@@ -5481,6 +5486,20 @@ export declare const internal: {
           releasedAt?: number;
           state: "open" | "completed" | "released";
         }
+      >;
+    };
+    refund_confirmation_retries: {
+      cleanupExhaustedRefundConfirmations: FunctionReference<
+        "mutation",
+        "internal",
+        { cursor?: string | null; cutoff?: number },
+        { deleted: number }
+      >;
+      retryPendingRefundConfirmations: FunctionReference<
+        "mutation",
+        "internal",
+        { retryId?: Id<"refundConfirmationRetries"> },
+        { enqueued: number; failed: number }
       >;
     };
   };

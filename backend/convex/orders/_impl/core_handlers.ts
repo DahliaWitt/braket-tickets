@@ -45,6 +45,13 @@ import {
   generateStripeIdempotencyKey,
 } from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
+import {
+  guardAndEnqueueRefundConfirmation,
+  parkRefundConfirmationForRetry,
+} from '../../lib/orders/refund_confirmation';
+import {takeFromQuery} from '../../lib/query_scan';
+import {emailReplyTo} from '../../lib/resend_component';
+import {refundConfirmationTemplate} from '../../email/templates';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
@@ -963,10 +970,32 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  // The ledger total after this application's append. Its growth is
+  // exactly the money of a Stripe refund this order had not recorded yet:
+  // the ledger holds one row per refund id, so redeliveries, echoes and
+  // retries add nothing.
+  const ledgerRefundedAfter =
+    (await loadOrderFinancial(ctx.db, order._id))?.refundedAmountCents ?? 0;
+  const newlyRecordedRefundCents = Math.max(
+    0,
+    ledgerRefundedAfter - previousRefundedAmount,
+  );
+
   if (
     previousRefundedAmount >= args.refundedAmountCents &&
     args.ticketIdsToRefund === undefined
   ) {
+    // No tickets to cancel (the cumulative total is stale or already
+    // applied), but a delayed webhook for a refund the ledger had not seen
+    // still confirms that refund's money.
+    await confirmAppliedRefund(ctx, {
+      order,
+      stripeRefundId: args.stripeRefundId,
+      newlyRecordedRefundCents,
+      ticketsCancelled: 0,
+      refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+      ledgerRefundedAfter,
+    });
     return null;
   }
 
@@ -1055,7 +1084,288 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  await confirmAppliedRefund(ctx, {
+    order,
+    stripeRefundId: args.stripeRefundId,
+    newlyRecordedRefundCents,
+    ticketsCancelled: ticketsToRefund.length,
+    refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+    ledgerRefundedAfter,
+  });
+
   return null;
+}
+
+/**
+ * Newest-first cap on the per-ticket listing scan. A sold ticket has exactly
+ * one completed listing and it is necessarily the newest (tickets cannot be
+ * relisted after their sale marks them refunded), so a small newest-first
+ * window is exact for any realistic relist/cancel history while keeping the
+ * read bounded — this runs inside the refund state application, which must
+ * never exceed transaction limits after Stripe has already moved money.
+ */
+const RESALE_LISTING_SCAN_LIMIT = 20;
+
+/**
+ * True when this money-only refund amount matches an in-flight resale
+ * seller payout for one of the order's tickets. Used to recognize
+ * seller-payout refunds arriving via `charge.refunded` before the resale
+ * settlement records its financial event (after settlement, the payout's
+ * ledger row already exists, so the webhook records no new money). Only
+ * listings with status 'completed' and a sellerRefundState of 'pending' or
+ * 'retrying' count: 'completed' payouts are already on the ledger and
+ * 'failed' is terminal. Each Stripe refund is matched on its own amount, so
+ * several payouts on one order are each recognized by their own webhook.
+ */
+async function matchesInFlightResaleSellerPayout(
+  ctx: MutationCtx,
+  orderTickets: Array<Doc<'tickets'>>,
+  refundAmountCents: number,
+): Promise<boolean> {
+  for (const ticket of orderTickets) {
+    const listings = await takeFromQuery(
+      ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket', (q) => q.eq('ticketId', ticket._id))
+        .order('desc'),
+      RESALE_LISTING_SCAN_LIMIT,
+    );
+    const matched = listings.some(
+      (listing) =>
+        listing.status === 'completed' &&
+        (listing.sellerRefundState === 'pending' ||
+          listing.sellerRefundState === 'retrying') &&
+        listing.sellerRefundAmountCents === refundAmountCents,
+    );
+    if (matched) return true;
+  }
+  return false;
+}
+
+/**
+ * Buyer confirmation (CUJ 6.9 step 5) for one refund application.
+ *
+ * One money email per Stripe refund: the amount is the money this
+ * application newly recorded on the ledger (that refund's own amount), plus
+ * the tickets it cancelled. Stripe's cumulative `amount_refunded` is NOT
+ * used for the amount: webhooks arrive in any order and admin actions
+ * snapshot the total before refunding, so cumulative deltas mis-attribute
+ * money between refunds. An application that records no new money but
+ * cancels tickets (a force refund whose echo landed first, or an echo whose
+ * cumulative total covers a refund not yet on the ledger) sends a
+ * ticket-only email. Reruns that record nothing and cancel nothing (action
+ * retries, webhook redeliveries) send nothing.
+ *
+ * Money-only refunds matching an in-flight resale seller payout are
+ * suppressed: seller proceeds are paid as a Stripe refund against the
+ * seller's original order, and when that `charge.refunded` webhook races
+ * ahead of the resale settlement's financial event, the in-flight listing
+ * is the only signal that the "refund" is really a sale payout.
+ *
+ * Enqueued inside the refund transaction so the confirmation commits
+ * atomically with the refund state; delivery runs out-of-band and can never
+ * roll back the accepted Stripe refund.
+ */
+async function confirmAppliedRefund(
+  ctx: MutationCtx,
+  args: {
+    order: Doc<'ticket_orders'>;
+    stripeRefundId: string | undefined;
+    newlyRecordedRefundCents: number;
+    ticketsCancelled: number;
+    /** Best known refunded total after this application, uncapped. */
+    refundedTotalAfter: number;
+    /** Ledger refunded total after this application's own row. */
+    ledgerRefundedAfter: number;
+  },
+): Promise<void> {
+  const {order} = args;
+  if (args.newlyRecordedRefundCents === 0 && args.ticketsCancelled === 0) {
+    return;
+  }
+
+  // Post-application ticket state (this transaction's patches are visible).
+  // Bounded to one order's tickets (product design: 1–10 per order).
+  // eslint-disable-next-line @convex-dev/no-collect-in-query
+  const orderTickets = await ctx.db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', order._id))
+    .collect();
+
+  if (
+    args.ticketsCancelled === 0 &&
+    (await matchesInFlightResaleSellerPayout(
+      ctx,
+      orderTickets,
+      args.newlyRecordedRefundCents,
+    ))
+  ) {
+    return;
+  }
+
+  const refundedTicketCount = orderTickets.filter((ticket) =>
+    isRefundedTicketStatus(ticket.status),
+  ).length;
+  const isOrderFullyRefunded =
+    order.amountCents > 0 && args.refundedTotalAfter >= order.amountCents;
+  const event = await ctx.db.get('events', order.eventId);
+  await sendRefundConfirmationEmail(ctx, {
+    order,
+    event,
+    // The cumulative cancelled-ticket count is part of the key so a later
+    // application of the SAME Stripe refund that cancels additional
+    // tickets (a force refund whose webhook echo landed first and only
+    // cancelled the valid tickets) sends corrective copy instead of being
+    // suppressed as a duplicate.
+    //
+    // Without a Stripe refund id (zero-dollar cancellations, or a manual
+    // money application), the ledger total after the application stands in
+    // for the id so two such money refunds never share a key.
+    refundDiscriminator: `${args.stripeRefundId ?? `zero-ledger-${args.ledgerRefundedAfter}`}-tickets-${refundedTicketCount}`,
+    refundedAmountCents: args.newlyRecordedRefundCents,
+    ticketsRefunded: args.ticketsCancelled,
+    ticketsRemaining: orderTickets.filter((ticket) =>
+      isActiveTicketStatus(ticket.status),
+    ).length,
+    validTicketsRemaining: orderTickets.filter((ticket) =>
+      isValidTicketStatus(ticket.status),
+    ).length,
+    // Complete once no active ticket remains, or, for paid orders, once
+    // every cent is back even if a checked-in ticket survives. The ticket
+    // test matters for resellers: a kept resale fee means the refunded
+    // total never reaches the order amount.
+    isFullRefund:
+      !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)) ||
+      isOrderFullyRefunded,
+    isOrderFullyRefunded,
+  });
+}
+
+/**
+ * Enqueue the buyer-facing refund confirmation for one applied refund.
+ *
+ * Idempotency: callers only reach this when the application recorded new
+ * ledger money or cancelled tickets, which the ledger and ticket state make
+ * once-only. The emailDedup guard (Stripe refund id, or `zero-ledger-{L}`
+ * without one, plus the refunded-ticket count) additionally guards against
+ * concurrent duplicates for 24h. The guard row commits in the same
+ * transaction as the refund state, so a rolled-back application also rolls
+ * back the guard and stays sendable.
+ *
+ * Failure containment is phase-ordered so the refund state application
+ * (which must converge with the already-committed Stripe refund) can never
+ * fail on email plumbing, and no failure mode burns the dedup slot:
+ * 1. Resolve + render (no side effects) — errors log and skip; the slot is
+ *    never consumed.
+ * 2. Guard, then enqueue — an enqueue error releases the just-inserted
+ *    dedup row in the same transaction and parks the rendered email in
+ *    `refundConfirmationRetries`, so the refund still commits and the
+ *    `retry pending refund confirmations` cron re-sends it after the refund
+ *    state has converged. Delivery failures downstream of a successful
+ *    enqueue are recorded in emailDeliveryFailures via the critical-delivery
+ *    pipeline.
+ */
+async function sendRefundConfirmationEmail(
+  ctx: MutationCtx,
+  args: {
+    order: Doc<'ticket_orders'>;
+    event: Doc<'events'> | null;
+    refundDiscriminator: string;
+    refundedAmountCents: number;
+    ticketsRefunded: number;
+    ticketsRemaining: number;
+    validTicketsRemaining: number;
+    isFullRefund: boolean;
+    isOrderFullyRefunded: boolean;
+  },
+): Promise<void> {
+  const {order, event} = args;
+  const dedupKey = `refund-confirmation-${order._id}-${args.refundDiscriminator}`;
+
+  let recipient: string;
+  let subject: string;
+  let html: string;
+  try {
+    let resolvedRecipient: string | null = null;
+    if (order.userId) {
+      const user = await ctx.db.get('users', order.userId);
+      resolvedRecipient = user?.email ?? null;
+    } else if (order.guestSessionId) {
+      const guestSession = await ctx.db.get(
+        'guest_sessions',
+        order.guestSessionId,
+      );
+      resolvedRecipient = guestSession?.email ?? null;
+    }
+    if (!resolvedRecipient) {
+      logger.warn(
+        'payments',
+        'Refund confirmation skipped: order has no reachable recipient',
+        {orderId: order._id, refundDiscriminator: args.refundDiscriminator},
+      );
+      return;
+    }
+    if (!event) {
+      logger.warn(
+        'payments',
+        'Refund confirmation skipped: order event is missing',
+        {orderId: order._id, refundDiscriminator: args.refundDiscriminator},
+      );
+      return;
+    }
+    recipient = resolvedRecipient;
+    ({subject, html} = refundConfirmationTemplate({
+      event: {
+        title: event.title,
+        date: event.date,
+        endDate: event.endDate,
+        location: event.location,
+      },
+      refundedAmountCents: args.refundedAmountCents,
+      currency: order.currency,
+      ticketsRefunded: args.ticketsRefunded,
+      ticketsRemaining: args.ticketsRemaining,
+      validTicketsRemaining: args.validTicketsRemaining,
+      isFullRefund: args.isFullRefund,
+      isOrderFullyRefunded: args.isOrderFullyRefunded,
+      isFreeOrder: order.amountCents === 0,
+      supportEmail: emailReplyTo()?.[0],
+    }));
+  } catch (error) {
+    logger.error(
+      'payments',
+      'Refund confirmation rendering failed; refund state is unaffected and the dedup slot was not consumed',
+      {
+        orderId: order._id,
+        refundDiscriminator: args.refundDiscriminator,
+        error,
+      },
+    );
+    return;
+  }
+
+  const rendered = {
+    orderId: order._id,
+    dedupKey,
+    sourceId: `${order._id}:${args.refundDiscriminator}`,
+    recipient,
+    subject,
+    html,
+  };
+  const {result, error} = await guardAndEnqueueRefundConfirmation(
+    ctx,
+    rendered,
+  );
+  if (result === 'failed') {
+    // The helper already released the dedup key in this transaction; park
+    // the rendered email so the retry cron sends it after the refund state
+    // commits.
+    await parkRefundConfirmationForRetry(
+      ctx,
+      rendered,
+      error ?? 'unknown enqueue error',
+    );
+  }
 }
 
 export async function clearCheckoutSessionHandler(
