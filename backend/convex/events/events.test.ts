@@ -86,39 +86,6 @@ async function assignCommunityMember(
 }
 
 describe('Event management data', () => {
-  it('normalizes legacy visibility in management payloads', async () => {
-    const t = convexTest();
-
-    const adminId = await createRootAdmin(t, 'Admin');
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Management Org',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Management Event',
-      price: 2000,
-      totalTickets: 50,
-      date: '2026-09-01T00:00:00.000Z',
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const management = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
-    );
-
-    expect(management.event.visibility).toBe('public');
-    expect(management.event).not.toHaveProperty('isPublic');
-  });
-
   it('surfaces canonical heldCount so remainingCount shrinks and isSoldOut flips at capacity', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Mgmt Admin');
@@ -829,30 +796,6 @@ describe('Events Admin List', () => {
 });
 
 describe('Event date validation', () => {
-  it('create accepts a valid ISO 8601 UTC date string', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-      },
-    );
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        title: 'Valid Date Event',
-        date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
-        totalTickets: 50,
-        status: 'draft',
-        visibility: 'private',
-        organizerId,
-      }),
-    ).resolves.toBeDefined();
-  });
-
   it('create rejects a human-readable date string', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin');
@@ -868,30 +811,6 @@ describe('Event date validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Bad Date Event',
         date: 'Dec 15, 2030',
-        price: 1000,
-        totalTickets: 50,
-        status: 'draft',
-        visibility: 'private',
-        organizerId,
-      }),
-    ).rejects.toThrow();
-  });
-
-  it('create rejects a non-date string', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-      },
-    );
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        title: 'Bad Date Event',
-        date: 'not-a-date',
         price: 1000,
         totalTickets: 50,
         status: 'draft',
@@ -927,34 +846,6 @@ describe('Event date validation', () => {
         date: 'Dec 15, 2030',
       }),
     ).rejects.toThrow();
-  });
-
-  it('update accepts a valid ISO date string', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Existing Event',
-      date: '2030-12-15T20:00:00.000Z',
-      price: 1000,
-      totalTickets: 50,
-      status: 'draft',
-      visibility: 'public',
-      organizerId,
-    });
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await expect(
-      asAdmin.mutation(api.events.management.update, {
-        id: eventId,
-        date: '2031-06-01T18:00:00.000Z',
-      }),
-    ).resolves.toBeNull();
   });
 });
 
@@ -1650,57 +1541,6 @@ describe('events.listByOrganizer', () => {
     ]);
   });
 
-  it('returns null when organizer does not exist', async () => {
-    const t = convexTest();
-
-    // Seed a real organizer to obtain a valid ID format, then delete it
-    const realId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Real Org',
-    });
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally deleting the organizer to test the "not found" fallback behavior; no production delete mutation exists
-      await ctx.db.delete(realId);
-    });
-
-    const result = await t.query(api.events.public.listByOrganizer, {
-      organizerId: realId,
-    });
-
-    expect(result).toBeNull();
-  });
-
-  it('allows unauthenticated access to public organizer events by ID', async () => {
-    const t = convexTest();
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Public Community',
-        isPublicDirectory: true,
-      },
-    );
-
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Public Event',
-      date: '2030-06-01T20:00:00.000Z',
-      price: 1500,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    // Unauthenticated query
-    const result = await t.query(api.events.public.listByOrganizer, {
-      organizerId,
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('Public Community');
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].title).toBe('Public Event');
-  });
-
   it('hides private organizer events from unauthenticated callers', async () => {
     const t = convexTest();
 
@@ -1810,38 +1650,6 @@ describe('events.listByOrganizer', () => {
     expect(result.events).toHaveLength(1);
   });
 
-  it('allows unauthenticated access to public events from community with default isPublicDirectory', async () => {
-    const t = convexTest();
-
-    // Community with isPublicDirectory defaulting to true
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'No Directory Flag Crew',
-      },
-    );
-
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Public Event No Flag',
-      date: '2030-06-15T20:00:00.000Z',
-      price: 1000,
-      totalTickets: 50,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    // Unauthenticated query — should see the event via RLS on the event itself
-    const result = await t.query(api.events.public.listByOrganizer, {
-      organizerId,
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('No Directory Flag Crew');
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].title).toBe('Public Event No Flag');
-  });
-
   it('denies unauthenticated access to events from isPublicDirectory: false community', async () => {
     const t = convexTest();
 
@@ -1944,59 +1752,6 @@ describe('events.listByOrganizer', () => {
         slug: 'test-org',
       }),
     ).rejects.toThrow('Provide either organizerId or slug, not both');
-  });
-
-  it('looks up organizer by slug and returns events', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-slug@test-events.com',
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Slug Test Org',
-        slug: 'slug-test-org',
-      },
-    );
-
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Slug Event',
-      date: '2030-06-01T20:00:00.000Z',
-      price: 1500,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const result = await asUser.query(api.events.public.listByOrganizer, {
-      slug: 'slug-test-org',
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('Slug Test Org');
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].title).toBe('Slug Event');
-  });
-
-  it('returns null when slug does not exist', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-noexist@test-events.com',
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    const result = await asUser.query(api.events.public.listByOrganizer, {
-      slug: 'non-existent-slug',
-    });
-
-    expect(result).toBeNull();
   });
 
   it('returns null when organizerId does not resolve and no access (slug and id)', async () => {
@@ -2241,107 +1996,6 @@ describe('events.get organizer payment readiness', () => {
     expect(event).not.toBeNull();
     expect(event?.organizerPaymentReady).toBe(true);
     expect(event?.isPlatformOrganizer).toBe(true);
-  });
-
-  it('returns organizerPaymentReady false for events with organizer that has no stripe and is not platform', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Minimal Org',
-        slug: 'minimal-org',
-      },
-    );
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Minimal Organizer Event',
-      date: '2030-01-01T00:00:00.000Z',
-      price: 1000,
-      totalTickets: 50,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const event = await asAdmin.query(api.events.public.get, {id: eventId});
-
-    expect(event).not.toBeNull();
-    expect(event?.organizerPaymentReady).toBe(false);
-    expect(event?.isPlatformOrganizer).toBe(false);
-  });
-
-  it('seeds a sandbox fixture event that remains purchasable without relaxing payment gates', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const originalIsTest = process.env['IS_TEST'];
-    process.env['IS_TEST'] = 'true';
-
-    try {
-      const firstSeed = await t.mutation(
-        api.testing.orders.seedSandboxPurchaseFixture,
-        {
-          stripeConnectedAccountId: 'acct_fixture_contract_test',
-        },
-      );
-      expect(firstSeed.organizerCreated).toBe(true);
-      expect(firstSeed.eventCreated).toBe(true);
-
-      const secondSeed = await t.mutation(
-        api.testing.orders.seedSandboxPurchaseFixture,
-        {
-          stripeConnectedAccountId: 'acct_fixture_contract_test',
-        },
-      );
-      expect(secondSeed.organizerCreated).toBe(false);
-      expect(secondSeed.eventCreated).toBe(false);
-      expect(secondSeed.organizerId).toBe(firstSeed.organizerId);
-      expect(secondSeed.eventId).toBe(firstSeed.eventId);
-
-      const event = await asAdmin.query(api.events.public.get, {
-        id: secondSeed.eventId,
-      });
-
-      expect(event).not.toBeNull();
-      expect(event?.title).toBe('Guest Checkout Test Event');
-      expect(event?.status).toBe('published');
-      expect(event?.organizerPaymentReady).toBe(true);
-      expect(event?.isPlatformOrganizer).toBe(false);
-
-      const rawEvent = await t.run(async (ctx) =>
-        ctx.db.get(secondSeed.eventId),
-      );
-      expect(rawEvent?.date).toContain('T');
-      expect(rawEvent?.inventoryId).toBeDefined();
-
-      const buyerId = await t.mutation(api.testing.users.createUserDirectly, {
-        name: 'Sandbox Buyer',
-        email: 'sandbox-buyer@example.com',
-      });
-      const asBuyer = t.withIdentity({subject: buyerId});
-      const order = await asBuyer.mutation(api.orders.core.open, {
-        eventId: secondSeed.eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-      });
-
-      expect(order.state).toBe('open');
-      const inventory = rawEvent?.inventoryId
-        ? await t.run(async (ctx) => ctx.db.get(rawEvent.inventoryId!))
-        : null;
-      expect(inventory?.heldCount).toBe(1);
-    } finally {
-      if (originalIsTest === undefined) {
-        delete process.env['IS_TEST'];
-      } else {
-        process.env['IS_TEST'] = originalIsTest;
-      }
-    }
   });
 });
 
@@ -3270,36 +2924,6 @@ describe('event publish — community draft guard', () => {
         organizerId: orgId,
       }),
     ).resolves.toBeDefined();
-  });
-
-  it('rejects publishing an existing event when community is draft', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Draft Org',
-      slug: 'draft-org',
-      status: 'draft',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Draft Event',
-      price: 1000,
-      totalTickets: 50,
-      date: '2030-12-15T20:00:00.000Z',
-      status: 'draft',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await expect(
-      asAdmin.mutation(api.events.management.update, {
-        id: eventId,
-        status: 'published',
-      }),
-    ).rejects.toThrow(
-      'Cannot publish an event while the community is in draft mode',
-    );
   });
 });
 

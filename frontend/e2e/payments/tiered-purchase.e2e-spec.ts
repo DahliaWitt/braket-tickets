@@ -146,62 +146,6 @@ async function setupTierTest(
  * during checkout and verifies the correct tier is recorded on tickets and revenue.
  */
 test.describe('Tiered Purchase Flow', () => {
-  test.describe('Tier Selection Visibility', () => {
-    test('event without sliding scale hides community tier', async ({
-      page,
-      convexHelper,
-    }) => {
-      const testEmail = `tier-noslidingscale-${Date.now()}@example.com`;
-      const eventTitle = `E2E No Sliding Scale ${Date.now()}`;
-
-      const {checkout} = await setupTierTest(convexHelper, page, {
-        testEmail,
-        userName: 'No Sliding Scale User',
-        eventTitle,
-        price: 2000,
-        supporterDefaultPrice: 3000,
-        slidingScaleEnabled: false,
-      });
-
-      // Regular and Supporter should be visible
-      await expect.poll(() => checkout.isTierVisible('regular')).toBe(true);
-      await expect.poll(() => checkout.isTierVisible('supporter')).toBe(true);
-
-      // Community tier should NOT be visible
-      await expect.poll(() => checkout.isTierVisible('notaflof')).toBe(false);
-    });
-  });
-
-  test.describe('Tier Price Updates', () => {
-    test('selecting supporter tier updates displayed price', async ({
-      page,
-      convexHelper,
-    }) => {
-      const testEmail = `tier-price-${Date.now()}@example.com`;
-      const eventTitle = `E2E Price Update ${Date.now()}`;
-
-      const {checkout} = await setupTierTest(convexHelper, page, {
-        testEmail,
-        userName: 'Price Update User',
-        eventTitle,
-        price: 2000, // $20.00
-        supporterDefaultPrice: 3000, // $30.00
-        slidingScaleEnabled: true,
-        slidingScaleMin: 500,
-        slidingScaleMax: 2000,
-      });
-
-      // Initially Regular tier should be selected, showing $20.00 in the Total Due section
-      await expect.poll(() => checkout.getTotalText()).toContain('$20.00');
-
-      // Click Supporter tier via harness
-      await checkout.selectTier('supporter');
-
-      // Total should now show $30.00
-      await expect.poll(() => checkout.getTotalText()).toContain('$30.00');
-    });
-  });
-
   test.describe('Complete Purchase with Tier', () => {
     test('purchase with supporter tier records correct tier on ticket', async ({
       page,

@@ -43,10 +43,10 @@ test.describe('Event Sold Out', () => {
 
     await page.goto(`/events/${eventId}?buy=true`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: eventTitle })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Sold Out', { exact: true })).toBeVisible({ timeout: 10_000 });
 
     await expect(page.getByRole('heading', { name: 'Checkout', exact: true })).toBeHidden({
       timeout: 10_000,
     });
-    await expect(page.getByText('Sold Out', { exact: true })).toBeVisible({ timeout: 10_000 });
   });
 });

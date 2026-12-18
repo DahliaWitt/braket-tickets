@@ -347,6 +347,10 @@ describe('BraCalendarComponent', () => {
     await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
+    calendarApi.currentMonthValue.set('2');
+    calendarApi.currentYearValue.set('2025');
+    await fixture.whenStable();
+
     const grid = getGrid();
     const focusSpy = vi.spyOn(grid, 'setFocusedDayIndex');
 

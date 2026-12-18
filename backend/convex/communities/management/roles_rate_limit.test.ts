@@ -96,7 +96,7 @@ describe('community_admins rate limiting', () => {
         userId: targetIds[10],
         organizerId: orgId,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/RateLimited/);
   });
 
   it('grant: idempotent no-ops do not consume rate-limit budget', async () => {
@@ -176,7 +176,7 @@ describe('community_admins rate limiting', () => {
         userId: targetIds[10],
         organizerId: orgId,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/RateLimited/);
   });
 
   it('revoke: idempotent no-ops do not consume rate-limit budget', async () => {
@@ -345,7 +345,7 @@ describe('community_scanners rate limiting', () => {
         userId: targetIds[20],
         organizerId: orgId,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/RateLimited/);
   });
 
   it('grant: idempotent no-ops do not consume rate-limit budget', async () => {
@@ -422,7 +422,7 @@ describe('community_scanners rate limiting', () => {
         userId: targetIds[20],
         organizerId: orgId,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/RateLimited/);
   });
 
   it('revoke: idempotent no-ops do not consume rate-limit budget', async () => {

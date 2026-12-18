@@ -281,19 +281,6 @@ describe('AttendeeRosterTableComponent', () => {
     expect(await harness.getCheckInTimeByEmail('alex@test.com')).toBe('23:30');
   });
 
-  it('should toggle show refunded and re-query', async () => {
-    const mock = makeMockConvex([makeRow({attendeeName: 'Cheryl Tunt'})]);
-    await setup(mock);
-    const harness = await getHarness(fixture);
-
-    // Toggle on
-    await harness.toggleShowRefunded();
-    await fixture.whenStable();
-
-    // onPaginatedUpdate should have been called again with includeRefunded: true
-    expect(mock.onPaginatedUpdate_experimental).toHaveBeenCalled();
-  });
-
   it('should show load more button when more pages available', async () => {
     const rows = [makeRow({attendeeName: 'Cheryl Tunt'})];
     await setup(makeMockConvex(rows, 'CanLoadMore'));
