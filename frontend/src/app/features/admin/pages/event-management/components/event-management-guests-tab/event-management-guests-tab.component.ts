@@ -37,6 +37,7 @@ import type {
   ImportReport,
 } from '@/features/admin/import/import-surface.types';
 import {buildImportErrorReport, buildImportReport} from '../import-report.util';
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 /** Max guest ticket sends dispatched at once by "Send All". */
 const SEND_ALL_CONCURRENCY = 8;
@@ -110,6 +111,7 @@ function isAddGuestDialogResult(value: unknown): value is AddGuestDialogResult {
     ZardIconComponent,
     ZardSkeletonComponent,
     ZardTooltipDirective,
+    DeferLoadFailureComponent,
   ],
   templateUrl: './event-management-guests-tab.component.html',
 })

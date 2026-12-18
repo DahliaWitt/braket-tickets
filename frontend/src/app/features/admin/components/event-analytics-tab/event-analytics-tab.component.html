@@ -315,6 +315,15 @@
               loading chart...
             </p>
           </div>
+        } @error {
+          <div
+            class="flex h-64 items-center justify-center rounded-lg border border-border/60 bg-muted/40"
+          >
+            <p class="font-mono text-xs text-muted-foreground">
+              chart failed to load — refresh to try again
+            </p>
+            <app-defer-load-failure block="sales-chart" />
+          </div>
         }
       } @else {
         <div
@@ -342,6 +351,15 @@
             <p class="font-mono text-xs text-muted-foreground">
               loading chart...
             </p>
+          </div>
+        } @error {
+          <div
+            class="flex h-64 items-center justify-center rounded-lg border border-border/60 bg-muted/40"
+          >
+            <p class="font-mono text-xs text-muted-foreground">
+              chart failed to load — refresh to try again
+            </p>
+            <app-defer-load-failure block="check-in-chart" />
           </div>
         }
       </div>

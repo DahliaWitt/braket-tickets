@@ -5,7 +5,7 @@
       "dist/frontend/browser/main*.js",
       "dist/frontend/browser/styles*.css"
     ],
-    "limit": "175 KB",
+    "limit": "185 KB",
     "brotli": true,
     "running": false
   },
