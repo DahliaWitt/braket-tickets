@@ -6,7 +6,7 @@
   },
   "aiFiles": {
     "skills": {
-      "agents": ["claude-code", "codex", "droid", "kilo", "opencode"]
+      "agents": []
     }
   },
   "codegen": {
