@@ -169,7 +169,7 @@ describe('refund confirmation emails', () => {
     expect(refundEmails[0]!.html).toContain(
       'Your ticket has been cancelled and can no longer be used for entry.',
     );
-    expect(refundEmails[0]!.html).toContain('5–10 business days');
+    expect(refundEmails[0]!.html).toContain('within several business days');
     expect(refundEmails[0]!.html).toContain('Standard Refund Event');
   });
 
@@ -282,7 +282,7 @@ describe('refund confirmation emails', () => {
       'Your ticket has been cancelled and can no longer be used for entry.',
     );
     expect(refundEmails[0]!.html).not.toMatch(/refund/i);
-    expect(refundEmails[0]!.html).not.toContain('5–10 business days');
+    expect(refundEmails[0]!.html).not.toContain('within several business days');
   });
 
   it('external webhook refunds email the buyer, including connect ledger fields', async () => {

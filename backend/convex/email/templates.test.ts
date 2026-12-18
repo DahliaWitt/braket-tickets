@@ -737,7 +737,7 @@ describe('refundConfirmationTemplate', () => {
     expect(html).toContain(
       '2 tickets have been cancelled and can no longer be used for entry.',
     );
-    expect(html).toContain('5–10 business days');
+    expect(html).toContain('within several business days');
     expect(html).toContain('Warehouse Communion');
     expect(html).toContain('The Vault');
     expect(html).toContain('mailto:contact@braket.gay');
@@ -779,7 +779,7 @@ describe('refundConfirmationTemplate', () => {
     expect(html).toContain('It was a free ticket');
     expect(html).toContain('no charge to send back');
     expect(html).not.toMatch(/refund/i);
-    expect(html).not.toContain('5–10 business days');
+    expect(html).not.toContain('within several business days');
     expect(html).not.toContain('back to your original payment method');
   });
 
@@ -816,7 +816,7 @@ describe('refundConfirmationTemplate', () => {
     expect(html).not.toContain('free ticket');
     expect(html).toContain('didn’t send any additional money back');
     expect(html).toContain('confirmed in its own email');
-    expect(html).not.toContain('5–10 business days');
+    expect(html).not.toContain('within several business days');
   });
 
   it('describes money-only refunds when no tickets were cancelled', () => {

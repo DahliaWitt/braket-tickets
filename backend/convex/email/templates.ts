@@ -1241,7 +1241,7 @@ export function refundConfirmationTemplate(args: {
   const settlementLine = isZeroDollar
     ? ''
     : `<p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          Refunds usually land back on your card within 5–10 business days, depending on your bank.
+          Refunds usually land back on your card within several business days, depending on your bank.
       </p>`;
 
   // Scope in plain words instead of a "(partial refund)" label: say what it
