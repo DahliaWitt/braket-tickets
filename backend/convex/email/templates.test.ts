@@ -808,8 +808,8 @@ describe('refundConfirmationTemplate', () => {
     expect(html).not.toMatch(/refund/i);
   });
 
-  it('never calls a paid order a free ticket when this refund moved no money', () => {
-    const {html} = refundConfirmationTemplate({
+  it('frames a zero-dollar paid-order cancellation as a cancellation, never a free ticket', () => {
+    const {subject, html} = refundConfirmationTemplate({
       event: refundEvent,
       refundedAmountCents: 0,
       currency: 'USD',
@@ -819,6 +819,9 @@ describe('refundConfirmationTemplate', () => {
       isFreeOrder: false,
     });
 
+    expect(subject).toBe('Your ticket for Warehouse Communion was cancelled');
+    expect(html).toContain('Ticket cancelled');
+    expect(html).not.toContain('Refund confirmed');
     expect(html).not.toContain('free ticket');
     expect(html).toContain('didn’t send any additional money back');
     expect(html).toContain('confirmed in its own email');

@@ -276,9 +276,12 @@ do not go through this handler and send no refund confirmation.
     force refund whose echo landed first, or an echo whose cumulative total
     covers a refund the ledger has not seen yet) sends an extra ticket-only
     email.
-    Its copy says the cancellation sent no additional money and that any
-    refund is confirmed in its own email.
-- The subject says full (not partial) once no active ticket remains on the
+    It uses the cancellation subject and heading described below for free
+    orders, and its copy says the cancellation sent no additional money and
+    that any refund is confirmed in its own email.
+- When tickets stay valid on the order, the email says how many of the
+  buyer's tickets were cancelled and how many are still valid.
+- The refund subject says full (not partial) once no active ticket remains on the
   order. Paid orders also count as full once the refunded total (the higher
   of Stripe's cumulative total and the ledger total) reaches the order
   amount, even if a checked-in ticket survives. The ticket test covers
@@ -346,10 +349,12 @@ required` under the `payments` scope. To recover:
   - A genuine money-only refund that happens to equal an in-flight payout
     amount is also suppressed. A payout marked `failed` whose Stripe refund
     actually went through would email the seller.
-- Free orders get cancellation framing instead of refund framing: subject
-  `Your ticket(s) for {event} was/were cancelled`, no refund vocabulary
-  anywhere in the message. No money moved, so a "refund" subject would read
-  like a billing error; the email's job is telling the holder their entry
+- Free orders, and paid-order applications that recorded no new money, get
+  cancellation framing instead of refund framing: subject
+  `Your ticket(s) for {event} was/were cancelled` and heading
+  `Ticket(s) cancelled`. Free orders also carry no refund vocabulary anywhere
+  in the message. No money moved, so a "refund" subject would read like a
+  billing error; the email's job is telling the holder their entry
   credential no longer works. Delivery still flows through the same
   `source: 'refund'` pipeline and dedup keys.
 

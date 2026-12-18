@@ -1173,6 +1173,14 @@ export function refundConfirmationTemplate(args: {
   const amountFormatted = `$${(args.refundedAmountCents / 100).toFixed(2)} ${args.currency}`;
   const safeAmount = escapeHtml(amountFormatted);
   const plural = args.ticketsRefunded > 1;
+  // Cancellation framing, shared by free orders and by paid-order
+  // applications that moved no money: a "refund" subject on an email that
+  // says no money moved reads like a billing error. Subjects are plain text,
+  // not HTML, so they use the raw title.
+  const cancellationHeading = plural ? 'Tickets cancelled' : 'Ticket cancelled';
+  const cancellationSubject = plural
+    ? `Your tickets for ${args.event.title} were cancelled`
+    : `Your ticket for ${args.event.title} was cancelled`;
 
   const someTicketsRemain = args.ticketsRemaining > 0;
   const ticketsLine =
@@ -1209,7 +1217,7 @@ export function refundConfirmationTemplate(args: {
   `;
 
   if (args.isFreeOrder) {
-    const heading = plural ? 'Tickets cancelled' : 'Ticket cancelled';
+    const heading = cancellationHeading;
     const freeLine = plural
       ? 'They were free tickets, so there’s no charge to send back.'
       : 'It was a free ticket, so there’s no charge to send back.';
@@ -1218,10 +1226,7 @@ export function refundConfirmationTemplate(args: {
           ${remainingTicketsLine}
       </p>`
       : '';
-    // Subjects are plain text, not HTML — use the raw title.
-    const subject = plural
-      ? `Your tickets for ${args.event.title} were cancelled`
-      : `Your ticket for ${args.event.title} was cancelled`;
+    const subject = cancellationSubject;
 
     const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
@@ -1266,7 +1271,7 @@ export function refundConfirmationTemplate(args: {
 
   const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
-          Refund confirmed
+          ${isZeroDollar ? cancellationHeading : 'Refund confirmed'}
       </h2>
       <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
           ${moneyLine}
@@ -1282,17 +1287,20 @@ export function refundConfirmationTemplate(args: {
       ${supportBlock}
   `;
 
+  if (isZeroDollar) {
+    return {
+      subject: cancellationSubject,
+      html: wrapEmail(content, `${cancellationSubject}.`),
+    };
+  }
+
   // Subjects are plain text, not HTML — use the raw title.
   const refundNoun = args.isFullRefund ? 'refund' : 'partial refund';
-  const subject = `Your ${refundNoun} for ${args.event.title}`;
-
   return {
-    subject,
+    subject: `Your ${refundNoun} for ${args.event.title}`,
     html: wrapEmail(
       content,
-      isZeroDollar
-        ? `Your ${refundNoun} for ${args.event.title} is confirmed.`
-        : `Your ${refundNoun} of ${amountFormatted} for ${args.event.title} is confirmed.`,
+      `Your ${refundNoun} of ${amountFormatted} for ${args.event.title} is confirmed.`,
     ),
   };
 }

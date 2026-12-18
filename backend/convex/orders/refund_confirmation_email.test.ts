@@ -715,6 +715,12 @@ describe('refund confirmation emails', () => {
       email.html.includes('didn’t send any additional money back'),
     );
     expect(echoEmail).toBeDefined();
+    // No money moved, so the subject is a cancellation, not a refund.
+    expect(echoEmail!.subject).toBe(
+      'Your ticket for Echo Cancel Event was cancelled',
+    );
+    expect(echoEmail!.html).toContain('Ticket cancelled');
+    expect(echoEmail!.html).not.toContain('Refund confirmed');
     expect(echoEmail!.html).toContain(
       'Your ticket has been cancelled and can no longer be used for entry.',
     );
@@ -729,11 +735,13 @@ describe('refund confirmation emails', () => {
 
     const refundEmails = await getRefundEmails(t, buyerEmail);
     expect(refundEmails).toHaveLength(3);
-    expect(
-      refundEmails.filter(
-        (email) => email.subject === 'Your refund for Echo Cancel Event',
-      ),
-    ).toHaveLength(2);
+    // Only R1's money email is a (full) refund; the admin refund was partial
+    // and the echo was a cancellation.
+    expect(refundEmails.map((email) => email.subject).sort()).toEqual([
+      'Your partial refund for Echo Cancel Event',
+      'Your refund for Echo Cancel Event',
+      'Your ticket for Echo Cancel Event was cancelled',
+    ]);
   });
 
   it('money refunds without a Stripe refund id are each confirmed', async () => {
@@ -954,11 +962,6 @@ describe('refund confirmation emails', () => {
 
     const refundEmails = await getRefundEmails(t, buyerEmail);
     expect(refundEmails).toHaveLength(2);
-    // 100% of the money came back, so both are full refunds despite the
-    // used ticket surviving the first application.
-    for (const email of refundEmails) {
-      expect(email.subject).toBe('Your refund for Used Force Event');
-    }
     const moneyEmail = refundEmails.find((email) =>
       email.html.includes('$50.00 USD'),
     );
@@ -967,6 +970,16 @@ describe('refund confirmation emails', () => {
     );
     expect(moneyEmail).toBeDefined();
     expect(cancellationEmail).toBeDefined();
+    // 100% of the money came back, so the money email is a full refund
+    // despite the used ticket surviving the first application. The $0
+    // force-cancel is framed as a cancellation, not a refund.
+    expect(moneyEmail!.subject).toBe('Your refund for Used Force Event');
+    expect(cancellationEmail!.subject).toBe(
+      'Your ticket for Used Force Event was cancelled',
+    );
+    expect(cancellationEmail!.html).toContain(
+      'Your order is now fully refunded.',
+    );
     expect(cancellationEmail!.html).not.toContain('free ticket');
     expect(cancellationEmail!.html).toContain(
       'Your ticket has been cancelled and can no longer be used for entry.',
