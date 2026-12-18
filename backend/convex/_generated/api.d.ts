@@ -5459,20 +5459,6 @@ export declare const internal: {
         },
         null
       >;
-      repairHeldInventoryCount: FunctionReference<
-        "mutation",
-        "internal",
-        { eventId: Id<"events">; expectedStoredHeldCount?: number },
-        {
-          drift: number;
-          eventId: Id<"events">;
-          inventoryId: Id<"event_inventory">;
-          openPrimaryHeldCount: number;
-          repaired: boolean;
-          storedHeldCount: number;
-          title: string;
-        }
-      >;
       settlePaidOrderFromStripe: FunctionReference<
         "action",
         "internal",
