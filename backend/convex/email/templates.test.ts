@@ -1,6 +1,8 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import {
+  adminInviteTemplate,
   applicationApprovedTemplate,
+  applicationRejectedTemplate,
   eventAnnouncementTemplate,
   eventBroadcastTemplate,
   payoutSentTemplate,
@@ -671,6 +673,74 @@ describe('eventBroadcastTemplate', () => {
 
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;');
+  });
+});
+
+describe('display names in email HTML', () => {
+  // Names are stored as typed (sanitizeName does not strip markup), so each
+  // template's escaping is the only thing keeping a name from becoming HTML.
+  const PAYLOAD =
+    '<img src=x onerror=alert(1)><<b>script>alert(1)</script>"><svg onload=alert(1)>';
+  const ESCAPED =
+    '&lt;img src=x onerror=alert(1)&gt;&lt;&lt;b&gt;script&gt;alert(1)&lt;/script&gt;&quot;&gt;&lt;svg onload=alert(1)&gt;';
+  const event = {title: 'Show', date: '2026-05-01T20:00:00.000Z'};
+  const at = Date.UTC(2026, 0, 15, 9, 0, 0);
+
+  it.each<[string, (name: string) => string]>([
+    [
+      'purchasedTicketTemplate buyer',
+      (n) => purchasedTicketTemplate(event, n, 'https://qr.example/t.png').html,
+    ],
+    [
+      'applicationApprovedTemplate user',
+      (n) => applicationApprovedTemplate(n).html,
+    ],
+    [
+      'applicationRejectedTemplate user',
+      (n) => applicationRejectedTemplate(n).html,
+    ],
+    [
+      'vettingSubmissionTemplate admin',
+      (n) => vettingSubmissionTemplate(n, 'Applicant', at, 'Club', 'club').html,
+    ],
+    [
+      'vettingSubmissionTemplate applicant',
+      (n) => vettingSubmissionTemplate('Admin', n, at, 'Club', 'club').html,
+    ],
+    [
+      'vettingDigestTemplate admin',
+      (n) =>
+        vettingDigestTemplate(n, 'Club', [{name: 'A', submittedAt: at}], 'club')
+          .html,
+    ],
+    [
+      'vettingDigestTemplate applicant',
+      (n) =>
+        vettingDigestTemplate(
+          'Admin',
+          'Club',
+          [{name: n, submittedAt: at}],
+          'club',
+        ).html,
+    ],
+    [
+      'adminInviteTemplate inviter',
+      (n) => adminInviteTemplate('Club', 'https://braket.gay/redeem', n).html,
+    ],
+    [
+      'payoutSentTemplate organizer',
+      (n) => payoutSentTemplate(n, '$10.00', 'Show', 'evt_1', 'club').html,
+    ],
+  ])('escapes markup in the %s name', (_label, render) => {
+    process.env.SITE_URL = 'https://braket.gay';
+
+    const html = render(PAYLOAD);
+
+    expect(html).toContain(ESCAPED);
+    expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain('<b>script');
+    expect(html).not.toContain('</script>');
+    expect(html).not.toContain('<svg onload');
   });
 });
 
