@@ -58,6 +58,10 @@ const emailPayloadArgs = {
   text: v.optional(v.string()),
   headers: v.optional(v.record(v.string(), v.string())),
   attachments: v.optional(v.array(emailAttachmentValidator)),
+  // Sender's Reply-To (a community's contact email). Untrusted: providers
+  // pass it through lib/email/reply_to.ts resolveReplyTo, which falls back to
+  // the platform address unless it is one bare mailbox.
+  replyTo: v.optional(v.string()),
 } as const;
 
 /**

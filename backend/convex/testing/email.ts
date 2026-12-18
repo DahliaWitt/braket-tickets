@@ -20,6 +20,7 @@ const testEmailValidator = v.object({
       }),
     ),
   ),
+  replyTo: v.optional(v.string()),
 });
 
 /**
@@ -43,6 +44,8 @@ export const logSentEmail = testingMutation({
         }),
       ),
     ),
+    // The resolved Reply-To the provider would send.
+    replyTo: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async ({db}, args) => {
@@ -54,6 +57,7 @@ export const logSentEmail = testingMutation({
       ...(args.text ? {text: args.text} : {}),
       ...(args.headers ? {headers: args.headers} : {}),
       ...(args.attachments ? {attachments: args.attachments} : {}),
+      ...(args.replyTo ? {replyTo: args.replyTo} : {}),
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
     return null;

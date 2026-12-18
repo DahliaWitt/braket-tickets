@@ -192,7 +192,7 @@ preview delivery. Production-like Convex deployments use Resend mode; a missing
 - **`RESEND_API_KEY`**: Resend API key used for primary email delivery.
 - **`RESEND_WEBHOOK_SECRET`**: Resend webhook signing secret for `/resend-webhook`.
 - **`EMAIL_FROM`**: Sender address displayed to recipients (for example `tickets@braket.gay`).
-- **`EMAIL_REPLY_TO`**: Optional reply-to address (for example `contact@braket.gay`).
+- **`EMAIL_REPLY_TO`**: Optional platform reply-to address (for example `contact@braket.gay`). Emails sent in a community's voice reply to that community's contact email instead, falling back to this address when the community has none. See [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox).
 - **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, **`SMTP_PASS`**: Ethereal preview credentials in local/staging; Gmail fallback credentials in production.
 - **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to fallback if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set.
 

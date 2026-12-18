@@ -1090,6 +1090,7 @@ const schemaTables = {
         }),
       ),
     ),
+    replyTo: v.optional(v.string()),
   }).index('by_to', ['to']),
 
   emailDedup: defineTable({

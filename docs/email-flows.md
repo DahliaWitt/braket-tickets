@@ -19,6 +19,10 @@ Braket Tickets sends email through a delivery wrapper with three provider paths:
 - **Production fallback**: Gmail SMTP for critical auth and ticket mail only after Resend pre-acceptance failures
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
+### Reply-To
+
+Emails sent in a community's voice (vetting decisions, event broadcasts, ticket purchase reminders, new-event announcements) reply to that community's contact email (`organizers.email`). Every other email replies to the platform address in `EMAIL_REPLY_TO`. A community with no email, or one that is not exactly one bare address, gets the platform address. Callers set this with `EmailPayload.replyTo` and `communityReplyTo()` from `backend/convex/lib/email/reply_to.ts`; see [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox) for the full table.
+
 All email templates use the Braket voice from the Voice & Copy section of `PRODUCT.md`: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
 
 ---
@@ -182,6 +186,8 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 3. `applications.review` sets `status: 'approved'` and `isTrusted: true`
 4. Email sent to user notifying them of approval
 
+**Reply-To**: the community's contact email; platform address for platform-level vetting or when the community has none
+
 ---
 
 ### 7. Application Rejected Email
@@ -200,6 +206,8 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 2. Admin clicks "Reject"
 3. `applications.review` sets `status: 'rejected'` and `isTrusted: false`
 4. Email sent to user notifying them of rejection
+
+**Reply-To**: the community's contact email; platform address for platform-level vetting or when the community has none
 
 ---
 
@@ -227,6 +235,8 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
    - `List-Unsubscribe`
    - `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
 7. Delivery failures are recorded through Resend webhook events or explicit fallback failure records
+
+**Reply-To**: the community's contact email, or the platform address when it has none
 
 **Compliance Notes**:
 
@@ -475,6 +485,7 @@ SMTP_FROM=ethereal_user@example.com
 2. **Token Security**: Better Auth owns verification and email-change tokens, including expiry and single-use semantics. The app stores only `pendingEmail` so Account can show and cancel the in-progress request.
 3. **Rate Limiting**: `requestEmailChange` allows three requests per user per hour and `cancelEmailChange` allows five cancellations per user per hour. See [Auth Incidents](./runbooks/auth-incidents.md#repair-email-change-requests-or-confirmation) for the incident checklist.
 4. **Email Enumeration**: Registration handles duplicate emails securely (doesn't reveal existence)
+5. **Reply-To header**: a community's contact email is user-supplied. Every provider path passes it through `resolveReplyTo()`, which accepts one bare address and falls back to the platform address for anything else, so it cannot inject headers or add recipients.
 
 ---
 

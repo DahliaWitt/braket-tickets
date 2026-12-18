@@ -2,6 +2,7 @@ import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx, MutationCtx} from '../../_generated/server';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
+import {communityReplyTo} from '../../lib/email/reply_to';
 import {rateLimiter} from '../../lib/rate_limits';
 import {resolveEditableEventForCaller} from './editor';
 import {
@@ -162,9 +163,10 @@ export async function sendTicketPurchaseReminder(
     throws: true,
   });
 
-  // 8. Resolve organizer name for email template
+  // 8. Resolve organizer name for the template and Reply-To for the send
   const organizer = await ctx.db.get('organizers', event.organizerId);
   const organizerName = organizer?.name ?? 'your community';
+  const replyTo = communityReplyTo(organizer);
 
   // 9. Queue emails (unsub tokens generated per-recipient inside; the shared
   //    rich HTML was rendered once, pre-dedup, in step 2).
@@ -181,6 +183,7 @@ export async function sendTicketPurchaseReminder(
     message,
     bodyHtml,
     organizerName,
+    replyTo,
   });
 
   // 10. Record send history

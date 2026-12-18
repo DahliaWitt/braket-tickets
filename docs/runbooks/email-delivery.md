@@ -16,12 +16,14 @@ Source of truth:
 - `backend/convex/email/smtp.ts` (Ethereal preview action)
 - `backend/convex/lib/email/smtp_delivery.ts` (shared SMTP transport: Ethereal preview and Gmail fallback)
 - `backend/convex/lib/email_delivery_wrapper.ts`
+- `backend/convex/lib/email/reply_to.ts` (Reply-To routing)
 - `backend/convex/marketing/digests.ts`
 - `backend/convex/lib/email_dedup.ts`
 
 Jump to:
 
 - [Restore transactional email delivery](#restore-transactional-email-delivery)
+- [Replies reach the wrong inbox](#replies-reach-the-wrong-inbox)
 - [Restore daily vetting digests](#restore-daily-vetting-digests)
 - [Verify bulk email unsubscribe compliance](#verify-bulk-email-unsubscribe-compliance)
 - [Resale "ticket sold" email to sellers](#resale-ticket-sold-email-to-sellers)
@@ -82,6 +84,34 @@ If a legitimate email was blocked by the dedup guard:
 The current code checks validation before it inserts the dedup key. If that ordering changes, a failed validation can burn the dedup slot and block the next legitimate send.
 
 To verify the fix, trigger a real email flow on the same environment that is failing, then confirm both the Convex logs and the provider-side delivery record.
+
+## Replies reach the wrong inbox
+
+**Symptom:** A member's reply to an email lands in the platform inbox when it should have reached a community, or the other way round.
+
+Emails sent in a community's voice set Reply-To to that community's contact email. Every other email replies to the platform address. The routing lives in [`backend/convex/lib/email/reply_to.ts`](../../backend/convex/lib/email/reply_to.ts):
+
+| Email                                                      | Reply-To                    | Set in                                                 |
+| ---------------------------------------------------------- | --------------------------- | ------------------------------------------------------ |
+| Vetting approval or rejection from a community             | Community contact email     | `backend/convex/communities/_impl/applications.ts`     |
+| Event broadcast, including late-buyer catch-up             | Community contact email     | `backend/convex/events/_impl/broadcasts_handlers.ts`   |
+| Ticket purchase reminder                                   | Community contact email     | `backend/convex/events/_impl/reminders_handlers.ts`    |
+| New-event announcement                                     | Community contact email     | `backend/convex/lib/marketing_emails/announcements.ts` |
+| Everything else (auth, tickets, payouts, resale, invites…) | Platform (`EMAIL_REPLY_TO`) | Callers pass no `replyTo`                              |
+
+The community contact email is `organizers.email`, edited by community admins as **Email** on `/community-admin/settings` and shown on event pages. The app checks it at send time, not when it is saved. A community email gets the platform address instead when:
+
+- the community has no email set
+- the value is not exactly one bare address such as `hello@example.org`. Display names (`Name <a@b.org>`), lists, spaces, line breaks and non-ASCII addresses all fall back.
+
+The fallback is silent: no error is recorded and the email still sends.
+
+Check these items in order:
+
+1. Confirm which email the member replied to, then find its row in the table above.
+2. For a community-voiced email, read `organizers.email` for that community in the Convex Dashboard. Fix a missing or malformed value from the community's settings page. The next email uses the new value; already-sent emails keep their old Reply-To.
+3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or empty. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
+4. To see the Reply-To an email actually carried, open the received message's raw headers: in Ethereal for local/staging, or in the recipient's mail client (ask the member to forward it as an attachment) for production.
 
 ## Restore daily vetting digests
 

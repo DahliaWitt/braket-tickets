@@ -2801,6 +2801,7 @@ export declare const api: {
           }>;
           headers?: Record<string, string>;
           html: string;
+          replyTo?: string;
           subject: string;
           text?: string;
           to: string;
@@ -2818,6 +2819,7 @@ export declare const api: {
           }>;
           headers?: Record<string, string>;
           html: string;
+          replyTo?: string;
           subject: string;
           text?: string;
           to: string;
@@ -4265,6 +4267,7 @@ export declare const internal: {
           headers?: Record<string, string>;
           html: string;
           recipient: string;
+          replyTo?: string;
           requireDelivery?: boolean;
           source:
             | "announcement"
@@ -4303,6 +4306,7 @@ export declare const internal: {
           headers?: Record<string, string>;
           html: string;
           recipient: string;
+          replyTo?: string;
           source:
             | "announcement"
             | "broadcast"

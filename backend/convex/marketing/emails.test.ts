@@ -1,5 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {createAutoDrainConvexTest} from '../setup.testing';
+import {
+  createAutoDrainConvexTest,
+  finishAllScheduledFunctions,
+  restoreEnv,
+  snapshotEnv,
+} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, addTrustLink, authz} from '../lib/authz';
@@ -758,6 +763,74 @@ describe('marketing_emails.sendAnnouncement', () => {
       expect(serializedBatchJobs).toContain('marketingPreference');
     },
   );
+
+  it('sends the announcement with the community Reply-To, falling back to the platform address', async () => {
+    const replyEnvKeys = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+    const env = snapshotEnv(replyEnvKeys);
+    process.env['EMAIL_REPLY_TO'] = 'contact@braket.example';
+    delete process.env['SMTP_REPLY_TO'];
+    try {
+      const cases = [
+        ['events@community.example', 'events@community.example'],
+        [undefined, 'contact@braket.example'],
+        [
+          'events@community.example\nBcc: x@evil.example',
+          'contact@braket.example',
+        ],
+      ] as const;
+      for (const [communityEmail, expected] of cases) {
+        const t = convexTest();
+        const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+          name: `Org-${crypto.randomUUID()}`,
+          ...(communityEmail !== undefined ? {email: communityEmail} : {}),
+        });
+        const adminId = await seedUser(
+          t,
+          `admin-${crypto.randomUUID()}@test.com`,
+        );
+        await seedCommunityAdmin(t, adminId, orgId);
+        const eventId = await t.mutation(api.testing.events.seedEvent, {
+          title: 'Reply Event',
+          date: '2026-12-01',
+          price: 0,
+          totalTickets: 100,
+          status: 'published',
+          visibility: 'public',
+          organizerId: orgId,
+        });
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-scheduled record is required to test sendAnnouncement
+        const recordId = await t.run((ctx) =>
+          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
+          ctx.db.insert('eventMarketingEmails', {
+            eventId,
+            adminId,
+            scheduledFor: Date.now() - 1000,
+            status: 'scheduled',
+          }),
+        );
+        const recipientEmail = `reply-recipient-${crypto.randomUUID()}@test.com`;
+        const userId = await seedUser(t, recipientEmail);
+        await approveUser(t, userId, orgId);
+        await seedMarketingPreference(t, {userId, organizerId: orgId});
+
+        await t.run(async (ctx) => {
+          await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
+            eventMarketingEmailId: recordId,
+          });
+        });
+        await finishAllScheduledFunctions(t);
+
+        const captured = await t.query(api.testing.email.getSentEmails, {
+          to: recipientEmail,
+        });
+        expect(captured).toHaveLength(1);
+        expect(captured[0]?.subject).toContain('New event: Reply Event');
+        expect(captured[0]?.replyTo).toBe(expected);
+      }
+    } finally {
+      restoreEnv(replyEnvKeys, env);
+    }
+  });
 
   it('sends one scheduled announcement per shared inbox address', async () => {
     const t = convexTest();

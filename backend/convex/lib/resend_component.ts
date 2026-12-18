@@ -1,5 +1,6 @@
 import {Resend, type ResendOptions} from '@convex-dev/resend';
 import {components, internal} from '../_generated/api';
+import {resolveReplyTo} from './email/reply_to';
 
 // The component brands EmailId in its callback type, while generated Convex
 // references expose validator-branded strings as plain strings.
@@ -20,10 +21,13 @@ export function emailFromAddress(): string {
   return `Braket Tickets <${from}>`;
 }
 
-export function emailReplyTo(): string[] | undefined {
-  const replyToAddress =
-    process.env['EMAIL_REPLY_TO'] ?? process.env['SMTP_REPLY_TO'];
-  return replyToAddress ? [replyToAddress] : undefined;
+/**
+ * The Resend `replyTo` list for one message. See lib/email/reply_to.ts for
+ * how a sender's address is validated and when the platform address applies.
+ */
+export function resendReplyTo(senderReplyTo?: string): string[] | undefined {
+  const replyTo = resolveReplyTo(senderReplyTo);
+  return replyTo ? [replyTo] : undefined;
 }
 
 export function emailHeadersToArray(

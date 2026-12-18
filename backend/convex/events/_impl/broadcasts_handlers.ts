@@ -4,6 +4,7 @@ import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {rateLimiter} from '../../lib/rate_limits';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {communityReplyTo} from '../../lib/email/reply_to';
 import {hasConfiguredEmailDeliveryCredentials} from '../../lib/email_delivery_mode';
 import {logger} from '../../lib/logger';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
@@ -115,6 +116,8 @@ async function sendBroadcastEmailToRecipient(
       '_id' | 'title' | 'date' | 'endDate' | 'location' | 'organizerId'
     >;
     organizerName: string;
+    /** The organizer's Reply-To from communityReplyTo; undefined = platform. */
+    replyTo: string | undefined;
     subject: string;
     message: string;
     /**
@@ -170,7 +173,14 @@ async function sendBroadcastEmailToRecipient(
 
   await enqueueEmailDelivery(
     ctx,
-    {to: recipient.email, subject: args.subject, html, text, headers},
+    {
+      to: recipient.email,
+      subject: args.subject,
+      html,
+      text,
+      headers,
+      replyTo: args.replyTo,
+    },
     {
       source: 'broadcast',
       sourceId: args.broadcastId as string,
@@ -460,6 +470,7 @@ export async function sendBroadcast(
   const apiSiteUrl = resolveEmailApiBaseUrl(siteUrl);
   const organizer = await ctx.db.get('organizers', event.organizerId);
   const organizerName = organizer?.name ?? 'your community';
+  const replyTo = communityReplyTo(organizer);
 
   const sentAt = Date.now();
   const broadcastId = await ctx.db.insert('eventBroadcasts', {
@@ -496,6 +507,7 @@ export async function sendBroadcast(
         broadcastId,
         event,
         organizerName,
+        replyTo,
         subject,
         message,
         bodyHtml,
@@ -602,6 +614,7 @@ export async function deliverMissedBroadcasts(
   }
   const organizer = await ctx.db.get('organizers', event.organizerId);
   const organizerName = organizer?.name ?? 'your community';
+  const replyTo = communityReplyTo(organizer);
   const apiSiteUrl = resolveEmailApiBaseUrl(siteUrl);
 
   let recipient: BroadcastEmailRecipient = {email};
@@ -655,6 +668,7 @@ export async function deliverMissedBroadcasts(
       broadcastId: broadcast._id,
       event,
       organizerName,
+      replyTo,
       subject: broadcast.subject,
       message: broadcast.message,
       bodyHtml,
