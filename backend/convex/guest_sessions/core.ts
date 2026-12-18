@@ -74,7 +74,7 @@ function getMagicLinkErrorMessage(error: string | undefined): string {
  * among several, the most recently active wins. Returns null when no session
  * has anything to resume.
  *
- * When `eventId` is provided, only open orders for THAT event qualify — the
+ * Only open orders for `eventId` qualify — the
  * resume link points at that event, so a session whose open cart belongs to a
  * different event is not a meaningful target and would send the buyer to a
  * page with nothing to resume.
@@ -83,7 +83,7 @@ export const getResumeTargetByEmail = internalQuery({
   args: {
     email: v.string(),
     now: v.number(),
-    eventId: v.optional(v.id('events')),
+    eventId: v.id('events'),
   },
   returns: v.union(guestSessionDocValidator, v.null()),
   handler: async (ctx, args) => {
@@ -103,29 +103,18 @@ export const getResumeTargetByEmail = internalQuery({
     // this device serves the buyer equally well, and mailing a resume link for
     // an empty session would let anyone trigger mail to any address that has
     // an active guest session.
-    const eventId = args.eventId;
     let target: (typeof activeSessions)[number] | null = null;
     for (const session of activeSessions) {
-      const orders = eventId
-        ? // Fully indexed on [guestSessionId, eventId, state].
-          await ctx.db
-            .query('ticket_orders')
-            .withIndex('by_owner_guest_event_state', (q) =>
-              q
-                .eq('guestSessionId', session._id)
-                .eq('eventId', eventId)
-                .eq('state', 'open'),
-            )
-            .take(20)
-        : // No event in context: the index prefix stops at guestSessionId, so
-          // read the session's orders (a session holds only a handful) and
-          // check state in memory.
-          await ctx.db
-            .query('ticket_orders')
-            .withIndex('by_owner_guest_event_state', (q) =>
-              q.eq('guestSessionId', session._id),
-            )
-            .take(50);
+      // Fully indexed on [guestSessionId, eventId, state].
+      const orders = await ctx.db
+        .query('ticket_orders')
+        .withIndex('by_owner_guest_event_state', (q) =>
+          q
+            .eq('guestSessionId', session._id)
+            .eq('eventId', args.eventId)
+            .eq('state', 'open'),
+        )
+        .take(20);
       if (!orders.some(isLiveOpenOrder)) continue;
       if (target === null || lastTouched(session) > lastTouched(target)) {
         target = session;
@@ -302,9 +291,14 @@ export const rotateSessionToken = internalMutation({
 
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
-  returns: v.object({
-    status: v.union(v.literal('prepared'), v.literal('missing')),
-  }),
+  returns: v.union(
+    v.object({
+      status: v.literal('prepared'),
+      previousPendingDigest: v.optional(v.string()),
+      previousPendingPrefix: v.optional(v.string()),
+    }),
+    v.object({status: v.literal('missing')}),
+  ),
   handler: async (ctx, args) => {
     const now = Date.now();
     const session = await ctx.db.get('guest_sessions', args.sessionId);
@@ -312,10 +306,8 @@ export const prepareResumeSessionToken = internalMutation({
       return {status: 'missing' as const};
     }
     // Replace any earlier pending token: a buyer who lost or ignored the first
-    // resume email gets a working link in the next one. The caller charges the
-    // per-email courtesy-email limits first, which bounds how often a link can
-    // be replaced.
-
+    // resume email gets a working link in the next one. The previous digest is
+    // returned so the caller can restore that link if the new email fails.
     await ctx.db.patch('guest_sessions', args.sessionId, {
       pendingSessionTokenDigest: await digestBearerToken(
         'guest_session',
@@ -323,12 +315,30 @@ export const prepareResumeSessionToken = internalMutation({
       ),
       pendingSessionTokenPrefix: tokenPrefix(args.sessionToken),
     });
-    return {status: 'prepared' as const};
+    return {
+      status: 'prepared' as const,
+      ...(session.pendingSessionTokenDigest !== undefined
+        ? {previousPendingDigest: session.pendingSessionTokenDigest}
+        : {}),
+      ...(session.pendingSessionTokenPrefix !== undefined
+        ? {previousPendingPrefix: session.pendingSessionTokenPrefix}
+        : {}),
+    };
   },
 });
 
 export const clearResumeSessionToken = internalMutation({
-  args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
+  args: {
+    sessionId: v.id('guest_sessions'),
+    sessionToken: v.string(),
+    /**
+     * The pending token this one replaced (from prepareResumeSessionToken).
+     * Restored instead of clearing, so a failed send does not kill the link
+     * from an earlier, successfully delivered resume email.
+     */
+    restorePendingDigest: v.optional(v.string()),
+    restorePendingPrefix: v.optional(v.string()),
+  },
   returns: v.object({
     status: v.union(
       v.literal('cleared'),
@@ -348,8 +358,8 @@ export const clearResumeSessionToken = internalMutation({
     const matchesPending = session.pendingSessionTokenDigest === tokenDigest;
     if (matchesPending) {
       await ctx.db.patch('guest_sessions', args.sessionId, {
-        pendingSessionTokenDigest: undefined,
-        pendingSessionTokenPrefix: undefined,
+        pendingSessionTokenDigest: args.restorePendingDigest,
+        pendingSessionTokenPrefix: args.restorePendingPrefix,
       });
     }
 

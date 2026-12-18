@@ -38,6 +38,8 @@ const PAYMENT_ERROR_MESSAGES = {
   ORDER_CONNECTED_ACCOUNT_MISMATCH:
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',
+  HELD_IN_OTHER_CHECKOUT:
+    'Tickets for this email are already on hold in another checkout. Finish it with the resume link we emailed you, or try again in 30 minutes when the hold expires.',
 } satisfies Record<PaymentErrorCode, string>;
 
 const GENERIC_PAYMENT_FALLBACK =

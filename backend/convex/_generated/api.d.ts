@@ -4704,7 +4704,12 @@ export declare const internal: {
       clearResumeSessionToken: FunctionReference<
         "mutation",
         "internal",
-        { sessionId: Id<"guest_sessions">; sessionToken: string },
+        {
+          restorePendingDigest?: string;
+          restorePendingPrefix?: string;
+          sessionId: Id<"guest_sessions">;
+          sessionToken: string;
+        },
         { status: "cleared" | "inactive" | "skipped" }
       >;
       getById: FunctionReference<
@@ -4752,7 +4757,7 @@ export declare const internal: {
       getResumeTargetByEmail: FunctionReference<
         "query",
         "internal",
-        { email: string; eventId?: Id<"events">; now: number },
+        { email: string; eventId: Id<"events">; now: number },
         {
           _creationTime: number;
           _id: Id<"guest_sessions">;
@@ -4819,7 +4824,12 @@ export declare const internal: {
         "mutation",
         "internal",
         { sessionId: Id<"guest_sessions">; sessionToken: string },
-        { status: "prepared" | "missing" }
+        | {
+            previousPendingDigest?: string;
+            previousPendingPrefix?: string;
+            status: "prepared";
+          }
+        | { status: "missing" }
       >;
       rotateSessionToken: FunctionReference<
         "mutation",

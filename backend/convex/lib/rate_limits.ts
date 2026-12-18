@@ -91,9 +91,10 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
     period: 15 * MINUTE,
     capacity: 1,
   },
-  // Daily ceiling on the same courtesy email (6 per address per 24h), so a
-  // stranger who keeps re-creating an open hold under someone's address
-  // cannot mail them every 15 minutes around the clock.
+  // Longer-term ceiling on the same courtesy email: a burst of 6, then one
+  // per 4 hours (continuous refill), so a stranger who keeps re-creating an
+  // open hold under someone's address cannot mail them every 15 minutes
+  // around the clock.
   guestSessionResumeEmailDaily: {
     kind: 'token bucket',
     rate: 6,

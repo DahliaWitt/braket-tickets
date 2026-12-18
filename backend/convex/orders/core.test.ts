@@ -487,7 +487,10 @@ describe('orders', () => {
 
     // Tokenless re-entry: the courtesy resume token must be prepared on the
     // session holding the open order, not on the newest empty session.
-    await t.action(api.guest_sessions.actions.initiateGuestSession, {email});
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {
+      email,
+      eventId,
+    });
 
     const [cartSession, newerSession] = await t.run(async (ctx) =>
       Promise.all([
@@ -567,6 +570,71 @@ describe('orders', () => {
       });
       expect(await pendingDigest()).toBe(replacedDigest);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the earlier resume link and the email budget when a resend fails', async () => {
+    vi.useFakeTimers();
+    const originalSiteUrl = process.env['SITE_URL'];
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-resend-fail@example.com';
+      const withCart = await createGuestSession(t, email);
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: withCart.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
+      const pendingDigest = async () =>
+        (
+          await t.run(async (ctx) =>
+            ctx.db.get('guest_sessions', withCart.sessionId),
+          )
+        )?.pendingSessionTokenDigest;
+
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      const deliveredDigest = await pendingDigest();
+      expect(deliveredDigest).toBeTruthy();
+
+      // 16 minutes later a resend fails (bad site URL makes the send throw).
+      vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
+      process.env['SITE_URL'] = 'not-a-url';
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      // The link from the delivered email still works.
+      expect(await pendingDigest()).toBe(deliveredDigest);
+
+      // The failed send did not spend the 15-minute budget: a retry right
+      // away sends a new link.
+      if (originalSiteUrl === undefined) {
+        delete process.env['SITE_URL'];
+      } else {
+        process.env['SITE_URL'] = originalSiteUrl;
+      }
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      const resentDigest = await pendingDigest();
+      expect(resentDigest).toBeTruthy();
+      expect(resentDigest).not.toBe(deliveredDigest);
+    } finally {
+      if (originalSiteUrl === undefined) {
+        delete process.env['SITE_URL'];
+      } else {
+        process.env['SITE_URL'] = originalSiteUrl;
+      }
       vi.useRealTimers();
     }
   });

@@ -199,8 +199,9 @@ async function countActiveOwnedTicketsForEvent(
  * for this event through OTHER guest sessions. Re-entering an email mints a
  * concurrent session, and each session's open order is superseded only for
  * that session, so without this count two devices could each open a hold up
- * to `maxTicketsPerUser` and both complete. Bounded by the index scan; real
- * counts are in the single digits.
+ * to `maxTicketsPerUser` and both complete. The scan reads at most 50 open
+ * rows (expired ones included until their scheduled expire runs); each order
+ * schedules its own expire, so the open set stays small.
  */
 async function countOtherSessionOpenOrderQuantityForEmail(
   db: MutationCtx['db'],
@@ -233,12 +234,18 @@ function assertTicketLimit(
   maxPerUser: number,
   heldElsewhere = 0,
 ): void {
-  if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
+  if (alreadyOwned + requestedQuantity > maxPerUser) {
     throwOrderError(
       'INVALID_STATE',
-      heldElsewhere > 0
-        ? `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}, and ${heldElsewhere} more are on hold in another checkout for this email. Finish that checkout or wait for its hold to expire.`
-        : `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
+      `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
+    );
+  }
+  if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
+    // Distinct code so the buyer sees why (another device's hold) and how to
+    // get out (the emailed resume link, or the hold expiring).
+    throwOrderError(
+      'HELD_IN_OTHER_CHECKOUT',
+      `Maximum ${maxPerUser} tickets per user. ${heldElsewhere} are on hold in another checkout for this email.`,
     );
   }
 }

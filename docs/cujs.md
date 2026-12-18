@@ -357,13 +357,14 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. Guest abandons mid-checkout. Backend captures session state.
-2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. If one of the email's active sessions holds an unexpired open order, it also emails a resume link tied to that session as a best-effort courtesy (at most one per email per 15 minutes and six per 24 hours, `guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)). Each new email replaces the previous pending resume link.
-3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working; first use promotes it.
+2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. After minting, if another of the email's active sessions holds an unexpired open order for the event, it also emails a resume link tied to that session as a best-effort courtesy. Per address that email is limited to one per 15 minutes, plus a burst of six that then refills at one per 4 hours (`guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)); a failed send charges neither. Each delivered email replaces the previous pending resume link.
+3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working until then. First use promotes it to the session's credential, which signs the original device out of that session.
 
 **Failure modes**
 
 - Resume link expires: guest continues in a fresh session. The old cart is gone.
-- Resume email fails to send: checkout still proceeds in the fresh session; the pending resume token is cleared.
+- Resume email fails to send: checkout still proceeds in the fresh session; the new resume token is discarded and the link from any earlier resume email keeps working.
+- The other session's hold fills the email's `maxTicketsPerUser`: the fresh session's checkout is refused with `HELD_IN_OTHER_CHECKOUT` until that hold completes or expires (30 minutes). The buyer finishes through the resume link instead.
 - Inventory was bought up while the user was away: standard sold-out behavior takes over.
 
 **Cross-session invariants** (one email may hold several concurrent sessions):

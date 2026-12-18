@@ -485,7 +485,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     expect(currentAccepted).toBe(true);
   });
 
-  it('finds no resume target for sessions without an open order and still mints a new session', async () => {
+  it('mints a new session beside an older active one and a newer converted one', async () => {
     const t = convexTest();
     const email = 'reordered-email@example.com';
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -507,17 +507,6 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       sessionToken: 'newer-converted-token',
       convertedToUserId: userId,
     });
-
-    // Neither session holds an open order, so there is nothing to resume and
-    // no courtesy email target.
-    const reusable = await t.query(
-      internal.guest_sessions.core.getResumeTargetByEmail,
-      {
-        email,
-        now: Date.now(),
-      },
-    );
-    expect(reusable).toBeNull();
 
     // Re-entry on another device mints a concurrent session and leaves the
     // older active one (and its credential) alone.
@@ -591,11 +580,21 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       const guestSessionCalls: string[] = [];
       const mockCtx = {
         runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+          let name: string;
+          try {
+            name = getFunctionName(ref);
+          } catch {
+            // Child component call (rateLimiter.check)
+            return {ok: true, retryAfter: undefined};
+          }
           if (
-            getFunctionName(ref) ===
+            name ===
             getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
           ) {
             return existingSession;
+          }
+          if (name.includes('rateLimit') || name.includes('lib:')) {
+            return {ok: true, retryAfter: undefined};
           }
           return null;
         }),
@@ -639,12 +638,17 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         process.env['SITE_URL'] = 'not-a-url';
       }
       try {
-        const result = await initiateGuestSessionHandler(mockCtx, {email});
+        const result = await initiateGuestSessionHandler(mockCtx, {
+          email,
+          eventId: 'event_1' as Id<'events'>,
+        });
         expect(result.sessionToken).toBeTruthy();
+        // initiate mints first; the courtesy email step runs after it and its
+        // failures never surface to the caller.
         expect(guestSessionCalls).toEqual(
           mode === 'inactive_on_clear'
-            ? [prepare, clear, initiate]
-            : [prepare, initiate],
+            ? [initiate, prepare, clear]
+            : [initiate, prepare],
         );
       } finally {
         if (originalSiteUrl === undefined) {
