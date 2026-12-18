@@ -197,7 +197,7 @@ export async function insertSeedEvent(
 
   const phantomTiers = distributePhantomTiers(
     args.soldCount ?? 0,
-    args.ticketTiers?.map((tier) => tier.id),
+    ticketTiers.map((tier) => tier.id),
   );
   const tierCounts: Record<
     TicketTierId,

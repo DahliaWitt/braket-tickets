@@ -5,6 +5,7 @@ import {convexTest} from '../setup.testing';
 import {
   handleSellerRefundCompletionState,
   markSellerOrderRefundedState,
+  retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
 
@@ -318,5 +319,25 @@ describe('resale seller refunds', () => {
       ctx.db.get('resale_listings', listingId),
     );
     expect(updated?.sellerRefundState).toBe('failed');
+
+    // Operator recovery mutation resets failed payout state and re-enqueues it.
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: record seller refund amount on completed listing.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundAmountCents: 2500,
+      });
+    });
+    await t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId}));
+    const recovered = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(recovered?.sellerRefundState).toBe('pending');
+    expect(recovered?.sellerRefundAttempts).toBe(0);
+    expect(recovered?.sellerRefundLastError).toBeNull();
+
+    // Non-failed listings cannot be re-enqueued.
+    await expect(
+      t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId})),
+    ).rejects.toThrow('not in failed state');
   });
 });

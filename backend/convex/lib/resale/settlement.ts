@@ -334,6 +334,80 @@ export async function handleSellerRefundCompletionState(
   return null;
 }
 
+/**
+ * Operator recovery path for a completed resale listing whose seller payout
+ * stopped in `sellerRefundState: 'failed'`. Reuses the original deterministic
+ * Stripe idempotency key so resuming after verifying Stripe cannot issue a
+ * duplicate refund.
+ */
+export async function retryFailedSellerRefundState(
+  ctx: ResaleSettlementMutationCtx,
+  args: {listingId: Id<'resale_listings'>},
+): Promise<null> {
+  const listing = await ctx.db.get('resale_listings', args.listingId);
+  if (!listing) {
+    throwNotFound('Resale listing');
+  }
+  if (listing.status !== 'completed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing is not completed'),
+    );
+  }
+  if (listing.sellerRefundState !== 'failed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller refund is not in failed state'),
+    );
+  }
+  const refundAmountCents = listing.sellerRefundAmountCents ?? 0;
+  if (refundAmountCents <= 0) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing has no seller refund amount'),
+    );
+  }
+
+  const sellerTicket = await ctx.db.get('tickets', listing.ticketId);
+  if (!sellerTicket?.orderId) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller ticket order could not be resolved'),
+    );
+  }
+  const sellerOrder = await ctx.db.get('ticket_orders', sellerTicket.orderId);
+  if (
+    !sellerOrder ||
+    sellerOrder.state !== 'completed' ||
+    !sellerOrder.stripePaymentIntentId
+  ) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller order cannot be refunded'),
+    );
+  }
+
+  const workContext: SellerRefundWorkContext = {
+    sellerOrderId: sellerOrder._id,
+    sellerOrderStripePaymentIntentId: sellerOrder.stripePaymentIntentId,
+    listingId: listing._id,
+    eventId: listing.eventId,
+    refundAmountCents,
+    lostProcessingFeeCents: listing.lostProcessingFeeCents ?? 0,
+    idempotencyKey: generateStripeIdempotencyKey(
+      sellerOrder._id,
+      'rsrfd',
+      listing._id,
+    ),
+    retryCount: 0,
+  };
+
+  await ctx.db.patch('resale_listings', listing._id, {
+    sellerRefundState: 'pending',
+    sellerRefundAttempts: 0,
+    sellerRefundFailedAt: null,
+    sellerRefundNextRetryAt: null,
+    sellerRefundLastError: null,
+  });
+  await enqueueSellerRefund(ctx, workContext);
+  return null;
+}
+
 async function enqueueTicketDeliveryEmail(
   ctx: ResaleSettlementMutationCtx,
   order: Doc<'ticket_orders'>,

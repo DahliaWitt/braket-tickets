@@ -192,6 +192,14 @@ until the backfill has completed in every deployment. The schema-narrowing
 deploy is its own check: Convex rejects a schema without those columns while
 any event document still has one.
 
+**Rollback constraint:** Once `backfillEventTicketTiers` clears legacy `price`
+on any event, or new `ticketTiers` events/orders are written, do not redeploy a
+pre-widened schema (Convex will reject a schema that requires `events.price` or
+restricts `tier` to the old 3-value union). To roll back application behavior
+after deployment, ship a rollback release that keeps the widened schema
+(`events.price` optional, `ticketTiers` optional, `tier: v.string()`) and the
+`resolveEventTicketTiers` fallback.
+
 ### Bearer token digest migration
 
 The token digest hardening migration moves app-owned bearer tokens from plaintext

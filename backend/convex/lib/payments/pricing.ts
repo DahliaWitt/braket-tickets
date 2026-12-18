@@ -1,7 +1,10 @@
 import {
+  LEGACY_TICKET_TIER_IDS,
   MAX_ORDER_TOTAL_CENTS,
+  MAX_TICKET_PRICE_CENTS,
   getTicketTierAmountError,
   getTicketTierMaxCents,
+  getTicketTierMinCents,
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
@@ -15,6 +18,36 @@ import {throwPaymentAppError} from '../payment_errors';
 
 /** Stripe's minimum USD charge amount in cents ($0.50). */
 export const MIN_STRIPE_CHARGE_CENTS = 50;
+
+/**
+ * Whether a tier can be purchased in a primary order of up to `maxQuantity`
+ * tickets: free-capable tiers use the $0 claim flow, while paid-only tiers
+ * must be able to reach Stripe's minimum charge within `maxQuantity`.
+ */
+export function canTierReachMinPaidOrder(
+  tier: Pick<EventTicketTier, 'pricing'>,
+  maxQuantity: number,
+): boolean {
+  if (getTicketTierMinCents(tier.pricing) === 0) {
+    return true;
+  }
+  if (maxQuantity <= 0) {
+    return false;
+  }
+  return (
+    maxQuantity * getTicketTierMaxCents(tier.pricing) >= MIN_STRIPE_CHARGE_CENTS
+  );
+}
+
+/**
+ * Resale always buys exactly one paid ticket (never free-claimed), so a tier
+ * is resale-eligible only when a single ticket can meet Stripe's minimum.
+ */
+export function isTierResalePayable(
+  tier: Pick<EventTicketTier, 'pricing'>,
+): boolean {
+  return getTicketTierMaxCents(tier.pricing) >= MIN_STRIPE_CHARGE_CENTS;
+}
 
 export function assertPaidOrderMinAmount(totalAmount: number): void {
   if (!Number.isInteger(totalAmount) || totalAmount < MIN_STRIPE_CHARGE_CENTS) {
@@ -68,32 +101,47 @@ export function validateTierPricing(
 
   const quantity = args.quantity ?? 1;
   const unitPrice = args.totalAmount / quantity;
-  const amountError = getTicketTierAmountError(tier.pricing, unitPrice);
+  // Un-migrated legacy events created before MAX_TICKET_PRICE_CENTS existed
+  // may carry a stored regular price above the new per-ticket cap. Preserve
+  // that stored amount during checkout instead of silently lowering it.
+  const preservedLegacyRegularPrice =
+    event.ticketTiers === undefined &&
+    tier.id === LEGACY_TICKET_TIER_IDS.regular &&
+    event.price !== undefined &&
+    Number.isFinite(event.price) &&
+    Math.round(event.price) > MAX_TICKET_PRICE_CENTS
+      ? Math.round(event.price)
+      : null;
+  const effectivePricing: EventTicketTier['pricing'] =
+    preservedLegacyRegularPrice !== null
+      ? {kind: 'fixed', priceCents: preservedLegacyRegularPrice}
+      : tier.pricing;
+  const amountError = getTicketTierAmountError(effectivePricing, unitPrice);
 
   if (
     (amountError === 'mismatch' || amountError === 'invalid') &&
-    tier.pricing.kind === 'fixed'
+    effectivePricing.kind === 'fixed'
   ) {
     throwPricingError(
-      `Invalid amount for the ${tier.name} tier. Expected ${tier.pricing.priceCents * quantity}, got ${args.totalAmount}`,
+      `Invalid amount for the ${tier.name} tier. Expected ${effectivePricing.priceCents * quantity}, got ${args.totalAmount}`,
       args.errorCode,
     );
   }
-  if (amountError === 'invalid' && tier.pricing.kind === 'range') {
+  if (amountError === 'invalid' && effectivePricing.kind === 'range') {
     throwPricingError(
       'Amount must be a whole number of cents per ticket',
       args.errorCode,
     );
   }
-  if (amountError === 'below_min' && tier.pricing.kind === 'range') {
+  if (amountError === 'below_min' && effectivePricing.kind === 'range') {
     throwPricingError(
-      `Amount below the ${tier.name} tier minimum (${tier.pricing.minCents})`,
+      `Amount below the ${tier.name} tier minimum (${effectivePricing.minCents})`,
       args.errorCode,
     );
   }
-  if (amountError === 'above_max' && tier.pricing.kind === 'range') {
+  if (amountError === 'above_max' && effectivePricing.kind === 'range') {
     throwPricingError(
-      `Amount above the ${tier.name} tier maximum (${getTicketTierMaxCents(tier.pricing)})`,
+      `Amount above the ${tier.name} tier maximum (${getTicketTierMaxCents(effectivePricing)})`,
       args.errorCode,
     );
   }

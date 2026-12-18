@@ -1840,6 +1840,7 @@ export declare const api: {
               | { allowed: false };
             remainingTickets: number;
             resaleAvailable?: number;
+            resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
             resaleTierIds?: Array<string>;
             soldCount: number;
@@ -1863,6 +1864,7 @@ export declare const api: {
               | { allowed: false };
             remainingTickets?: number;
             resaleAvailable?: number;
+            resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
             resaleTierIds?: Array<string>;
             soldCount?: number;
@@ -1894,6 +1896,7 @@ export declare const api: {
                 | { allowed: false };
               remainingTickets: number;
               resaleAvailable?: number;
+              resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
               resaleTierIds?: Array<string>;
               soldCount: number;
@@ -1917,6 +1920,7 @@ export declare const api: {
                 | { allowed: false };
               remainingTickets?: number;
               resaleAvailable?: number;
+              resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
               resaleTierIds?: Array<string>;
               soldCount?: number;
@@ -5966,12 +5970,6 @@ export declare const internal: {
   };
   payments: {
     refunds: {
-      _assertNoPendingResaleListings: FunctionReference<
-        "query",
-        "internal",
-        { orderId: Id<"ticket_orders"> },
-        null
-      >;
       _getOrderOrganizer: FunctionReference<
         "query",
         "internal",
@@ -5983,6 +5981,12 @@ export declare const internal: {
         "internal",
         { ticketId: Id<"tickets"> },
         Id<"ticket_orders"> | null
+      >;
+      _prepareTicketsForRefund: FunctionReference<
+        "mutation",
+        "internal",
+        { ticketIds: Array<Id<"tickets">> },
+        null
       >;
       calculateRefundableAmount: FunctionReference<
         "query",
@@ -6086,6 +6090,12 @@ export declare const internal: {
           processorFeeCents?: number;
           stripeRefundId: string;
         }
+      >;
+      retryFailedSellerRefund: FunctionReference<
+        "mutation",
+        "internal",
+        { listingId: Id<"resale_listings"> },
+        null
       >;
     };
   };

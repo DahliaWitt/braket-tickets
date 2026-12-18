@@ -1,10 +1,19 @@
 import {v} from 'convex/values';
-import {action, internalQuery, type ActionCtx} from '../_generated/server';
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  type ActionCtx,
+} from '../_generated/server';
 import type {Id} from '../_generated/dataModel';
 import {internal} from '../_generated/api';
 import {logger} from '../lib/logger';
 import {ErrorMessages, throwInvalidState, throwNotFound} from '../lib/errors';
 import {withRetry} from '../lib/resilience';
+import {
+  assertValidListingTransition,
+  buildCancellationPatch,
+} from '../lib/resale_listing_transitions';
 import {generateStripeIdempotencyKey} from '../lib/payments/refunds';
 import {
   refundableAmountValidator,
@@ -18,9 +27,9 @@ import {
   getProcessorFeeCents,
 } from '../lib/payments/refunds';
 import {
-  assertNoPendingResaleListingsForOrder,
   getRefundableAmountForOrder,
   getSingleTicketRefundInfo,
+  hasPendingResaleListing,
 } from '../lib/payments/refund_queries';
 import {
   executeStoredProcessorRefund,
@@ -216,11 +225,40 @@ export const calculateRefundableAmount = internalQuery({
     await getRefundableAmountForOrder(ctx, args.orderId),
 });
 
-export const _assertNoPendingResaleListings = internalQuery({
-  args: {orderId: v.id('ticket_orders')},
+/**
+ * Atomically checks that none of the target tickets have a resale checkout in
+ * progress (`pending`) and cancels any `listed` resale listings on those
+ * tickets before calling Stripe. Cancelling `listed` rows up front stops a
+ * buyer from acquiring a ticket while the external Stripe refund is in flight.
+ */
+export const _prepareTicketsForRefund = internalMutation({
+  args: {ticketIds: v.array(v.id('tickets'))},
   returns: v.null(),
   handler: async (ctx, args) => {
-    await assertNoPendingResaleListingsForOrder(ctx, args.orderId);
+    for (const ticketId of args.ticketIds) {
+      if (await hasPendingResaleListing(ctx, ticketId)) {
+        throwInvalidState(
+          'Cannot refund while a ticket in this order has a resale checkout in progress',
+        );
+      }
+    }
+
+    const now = Date.now();
+    for (const ticketId of args.ticketIds) {
+      const listedRows = ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket_status', (q) =>
+          q.eq('ticketId', ticketId).eq('status', 'listed'),
+        );
+      for await (const listing of listedRows) {
+        assertValidListingTransition(listing.status, 'cancelled');
+        await ctx.db.patch(
+          'resale_listings',
+          listing._id,
+          buildCancellationPatch({now}),
+        );
+      }
+    }
     return null;
   },
 });
@@ -304,6 +342,10 @@ export const refund = action({
       storedProcessorFeeCents: financial?.originalProcessorFeeCents,
     });
 
+    await ctx.runMutation(internal.payments.refunds._prepareTicketsForRefund, {
+      ticketIds: ticketIdsToRefund,
+    });
+
     await executeAndApplyOrderRefund(ctx, {
       orderId,
       eventId: order.eventId,
@@ -351,10 +393,6 @@ export const forceRefundAll = action({
       orderId,
       'forceRefundAll',
     );
-    await ctx.runQuery(
-      internal.payments.refunds._assertNoPendingResaleListings,
-      {orderId},
-    );
 
     const tickets = await ctx.runQuery(
       internal.tickets.public.getTicketsByOrderInternal,
@@ -400,6 +438,10 @@ export const forceRefundAll = action({
     const lostProcessingFeeCents = getProcessorFeeCents({
       amount: order.amountCents,
       storedProcessorFeeCents: financial?.originalProcessorFeeCents,
+    });
+
+    await ctx.runMutation(internal.payments.refunds._prepareTicketsForRefund, {
+      ticketIds: ticketIdsToRefund,
     });
 
     await executeAndApplyOrderRefund(ctx, {
@@ -492,6 +534,10 @@ export const refundTicket = action({
       refundedAmount: nextRefundedAmountCents,
       totalAmount: totalOrderAmount,
       storedProcessorFeeCents: refundInfo.orderProcessorFee,
+    });
+
+    await ctx.runMutation(internal.payments.refunds._prepareTicketsForRefund, {
+      ticketIds: [args.ticketId],
     });
 
     await executeAndApplyOrderRefund(ctx, {

@@ -1449,4 +1449,168 @@ describe('resale holds when the organizer resumes primary sales', () => {
     );
     expect(listing?.status).toBe('cancelled');
   });
+
+  it('excludes sub-$0.50 resale tiers from listing creation and availability, and marks unpurchasable 1-left 25c tier sold out', async () => {
+    const t = convexTest();
+    const {eventId} = await seedTieredEvent(t, {
+      resaleEnabled: true,
+      totalTickets: 2,
+      tiers: [
+        {
+          id: EARLY,
+          name: 'Quarter',
+          pricing: {kind: 'fixed', priceCents: 25},
+          limit: 2,
+        },
+        {
+          id: GENERAL,
+          name: 'Standard',
+          pricing: {kind: 'fixed', priceCents: 2000},
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Quarter Seller');
+    const buyerId = await createUser(t, 'Quarter Buyer');
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: EARLY,
+      trustSource: 'open_access',
+    });
+
+    // Listing a 25c ticket for resale fails (single resale ticket cannot reach $0.50).
+    await expect(
+      t
+        .withIdentity({subject: sellerId})
+        .mutation(api.resale.listings.listTicketForResale, {ticketId}),
+    ).rejects.toThrow('$0.50 minimum');
+
+    // Even if a listing already existed before repricing to 25c, resaleTierIds omits it.
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    // Mark 1 of 2 Quarter tickets sold so only 1 remains (25c < 50c -> unpurchasable).
+    await t.run(async (ctx) => {
+      const ev = await ctx.db.get('events', eventId);
+      if (ev?.inventoryId) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: leave 1 ticket remaining in 25c tier.
+        await ctx.db.patch('event_inventory', ev.inventoryId, {
+          soldCount: 1,
+          tierCounts: {[EARLY]: {soldCount: 1, heldCount: 0}},
+        });
+      }
+    });
+
+    const availability = await t
+      .withIdentity({subject: buyerId})
+      .query(api.events.public.getAvailability, {eventId, now: Date.now()});
+    expect(availability?.soldOutTierIds).toContain(EARLY);
+    expect(availability?.tierRemaining[EARLY]).toBe(0);
+    expect(availability?.resaleTierIds).not.toContain(EARLY);
+  });
+
+  it('atomically cancels listed listings before Stripe refund and releases concurrent pending buyer orders on applyExternalRefund', async () => {
+    const t = convexTest();
+    const {eventId} = await seedTieredEvent(t, {
+      resaleEnabled: true,
+      tiers: [
+        {
+          id: EARLY,
+          name: 'Early Bird',
+          pricing: {kind: 'fixed', priceCents: 1500},
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Coord Refund Seller');
+    const buyerId = await createUser(t, 'Coord Resale Buyer');
+    const orderId = await t.mutation(api.testing.orders.seedPayment, {
+      userId: sellerId,
+      eventId,
+      amount: 1500,
+      quantity: 1,
+      status: 'completed',
+      tier: EARLY,
+      stripePaymentIntentId: 'pi_coord_refund',
+      trustSource: 'open_access',
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      orderId,
+      status: 'valid',
+      tier: EARLY,
+      trustSource: 'open_access',
+    });
+    const listedId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+
+    // _prepareTicketsForRefund cancels `listed` rows before Stripe call.
+    await t.mutation(internal.payments.refunds._prepareTicketsForRefund, {
+      ticketIds: [ticketId],
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', listedId)))?.status,
+    ).toBe('cancelled');
+
+    // Simulate a concurrent pending listing + open buyer order when an external
+    // refund arrives via webhook: applyExternalRefund releases buyer order & cancels listing.
+    const buyerOrderId = await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: insert open buyer resale order + pending listing.
+      const pendingListingId = await ctx.db.insert('resale_listings', {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'pending',
+        buyerId,
+      });
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: insert open buyer resale order.
+      const bOrderId = await ctx.db.insert('ticket_orders', {
+        userId: buyerId,
+        eventId,
+        kind: 'resale',
+        quantity: 1,
+        tier: EARLY,
+        amountCents: 1500,
+        currency: 'USD',
+        state: 'open',
+        expiresAt: Date.now() + 600_000,
+        resaleListingId: pendingListingId,
+        trustSource: 'open_access',
+      });
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: link pendingOrderId on pending listing.
+      await ctx.db.patch('resale_listings', pendingListingId, {
+        pendingOrderId: bOrderId,
+      });
+      return {bOrderId, pendingListingId};
+    });
+
+    // _prepareTicketsForRefund rejects while a pending listing exists.
+    await expect(
+      t.mutation(internal.payments.refunds._prepareTicketsForRefund, {
+        ticketIds: [ticketId],
+      }),
+    ).rejects.toThrow('resale checkout in progress');
+
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId,
+      stripeRefundId: 're_ext_pending_cancel',
+      refundedAmountCents: 1500,
+    });
+
+    const [afterListing, afterBuyerOrder] = await t.run(async (ctx) => [
+      await ctx.db.get('resale_listings', buyerOrderId.pendingListingId),
+      await ctx.db.get('ticket_orders', buyerOrderId.bOrderId),
+    ]);
+    expect(afterListing?.status).toBe('cancelled');
+    expect(afterBuyerOrder?.state).toBe('released');
+    expect(afterBuyerOrder?.releaseReason).toBe('cancelled');
+  });
 });

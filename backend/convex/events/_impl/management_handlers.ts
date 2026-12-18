@@ -40,6 +40,7 @@ import {
   type UpdateEventInput,
   assertEventEndAfterStart,
   clearLegacyPricingFields,
+  hasLegacyPricingUpdate,
   prepareEventCreateFields,
   prepareEventUpdateFields,
 } from '../../lib/events/writes';
@@ -457,7 +458,7 @@ export async function update(
     assertEventEndAfterStart(args.date ?? event.date, nextEndDate);
   }
 
-  if (args.ticketTiers !== undefined) {
+  if (args.ticketTiers !== undefined || hasLegacyPricingUpdate(args)) {
     await ensureTicketTierCounts({db: ctx.db}, event);
   }
 

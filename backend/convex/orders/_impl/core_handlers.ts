@@ -38,6 +38,7 @@ import {
   assertValidListingTransition,
   buildCancellationPatch,
 } from '../../lib/resale_listing_transitions';
+import {reopenResaleListing} from '../../lib/resale/helpers';
 import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
 import {withTicketTierCountDelta} from '../../lib/orders/inventory';
 import {
@@ -1067,6 +1068,7 @@ export async function applyExternalRefundHandler(
 
     // Cancel any open resale listings for the refunded ticket so they cannot
     // linger as zombie rows in availability or the 50-row listing scan.
+    const now = Date.now();
     const listedResaleRows = ctx.db
       .query('resale_listings')
       .withIndex('by_ticket_status', (q) =>
@@ -1077,8 +1079,41 @@ export async function applyExternalRefundHandler(
       await ctx.db.patch(
         'resale_listings',
         listing._id,
-        buildCancellationPatch({now: Date.now()}),
+        buildCancellationPatch({now}),
       );
+    }
+
+    // If a resale buyer acquired this ticket concurrently (e.g. an external
+    // Stripe-dashboard refund webhook or narrow race across the Stripe call),
+    // release their open buyer order so the pending listing is cancelled too
+    // and any captured buyer payment auto-refunds through late settlement.
+    const pendingResaleRows = await ctx.db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'pending'),
+      )
+      .take(20);
+    const pendingBuyerOrders = await Promise.all(
+      pendingResaleRows.map((listing) =>
+        listing.pendingOrderId
+          ? ctx.db.get('ticket_orders', listing.pendingOrderId)
+          : Promise.resolve(null),
+      ),
+    );
+    for (let i = 0; i < pendingResaleRows.length; i += 1) {
+      const listing = pendingResaleRows[i];
+      const buyerOrder = pendingBuyerOrders[i];
+      if (buyerOrder && buyerOrder.state === 'open') {
+        await releaseOpenOrder(ctx.db, buyerOrder, 'cancelled', now);
+      } else {
+        await reopenResaleListing(ctx.db, listing._id);
+        assertValidListingTransition('listed', 'cancelled');
+        await ctx.db.patch(
+          'resale_listings',
+          listing._id,
+          buildCancellationPatch({now}),
+        );
+      }
     }
   }
 

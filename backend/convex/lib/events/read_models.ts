@@ -12,7 +12,7 @@ import {
 import type {TicketTierStats} from './ticket_tier_stats';
 
 /** Temporary legacy pricing projection kept until frontend migrates (PR 4 / PR 6). */
-function projectLegacyPricingFields(
+export function projectLegacyPricingFields(
   event: EventDoc,
   tiers: ReadonlyArray<EventTicketTier>,
 ) {
@@ -22,23 +22,31 @@ function projectLegacyPricingFields(
   const price =
     event.price ??
     (regularTier ? getTicketTierStartingCents(regularTier.pricing) : 0);
+  // Project the supporter range minimum (not defaultCents) so round-tripping
+  // through the legacy edit form preserves the stored supporter minimum.
   const supporterDefaultPrice =
     event.supporterDefaultPrice ??
     (supporterTier
-      ? getTicketTierStartingCents(supporterTier.pricing)
+      ? supporterTier.pricing.kind === 'fixed'
+        ? supporterTier.pricing.priceCents
+        : supporterTier.pricing.minCents
       : undefined);
   const slidingScaleEnabled =
     event.slidingScaleEnabled ??
     (communityTier !== undefined ? true : undefined);
   const slidingScaleMin =
     event.slidingScaleMin ??
-    (communityTier?.pricing.kind === 'range'
-      ? communityTier.pricing.minCents
+    (communityTier
+      ? communityTier.pricing.kind === 'range'
+        ? communityTier.pricing.minCents
+        : communityTier.pricing.priceCents
       : undefined);
   const slidingScaleMax =
     event.slidingScaleMax ??
-    (communityTier?.pricing.kind === 'range'
-      ? communityTier.pricing.maxCents
+    (communityTier
+      ? communityTier.pricing.kind === 'range'
+        ? communityTier.pricing.maxCents
+        : communityTier.pricing.priceCents
       : undefined);
   return {
     price,

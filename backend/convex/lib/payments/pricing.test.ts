@@ -6,6 +6,8 @@ import {
 } from '@shared/domain/ticket-tier';
 import {
   assertPaidOrderMinAmount,
+  canTierReachMinPaidOrder,
+  isTierResalePayable,
   MIN_STRIPE_CHARGE_CENTS,
   validateTierPricing,
 } from './pricing';
@@ -179,6 +181,21 @@ describe('validateTierPricing', () => {
       }),
     ).toThrow('Amount must be a whole number of cents per ticket');
   });
+  it('preserves stored legacy regular prices above MAX_TICKET_PRICE_CENTS', () => {
+    const highLegacyEvent = {price: MAX_TICKET_PRICE_CENTS + 5_000};
+    expect(() =>
+      validateTierPricing(highLegacyEvent, {
+        tier: 'regular',
+        totalAmount: MAX_TICKET_PRICE_CENTS + 5_000,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateTierPricing(highLegacyEvent, {
+        tier: 'regular',
+        totalAmount: MAX_TICKET_PRICE_CENTS,
+      }),
+    ).toThrow(`Expected ${MAX_TICKET_PRICE_CENTS + 5_000}`);
+  });
 });
 
 describe('assertPaidOrderMinAmount', () => {
@@ -192,5 +209,53 @@ describe('assertPaidOrderMinAmount', () => {
     expect(() =>
       assertPaidOrderMinAmount(MIN_STRIPE_CHARGE_CENTS),
     ).not.toThrow();
+  });
+});
+
+describe('paid order & resale minimum eligibility helpers', () => {
+  it('checks whether a tier can reach the paid checkout minimum within maxQuantity', () => {
+    expect(
+      canTierReachMinPaidOrder({pricing: {kind: 'fixed', priceCents: 0}}, 1),
+    ).toBe(true);
+    expect(
+      canTierReachMinPaidOrder({pricing: {kind: 'fixed', priceCents: 25}}, 1),
+    ).toBe(false);
+    expect(
+      canTierReachMinPaidOrder({pricing: {kind: 'fixed', priceCents: 25}}, 2),
+    ).toBe(true);
+    expect(
+      canTierReachMinPaidOrder(
+        {pricing: {kind: 'range', minCents: 0, maxCents: 30}},
+        1,
+      ),
+    ).toBe(true);
+    expect(
+      canTierReachMinPaidOrder(
+        {pricing: {kind: 'range', minCents: 10, maxCents: 30}},
+        1,
+      ),
+    ).toBe(false);
+  });
+
+  it('requires single-ticket resale tiers to reach the $0.50 minimum', () => {
+    expect(isTierResalePayable({pricing: {kind: 'fixed', priceCents: 0}})).toBe(
+      false,
+    );
+    expect(
+      isTierResalePayable({pricing: {kind: 'fixed', priceCents: 25}}),
+    ).toBe(false);
+    expect(
+      isTierResalePayable({pricing: {kind: 'fixed', priceCents: 50}}),
+    ).toBe(true);
+    expect(
+      isTierResalePayable({
+        pricing: {kind: 'range', minCents: 0, maxCents: 49},
+      }),
+    ).toBe(false);
+    expect(
+      isTierResalePayable({
+        pricing: {kind: 'range', minCents: 0, maxCents: 50},
+      }),
+    ).toBe(true);
   });
 });

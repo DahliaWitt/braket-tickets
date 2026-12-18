@@ -966,4 +966,193 @@ describe('ticketTierStats on getForEdit', () => {
       false,
     );
   });
+
+  it('supports legacy create/update pricing adapters without breaking ids, defaults, or tier controls', async () => {
+    const t = convexTest();
+    const {organizerId, asAdmin} = await setupOrganizerAdmin(t);
+
+    // Creating an event via legacy pricing args preserves derived legacy IDs.
+    const eventId = await asAdmin.mutation(api.events.management.create, {
+      title: 'Legacy Bridge Event',
+      date: '2030-11-10T20:00:00.000Z',
+      price: 2000,
+      supporterDefaultPrice: 2050,
+      totalTickets: 50,
+      status: 'published',
+      organizerId,
+      visibility: 'public',
+    });
+
+    // getForEdit projects supporter minimum (2050), not defaultCents (2100).
+    const editBefore = await asAdmin.query(api.events.management.getForEdit, {
+      id: eventId,
+    });
+    expect(editBefore?.supporterDefaultPrice).toBe(2050);
+
+    // Add per-tier limit & stop-sales on regular, then send partial legacy update.
+    const initialTiers = await storedTiers(t, eventId);
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      ticketTiers: initialTiers.map((tier) =>
+        tier.id === 'regular' ? {...tier, limit: 25, salesStopped: true} : tier,
+      ),
+    });
+
+    // Partial legacy pricing update preserves regular price, limit, and salesStopped,
+    // and enabling sliding scale (new notaflof id) succeeds.
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      supporterDefaultPrice: 3500,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 1000,
+      slidingScaleMax: 1000,
+    });
+
+    const afterLegacyUpdate = await storedTiers(t, eventId);
+    const regularAfter = afterLegacyUpdate.find(
+      (tier) => tier.id === 'regular',
+    );
+    expect(regularAfter).toMatchObject({
+      pricing: {kind: 'fixed', priceCents: 2000},
+      limit: 25,
+      salesStopped: true,
+    });
+    expect(
+      afterLegacyUpdate.find((tier) => tier.id === 'supporter')?.pricing,
+    ).toMatchObject({kind: 'range', minCents: 3500});
+    expect(
+      afterLegacyUpdate.find((tier) => tier.id === 'notaflof')?.pricing,
+    ).toEqual({kind: 'fixed', priceCents: 1000});
+
+    // Fixed Community tier projects its priceCents as both slidingScaleMin and Max.
+    const editAfterFixedCommunity = await asAdmin.query(
+      api.events.management.getForEdit,
+      {id: eventId},
+    );
+    expect(editAfterFixedCommunity?.slidingScaleEnabled).toBe(true);
+    expect(editAfterFixedCommunity?.slidingScaleMin).toBe(1000);
+    expect(editAfterFixedCommunity?.slidingScaleMax).toBe(1000);
+
+    // Negative legacy price is rejected rather than silently sanitized to 0.
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        price: -1,
+      }),
+    ).rejects.toThrow('whole number of cents');
+
+    // Legacy pricing updates are rejected on events with custom tier ids.
+    const {eventId: customEventId, asAdmin: customAdmin} =
+      await createTieredEvent(t);
+    await expect(
+      customAdmin.mutation(api.events.management.update, {
+        id: customEventId,
+        price: 1500,
+      }),
+    ).rejects.toThrow('custom ticket tiers');
+  });
+
+  it('reconciles counts before legacy update removes sliding scale and rejects unreachable paid tiers', async () => {
+    const t = convexTest();
+    const {organizerId, asAdmin} = await setupOrganizerAdmin(t);
+
+    // Reject a paid tier whose maximum permitted quantity cannot reach $0.50.
+    await expect(
+      asAdmin.mutation(api.events.management.create, {
+        title: 'Unreachable Paid Tier',
+        date: '2030-11-11T20:00:00.000Z',
+        totalTickets: 10,
+        maxTicketsPerUser: 1,
+        status: 'published',
+        organizerId,
+        visibility: 'public',
+        ticketTiers: [
+          {name: 'Quarter', pricing: {kind: 'fixed', priceCents: 25}},
+        ],
+      }),
+    ).rejects.toThrow('$0.50 minimum checkout amount');
+
+    // Allow a 25c tier when buyers can purchase 2 tickets (50c total).
+    const okId = await asAdmin.mutation(api.events.management.create, {
+      title: 'Reachable Quarter Tier',
+      date: '2030-11-12T20:00:00.000Z',
+      totalTickets: 10,
+      maxTicketsPerUser: 2,
+      status: 'published',
+      organizerId,
+      visibility: 'public',
+      ticketTiers: [
+        {name: 'Quarter', pricing: {kind: 'fixed', priceCents: 25}},
+      ],
+    });
+    expect(okId).toBeDefined();
+
+    // Seed a legacy event with no tierCounts and an open notaflof order;
+    // disabling sliding scale via legacy args must reconcile and refuse removal.
+    const buyerId = await createUser(t, 'legacy-open-order@example.com');
+    const legacyEventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Legacy Open Order',
+      date: '2030-11-13',
+      price: 2000,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 500,
+      slidingScaleMax: 1500,
+      totalTickets: 20,
+      status: 'published',
+      organizerId,
+      visibility: 'public',
+    });
+    await t.run(async (ctx) => {
+      const ev = await ctx.db.get('events', legacyEventId);
+      if (ev?.inventoryId) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulate pre-backfill inventory missing tierCounts.
+        await ctx.db.patch('event_inventory', ev.inventoryId, {
+          heldCount: 1,
+          tierCounts: undefined,
+        });
+      }
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: insert open notaflof order before tierCounts backfill.
+      await ctx.db.insert('ticket_orders', {
+        userId: buyerId,
+        eventId: legacyEventId,
+        kind: 'primary',
+        quantity: 1,
+        tier: 'notaflof',
+        amountCents: 1000,
+        currency: 'USD',
+        state: 'open',
+        expiresAt: Date.now() + 600_000,
+        trustSource: 'open_access',
+      });
+    });
+
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: legacyEventId,
+        slidingScaleEnabled: false,
+      }),
+    ).rejects.toThrow('cannot be removed');
+
+    // Phantom ticket seeding without sliding scale allocates only resolved tiers (no notaflof).
+    const phantomEventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'No Sliding Phantom Event',
+      date: '2030-11-14',
+      price: 2000,
+      totalTickets: 50,
+      soldCount: 10,
+      status: 'published',
+      organizerId,
+      visibility: 'public',
+    });
+    const phantomTickets = await t.run(async (ctx) =>
+      ctx.db
+        .query('tickets')
+        .withIndex('by_event_and_tier', (q) => q.eq('eventId', phantomEventId))
+        .collect(),
+    );
+    expect(phantomTickets.length).toBe(10);
+    expect(phantomTickets.some((ticket) => ticket.tier === 'notaflof')).toBe(
+      false,
+    );
+  });
 });

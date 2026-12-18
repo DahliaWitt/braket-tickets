@@ -6,7 +6,10 @@ import {
   resolveEventTicketTiers,
   type EventTicketTierSource,
 } from '../events/ticket_tiers';
+import {canTierReachMinPaidOrder} from '../payments/pricing';
 import {assertPositiveInteger, throwOrderError} from './access';
+
+const DEFAULT_MAX_TICKETS_PER_USER = 4;
 
 type InventoryReadCtx = {
   db: QueryCtx['db'] | MutationCtx['db'];
@@ -18,6 +21,7 @@ export type EventWithInventory = {
 };
 
 type CapacityEvent = Pick<Doc<'events'>, 'totalTickets'> &
+  Partial<Pick<Doc<'events'>, 'maxTicketsPerUser'>> &
   EventTicketTierSource;
 type InventoryCounts = Pick<
   Doc<'event_inventory'>,
@@ -85,18 +89,45 @@ export function getRemainingForTicketTier(
 }
 
 /**
- * Ids of on-sale tiers that have reached their own limit. A stopped tier is
- * left out: buyers see it as stopped (`salesStopped`), not sold out.
+ * Ids of on-sale tiers that cannot currently be purchased: either exhausted
+ * under their own limit or unable to reach the paid-order minimum with the
+ * remaining quantity. Stopped tiers are left out (`salesStopped`).
  */
 export function getSoldOutTicketTierIds(
-  event: EventTicketTierSource,
-  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+  event: EventTicketTierSource &
+    Partial<Pick<Doc<'events'>, 'totalTickets' | 'maxTicketsPerUser'>>,
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'> &
+    Partial<Pick<Doc<'event_inventory'>, 'soldCount' | 'heldCount'>>,
 ): TicketTierId[] {
+  const maxPerUser = event.maxTicketsPerUser ?? DEFAULT_MAX_TICKETS_PER_USER;
+  const capacityRemaining =
+    event.totalTickets !== undefined &&
+    inventory.soldCount !== undefined &&
+    inventory.heldCount !== undefined
+      ? getRemainingEventCapacity(
+          {totalTickets: event.totalTickets},
+          {soldCount: inventory.soldCount, heldCount: inventory.heldCount},
+        )
+      : null;
+
   return resolveEventTicketTiers(event)
-    .filter(
-      (tier) =>
-        !tier.salesStopped && getRemainingForTicketTier(tier, inventory) === 0,
-    )
+    .filter((tier) => {
+      if (tier.salesStopped) {
+        return false;
+      }
+      const remaining = getRemainingForTicketTier(tier, inventory);
+      if (remaining === 0) {
+        return true;
+      }
+      let maxOrderQty = maxPerUser;
+      if (remaining !== null) {
+        maxOrderQty = Math.min(maxOrderQty, remaining);
+      }
+      if (capacityRemaining !== null) {
+        maxOrderQty = Math.min(maxOrderQty, capacityRemaining);
+      }
+      return !canTierReachMinPaidOrder(tier, maxOrderQty);
+    })
     .map((tier) => tier.id);
 }
 
@@ -119,7 +150,10 @@ export function getCappedTicketTierRemaining(
     }
     const remaining = getRemainingForTicketTier(tier, inventory);
     if (remaining !== null) {
-      remainingByTier[tier.id] = Math.min(remaining, cap);
+      const capped = Math.min(remaining, cap);
+      remainingByTier[tier.id] = canTierReachMinPaidOrder(tier, capped)
+        ? capped
+        : 0;
     }
   }
   return remainingByTier;
@@ -139,15 +173,17 @@ export function getRemainingEventCapacity(
 /**
  * Primary tickets that can still be sold: event capacity, further capped by
  * what the on-sale tiers can still sell when every one of them has a limit. A
- * stopped tier counts as nothing left. An event whose tiers are all exhausted
- * or stopped is sold out even with capacity left, which is what lets resale
- * open for it.
+ * stopped tier (or a paid tier whose remaining quantity cannot reach Stripe's
+ * minimum charge) counts as nothing left. An event whose tiers are all
+ * exhausted or stopped is sold out even with capacity left, which is what lets
+ * resale open for it.
  */
 export function getRemainingPrimaryInventory(
   event: CapacityEvent,
   inventory: InventoryCounts,
 ): number {
   const capacityRemaining = getRemainingEventCapacity(event, inventory);
+  const maxPerUser = event.maxTicketsPerUser ?? DEFAULT_MAX_TICKETS_PER_USER;
 
   let tierRemaining = 0;
   for (const tier of resolveEventTicketTiers(event)) {
@@ -155,6 +191,13 @@ export function getRemainingPrimaryInventory(
       continue;
     }
     const remaining = getRemainingForTicketTier(tier, inventory);
+    const tierCapacity =
+      remaining === null
+        ? capacityRemaining
+        : Math.min(capacityRemaining, remaining);
+    if (!canTierReachMinPaidOrder(tier, Math.min(tierCapacity, maxPerUser))) {
+      continue;
+    }
     if (remaining === null) {
       return capacityRemaining;
     }

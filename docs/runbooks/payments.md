@@ -247,6 +247,35 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
 
+### Recover a failed resale seller payout
+
+Resale seller payouts run via Stripe refunds against the seller's original
+order (`resale/listings:processSellerRefund`) and retry with exponential
+backoff up to `MAX_SELLER_REFUND_ATTEMPTS` (10) in
+[lib/resale/settlement.ts](../../backend/convex/lib/resale/settlement.ts). When
+retries are exhausted or Stripe returns a permanent error, the listing moves to
+`sellerRefundState = 'failed'`, `sellerRefundNextRetryAt` is cleared, and
+automatic retries stop (the buyer keeps their valid ticket).
+
+To reconcile and resume a failed seller payout:
+
+1. Inspect the `resale_listings` row (`sellerRefundState`, `sellerRefundLastError`,
+   `sellerRefundAmountCents`, `ticketId`) and look up the seller's original
+   `ticket_orders` row and `order_financial_events`.
+2. In Stripe Dashboard (on the order's connected account, if any), verify
+   whether a refund already exists for the seller's PaymentIntent/Charge.
+   - If Stripe already refunded the amount and `order_financial_events` is
+     missing `payment_refunded`, replay the `charge.refunded` webhook from
+     Stripe Dashboard instead of issuing another refund.
+3. If Stripe has not issued the refund and the underlying error is resolved,
+   resume the payout through the internal recovery mutation (it reuses the
+   original deterministic Stripe idempotency key so Stripe cannot
+   double-refund):
+
+```bash
+pnpm convex run --prod resale/listings:retryFailedSellerRefund '{"listingId":"<resale_listing_id>"}'
+```
+
 ### Buyer refund confirmation email
 
 Refunds applied through `applyExternalRefundHandler` in
