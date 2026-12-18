@@ -90,6 +90,9 @@ See `backend/convex/testing/AGENTS.md` for the full patterns. Seed helpers live 
 `convex/testing/**` (the `api.testing.*` namespace) and should be updated in the same
 change when schema/validator changes affect required fields or enum vocabularies.
 
+Schema changes that remove a field, make one required, or change its type: use the
+`convex-migrate` skill.
+
 ## Debugging
 
 Use Convex MCP tools:
