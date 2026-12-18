@@ -1,0 +1,240 @@
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {provideZonelessChangeDetection} from '@angular/core';
+import {beforeEach, describe, expect, it} from 'vitest';
+import {
+  EventBuyerPreviewComponent,
+  startingThumbPercent,
+  type BuyerPreviewTier,
+} from './event-buyer-preview.component';
+import {EventBuyerPreviewHarness} from './event-buyer-preview.component.harness';
+
+const TIERS: BuyerPreviewTier[] = [
+  {
+    key: 'regular',
+    tier: {
+      id: 'regular',
+      name: 'Regular',
+      description: 'Standard admission',
+      pricing: {kind: 'fixed', priceCents: 2500},
+    },
+  },
+  {
+    key: 'supporter',
+    tier: {
+      id: 'supporter',
+      name: 'Supporter',
+      details: 'Helps cover costs.',
+      pricing: {kind: 'range', minCents: 6000},
+    },
+  },
+  {
+    key: 'new-1',
+    tier: {
+      name: 'Community',
+      pricing: {kind: 'range', minCents: 2000, maxCents: 10000},
+      limit: 20,
+    },
+  },
+];
+
+describe('EventBuyerPreviewComponent', () => {
+  let fixture: ComponentFixture<EventBuyerPreviewComponent>;
+  let harness: EventBuyerPreviewHarness;
+  let opened: string[];
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [EventBuyerPreviewComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EventBuyerPreviewComponent);
+    fixture.componentRef.setInput('tiers', TIERS);
+    fixture.componentRef.setInput('eventTitle', 'warehouse night');
+    opened = [];
+    fixture.componentInstance.openTier.subscribe((key) => opened.push(key));
+    harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      EventBuyerPreviewHarness,
+    );
+    await fixture.whenStable();
+  });
+
+  it('draws every tier with the checkout card, in order', async () => {
+    expect(await harness.getTierNames()).toEqual([
+      'Regular',
+      'Supporter',
+      'Community',
+    ]);
+    expect(await harness.getEventTitle()).toBe('warehouse night');
+  });
+
+  it('falls back to "untitled event" for a blank title', async () => {
+    fixture.componentRef.setInput('eventTitle', '   ');
+    await fixture.whenStable();
+    expect(await harness.getEventTitle()).toBe('untitled event');
+  });
+
+  it('preselects the first available tier when no tier is open', async () => {
+    expect(await harness.getSelectedTierName()).toBe('Regular');
+    expect(await harness.getTotal()).toBe('$25.00');
+    expect(await harness.getAmountText()).toBeNull();
+  });
+
+  it('shows the open tier as selected, with the amount stand-in for a range', async () => {
+    fixture.componentRef.setInput('selectedKey', 'supporter');
+    await fixture.whenStable();
+
+    expect(await harness.getSelectedTierName()).toBe('Supporter');
+    expect(await harness.getTotal()).toBe('$60.00');
+    expect(await harness.getAmountText()).toContain('$60.00');
+    const [, supporter] = await harness.getTiers();
+    expect(await supporter.getDetails()).toBe('Helps cover costs.');
+  });
+
+  it("starts a range at the organizer's default, as checkout does", async () => {
+    fixture.componentRef.setInput('tiers', [
+      TIERS[0],
+      {
+        key: 'new-1',
+        tier: {
+          name: 'Community',
+          pricing: {
+            kind: 'range',
+            minCents: 2000,
+            maxCents: 10000,
+            defaultCents: 4500,
+          },
+        },
+      },
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'new-1');
+    await fixture.whenStable();
+
+    expect(await harness.getTotal()).toBe('$45.00');
+    expect(await harness.getAmountText()).toContain('$45.00');
+  });
+
+  it('tells screen readers the range and the starting amount', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {
+        key: 'bounded',
+        tier: {
+          name: 'Community',
+          pricing: {
+            kind: 'range',
+            minCents: 2500,
+            maxCents: 10000,
+            defaultCents: 4000,
+          },
+        },
+      },
+      {
+        key: 'open',
+        tier: {name: 'Supporter', pricing: {kind: 'range', minCents: 6000}},
+      },
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'bounded');
+    await fixture.whenStable();
+    expect(await harness.getAmountText()).toBe(
+      'buyers choose $25.00 to $100.00, starting at $40.00',
+    );
+
+    fixture.componentRef.setInput('selectedKey', 'open');
+    await fixture.whenStable();
+    expect(await harness.getAmountText()).toBe(
+      'buyers choose $60.00 or more, starting at $60.00',
+    );
+  });
+
+  it('places the slider thumb where the starting amount sits', () => {
+    const range = (defaultCents?: number) => ({
+      name: 'Community',
+      pricing: {
+        kind: 'range' as const,
+        minCents: 2000,
+        maxCents: 10000,
+        ...(defaultCents !== undefined ? {defaultCents} : {}),
+      },
+    });
+    expect(startingThumbPercent(range())).toBe(0);
+    expect(startingThumbPercent(range(6000))).toBe(50);
+    expect(startingThumbPercent(range(10000))).toBe(100);
+    expect(
+      startingThumbPercent({
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2500},
+      }),
+    ).toBe(0);
+  });
+
+  it('holds no form control, so nothing in it can submit or pay', async () => {
+    fixture.componentRef.setInput('selectedKey', 'supporter');
+    await fixture.whenStable();
+    expect(await harness.hasFormControls()).toBe(false);
+  });
+
+  it('emits the draft key of a clicked tier, ignoring name case', async () => {
+    await harness.clickTier('COMMUNITY');
+    expect(opened).toEqual(['new-1']);
+  });
+
+  it('shows a stopped tier as checkout does and skips it for preselection', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, salesStopped: true}},
+      TIERS[1],
+    ]);
+    await fixture.whenStable();
+
+    const [regular] = await harness.getTiers();
+    expect(await regular.isSalesStopped()).toBe(true);
+    expect(await regular.isPriceStruckThrough()).toBe(true);
+    expect(await harness.getSelectedTierName()).toBe('Supporter');
+  });
+
+  it('explains that a stopped tier reads "sales ended" to buyers, only when one is stopped', async () => {
+    expect(await harness.getStoppedNote()).toBeNull();
+
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, salesStopped: true}},
+      TIERS[1],
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getStoppedNote()).toBe(
+      'buyers see a tier with sales stopped as "sales ended".',
+    );
+  });
+
+  it('still opens a stopped tier, and highlights it once open', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, salesStopped: true}},
+      TIERS[1],
+    ]);
+    await fixture.whenStable();
+
+    const [regular] = await harness.getTiers();
+    expect(await regular.isDisabled()).toBe(false);
+    await harness.clickTier('Regular');
+    expect(opened).toEqual(['regular']);
+
+    fixture.componentRef.setInput('selectedKey', 'regular');
+    await fixture.whenStable();
+    expect(await harness.getSelectedTierName()).toBe('Regular');
+    expect(await regular.isSalesStopped()).toBe(true);
+  });
+
+  it('marks a saved tier sold out once its sold count reaches the limit', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, limit: 10}},
+    ]);
+    fixture.componentRef.setInput('tierStats', {
+      regular: {soldCount: 10, canRemove: false},
+    });
+    await fixture.whenStable();
+
+    const [regular] = await harness.getTiers();
+    expect(await regular.isSoldOut()).toBe(true);
+    expect(await harness.getTotal()).toBe('$0.00');
+  });
+});
