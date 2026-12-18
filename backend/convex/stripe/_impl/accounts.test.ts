@@ -33,7 +33,7 @@ function buildAccount(
   const cardPaymentsStatus = overrides.cardPaymentsStatus;
   const requirements = overrides.requirements ?? [];
 
-  const account = mockDeep<Stripe.V2.Core.Account>();
+  const account: Stripe.V2.Core.Account = mockDeep<Stripe.V2.Core.Account>();
   account.id = 'acct_test';
   account.object = 'v2.core.account';
   account.configuration = {
@@ -71,7 +71,7 @@ function buildBalanceSettings(
   const payoutStatus = overrides.payoutStatus ?? 'enabled';
   const payoutScheduleInterval = overrides.payoutScheduleInterval ?? 'manual';
 
-  const settings = mockDeep<Stripe.BalanceSettings>();
+  const settings: Stripe.BalanceSettings = mockDeep<Stripe.BalanceSettings>();
   settings.object = 'balance_settings';
   settings.payments = {
     debit_negative_balances: null,
