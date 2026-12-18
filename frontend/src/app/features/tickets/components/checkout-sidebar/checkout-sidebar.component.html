@@ -572,7 +572,7 @@
                 data-testid="checkout-free-ticket"
                 (click)="freeTicketClaimed.emit()"
                 [zDisabled]="isGuest() && !termsAccepted()"
-                class="w-full border-none bg-success py-6 font-display tracking-widest text-success-foreground uppercase hover:bg-success/90"
+                class="w-full py-6 font-display tracking-widest uppercase"
               >
                 GET TICKET
               </z-button>
@@ -637,7 +637,7 @@
             <z-button
               data-testid="checkout-view-tickets"
               routerLink="/tickets"
-              class="w-full border border-success/30 bg-success/10 text-success hover:bg-success/20"
+              class="w-full"
               >VIEW TICKETS</z-button
             >
           }
