@@ -382,6 +382,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
+  async getViewTicketsType(): Promise<string | null> {
+    const btn = await this._viewTickets();
+    if (!btn) throw new Error('View tickets button not found');
+    return btn.getAttribute('data-type');
+  }
+
   async viewTicketsHasClass(className: string): Promise<boolean> {
     const btn = await this._viewTickets();
     if (!btn) throw new Error('View tickets button not found');

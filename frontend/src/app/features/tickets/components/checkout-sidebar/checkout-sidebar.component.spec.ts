@@ -330,34 +330,33 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     });
   });
 
-  // z-button's default variant carries dark:bg-primary/90 for AA contrast.
-  // An unprefixed bg-* in the class input can't override it, so in dark mode
-  // a tinted button turned primary pink behind its own text color.
-  describe('success-tinted buttons in dark mode', () => {
-    it('keeps VIEW TICKETS success-tinted instead of the primary dark fill', async () => {
+  // GET TICKET and VIEW TICKETS are the checkout's primary actions, so they
+  // use the default (primary) z-button like the paid pay button. Color
+  // overrides passed through class can't beat the variant's dark: classes,
+  // which is how VIEW TICKETS once rendered green text on a pink fill.
+  describe('primary checkout actions', () => {
+    it('renders VIEW TICKETS as a plain primary button', async () => {
       fixture.componentRef.setInput('isGuest', false);
       fixture.componentRef.setInput('paymentStatus', 'success');
       await fixture.whenStable();
 
       expect(await harness.isViewTicketsVisible()).toBe(true);
-      expect(await harness.viewTicketsHasClass('dark:bg-primary/90')).toBe(
-        false,
-      );
-      expect(await harness.viewTicketsHasClass('dark:bg-success/10')).toBe(
+      expect(await harness.getViewTicketsType()).toBe('default');
+      expect(await harness.viewTicketsHasClass('text-primary-foreground')).toBe(
         true,
       );
     });
 
-    it('renders GET TICKET with the success variant', async () => {
+    it('renders GET TICKET as a plain primary button', async () => {
       fixture.componentRef.setInput('isGuest', false);
       fixture.componentRef.setInput('event', stubEvent({price: 0}));
       fixture.componentRef.setInput('selectedTier', 'regular');
       fixture.componentRef.setInput('totalAmount', 0);
       await fixture.whenStable();
 
-      expect(await harness.getFreeTicketType()).toBe('success');
-      expect(await harness.freeTicketHasClass('dark:bg-primary/90')).toBe(
-        false,
+      expect(await harness.getFreeTicketType()).toBe('default');
+      expect(await harness.freeTicketHasClass('text-primary-foreground')).toBe(
+        true,
       );
     });
   });
