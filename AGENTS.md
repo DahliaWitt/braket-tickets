@@ -13,16 +13,9 @@ Ticketing and community vetting platform.
 ## Do
 
 - Use `pnpm` only.
-- Verify Angular and Convex APIs before coding. For Convex work, read `backend/convex/_generated/ai/guidelines.md` first.
+- Verify Angular and Convex APIs against the installed versions before coding.
 - Use `backend/convex/lib/access.ts` for all authorization decisions (view, purchase, edit, manage, scan). Do not call `authz.can()` directly in feature code.
-- If a task touches `backend/convex/`, load `.agents/skills/convex-best-practices/SKILL.md` and `.agents/skills/convex-functions/SKILL.md` before editing code.
-- Load the matching repo Convex skill for the change instead of improvising patterns:
-  - schema/data model: `.agents/skills/convex-schema-validator/SKILL.md`
-  - security/authz review: `.agents/skills/convex-security-check/SKILL.md`
-  - migrations/backfills: `.agents/skills/convex-migration-helper/SKILL.md`
-  - performance/hot paths: `.agents/skills/convex-performance-audit/SKILL.md`
-  - auth work: `.agents/skills/convex-setup-auth/SKILL.md`
-- Use `.agents/skills/convex/SKILL.md` as the router when the right specialized Convex skill is not obvious.
+- Before editing `backend/convex/`, read `backend/convex/AGENTS.md`: it holds this repo's Convex structure, authz, and gotchas.
 - Keep authz and ReBAC library-first. If `@djpanda/convex-authz` already supports the needed capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
 - Do not derive access in feature code by combining direct trust-edge enumeration with membership checks. Shared organizer access belongs in `backend/convex/lib/access.ts`.
 - When introducing a shared helper in `backend/convex/lib/` or `frontend/src/app/` (core/shared utilities), migrate every existing duplicated implementation to the helper in the same change. Grep for the pattern before writing the helper; a helper that ships alongside the duplicates it was meant to replace creates exactly the drift and divergence it was designed to prevent.
@@ -167,12 +160,20 @@ Ticketing and community vetting platform.
 
 Issues live in Linear (team key `BRA`), through the Linear MCP. Triage state labels use the canonical names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) under the "Triage" label group. For category, map `bug` to `Bug` and `enhancement` to `Feature` or `Improvement`.
 
-<!-- convex-ai-start -->
+<!-- BEGIN:convex-agent-rules -->
 
-This project uses [Convex](https://convex.dev) as its backend.
+## This is NOT the Convex you know
 
-When working on Convex code, **always read `backend/convex/_generated/ai/guidelines.md` first** for important guidelines on how to correctly use Convex APIs and patterns. The file contains rules that override what you may have learned about Convex from training data.
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
 
-Convex agent skills for common tasks can be installed by running `npx convex ai-files install`.
+`node_modules/convex/docs/index.md` lists every page.
 
-<!-- convex-ai-end -->
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->

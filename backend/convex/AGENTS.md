@@ -1,6 +1,7 @@
 # Convex Backend
 
 This folder has two jobs:
+
 - root files in `convex/` hold infra and configuration (`schema.ts`, `http.ts`, `crons.ts`, etc.)
 - feature directories define registered Convex functions with thin orchestration
 - internal subdirectories hold shared logic, validators, and private feature implementations
@@ -8,14 +9,16 @@ This folder has two jobs:
 ## Verify Before Coding
 
 Your training data for Convex is outdated. Before writing code:
-- Read `convex/_generated/ai/guidelines.md` first
+
+- Read the bundled Convex docs named in the root `AGENTS.md`
+- Read a component's README from `backend/node_modules/@convex-dev/<name>/`; components install there, not in the root `node_modules/`
 - Read `convex/schema.ts` for local schema and indexes
 - Use Convex MCP tools (`tables`, `functionSpec`) to verify live deployment state
-- Use official Convex docs or Context7 when unsure of API usage
 
 ## Structure Contract
 
 Follow these rules so we do not recreate god files:
+
 - Keep registered Convex exports in feature modules (e.g. `convex/events/*.ts`, `convex/stripe/*.ts`, `convex/payments/*.ts`)
 - Do not add new domain API files at the Convex root. Create or extend a feature folder instead.
 - Keep top-level API files thin: registration, auth, argument validation, return validation, and orchestration only
@@ -48,6 +51,17 @@ Follow these rules so we do not recreate god files:
 - Use `v.null()` instead of relying on `undefined`
 - Keep TypeScript strict and never use `any`
 
+## Traps We Have Hit
+
+Each of these shipped a bug or broke CI once.
+
+- **Errors:** throw expected failures through `convex/lib/errors.ts` (`throwAppError` and its helpers). Production redacts every error message to "Server Error", so the client branches on `error.data.code` and shows `error.data.message` via `frontend/src/app/core/utils/error-message.utils.ts`.
+- **Return validators are exhaustive:** a handler that returns `{...doc}` fails once the table gains a field. After adding a schema field, check every `returns:` that spreads that table, including the hand-kept full-doc validators: `ticketDocFields` (`convex/tickets/public.ts`), `ticketDocValidator` (`convex/testing/wrappers.ts`), `ticketOrderDocFields` (`convex/lib/orders/validators.ts`), `guestSessionDocValidator` (`convex/lib/guest_sessions/validators.ts`).
+- **Compound index order:** a prefix query on `['userId', 'status']` sorts by `status`, then `_creationTime`. Replacing a single-field index with a compound one changes what `.order('desc').first()` returns.
+- **Retried mutations** (webhooks, workpool, scheduler): fetch the entity, then the idempotency guard, then validation, then business logic. The "already done" return stays first so a retry is always cheap and safe.
+- **State change plus side effect:** patch state and enqueue the email or refund in the same mutation. Check skip conditions before `guardEmailDedup` (`convex/lib/email_dedup.ts`), because the guard claims the dedup slot when it runs.
+- **Dependencies in queries and mutations:** Convex bundles them with the `browser` export condition, while Vitest resolves `node`. Before importing a package into non-`"use node"` code, compare the `browser` and `node` entries in its `exports` map; green tests do not prove the bundle works.
+
 ## PII Handling
 
 Use `logger` from `convex/lib/logger.ts` for backend logging.
@@ -60,7 +74,9 @@ The logger sanitizes sensitive keys and common PII patterns in free-form strings
 Tests live in `convex/**/*.test.ts` (edge-runtime environment).
 Use `convexTest()`, `t.run()`, `t.mutation()`, and `t.query()` rather than Playwright.
 Backend logic tests do not belong in `frontend/e2e/`.
+`t.fetch` cannot load `convex/http.ts`, because `convex/testing/vitest.setup.ts` mocks `createAuth` to throw; test HTTP handlers directly with a mocked ActionCtx, as `convex/http/communities.test.ts` does.
 Run targeted backend checks while iterating:
+
 - `pnpm typecheck:convex`
 - `pnpm lint:convex`
 - `pnpm test:convex`
@@ -77,6 +93,8 @@ change when schema/validator changes affect required fields or enum vocabularies
 ## Debugging
 
 Use Convex MCP tools:
+
 - `data` to inspect live data
 - `runOneoffQuery` to test queries safely
 - `logs` to debug execution issues
+- `insights` to find functions hitting read limits or OCC write conflicts
