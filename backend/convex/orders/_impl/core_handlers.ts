@@ -32,10 +32,7 @@ import {
   openPrimaryOrderState,
   openResaleOrderState,
 } from '../../lib/orders/open';
-import {
-  getPrimaryHeldInventoryReconciliation,
-  repairPrimaryHeldInventoryCount,
-} from '../../lib/orders/inventory_reconciliation';
+import {getPrimaryHeldInventoryReconciliation} from '../../lib/orders/inventory_reconciliation';
 import {releaseOrderState} from '../../lib/orders/release';
 import {
   assertValidIdempotencyKey,
@@ -175,10 +172,6 @@ type ClearCheckoutSessionArgs = {
 };
 type CancelOpenOrdersForEventArgs = {eventId: Id<'events'>};
 type GetHeldInventoryReconciliationArgs = {eventId: Id<'events'>};
-type RepairHeldInventoryCountArgs = {
-  eventId: Id<'events'>;
-  expectedStoredHeldCount?: number;
-};
 
 type CheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
@@ -611,13 +604,6 @@ export async function getHeldInventoryReconciliationHandler(
   args: GetHeldInventoryReconciliationArgs,
 ) {
   return await getPrimaryHeldInventoryReconciliation(ctx, args.eventId);
-}
-
-export async function repairHeldInventoryCountHandler(
-  ctx: MutationCtx,
-  args: RepairHeldInventoryCountArgs,
-) {
-  return await repairPrimaryHeldInventoryCount(ctx, args);
 }
 
 export async function normalizeTicketOrderIdHandler(
