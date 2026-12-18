@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {convexTest} from '../setup.testing';
+import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {api} from '../_generated/api';
 import {loadTicketReminderRecipients} from './_impl/reminders';
 
@@ -18,6 +18,7 @@ async function seedApprovedRecipientFixture(
     recipientEmail: string;
     eventTitle: string;
     eventDate: string;
+    communityEmail?: string;
   },
 ) {
   const adminId = await t.mutation(api.testing.users.createUserDirectly, {
@@ -27,6 +28,7 @@ async function seedApprovedRecipientFixture(
   });
   const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
     name: 'Community',
+    ...(opts.communityEmail !== undefined ? {email: opts.communityEmail} : {}),
   });
   const recipientUserId = await t.mutation(
     api.testing.users.createUserDirectly,
@@ -495,6 +497,48 @@ describe('Event Ticket Reminder Audience', () => {
       'event.reminder-email.send.approved_no_ticket',
     );
     expect(auditLog?.source).toBe('admin-ui');
+  });
+
+  it('sends the reminder with the community Reply-To, falling back to the platform address', async () => {
+    const replyEnvKeys = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+    const env = snapshotEnv(replyEnvKeys);
+    process.env['EMAIL_REPLY_TO'] = 'contact@braket.example';
+    delete process.env['SMTP_REPLY_TO'];
+    try {
+      const cases = [
+        ['tickets@community.example', 'tickets@community.example'],
+        [undefined, 'contact@braket.example'],
+        ['Community <tickets@community.example>', 'contact@braket.example'],
+      ] as const;
+      for (const [index, [communityEmail, expected]] of cases.entries()) {
+        const t = convexTest();
+        const recipientEmail = `reply-reminder-${index}@example.com`;
+        const {asAdmin, eventId} = await seedApprovedRecipientFixture(t, {
+          adminEmail: `admin-reply-reminder-${index}@test-reminders.com`,
+          recipientEmail,
+          eventTitle: `Reply Reminder Event ${index}`,
+          eventDate: '2026-06-04T02:00:00.000Z',
+          communityEmail,
+        });
+
+        await asAdmin.mutation(
+          api.events.reminders.sendTicketPurchaseReminder,
+          {
+            eventId,
+            subject: 'Last call for tickets',
+            message: 'You were approved and can now purchase your ticket.',
+          },
+        );
+
+        const captured = await t.query(api.testing.email.getSentEmails, {
+          to: recipientEmail,
+        });
+        expect(captured).toHaveLength(1);
+        expect(captured[0]?.replyTo).toBe(expected);
+      }
+    } finally {
+      restoreEnv(replyEnvKeys, env);
+    }
   });
 
   it('validates + renders bodyJson, stores it, derives plain text, and sends rich HTML', async () => {

@@ -1534,6 +1534,7 @@ export type DataModel = {
       }>;
       headers?: Record<string, string>;
       html: string;
+      replyTo?: string;
       subject: string;
       text?: string;
       to: string;
@@ -1547,6 +1548,7 @@ export type DataModel = {
       | "headers"
       | `headers.${string}`
       | "html"
+      | "replyTo"
       | "subject"
       | "text"
       | "to";

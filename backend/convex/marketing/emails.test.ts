@@ -1,5 +1,10 @@
-import {describe, expect, it} from 'vitest';
-import {createAutoDrainConvexTest} from '../setup.testing';
+import {describe, expect, it, vi} from 'vitest';
+import {
+  createAutoDrainConvexTest,
+  finishAllScheduledFunctions,
+  restoreEnv,
+  snapshotEnv,
+} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, addTrustLink, authz} from '../lib/authz';
@@ -758,6 +763,69 @@ describe('marketing_emails.sendAnnouncement', () => {
       expect(serializedBatchJobs).toContain('marketingPreference');
     },
   );
+
+  it('sends the announcement with the community Reply-To, falling back to the platform address', async () => {
+    const replyEnvKeys = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+    const env = snapshotEnv(replyEnvKeys);
+    process.env['EMAIL_REPLY_TO'] = 'contact@braket.example';
+    delete process.env['SMTP_REPLY_TO'];
+    try {
+      const cases = [
+        ['events@community.example', 'events@community.example'],
+        [undefined, 'contact@braket.example'],
+        [
+          'events@community.example\nBcc: x@evil.example',
+          'contact@braket.example',
+        ],
+      ] as const;
+      for (const [communityEmail, expected] of cases) {
+        const t = convexTest();
+        const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+          name: `Org-${crypto.randomUUID()}`,
+          ...(communityEmail !== undefined ? {email: communityEmail} : {}),
+        });
+        const adminId = await seedUser(
+          t,
+          `admin-${crypto.randomUUID()}@test.com`,
+        );
+        await seedCommunityAdmin(t, adminId, orgId);
+        const eventId = await t.mutation(api.testing.events.seedEvent, {
+          title: 'Reply Event',
+          date: '2026-12-01',
+          price: 0,
+          totalTickets: 100,
+          status: 'published',
+          visibility: 'public',
+          organizerId: orgId,
+        });
+        const recipientEmail = `reply-recipient-${crypto.randomUUID()}@test.com`;
+        const userId = await seedUser(t, recipientEmail);
+        await approveUser(t, userId, orgId);
+        await seedMarketingPreference(t, {userId, organizerId: orgId});
+
+        // Schedule through the admin's production mutation, then move the
+        // clock past the send time so draining runs the send and its batches.
+        const delayMs = 2 * 60 * 1000;
+        await t
+          .withIdentity({subject: adminId})
+          .mutation(api.marketing.emails.scheduleAnnouncement, {
+            eventId,
+            scheduledFor: Date.now() + delayMs,
+          });
+        vi.advanceTimersByTime(delayMs);
+        await finishAllScheduledFunctions(t);
+
+        const captured = await t.query(api.testing.email.getSentEmails, {
+          to: recipientEmail,
+        });
+        expect(captured).toHaveLength(1);
+        expect(captured[0]?.subject).toContain('New event: Reply Event');
+        expect(captured[0]?.replyTo).toBe(expected);
+      }
+    } finally {
+      restoreEnv(replyEnvKeys, env);
+    }
+  });
 
   it('sends one scheduled announcement per shared inbox address', async () => {
     const t = convexTest();

@@ -7,8 +7,8 @@ import {internalAction} from '../_generated/server';
 import {
   emailFromAddress,
   emailHeadersToArray,
-  emailReplyTo,
   resend,
+  resendReplyTo,
 } from '../lib/resend_component';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as tickets/actions.ts.
 import {
@@ -91,6 +91,7 @@ export const send = internalAction({
       ...(args.text ? {text: args.text} : {}),
       ...(args.headers ? {headers: args.headers} : {}),
       ...(args.attachments ? {attachments: args.attachments} : {}),
+      ...(args.replyTo ? {replyTo: args.replyTo} : {}),
     };
     const recordFallbackFailure = async (error: unknown): Promise<never> => {
       const message = errorMessage(error);
@@ -120,6 +121,8 @@ export const send = internalAction({
       });
     };
 
+    const replyTo = resendReplyTo(args.replyTo);
+
     if (isTestEnvironment()) {
       await ctx.runMutation(api.testing.email.logSentEmail, {
         to: args.to,
@@ -130,6 +133,7 @@ export const send = internalAction({
         ...(args.attachments
           ? {attachments: sanitizeTestAttachments(args.attachments)}
           : {}),
+        ...(replyTo ? {replyTo: replyTo[0]} : {}),
       });
       return null;
     }
@@ -171,7 +175,6 @@ export const send = internalAction({
       });
       throw error;
     }
-    const replyTo = emailReplyTo();
     const headers = emailHeadersToArray(args.headers);
 
     if (critical) {
