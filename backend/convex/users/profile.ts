@@ -175,11 +175,11 @@ export const get = query({
  * Updates the authenticated user's profile information.
  *
  * Only the fields the caller sends are written; an omitted field keeps its
- * stored value. The name is sanitized and capped at 100 chars.
+ * stored value. The name is trimmed and capped at 100 chars.
  *
- * @param name - (Optional) New display name. Must not be blank after sanitizing.
+ * @param name - (Optional) New display name. Must not be blank.
  * @param image - (Optional) Profile image URL/ID.
- * @throws INVALID_INPUT if `name` is sent but sanitizes to empty.
+ * @throws INVALID_INPUT if `name` is sent blank.
  */
 export const update = mutation({
   args: {
