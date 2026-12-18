@@ -319,7 +319,12 @@ do not go through this handler and send no refund confirmation.
 required` under the `payments` scope. To recover:
   1. Check the row's `lastError` and fix the cause.
   2. Force one retry by passing the row's `_id` as `retryId` to
-     `orders/refund_confirmation_retries:retryPendingRefundConfirmations`.
+     `orders/refund_confirmation_retries:retryPendingRefundConfirmations`:
+
+     ```bash
+     pnpm convex run --prod orders/refund_confirmation_retries:retryPendingRefundConfirmations '{"retryId":"<refundConfirmationRetries_id>"}'
+     ```
+
   3. Exhausted rows keep the recipient address and rendered email. The
      `cleanup exhausted refund confirmation retries` cron (daily; it pages
      through rows 100 at a time, rescheduling itself until done) deletes rows
