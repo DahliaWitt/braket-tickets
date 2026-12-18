@@ -182,8 +182,8 @@ export function sanitizeString(value) {
  * UNSANITIZABLE_VALUE instead of an exception. A shared copy keeps the
  * CIRCULAR_VALUE markers from the path that first built it, so in a cyclic
  * graph a later path can show a marker where the full object appears earlier
- * in the same output. Loggers call this before error
- * reporting, so a throw here would drop the original error.
+ * in the same output. Loggers call this before error reporting, so a throw
+ * here would drop the original error.
  */
 export function sanitize(value) {
   if (typeof value !== 'object' || value === null) {
