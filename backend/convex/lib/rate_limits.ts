@@ -76,15 +76,14 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
 
   // Guest session initiation: 5 tokenless entries per email per hour. Valid
   // token-holding re-entries bypass this limit (see initiateGuestSessionHandler);
-  // the limit bounds fresh-session minting and courtesy resume email attempts
-  // (failed sends charge neither courtesy limit, so this is the only bound on
-  // retries against the email provider for an address), and a
-  // legitimate buyer bouncing between an in-app browser and their real browser
-  // can burn several entries in minutes.
+  // the limit bounds fresh-session minting, and a legitimate buyer bouncing
+  // between an in-app browser and their real browser can burn several
+  // entries in minutes.
   initiateGuestSession: {kind: 'fixed window', rate: 5, period: HOUR},
   // Courtesy "resume your checkout" email: at most 1 per email per 15 minutes,
   // so a stranger typing an address cannot repeatedly mail its owner. Over
   // the limit the email is skipped and checkout continues on a fresh session.
+  // The slot is spent before the send, so a failed send also uses it.
   // Token bucket (not fixed window): fixed windows start at a random offset,
   // so two sends could straddle a boundary minutes apart.
   guestSessionResumeEmail: {

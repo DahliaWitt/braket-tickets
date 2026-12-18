@@ -357,7 +357,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. Guest abandons mid-checkout. Backend captures session state.
-2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. After minting, if another of the email's active sessions holds an unexpired open order for the event, it also emails a resume link tied to that session as a best-effort courtesy. Per address that email is limited to one per 15 minutes, plus a burst of six that then refills at one per 4 hours (`guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)); a failed send charges neither. The new link is recorded only after its email was sent, and it then replaces the link from any earlier resume email.
+2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. After minting, if another of the email's active sessions holds an unexpired open order for the event, it also emails a resume link tied to that session as a best-effort courtesy. Per address that email is limited to one per 15 minutes, plus a burst of six that then refills at one per 4 hours (`guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)). Both are spent before the send, so parallel entries mail the address once, and a failed send still uses its slot. The new link is recorded only after its email was sent, and it then replaces the link from any earlier resume email.
 3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working until then. First use promotes it to the session's credential, which signs the original device out of that session.
 
 **Failure modes**
@@ -374,7 +374,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 
 **Code anchors**
 
-- Backend: [guest_sessions/\_impl/actions.ts](backend/convex/guest_sessions/_impl/actions.ts), [guest_sessions/core.ts](backend/convex/guest_sessions/core.ts) (`prepareResumeSessionToken`, `clearResumeSessionToken`, use-time promotion in `initiate`)
+- Backend: [guest_sessions/\_impl/actions.ts](backend/convex/guest_sessions/_impl/actions.ts), [guest_sessions/core.ts](backend/convex/guest_sessions/core.ts) (`prepareResumeSessionToken`, use-time promotion in `initiate`)
 - Email: `guestCheckoutResumeTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
 
 ### 3.4 Claim a free ticket

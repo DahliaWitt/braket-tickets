@@ -609,7 +609,40 @@ describe('orders', () => {
     expect(await pendingDigest()).toBeUndefined();
   });
 
-  it('keeps the earlier resume link and the email budget when a resend fails', async () => {
+  it('mails an address once when tokenless entries arrive in parallel', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-parallel-guest@example.com';
+      const withCart = await createGuestSession(t, email);
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: withCart.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
+
+      await Promise.all(
+        Array.from({length: 4}, () =>
+          t.action(api.guest_sessions.actions.initiateGuestSession, {
+            email,
+            eventId,
+          }),
+        ),
+      );
+
+      const sent = await t.query(api.testing.email.getSentEmails, {to: email});
+      expect(sent).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the earlier resume link when a resend fails, and spends the slot', async () => {
     vi.useFakeTimers();
     const originalSiteUrl = process.env['SITE_URL'];
     try {
@@ -650,13 +683,30 @@ describe('orders', () => {
       // The link from the delivered email still works.
       expect(await pendingDigest()).toBe(deliveredDigest);
 
-      // The failed send did not spend the 15-minute budget: a retry right
-      // away sends a new link.
+      // The failed send spent the 15-minute slot: a retry right away sends
+      // nothing, and the delivered link stays.
       if (originalSiteUrl === undefined) {
         delete process.env['SITE_URL'];
       } else {
         process.env['SITE_URL'] = originalSiteUrl;
       }
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      expect(await pendingDigest()).toBe(deliveredDigest);
+
+      // Once the slot refills, a resend goes out with a new link. The first
+      // 30-minute hold has lapsed by now, so the cart session opens a new one.
+      vi.setSystemTime(new Date('2030-01-01T00:32:00.000Z'));
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: withCart.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
       await t.action(api.guest_sessions.actions.initiateGuestSession, {
         email,
         eventId,

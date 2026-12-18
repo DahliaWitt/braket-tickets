@@ -108,34 +108,30 @@ async function sendCourtesyResumeEmail(
     );
     if (!target || target.convertedToUserId) return;
 
-    // Check both per-address limits without consuming them; they are charged
-    // only after an email actually goes out.
-    const [shortWindow, daily] = await Promise.all([
-      rateLimiter.check(ctx, 'guestSessionResumeEmail', {key: args.email}),
-      rateLimiter.check(ctx, 'guestSessionResumeEmailDaily', {
-        key: args.email,
-      }),
-    ]);
-    if (!shortWindow.ok || !daily.ok) return;
+    // Spend both per-address limits before sending. Each limit() call is one
+    // mutation, so concurrent entries cannot all pass: only one wins the
+    // 15-minute slot. Checking first and charging after the send let parallel
+    // requests all pass the check and mail the address once each. A failed
+    // send still spends its slot; the buyer keeps the freshly minted session.
+    const shortWindow = await rateLimiter.limit(
+      ctx,
+      'guestSessionResumeEmail',
+      {key: args.email, throws: false},
+    );
+    if (!shortWindow.ok) return;
+    const daily = await rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+      key: args.email,
+      throws: false,
+    });
+    if (!daily.ok) return;
 
     // Send first, record second. The new token is written as the session's
     // pending resume token only after the email went out, so a failed send
-    // never touches the link from an earlier delivered email, and concurrent
-    // failed sends cannot leave an undelivered token in place.
+    // never touches the link from an earlier delivered email.
     const resumeSessionToken = generateBearerToken();
     const sent = await sendSessionResumeEmail(ctx, args, resumeSessionToken);
     if (!sent) return;
 
-    await Promise.all([
-      rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
-        key: args.email,
-        throws: false,
-      }),
-      rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
-        key: args.email,
-        throws: false,
-      }),
-    ]);
     // 'missing' means the session ended while the email was in flight; its
     // link was going to be dead either way.
     await ctx.runMutation(
