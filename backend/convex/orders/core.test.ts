@@ -574,6 +574,41 @@ describe('orders', () => {
     }
   });
 
+  it('sends no courtesy resume email without an event or on a token-holding entry', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const email = 'no-courtesy-guest@example.com';
+    const withCart = await createGuestSession(t, email);
+    await t.mutation(api.orders.core.openForGuest, {
+      sessionToken: withCart.sessionToken,
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+      termsAccepted: true,
+    });
+    const otherDevice = await createGuestSession(t, email);
+    const pendingDigest = async () =>
+      (
+        await t.run(async (ctx) =>
+          ctx.db.get('guest_sessions', withCart.sessionId),
+        )
+      )?.pendingSessionTokenDigest;
+
+    // Tokenless but no event in context: the link would have nowhere to go.
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {email});
+    expect(await pendingDigest()).toBeUndefined();
+
+    // Event in context, but the caller holds a valid token for another
+    // session: a cheap reuse that never mails.
+    const reused = await t.action(
+      api.guest_sessions.actions.initiateGuestSession,
+      {email, eventId, existingSessionToken: otherDevice.sessionToken},
+    );
+    expect(reused.sessionToken).toBe(otherDevice.sessionToken);
+    expect(await pendingDigest()).toBeUndefined();
+  });
+
   it('keeps the earlier resume link and the email budget when a resend fails', async () => {
     vi.useFakeTimers();
     const originalSiteUrl = process.env['SITE_URL'];

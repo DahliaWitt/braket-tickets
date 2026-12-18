@@ -568,9 +568,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       expiresAt: Date.now() + 60_000,
     };
 
-    const runCase = async (
-      mode: 'missing_on_prepare' | 'inactive_on_clear',
-    ) => {
+    const runCase = async (mode: 'missing_on_prepare' | 'send_fails') => {
       const prepare = getFunctionName(
         internal.guest_sessions.core.prepareResumeSessionToken,
       );
@@ -635,7 +633,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       } as unknown as ActionCtx;
 
       const originalSiteUrl = process.env['SITE_URL'];
-      if (mode === 'inactive_on_clear') {
+      if (mode === 'send_fails') {
         process.env['SITE_URL'] = 'not-a-url';
       }
       try {
@@ -649,7 +647,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         // resume token at all (nothing to clear); a sent email records it, and
         // 'missing' (target retired mid-send) is tolerated.
         expect(guestSessionCalls).toEqual(
-          mode === 'inactive_on_clear' ? [initiate] : [initiate, prepare],
+          mode === 'send_fails' ? [initiate] : [initiate, prepare],
         );
         expect(guestSessionCalls).not.toContain(clear);
       } finally {
@@ -662,6 +660,50 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     };
 
     await runCase('missing_on_prepare');
-    await runCase('inactive_on_clear');
+    await runCase('send_fails');
+  });
+
+  it('returns the minted session when the courtesy lookup throws', async () => {
+    const initiate = getFunctionName(internal.guest_sessions.core.initiate);
+    const mockCtx = {
+      runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+        let name: string;
+        try {
+          name = getFunctionName(ref);
+        } catch {
+          return {ok: true, retryAfter: undefined};
+        }
+        if (
+          name ===
+          getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
+        ) {
+          throw new Error('lookup exploded');
+        }
+        return null;
+      }),
+      runMutation: vi.fn(
+        async (
+          ref: FunctionReference<'mutation', 'internal'>,
+          args: Record<string, unknown>,
+        ) => {
+          let name: string;
+          try {
+            name = getFunctionName(ref);
+          } catch {
+            return {ok: true};
+          }
+          if (name === initiate) {
+            return {sessionToken: String(args['sessionToken'])};
+          }
+          return {ok: true};
+        },
+      ),
+    } as unknown as ActionCtx;
+
+    const result = await initiateGuestSessionHandler(mockCtx, {
+      email: 'courtesy-throws@example.com',
+      eventId: 'event_1' as Id<'events'>,
+    });
+    expect(result.sessionToken).toBeTruthy();
   });
 });
