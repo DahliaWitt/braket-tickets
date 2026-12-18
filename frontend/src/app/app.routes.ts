@@ -1,6 +1,27 @@
-import {type Routes} from '@angular/router';
+import {inject} from '@angular/core';
+import {
+  type ActivatedRouteSnapshot,
+  type Routes,
+  Router,
+  type UrlTree,
+} from '@angular/router';
 import {authGuard, authenticatedMatch} from '@/core/guards/auth.guards';
 import {HELP_CENTER_ROUTES} from './features/help/help-center.routes.generated';
+
+/**
+ * Sends a short community link to the events page for that community.
+ *
+ * Returns a UrlTree so the router encodes the slug as a query value. A URL
+ * string would be re-parsed: `&` in a slug would split it into two params and
+ * a literal `%` would throw URIError inside the router.
+ */
+function redirectToCommunityEvents({
+  paramMap,
+}: Pick<ActivatedRouteSnapshot, 'paramMap'>): UrlTree {
+  return inject(Router).createUrlTree(['/events'], {
+    queryParams: {community: paramMap.get('slug')},
+  });
+}
 
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion --
    The redirect handlers below cast queryParams for URLSearchParams; the app
@@ -132,12 +153,12 @@ export const routes: Routes = [
   // Redirect short community-events URLs to the canonical events page with query param.
   {
     path: 'c/:slug',
-    redirectTo: ({params}) => `/events?community=${params['slug']}`,
+    redirectTo: redirectToCommunityEvents,
     pathMatch: 'full',
   },
   {
     path: 'communities/:slug',
-    redirectTo: ({params}) => `/events?community=${params['slug']}`,
+    redirectTo: redirectToCommunityEvents,
     pathMatch: 'full',
   },
   // === Layout routes (shared header + footer via MainLayoutComponent) ===

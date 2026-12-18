@@ -1,6 +1,12 @@
 import {describe, expect, it} from 'vitest';
 
-import {REDACTED_VALUE, sanitize, sanitizeString} from './log-sanitizer.mjs';
+import {
+  CIRCULAR_VALUE,
+  REDACTED_VALUE,
+  UNSANITIZABLE_VALUE,
+  sanitize,
+  sanitizeString,
+} from './log-sanitizer.mjs';
 
 // A realistic bearer-style token (base64url charset, no digit run that would
 // coincidentally trip the phone-number heuristic).
@@ -62,9 +68,7 @@ describe('sanitizeString labeled-secret redaction', () => {
 
   describe('does not over-redact benign content', () => {
     it('leaves non-sensitive key=value pairs untouched', () => {
-      expect(sanitizeString('a=b in normal prose')).toBe(
-        'a=b in normal prose',
-      );
+      expect(sanitizeString('a=b in normal prose')).toBe('a=b in normal prose');
       expect(sanitizeString('price=100 and count=5')).toBe(
         'price=100 and count=5',
       );
@@ -95,5 +99,113 @@ describe('sanitize on HttpErrorResponse-like records', () => {
     expect(sanitized.message).not.toContain(TOKEN);
     expect(sanitized.url).toContain(`token=${REDACTED_VALUE}`);
     expect(sanitized.status).toBe(0);
+  });
+});
+
+describe('sanitize on cyclic and hostile values', () => {
+  it('replaces a self-reference with the circular marker', () => {
+    const node: Record<string, unknown> = {name: 'root'};
+    node['self'] = node;
+
+    const sanitized = sanitize(node);
+
+    expect(sanitized).toEqual({name: 'root', self: CIRCULAR_VALUE});
+    expect(() => JSON.stringify(sanitized)).not.toThrow();
+  });
+
+  it('handles an Error carrying a parent-linked tree (Angular UrlTree shape)', () => {
+    // Angular's UrlSegmentGroup sets child.parent = this, so any error that
+    // holds a segment group is cyclic. Angular 22.0's router throws NoMatch
+    // errors holding one; logging them overflowed the stack (COMMUNITY-72).
+    class SegmentGroup {
+      parent: SegmentGroup | null = null;
+      constructor(
+        readonly segments: string[],
+        readonly children: Record<string, SegmentGroup>,
+      ) {
+        for (const child of Object.values(children)) child.parent = this;
+      }
+    }
+    const root = new SegmentGroup([], {
+      primary: new SegmentGroup(['events'], {}),
+    });
+    const error = Object.assign(new Error('NavigationCancelingError'), {
+      url: {root, queryParams: {community: 'bodyheat'}},
+    });
+
+    const sanitized = sanitize(error);
+    const primary = sanitized.url.root.children['primary'];
+
+    expect(sanitized).toBeInstanceOf(Error);
+    expect(sanitized.message).toBe('NavigationCancelingError');
+    expect(primary?.segments).toEqual(['events']);
+    // The copy holds the marker string where the original held the parent.
+    expect(primary?.parent).toBe(CIRCULAR_VALUE);
+    expect(sanitized.url.queryParams).toEqual({community: 'bodyheat'});
+  });
+
+  it('breaks cycles through arrays, maps, and sets', () => {
+    const list: unknown[] = ['a'];
+    list.push(list);
+    const map = new Map<string, unknown>();
+    map.set('self', map);
+    const set = new Set<unknown>();
+    set.add(set);
+
+    expect(sanitize(list)).toEqual(['a', CIRCULAR_VALUE]);
+    expect(sanitize(map).get('self')).toBe(CIRCULAR_VALUE);
+    expect([...sanitize(set)]).toEqual([CIRCULAR_VALUE]);
+  });
+
+  it('copies a shared, non-cyclic reference instead of marking it circular', () => {
+    const shared = {email: 'person@example.com', role: 'admin'};
+
+    const sanitized = sanitize({first: shared, second: shared});
+
+    expect(sanitized.first).toEqual({email: REDACTED_VALUE, role: 'admin'});
+    expect(sanitized.second).toEqual({email: REDACTED_VALUE, role: 'admin'});
+  });
+
+  it('still redacts sensitive fields inside a cyclic graph', () => {
+    const user: Record<string, unknown> = {
+      password: 'hunter2hunter2',
+      note: 'reach me at person@example.com',
+    };
+    user['back'] = {user};
+
+    expect(sanitize(user)).toEqual({
+      password: REDACTED_VALUE,
+      note: `reach me at ${REDACTED_VALUE}`,
+      back: {user: CIRCULAR_VALUE},
+    });
+  });
+
+  it('marks a field whose getter throws and keeps the rest', () => {
+    const value = {
+      ok: 'kept',
+      get broken(): never {
+        throw new Error('getter exploded');
+      },
+    };
+
+    expect(sanitize(value)).toEqual({ok: 'kept', broken: UNSANITIZABLE_VALUE});
+  });
+
+  it('returns a marker instead of throwing for a revoked proxy', () => {
+    const {proxy, revoke} = Proxy.revocable({}, {});
+    revoke();
+
+    expect(() => sanitize(proxy)).not.toThrow();
+    expect(sanitize(proxy)).toBe(UNSANITIZABLE_VALUE);
+  });
+
+  it('does not mutate the original cyclic value', () => {
+    const node: Record<string, unknown> = {token: 'abcdefgh12345678'};
+    node['self'] = node;
+
+    sanitize(node);
+
+    expect(node['self']).toBe(node);
+    expect(node['token']).toBe('abcdefgh12345678');
   });
 });
