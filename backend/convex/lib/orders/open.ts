@@ -18,6 +18,7 @@ import {
   isValidTicketStatus,
   type TicketTier,
 } from '../../lib/validators/ticketing';
+import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
@@ -110,37 +111,138 @@ function isEquivalentOpenOrder(
   );
 }
 
+async function countActiveGuestTicketsForSession(
+  db: MutationCtx['db'],
+  guestSessionId: Id<'guest_sessions'>,
+  eventId: Id<'events'>,
+): Promise<number> {
+  const tickets = await db
+    .query('tickets')
+    .withIndex('by_guestSession_event', (q) =>
+      q.eq('guestSessionId', guestSessionId).eq('eventId', eventId),
+    )
+    .take(200);
+  return tickets.filter((ticket) => isActiveTicketStatus(ticket.status)).length;
+}
+
 async function countActiveOwnedTicketsForEvent(
   db: MutationCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<number> {
-  const query =
-    owner.type === 'user'
-      ? db
-          .query('tickets')
-          .withIndex('by_user_event', (q) =>
-            q.eq('userId', owner.userId).eq('eventId', eventId),
-          )
-      : db
-          .query('tickets')
-          .withIndex('by_guestSession_event', (q) =>
-            q.eq('guestSessionId', owner.guestSessionId).eq('eventId', eventId),
-          );
+  if (owner.type === 'user') {
+    const tickets = await db
+      .query('tickets')
+      .withIndex('by_user_event', (q) =>
+        q.eq('userId', owner.userId).eq('eventId', eventId),
+      )
+      .take(200);
+    return tickets.filter((ticket) => isActiveTicketStatus(ticket.status))
+      .length;
+  }
 
-  const tickets = await query.take(200);
-  return tickets.filter((ticket) => isActiveTicketStatus(ticket.status)).length;
+  // Guests: enforce maxTicketsPerUser per EMAIL, not per session. Re-entering
+  // an email on a new device mints a fresh guest session, so a per-session
+  // count would reset the cap on every device switch.
+  //
+  // The primary anchor is tickets.guestEmailLower, written at issuance — it
+  // survives guest session deletion by the cleanup cron. The per-session scan
+  // over the email's surviving sessions covers legacy tickets issued before
+  // that field existed; new tickets appear in both reads, so results are
+  // deduped by ticket id. The by_email scan is bounded by
+  // EMAIL_SESSION_SCAN_LIMIT with realistic counts in the single digits.
+  const session = await db.get('guest_sessions', owner.guestSessionId);
+  if (!session) {
+    return await countActiveGuestTicketsForSession(
+      db,
+      owner.guestSessionId,
+      eventId,
+    );
+  }
+
+  const countedTicketIds = new Set<string>();
+  let count = 0;
+  const addActiveTickets = (tickets: Doc<'tickets'>[]): void => {
+    for (const ticket of tickets) {
+      if (!isActiveTicketStatus(ticket.status)) continue;
+      if (countedTicketIds.has(ticket._id)) continue;
+      countedTicketIds.add(ticket._id);
+      count += 1;
+    }
+  };
+
+  addActiveTickets(
+    await db
+      .query('tickets')
+      .withIndex('by_guestEmail_event', (q) =>
+        q.eq('guestEmailLower', session.email).eq('eventId', eventId),
+      )
+      .take(200),
+  );
+
+  const sessions = await listGuestSessionsByEmail(db, session.email);
+  for (const emailSession of sessions) {
+    addActiveTickets(
+      await db
+        .query('tickets')
+        .withIndex('by_guestSession_event', (q) =>
+          q.eq('guestSessionId', emailSession._id).eq('eventId', eventId),
+        )
+        .take(200),
+    );
+  }
+  return count;
+}
+
+/**
+ * Sums the quantities of unexpired open orders that the same guest email holds
+ * for this event through OTHER guest sessions. Re-entering an email mints a
+ * concurrent session, and each session's open order is superseded only for
+ * that session, so without this count two devices could each open a hold up
+ * to `maxTicketsPerUser` and both complete. The scan reads at most 50 open
+ * rows (expired ones included until their scheduled expire runs); each order
+ * schedules its own expire, so the open set stays small.
+ */
+async function countOtherSessionOpenOrderQuantityForEmail(
+  db: MutationCtx['db'],
+  owner: Extract<OrderOwnerKey, {type: 'guest'}>,
+  emailLower: string,
+  eventId: Id<'events'>,
+  now: number,
+): Promise<number> {
+  const orders = await db
+    .query('ticket_orders')
+    .withIndex('by_guestEmail_event_state', (q) =>
+      q
+        .eq('guestEmailLower', emailLower)
+        .eq('eventId', eventId)
+        .eq('state', 'open'),
+    )
+    .take(50);
+  let quantity = 0;
+  for (const order of orders) {
+    if (order.guestSessionId === owner.guestSessionId) continue;
+    if (order.expiresAt <= now) continue;
+    quantity += order.quantity;
+  }
+  return quantity;
 }
 
 function assertTicketLimit(
   alreadyOwned: number,
   requestedQuantity: number,
   maxPerUser: number,
+  heldElsewhere = 0,
 ): void {
   if (alreadyOwned + requestedQuantity > maxPerUser) {
+    throwOrderError('INVALID_STATE', `Maximum ${maxPerUser} tickets per user.`);
+  }
+  if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
+    // Distinct code so the buyer sees why (another device's hold) and how to
+    // get out (the emailed resume link, or the hold expiring).
     throwOrderError(
-      'INVALID_STATE',
-      `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
+      'HELD_IN_OTHER_CHECKOUT',
+      `Maximum ${maxPerUser} tickets per user. Some are on hold in another checkout for this email.`,
     );
   }
 }
@@ -363,7 +465,22 @@ export async function openPrimaryOrderState(
     owner,
     args.eventId,
   );
-  assertTicketLimit(activeTicketCount, args.quantity, maxPerUser);
+  const otherSessionHeldCount =
+    owner.type === 'guest' && args.identity.type === 'guest'
+      ? await countOtherSessionOpenOrderQuantityForEmail(
+          ctx.db,
+          owner,
+          args.identity.email.toLowerCase(),
+          args.eventId,
+          now,
+        )
+      : 0;
+  assertTicketLimit(
+    activeTicketCount,
+    args.quantity,
+    maxPerUser,
+    otherSessionHeldCount,
+  );
 
   const expiresAt = now + ORDER_HOLD_EXPIRATION_MS;
   const connectedAccountId = await resolveOrderConnectedAccountId(
@@ -382,6 +499,12 @@ export async function openPrimaryOrderState(
 
   const orderId = await ctx.db.insert('ticket_orders', {
     ...getOwnerFieldsForInsert(args.identity),
+    // Durable buyer-email snapshot for guest orders: completion copies it onto
+    // the issued tickets, which anchors the per-email cap even when the guest
+    // session row is gone by the time payment settles.
+    ...(args.identity.type === 'guest'
+      ? {guestEmailLower: args.identity.email.toLowerCase()}
+      : {}),
     eventId: args.eventId,
     kind: 'primary',
     quantity: args.quantity,

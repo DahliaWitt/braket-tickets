@@ -42,6 +42,7 @@ export const seedGuestSession = testingMutation({
       await db.insert('magic_link_redemption_log', {
         magicLinkId: args.magicLinkId,
         guestSessionId: sessionId,
+        guestEmailLower: args.email.toLowerCase(),
         redeemedAt: now,
       });
     }
