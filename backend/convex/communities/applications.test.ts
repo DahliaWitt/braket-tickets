@@ -1,4 +1,8 @@
-import {createAutoDrainConvexTest} from '../setup.testing';
+import {
+  createAutoDrainConvexTest,
+  restoreEnv,
+  snapshotEnv,
+} from '../setup.testing';
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -2801,5 +2805,150 @@ describe('applications.submit — vetting notifications', () => {
       k.key.startsWith('vetting-notify-'),
     );
     expect(notifyKeys).toHaveLength(MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS);
+  });
+});
+
+describe('applications — decision email Reply-To', () => {
+  const PLATFORM_REPLY_TO = 'contact@braket.example';
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
+
+  beforeEach(() => {
+    replyEnv = snapshotEnv(REPLY_ENV_KEYS);
+    process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
+    delete process.env['SMTP_REPLY_TO'];
+  });
+
+  afterEach(() => {
+    restoreEnv(REPLY_ENV_KEYS, replyEnv);
+  });
+
+  async function reviewAndCapture(args: {
+    communityEmail?: string;
+    withCommunity?: boolean;
+    status: 'approved' | 'rejected';
+  }) {
+    const t = convexTest();
+    const applicantEmail = `applicant-${crypto.randomUUID()}@test.com`;
+    const applicantId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Applicant', email: applicantEmail},
+    )) as Id<'users'>;
+    const adminId = await createRootAdmin(t);
+    const organizerId =
+      args.withCommunity === false
+        ? undefined
+        : ((await t.mutation(api.testing.communities.seedOrganizer, {
+            name: `Reply Community ${crypto.randomUUID()}`,
+            ...(args.communityEmail !== undefined
+              ? {email: args.communityEmail}
+              : {}),
+          })) as Id<'organizers'>);
+    const applicationId = (await t.mutation(
+      api.testing.applications.seedApplication,
+      {
+        userId: applicantId,
+        ...(organizerId ? {organizerId} : {}),
+        status: 'pending',
+        answers: {q: 'Answer'},
+      },
+    )) as Id<'applications'>;
+
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.communities.applications.review, {
+        applicationId,
+        status: args.status,
+        ...(args.status === 'rejected' ? {denyReason: 'Not a fit'} : {}),
+      });
+
+    const captured = await t.query(api.testing.email.getSentEmails, {
+      to: applicantEmail,
+    });
+    expect(captured).toHaveLength(1);
+    return captured[0];
+  }
+
+  it('sends a community rejection with the community contact email as Reply-To', async () => {
+    const email = await reviewAndCapture({
+      communityEmail: 'vetting@community.example',
+      status: 'rejected',
+    });
+    expect(email?.subject).toMatch(/^Update on your Reply Community/);
+    expect(email?.replyTo).toBe('vetting@community.example');
+  });
+
+  it('sends a community approval with the community contact email as Reply-To', async () => {
+    const email = await reviewAndCapture({
+      communityEmail: 'vetting@community.example',
+      status: 'approved',
+    });
+    expect(email?.replyTo).toBe('vetting@community.example');
+  });
+
+  it('falls back to the platform Reply-To when the community has no email', async () => {
+    const email = await reviewAndCapture({status: 'rejected'});
+    expect(email?.replyTo).toBe(PLATFORM_REPLY_TO);
+  });
+
+  it('falls back to the platform Reply-To when the community email is not a single mailbox', async () => {
+    const injected = await reviewAndCapture({
+      communityEmail: 'vetting@community.example\r\nBcc: victim@evil.example',
+      status: 'rejected',
+    });
+    expect(injected?.replyTo).toBe(PLATFORM_REPLY_TO);
+
+    const freeText = await reviewAndCapture({
+      communityEmail: 'DM us on Instagram',
+      status: 'rejected',
+    });
+    expect(freeText?.replyTo).toBe(PLATFORM_REPLY_TO);
+  });
+
+  it('keeps the platform Reply-To for platform-level vetting with no community', async () => {
+    const email = await reviewAndCapture({
+      withCommunity: false,
+      status: 'rejected',
+    });
+    expect(email?.subject).toBe('Update on your Braket Tickets application');
+    expect(email?.replyTo).toBe(PLATFORM_REPLY_TO);
+  });
+
+  it('keeps the platform Reply-To on new-application notices to community admins', async () => {
+    const t = convexTest();
+    const adminEmail = `notify-admin-${crypto.randomUUID()}@test.com`;
+    const adminUserId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Notify Admin', email: adminEmail},
+    )) as Id<'users'>;
+    const orgId = (await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Notice Community',
+      email: 'vetting@community.example',
+      vettingQuestions: requiredTextQuestion('q1'),
+    })) as Id<'organizers'>;
+    await assignCommunityAdmin(t, adminUserId, orgId);
+    await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
+      userId: adminUserId,
+      organizerId: orgId,
+      mode: 'all',
+      digestHour: 9,
+    });
+    const applicantId = (await t.mutation(
+      api.testing.users.createUserDirectly,
+      {name: 'Applicant', email: `notice-app-${crypto.randomUUID()}@test.com`},
+    )) as Id<'users'>;
+
+    await t
+      .withIdentity({subject: applicantId})
+      .mutation(api.communities.applications.submit, {
+        organizerId: orgId,
+        answers: {q1: 'answer'},
+      });
+
+    const captured = await t.query(api.testing.email.getSentEmails, {
+      to: adminEmail,
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.replyTo).toBe(PLATFORM_REPLY_TO);
   });
 });

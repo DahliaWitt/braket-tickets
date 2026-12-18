@@ -23,6 +23,7 @@ import {
 import {removeMemberWithAdminCascade} from '../../lib/users/membership';
 import {rateLimiter} from '../../lib/rate_limits';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {communityReplyTo} from '../../lib/email/reply_to';
 import {
   assertValidApplicationReinstateTransition,
   assertValidApplicationReviewTransition,
@@ -105,6 +106,9 @@ async function sendApplicationDecisionEmail(
       to: emailPayload.to,
       subject: emailPayload.subject,
       html: emailPayload.html,
+      // The community made this decision, so the applicant's reply goes to
+      // it. Platform-level vetting (no organizer) keeps the platform address.
+      replyTo: communityReplyTo(organizer),
     },
     {
       source: 'application',

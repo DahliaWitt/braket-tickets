@@ -1,6 +1,10 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TicketStatus} from '@shared/domain/ticket-status';
-import {createAutoDrainConvexTest} from '../setup.testing';
+import {
+  createAutoDrainConvexTest,
+  restoreEnv,
+  snapshotEnv,
+} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 
@@ -1730,5 +1734,91 @@ describe('eventBroadcasts — external ticket holders', () => {
     expect(result.recipientCount).toBe(2);
     expect(result.importedReachableCount).toBe(0);
     expect(result.importedUnreachableCount).toBe(0);
+  });
+});
+
+// ── Reply-To ─────────────────────────────────────────────────────────
+
+describe('eventBroadcasts Reply-To', () => {
+  const PLATFORM_REPLY_TO = 'contact@braket.example';
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
+
+  beforeEach(() => {
+    replyEnv = snapshotEnv(REPLY_ENV_KEYS);
+    process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
+    delete process.env['SMTP_REPLY_TO'];
+  });
+
+  afterEach(() => {
+    restoreEnv(REPLY_ENV_KEYS, replyEnv);
+  });
+
+  async function seedEventForCommunity(t: TestHarness, email?: string) {
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@braket.gay',
+      isRootAdmin: true,
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Reply Org', ...(email !== undefined ? {email} : {})},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      ...EVENT_SEED_BASE,
+      organizerId,
+    });
+    return {eventId, asAdmin: t.withIdentity({subject: adminId})};
+  }
+
+  it('sends the broadcast and the late-buyer catch-up with the community Reply-To', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await seedEventForCommunity(
+      t,
+      'hello@reply-org.example',
+    );
+    await seedTicketHolder(t, eventId, 'holder1@example.com');
+
+    const result = await asAdmin.mutation(api.events.broadcasts.send, {
+      eventId,
+      subject: 'Doors',
+      message: 'Doors open at 9pm!',
+    });
+    expect(result.success).toBe(true);
+
+    const [sent] = await t.query(api.testing.email.getSentEmails, {
+      to: 'holder1@example.com',
+    });
+    expect(sent?.replyTo).toBe('hello@reply-org.example');
+
+    await t.mutation(internal.events.broadcasts.deliverMissed, {
+      eventId,
+      email: 'late@example.com',
+    });
+    const [caughtUp] = await t.query(api.testing.email.getSentEmails, {
+      to: 'late@example.com',
+    });
+    expect(caughtUp?.subject).toBe('Doors');
+    expect(caughtUp?.replyTo).toBe('hello@reply-org.example');
+  });
+
+  it('keeps the platform Reply-To when the community has no usable email', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await seedEventForCommunity(
+      t,
+      'hello@reply-org.example, victim@evil.example',
+    );
+    await seedTicketHolder(t, eventId, 'holder1@example.com');
+
+    await asAdmin.mutation(api.events.broadcasts.send, {
+      eventId,
+      subject: 'Doors',
+      message: 'Doors open at 9pm!',
+    });
+
+    const [sent] = await t.query(api.testing.email.getSentEmails, {
+      to: 'holder1@example.com',
+    });
+    expect(sent?.replyTo).toBe(PLATFORM_REPLY_TO);
   });
 });

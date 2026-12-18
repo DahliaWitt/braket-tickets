@@ -6,6 +6,7 @@ import type {AudienceScope} from '../../lib/validators/marketing';
 import {eventAnnouncementTemplate} from '../../email/templates';
 import {guardEmailDedup, hasEmailDedup} from '../../lib/email_dedup';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {communityReplyTo} from '../email/reply_to';
 import {collectAllQueryUnsafe} from '../../lib/query_scan';
 import {resolveEmailApiBaseUrl} from '../../lib/public_site_urls';
 import {resolveSiteUrl} from '../../lib/site_url';
@@ -273,6 +274,7 @@ export async function sendScheduledAnnouncementBatch(
 
   const organizer = await ctx.db.get('organizers', args.organizerId);
   const organizerName = organizer?.name ?? 'your organizer';
+  const replyTo = communityReplyTo(organizer);
   const siteUrl = resolveSiteUrl();
   const apiSiteUrl = resolveEmailApiBaseUrl(siteUrl);
   const targetUrl = `${siteUrl}/events/${event._id}`;
@@ -342,7 +344,7 @@ export async function sendScheduledAnnouncementBatch(
 
       return enqueueEmailDelivery(
         ctx,
-        {to: recipient.email, subject, html, text, headers},
+        {to: recipient.email, subject, html, text, headers, replyTo},
         {
           source: 'announcement',
           sourceId: args.eventMarketingEmailId as string,

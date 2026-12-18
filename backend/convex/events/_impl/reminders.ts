@@ -187,6 +187,8 @@ export async function queueTicketPurchaseReminderEmails(
     /** Optional pre-rendered rich HTML fragment (shared across recipients). */
     bodyHtml?: string;
     organizerName: string;
+    /** The organizer's Reply-To from communityReplyTo; undefined = platform. */
+    replyTo: string | undefined;
   },
 ): Promise<number> {
   const siteUrl = resolveSiteUrl();
@@ -236,7 +238,14 @@ export async function queueTicketPurchaseReminderEmails(
 
       return enqueueEmailDelivery(
         ctx,
-        {to: recipient.email, subject: args.subject, html, text, headers},
+        {
+          to: recipient.email,
+          subject: args.subject,
+          html,
+          text,
+          headers,
+          replyTo: args.replyTo,
+        },
         {
           source: 'event',
           sourceId: args.event._id as string,
