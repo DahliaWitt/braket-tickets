@@ -9,7 +9,6 @@ import {formatEventEndTimeSuffix} from './event-date-format';
  */
 @Pipe({
   name: 'eventEndTime',
-  standalone: true,
 })
 export class EventEndTimePipe implements PipeTransform {
   transform(

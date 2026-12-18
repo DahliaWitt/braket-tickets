@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {BraToastComponent} from './toast.component';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {toast} from 'ngx-sonner';
 import {vi} from 'vitest';
 
@@ -17,7 +16,6 @@ describe('BraToastComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [BraToastComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(BraToastComponent);

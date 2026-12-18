@@ -4,7 +4,6 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {
   createMockConvexClient,
@@ -32,7 +31,6 @@ describe('EventsService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         EventsService,
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: {}}, // Minimal mock

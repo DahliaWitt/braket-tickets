@@ -8,7 +8,6 @@ import {
   type PaginationOptions,
   type PaginationResult,
 } from 'convex/server';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   CONVEX,
   injectQuery,
@@ -170,10 +169,7 @@ describe('convex-angular primitives', () => {
         ConnectionHostComponent,
         ClientHostComponent,
       ],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: CONVEX, useValue: mockConvex},
-      ],
+      providers: [{provide: CONVEX, useValue: mockConvex}],
     });
   });
 

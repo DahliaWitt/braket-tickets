@@ -1,9 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {
-  provideZonelessChangeDetection,
-  signal,
-  type WritableSignal,
-} from '@angular/core';
+import {signal, type WritableSignal} from '@angular/core';
 import {
   ActivatedRoute,
   Router,
@@ -61,7 +57,6 @@ describe('CompleteSocialSignupComponent', () => {
     await TestBed.configureTestingModule({
       imports: [CompleteSocialSignupComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: ActivatedRoute, useValue: createActivatedRoute(queryParams)},
         {provide: AuthService, useValue: authServiceMock},

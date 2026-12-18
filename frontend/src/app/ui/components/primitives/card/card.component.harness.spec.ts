@@ -3,7 +3,6 @@ import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {ComponentHarness, type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ZardCardComponent} from './card.component';
 import {ZardCardComponentHarness} from './card.component.harness';
 
@@ -80,7 +79,6 @@ describe('ZardCardComponentHarness', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CardHarnessHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CardHarnessHostComponent);

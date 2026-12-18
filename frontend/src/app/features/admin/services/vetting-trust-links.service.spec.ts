@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach} from 'vitest';
 import {VettingTrustLinksService} from '@/features/admin/services/vetting-trust-links.service';
 import {CONVEX} from 'convex-angular';
@@ -19,7 +18,6 @@ describe('VettingTrustLinksService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         VettingTrustLinksService,
         {provide: CONVEX, useValue: convexMock},
       ],

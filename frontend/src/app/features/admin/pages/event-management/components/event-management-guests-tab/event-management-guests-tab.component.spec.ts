@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {of} from 'rxjs';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -99,7 +98,6 @@ describe('EventManagementGuestsTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementGuestsTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: BraDialogService, useValue: dialogServiceMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},

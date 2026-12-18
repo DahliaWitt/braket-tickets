@@ -1,5 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {Component, provideZonelessChangeDetection} from '@angular/core';
+import {Component} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
 import {BraDatePickerComponent} from './date-picker.component';
@@ -45,7 +45,6 @@ describe('BraDatePickerComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BraDatePickerComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(BraDatePickerComponent);
@@ -155,6 +154,17 @@ describe('BraDatePickerComponent', () => {
 
     vi.runAllTimers();
     expect(resetSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not reset calendar navigation when the popover closes before it renders', () => {
+    vi.useFakeTimers();
+    const resetSpy = setCalendarStub();
+
+    getApi().onPopoverVisibilityChange(true);
+    getApi().onPopoverVisibilityChange(false);
+    vi.runAllTimers();
+
+    expect(resetSpy).not.toHaveBeenCalled();
   });
 
   it('should not reset calendar navigation when popover stays hidden', () => {

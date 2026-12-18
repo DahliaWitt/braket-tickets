@@ -1,5 +1,4 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   ActivatedRoute,
   Router,
@@ -62,7 +61,6 @@ describe('LoginComponent invite handoff', () => {
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         provideRouter([]),

@@ -3,12 +3,7 @@ import {OverlayContainer, OverlayModule} from '@angular/cdk/overlay';
 import type {ConnectedPosition} from '@angular/cdk/overlay';
 import {PortalModule} from '@angular/cdk/portal';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
@@ -95,7 +90,6 @@ describe('ZardPopoverDirective', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);

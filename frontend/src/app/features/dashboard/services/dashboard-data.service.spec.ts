@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {
   DashboardDataService,
@@ -178,7 +178,6 @@ describe('DashboardDataService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         DashboardDataService,
         {provide: AuthService, useValue: authServiceMock},
         {provide: EventsService, useValue: eventsServiceMock},

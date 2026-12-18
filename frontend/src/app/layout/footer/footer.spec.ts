@@ -4,7 +4,6 @@ import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {FooterComponent} from './footer';
 import {FooterHarness} from './footer.harness';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
@@ -36,7 +35,6 @@ describe('FooterComponent', () => {
     await TestBed.configureTestingModule({
       imports: [FooterHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: FeedbackService, useValue: feedbackServiceMock},
         {provide: BraToastService, useValue: toastMock},

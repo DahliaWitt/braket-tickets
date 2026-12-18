@@ -2,7 +2,7 @@ import {describe, it, expect} from 'vitest';
 import {vi} from 'vitest';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {NotFoundComponent} from './not-found.component';
 import {NotFoundComponentHarness} from './not-found.component.harness';
@@ -27,7 +27,6 @@ describe('NotFoundComponent', () => {
     await TestBed.configureTestingModule({
       imports: [NotFoundComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: 'dashboard', component: NotFoundComponent}]),
         {provide: AuthService, useValue: authServiceSpy},
         {provide: CONVEX, useValue: convexMock},

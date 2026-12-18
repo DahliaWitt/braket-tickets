@@ -1,4 +1,4 @@
-import { ApplicationInitStatus, provideZonelessChangeDetection } from '@angular/core';
+import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EVENT_MANAGER_PLUGINS } from '@angular/platform-browser';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -16,7 +16,6 @@ describe('provideBra', () => {
   it('registers custom event manager plugins', () => {
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         provideBra(),
         { provide: BraDarkMode, useValue: {} as BraDarkMode },
       ],
@@ -32,7 +31,6 @@ describe('provideBra', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         provideBra(),
         {
           provide: BraDarkMode,

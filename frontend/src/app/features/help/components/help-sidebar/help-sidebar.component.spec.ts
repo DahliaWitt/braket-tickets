@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {By} from '@angular/platform-browser';
 import {describe, it, expect, beforeEach} from 'vitest';
@@ -61,7 +61,6 @@ describe('HelpSidebarComponent', () => {
     await TestBed.configureTestingModule({
       imports: [HelpSidebarComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {
           provide: AuthService,

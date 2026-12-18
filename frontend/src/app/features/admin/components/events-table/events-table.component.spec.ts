@@ -7,7 +7,6 @@ import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/
 import {EventsService} from '@/features/admin/services/events.service';
 import {CONVEX} from 'convex-angular';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {Router} from '@angular/router';
 import {of} from 'rxjs';
 import {type FunctionReturnType} from 'convex/server';
@@ -95,7 +94,6 @@ describe('AdminEventsTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminEventsTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: EventsService, useValue: eventsServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},

@@ -9,7 +9,7 @@ import {PublicCommunitiesService} from '@/core/services/public-communities.servi
 import {PublicEventsService} from '@/core/services/public-events.service';
 import {CONVEX} from 'convex-angular';
 import {Router, provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect} from 'vitest';
 import {
   createMockConvexClient,
@@ -98,7 +98,6 @@ async function configure(
   await TestBed.configureTestingModule({
     imports: [LandingComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceSpy},
       {

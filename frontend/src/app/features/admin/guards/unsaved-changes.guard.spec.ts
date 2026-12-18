@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { type ActivatedRouteSnapshot, type RouterStateSnapshot } from '@angular/router';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
@@ -20,7 +20,6 @@ describe('unsavedChangesGuard', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         { provide: BraAlertDialogService, useValue: mockDialogService },
       ],
     });

@@ -1,6 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ActivatedRoute, provideRouter, Router} from '@angular/router';
 import {describe, it, expect, vi} from 'vitest';
 import {CommunitySelectorComponent} from './community-selector.component';
@@ -127,7 +126,6 @@ async function setup(options: {
   await TestBed.configureTestingModule({
     imports: [CommunitySelectorComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([{path: '**', children: []}]),
       {provide: CommunityContextService, useValue: ctxMock},
       {provide: AuthService, useValue: authServiceMock},

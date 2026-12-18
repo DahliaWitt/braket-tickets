@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
@@ -60,7 +59,6 @@ describe('EventManagementResaleTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementResaleTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: ResaleService, useValue: resaleServiceMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},

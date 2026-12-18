@@ -1,9 +1,4 @@
-import {
-  EnvironmentInjector,
-  Injectable,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {EnvironmentInjector, Injectable, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {CONVEX, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
@@ -49,11 +44,7 @@ describe('injectScopedQuery', () => {
     }
 
     TestBed.configureTestingModule({
-      providers: [
-        provideZonelessChangeDetection(),
-        HostService,
-        {provide: CONVEX, useValue: convexMock},
-      ],
+      providers: [HostService, {provide: CONVEX, useValue: convexMock}],
     });
 
     const host = TestBed.inject(HostService);
@@ -444,10 +435,7 @@ describe('injectScopedQuery', () => {
     convexMock.client.onUpdate = convexMock.onUpdate;
 
     TestBed.configureTestingModule({
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: CONVEX, useValue: convexMock},
-      ],
+      providers: [{provide: CONVEX, useValue: convexMock}],
     });
 
     const envInjector = TestBed.inject(EnvironmentInjector);

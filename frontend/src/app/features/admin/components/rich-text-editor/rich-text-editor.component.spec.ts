@@ -1,10 +1,5 @@
 import '../../../../../test-setup';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {describe, it, expect, vi} from 'vitest';
@@ -74,7 +69,6 @@ async function setup(
 ): Promise<Setup> {
   await TestBed.configureTestingModule({
     imports: [TestHostComponent],
-    providers: [provideZonelessChangeDetection()],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(TestHostComponent);

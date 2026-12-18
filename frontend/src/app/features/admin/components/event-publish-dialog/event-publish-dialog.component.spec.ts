@@ -1,5 +1,4 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {vi, describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {
@@ -51,10 +50,7 @@ describe('EventPublishDialogComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [EventPublishDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: CONVEX, useValue: makeConvexClientMock()},
-      ],
+      providers: [{provide: CONVEX, useValue: makeConvexClientMock()}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(EventPublishDialogComponent);

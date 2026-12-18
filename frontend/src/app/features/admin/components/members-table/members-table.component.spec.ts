@@ -11,7 +11,6 @@ import {ApplicationsService} from '@/features/vetting/services/applications.serv
 import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, type Mock} from 'vitest';
 import {type BraDialogOptions} from '@ui/components/composites/dialog/dialog.component';
 import {
@@ -165,7 +164,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -265,7 +263,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -338,7 +335,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -427,7 +423,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: paginationMock},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -713,7 +708,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -764,7 +758,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -847,7 +840,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -915,7 +907,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -1047,7 +1038,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},

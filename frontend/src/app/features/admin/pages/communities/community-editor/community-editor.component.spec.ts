@@ -1,10 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ActivatedRoute,
@@ -84,7 +79,6 @@ describe('AdminCommunityEditorComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminCommunityEditorComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {path: 'admin/communities', component: CommunitiesRouteStubComponent},
         ]),

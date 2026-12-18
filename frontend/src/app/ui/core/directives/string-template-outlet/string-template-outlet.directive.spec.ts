@@ -6,7 +6,6 @@ import {
   signal,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   BraStringTemplateOutletDirective,
   type BraStringTemplateOutletContext,
@@ -39,7 +38,6 @@ describe('BraStringTemplateOutletDirective', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);

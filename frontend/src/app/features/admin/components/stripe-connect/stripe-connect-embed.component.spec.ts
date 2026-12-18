@@ -11,7 +11,6 @@ import {describe, it, expect, vi, beforeEach, type Mock} from 'vitest';
 import {
   Component,
   ChangeDetectionStrategy,
-  provideZonelessChangeDetection,
   computed,
   signal,
 } from '@angular/core';
@@ -112,7 +111,6 @@ async function setup(
   await TestBed.configureTestingModule({
     imports: [DynamicHostComponent],
     providers: [
-      provideZonelessChangeDetection(),
       {provide: CONVEX, useValue: convexMock},
       {provide: BraDarkMode, useValue: darkModeStub},
     ],

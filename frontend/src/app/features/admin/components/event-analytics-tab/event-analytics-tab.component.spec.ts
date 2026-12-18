@@ -4,7 +4,6 @@ import {
   TestBed,
   DeferBlockBehavior,
 } from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {expect, describe, it, vi, afterEach} from 'vitest';
 import {patchChartHostDimensions} from '@/features/admin/pages/event-management/components/testing/chart-options.fixture';
@@ -85,7 +84,6 @@ describe('EventAnalyticsTabComponent', () => {
       imports: [EventAnalyticsTabComponent],
       deferBlockBehavior,
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AuthService,
           useValue: {userRole: () => 'community_admin'},

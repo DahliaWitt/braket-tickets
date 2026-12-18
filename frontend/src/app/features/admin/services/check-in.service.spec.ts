@@ -1,6 +1,5 @@
 import {DOCUMENT} from '@angular/common';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {CONVEX} from 'convex-angular';
 import {
   afterEach,
@@ -64,7 +63,6 @@ describe('CheckInService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         CheckInService,
         {provide: WEB_HAPTICS_CTOR, useValue: MockWebHaptics},
         {provide: CONVEX, useValue: convexClientMock},

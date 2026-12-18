@@ -1,5 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   ActivatedRoute,
   Router,
@@ -72,7 +72,6 @@ describe('ConfirmSocialSigninComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmSocialSigninComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: ActivatedRoute, useValue: createActivatedRoute(queryParams)},
         {provide: AuthService, useValue: authServiceMock},

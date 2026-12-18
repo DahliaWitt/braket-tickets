@@ -1,10 +1,5 @@
 import {describe, it, expect, beforeEach, vi, afterEach} from 'vitest';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  input,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, input} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
@@ -70,7 +65,6 @@ describe('StripePaymentComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -193,10 +187,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
 
     await TestBed.configureTestingModule({
       imports: [StripePaymentComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: STRIPE_JS_LOADER, useValue: loadStripeMock},
-      ],
+      providers: [{provide: STRIPE_JS_LOADER, useValue: loadStripeMock}],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(StripePaymentComponent);
@@ -279,10 +270,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
   it('does not load Stripe.js from the network in mock payment mode', async () => {
     await TestBed.configureTestingModule({
       imports: [StripePaymentComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: STRIPE_JS_LOADER, useValue: loadStripeMock},
-      ],
+      providers: [{provide: STRIPE_JS_LOADER, useValue: loadStripeMock}],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(StripePaymentComponent);
@@ -317,7 +305,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [StripePaymentComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(StripePaymentComponent);
@@ -414,7 +401,6 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     const Host = createFailingFetcherHost(fetcher);
     await TestBed.configureTestingModule({
       imports: [Host],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(Host);
