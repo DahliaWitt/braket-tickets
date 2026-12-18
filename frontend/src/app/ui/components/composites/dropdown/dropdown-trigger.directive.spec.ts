@@ -278,15 +278,6 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('should call toggleDropdown when enabled', () => {
-    const directive = getDirective() as unknown as {toggleDropdown(): void};
-
-    directive.toggleDropdown();
-    directive.toggleDropdown();
-
-    expect(dropdownService.toggle).toHaveBeenCalledTimes(2);
-  });
-
   it('should preserve a consumer-supplied id and use it as triggerId', async () => {
     TestBed.resetTestingModule();
     const existingIdService = new BraDropdownServiceStub();

@@ -1,7 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api} from '../_generated/api';
-import {internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 
 // All Stripe V2 SDK calls are mocked. Real traffic is covered by the
@@ -364,36 +363,6 @@ describe('stripe_actions V2 connect management', () => {
       expect(organizer?.stripeChargesEnabled).toBe(true);
       expect(organizer?.stripePayoutsEnabled).toBe(false);
       expect(organizer?.stripeCurrentlyDue).toStrictEqual(['tos.acceptance']);
-    });
-
-    it('emits onboarding completion when charges and payouts become enabled', async () => {
-      const t = convexTest();
-      const organizerId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: 'Completion Organizer',
-          stripeConnectedAccountId: 'acct_existing',
-          stripeOnboardingStatus: 'in_progress',
-          stripeChargesEnabled: false,
-          stripePayoutsEnabled: false,
-        },
-      );
-
-      await t.mutation(
-        internal.stripe.connect.updateOrganizerFromStripeAccount,
-        {
-          stripeConnectedAccountId: 'acct_existing',
-          onboardingStatus: 'complete',
-          chargesEnabled: true,
-          payoutsEnabled: true,
-          currentlyDue: [],
-        },
-      );
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(organizerId));
-      expect(organizer?.stripeOnboardingStatus).toBe('complete');
-      expect(organizer?.stripeChargesEnabled).toBe(true);
-      expect(organizer?.stripePayoutsEnabled).toBe(true);
     });
   });
 

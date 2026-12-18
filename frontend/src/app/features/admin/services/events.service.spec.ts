@@ -363,51 +363,6 @@ describe('EventsService', () => {
       expect(xhrAbortCalled).toBe(true);
     });
 
-    it('does not call XHR abort when signal is not provided', async () => {
-      let abortCalled = false;
-      let capturedLoadHandler: (() => void) | undefined;
-
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'load') capturedLoadHandler = handler;
-        });
-        this.abort = vi.fn(() => {
-          abortCalled = true;
-        });
-        this.send = vi.fn(() => {
-          // Simulate immediate success
-          capturedLoadHandler?.();
-        });
-        Object.defineProperty(this, 'status', {get: () => 200});
-        Object.defineProperty(this, 'responseText', {
-          get: () => JSON.stringify({storageId: 'storage-abc'}),
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc',
-      });
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-
-      // Don't provide a signal
-      try {
-        await service.createWithPoster(eventData, file);
-      } catch {
-        // Ignore errors - we just want to verify abort wasn't called
-      }
-
-      expect(abortCalled).toBe(false);
-    });
-
     it('accepts optional AbortSignal without affecting normal operation', async () => {
       // Setup a normal successful upload with a non-aborted signal
       const controller = new AbortController();

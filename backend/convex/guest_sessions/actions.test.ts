@@ -664,5 +664,9 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       eventId: 'event_1' as Id<'events'>,
     });
     expect(result.sessionToken).toBeTruthy();
+    expect(mockCtx.runQuery).toHaveBeenCalledWith(
+      internal.guest_sessions.core.getResumeTargetByEmail,
+      expect.objectContaining({email: 'courtesy-throws@example.com'}),
+    );
   });
 });

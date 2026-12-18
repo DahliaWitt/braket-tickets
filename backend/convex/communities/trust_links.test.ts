@@ -237,7 +237,7 @@ describe('trust_links', () => {
         trustingOrganizerId,
         trustedOrganizerId,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/unauthorized|permission|not authorized/i);
   });
 
   it('reports direct trust for direct members', async () => {

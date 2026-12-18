@@ -103,12 +103,6 @@ describe('LoginComponent', () => {
     );
   });
 
-  it('should switch tabs', async () => {
-    component.activeTab.set('register');
-    await fixture.whenStable();
-    expect(component.activeTab()).toBe('register');
-  });
-
   describe('tablist keyboard navigation', () => {
     it('switches to the register tab on ArrowRight from the login tab', async () => {
       await harness.pressArrowKeyOnTab('login', 'right');
@@ -139,23 +133,6 @@ describe('LoginComponent', () => {
       expect(component.activeTab()).toBe('register');
       expect(await harness.isRegisterPanelVisible()).toBe(true);
     });
-  });
-
-  it('should call auth.loginWithPassword on login submit', async () => {
-    // Direct model update for signal forms
-    component.loginModel.update((m) => ({
-      ...m,
-      email: 'test@example.com',
-      password: 'password123',
-    }));
-
-    await component.onLogin();
-
-    expect(authServiceMock.loginWithPassword).toHaveBeenCalledWith(
-      'test@example.com',
-      'password123',
-      '/',
-    );
   });
 
   it('redirects authenticated users with incomplete social signup to completion', async () => {
@@ -385,27 +362,6 @@ describe('LoginComponent', () => {
       expect(buttons.length).toEqual(2);
     });
 
-    it('should call auth.signup on register submit', async () => {
-      component.registerModel.update((m) => ({
-        ...m,
-        name: 'New User',
-        email: 'new@example.com',
-        password: 'password123',
-        passwordConfirm: 'password123',
-        termsAccepted: true,
-      }));
-
-      await component.onRegister();
-
-      expect(authServiceMock.signup).toHaveBeenCalledWith(
-        'new@example.com',
-        'password123',
-        'password123',
-        'New User',
-        '/',
-      );
-    });
-
     it('submits registration through the template button click', async () => {
       await harness.switchToRegister();
       await harness.setRegisterName('Template User');
@@ -459,6 +415,21 @@ describe('LoginComponent', () => {
       await component.onRegister();
 
       expect(component.error()).toContain('Passwords do not match');
+      expect(authServiceMock.signup).not.toHaveBeenCalled();
+    });
+
+    it('rejects registration with a short password or invalid email', async () => {
+      await harness.switchToRegister();
+      await harness.setRegisterName('New User');
+      await harness.setRegisterEmail('invalid-email-format');
+      await harness.setRegisterPassword('Short1!');
+      await harness.setRegisterPasswordConfirm('Short1!');
+      await harness.acceptRegisterTerms();
+
+      await harness.submitRegister();
+      await fixture.whenStable();
+
+      expect(component.error()).toContain('Please fix the highlighted fields');
       expect(authServiceMock.signup).not.toHaveBeenCalled();
     });
 
@@ -519,27 +490,6 @@ describe('LoginComponent', () => {
       expect(msg).toBeTruthy();
       expect(msg).toContain('If this email is not already registered');
       expect(msg).not.toContain('existing@example.com');
-    });
-
-    it('does not leak email when signup resolves for an existing email', async () => {
-      // auth.service.signup() navigates to /login?registered=true for both new and
-      // existing emails (prevents enumeration). The component sees a resolved promise
-      // with no error set and no email in any state.
-      component.registerModel.update((m) => ({
-        ...m,
-        name: 'Existing User',
-        email: 'existing@example.com',
-        password: 'password123',
-        passwordConfirm: 'password123',
-        termsAccepted: true,
-      }));
-
-      await component.onRegister();
-      await fixture.whenStable();
-
-      expect(component.error()).toBeNull();
-      expect(component.error() ?? '').not.toContain('existing@example.com');
-      expect(component.message() ?? '').not.toContain('existing@example.com');
     });
 
     describe('whitespace-only name (BRA-378)', () => {

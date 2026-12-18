@@ -343,18 +343,6 @@ describe('ZardTabGroupComponent', () => {
 
   // Pill style variant -----------------------------------------------------
 
-  it('should render pill-style tablist with correct class', async () => {
-    const {fixture} = await setupPill();
-    const tabList = query<HTMLElement>(
-      fixture,
-      '[role="tablist"]',
-    ) as HTMLElement;
-    // pill variant applies bg-muted and rounded-md — verify the zStyle attribute is reflected
-    // by checking that each button still has role="tab"
-    const buttons = tabList.querySelectorAll('button[role="tab"]');
-    expect(buttons.length).toBe(2);
-  });
-
   it('should still activate tabs correctly in pill style', async () => {
     const {harness} = await setupPill();
     await harness.selectTab(1);

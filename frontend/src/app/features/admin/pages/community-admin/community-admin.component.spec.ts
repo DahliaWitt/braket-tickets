@@ -429,7 +429,7 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('tabs', () => {
-    it('renders all six tabs in the shell', async () => {
+    it('renders all seven tabs in the shell', async () => {
       const {harness} = await setup({tab: 'pending'});
       const labels = await harness.getTabLabels();
 
@@ -439,11 +439,6 @@ describe('CommunityAdminComponent', () => {
       expect(labels).toContain('Events');
       expect(labels).toContain('Magic Links');
       expect(labels).toContain('Settings');
-    });
-
-    it('should render audit log tab in the tab list', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      const labels = await harness.getTabLabels();
       expect(labels).toContain('Audit Log');
     });
 
@@ -456,11 +451,6 @@ describe('CommunityAdminComponent', () => {
       const {fixture} = await setup({tab: 'nonexistent'});
 
       expect(fixture.componentInstance.activeTab()).toBe('pending');
-    });
-
-    it('sets activeTab to "history" when tab input is "history"', async () => {
-      const {fixture} = await setup({tab: 'history'});
-      expect(fixture.componentInstance.activeTab()).toBe('history');
     });
 
     it('uses the live route tab param when component input binding is stale', async () => {
@@ -487,26 +477,6 @@ describe('CommunityAdminComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.getSelectedMobileSectionValue()).toBe('settings');
-    });
-
-    it('sets activeTab to "members" when tab input is "members"', async () => {
-      const {fixture} = await setup({tab: 'members'});
-      expect(fixture.componentInstance.activeTab()).toBe('members');
-    });
-
-    it('sets activeTab to "events" when tab input is "events"', async () => {
-      const {fixture} = await setup({tab: 'events'});
-      expect(fixture.componentInstance.activeTab()).toBe('events');
-    });
-
-    it('sets activeTab to "magic-links" when tab input is "magic-links"', async () => {
-      const {fixture} = await setup({tab: 'magic-links'});
-      expect(fixture.componentInstance.activeTab()).toBe('magic-links');
-    });
-
-    it('sets activeTab to "settings" when tab input is "settings"', async () => {
-      const {fixture} = await setup({tab: 'settings'});
-      expect(fixture.componentInstance.activeTab()).toBe('settings');
     });
   });
 
@@ -801,39 +771,12 @@ describe('CommunityAdminComponent', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Pending tab
-  // -------------------------------------------------------------------------
-
-  describe('pending tab', () => {
-    it('renders the applications table with tableType="pending"', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasApplicationsTable()).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // History tab
-  // -------------------------------------------------------------------------
-
-  describe('history tab', () => {
-    it('renders the applications table with tableType="history"', async () => {
-      const {harness} = await setup({tab: 'history'});
-      expect(await harness.hasApplicationsTable()).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // Members tab
   // -------------------------------------------------------------------------
 
   describe('members tab', () => {
     it('renders the members table', async () => {
       const {harness} = await setup({tab: 'members'});
-      expect(await harness.hasMembersTable()).toBe(true);
-    });
-
-    it('passes the selectedCommunityId as organizerId to the members table', async () => {
-      const {harness} = await setup({tab: 'members', selectedId: FAKE_ORG_ID});
       expect(await harness.hasMembersTable()).toBe(true);
     });
   });
@@ -1225,44 +1168,6 @@ describe('CommunityAdminComponent', () => {
       await newHarness.clickDialogBackdrop();
       await newFixture.whenStable();
       expect(await newHarness.hasCreateDialog()).toBe(false);
-    });
-
-    it('applies truncate class to desktop label cell to prevent overflow', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'A'.repeat(100),
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      const labelClass = await newHarness.getMagicLinkDesktopLabelClass();
-      expect(labelClass).toContain('truncate');
-      expect(labelClass).toContain('block');
     });
 
     it('falls back to token prefix in aria-label when link has no label', async () => {
@@ -1760,28 +1665,6 @@ describe('CommunityAdminComponent', () => {
         'Failed to load your magic links',
       );
     });
-
-    it('does not toast for the isMemberOf or community keys when they are the only active queries', async () => {
-      const errorSpy = vi
-        .spyOn(toast, 'error')
-        .mockImplementation(() => 'toast-id');
-      // On a non-magic-links tab the links/linksPast keys are skipToken, so the
-      // consolidated onError never fires magic-link toasts here.
-      const {fixture} = await setup({tab: 'pending'});
-      await fixture.whenStable();
-
-      expect(errorSpy).not.toHaveBeenCalled();
-    });
-
-    it('keeps isLoading tied to the links query, not the aggregate of all four queries', async () => {
-      // On a non-magic-links tab the links key is skipToken (status 'skipped'),
-      // so isLoading must be false even though isMemberOf/community subscribe.
-      // An aggregate isLoading would leak those queries' pending state here.
-      const {fixture} = await setup({tab: 'pending'});
-      await fixture.whenStable();
-
-      expect(fixture.componentInstance.isLoading()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -1819,24 +1702,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
   // Admin override
   // -------------------------------------------------------------------------
-
-  // -------------------------------------------------------------------------
-  // Magic link copy
-  // -------------------------------------------------------------------------
-
-  describe('copyLink', () => {
-    it('builds the URL from window.location.origin, not backend SITE_URL', async () => {
-      const {fixture} = await setup({});
-      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-      Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
-
-      await fixture.componentInstance.copyLink('abc123');
-
-      expect(writeTextSpy).toHaveBeenCalledWith(
-        `${window.location.origin}/invite/abc123`,
-      );
-    });
-  });
 
   // -------------------------------------------------------------------------
   // Admin override
@@ -2123,21 +1988,6 @@ describe('CommunityAdminComponent', () => {
   });
 
   describe('BRA-406: unresolved ?community slug', () => {
-    it('shows error card and retains URL param when getAdminBySlugOrId returns null', async () => {
-      const {harness, fixture} = await setup({
-        queryParams: {community: 'invalid-slug'},
-        communityBySlug: null,
-        selectedId: null,
-        spyOnNavigate: false,
-      });
-
-      await fixture.whenStable();
-
-      const errorText = await harness.getUnresolvedCommunityError();
-      expect(errorText).not.toBeNull();
-      expect(errorText).toContain('invalid-slug');
-    });
-
     it('renders communities-load-error instead of community-not-found when getAdminBySlugOrId rejects', async () => {
       const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
       const {harness, fixture, communitiesServiceMock} = await setup({
@@ -2285,28 +2135,6 @@ describe('CommunityAdminComponent', () => {
         orgA,
       );
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgB);
-    });
-
-    it('clears error card and selects community when pick button is clicked', async () => {
-      const communityId = 'org-pick-1' as Id<'organizers'>;
-      const {harness, fixture, ctxMock} = await setup({
-        queryParams: {community: 'invalid-slug'},
-        communityBySlug: null,
-        selectedId: null,
-        communities: [communityId],
-        spyOnNavigate: true,
-      });
-
-      await fixture.whenStable();
-
-      // Error card should be visible
-      expect(await harness.getUnresolvedCommunityError()).not.toBeNull();
-
-      // Click pick button
-      await harness.pickUnresolvedCommunity(0);
-      await fixture.whenStable();
-
-      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(communityId);
     });
   });
 

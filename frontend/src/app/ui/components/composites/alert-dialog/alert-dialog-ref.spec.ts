@@ -196,18 +196,18 @@ describe('BraAlertDialogRef', () => {
     expect(harness.overlayRef.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('should swallow overlay dispose errors', async () => {
+  it('should swallow overlay dispose errors and still complete teardown', async () => {
     vi.useFakeTimers();
     const harness = createRefHarness();
     harness.overlayRef.dispose.mockImplementation(() => {
       throw new Error('already disposed');
     });
 
-    await expect(
-      (async () => {
-        harness.dialogRef.close();
-        await vi.runAllTimersAsync();
-      })(),
-    ).resolves.toBeUndefined();
+    expect(harness.outsidePointerEvents$.observed).toBe(true);
+    harness.dialogRef.close();
+    await vi.runAllTimersAsync();
+
+    expect(harness.overlayRef.dispose).toHaveBeenCalledTimes(1);
+    expect(harness.outsidePointerEvents$.observed).toBe(false);
   });
 });
