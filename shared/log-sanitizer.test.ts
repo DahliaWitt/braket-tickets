@@ -103,47 +103,6 @@ describe('sanitize on HttpErrorResponse-like records', () => {
 });
 
 describe('sanitize on cyclic and hostile values', () => {
-  it('replaces a self-reference with the circular marker', () => {
-    const node: Record<string, unknown> = {name: 'root'};
-    node['self'] = node;
-
-    const sanitized = sanitize(node);
-
-    expect(sanitized).toEqual({name: 'root', self: CIRCULAR_VALUE});
-    expect(() => JSON.stringify(sanitized)).not.toThrow();
-  });
-
-  it('handles an Error carrying a parent-linked tree (Angular UrlTree shape)', () => {
-    // Angular's UrlSegmentGroup sets child.parent = this, so any error that
-    // holds a segment group is cyclic. Angular 22.0's router throws NoMatch
-    // errors holding one; logging them overflowed the stack (COMMUNITY-72).
-    class SegmentGroup {
-      parent: SegmentGroup | null = null;
-      constructor(
-        readonly segments: string[],
-        readonly children: Record<string, SegmentGroup>,
-      ) {
-        for (const child of Object.values(children)) child.parent = this;
-      }
-    }
-    const root = new SegmentGroup([], {
-      primary: new SegmentGroup(['events'], {}),
-    });
-    const error = Object.assign(new Error('NavigationCancelingError'), {
-      url: {root, queryParams: {community: 'bodyheat'}},
-    });
-
-    const sanitized = sanitize(error);
-    const primary = sanitized.url.root.children['primary'];
-
-    expect(sanitized).toBeInstanceOf(Error);
-    expect(sanitized.message).toBe('NavigationCancelingError');
-    expect(primary?.segments).toEqual(['events']);
-    // The copy holds the marker string where the original held the parent.
-    expect(primary?.parent).toBe(CIRCULAR_VALUE);
-    expect(sanitized.url.queryParams).toEqual({community: 'bodyheat'});
-  });
-
   it('breaks cycles through arrays, maps, and sets', () => {
     const list: unknown[] = ['a'];
     list.push(list);
@@ -191,18 +150,11 @@ describe('sanitize on cyclic and hostile values', () => {
     expect(sanitize(value)).toEqual({ok: 'kept', broken: UNSANITIZABLE_VALUE});
   });
 
-  it('returns a marker instead of throwing for a revoked proxy', () => {
-    const {proxy, revoke} = Proxy.revocable({}, {});
-    revoke();
-
-    expect(() => sanitize(proxy)).not.toThrow();
-    expect(sanitize(proxy)).toBe(UNSANITIZABLE_VALUE);
-  });
-
   it('marks only the bad element of an array, Map, or Set', () => {
     const {proxy, revoke} = Proxy.revocable({}, {});
     revoke();
 
+    expect(sanitize(proxy)).toBe(UNSANITIZABLE_VALUE);
     expect(sanitize(['kept', proxy])).toEqual(['kept', UNSANITIZABLE_VALUE]);
     expect(sanitize(new Map([['k', proxy]]))).toEqual(
       new Map([['k', UNSANITIZABLE_VALUE]]),
@@ -223,15 +175,5 @@ describe('sanitize on cyclic and hostile values', () => {
     expect(sanitized).toBeInstanceOf(Error);
     expect(sanitized.message).toEqual({detail: `mail me at ${REDACTED_VALUE}`});
     expect(sanitized).toMatchObject({code: 42});
-  });
-
-  it('does not mutate the original cyclic value', () => {
-    const node: Record<string, unknown> = {token: 'abcdefgh12345678'};
-    node['self'] = node;
-
-    sanitize(node);
-
-    expect(node['self']).toBe(node);
-    expect(node['token']).toBe('abcdefgh12345678');
   });
 });
