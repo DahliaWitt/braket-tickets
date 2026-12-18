@@ -36,7 +36,7 @@
     "check:realtime": "rg -n \"client\\\\.onUpdate\\\\(\" src/app -g \"*.ts\" -g \"!src/app/core/services/convex-signals.ts\" -g \"!src/app/core/services/convex.service.ts\"; test $? -eq 1"
   },
   "private": true,
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "@angular/cdk": "^22.3.3",
     "@angular/common": "^22.3.3",

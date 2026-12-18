@@ -75,5 +75,5 @@
     "vitest": "catalog:",
     "vitest-mock-extended": "^6.0.0"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.29.0"
 }
