@@ -1160,7 +1160,14 @@ export function refundConfirmationTemplate(args: {
   currency: 'USD';
   ticketsRefunded: number;
   ticketsRemaining: number;
+  /** Subject scope: "refund" vs "partial refund". */
   isFullRefund: boolean;
+  /**
+   * Every cent of the order is back. Separate from `isFullRefund`: a seller
+   * whose tickets sold on resale has no tickets left, but kept-fee money
+   * never came back, so "fully refunded" would be false.
+   */
+  isOrderFullyRefunded: boolean;
   isFreeOrder: boolean;
   supportEmail?: string;
 }): {subject: string; html: string} {
@@ -1263,11 +1270,13 @@ export function refundConfirmationTemplate(args: {
 
   // Scope in plain words instead of a "(partial refund)" label: say what it
   // means for the rest of the order.
-  const scopeLine = args.isFullRefund
+  const scopeLine = args.isOrderFullyRefunded
     ? 'Your order is now fully refunded.'
-    : args.ticketsRefunded > 0 && someTicketsRemain
-      ? remainingTicketsLine
-      : 'The rest of your order is unchanged.';
+    : !someTicketsRemain
+      ? ''
+      : args.ticketsRefunded > 0
+        ? remainingTicketsLine
+        : 'The rest of your order is unchanged.';
 
   const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
@@ -1279,9 +1288,13 @@ export function refundConfirmationTemplate(args: {
       <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
           ${ticketsLine}
       </p>
-      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+      ${
+        scopeLine
+          ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
           ${scopeLine}
-      </p>
+      </p>`
+          : ''
+      }
       ${eventDetailsBlock}
       ${settlementLine}
       ${supportBlock}

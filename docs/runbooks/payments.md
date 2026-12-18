@@ -286,7 +286,8 @@ do not go through this handler and send no refund confirmation.
   of Stripe's cumulative total and the ledger total) reaches the order
   amount, even if a checked-in ticket survives. The ticket test covers
   resellers, whose kept resale fee means the money never reaches the order
-  amount.
+  amount. The body only says "Your order is now fully refunded" when the
+  money really is all back, so a reseller's last-ticket refund omits it.
 - Delivery uses `source: 'refund'` with a
   `sourceId: {orderId}:{refundKey}-tickets-{N}` discriminator. `refundKey`
   is the Stripe refund id, or `zero-ledger-{L}` when there is none (L is the

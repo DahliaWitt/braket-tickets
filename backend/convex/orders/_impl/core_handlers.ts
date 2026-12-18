@@ -1206,6 +1206,8 @@ async function confirmAppliedRefund(
   const refundedTicketCount = orderTickets.filter((ticket) =>
     isRefundedTicketStatus(ticket.status),
   ).length;
+  const isOrderFullyRefunded =
+    order.amountCents > 0 && args.refundedTotalAfter >= order.amountCents;
   const event = await ctx.db.get('events', order.eventId);
   await sendRefundConfirmationEmail(ctx, {
     order,
@@ -1231,7 +1233,8 @@ async function confirmAppliedRefund(
     // total never reaches the order amount.
     isFullRefund:
       !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)) ||
-      (order.amountCents > 0 && args.refundedTotalAfter >= order.amountCents),
+      isOrderFullyRefunded,
+    isOrderFullyRefunded,
   });
 }
 
@@ -1269,6 +1272,7 @@ async function sendRefundConfirmationEmail(
     ticketsRefunded: number;
     ticketsRemaining: number;
     isFullRefund: boolean;
+    isOrderFullyRefunded: boolean;
   },
 ): Promise<void> {
   const {order, event} = args;
@@ -1318,6 +1322,7 @@ async function sendRefundConfirmationEmail(
       ticketsRefunded: args.ticketsRefunded,
       ticketsRemaining: args.ticketsRemaining,
       isFullRefund: args.isFullRefund,
+      isOrderFullyRefunded: args.isOrderFullyRefunded,
       isFreeOrder: order.amountCents === 0,
       supportEmail: emailReplyTo()?.[0],
     }));

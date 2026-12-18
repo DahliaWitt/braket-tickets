@@ -726,6 +726,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 2,
       ticketsRemaining: 0,
       isFullRefund: true,
+      isOrderFullyRefunded: true,
       isFreeOrder: false,
       supportEmail: 'contact@braket.gay',
     });
@@ -752,6 +753,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 1,
       ticketsRemaining: 1,
       isFullRefund: false,
+      isOrderFullyRefunded: false,
       isFreeOrder: false,
     });
 
@@ -775,6 +777,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 1,
       ticketsRemaining: 0,
       isFullRefund: true,
+      isOrderFullyRefunded: false,
       isFreeOrder: true,
     });
 
@@ -795,6 +798,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 2,
       ticketsRemaining: 3,
       isFullRefund: false,
+      isOrderFullyRefunded: false,
       isFreeOrder: true,
     });
 
@@ -816,6 +820,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 1,
       ticketsRemaining: 0,
       isFullRefund: true,
+      isOrderFullyRefunded: true,
       isFreeOrder: false,
     });
 
@@ -828,6 +833,30 @@ describe('refundConfirmationTemplate', () => {
     expect(html).not.toContain('within several business days');
   });
 
+  it('never claims a full refund when no tickets remain but money is short', () => {
+    // A resale seller: their other ticket sold (kept resale fee), and this
+    // refund cancels the last one. No tickets left, money not all back.
+    const {subject, html} = refundConfirmationTemplate({
+      event: refundEvent,
+      refundedAmountCents: 2500,
+      currency: 'USD',
+      ticketsRefunded: 1,
+      ticketsRemaining: 0,
+      isFullRefund: true,
+      isOrderFullyRefunded: false,
+      isFreeOrder: false,
+    });
+
+    expect(subject).toBe('Your refund for Warehouse Communion');
+    expect(html).toContain('$25.00 USD');
+    expect(html).toContain(
+      'Your ticket has been cancelled and can no longer be used for entry.',
+    );
+    expect(html).not.toContain('fully refunded');
+    expect(html).not.toContain('The rest of your order is unchanged.');
+    expect(html).not.toContain('still valid');
+  });
+
   it('describes money-only refunds when no tickets were cancelled', () => {
     const {html} = refundConfirmationTemplate({
       event: refundEvent,
@@ -836,6 +865,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 0,
       ticketsRemaining: 2,
       isFullRefund: false,
+      isOrderFullyRefunded: false,
       isFreeOrder: false,
     });
 
@@ -856,6 +886,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 1,
       ticketsRemaining: 0,
       isFullRefund: true,
+      isOrderFullyRefunded: true,
       isFreeOrder: false,
     });
 
@@ -876,6 +907,7 @@ describe('refundConfirmationTemplate', () => {
       ticketsRefunded: 1,
       ticketsRemaining: 1,
       isFullRefund: false,
+      isOrderFullyRefunded: false,
       isFreeOrder: false,
     });
 

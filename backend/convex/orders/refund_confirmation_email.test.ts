@@ -1228,7 +1228,7 @@ describe('refund confirmation emails', () => {
     expect(await getRefundEmails(t, sellerEmail)).toHaveLength(0);
   });
 
-  it('refunding the last ticket after a fee-bearing resale reads as a full refund', async () => {
+  it('refunding the last ticket after a fee-bearing resale is not called a full refund of the money', async () => {
     const t = convexTest();
     const sellerEmail = 'reseller-full@example.com';
     const sellerId = await createUser(t, 'Reseller Full', sellerEmail);
@@ -1284,9 +1284,12 @@ describe('refund confirmation emails', () => {
     expect(refundEmails[0]!.subject).toBe(
       'Your refund for Reseller Full Event',
     );
+    // No tickets are left, but $47.50 of $50 came back (the resale fee was
+    // kept), so the email must not say the order is fully refunded.
     expect(refundEmails[0]!.html).toContain(
-      'Your order is now fully refunded.',
+      'Your ticket has been cancelled and can no longer be used for entry.',
     );
+    expect(refundEmails[0]!.html).not.toContain('fully refunded');
   });
 
   it('genuine refunds on orders with settled resale history still email', async () => {
