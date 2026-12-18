@@ -86,12 +86,11 @@ Adding a required field to an existing table requires two deploys:
 
 ### Run the backfill with the right export path
 
-Backfills in this repo are not uniform. Before running anything, read the definition in `backend/convex/migrations.ts` and verify:
+Every backfill is a `migrations.define` (from `@convex-dev/migrations`) in `backend/convex/migrations.ts`. Before running anything, read the definition and verify:
 
 1. the exported function name
-2. supported arguments
-3. whether the function self-schedules with `ctx.scheduler.runAfter`
-4. whether it supports `dryRun`
+2. whether it runs alone or through a runner such as `runTokenDigestBackfills`
+3. any prerequisites in its notes below, such as an env var that must be set first
 
 Verified examples from the current repo:
 

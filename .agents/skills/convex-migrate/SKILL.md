@@ -11,7 +11,8 @@ Convex validates every existing document against the schema on deploy, so a narr
 
 Deploy a schema that accepts both the old and the new shape.
 
-- Keep the old field as `v.optional(...)`, and add the new field as `v.optional(...)`.
+- Removing or renaming: keep the old field as `v.optional(...)`, and add the new field as `v.optional(...)`.
+- Changing a field's type in place: widen it to `v.union(oldValidator, newValidator)`.
 - Code writes the new shape and reads both, falling back to the old field.
 - Update the full-doc return validators and seed helpers listed in `backend/convex/AGENTS.md` (Traps We Have Hit) and `backend/convex/testing/AGENTS.md`.
 
@@ -21,7 +22,7 @@ Done when `pnpm typecheck:convex` and `pnpm test:convex` pass with the widened s
 
 Pick the shape by target:
 
-- **Dev only** (the `stg` Doppler config targets the dev deployment): a one-shot `internalMutation` is enough. Run it, then delete its source. Do not keep dev one-shots as future prod migrations; prod gets its own design.
+- **Dev only**, when the old shape never reached `main`, so prod holds no such rows (the `stg` Doppler config targets the dev deployment): a one-shot `internalMutation` is enough. Run it, then delete its source. Do not keep dev one-shots as future prod migrations; prod gets its own design.
 - **Prod**: define it with `migrations.define` in `backend/convex/migrations.ts`. Add it to a `migrations.runner([...])` when it belongs to a set, as `runTokenDigestBackfills` does. Cover it in `backend/convex/migrations.test.ts`: dry run commits nothing, a real run converts legacy rows, a second run changes nothing.
 
 Writing `migrateOne`:

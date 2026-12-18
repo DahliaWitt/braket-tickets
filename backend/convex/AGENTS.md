@@ -11,7 +11,7 @@ This folder has two jobs:
 Your training data for Convex is outdated. Before writing code:
 
 - Read the bundled Convex docs named in the root `AGENTS.md`
-- Read a component's README from `backend/node_modules/@convex-dev/<name>/`; components install there, not in the root `node_modules/`
+- Read a component's README from `backend/node_modules/@convex-dev/<name>/` or `backend/node_modules/@djpanda/convex-authz/`; components install there, not in the root `node_modules/`
 - Read `convex/schema.ts` for local schema and indexes
 - Use Convex MCP tools (`tables`, `functionSpec`) to verify live deployment state
 
@@ -56,7 +56,7 @@ Follow these rules so we do not recreate god files:
 Each of these shipped a bug or broke CI once.
 
 - **Errors:** throw expected failures through `convex/lib/errors.ts` (`throwAppError` and its helpers). Production redacts every error message to "Server Error", so the client branches on `error.data.code` and shows `error.data.message` via `frontend/src/app/core/utils/error-message.utils.ts`.
-- **Return validators are exhaustive:** a handler that returns `{...doc}` fails once the table gains a field. After adding a schema field, check every `returns:` that spreads that table, including the hand-kept full-doc validators: `ticketDocFields` (`convex/tickets/public.ts`), `ticketDocValidator` (`convex/testing/wrappers.ts`), `ticketOrderDocFields` (`convex/lib/orders/validators.ts`), `guestSessionDocValidator` (`convex/lib/guest_sessions/validators.ts`).
+- **Return validators are exhaustive:** a handler that returns `{...doc}` fails at runtime once a row carries a field its `returns:` validator lacks, and typecheck does not catch it. After adding a schema field, update every hand-kept full-doc validator for that table. They all list `_creationTime: v.number()`, so `grep -rln '_creationTime: v.number()' backend/convex --include='*.ts'` finds them (skip `_generated` and tests).
 - **Compound index order:** a prefix query on `['userId', 'status']` sorts by `status`, then `_creationTime`. Replacing a single-field index with a compound one changes what `.order('desc').first()` returns.
 - **Retried mutations** (webhooks, workpool, scheduler): fetch the entity, then the idempotency guard, then validation, then business logic. The "already done" return stays first so a retry is always cheap and safe.
 - **State change plus side effect:** patch state and enqueue the email or refund in the same mutation. Check skip conditions before `guardEmailDedup` (`convex/lib/email_dedup.ts`), because the guard claims the dedup slot when it runs.

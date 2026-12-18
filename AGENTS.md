@@ -34,7 +34,6 @@ Ticketing and community vetting platform.
 
 - Do not use `npm` or `yarn`.
 - Do not guess framework APIs, Convex table names, field types, or generated-function names.
-- Do not touch `backend/convex/` code without loading the repo's Convex skills first.
 - Do not leave placeholder, memory-only, or unverified operational instructions in `docs/runbooks/`.
 - Do not document commands, paths, container names, env vars, or function names unless they are confirmed in the current repo state.
 - Do not run `ng test`; use `pnpm test:frontend` or `pnpm test:frontend:watch`.
