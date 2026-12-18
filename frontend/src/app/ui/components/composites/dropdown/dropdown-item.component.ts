@@ -3,18 +3,21 @@ import {
   Component,
   computed,
   afterNextRender,
+  EnvironmentInjector,
   inject,
-  Injector,
   input,
   ViewEncapsulation,
 } from '@angular/core';
 
-import type { ClassValue } from 'clsx';
+import type {ClassValue} from 'clsx';
 
-import { BraDropdownService } from './dropdown.service';
-import { dropdownItemVariants, type BraDropdownItemVariants } from './dropdown.variants';
+import {BraDropdownService} from './dropdown.service';
+import {
+  dropdownItemVariants,
+  type BraDropdownItemVariants,
+} from './dropdown.variants';
 
-import { mergeClasses, transform } from '@ui/utils/merge-classes';
+import {mergeClasses, transform} from '@ui/utils/merge-classes';
 
 type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 
@@ -37,11 +40,14 @@ type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 })
 export class BraDropdownMenuItemComponent {
   private readonly dropdownService = inject(BraDropdownService);
-  private readonly injector = inject(Injector);
+  // Not this item's injector: that would tie the hook to the view the item is
+  // declared in, and a click that destroys that view (an @if or @for toggled
+  // by the click) would drop the hook and leave the menu open.
+  private readonly environmentInjector = inject(EnvironmentInjector);
 
   readonly variant = input<BraDropdownItemVariants['variant']>('default');
-  readonly inset = input(false, { transform });
-  readonly disabled = input(false, { transform });
+  readonly inset = input(false, {transform});
+  readonly disabled = input(false, {transform});
   readonly class = input<ClassValue>('');
   readonly role = input<MenuItemRole>('menuitem');
 
@@ -53,7 +59,7 @@ export class BraDropdownMenuItemComponent {
     // Close after the click finishes dispatching, so other click listeners on
     // this item still run before the overlay (and this element) is removed.
     afterNextRender(() => this.dropdownService.close(), {
-      injector: this.injector,
+      injector: this.environmentInjector,
     });
   }
 

@@ -282,9 +282,15 @@ export class BraDatePickerComponent
 
     if (visible && !wasOpen) {
       // The calendar lives in the popover, so wait for it to render.
-      afterNextRender(() => this.calendar().resetNavigation(), {
-        injector: this.injector,
-      });
+      afterNextRender(
+        () => {
+          // The popover may have closed again before this render.
+          if (this.isOpen()) this.calendar().resetNavigation();
+        },
+        {
+          injector: this.injector,
+        },
+      );
     }
   }
 
