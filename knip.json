@@ -39,9 +39,7 @@
     "agent",
     "chokidar",
     "gray-matter",
-    "tree-kill",
-    "ts-morph"
+    "tree-kill"
   ],
-  "ignoreFiles": ["scripts/codemods/__fixtures__/**!"],
   "ignoreBinaries": ["build", "serve", "size-limit", "playwright", "wrangler"]
 }
