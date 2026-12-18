@@ -446,12 +446,12 @@ describe('orders', () => {
     expect(inventory?.heldCount).toBe(1);
   });
 
-  it('internal held inventory reconciliation reports and repairs primary hold drift', async () => {
+  it('internal held inventory reconciliation reports primary hold drift', async () => {
     const t = convexTest();
     const {eventId, inventoryId} = await createEventWithInventory(t);
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates production counter drift for the internal repair mutation.
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates counter drift for the read-only reconciliation check.
       await ctx.db.patch('event_inventory', inventoryId, {heldCount: 5});
     });
 
@@ -463,20 +463,6 @@ describe('orders', () => {
     expect(before.storedHeldCount).toBe(5);
     expect(before.openPrimaryHeldCount).toBe(0);
     expect(before.drift).toBe(5);
-
-    const repaired = await t.mutation(
-      internal.orders.core.repairHeldInventoryCount,
-      {eventId, expectedStoredHeldCount: 5},
-    );
-    const inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-
-    expect(repaired.repaired).toBe(true);
-    expect(repaired.storedHeldCount).toBe(0);
-    expect(repaired.openPrimaryHeldCount).toBe(0);
-    expect(repaired.drift).toBe(0);
-    expect(inventory?.heldCount).toBe(0);
   });
 
   it('openForGuest creates an open order owned by the guest session', async () => {
