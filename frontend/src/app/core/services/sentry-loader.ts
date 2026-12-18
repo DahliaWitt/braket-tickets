@@ -202,6 +202,33 @@ export async function handleSentryError(
 }
 
 /**
+ * Sends a non-exception event to Sentry, for failures the app handles but
+ * still needs counted (a deferred chunk that never loaded, for example).
+ *
+ * @param message - Stable message text; Sentry groups events by it.
+ * @param context - Severity level and searchable tags for the event.
+ * @param config - Runtime Sentry configuration.
+ * @returns `true` when the message was sent, `false` when Sentry is disabled or could not load.
+ */
+export async function captureSentryMessage(
+  message: string,
+  context: {level: 'info' | 'warning' | 'error'; tags: Record<string, string>},
+  config: SentryRuntimeConfig,
+): Promise<boolean> {
+  try {
+    const Sentry = await initializeSentry(config);
+    if (!Sentry) {
+      return false;
+    }
+    Sentry.captureMessage(message, context);
+    return true;
+  } catch (captureError: unknown) {
+    logger.error('Failed to capture Sentry message', captureError);
+    return false;
+  }
+}
+
+/**
  * Ensures the Sentry Replay integration is loaded and registered when Sentry is enabled.
  *
  * @param config - Runtime Sentry configuration used to initialize Sentry and decide whether replay should be loaded

@@ -26,6 +26,7 @@ import type {TicketTier} from '@shared/domain/ticket-tier';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {EVENT_DATE_TIME_ZONE} from '@/utils/event-date-format';
 import {eventStartInstantMs} from '@shared/event-time';
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 /** 2-hour buffer after event start before door-rush mode ends */
 const DOOR_RUSH_BUFFER_MS = 2 * 60 * 60 * 1000;
@@ -69,6 +70,7 @@ export interface TierPricingStat {
     CheckInSummaryStripComponent,
     CheckInActivityFeedComponent,
     AttendeeRosterTableComponent,
+    DeferLoadFailureComponent,
   ],
   templateUrl: './event-analytics-tab.component.html',
 })
