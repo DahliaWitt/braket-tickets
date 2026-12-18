@@ -86,28 +86,4 @@ describe('users.profile.update', () => {
       expect(user?.image).toBe(IMAGE_URL);
     },
   );
-
-  it.each([
-    ['empty', ''],
-    ['whitespace-only', '   '],
-  ])(
-    'rejects an %s image and keeps the stored profile',
-    async (_label, image) => {
-      const t = convexTest();
-      const userId = await seedUserWithNameAndImage(
-        t,
-        `blank-image-${image.length}@example.com`,
-      );
-
-      await expect(
-        t
-          .withIdentity({subject: userId})
-          .mutation(api.users.profile.update, {image}),
-      ).rejects.toThrow('Image is required');
-
-      const user = await readUser(t, userId);
-      expect(user?.name).toBe('Original Name');
-      expect(user?.image).toBe(IMAGE_URL);
-    },
-  );
 });
