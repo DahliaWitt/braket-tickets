@@ -32,6 +32,7 @@ import {type Id} from '@convex/_generated/dataModel';
 import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
 import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
+import {combineLocalEventDateTime} from '@/features/admin/utils/event-date.utils';
 
 /** Minimal Convex client mock that satisfies injectConvexQuery + injectConvexMutation. */
 function makeConvexClientMock(
@@ -527,14 +528,16 @@ describe('EventEditorComponent', () => {
 
   describe('end date clearing', () => {
     function makeEventWithEnd(): EditableEvent {
-      const start = getFutureDate(31);
-      start.setHours(22, 0, 0, 0);
-      const end = getFutureDate(32);
-      end.setHours(6, 0, 0, 0);
       return {
         ...mockEvent,
-        date: start.toISOString(),
-        endDate: end.toISOString(),
+        date: combineLocalEventDateTime(
+          getFutureDate(31),
+          '22:00',
+        ).toISOString(),
+        endDate: combineLocalEventDateTime(
+          getFutureDate(32),
+          '06:00',
+        ).toISOString(),
       };
     }
 
@@ -1580,14 +1583,16 @@ describe('EventEditorComponent', () => {
     });
 
     it("keeps an overnight event's end date hidden on arrival", async () => {
-      const start = getFutureDate(31);
-      start.setHours(22, 0, 0, 0);
-      const end = getFutureDate(32);
-      end.setHours(6, 0, 0, 0);
       eventsServiceMock.getOneForEdit.mockResolvedValue({
         ...mockEvent,
-        date: start.toISOString(),
-        endDate: end.toISOString(),
+        date: combineLocalEventDateTime(
+          getFutureDate(31),
+          '22:00',
+        ).toISOString(),
+        endDate: combineLocalEventDateTime(
+          getFutureDate(32),
+          '06:00',
+        ).toISOString(),
       });
       fixture = TestBed.createComponent(EventEditorComponent);
       component = fixture.componentInstance;
@@ -1605,14 +1610,16 @@ describe('EventEditorComponent', () => {
     });
 
     it('shows the end date on arrival when the event ends two or more days later', async () => {
-      const start = getFutureDate(31);
-      start.setHours(22, 0, 0, 0);
-      const end = getFutureDate(33);
-      end.setHours(6, 0, 0, 0);
       eventsServiceMock.getOneForEdit.mockResolvedValue({
         ...mockEvent,
-        date: start.toISOString(),
-        endDate: end.toISOString(),
+        date: combineLocalEventDateTime(
+          getFutureDate(31),
+          '22:00',
+        ).toISOString(),
+        endDate: combineLocalEventDateTime(
+          getFutureDate(33),
+          '06:00',
+        ).toISOString(),
       });
       fixture = TestBed.createComponent(EventEditorComponent);
       component = fixture.componentInstance;
