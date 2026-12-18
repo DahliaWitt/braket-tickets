@@ -1282,7 +1282,7 @@ export function refundConfirmationTemplate(args: {
   // separately). The copy stays neutral: the code knows no new money was
   // recorded, not where the money came from.
   const moneyLine = isZeroDollar
-    ? 'This cancellation didn’t send any additional money back. Any refund on your order is confirmed in its own email.'
+    ? 'This cancellation didn’t send any additional money back.'
     : `We sent <strong style="color: ${baseStyles.textLight};">${safeAmount}</strong> back to your original payment method.`;
 
   const settlementLine = isZeroDollar

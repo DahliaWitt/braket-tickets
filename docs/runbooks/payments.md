@@ -277,8 +277,9 @@ do not go through this handler and send no refund confirmation.
     covers a refund the ledger has not seen yet) sends an extra ticket-only
     email.
     It uses the cancellation subject and heading described below for free
-    orders, and its copy says the cancellation sent no additional money and
-    that any refund is confirmed in its own email.
+    orders, and its copy says the cancellation sent no additional money. It
+    does not claim an earlier refund was confirmed, because that email may
+    predate this feature or still be parked for retry.
 - When tickets stay on the order, the email says how many of the buyer's
   tickets were cancelled and how many are still valid. Checked-in tickets are
   never called valid.

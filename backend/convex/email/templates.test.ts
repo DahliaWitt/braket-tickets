@@ -836,7 +836,7 @@ describe('refundConfirmationTemplate', () => {
     expect(html).not.toContain('Refund confirmed');
     expect(html).not.toContain('free ticket');
     expect(html).toContain('didn’t send any additional money back');
-    expect(html).toContain('confirmed in its own email');
+    expect(html).not.toContain('confirmed in its own email');
     expect(html).not.toContain('within several business days');
   });
 
