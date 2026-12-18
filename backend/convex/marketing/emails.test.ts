@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {
   createAutoDrainConvexTest,
   finishAllScheduledFunctions,
@@ -798,26 +798,21 @@ describe('marketing_emails.sendAnnouncement', () => {
           visibility: 'public',
           organizerId: orgId,
         });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-scheduled record is required to test sendAnnouncement
-        const recordId = await t.run((ctx) =>
-          // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
-          ctx.db.insert('eventMarketingEmails', {
-            eventId,
-            adminId,
-            scheduledFor: Date.now() - 1000,
-            status: 'scheduled',
-          }),
-        );
         const recipientEmail = `reply-recipient-${crypto.randomUUID()}@test.com`;
         const userId = await seedUser(t, recipientEmail);
         await approveUser(t, userId, orgId);
         await seedMarketingPreference(t, {userId, organizerId: orgId});
 
-        await t.run(async (ctx) => {
-          await ctx.runMutation(internal.marketing.emails.sendAnnouncement, {
-            eventMarketingEmailId: recordId,
+        // Schedule through the admin's production mutation, then move the
+        // clock past the send time so draining runs the send and its batches.
+        const delayMs = 2 * 60 * 1000;
+        await t
+          .withIdentity({subject: adminId})
+          .mutation(api.marketing.emails.scheduleAnnouncement, {
+            eventId,
+            scheduledFor: Date.now() + delayMs,
           });
-        });
+        vi.advanceTimersByTime(delayMs);
         await finishAllScheduledFunctions(t);
 
         const captured = await t.query(api.testing.email.getSentEmails, {
