@@ -617,14 +617,27 @@ function shouldUseDocker(binaryPath: string): boolean {
   }
 }
 
+// Docker's own container-name rule. Also stops a name from being read as a
+// docker CLI flag, since it cannot start with "-".
+const DOCKER_CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/;
+
+/**
+ * Throws unless `name` is a valid Docker container name. The name can come
+ * from CONVEX_LOCAL_BACKEND_CONTAINER, so it is checked before reaching docker.
+ */
+export function assertDockerContainerName(name: string): void {
+  if (!DOCKER_CONTAINER_NAME.test(name)) {
+    throw new Error(
+      `Invalid Docker container name ${JSON.stringify(name)}: must match ${DOCKER_CONTAINER_NAME.source}`,
+    );
+  }
+}
+
 /**
  * Starts the convex-local-backend via Docker container.
  * Only supported on Linux (DinD / CI environments).
- *
- * Shell features (glob, redirection, inline sh -c scripts) are required here.
- * All interpolated values are controlled internal variables — not user input.
  */
-function startWithDocker(
+export function startWithDocker(
   binaryPath: string,
   args: string[],
   containerName: string,
@@ -633,6 +646,7 @@ function startWithDocker(
   if (os.platform() !== 'linux') {
     throw new Error('Docker fallback is only supported on Linux.');
   }
+  assertDockerContainerName(containerName);
 
   // Verify docker is available
   try {
@@ -645,13 +659,12 @@ function startWithDocker(
 
   const cwd = PROJECT_ROOT;
 
-  // Remove any existing container with this name
-  // Shell required: redirection and || are shell features.
-  // containerName is internal (hostname + port), not user input.
-  execSync(`docker rm -f ${containerName} >/dev/null 2>&1 || true`, {
-    cwd,
-    stdio: 'pipe',
-  });
+  // Remove any existing container with this name; a missing one is fine.
+  try {
+    execFileSync('docker', ['rm', '-f', containerName], {cwd, stdio: 'pipe'});
+  } catch {
+    // Ignore: nothing to remove.
+  }
 
   // In DinD (socket-mount) setups, container removal can be async.
   // Wait until the name is actually freed before docker create.
@@ -694,22 +707,26 @@ function startWithDocker(
   const uid = process.getuid?.() ?? 1000;
   const gid = process.getgid?.() ?? 1000;
 
-  // docker create: shell needed to compose the full argument list cleanly.
-  // All values (containerName, networkArg, uid, gid, cwd, args) are controlled
-  // internal variables — not user-supplied strings.
-  execSync(
+  execFileSync(
+    'docker',
     [
-      'docker create',
-      `--name ${containerName}`,
-      `--network ${networkArg}`,
-      `--user ${uid}:${gid}`,
-      `-v "${cwd}/.convex-local":/workspace`,
-      '--tmpfs /data:rw,exec,size=1g',
-      '-w /data',
+      'create',
+      '--name',
+      containerName,
+      '--network',
+      networkArg,
+      '--user',
+      `${uid}:${gid}`,
+      '-v',
+      `${cwd}/.convex-local:/workspace`,
+      '--tmpfs',
+      '/data:rw,exec,size=1g',
+      '-w',
+      '/data',
       'ubuntu:24.04',
       '/opt/convex-local-backend',
       ...args,
-    ].join(' '),
+    ],
     {cwd, stdio: 'pipe'},
   );
 
