@@ -228,6 +228,19 @@ export class EventManagementHarness extends ComponentHarness {
     return button.getAttribute('tabindex');
   }
 
+  /**
+   * How far the tab bar can scroll vertically, in CSS px. Only meaningful in a
+   * real browser: jsdom does no layout and reports 0 for both heights.
+   */
+  async getTabBarVerticalOverflow(): Promise<number> {
+    const getTablist = this.locatorForOptional('[role="tablist"]');
+    await this.awaitRendered(getTablist, 'tab bar');
+    const tablist = await this.locatorFor('[role="tablist"]')();
+    const scrollHeight = await tablist.getProperty<number>('scrollHeight');
+    const clientHeight = await tablist.getProperty<number>('clientHeight');
+    return scrollHeight - clientHeight;
+  }
+
   async clickRefundPaymentAction(purchaseId: string): Promise<void> {
     const buyersTab = await this.getBuyersTabHarness();
     await buyersTab.clickRefundPaymentAction(purchaseId);
