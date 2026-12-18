@@ -2,7 +2,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  afterNextRender,
   inject,
+  Injector,
   input,
   ViewEncapsulation,
 } from '@angular/core';
@@ -35,6 +37,7 @@ type MenuItemRole = 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
 })
 export class BraDropdownMenuItemComponent {
   private readonly dropdownService = inject(BraDropdownService);
+  private readonly injector = inject(Injector);
 
   readonly variant = input<BraDropdownItemVariants['variant']>('default');
   readonly inset = input(false, { transform });
@@ -47,10 +50,11 @@ export class BraDropdownMenuItemComponent {
       return;
     }
 
-    // Fechar dropdown após click
-    setTimeout(() => {
-      this.dropdownService.close();
-    }, 0);
+    // Close after the click finishes dispatching, so other click listeners on
+    // this item still run before the overlay (and this element) is removed.
+    afterNextRender(() => this.dropdownService.close(), {
+      injector: this.injector,
+    });
   }
 
   protected readonly classes = computed(() =>

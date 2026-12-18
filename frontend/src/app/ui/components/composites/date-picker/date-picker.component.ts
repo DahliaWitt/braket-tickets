@@ -1,11 +1,13 @@
 import {DatePipe} from '@angular/common';
 import {
+  afterNextRender,
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
   forwardRef,
   inject,
+  Injector,
   input,
   model,
   output,
@@ -142,6 +144,7 @@ export class BraDatePickerComponent
   implements ControlValueAccessor
 {
   private readonly datePipe = inject(DatePipe);
+  private readonly injector = inject(Injector);
 
   readonly calendarTemplate =
     viewChild.required<TemplateRef<unknown>>('calendarTemplate');
@@ -278,10 +281,9 @@ export class BraDatePickerComponent
     this.isOpen.set(visible);
 
     if (visible && !wasOpen) {
-      setTimeout(() => {
-        if (this.calendar()) {
-          this.calendar().resetNavigation();
-        }
+      // The calendar lives in the popover, so wait for it to render.
+      afterNextRender(() => this.calendar().resetNavigation(), {
+        injector: this.injector,
       });
     }
   }
