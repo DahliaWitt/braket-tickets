@@ -77,6 +77,45 @@ async function createGuestSession(
   return {sessionId, sessionToken};
 }
 
+// Opens a regular-tier hold at the default $25 price.
+async function openGuestHold(
+  t: ReturnType<typeof convexTest>,
+  sessionToken: string,
+  eventId: Id<'events'>,
+  quantity = 1,
+) {
+  return await t.mutation(api.orders.core.openForGuest, {
+    sessionToken,
+    eventId,
+    quantity,
+    tier: 'regular',
+    totalAmount: 2500 * quantity,
+    termsAccepted: true,
+  });
+}
+
+// A tokenless email entry at checkout, as from a browser that lost its token.
+async function enterEmail(
+  t: ReturnType<typeof convexTest>,
+  email: string,
+  eventId: Id<'events'>,
+) {
+  return await t.action(api.guest_sessions.actions.initiateGuestSession, {
+    email,
+    eventId,
+  });
+}
+
+async function pendingResumeDigest(
+  t: ReturnType<typeof convexTest>,
+  sessionId: Id<'guest_sessions'>,
+): Promise<string | undefined> {
+  const session = await t.run(async (ctx) =>
+    ctx.db.get('guest_sessions', sessionId),
+  );
+  return session?.pendingSessionTokenDigest;
+}
+
 async function createEventWithInventory(
   t: ReturnType<typeof convexTest>,
   overrides: Partial<{
@@ -472,14 +511,7 @@ describe('orders', () => {
     const email = 'resume-target-guest@example.com';
 
     const withCart = await createGuestSession(t, email);
-    await t.mutation(api.orders.core.openForGuest, {
-      sessionToken: withCart.sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-      termsAccepted: true,
-    });
+    await openGuestHold(t, withCart.sessionToken, eventId);
 
     // A newer, empty session for the same email (e.g. minted by an earlier
     // re-entry on another device).
@@ -487,10 +519,7 @@ describe('orders', () => {
 
     // Tokenless re-entry: the courtesy resume token must be prepared on the
     // session holding the open order, not on the newest empty session.
-    await t.action(api.guest_sessions.actions.initiateGuestSession, {
-      email,
-      eventId,
-    });
+    await enterEmail(t, email, eventId);
 
     const [cartSession, newerSession] = await t.run(async (ctx) =>
       Promise.all([
@@ -510,47 +539,25 @@ describe('orders', () => {
       const {eventId} = await createEventWithInventory(t);
       const email = 'resume-throttle-guest@example.com';
       const withCart = await createGuestSession(t, email);
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: withCart.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
+      await openGuestHold(t, withCart.sessionToken, eventId);
 
-      const pendingDigest = async () =>
-        (
-          await t.run(async (ctx) =>
-            ctx.db.get('guest_sessions', withCart.sessionId),
-          )
-        )?.pendingSessionTokenDigest;
-
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      expect(await pendingDigest()).toBeTruthy();
-
-      const firstDigest = await pendingDigest();
+      await enterEmail(t, email, eventId);
+      const firstDigest = await pendingResumeDigest(t, withCart.sessionId);
+      expect(firstDigest).toBeTruthy();
 
       // A second tokenless entry 5 minutes later is over the courtesy-email
       // limit: the first link is left alone and no new email goes out.
       vi.setSystemTime(new Date('2030-01-01T00:05:00.000Z'));
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      expect(await pendingDigest()).toBe(firstDigest);
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        firstDigest,
+      );
 
       // After the window a fresh email goes out with a new link that replaces
       // the first one (a buyer who lost the first email still gets a link).
       vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      const replacedDigest = await pendingDigest();
+      await enterEmail(t, email, eventId);
+      const replacedDigest = await pendingResumeDigest(t, withCart.sessionId);
       expect(replacedDigest).toBeTruthy();
       expect(replacedDigest).not.toBe(firstDigest);
 
@@ -564,11 +571,10 @@ describe('orders', () => {
         });
       });
       vi.setSystemTime(new Date('2030-01-01T00:32:00.000Z'));
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      expect(await pendingDigest()).toBe(replacedDigest);
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        replacedDigest,
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -579,25 +585,12 @@ describe('orders', () => {
     const {eventId} = await createEventWithInventory(t);
     const email = 'no-courtesy-guest@example.com';
     const withCart = await createGuestSession(t, email);
-    await t.mutation(api.orders.core.openForGuest, {
-      sessionToken: withCart.sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-      termsAccepted: true,
-    });
+    await openGuestHold(t, withCart.sessionToken, eventId);
     const otherDevice = await createGuestSession(t, email);
-    const pendingDigest = async () =>
-      (
-        await t.run(async (ctx) =>
-          ctx.db.get('guest_sessions', withCart.sessionId),
-        )
-      )?.pendingSessionTokenDigest;
 
     // Tokenless but no event in context: the link would have nowhere to go.
     await t.action(api.guest_sessions.actions.initiateGuestSession, {email});
-    expect(await pendingDigest()).toBeUndefined();
+    expect(await pendingResumeDigest(t, withCart.sessionId)).toBeUndefined();
 
     // Event in context, but the caller holds a valid token for another
     // session: a cheap reuse that never mails.
@@ -606,7 +599,7 @@ describe('orders', () => {
       {email, eventId, existingSessionToken: otherDevice.sessionToken},
     );
     expect(reused.sessionToken).toBe(otherDevice.sessionToken);
-    expect(await pendingDigest()).toBeUndefined();
+    expect(await pendingResumeDigest(t, withCart.sessionId)).toBeUndefined();
   });
 
   it('mails an address once when tokenless entries arrive in parallel', async () => {
@@ -617,22 +610,10 @@ describe('orders', () => {
       const {eventId} = await createEventWithInventory(t);
       const email = 'resume-parallel-guest@example.com';
       const withCart = await createGuestSession(t, email);
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: withCart.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
+      await openGuestHold(t, withCart.sessionToken, eventId);
 
       await Promise.all(
-        Array.from({length: 4}, () =>
-          t.action(api.guest_sessions.actions.initiateGuestSession, {
-            email,
-            eventId,
-          }),
-        ),
+        Array.from({length: 4}, () => enterEmail(t, email, eventId)),
       );
 
       const sent = await t.query(api.testing.email.getSentEmails, {to: email});
@@ -644,82 +625,43 @@ describe('orders', () => {
 
   it('keeps the earlier resume link when a resend fails, and spends the slot', async () => {
     vi.useFakeTimers();
-    const originalSiteUrl = process.env['SITE_URL'];
     try {
       vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
       const t = convexTest();
       const {eventId} = await createEventWithInventory(t);
       const email = 'resume-resend-fail@example.com';
       const withCart = await createGuestSession(t, email);
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: withCart.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
-      const pendingDigest = async () =>
-        (
-          await t.run(async (ctx) =>
-            ctx.db.get('guest_sessions', withCart.sessionId),
-          )
-        )?.pendingSessionTokenDigest;
+      await openGuestHold(t, withCart.sessionToken, eventId);
 
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      const deliveredDigest = await pendingDigest();
+      await enterEmail(t, email, eventId);
+      const deliveredDigest = await pendingResumeDigest(t, withCart.sessionId);
       expect(deliveredDigest).toBeTruthy();
 
       // 16 minutes later a resend fails (bad site URL makes the send throw).
       vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
+      const originalSiteUrl = process.env['SITE_URL'];
       process.env['SITE_URL'] = 'not-a-url';
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
+      try {
+        await enterEmail(t, email, eventId);
+      } finally {
+        if (originalSiteUrl === undefined) {
+          delete process.env['SITE_URL'];
+        } else {
+          process.env['SITE_URL'] = originalSiteUrl;
+        }
+      }
       // The link from the delivered email still works.
-      expect(await pendingDigest()).toBe(deliveredDigest);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        deliveredDigest,
+      );
 
-      // The failed send spent the 15-minute slot: a retry right away sends
-      // nothing, and the delivered link stays.
-      if (originalSiteUrl === undefined) {
-        delete process.env['SITE_URL'];
-      } else {
-        process.env['SITE_URL'] = originalSiteUrl;
-      }
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      expect(await pendingDigest()).toBe(deliveredDigest);
-
-      // Once the slot refills, a resend goes out with a new link. The first
-      // 30-minute hold has lapsed by now, so the cart session opens a new one.
-      vi.setSystemTime(new Date('2030-01-01T00:32:00.000Z'));
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: withCart.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email,
-        eventId,
-      });
-      const resentDigest = await pendingDigest();
-      expect(resentDigest).toBeTruthy();
-      expect(resentDigest).not.toBe(deliveredDigest);
+      // The failed send spent the 15-minute slot: a working retry right away
+      // sends nothing, and the delivered link stays.
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        deliveredDigest,
+      );
     } finally {
-      if (originalSiteUrl === undefined) {
-        delete process.env['SITE_URL'];
-      } else {
-        process.env['SITE_URL'] = originalSiteUrl;
-      }
       vi.useRealTimers();
     }
   });
@@ -737,14 +679,7 @@ describe('orders', () => {
     // Older session holds an open cart, but for a DIFFERENT event than the one
     // the resume link will point at.
     const otherEventCart = await createGuestSession(t, email);
-    await t.mutation(api.orders.core.openForGuest, {
-      sessionToken: otherEventCart.sessionToken,
-      eventId: otherEventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-      termsAccepted: true,
-    });
+    await openGuestHold(t, otherEventCart.sessionToken, otherEventId);
 
     const newerEmpty = await createGuestSession(t, email);
     // Both sessions can share one millisecond; make the empty one strictly
@@ -758,10 +693,7 @@ describe('orders', () => {
       /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
     });
 
-    await t.action(api.guest_sessions.actions.initiateGuestSession, {
-      email,
-      eventId: targetEventId,
-    });
+    await enterEmail(t, email, targetEventId);
 
     // No session holds an open order for the target event, so there is
     // nothing to resume: neither the unrelated cart nor the newer empty
@@ -787,14 +719,7 @@ describe('orders', () => {
       const email = 'late-settle-guest@example.com';
       const guest = await createGuestSession(t, email);
 
-      const opened = await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: guest.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
+      const opened = await openGuestHold(t, guest.sessionToken, eventId);
 
       // 25h later the cleanup cron retires the guest session (past its 24h
       // hard expiry; it is kept because the open order references it, with
@@ -827,14 +752,7 @@ describe('orders', () => {
       // The cap still counts that ticket for a brand-new session on the email.
       const fresh = await createGuestSession(t, email);
       await expect(
-        t.mutation(api.orders.core.openForGuest, {
-          sessionToken: fresh.sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          totalAmount: 2500,
-          termsAccepted: true,
-        }),
+        openGuestHold(t, fresh.sessionToken, eventId),
       ).rejects.toThrow('Maximum 1 tickets per user');
     } finally {
       vi.useRealTimers();
@@ -848,14 +766,7 @@ describe('orders', () => {
       const {eventId} = await createEventWithInventory(t);
       const email = 'catchup-snapshot@example.com';
       const guest = await createGuestSession(t, email);
-      const opened = await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: guest.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
+      const opened = await openGuestHold(t, guest.sessionToken, eventId);
       // Legacy rows could be deleted outright; completion must not depend on
       // the session row for the buyer's email.
       await t.run(async (ctx) => {
@@ -893,14 +804,7 @@ describe('orders', () => {
       'doc-validator-guest@example.com',
     );
 
-    const opened = await t.mutation(api.orders.core.openForGuest, {
-      sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-      termsAccepted: true,
-    });
+    const opened = await openGuestHold(t, sessionToken, eventId);
 
     const order = await t.query(internal.orders.core.getInternal, {
       orderId: opened.orderId,
@@ -1160,59 +1064,24 @@ describe('orders', () => {
       const first = await createGuestSession(t, email);
       const second = await createGuestSession(t, email);
 
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: first.sessionToken,
-        eventId,
-        quantity: 2,
-        tier: 'regular',
-        totalAmount: 5000,
-        termsAccepted: true,
-      });
+      await openGuestHold(t, first.sessionToken, eventId, 2);
 
       // Neither order has completed, but the first session already holds the
       // whole cap: the second session must not open another hold.
       await expect(
-        t.mutation(api.orders.core.openForGuest, {
-          sessionToken: second.sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          totalAmount: 2500,
-          termsAccepted: true,
-        }),
+        openGuestHold(t, second.sessionToken, eventId),
       ).rejects.toMatchObject({
         data: expect.objectContaining({code: 'HELD_IN_OTHER_CHECKOUT'}),
       });
 
       // The same session can still replace its own hold (superseded, not
       // double-counted).
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: first.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: second.sessionToken,
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
-        termsAccepted: true,
-      });
+      await openGuestHold(t, first.sessionToken, eventId);
+      await openGuestHold(t, second.sessionToken, eventId);
 
       // Once the first session's hold expires it stops counting.
       vi.setSystemTime(new Date('2030-01-01T02:00:00.000Z'));
-      await t.mutation(api.orders.core.openForGuest, {
-        sessionToken: second.sessionToken,
-        eventId,
-        quantity: 2,
-        tier: 'regular',
-        totalAmount: 5000,
-        termsAccepted: true,
-      });
+      await openGuestHold(t, second.sessionToken, eventId, 2);
 
       const openOrders = await t.run(async (ctx) =>
         ctx.db

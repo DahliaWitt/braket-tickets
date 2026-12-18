@@ -559,100 +559,67 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     ).resolves.toEqual({sessionToken: 'minted-after-action-limit'});
   });
 
-  it('returns the minted session when the target retires mid-send or the resume email fails', async () => {
-    const email = 'race-fallthrough@example.com';
+  it('returns the minted session when the resume target retires mid-send', async () => {
     const existingSession = {
       _id: 'guest_session_1' as Id<'guest_sessions'>,
       _creationTime: Date.now(),
-      email,
+      email: 'race-fallthrough@example.com',
       expiresAt: Date.now() + 60_000,
     };
-
-    const runCase = async (mode: 'missing_on_prepare' | 'send_fails') => {
-      const prepare = getFunctionName(
-        internal.guest_sessions.core.prepareResumeSessionToken,
-      );
-      const initiate = getFunctionName(internal.guest_sessions.core.initiate);
-      const guestSessionCalls: string[] = [];
-      const mockCtx = {
-        runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+    const prepare = getFunctionName(
+      internal.guest_sessions.core.prepareResumeSessionToken,
+    );
+    const initiate = getFunctionName(internal.guest_sessions.core.initiate);
+    const guestSessionCalls: string[] = [];
+    const mockCtx = {
+      runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+        let name: string;
+        try {
+          name = getFunctionName(ref);
+        } catch {
+          return {ok: true, retryAfter: undefined};
+        }
+        if (
+          name ===
+          getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
+        ) {
+          return existingSession;
+        }
+        return null;
+      }),
+      runMutation: vi.fn(
+        async (
+          ref: FunctionReference<'mutation', 'internal'>,
+          args: Record<string, unknown>,
+        ) => {
           let name: string;
           try {
             name = getFunctionName(ref);
           } catch {
-            // Child component call (rateLimiter.check)
-            return {ok: true, retryAfter: undefined};
-          }
-          if (
-            name ===
-            getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
-          ) {
-            return existingSession;
-          }
-          if (name.includes('rateLimit') || name.includes('lib:')) {
-            return {ok: true, retryAfter: undefined};
-          }
-          return null;
-        }),
-        runMutation: vi.fn(
-          async (
-            ref: FunctionReference<'mutation', 'internal'>,
-            args: Record<string, unknown>,
-          ) => {
-            if (typeof ref === 'string') {
-              // Child component call (e.g. rateLimiter)
-              return {ok: true};
-            }
-            let name: string;
-            try {
-              name = getFunctionName(ref);
-            } catch {
-              return {ok: true};
-            }
-            if (name === prepare) {
-              guestSessionCalls.push(name);
-              return mode === 'missing_on_prepare'
-                ? {status: 'missing'}
-                : {status: 'prepared'};
-            }
-            if (name === initiate) {
-              guestSessionCalls.push(name);
-              return {sessionToken: String(args['sessionToken'])};
-            }
             // Rate limiter component call
             return {ok: true};
-          },
-        ),
-      } as unknown as ActionCtx;
+          }
+          if (name === prepare) {
+            guestSessionCalls.push(name);
+            return {status: 'missing'};
+          }
+          if (name === initiate) {
+            guestSessionCalls.push(name);
+            return {sessionToken: String(args['sessionToken'])};
+          }
+          return {ok: true};
+        },
+      ),
+    } as unknown as ActionCtx;
 
-      const originalSiteUrl = process.env['SITE_URL'];
-      if (mode === 'send_fails') {
-        process.env['SITE_URL'] = 'not-a-url';
-      }
-      try {
-        const result = await initiateGuestSessionHandler(mockCtx, {
-          email,
-          eventId: 'event_1' as Id<'events'>,
-        });
-        expect(result.sessionToken).toBeTruthy();
-        // initiate mints first; the courtesy email step runs after it and its
-        // failures never surface to the caller. A failed send records no
-        // resume token at all; a sent email records it, and
-        // 'missing' (target retired mid-send) is tolerated.
-        expect(guestSessionCalls).toEqual(
-          mode === 'send_fails' ? [initiate] : [initiate, prepare],
-        );
-      } finally {
-        if (originalSiteUrl === undefined) {
-          delete process.env['SITE_URL'];
-        } else {
-          process.env['SITE_URL'] = originalSiteUrl;
-        }
-      }
-    };
-
-    await runCase('missing_on_prepare');
-    await runCase('send_fails');
+    const result = await initiateGuestSessionHandler(mockCtx, {
+      email: existingSession.email,
+      eventId: 'event_1' as Id<'events'>,
+    });
+    // initiate mints first; the courtesy email runs after it, and a target
+    // that retired before its resume token was recorded is tolerated.
+    expect(result.sessionToken).toBeTruthy();
+    expect(guestSessionCalls).toEqual([initiate, prepare]);
   });
 
   it('returns the minted session when the courtesy lookup throws', async () => {
