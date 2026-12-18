@@ -132,6 +132,7 @@ describe('BraDialogComponent', () => {
 
     expect(await harness.getVariant()).toBe('sheet');
     expect(await harness.isBottomAnchoredOnPhones()).toBe(true);
+    expect(await harness.hasViewportMaxHeight()).toBe(true);
     expect(await harness.getTitleText()).toBe('what buyers see');
     expect(await harness.hasCloseHeaderButton()).toBe(true);
     expect(await harness.hasScrollableBody()).toBe(true);

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   type TemplateRef,
   afterNextRender,
   inject,
@@ -19,6 +20,7 @@ import {EventManagementGuestsTabComponent} from '@/features/admin/pages/event-ma
 import {EventManagementPurchasesPanelComponent} from '@/features/admin/pages/event-management/components/event-management-purchases-panel/event-management-purchases-panel.component';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {type BraDialogRef} from './dialog-ref';
 import {BraDialogService} from './dialog.service';
 
 class StoryAdminEventsService {
@@ -243,15 +245,19 @@ class DialogExportWorkflowStoryComponent {
 })
 class DialogSheetStoryComponent {
   private readonly dialog = inject(BraDialogService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly preview =
     viewChild.required<TemplateRef<unknown>>('preview');
+  private dialogRef: BraDialogRef<unknown> | null = null;
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.dialogRef?.close());
     afterNextRender(() => this.open());
   }
 
   protected open(): void {
-    this.dialog.create({
+    this.dialogRef?.close();
+    this.dialogRef = this.dialog.create({
       zTitle: 'what buyers see',
       zContent: this.preview(),
       zHideFooter: true,

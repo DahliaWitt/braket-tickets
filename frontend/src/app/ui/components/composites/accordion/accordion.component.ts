@@ -69,6 +69,7 @@ const ZARD_ACCORDION = new InjectionToken<ZardAccordionComponent | null>(
   encapsulation: ViewEncapsulation.None,
   host: {
     'data-slot': 'accordion',
+    '[attr.data-accordion-id]': 'groupId',
     '[class]': 'classes()',
   },
   providers: [
@@ -80,6 +81,7 @@ const ZARD_ACCORDION = new InjectionToken<ZardAccordionComponent | null>(
   exportAs: 'zAccordion',
 })
 export class ZardAccordionComponent {
+  readonly groupId = uniqueComponentId('z-accordion');
   readonly zValue = model<string | null>(null);
   /** When false, clicking the open item keeps it open. */
   readonly zCollapsible = input(true, {transform: booleanAttribute});
@@ -172,12 +174,13 @@ export class ZardAccordionComponent {
     '[attr.data-value]': 'value()',
     '[attr.data-state]': "isOpen() ? 'open' : 'closed'",
     '[attr.data-disabled]': 'zDisabled() || null',
+    '[attr.data-accordion-owner]': 'group?.groupId ?? null',
   },
   providers: [{provide: ZARD_ACCORDION, useValue: null}],
   exportAs: 'zAccordionItem',
 })
 export class ZardAccordionItemComponent {
-  private readonly group = inject(ZARD_ACCORDION, {
+  protected readonly group = inject(ZARD_ACCORDION, {
     optional: true,
     skipSelf: true,
   });

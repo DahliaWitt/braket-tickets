@@ -53,9 +53,14 @@ export class BraDialogHarness extends ComponentHarness {
 
   /** The dialog panel must never grow past the viewport. */
   async hasViewportMaxHeight(): Promise<boolean> {
-    return (await this.getHostClassTokens()).includes(
-      'max-h-[calc(100dvh-2rem)]',
-    );
+    const tokens = await this.getHostClassTokens();
+    if ((await this.getVariant()) === 'sheet') {
+      return (
+        tokens.includes('max-h-[85dvh]') &&
+        tokens.includes('sm:max-h-[calc(100dvh-2rem)]')
+      );
+    }
+    return tokens.includes('max-h-[calc(100dvh-2rem)]');
   }
 
   /** The body region scrolls while header/footer stay visible. */

@@ -107,7 +107,7 @@ class StandaloneHostComponent {
           advanced body
         </z-accordion-item>
         <ng-template zAccordionContent>
-          <z-accordion [(zValue)]="tier" zVariant="row">
+          <z-accordion [(zValue)]="tier" zVariant="row" [zHeadingLevel]="3">
             <z-accordion-item zValue="regular">
               <span zAccordionTitle>Regular</span>
             </z-accordion-item>
@@ -306,6 +306,18 @@ describe('nested accordions', () => {
       ZardAccordionItemHarness.with({value: 'tickets'}),
     );
     expect(await tickets.isExpanded()).toBe(true);
+    expect(await tickets.getHeadingLevel()).toBeNull();
+    expect(await supporter.getHeadingLevel()).toBe(3);
+
+    const outer = await loader.getHarness(ZardAccordionHarness);
+    expect(await outer.getExpandedValues()).toEqual(['tickets']);
+    expect(
+      await Promise.all(
+        (await outer.getItems()).map((item) => item.getValue()),
+      ),
+    ).toEqual(['tickets']);
+    await expect(outer.getItem({value: 'supporter'})).rejects.toThrow();
+    await expect(outer.getItem({title: 'advanced'})).rejects.toThrow();
   });
 });
 
