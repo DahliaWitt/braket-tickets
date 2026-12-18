@@ -65,6 +65,9 @@ export async function insertSeedOrder(
   const guestSession = args.guestSessionId
     ? await ctx.db.get('guest_sessions', args.guestSessionId)
     : null;
+  if (args.guestSessionId && !guestSession) {
+    throw new Error(`Guest session ${args.guestSessionId} not found`);
+  }
   const orderId = await ctx.db.insert('ticket_orders', {
     userId,
     guestSessionId: args.guestSessionId,
