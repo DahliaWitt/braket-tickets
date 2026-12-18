@@ -345,6 +345,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       expect(await harness.viewTicketsHasClass('text-primary-foreground')).toBe(
         true,
       );
+      expect(await harness.viewTicketsHasClass('bg-primary')).toBe(true);
     });
 
     it('renders GET TICKET as a plain primary button', async () => {
@@ -358,6 +359,7 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
       expect(await harness.freeTicketHasClass('text-primary-foreground')).toBe(
         true,
       );
+      expect(await harness.freeTicketHasClass('bg-primary')).toBe(true);
     });
   });
 
