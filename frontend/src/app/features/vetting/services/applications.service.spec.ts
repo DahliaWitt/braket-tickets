@@ -6,7 +6,6 @@ import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionArgs} from 'convex/server';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach} from 'vitest';
 import {
   createMockConvexClient,
@@ -38,7 +37,6 @@ describe('ApplicationsService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         ApplicationsService,
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},

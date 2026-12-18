@@ -7,6 +7,7 @@ import {
 import {TemplatePortal} from '@angular/cdk/portal';
 import {isPlatformBrowser, NgTemplateOutlet} from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -362,17 +363,17 @@ export class ZardSelectComponent implements ControlValueAccessor, OnDestroy {
     } else {
       this.close();
 
-      // Return focus to the button after selection
-      setTimeout(() => {
-        focusSelectButton(this.elementRef);
-      }, 0);
+      // Return focus to the button once the closed state has rendered.
+      afterNextRender(() => focusSelectButton(this.elementRef), {
+        injector: this.injector,
+      });
     }
   }
 
   private updateOverlayPosition(): void {
-    setTimeout(() => {
-      this.overlayRef?.updatePosition();
-    }, 0);
+    afterNextRender(() => this.overlayRef?.updatePosition(), {
+      injector: this.injector,
+    });
   }
 
   private open() {

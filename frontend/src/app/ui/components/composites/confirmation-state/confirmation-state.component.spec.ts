@@ -1,10 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {ConfirmationStateComponent} from './confirmation-state.component';
 import {ConfirmationStateHarness} from './confirmation-state.component.harness';
@@ -48,9 +43,7 @@ describe('ConfirmationStateComponent', () => {
   let harness: ConfirmationStateHarness;
 
   beforeEach(async () => {
-    TestBed.configureTestingModule({
-      providers: [provideZonelessChangeDetection()],
-    });
+    TestBed.configureTestingModule({});
     fixture = TestBed.createComponent(TestHostComponent);
     await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);

@@ -2,7 +2,6 @@ import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {BraDialogComponent, BraDialogOptions} from './dialog.component';
 import {PortalModule} from '@angular/cdk/portal';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {By} from '@angular/platform-browser';
 
 describe('BraDialogComponent Security', () => {
@@ -15,10 +14,7 @@ describe('BraDialogComponent Security', () => {
 
     await TestBed.configureTestingModule({
       imports: [BraDialogComponent, PortalModule],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDialogOptions, useValue: mockOptions},
-      ],
+      providers: [{provide: BraDialogOptions, useValue: mockOptions}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(BraDialogComponent);

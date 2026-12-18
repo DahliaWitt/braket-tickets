@@ -1,5 +1,5 @@
 import {describe, it, expect, beforeEach} from 'vitest';
-import {signal, provideZonelessChangeDetection} from '@angular/core';
+import {signal} from '@angular/core';
 import type {WritableSignal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {CheckoutStore} from './checkout-store';
@@ -33,7 +33,6 @@ describe('CheckoutStore', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         CheckoutStore,
         {
           provide: AuthService,

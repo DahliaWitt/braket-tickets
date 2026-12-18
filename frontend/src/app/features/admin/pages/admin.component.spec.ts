@@ -1,6 +1,5 @@
 import '../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {AdminComponent} from './admin.component';
@@ -34,7 +33,6 @@ describe('AdminComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: '**', children: []}]),
         {provide: CONVEX, useValue: mockConvexClient},
         {

@@ -1,6 +1,5 @@
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {By} from '@angular/platform-browser';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
@@ -67,7 +66,6 @@ describe('HelpShellComponent', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,
@@ -119,7 +117,6 @@ describe('HelpShellComponent — mobile sidebar dialog semantics', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,
@@ -189,7 +186,6 @@ describe('HelpShellComponent — desktop sidebar semantics', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,

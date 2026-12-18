@@ -1,17 +1,13 @@
 import {type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
 import {BraDropdownMenuItemComponent} from './dropdown-item.component';
 import {DropdownItemHarness} from './dropdown-item.component.harness';
 import {BraDropdownService} from './dropdown.service';
+import {provideBra} from '@ui/core/provider/provide-bra';
 
 class DropdownServiceStub {
   readonly close = vi.fn();
@@ -36,6 +32,23 @@ class TestHostComponent {
   readonly variant = signal<'default' | 'destructive'>('default');
 }
 
+// The item's own (click) removes it, the way a menu entry that changes the
+// state controlling its @if block would.
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (visible()) {
+      <bra-dropdown-menu-item (click)="visible.set(false)">
+        Remove me
+      </bra-dropdown-menu-item>
+    }
+  `,
+  imports: [BraDropdownMenuItemComponent],
+})
+class SelfRemovingItemHostComponent {
+  readonly visible = signal(true);
+}
+
 describe('BraDropdownMenuItemComponent', () => {
   let fixture: ComponentFixture<TestHostComponent>;
   let component: TestHostComponent;
@@ -49,7 +62,8 @@ describe('BraDropdownMenuItemComponent', () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
+        // Registers the click.prevent-with-stop event the item listens for.
+        provideBra(),
         {provide: BraDropdownService, useValue: dropdownService},
       ],
     }).compileComponents();
@@ -103,6 +117,21 @@ describe('BraDropdownMenuItemComponent', () => {
     await vi.runAllTimersAsync();
 
     expect(dropdownService.close).not.toHaveBeenCalled();
+  });
+
+  it('should still close the dropdown when the click removes the item', async () => {
+    const hostFixture = TestBed.createComponent(SelfRemovingItemHostComponent);
+    await hostFixture.whenStable();
+    const item =
+      await TestbedHarnessEnvironment.loader(hostFixture).getHarness(
+        DropdownItemHarness,
+      );
+
+    await item.click();
+    await hostFixture.whenStable();
+
+    expect(hostFixture.componentInstance.visible()).toBe(false);
+    expect(dropdownService.close).toHaveBeenCalledTimes(1);
   });
 
   describe('tabindex', () => {

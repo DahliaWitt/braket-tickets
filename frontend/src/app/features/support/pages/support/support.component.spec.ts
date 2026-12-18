@@ -1,7 +1,6 @@
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {SupportComponent} from './support.component';
 import {SupportComponentHarness} from './support.component.harness';
@@ -18,7 +17,6 @@ describe('SupportComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SupportComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: PlatformContactDialogService, useValue: contactDialogMock},
       ],

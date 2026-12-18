@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -51,7 +50,6 @@ describe('TicketReminderTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [TicketReminderTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexMock},
         {provide: BraDialogService, useValue: dialogServiceMock},
         {

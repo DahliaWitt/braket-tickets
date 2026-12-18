@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal, computed} from '@angular/core';
+import {signal, computed} from '@angular/core';
 import {provideHttpClient} from '@angular/common/http';
 import {
   provideHttpClientTesting,
@@ -79,7 +79,6 @@ describe('ArticleComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ArticleComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -331,7 +330,6 @@ describe('ArticleComponent — deep link while manifest is loading', () => {
     await TestBed.configureTestingModule({
       imports: [ArticleComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -405,7 +403,6 @@ describe('ArticleComponent — markdown fetch error', () => {
     await TestBed.configureTestingModule({
       imports: [ArticleComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),

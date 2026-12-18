@@ -1,10 +1,6 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  provideZonelessChangeDetection,
-  signal,
-  type WritableSignal,
-} from '@angular/core';
+import {signal, type WritableSignal} from '@angular/core';
 import {By} from '@angular/platform-browser';
 import {Router, ActivatedRoute, convertToParamMap} from '@angular/router';
 
@@ -190,7 +186,6 @@ describe('EventEditorComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventEditorComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: EventsService, useValue: eventsServiceMock},
         {
@@ -1208,7 +1203,6 @@ describe('EventEditorComponent - Create Mode', () => {
     await TestBed.configureTestingModule({
       imports: [EventEditorComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AuthService,
           useValue: {currentUser: signal(null), userRole: signal('user')},
@@ -1886,7 +1880,6 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
     await TestBed.configureTestingModule({
       imports: [EventEditorComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AuthService,
           useValue: {currentUser: signal(null), userRole: signal('user')},

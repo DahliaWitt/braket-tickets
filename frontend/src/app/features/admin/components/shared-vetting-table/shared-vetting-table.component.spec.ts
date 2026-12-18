@@ -6,7 +6,6 @@ import {SharedVettingTableHarness} from './shared-vetting-table.harness';
 import {VettingTrustLinksService} from '@/features/admin/services/vetting-trust-links.service';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {of} from 'rxjs';
 import {type Id} from '@convex/_generated/dataModel';
 import {vi} from 'vitest';
@@ -121,7 +120,6 @@ describe('SharedVettingTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SharedVettingTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexClientMock},
         {provide: VettingTrustLinksService, useValue: trustLinksServiceMock},
         {provide: BraDialogService, useValue: braDialogMock},

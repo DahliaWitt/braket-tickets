@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import type { MaybeFieldTree } from '@angular/forms/signals';
 import { form, required } from '@angular/forms/signals';
 import {
@@ -68,12 +68,6 @@ describe('Signal Forms helpers', () => {
 });
 
 describe('notBlank validator', () => {
-  beforeEach(() => {
-    TestBed.configureTestingModule({
-      providers: [provideZonelessChangeDetection()],
-    });
-  });
-
   it('marks whitespace-only string invalid with required error', () => {
     TestBed.runInInjectionContext(() => {
       const model = signal({ name: '' });

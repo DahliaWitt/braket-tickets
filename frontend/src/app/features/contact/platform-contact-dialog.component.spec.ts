@@ -1,6 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {toast} from 'ngx-sonner';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -33,7 +32,6 @@ describe('PlatformContactDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [PlatformContactDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BRA_MODAL_DATA, useFactory: () => dialogData},
         {provide: BraDialogRef, useValue: dialogRef},
       ],

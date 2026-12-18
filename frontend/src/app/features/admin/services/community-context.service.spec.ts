@@ -1,8 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {describe, it, expect, vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -125,7 +121,6 @@ describe('CommunityContextService', () => {
     TestBed.configureTestingModule({
       imports: [CommunityContextHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         CommunityContextService,
         {provide: CONVEX, useValue: convexMock as unknown as MockConvexClient},
       ],
@@ -229,7 +224,6 @@ describe('CommunityContextService', () => {
       TestBed.configureTestingModule({
         imports: [CommunityContextHostComponent],
         providers: [
-          provideZonelessChangeDetection(),
           CommunityContextService,
           {
             provide: CONVEX,

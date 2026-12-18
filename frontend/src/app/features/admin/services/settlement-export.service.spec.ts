@@ -1,6 +1,5 @@
 import {vi, describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
 import {summarizeSettlementRefunds} from '@/features/admin/services/settlement-export-data';
 import {
@@ -177,7 +176,6 @@ describe('SettlementExportService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         SettlementExportService,
         {
           provide: LOAD_PDF_EXPORT_DEPENDENCIES,

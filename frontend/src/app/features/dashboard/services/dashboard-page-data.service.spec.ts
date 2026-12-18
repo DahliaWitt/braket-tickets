@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {CONVEX} from 'convex-angular';
 import {beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import {type Id} from '@convex/_generated/dataModel';
@@ -55,7 +54,6 @@ describe('DashboardPageDataService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         DashboardPageDataService,
         {
           provide: PublicCommunitiesService,

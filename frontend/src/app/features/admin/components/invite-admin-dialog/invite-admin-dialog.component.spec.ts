@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
   InviteAdminDialogComponent,
@@ -35,10 +34,7 @@ describe('InviteAdminDialogComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: AdminInvitesService, useValue: invitesMock},
-      ],
+      providers: [{provide: AdminInvitesService, useValue: invitesMock}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(InviteAdminDialogComponent);
@@ -146,10 +142,7 @@ describe('InviteAdminDialogHarness', () => {
 
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: AdminInvitesService, useValue: invitesMock},
-      ],
+      providers: [{provide: AdminInvitesService, useValue: invitesMock}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(InviteAdminDialogComponent);
@@ -187,7 +180,6 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AdminInvitesService,
           useValue: {
@@ -223,7 +215,6 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AdminInvitesService,
           useValue: {

@@ -4,7 +4,6 @@ import {
   inject,
   provideEnvironmentInitializer,
   provideBrowserGlobalErrorListeners,
-  provideZonelessChangeDetection,
 } from '@angular/core';
 import {DOCUMENT, IMAGE_CONFIG, IMAGE_LOADER} from '@angular/common';
 import {provideHttpClient} from '@angular/common/http';
@@ -30,7 +29,6 @@ import {BrowserPlatformService} from './core/services/browser-platform.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideBrowserGlobalErrorListeners(),
     provideConvex(environment.convexUrl),
     provideConvexAuthFromExisting(AuthService),
@@ -43,11 +41,6 @@ export const appConfig: ApplicationConfig = {
       }),
       withRouterConfig({
         onSameUrlNavigation: 'reload',
-        // Angular 22 flips the default to 'always'. Pin the v21 behavior so
-        // child routes do not silently inherit parent params after upgrade.
-        // A 2026-07 route audit found no parent/child param collisions, so
-        // adopting 'always' and deleting this pin is safe when next revisited.
-        paramsInheritanceStrategy: 'emptyOnly',
       }),
       withViewTransitions({
         onViewTransitionCreated: ({transition}) => {

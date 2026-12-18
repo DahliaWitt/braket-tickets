@@ -8,7 +8,6 @@ import {
   type Mock,
 } from 'vitest';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   AttendeeExportService,
   DEFAULT_EXPORT_FIELDS,
@@ -173,7 +172,6 @@ describe('AttendeeExportService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         AttendeeExportService,
         {
           provide: LOAD_PDF_EXPORT_DEPENDENCIES,

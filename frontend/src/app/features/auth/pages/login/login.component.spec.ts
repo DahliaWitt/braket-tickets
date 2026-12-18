@@ -1,6 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {LoginComponent, INVALID_EMAIL_MESSAGE} from './login.component';
 import {LoginComponentHarness} from './login.component.harness';
 import {AuthService, UnverifiedEmailError} from '@/core/services/auth.service';
@@ -65,7 +64,6 @@ describe('LoginComponent', () => {
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         {
@@ -922,7 +920,6 @@ describe('LoginComponent query-param routing', () => {
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         {provide: Router, useValue: routerMock},

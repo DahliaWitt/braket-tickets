@@ -1,10 +1,5 @@
 import '../../../../../test-setup';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  viewChild,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, viewChild} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
@@ -45,10 +40,7 @@ describe('BraAlertDialogHarness', () => {
 
     await TestBed.configureTestingModule({
       imports: [AlertDialogHarnessHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraAlertDialogOptions, useFactory: () => options},
-      ],
+      providers: [{provide: BraAlertDialogOptions, useFactory: () => options}],
     }).compileComponents();
   });
 

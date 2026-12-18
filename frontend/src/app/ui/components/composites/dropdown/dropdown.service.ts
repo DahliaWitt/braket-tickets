@@ -6,10 +6,12 @@ import {
 import {TemplatePortal} from '@angular/cdk/portal';
 import {isPlatformBrowser} from '@angular/common';
 import {
+  afterNextRender,
   computed,
   type ElementRef,
   inject,
   Injectable,
+  Injector,
   PLATFORM_ID,
   type Renderer2,
   RendererFactory2,
@@ -38,6 +40,7 @@ export class BraDropdownService {
   private readonly overlay = inject(Overlay);
   private readonly overlayPositionBuilder = inject(OverlayPositionBuilder);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly injector = inject(Injector);
   private readonly rendererFactory = inject(RendererFactory2);
 
   private overlayRef?: OverlayRef;
@@ -154,11 +157,14 @@ export class BraDropdownService {
       this.setupHoverKeepAlive();
     }
 
-    setTimeout(() => {
-      this.setupKeyboardNavigation();
-      this.focusInitialItem();
-      this.applyMenuAria(menuId, triggerId);
-    }, 0);
+    afterNextRender(
+      () => {
+        this.setupKeyboardNavigation();
+        this.focusInitialItem();
+        this.applyMenuAria(menuId, triggerId);
+      },
+      {injector: this.injector},
+    );
 
     this.outsideClickSubscription = this.overlayRef
       .outsidePointerEvents()

@@ -4,7 +4,6 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {environment} from '../../../environments/environment';
 import {
@@ -19,7 +18,6 @@ describe('PublicCommunitiesService', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         PublicCommunitiesService,

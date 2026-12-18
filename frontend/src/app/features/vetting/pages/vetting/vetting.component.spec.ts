@@ -8,7 +8,6 @@ import {DashboardDataService} from '@/features/dashboard/services/dashboard-data
 import {Router, provideRouter} from '@angular/router';
 import {VettingComponentHarness} from './vetting.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {signal, type WritableSignal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {computed} from '@angular/core';
@@ -214,7 +213,6 @@ describe('VettingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [VettingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: 'vetting/:id', component: VettingComponent}]),
         {provide: AuthService, useValue: authServiceMock},
         {provide: ApplicationsService, useValue: appsServiceMock},

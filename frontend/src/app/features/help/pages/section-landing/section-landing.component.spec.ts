@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideHttpClient} from '@angular/common/http';
 import {
   provideHttpClientTesting,
@@ -57,7 +56,6 @@ describe('SectionLandingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -152,7 +150,6 @@ describe('SectionLandingComponent (late manifest load - BRA-147)', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -223,7 +220,6 @@ describe('SectionLandingComponent — manifest states', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),

@@ -1,6 +1,5 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -83,7 +82,6 @@ describe('InviteComponent', () => {
     await TestBed.configureTestingModule({
       imports: [InviteComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: CONVEX, useValue: convexClient},
         {provide: AuthService, useValue: authService as unknown as AuthService},

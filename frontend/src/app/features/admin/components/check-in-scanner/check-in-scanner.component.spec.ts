@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi} from 'vitest';
 import {CheckInScannerComponent} from './check-in-scanner.component';
 import {CheckInScannerComponentHarness} from './check-in-scanner.component.harness';
@@ -35,10 +34,7 @@ describe('CheckInScannerComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [CheckInScannerComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: QR_SCANNER_CTOR, useValue: MockQrScanner},
-      ],
+      providers: [{provide: QR_SCANNER_CTOR, useValue: MockQrScanner}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckInScannerComponent);
@@ -140,10 +136,7 @@ describe('CheckInScannerComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [CheckInScannerComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: QR_SCANNER_CTOR, useValue: FailingQrScanner},
-      ],
+      providers: [{provide: QR_SCANNER_CTOR, useValue: FailingQrScanner}],
     }).compileComponents();
 
     const failingFixture = TestBed.createComponent(CheckInScannerComponent);

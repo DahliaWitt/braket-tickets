@@ -7,7 +7,6 @@ import {
   Component,
   PLATFORM_ID,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -139,7 +138,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -174,7 +172,6 @@ describe('BraAlertDialogService', () => {
     TestBed.configureTestingModule({
       imports: [TemplateHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -210,7 +207,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -242,7 +238,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'server'},
@@ -268,7 +263,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -321,7 +315,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -346,7 +339,7 @@ describe('BraAlertDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [AlertDialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraAlertDialogService],
+      providers: [BraAlertDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(AlertDialogServiceHostComponent);
@@ -401,7 +394,7 @@ describe('BraAlertDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [AlertDialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraAlertDialogService],
+      providers: [BraAlertDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(AlertDialogServiceHostComponent);

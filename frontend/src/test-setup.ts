@@ -114,16 +114,6 @@ Object.defineProperty(SVGElement.prototype, 'getBBox', {
   }),
 });
 
-// Polyfill requestSubmit for JSDOM - Angular Signal Forms uses it
-if (
-  typeof HTMLFormElement !== 'undefined' &&
-  !HTMLFormElement.prototype.requestSubmit
-) {
-  HTMLFormElement.prototype.requestSubmit = function () {
-    this.dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
-  };
-}
-
 // Mock BroadcastChannel for environments that don't support it (JSDOM)
 if (typeof globalThis.BroadcastChannel === 'undefined') {
   globalThis.BroadcastChannel = class MockBroadcastChannel {

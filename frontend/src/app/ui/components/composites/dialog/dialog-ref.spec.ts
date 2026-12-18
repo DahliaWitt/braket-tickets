@@ -12,7 +12,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   PLATFORM_ID,
-  provideZonelessChangeDetection,
 } from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {Subject} from 'rxjs';
@@ -305,7 +304,6 @@ describe('BraDialogRef Escape scoping with real CDK overlays', () => {
     TestBed.configureTestingModule({
       imports: [OverlayModule, PortalModule, OverlayBodyComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: PLATFORM_ID, useValue: 'browser'},
       ],
     });

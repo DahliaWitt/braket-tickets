@@ -1,6 +1,6 @@
 import {type ComponentFixture} from '@angular/core/testing';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {ActivatedRoute, Router, convertToParamMap} from '@angular/router';
 import {of, type Observable} from 'rxjs';
@@ -59,7 +59,6 @@ describe('ConfirmEmailChangeComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmEmailChangeComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: ActivatedRoute,
           useValue: createMockActivatedRoute(queryParams),

@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ConvexError} from 'convex/values';
 import {describe, it, expect, beforeEach} from 'vitest';
 import {
@@ -119,11 +118,7 @@ describe('AdminEventsService', () => {
     convexMock = createMockConvexClient();
 
     TestBed.configureTestingModule({
-      providers: [
-        provideZonelessChangeDetection(),
-        AdminEventsService,
-        {provide: CONVEX, useValue: convexMock},
-      ],
+      providers: [AdminEventsService, {provide: CONVEX, useValue: convexMock}],
     });
     service = TestBed.inject(AdminEventsService);
   });

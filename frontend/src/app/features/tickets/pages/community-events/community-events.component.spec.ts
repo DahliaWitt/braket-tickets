@@ -1,6 +1,6 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {ActivatedRoute} from '@angular/router';
 import {provideRouter} from '@angular/router';
 import {BehaviorSubject, of} from 'rxjs';
@@ -127,7 +127,6 @@ describe('CommunityEventsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [CommunityEventsComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},
@@ -151,7 +150,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: hangingConvexMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
@@ -441,7 +439,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: nullReturnMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
@@ -490,7 +487,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: convexMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},

@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -58,7 +57,6 @@ describe('EventManagementBuyersTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementBuyersTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexMock},
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: BraDialogService, useValue: {create: vi.fn()}},

@@ -3,7 +3,6 @@ import {formatEventDate} from './event-date-format';
 
 @Pipe({
   name: 'eventDate',
-  standalone: true,
 })
 export class EventDatePipe implements PipeTransform {
   transform(

@@ -1,6 +1,5 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -370,7 +369,6 @@ async function setup(options: {
   await TestBed.configureTestingModule({
     imports: [CommunityAdminComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([{path: '**', children: []}]),
       {provide: AuthService, useValue: authMock},
       {provide: CONVEX, useValue: convexMock},
@@ -2008,7 +2006,6 @@ describe('CommunityAdminComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([{path: '**', children: []}]),
           {provide: AuthService, useValue: authMock},
           {provide: CONVEX, useValue: convexMock},
@@ -2096,7 +2093,6 @@ describe('CommunityAdminComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([{path: '**', children: []}]),
           {provide: AuthService, useValue: authMock},
           {provide: CONVEX, useValue: convexMock},
@@ -2402,7 +2398,6 @@ describe('CommunityAdminComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([{path: '**', children: []}]),
           CommunityContextService,
           {

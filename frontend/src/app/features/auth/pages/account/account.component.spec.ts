@@ -7,7 +7,7 @@ import {provideRouter} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {AccountComponentHarness} from './account.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {signal, provideZonelessChangeDetection} from '@angular/core';
+import {signal} from '@angular/core';
 import {ConvexError} from 'convex/values';
 import {type MaybeFieldTree} from '@angular/forms/signals';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
@@ -218,7 +218,6 @@ describe('AccountComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AccountComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: mock},
         {provide: CONVEX, useValue: createMockConvexClient()},
         provideRouter([]),
@@ -929,7 +928,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithEmptyPrefs},
           provideRouter([]),
@@ -956,7 +954,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefsError},
           provideRouter([]),
@@ -998,7 +995,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1031,7 +1027,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1064,7 +1059,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1091,7 +1085,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1135,7 +1128,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1217,7 +1209,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1273,7 +1264,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1330,7 +1320,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1378,7 +1367,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1429,7 +1417,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1523,7 +1510,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1554,7 +1540,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1777,7 +1762,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1829,7 +1813,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),

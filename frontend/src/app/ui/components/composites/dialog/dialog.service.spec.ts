@@ -7,7 +7,6 @@ import {
   Component,
   PLATFORM_ID,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -143,7 +142,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -181,7 +179,6 @@ describe('BraDialogService', () => {
     TestBed.configureTestingModule({
       imports: [TemplateHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -217,7 +214,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -247,7 +243,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'server'},
@@ -281,7 +276,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -306,7 +300,7 @@ describe('BraDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraDialogService],
+      providers: [BraDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);
@@ -359,7 +353,7 @@ describe('BraDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraDialogService],
+      providers: [BraDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);

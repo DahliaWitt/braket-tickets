@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {expect, describe, it, vi, beforeEach, afterEach} from 'vitest';
 // IMPORTANT: this spec must never import CheckInChartComponent. Together with
@@ -32,7 +31,6 @@ describe('SalesChartComponent', () => {
   ): Promise<SalesChartComponentHarness> {
     TestBed.configureTestingModule({
       imports: [SalesChartComponent],
-      providers: [provideZonelessChangeDetection()],
     });
 
     const fixture = TestBed.createComponent(SalesChartComponent);

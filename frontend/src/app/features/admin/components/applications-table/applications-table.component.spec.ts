@@ -9,7 +9,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import type {BraDialogOptions} from '@ui/components/composites/dialog/dialog.component';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {of} from 'rxjs';
 import {type Application} from '@/features/vetting/models/application.model';
 import {type Id} from '@convex/_generated/dataModel';
@@ -154,7 +154,6 @@ describe('AdminApplicationsTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminApplicationsTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: ApplicationsService, useValue: appsServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},

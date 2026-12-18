@@ -1,5 +1,4 @@
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
@@ -53,7 +52,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: mockDialogData},
         {provide: AttendeeExportService, useValue: exportServiceMock},
@@ -166,7 +164,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: dataWithImports},
         {provide: AttendeeExportService, useValue: exportServiceMock},
@@ -218,7 +215,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: partialRefundData},
         {provide: AttendeeExportService, useValue: exportServiceMock},

@@ -1,6 +1,5 @@
 import '../../../../test-setup';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {ConvexError} from 'convex/values';
 import {CONVEX} from 'convex-angular';
@@ -41,7 +40,6 @@ describe('PaymentService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         PaymentService,
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},
@@ -436,7 +434,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -551,7 +548,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -633,7 +629,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -701,7 +696,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -886,7 +880,6 @@ describe('PaymentService', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         PaymentService,
         {provide: CONVEX, useValue: localConvexMock},
         {provide: AuthService, useValue: localAuthMock},

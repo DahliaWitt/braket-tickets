@@ -2,7 +2,6 @@ import '../../../../../test-setup';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {vi} from 'vitest';
@@ -118,7 +117,7 @@ describe('DashboardShellComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -280,7 +279,6 @@ describe('DashboardShellComponent (route-aware mobile selection)', () => {
     await TestBed.configureTestingModule({
       imports: [RouteAwareHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {
             path: 'community-admin/:tab',
@@ -351,7 +349,6 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
     await TestBed.configureTestingModule({
       imports: [GuardHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {path: 'test/tab-a', component: GuardHostComponent},
           {path: 'test/tab-b', component: GuardHostComponent},
@@ -457,7 +454,7 @@ describe('DashboardShellComponent (custom header)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CustomHeaderHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CustomHeaderHostComponent);
@@ -499,7 +496,7 @@ describe('DashboardShellComponent (tab query params)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [QueryParamHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(QueryParamHostComponent);

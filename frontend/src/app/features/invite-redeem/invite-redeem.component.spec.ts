@@ -1,7 +1,7 @@
 import '../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   provideRouter,
   ActivatedRoute,
@@ -44,7 +44,6 @@ describe('InviteRedeemComponent', () => {
     await TestBed.configureTestingModule({
       imports: [InviteRedeemComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {
           provide: ActivatedRoute,

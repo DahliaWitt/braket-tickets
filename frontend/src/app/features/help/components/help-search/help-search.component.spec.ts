@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {By} from '@angular/platform-browser';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
@@ -60,11 +59,7 @@ describe('HelpSearchComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [HelpSearchComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        HelpSearchService,
-      ],
+      providers: [provideRouter([]), HelpSearchService],
     }).compileComponents();
 
     searchService = TestBed.inject(HelpSearchService);
