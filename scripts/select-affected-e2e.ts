@@ -387,15 +387,16 @@ if (selected.length === 0) {
   process.exit(0);
 }
 
-// Validate paths exist and convert to Playwright-relative paths
+// Model output is untrusted (the diff can steer it), so accept only paths
+// from the spec inventory collected above, then make them Playwright-relative.
+const knownSpecs = new Set(specs.map((s) => s.path));
 const validSpecs: string[] = [];
 for (const spec of selected) {
-  const absolute = path.join(PROJECT_ROOT, spec);
-  if (fs.existsSync(absolute)) {
+  if (knownSpecs.has(spec)) {
     // Strip "frontend/" prefix for Playwright
     validSpecs.push(spec.replace(/^frontend\//, ''));
   } else {
-    console.warn(`  ⚠ Skipping non-existent spec: ${spec}`);
+    console.warn(`  ⚠ Skipping spec not in inventory: ${spec}`);
   }
 }
 
