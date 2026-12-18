@@ -1227,6 +1227,9 @@ async function confirmAppliedRefund(
     ticketsRemaining: orderTickets.filter((ticket) =>
       isActiveTicketStatus(ticket.status),
     ).length,
+    validTicketsRemaining: orderTickets.filter((ticket) =>
+      isValidTicketStatus(ticket.status),
+    ).length,
     // Complete once no active ticket remains, or, for paid orders, once
     // every cent is back even if a checked-in ticket survives. The ticket
     // test matters for resellers: a kept resale fee means the refunded
@@ -1271,6 +1274,7 @@ async function sendRefundConfirmationEmail(
     refundedAmountCents: number;
     ticketsRefunded: number;
     ticketsRemaining: number;
+    validTicketsRemaining: number;
     isFullRefund: boolean;
     isOrderFullyRefunded: boolean;
   },
@@ -1321,6 +1325,7 @@ async function sendRefundConfirmationEmail(
       currency: order.currency,
       ticketsRefunded: args.ticketsRefunded,
       ticketsRemaining: args.ticketsRemaining,
+      validTicketsRemaining: args.validTicketsRemaining,
       isFullRefund: args.isFullRefund,
       isOrderFullyRefunded: args.isOrderFullyRefunded,
       isFreeOrder: order.amountCents === 0,

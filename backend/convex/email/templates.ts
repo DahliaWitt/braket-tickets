@@ -1160,6 +1160,11 @@ export function refundConfirmationTemplate(args: {
   currency: 'USD';
   ticketsRefunded: number;
   ticketsRemaining: number;
+  /**
+   * The subset of `ticketsRemaining` not yet checked in. Only these are
+   * called "still valid": a scanned ticket has already been used for entry.
+   */
+  validTicketsRemaining: number;
   /** Subject scope: "refund" vs "partial refund". */
   isFullRefund: boolean;
   /**
@@ -1180,16 +1185,24 @@ export function refundConfirmationTemplate(args: {
   const amountFormatted = `$${(args.refundedAmountCents / 100).toFixed(2)} ${args.currency}`;
   const safeAmount = escapeHtml(amountFormatted);
   const plural = args.ticketsRefunded > 1;
+  const someTicketsRemain = args.ticketsRemaining > 0;
   // Cancellation framing, shared by free orders and by paid-order
   // applications that moved no money: a "refund" subject on an email that
-  // says no money moved reads like a billing error. Subjects are plain text,
-  // not HTML, so they use the raw title.
-  const cancellationHeading = plural ? 'Tickets cancelled' : 'Ticket cancelled';
-  const cancellationSubject = plural
-    ? `Your tickets for ${args.event.title} were cancelled`
-    : `Your ticket for ${args.event.title} was cancelled`;
+  // says no money moved reads like a billing error. When tickets remain on
+  // the order, the subject and heading name the count so the inbox preview
+  // does not read as the whole order being cancelled. Subjects are plain
+  // text, not HTML, so they use the raw title.
+  const cancellationHeading = someTicketsRemain
+    ? `${args.ticketsRefunded} ${plural ? 'tickets' : 'ticket'} cancelled`
+    : plural
+      ? 'Tickets cancelled'
+      : 'Ticket cancelled';
+  const cancellationSubject = someTicketsRemain
+    ? `${args.ticketsRefunded} of your tickets for ${args.event.title} ${plural ? 'were' : 'was'} cancelled`
+    : plural
+      ? `Your tickets for ${args.event.title} were cancelled`
+      : `Your ticket for ${args.event.title} was cancelled`;
 
-  const someTicketsRemain = args.ticketsRemaining > 0;
   const ticketsLine =
     args.ticketsRefunded === 0
       ? 'No tickets were cancelled for this refund — it only adjusted the payment.'
@@ -1200,10 +1213,20 @@ export function refundConfirmationTemplate(args: {
         : args.ticketsRefunded === 1
           ? 'Your ticket has been cancelled and can no longer be used for entry.'
           : `${args.ticketsRefunded} tickets have been cancelled and can no longer be used for entry.`;
+  // Only unscanned tickets are "still valid". When some remaining tickets
+  // are already checked in, count the valid ones without calling them "your
+  // other"; when none are valid, say nothing about validity.
+  const valid = args.validTicketsRemaining;
   const remainingTicketsLine =
-    args.ticketsRemaining === 1
-      ? 'Your other ticket is still valid.'
-      : `Your other ${args.ticketsRemaining} tickets are still valid.`;
+    valid === 0
+      ? ''
+      : valid === args.ticketsRemaining
+        ? valid === 1
+          ? 'Your other ticket is still valid.'
+          : `Your other ${valid} tickets are still valid.`
+        : valid === 1
+          ? '1 ticket on your order is still valid.'
+          : `${valid} tickets on your order are still valid.`;
 
   const supportLine = args.supportEmail
     ? `Questions? Reach us at <a href="mailto:${escapeHtml(args.supportEmail)}" style="color: ${baseStyles.accentViolet}; text-decoration: underline;">${escapeHtml(args.supportEmail)}</a> or just reply to this email~`
@@ -1228,7 +1251,7 @@ export function refundConfirmationTemplate(args: {
     const freeLine = plural
       ? 'They were free tickets, so there’s no charge to send back.'
       : 'It was a free ticket, so there’s no charge to send back.';
-    const remainingLine = someTicketsRemain
+    const remainingLine = remainingTicketsLine
       ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
           ${remainingTicketsLine}
       </p>`
@@ -1274,7 +1297,7 @@ export function refundConfirmationTemplate(args: {
     ? 'Your order is now fully refunded.'
     : !someTicketsRemain
       ? ''
-      : args.ticketsRefunded > 0
+      : args.ticketsRefunded > 0 && remainingTicketsLine
         ? remainingTicketsLine
         : 'The rest of your order is unchanged.';
 

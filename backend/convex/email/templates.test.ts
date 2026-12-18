@@ -725,6 +725,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 2,
       ticketsRemaining: 0,
+      validTicketsRemaining: 0,
       isFullRefund: true,
       isOrderFullyRefunded: true,
       isFreeOrder: false,
@@ -752,6 +753,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 1,
+      validTicketsRemaining: 1,
       isFullRefund: false,
       isOrderFullyRefunded: false,
       isFreeOrder: false,
@@ -776,6 +778,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 0,
+      validTicketsRemaining: 0,
       isFullRefund: true,
       isOrderFullyRefunded: false,
       isFreeOrder: true,
@@ -797,13 +800,16 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 2,
       ticketsRemaining: 3,
+      validTicketsRemaining: 3,
       isFullRefund: false,
       isOrderFullyRefunded: false,
       isFreeOrder: true,
     });
 
-    expect(subject).toBe('Your tickets for Warehouse Communion were cancelled');
-    expect(html).toContain('Tickets cancelled');
+    expect(subject).toBe(
+      '2 of your tickets for Warehouse Communion were cancelled',
+    );
+    expect(html).toContain('2 tickets cancelled');
     expect(html).toContain(
       '2 of your tickets have been cancelled and can no longer be used for entry.',
     );
@@ -819,6 +825,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 0,
+      validTicketsRemaining: 0,
       isFullRefund: true,
       isOrderFullyRefunded: true,
       isFreeOrder: false,
@@ -842,6 +849,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 0,
+      validTicketsRemaining: 0,
       isFullRefund: true,
       isOrderFullyRefunded: false,
       isFreeOrder: false,
@@ -857,6 +865,59 @@ describe('refundConfirmationTemplate', () => {
     expect(html).not.toContain('still valid');
   });
 
+  it('names the count in a partial cancellation subject and heading', () => {
+    const {subject, html} = refundConfirmationTemplate({
+      event: refundEvent,
+      refundedAmountCents: 0,
+      currency: 'USD',
+      ticketsRefunded: 1,
+      ticketsRemaining: 2,
+      validTicketsRemaining: 2,
+      isFullRefund: false,
+      isOrderFullyRefunded: false,
+      isFreeOrder: true,
+    });
+
+    expect(subject).toBe(
+      '1 of your tickets for Warehouse Communion was cancelled',
+    );
+    expect(html).toContain('1 ticket cancelled');
+    expect(html).toContain('Your other 2 tickets are still valid.');
+  });
+
+  it('never calls a checked-in ticket still valid', () => {
+    const onlyUsedLeft = refundConfirmationTemplate({
+      event: refundEvent,
+      refundedAmountCents: 5000,
+      currency: 'USD',
+      ticketsRefunded: 2,
+      ticketsRemaining: 1,
+      validTicketsRemaining: 0,
+      isFullRefund: false,
+      isOrderFullyRefunded: false,
+      isFreeOrder: false,
+    });
+    expect(onlyUsedLeft.html).toContain(
+      '2 of your tickets have been cancelled',
+    );
+    expect(onlyUsedLeft.html).not.toContain('still valid');
+    expect(onlyUsedLeft.html).toContain('The rest of your order is unchanged.');
+
+    const mixedLeft = refundConfirmationTemplate({
+      event: refundEvent,
+      refundedAmountCents: 2500,
+      currency: 'USD',
+      ticketsRefunded: 1,
+      ticketsRemaining: 2,
+      validTicketsRemaining: 1,
+      isFullRefund: false,
+      isOrderFullyRefunded: false,
+      isFreeOrder: false,
+    });
+    expect(mixedLeft.html).toContain('1 ticket on your order is still valid.');
+    expect(mixedLeft.html).not.toContain('Your other');
+  });
+
   it('describes money-only refunds when no tickets were cancelled', () => {
     const {html} = refundConfirmationTemplate({
       event: refundEvent,
@@ -864,6 +925,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 0,
       ticketsRemaining: 2,
+      validTicketsRemaining: 2,
       isFullRefund: false,
       isOrderFullyRefunded: false,
       isFreeOrder: false,
@@ -885,6 +947,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 0,
+      validTicketsRemaining: 0,
       isFullRefund: true,
       isOrderFullyRefunded: true,
       isFreeOrder: false,
@@ -906,6 +969,7 @@ describe('refundConfirmationTemplate', () => {
       currency: 'USD',
       ticketsRefunded: 1,
       ticketsRemaining: 1,
+      validTicketsRemaining: 1,
       isFullRefund: false,
       isOrderFullyRefunded: false,
       isFreeOrder: false,

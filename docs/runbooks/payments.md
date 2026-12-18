@@ -279,8 +279,9 @@ do not go through this handler and send no refund confirmation.
     It uses the cancellation subject and heading described below for free
     orders, and its copy says the cancellation sent no additional money and
     that any refund is confirmed in its own email.
-- When tickets stay valid on the order, the email says how many of the
-  buyer's tickets were cancelled and how many are still valid.
+- When tickets stay on the order, the email says how many of the buyer's
+  tickets were cancelled and how many are still valid. Checked-in tickets are
+  never called valid.
 - The refund subject says full (not partial) once no active ticket remains on the
   order. Paid orders also count as full once the refunded total (the higher
   of Stripe's cumulative total and the ledger total) reaches the order
@@ -353,7 +354,9 @@ required` under the `payments` scope. To recover:
 - Free orders, and paid-order applications that recorded no new money, get
   cancellation framing instead of refund framing: subject
   `Your ticket(s) for {event} was/were cancelled` and heading
-  `Ticket(s) cancelled`. Free orders also carry no refund vocabulary anywhere
+  `Ticket(s) cancelled`. When other tickets stay on the order, the subject
+  is `{N} of your tickets for {event} was/were cancelled` and the heading
+  `{N} ticket(s) cancelled`. Free orders also carry no refund vocabulary anywhere
   in the message. No money moved, so a "refund" subject would read like a
   billing error; the email's job is telling the holder their entry
   credential no longer works. Delivery still flows through the same

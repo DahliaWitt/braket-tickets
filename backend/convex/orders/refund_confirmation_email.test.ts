@@ -169,8 +169,10 @@ describe('refund confirmation emails', () => {
     expect(refundEmails[0]!.html).toContain(
       '1 of your tickets has been cancelled and can no longer be used for entry.',
     );
+    // The surviving ticket is checked in, so it is not called "still valid".
+    expect(refundEmails[0]!.html).not.toContain('still valid');
     expect(refundEmails[0]!.html).toContain(
-      'Your other ticket is still valid.',
+      'The rest of your order is unchanged.',
     );
     expect(refundEmails[0]!.html).toContain('within several business days');
     expect(refundEmails[0]!.html).toContain('Standard Refund Event');
