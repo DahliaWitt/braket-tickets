@@ -156,6 +156,17 @@ describe('BraDatePickerComponent', () => {
     expect(resetSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('should not reset calendar navigation when the popover closes before it renders', () => {
+    vi.useFakeTimers();
+    const resetSpy = setCalendarStub();
+
+    getApi().onPopoverVisibilityChange(true);
+    getApi().onPopoverVisibilityChange(false);
+    vi.runAllTimers();
+
+    expect(resetSpy).not.toHaveBeenCalled();
+  });
+
   it('should not reset calendar navigation when popover stays hidden', () => {
     const resetSpy = setCalendarStub();
 
