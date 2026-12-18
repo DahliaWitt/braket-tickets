@@ -37,6 +37,8 @@ export const AUDIT_ROUTES: AuditRoute[] = [
     role: 'anon',
     readyLocator: 'role=heading[level=1]',
   },
+  // /c/:slug and /communities/:slug only redirect to /events?community=<slug>,
+  // so they render no page of their own and have no audit entry.
   {
     label: 'Public Events',
     path: '/events',
