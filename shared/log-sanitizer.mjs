@@ -260,7 +260,7 @@ function copyObject(value, recurse) {
     sanitized.name = orUnsanitizable(() => value.name);
     const stack = orUnsanitizable(() => value.stack);
     if (stack) {
-      sanitized.stack = recurse(stack);
+      sanitized.stack = orUnsanitizable(() => recurse(stack));
     }
     copyFields(value, sanitized, recurse);
     return sanitized;
