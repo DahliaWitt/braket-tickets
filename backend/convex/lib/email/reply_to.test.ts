@@ -27,14 +27,11 @@ describe('sanitizeReplyToAddress', () => {
     'org@example.com',
     'first.last@example.co.uk',
     'door+tickets@sub.example.org',
-    'under_score-dash%pct@example.io',
+    'under_score-dash+plus@example.io',
     'ORG@EXAMPLE.COM',
     'a@b.cd',
     'org@xn--bcher-kva.example',
-    // Dot-atom characters the settings form accepts; none has header meaning.
-    "o'brien@club.example",
-    'door&crew@club.example',
-    "a!#$%&'*+/=?^_`{|}~-z@club.example",
+    'org@club.museum',
   ])('accepts the bare mailbox %s', (address) => {
     expect(sanitizeReplyToAddress(address)).toBe(address);
   });
@@ -66,6 +63,18 @@ describe('sanitizeReplyToAddress', () => {
     ['no domain dot', 'org@localhost'],
     ['IP literal domain', 'org@[127.0.0.1]'],
     ['numeric TLD', 'org@example.123'],
+    // A typo the settings form accepts; an unroutable Reply-To could fail a
+    // whole Resend batch.
+    ['one-letter TLD', 'hello@club.c'],
+    ['TLD with a digit', 'hello@club.c1'],
+    ['TLD with a hyphen', 'hello@club.a-b'],
+    ['punycode TLD', 'hello@club.xn--p1ai'],
+    // Valid RFC 5322 characters the settings form accepts but Resend may not.
+    ['apostrophe in local part', "o'brien@club.example"],
+    ['ampersand in local part', 'door&crew@club.example'],
+    ['percent in local part', 'pct%sign@club.example'],
+    ['slash in local part', 'a/b@club.example'],
+    ['other atext in local part', 'a!#$*=?^`{|}~z@club.example'],
     ['leading dot in local part', '.org@example.com'],
     ['trailing dot in local part', 'org.@example.com'],
     ['consecutive dots in local part', 'o..rg@example.com'],
@@ -113,10 +122,12 @@ describe('platformReplyToAddress', () => {
     expect(platformReplyToAddress()).toBe(PLATFORM);
   });
 
-  it('falls back to SMTP_REPLY_TO when EMAIL_REPLY_TO is unset or empty', () => {
+  it('falls back to SMTP_REPLY_TO when EMAIL_REPLY_TO is unset, empty or blank', () => {
     process.env['SMTP_REPLY_TO'] = 'smtp-reply@braket.example';
     expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
     process.env['EMAIL_REPLY_TO'] = '';
+    expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
+    process.env['EMAIL_REPLY_TO'] = '   ';
     expect(platformReplyToAddress()).toBe('smtp-reply@braket.example');
   });
 

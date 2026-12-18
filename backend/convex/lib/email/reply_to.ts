@@ -22,17 +22,23 @@ import type {Doc} from '../../_generated/dataModel';
 const MAX_ADDRESS_LENGTH = 254;
 const MAX_LOCAL_PART_LENGTH = 64;
 
-// One bare addr-spec: an RFC 5322 dot-atom local part (the same character
-// set as the Angular email validator on the community settings form) and an
-// ASCII hostname with at least one dot and an alphabetic TLD. Dot-atom text
-// excludes every character that means something in an address header
-// (whitespace including CR/LF, commas, semicolons, colons, angle brackets,
-// quotes, parentheses, square brackets, backslashes) and non-ASCII, so a
-// match is exactly one mailbox and cannot add a header, a display name or a
-// second recipient. Quoted local parts, IP literals, single-label hosts and
-// non-ASCII addresses fail closed to the platform address.
+// One bare addr-spec: a local part of letters, digits, `_`, `+` and `-` in
+// dot-separated runs, and an ASCII hostname with at least one dot and a TLD
+// of two or more letters. Nothing in that set means anything in an address
+// header (no whitespace or CR/LF, commas, semicolons, colons, angle
+// brackets, quotes, parentheses or backslashes), so a match is exactly one
+// mailbox and cannot add a header, a display name or a second recipient.
+//
+// The set is deliberately narrower than RFC 5322 and the settings form: it
+// also has to pass Resend's address check, which is undocumented. The
+// @convex-dev/resend component sends up to 100 queued emails per batch
+// request and marks all of them failed when the request gets a 4xx, so one
+// address Resend rejects could fail other communities' mail. Rarer valid
+// characters (`'`, `%`, `&`, `/`…), quoted local parts, IP literals,
+// single-label hosts, one-letter or punycode TLDs and non-ASCII addresses
+// fall back to the platform address.
 const BARE_MAILBOX =
-  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+  /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 
 /**
  * Returns the trimmed address when it is a single bare mailbox that is safe
@@ -56,9 +62,12 @@ export function sanitizeReplyToAddress(
  * Operator-controlled, so it may use a display-name form.
  */
 export function platformReplyToAddress(): string | undefined {
+  // Trim each before falling back, so a blank EMAIL_REPLY_TO does not hide
+  // a configured SMTP_REPLY_TO.
   const configured =
-    process.env['EMAIL_REPLY_TO'] || process.env['SMTP_REPLY_TO'];
-  return configured?.trim() || undefined;
+    process.env['EMAIL_REPLY_TO']?.trim() ||
+    process.env['SMTP_REPLY_TO']?.trim();
+  return configured || undefined;
 }
 
 /**

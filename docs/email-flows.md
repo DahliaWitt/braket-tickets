@@ -21,7 +21,7 @@ Braket Tickets sends email through a delivery wrapper with three provider paths:
 
 ### Reply-To
 
-Emails sent in a community's voice (vetting decisions, event broadcasts, ticket purchase reminders, new-event announcements) reply to that community's contact email (`organizers.email`). Every other email replies to the platform address in `EMAIL_REPLY_TO`. A community with no email, or one that is not exactly one bare address, gets the platform address. Callers set this with `EmailPayload.replyTo` and `communityReplyTo()` from `backend/convex/lib/email/reply_to.ts`; see [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox) for the full table.
+Emails sent in a community's voice (vetting decisions, event broadcasts, ticket purchase reminders, new-event announcements) reply to that community's contact email (`organizers.email`). Every other email replies to the platform address in `EMAIL_REPLY_TO`. A community with no email, or one that fails the Reply-To address check, gets the platform address. Callers set this with `EmailPayload.replyTo` and `communityReplyTo()` from `backend/convex/lib/email/reply_to.ts`; see [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox) for the full table.
 
 All email templates use the Braket voice from the Voice & Copy section of `PRODUCT.md`: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
 

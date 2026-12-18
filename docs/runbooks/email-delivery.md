@@ -103,6 +103,7 @@ The community contact email is `organizers.email`, edited by community admins as
 
 - the community has no email set
 - the value is not one plain address with a dotted domain, such as `hello@example.org`. Display names (`Name <a@b.org>`), lists, spaces, line breaks, quoted names, IP-literal or single-label domains (`org@localhost`) and non-ASCII addresses all fall back.
+- the part before `@` uses anything other than letters, digits, `.`, `_`, `+` and `-` (for example `o'brien@`), or the top-level domain is not two or more letters (for example the typo `hello@club.c`). The settings form accepts these, but Resend's address check is undocumented, and the Resend component fails every email in a batch of up to 100 when Resend rejects one, so the backend sends only addresses in this narrower set.
 
 The fallback is silent: no error is recorded and the email still sends.
 
@@ -110,7 +111,7 @@ Check these items in order:
 
 1. Confirm which email the member replied to, then find its row in the table above.
 2. For a community-voiced email, read `organizers.email` for that community in the Convex Dashboard. Fix a missing or malformed value from the community's settings page. The next email uses the new value; already-sent emails keep their old Reply-To.
-3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or empty. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
+3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or blank. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
 4. To see the Reply-To an email actually carried, open the received message's raw headers: in Ethereal for local/staging, or in the recipient's mail client (ask the member to forward it as an attachment) for production.
 
 ## Restore daily vetting digests
