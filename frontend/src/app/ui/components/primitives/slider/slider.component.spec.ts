@@ -460,6 +460,29 @@ describe('ZardSliderComponent', () => {
     expect(slider.percentValue()).toBe(25);
   });
 
+  it('preserves a writeValue selection when only zStep or bounds change', async () => {
+    host.min.set(0);
+    host.max.set(100);
+    host.defaultValue.set(0);
+    host.value.set(null);
+    host.step.set(1);
+    await fixture.whenStable();
+
+    const slider = getSliderComponent();
+    slider.writeValue(50);
+    await fixture.whenStable();
+    expect(slider.lastEmittedValue()).toBe(50);
+
+    host.step.set(2);
+    await fixture.whenStable();
+    expect(slider.lastEmittedValue()).toBe(50);
+    expect(slider.percentValue()).toBe(50);
+
+    slider.handleKeydown(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+    await fixture.whenStable();
+    expect(host.slideChanges()).toEqual([52]);
+  });
+
   it('exposes a single tab stop on the slider role and removes it from tab order when disabled', async () => {
     await fixture.whenStable();
 

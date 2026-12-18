@@ -6,6 +6,7 @@ import {
   type ElementRef,
   input,
   model,
+  output,
   viewChildren,
   ViewEncapsulation,
 } from '@angular/core';
@@ -64,6 +65,7 @@ const PREVIOUS_KEYS = new Set(['ArrowLeft', 'ArrowUp']);
     '[attr.aria-label]': 'ariaLabel() || null',
     '[attr.aria-labelledby]': 'ariaLabelledBy() || null',
     '[attr.aria-disabled]': 'disabled() || null',
+    '(focusout)': 'onFocusOut($event)',
   },
   exportAs: 'braSegmentedControl',
 })
@@ -78,6 +80,7 @@ export class BraSegmentedControlComponent<
   readonly ariaLabel = input<string>('');
   readonly ariaLabelledBy = input<string>('');
   readonly class = input<ClassValue>('');
+  readonly touch = output<void>();
 
   private readonly segments =
     viewChildren<ElementRef<HTMLButtonElement>>('segment');
@@ -113,6 +116,17 @@ export class BraSegmentedControlComponent<
   protected select(option: BraSegmentedOption<T>): void {
     if (this.isDisabled(option) || option.value === this.value()) return;
     this.value.set(option.value);
+  }
+
+  /** Moves focus to the active tab-stop option. The host radiogroup is not focusable. */
+  focus(options?: FocusOptions): void {
+    this.segments()[this.tabStopIndex()]?.nativeElement.focus(options);
+  }
+
+  protected onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget as Node | null;
+    if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+    this.touch.emit();
   }
 
   protected onKeydown(event: KeyboardEvent, index: number): void {

@@ -280,9 +280,11 @@ export class ZardSliderComponent extends ControlValueAccessorBase<number> {
       this.disabled.set(this.zDisabled());
     });
 
+    let initialized = false;
     let lastMin = Number.NaN;
     let lastMax = Number.NaN;
     let lastStep = Number.NaN;
+    let lastZValue: number | null = null;
     effect(() => {
       const value = this.zValue();
       const min = this.zMin();
@@ -291,11 +293,38 @@ export class ZardSliderComponent extends ControlValueAccessorBase<number> {
       untracked(() => {
         const boundsChanged =
           min !== lastMin || max !== lastMax || step !== lastStep;
+        const valueChanged = !Object.is(value, lastZValue);
         lastMin = min;
         lastMax = max;
         lastStep = step;
-        if (boundsChanged || value !== this.lastEmittedValue()) {
+        lastZValue = value;
+        if (!initialized) {
+          initialized = true;
           this.setInitialValue();
+          return;
+        }
+        if (valueChanged && value !== this.lastEmittedValue()) {
+          this.setInitialValue();
+          return;
+        }
+        if (boundsChanged) {
+          const current =
+            typeof value === 'number' && !Number.isNaN(value)
+              ? value
+              : this.lastEmittedValue();
+          if (Number.isNaN(current)) {
+            this.setInitialValue();
+          } else {
+            const clamped = roundToStepClamped(
+              clamp(current, [min, max]),
+              min,
+              max,
+              step,
+            );
+            this.percentValue.set(convertValueToPercentage(clamped, min, max));
+            this.lastEmittedValue.set(clamped);
+            this.thumbOffset.set(0);
+          }
         }
       });
     });

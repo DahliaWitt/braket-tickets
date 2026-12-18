@@ -173,10 +173,29 @@ describe('BraSegmentedControlComponent', () => {
   });
 
   it('works as a Signal Forms control', async () => {
-    const {control, host} = await setup(SignalFormHostComponent);
+    const {control, host, fixture} = await setup(SignalFormHostComponent);
 
     expect(await control.getSelectedValue()).toBe('range');
-    await control.select('one price');
+    expect(host.f.mode().touched()).toBe(false);
+
+    host.f.mode().focusBoundControl();
+    await fixture.whenStable();
+    expect(await control.getFocusedLabel()).toBe('buyer picks the amount');
+
+    // Moving focus between segments inside the group must not mark touched.
+    await control.pressKeyOn('buyer picks the amount', 'ArrowLeft');
     expect(host.model().mode).toBe('fixed');
+    expect(await control.getFocusedLabel()).toBe('one price');
+    expect(host.f.mode().touched()).toBe(false);
+
+    // Leaving the group marks the bound Signal Form field touched.
+    const radiogroup = (fixture.nativeElement as HTMLElement).querySelector(
+      '[role="radiogroup"]',
+    );
+    radiogroup?.dispatchEvent(
+      new FocusEvent('focusout', {bubbles: true, relatedTarget: null}),
+    );
+    await fixture.whenStable();
+    expect(host.f.mode().touched()).toBe(true);
   });
 });
