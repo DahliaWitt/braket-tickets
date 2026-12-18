@@ -1182,7 +1182,7 @@ export function refundConfirmationTemplate(args: {
     : '';
   const dateStr = formatEventDateTime(args.event);
   const isZeroDollar = args.refundedAmountCents === 0;
-  const amountFormatted = `$${(args.refundedAmountCents / 100).toFixed(2)} ${args.currency}`;
+  const amountFormatted = `${formatEmailUsdCents(args.refundedAmountCents)} ${args.currency}`;
   const safeAmount = escapeHtml(amountFormatted);
   const plural = args.ticketsRefunded > 1;
   const someTicketsRemain = args.ticketsRemaining > 0;
