@@ -49,7 +49,7 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     status: 'published',
     visibility: 'public',
     soldCount: 118,
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'East Warehouse',
     description:
       'A late-night warehouse session with dense low-end, projection work, and a strict no-phone floor policy.',
@@ -96,7 +96,7 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     status: 'published',
     visibility: 'public',
     soldCount: 72,
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'Archive Hall',
   },
   {
