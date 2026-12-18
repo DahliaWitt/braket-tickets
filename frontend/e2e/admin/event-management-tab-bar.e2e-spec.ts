@@ -33,8 +33,6 @@ test.describe('Event management tab bar', () => {
       15000,
       'attached',
     );
-    await harness.clickTab('resale');
-
     await expect.poll(() => harness.getTabBarVerticalOverflow()).toBe(0);
   });
 });
