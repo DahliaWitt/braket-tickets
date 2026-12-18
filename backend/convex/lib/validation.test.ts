@@ -50,6 +50,12 @@ describe('sanitizeName', () => {
     expect(result).toBe('A'.repeat(MAX_NAME_LENGTH - 1) + '😀');
   });
 
+  it('drops a trailing space left by truncation', () => {
+    expect(sanitizeName('A'.repeat(MAX_NAME_LENGTH - 1) + ' B')).toBe(
+      'A'.repeat(MAX_NAME_LENGTH - 1),
+    );
+  });
+
   it('preserves normal names unchanged', () => {
     expect(sanitizeName('Alice Smith')).toBe('Alice Smith');
   });

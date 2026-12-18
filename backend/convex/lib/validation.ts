@@ -65,8 +65,9 @@ export function sanitizeName(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
-  // Slice by code point so truncation never leaves half a surrogate pair.
-  return Array.from(trimmed).slice(0, MAX_NAME_LENGTH).join('');
+  // Slice by code point so truncation never leaves half a surrogate pair,
+  // then trim again in case the cut lands just after a space.
+  return Array.from(trimmed).slice(0, MAX_NAME_LENGTH).join('').trimEnd();
 }
 
 /**
