@@ -24,11 +24,6 @@ export interface EventCardData {
   date: string;
   endDate?: string;
   location?: string;
-  price: number;
-  slidingScaleEnabled?: boolean;
-  slidingScaleMin?: number;
-  slidingScaleMax?: number;
-  supporterDefaultPrice?: number;
   totalTickets: number;
   soldCount?: number;
   isSoldOut?: boolean;

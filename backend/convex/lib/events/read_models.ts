@@ -140,7 +140,6 @@ export function toPublicEventCard(
     date: event.date,
     endDate: event.endDate,
     location: event.location,
-    ...projectLegacyPricingFields(event, ticketTiers),
     ticketTiers,
     totalTickets: event.totalTickets,
     soldCount: availability.soldCount,

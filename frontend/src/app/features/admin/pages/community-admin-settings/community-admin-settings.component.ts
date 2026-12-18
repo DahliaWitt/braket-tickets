@@ -35,6 +35,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
@@ -63,6 +64,7 @@ import {
   isProfileDirty,
   moveVettingQuestion,
   needsVettingOptions,
+  publicationStatusOptions,
   normalizeVettingQuestionsForSave,
   onVettingQuestionFieldChange,
   onVettingQuestionRequiredChange,
@@ -104,6 +106,7 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     ZardTooltipDirective,
     ZardSkeletonComponent,
     StripeConnectEmbedComponent,
+    BraSegmentedControlComponent,
   ],
   templateUrl: './community-admin-settings.component.html',
   host: {
@@ -672,6 +675,8 @@ export class CommunityAdminSettingsComponent {
     if (status === 'published' && !this.canSetPublishedStatus()) return;
     this.profileModel.update((model) => ({...model, status}));
   }
+
+  protected readonly statusOptions = publicationStatusOptions;
 
   onQuestionFieldChange(
     index: number,

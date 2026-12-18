@@ -62,7 +62,8 @@ describe('CheckInScannerComponent', () => {
       message: 'Successfully checked in',
       ticket: {
         _id: 'ticket-abc123',
-        tier: 'regular',
+        tier: 'tier-7f2c',
+        tierName: 'Early bird',
         user: {name: 'Test User', email: 'test@example.com'},
       },
     });
@@ -70,6 +71,7 @@ describe('CheckInScannerComponent', () => {
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
     expect(await harness.isCheckInResultVisible()).toBe(true);
+    expect(await harness.getResultTierText()).toBe('Early bird');
   });
 
   it('should show scan result inside the live region when a failure result is set', async () => {

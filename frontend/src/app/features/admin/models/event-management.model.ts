@@ -20,6 +20,8 @@ export type Guest = Doc<'guests'>;
 export type EventTierPricingStats = FunctionReturnType<
   typeof api.events.pricing.getEventTierPricingStats
 >;
+export type TierPricingStat = EventTierPricingStats['tiers'][number];
+export type TierBreakdownRow = ManagementSummary['tierBreakdown'][number];
 
 // Derived from the narrowed backend wire types. Each surface is consumed
 // independently by the event-management page's per-tab resources.
@@ -56,7 +58,7 @@ export interface SettlementExportInput {
     location?: string;
   };
   revenue: ManagementSummary['revenue'];
-  revenueByTier: ManagementSummary['revenueByTier'];
+  tierBreakdown: ManagementSummary['tierBreakdown'];
   purchases: ManagementPurchases['purchases'];
   resaleMetrics: ManagementResale['resaleMetrics'];
   resaleListings: ManagementResale['resaleListings'];

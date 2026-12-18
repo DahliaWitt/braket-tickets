@@ -18,12 +18,23 @@ const nativePurchase: EventManagementPurchase = {
   userEmail: 'native@example.com',
   quantity: 2,
   amount: 5000,
-  tier: 'regular',
+  tier: 'general',
+  tierName: 'General',
   status: 'completed',
   createdAt: new Date('2024-06-15T10:30:00').getTime(),
   tickets: [
-    {id: 't1' as Id<'tickets'>, status: 'valid', tier: 'regular'},
-    {id: 't2' as Id<'tickets'>, status: 'valid', tier: 'regular'},
+    {
+      id: 't1' as Id<'tickets'>,
+      status: 'valid',
+      tier: 'general',
+      tierName: 'General',
+    },
+    {
+      id: 't2' as Id<'tickets'>,
+      status: 'valid',
+      tier: 'general',
+      tierName: 'General',
+    },
   ],
 };
 

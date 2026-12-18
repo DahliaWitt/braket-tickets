@@ -49,7 +49,13 @@ describe('AdminEventsTableComponent', () => {
     date: '2023-01-01',
     location: 'Loc 1',
     description: 'A long event description',
-    price: 100,
+    ticketTiers: [
+      {
+        id: 'general',
+        name: 'General',
+        pricing: {kind: 'fixed', priceCents: 100},
+      },
+    ],
     totalTickets: 10,
     status: 'published',
     posterUrl: null,

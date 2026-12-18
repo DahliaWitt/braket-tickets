@@ -11,6 +11,9 @@ export class CheckInScannerComponentHarness extends ComponentHarness {
   private getLastResultEl = this.locatorForOptional(
     '[data-testid="scan-result"]',
   );
+  private getResultTierEl = this.locatorForOptional(
+    '[data-testid="scan-result-tier"]',
+  );
   private getCameraStartupError = this.locatorForOptional(
     '[data-testid="camera-startup-error"]',
   );
@@ -71,6 +74,12 @@ export class CheckInScannerComponentHarness extends ComponentHarness {
   async getResultMessage(): Promise<string | null> {
     const resultEl = await this.getLastResultEl();
     return resultEl ? resultEl.text() : null;
+  }
+
+  /** Tier name shown on a successful scan result, or null when absent. */
+  async getResultTierText(): Promise<string | null> {
+    const el = await this.getResultTierEl();
+    return el ? (await el.text()).trim() : null;
   }
 
   async clickStartScanner(): Promise<void> {
