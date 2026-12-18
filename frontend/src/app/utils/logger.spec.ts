@@ -3,6 +3,7 @@
 
 import type * as EnvironmentModule from '../../environments/environment';
 import type * as LoggerModule from './logger';
+import {CIRCULAR_VALUE} from '@shared/log-sanitizer';
 
 describe('logger', () => {
   let logger: typeof LoggerModule.logger;
@@ -340,6 +341,24 @@ describe('logger', () => {
   });
 
   describe('error', () => {
+    it('logs an Angular router NoMatch-shaped error without throwing', async () => {
+      // Angular 22.0's route matcher throws a message-less Error holding the
+      // UrlSegmentGroup it failed on. Segment groups point back at their
+      // parent, so the error is cyclic. Logging one overflowed the stack
+      // before sanitize() tracked cycles (Sentry COMMUNITY-72 to 75).
+      const {DefaultUrlSerializer} = await import('@angular/router');
+      const tree = new DefaultUrlSerializer().parse('/c/bodyheat');
+      const noMatch = Object.assign(new Error(), {
+        segmentGroup: tree.root.children['primary'],
+      });
+
+      expect(() => logger.error('router error', noMatch)).not.toThrow();
+      const logged: unknown = vi.mocked(console.error).mock.calls[0]?.[3];
+      expect(logged).toMatchObject({
+        segmentGroup: {parent: {children: {primary: CIRCULAR_VALUE}}},
+      });
+    });
+
     it('should call console.error with styled ERROR prefix', () => {
       logger.error('something failed');
       expect(consoleSpy.error).toHaveBeenCalledWith(

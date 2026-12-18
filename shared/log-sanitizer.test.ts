@@ -1,6 +1,12 @@
 import {describe, expect, it} from 'vitest';
 
-import {REDACTED_VALUE, sanitize, sanitizeString} from './log-sanitizer.mjs';
+import {
+  CIRCULAR_VALUE,
+  REDACTED_VALUE,
+  UNSANITIZABLE_VALUE,
+  sanitize,
+  sanitizeString,
+} from './log-sanitizer.mjs';
 
 // A realistic bearer-style token (base64url charset, no digit run that would
 // coincidentally trip the phone-number heuristic).
@@ -62,9 +68,7 @@ describe('sanitizeString labeled-secret redaction', () => {
 
   describe('does not over-redact benign content', () => {
     it('leaves non-sensitive key=value pairs untouched', () => {
-      expect(sanitizeString('a=b in normal prose')).toBe(
-        'a=b in normal prose',
-      );
+      expect(sanitizeString('a=b in normal prose')).toBe('a=b in normal prose');
       expect(sanitizeString('price=100 and count=5')).toBe(
         'price=100 and count=5',
       );
@@ -95,5 +99,81 @@ describe('sanitize on HttpErrorResponse-like records', () => {
     expect(sanitized.message).not.toContain(TOKEN);
     expect(sanitized.url).toContain(`token=${REDACTED_VALUE}`);
     expect(sanitized.status).toBe(0);
+  });
+});
+
+describe('sanitize on cyclic and hostile values', () => {
+  it('breaks cycles through arrays, maps, and sets', () => {
+    const list: unknown[] = ['a'];
+    list.push(list);
+    const map = new Map<string, unknown>();
+    map.set('self', map);
+    const set = new Set<unknown>();
+    set.add(set);
+
+    expect(sanitize(list)).toEqual(['a', CIRCULAR_VALUE]);
+    expect(sanitize(map).get('self')).toBe(CIRCULAR_VALUE);
+    expect([...sanitize(set)]).toEqual([CIRCULAR_VALUE]);
+  });
+
+  it('copies a shared, non-cyclic reference instead of marking it circular', () => {
+    const shared = {email: 'person@example.com', role: 'admin'};
+
+    const sanitized = sanitize({first: shared, second: shared});
+
+    expect(sanitized.first).toEqual({email: REDACTED_VALUE, role: 'admin'});
+    expect(sanitized.second).toEqual({email: REDACTED_VALUE, role: 'admin'});
+  });
+
+  it('still redacts sensitive fields inside a cyclic graph', () => {
+    const user: Record<string, unknown> = {
+      password: 'hunter2hunter2',
+      note: 'reach me at person@example.com',
+    };
+    user['back'] = {user};
+
+    expect(sanitize(user)).toEqual({
+      password: REDACTED_VALUE,
+      note: `reach me at ${REDACTED_VALUE}`,
+      back: {user: CIRCULAR_VALUE},
+    });
+  });
+
+  it('marks a field whose getter throws and keeps the rest', () => {
+    const value = {
+      ok: 'kept',
+      get broken(): never {
+        throw new Error('getter exploded');
+      },
+    };
+
+    expect(sanitize(value)).toEqual({ok: 'kept', broken: UNSANITIZABLE_VALUE});
+  });
+
+  it('marks only the bad element of an array, Map, or Set', () => {
+    const {proxy, revoke} = Proxy.revocable({}, {});
+    revoke();
+
+    expect(sanitize(proxy)).toBe(UNSANITIZABLE_VALUE);
+    expect(sanitize(['kept', proxy])).toEqual(['kept', UNSANITIZABLE_VALUE]);
+    expect(sanitize(new Map([['k', proxy]]))).toEqual(
+      new Map([['k', UNSANITIZABLE_VALUE]]),
+    );
+    expect(sanitize(new Set(['kept', proxy]))).toEqual(
+      new Set(['kept', UNSANITIZABLE_VALUE]),
+    );
+  });
+
+  it('keeps an Error whose message is not a string', () => {
+    const error = Object.assign(new Error(), {
+      message: {detail: 'mail me at someone@example.com'},
+      code: 42,
+    });
+
+    const sanitized = sanitize(error);
+
+    expect(sanitized).toBeInstanceOf(Error);
+    expect(sanitized.message).toEqual({detail: `mail me at ${REDACTED_VALUE}`});
+    expect(sanitized).toMatchObject({code: 42});
   });
 });

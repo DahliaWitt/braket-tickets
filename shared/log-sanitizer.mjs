@@ -6,6 +6,8 @@
  */
 
 export const REDACTED_VALUE = '[REDACTED]';
+export const CIRCULAR_VALUE = '[Circular]';
+export const UNSANITIZABLE_VALUE = '[Unsanitizable]';
 
 const SENSITIVE_FIELD_PATTERNS = [
   // Authentication & Authorization
@@ -171,24 +173,96 @@ export function sanitizeString(value) {
   );
 }
 
+/**
+ * Deep-copies `value` with sensitive keys and string PII redacted.
+ *
+ * Safe on any input: a reference back to an object that is still being copied
+ * becomes CIRCULAR_VALUE, an object reached twice is copied once and shared,
+ * and any failure (a throwing getter, a revoked Proxy) yields
+ * UNSANITIZABLE_VALUE instead of an exception. A shared copy keeps the
+ * CIRCULAR_VALUE markers from the path that first built it, so in a cyclic
+ * graph a later path can show a marker where the full object appears earlier
+ * in the same output. Loggers call this before error reporting, so a throw
+ * here would drop the original error.
+ */
 export function sanitize(value) {
-  if (value === null || value === undefined) {
+  if (typeof value !== 'object' || value === null) {
+    return typeof value === 'string' ? sanitizeString(value) : value;
+  }
+  try {
+    return sanitizeValue(value, new WeakSet(), new WeakMap());
+  } catch {
+    return UNSANITIZABLE_VALUE;
+  }
+}
+
+/**
+ * @param {unknown} value
+ * @param {WeakSet<object>} inProgress objects on the current copy path
+ * @param {WeakMap<object, unknown>} copies finished copies, keyed by original
+ */
+function sanitizeValue(value, inProgress, copies) {
+  if (typeof value === 'string') {
+    return sanitizeString(value);
+  }
+
+  if (typeof value !== 'object' || value === null) {
     return value;
   }
 
+  if (inProgress.has(value)) {
+    return CIRCULAR_VALUE;
+  }
+
+  if (copies.has(value)) {
+    return copies.get(value);
+  }
+
+  inProgress.add(value);
+  try {
+    const sanitized = copyObject(value, (child) =>
+      sanitizeValue(child, inProgress, copies),
+    );
+    copies.set(value, sanitized);
+    return sanitized;
+  } finally {
+    inProgress.delete(value);
+  }
+}
+
+/**
+ * Copies own enumerable fields. A field whose getter throws becomes
+ * UNSANITIZABLE_VALUE so the rest of the object still gets logged.
+ */
+function copyFields(source, target, recurse) {
+  for (const key of Object.keys(source)) {
+    const fieldValue = isSensitiveKey(key)
+      ? REDACTED_VALUE
+      : orUnsanitizable(() => recurse(Reflect.get(source, key)));
+    Reflect.set(target, key, fieldValue);
+  }
+}
+
+/** Runs `read`, turning a throw into UNSANITIZABLE_VALUE. */
+function orUnsanitizable(read) {
+  try {
+    return read();
+  } catch {
+    return UNSANITIZABLE_VALUE;
+  }
+}
+
+function copyObject(value, recurse) {
   if (value instanceof Error) {
-    const sanitized = new Error(sanitizeString(value.message));
-    sanitized.name = value.name;
-    if (value.stack) {
-      sanitized.stack = sanitizeString(value.stack);
+    const sanitized = new Error();
+    // recurse, not sanitizeString: code can assign a non-string message.
+    sanitized.message = orUnsanitizable(() => recurse(value.message));
+    sanitized.name = orUnsanitizable(() => value.name);
+    const stack = orUnsanitizable(() => value.stack);
+    if (stack) {
+      sanitized.stack = orUnsanitizable(() => recurse(stack));
     }
-    for (const key of Object.keys(value)) {
-      const rawFieldValue = Reflect.get(value, key);
-      const sanitizedFieldValue = isSensitiveKey(key)
-        ? REDACTED_VALUE
-        : sanitize(rawFieldValue);
-      Reflect.set(sanitized, key, sanitizedFieldValue);
-    }
+    copyFields(value, sanitized, recurse);
     return sanitized;
   }
 
@@ -197,13 +271,16 @@ export function sanitize(value) {
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => sanitize(item));
+    return value.map((item) => orUnsanitizable(() => recurse(item)));
   }
 
   if (value instanceof Map) {
     const sanitized = new Map();
     for (const [key, val] of value) {
-      sanitized.set(sanitize(key), sanitize(val));
+      sanitized.set(
+        orUnsanitizable(() => recurse(key)),
+        orUnsanitizable(() => recurse(val)),
+      );
     }
     return sanitized;
   }
@@ -211,7 +288,7 @@ export function sanitize(value) {
   if (value instanceof Set) {
     const sanitized = new Set();
     for (const item of value) {
-      sanitized.add(sanitize(item));
+      sanitized.add(orUnsanitizable(() => recurse(item)));
     }
     return sanitized;
   }
@@ -222,14 +299,8 @@ export function sanitize(value) {
 
   if (isRecord(value)) {
     const sanitized = {};
-    for (const [key, val] of Object.entries(value)) {
-      sanitized[key] = isSensitiveKey(key) ? REDACTED_VALUE : sanitize(val);
-    }
+    copyFields(value, sanitized, recurse);
     return sanitized;
-  }
-
-  if (typeof value === 'string') {
-    return sanitizeString(value);
   }
 
   return value;
