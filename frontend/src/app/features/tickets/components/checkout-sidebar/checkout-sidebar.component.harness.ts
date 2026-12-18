@@ -320,6 +320,18 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return (await btn.getAttribute('data-disabled')) === null;
   }
 
+  async getFreeTicketType(): Promise<string | null> {
+    const btn = await this._freeTicket();
+    if (!btn) throw new Error('Free ticket button not found');
+    return btn.getAttribute('data-type');
+  }
+
+  async freeTicketHasClass(className: string): Promise<boolean> {
+    const btn = await this._freeTicket();
+    if (!btn) throw new Error('Free ticket button not found');
+    return btn.hasClass(className);
+  }
+
   async claimFreeTicket(): Promise<void> {
     const btn = await this._freeTicket();
     if (!btn) throw new Error('Free ticket button not found');
@@ -368,6 +380,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isViewTicketsVisible(): Promise<boolean> {
     const el = await this._viewTickets();
     return el !== null;
+  }
+
+  async viewTicketsHasClass(className: string): Promise<boolean> {
+    const btn = await this._viewTickets();
+    if (!btn) throw new Error('View tickets button not found');
+    return btn.hasClass(className);
   }
 
   async clickViewTickets(): Promise<void> {

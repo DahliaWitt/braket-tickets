@@ -330,6 +330,38 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     });
   });
 
+  // z-button's default variant carries dark:bg-primary/90 for AA contrast.
+  // An unprefixed bg-* in the class input can't override it, so in dark mode
+  // a tinted button turned primary pink behind its own text color.
+  describe('success-tinted buttons in dark mode', () => {
+    it('keeps VIEW TICKETS success-tinted instead of the primary dark fill', async () => {
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('paymentStatus', 'success');
+      await fixture.whenStable();
+
+      expect(await harness.isViewTicketsVisible()).toBe(true);
+      expect(await harness.viewTicketsHasClass('dark:bg-primary/90')).toBe(
+        false,
+      );
+      expect(await harness.viewTicketsHasClass('dark:bg-success/10')).toBe(
+        true,
+      );
+    });
+
+    it('renders GET TICKET with the success variant', async () => {
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('event', stubEvent({price: 0}));
+      fixture.componentRef.setInput('selectedTier', 'regular');
+      fixture.componentRef.setInput('totalAmount', 0);
+      await fixture.whenStable();
+
+      expect(await harness.getFreeTicketType()).toBe('success');
+      expect(await harness.freeTicketHasClass('dark:bg-primary/90')).toBe(
+        false,
+      );
+    });
+  });
+
   describe('max ticket notice copy', () => {
     it('omits the vetting referral for public events and pluralizes when remaining > 1', async () => {
       fixture.componentRef.setInput('event', stubEvent({visibility: 'public'}));
