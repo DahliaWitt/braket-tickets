@@ -1017,7 +1017,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveButtonDisabled()).toBe(false);
     });
 
-    it('visibility toggle buttons have aria-pressed reflecting current status', async () => {
+    it('visibility options report the selected status', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,

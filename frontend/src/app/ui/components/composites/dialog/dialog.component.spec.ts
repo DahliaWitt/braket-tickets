@@ -111,6 +111,33 @@ describe('BraDialogComponent', () => {
     expect(await harness.hasScrollableBody()).toBe(true);
   });
 
+  it('should default to the centered presentation', async () => {
+    await createDialog({zTitle: 'Centered'});
+
+    const harness = await loader.getHarness(BraDialogHarness);
+
+    expect(await harness.getVariant()).toBe('default');
+    expect(await harness.isBottomAnchoredOnPhones()).toBe(false);
+  });
+
+  it('should render the sheet variant with a title and close action', async () => {
+    await createDialog({
+      zTitle: 'what buyers see',
+      zContent: 'Tier list preview',
+      zHideFooter: true,
+      zVariant: 'sheet',
+    });
+
+    const harness = await loader.getHarness(BraDialogHarness);
+
+    expect(await harness.getVariant()).toBe('sheet');
+    expect(await harness.isBottomAnchoredOnPhones()).toBe(true);
+    expect(await harness.getTitleText()).toBe('what buyers see');
+    expect(await harness.hasCloseHeaderButton()).toBe(true);
+    expect(await harness.hasScrollableBody()).toBe(true);
+    expect(await harness.hasOkButton()).toBe(false);
+  });
+
   it('should hide close and footer actions when disabled by config', async () => {
     await createDialog({
       zClosable: false,

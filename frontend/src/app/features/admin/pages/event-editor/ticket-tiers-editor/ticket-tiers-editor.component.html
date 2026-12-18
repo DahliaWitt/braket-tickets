@@ -1,0 +1,252 @@
+<section class="space-y-3" aria-labelledby="ticket-tiers-heading">
+  <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+    <div>
+      <h3
+        id="ticket-tiers-heading"
+        class="flex items-center gap-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+      >
+        <span
+          class="inline-block size-2 rounded-full bg-primary"
+          aria-hidden="true"
+        ></span>
+        ticket tiers
+      </h3>
+      <p class="mt-1.5 font-mono text-2xs text-muted-foreground">
+        buyers see them in this order.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-1">
+      @if (presets().length > 0) {
+        <button
+          #presetsToggle
+          z-button
+          zType="ghost"
+          zSize="sm"
+          type="button"
+          data-testid="ticket-tier-presets-toggle"
+          aria-controls="ticket-tier-presets"
+          [attr.aria-expanded]="presetsOpen()"
+          (click)="togglePresets()"
+          class="font-mono text-xs tracking-widest uppercase"
+        >
+          [ create from preset ]
+        </button>
+      }
+      <button
+        z-button
+        zType="outline"
+        zSize="sm"
+        type="button"
+        data-testid="ticket-tier-add"
+        [zDisabled]="!canAddTier()"
+        (click)="addTier()"
+        class="font-mono text-xs tracking-widest uppercase"
+      >
+        [ add tier ]
+      </button>
+    </div>
+  </div>
+
+  @if (!canAddTier()) {
+    <p class="font-mono text-2xs text-muted-foreground">
+      an event can have up to {{ maxTiers }} ticket tiers.
+    </p>
+  }
+
+  @if (presetsOpen() && presets().length > 0) {
+    @if (lockedTiers().length > 0) {
+      <p
+        data-testid="ticket-tier-presets-note"
+        class="font-mono text-2xs text-muted-foreground"
+      >
+        tiers that may have sales stay. a preset adds its tiers after them.
+      </p>
+    }
+    <ul
+      id="ticket-tier-presets"
+      class="space-y-0.5"
+      data-testid="ticket-tier-presets"
+    >
+      @for (preset of presets(); track preset.id) {
+        <li
+          data-testid="ticket-tier-preset"
+          [attr.data-preset-id]="preset.id"
+          class="flex flex-col gap-2 bg-muted/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0 space-y-0.5">
+            <span
+              data-testid="ticket-tier-preset-name"
+              class="block text-sm font-medium text-foreground"
+              >{{ preset.name }}</span
+            >
+            <span
+              [id]="'ticket-tier-preset-' + preset.id + '-description'"
+              class="block font-mono text-2xs text-muted-foreground"
+              >{{ preset.description }}</span
+            >
+          </div>
+          <button
+            z-button
+            zType="outline"
+            zSize="sm"
+            type="button"
+            data-testid="ticket-tier-preset-apply"
+            [attr.aria-label]="'use preset ' + preset.name"
+            [attr.aria-describedby]="
+              'ticket-tier-preset-' + preset.id + '-description'
+            "
+            (click)="applyPreset(preset)"
+            class="self-start font-mono text-xs tracking-widest uppercase sm:self-auto"
+          >
+            [ use ]
+          </button>
+        </li>
+      }
+    </ul>
+  }
+
+  <z-accordion zVariant="row" [zHeadingLevel]="4" [(zValue)]="openTierKey">
+    @for (row of rows(); track row.tier.key; let first = $first, last = $last) {
+      <div
+        data-testid="ticket-tier"
+        [attr.data-tier-key]="row.tier.key"
+        [attr.data-tier-name]="row.tier.name"
+      >
+        <z-accordion-item [zValue]="row.tier.key">
+          <div
+            zAccordionLeading
+            class="flex shrink-0 flex-col justify-center gap-0.5 pl-1.5"
+          >
+            <button
+              z-button
+              zType="ghost"
+              zSize="xs"
+              type="button"
+              data-testid="ticket-tier-move-up"
+              [zDisabled]="first"
+              [attr.aria-label]="'move ' + row.label + ' up'"
+              (click)="moveTier(row.tier.key, -1)"
+              class="text-muted-foreground"
+            >
+              <z-icon zType="arrow-up" class="size-3.5" />
+            </button>
+            <button
+              z-button
+              zType="ghost"
+              zSize="xs"
+              type="button"
+              data-testid="ticket-tier-move-down"
+              [zDisabled]="last"
+              [attr.aria-label]="'move ' + row.label + ' down'"
+              (click)="moveTier(row.tier.key, 1)"
+              class="text-muted-foreground"
+            >
+              <z-icon zType="arrow-down" class="size-3.5" />
+            </button>
+          </div>
+          <span zAccordionTitle data-testid="ticket-tier-title">{{
+            row.displayName
+          }}</span>
+          <span zAccordionSummary>
+            @if (
+              row.error && row.errorShown && openTierKey() !== row.tier.key
+            ) {
+              <span
+                data-testid="ticket-tier-row-error"
+                class="text-destructive-text uppercase"
+                ><span class="sr-only">problem: </span
+                >{{ row.error.message }}</span
+              >
+            } @else {
+              {{ row.summary }}
+            }
+          </span>
+          <!-- Capped on phones so the price and sales wrap instead of squeezing the name. -->
+          <span
+            zAccordionMeta
+            class="flex max-w-28 flex-col items-end text-right sm:max-w-none"
+          >
+            <span
+              data-testid="ticket-tier-row-price"
+              class="text-sm"
+              [class.text-muted-foreground]="row.priceState === 'incomplete'"
+              [class.text-destructive-text]="row.priceState === 'invalid'"
+              >{{ row.price }}</span
+            >
+            <span
+              data-testid="ticket-tier-row-sold"
+              class="text-2xs"
+              [class.text-destructive-text]="row.soldOut"
+              [class.text-muted-foreground]="!row.soldOut"
+              >{{ row.soldText }}</span
+            >
+          </span>
+          <ng-template zAccordionContent>
+            <app-event-ticket-tier-form
+              [tier]="row.tier"
+              [label]="row.label"
+              [error]="row.error"
+              [soldCount]="row.soldCount"
+              [canDelete]="row.canDelete"
+              [deleteBlockedReason]="row.deleteBlockedReason"
+              [nameSuggestions]="nameSuggestions(row.tier.key)"
+              [totalTickets]="capacity()"
+              [touched]="row.touched"
+              [revealErrors]="row.revealErrors"
+              [inputClasses]="inputClasses()"
+              [errorClasses]="errorClasses()"
+              (tierChange)="replaceTier($event)"
+              (fieldTouched)="markTouched(row.tier.key, $event)"
+              (deleteTier)="removeTier(row.tier.key)"
+              (done)="closeTier(row.tier.key)"
+            />
+          </ng-template>
+        </z-accordion-item>
+      </div>
+    }
+  </z-accordion>
+
+  @if (lastRemoved(); as removed) {
+    <div
+      data-testid="ticket-tier-undo"
+      class="flex flex-wrap items-center justify-between gap-2 bg-muted/50 px-3 py-2"
+    >
+      <span
+        data-testid="ticket-tier-undo-text"
+        class="font-mono text-2xs text-muted-foreground"
+        >{{ removed.label }} deleted.</span
+      >
+      <button
+        z-button
+        zType="ghost"
+        zSize="sm"
+        type="button"
+        data-testid="ticket-tier-undo-button"
+        [attr.aria-label]="'undo deleting ' + removed.label"
+        [zDisabled]="!canAddTier()"
+        (click)="undoRemove()"
+        class="font-mono text-xs tracking-widest uppercase"
+      >
+        [ undo ]
+      </button>
+    </div>
+  }
+
+  @if (capacityWarning(); as warning) {
+    <p
+      data-testid="ticket-tiers-capacity-warning"
+      class="border-l-2 border-warning pl-2.5 font-mono text-2xs text-foreground dark:text-warning"
+    >
+      {{ warning }}
+    </p>
+  }
+
+  @if (listError(); as message) {
+    <p
+      data-testid="ticket-tiers-error"
+      class="text-xs text-destructive-text uppercase"
+    >
+      {{ message }}
+    </p>
+  }
+</section>

@@ -1,4 +1,4 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ZardSliderHarness extends ComponentHarness {
   static hostSelector = 'z-slider';
@@ -18,6 +18,16 @@ export class ZardSliderHarness extends ComponentHarness {
   async getMin(): Promise<number> {
     const thumb = await this.thumb();
     return Number(await thumb.getAttribute('aria-valuemin'));
+  }
+
+  async getValueText(): Promise<string | null> {
+    const thumb = await this.thumb();
+    return thumb.getAttribute('aria-valuetext');
+  }
+
+  async getAccessibleName(): Promise<string | null> {
+    const thumb = await this.thumb();
+    return thumb.getAttribute('aria-label');
   }
 
   async isDisabled(): Promise<boolean> {

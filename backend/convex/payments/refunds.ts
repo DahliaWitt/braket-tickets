@@ -18,6 +18,7 @@ import {
   getProcessorFeeCents,
 } from '../lib/payments/refunds';
 import {
+  assertNoPendingResaleListingsForOrder,
   getRefundableAmountForOrder,
   getSingleTicketRefundInfo,
 } from '../lib/payments/refund_queries';
@@ -54,9 +55,7 @@ async function executeAndApplyOrderRefund(
     refundedBy: Id<'users'>;
     lostProcessingFeeCents: number;
     auditAction:
-      | 'payment.refund'
-      | 'payment.force-refund-all'
-      | 'ticket.refund';
+      'payment.refund' | 'payment.force-refund-all' | 'ticket.refund';
     auditSource: string;
     stripeReason: string;
     stripeIdempotencyKey: string;
@@ -217,6 +216,15 @@ export const calculateRefundableAmount = internalQuery({
     await getRefundableAmountForOrder(ctx, args.orderId),
 });
 
+export const _assertNoPendingResaleListings = internalQuery({
+  args: {orderId: v.id('ticket_orders')},
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await assertNoPendingResaleListingsForOrder(ctx, args.orderId);
+    return null;
+  },
+});
+
 /**
  * Initiates a partial refund for unused tickets in an order.
  *
@@ -342,6 +350,10 @@ export const forceRefundAll = action({
       ctx,
       orderId,
       'forceRefundAll',
+    );
+    await ctx.runQuery(
+      internal.payments.refunds._assertNoPendingResaleListings,
+      {orderId},
     );
 
     const tickets = await ctx.runQuery(

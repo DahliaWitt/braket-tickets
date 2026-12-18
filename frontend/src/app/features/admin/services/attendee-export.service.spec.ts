@@ -69,12 +69,23 @@ describe('AttendeeExportService', () => {
       userEmail: 'john@example.com',
       quantity: 2,
       amount: 5000,
-      tier: 'regular',
+      tier: 'general',
+      tierName: 'General',
       status: 'completed',
       createdAt: new Date('2024-06-15T10:30:00').getTime(),
       tickets: [
-        {id: 'ticket-1a' as Id<'tickets'>, status: 'valid', tier: 'regular'},
-        {id: 'ticket-1b' as Id<'tickets'>, status: 'valid', tier: 'regular'},
+        {
+          id: 'ticket-1a' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'general',
+          tierName: 'General',
+        },
+        {
+          id: 'ticket-1b' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'general',
+          tierName: 'General',
+        },
       ],
     },
     {
@@ -84,11 +95,17 @@ describe('AttendeeExportService', () => {
       userEmail: undefined,
       quantity: 1,
       amount: 7500,
-      tier: 'supporter',
+      tier: 'patron',
+      tierName: 'Patron',
       status: 'completed',
       createdAt: new Date('2024-06-16T14:00:00').getTime(),
       tickets: [
-        {id: 'ticket-2' as Id<'tickets'>, status: 'valid', tier: 'supporter'},
+        {
+          id: 'ticket-2' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'patron',
+          tierName: 'Patron',
+        },
       ],
     },
     {
@@ -98,13 +115,29 @@ describe('AttendeeExportService', () => {
       userEmail: 'bob@example.com',
       quantity: 3,
       amount: 0,
-      tier: 'notaflof',
+      tier: 'sliding',
+      tierName: 'Pay what you can, "sliding"',
       status: 'completed',
       createdAt: new Date('2024-06-17T09:00:00').getTime(),
       tickets: [
-        {id: 'ticket-3a' as Id<'tickets'>, status: 'valid', tier: 'notaflof'},
-        {id: 'ticket-3b' as Id<'tickets'>, status: 'valid', tier: 'notaflof'},
-        {id: 'ticket-3c' as Id<'tickets'>, status: 'valid', tier: 'notaflof'},
+        {
+          id: 'ticket-3a' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'sliding',
+          tierName: 'Pay what you can, "sliding"',
+        },
+        {
+          id: 'ticket-3b' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'sliding',
+          tierName: 'Pay what you can, "sliding"',
+        },
+        {
+          id: 'ticket-3c' as Id<'tickets'>,
+          status: 'valid',
+          tier: 'sliding',
+          tierName: 'Pay what you can, "sliding"',
+        },
       ],
     },
   ];
@@ -118,11 +151,17 @@ describe('AttendeeExportService', () => {
       userEmail: 'refunded@example.com',
       quantity: 1,
       amount: 5000,
-      tier: 'regular',
+      tier: 'general',
+      tierName: 'General',
       status: 'refunded',
       createdAt: new Date('2024-06-18T12:00:00').getTime(),
       tickets: [
-        {id: 'ticket-4' as Id<'tickets'>, status: 'refunded', tier: 'regular'},
+        {
+          id: 'ticket-4' as Id<'tickets'>,
+          status: 'refunded',
+          tier: 'general',
+          tierName: 'General',
+        },
       ],
     },
   ];
@@ -135,15 +174,22 @@ describe('AttendeeExportService', () => {
     quantity: 2,
     amount: 5000,
     refundedAmountCents: 2500,
-    tier: 'regular',
+    tier: 'general',
+    tierName: 'General',
     status: 'completed',
     createdAt: new Date('2024-06-19T12:00:00').getTime(),
     tickets: [
-      {id: 'ticket-5a' as Id<'tickets'>, status: 'valid', tier: 'regular'},
+      {
+        id: 'ticket-5a' as Id<'tickets'>,
+        status: 'valid',
+        tier: 'general',
+        tierName: 'General',
+      },
       {
         id: 'ticket-5b' as Id<'tickets'>,
         status: 'refunded',
-        tier: 'regular',
+        tier: 'general',
+        tierName: 'General',
       },
     ],
   };
@@ -285,6 +331,36 @@ describe('AttendeeExportService', () => {
       await service.export(mockPurchases, config);
 
       expect(capturedBlob).not.toBeNull();
+    });
+
+    it('writes the tier name, CSV-escaped, in the tier column', async () => {
+      let capturedBlob: Blob | null = null;
+      createObjectURLMock.mockImplementation((blob: Blob) => {
+        capturedBlob = blob;
+        return 'blob:mock-url';
+      });
+      vi.spyOn(document, 'createElement').mockReturnValue({
+        click: vi.fn(),
+        href: '',
+        download: '',
+      } as unknown as HTMLAnchorElement);
+
+      await service.export(mockPurchases, {
+        fields: [
+          {key: 'userName', label: 'Name', enabled: true},
+          {key: 'tier', label: 'Tier', enabled: true},
+        ],
+        format: 'csv',
+        eventTitle: 'Test Event',
+      });
+
+      const csv = await (capturedBlob as unknown as Blob).text();
+      expect(csv.split('\n')).toEqual([
+        'Name,Tier',
+        'John Doe,GENERAL',
+        'Jane Smith,PATRON',
+        '"Bob, ""The Builder""","PAY WHAT YOU CAN, ""SLIDING"""',
+      ]);
     });
 
     it('should handle null email gracefully', async () => {
@@ -533,6 +609,42 @@ describe('AttendeeExportService', () => {
         service.export(mockPurchasesWithRefunds, config),
       ).resolves.not.toThrow();
       expect(jsPDFMockedSave).toHaveBeenCalled();
+    });
+
+    it('neutralizes tab and carriage-return CSV formula prefixes and quotes embedded CR', async () => {
+      let capturedContent = '';
+      const originalBlob = globalThis.Blob;
+      globalThis.Blob = class MockBlob {
+        constructor(parts: BlobPart[]) {
+          capturedContent = parts
+            .map((p) => (typeof p === 'string' ? p : ''))
+            .join('');
+        }
+      } as unknown as typeof Blob;
+
+      vi.spyOn(document, 'createElement').mockReturnValue({
+        click: vi.fn(),
+        href: '',
+        download: '',
+      } as unknown as HTMLAnchorElement);
+
+      const trickyPurchase: EventManagementPurchase = {
+        ...mockPurchases[0],
+        userName: '\t=CMD()\rline2',
+      };
+      const config: ExportConfig = {
+        fields: [{key: 'userName', label: 'Name', enabled: true}],
+        format: 'csv',
+        eventTitle: 'Test Event',
+      };
+
+      try {
+        await service.export([trickyPurchase], config);
+      } finally {
+        globalThis.Blob = originalBlob;
+      }
+
+      expect(capturedContent).toContain('"\'\t=CMD()\rline2"');
     });
   });
 });

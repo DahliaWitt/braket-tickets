@@ -1,7 +1,10 @@
 import {v} from 'convex/values';
 import {mutation} from '../_generated/server';
 import {guestTypeValidator} from '../lib/validators/guests';
-import {ticketStatusValidator} from '../lib/validators/ticketing';
+import {
+  ticketStatusValidator,
+  ticketTierIdValidator,
+} from '../lib/validators/ticketing';
 import {
   checkIn as checkInImpl,
   revertCheckIn as revertCheckInImpl,
@@ -30,11 +33,8 @@ export const checkIn = mutation({
         eventId: v.id('events'),
         guestSessionId: v.optional(v.id('guest_sessions')),
         status: ticketStatusValidator,
-        tier: v.union(
-          v.literal('regular'),
-          v.literal('notaflof'),
-          v.literal('supporter'),
-        ),
+        tier: ticketTierIdValidator,
+        tierName: v.string(),
         checkedInAt: v.optional(v.number()),
         checkedInBy: v.optional(v.id('users')),
         event: v.optional(

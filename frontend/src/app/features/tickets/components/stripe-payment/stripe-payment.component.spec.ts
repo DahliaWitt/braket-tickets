@@ -371,7 +371,7 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
  * from the start (avoiding OnPush input propagation timing issues).
  */
 function createFailingFetcherHost(
-  fetcher: () => Promise<{clientSecret: string}>,
+  fetcher: () => Promise<{clientSecret: string} | null>,
 ) {
   @Component({
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -396,7 +396,7 @@ function createFailingFetcherHost(
 
 describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)', () => {
   async function setupWithFetcher(
-    fetcher: () => Promise<{clientSecret: string}>,
+    fetcher: () => Promise<{clientSecret: string} | null>,
   ) {
     const Host = createFailingFetcherHost(fetcher);
     await TestBed.configureTestingModule({
@@ -470,5 +470,19 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     expect(await harness.getErrorText()).toBe(
       'Failed to start secure checkout',
     );
+  });
+
+  it('aborts silently without confirming or erroring when checkoutSessionFetcher returns null', async () => {
+    const {fixture, host, paymentComp} = await setupWithFetcher(
+      async () => null,
+    );
+
+    await paymentComp.handlePayment(new Event('click'));
+    await fixture.whenStable();
+
+    expect(host.confirmed).toBe(false);
+    expect(host.lastError).toBeNull();
+    expect(paymentComp.processing()).toBe(false);
+    expect(paymentComp.checkoutMounted()).toBe(false);
   });
 });

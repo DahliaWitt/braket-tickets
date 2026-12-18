@@ -182,6 +182,10 @@ export const getRecentCheckIns = query({
     v.object({
       ticketId: v.id('tickets'),
       attendeeName: v.string(),
+      /**
+       * The ticket tier's name on the event. `check_in.checkIn` returns the
+       * same value as `ticket.tierName`, so the scan result and this feed agree.
+       */
       tierName: v.string(),
       checkedInAt: v.number(),
       checkedInByName: v.union(v.string(), v.null()),

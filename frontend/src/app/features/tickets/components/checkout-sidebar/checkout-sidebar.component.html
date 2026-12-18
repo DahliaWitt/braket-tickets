@@ -96,7 +96,8 @@
           <z-button
             data-testid="guest-sidebar-continue"
             (click)="submitGuestEmail()"
-            [zDisabled]="guestEmailForm().invalid()"
+            [zLoading]="guestEmailSubmitting()"
+            [zDisabled]="guestEmailForm().invalid() || guestEmailSubmitting()"
             class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase hover:bg-primary/90"
           >
             Continue
@@ -205,213 +206,65 @@
                 >Select Rate</span
               >
 
-              <!-- Regular -->
-              <button
-                type="button"
-                data-testid="checkout-tier-regular"
-                (click)="tierSelected.emit('regular')"
-                [disabled]="checkoutLocked()"
-                [attr.aria-pressed]="selectedTier() === 'regular'"
-                class="group relative w-full rounded-lg border bg-background p-4 text-left transition-all duration-200 hover:bg-muted/5"
-                [class.pointer-events-none]="checkoutLocked()"
-                [class.opacity-60]="checkoutLocked()"
-                [class.border-secondary]="selectedTier() === 'regular'"
-                [class.border-border]="selectedTier() !== 'regular'"
-              >
-                <div class="mb-1 flex items-center justify-between">
-                  <span
-                    class="font-display text-sm tracking-wide uppercase transition-colors"
-                    [class.text-secondary-text]="selectedTier() === 'regular'"
-                    [class.text-foreground]="selectedTier() !== 'regular'"
-                    >Regular</span
-                  >
-                  <span class="font-mono text-sm text-foreground">{{
-                    (event().price || 0) / 100 | currency: 'USD'
-                  }}</span>
-                </div>
-                <p
-                  class="text-2xs tracking-wider text-muted-foreground uppercase"
+              @for (option of tierOptions(); track option.tier.id) {
+                <bra-ticket-tier-option
+                  testIdPrefix="checkout-tier"
+                  [tier]="option.tier"
+                  [selected]="option.selected"
+                  [soldOut]="option.soldOut"
+                  [salesStopped]="option.salesStopped"
+                  [disabled]="checkoutLocked()"
+                  (selectTier)="tierSelected.emit(option.tier.id)"
                 >
-                  Standard admission
-                </p>
-              </button>
-
-              <!-- Supporter -->
-              <button
-                type="button"
-                data-testid="checkout-tier-supporter"
-                (click)="tierSelected.emit('supporter')"
-                [disabled]="checkoutLocked()"
-                [attr.aria-pressed]="selectedTier() === 'supporter'"
-                class="group relative w-full rounded-lg border bg-background p-4 text-left transition-all duration-200 hover:bg-muted/5"
-                [class.pointer-events-none]="checkoutLocked()"
-                [class.opacity-60]="checkoutLocked()"
-                [class.border-primary]="selectedTier() === 'supporter'"
-                [class.border-border]="selectedTier() !== 'supporter'"
-              >
-                <div class="mb-1 flex items-start justify-between">
-                  <span
-                    class="font-display text-sm tracking-wide uppercase transition-colors"
-                    [class.text-primary]="selectedTier() === 'supporter'"
-                    [class.text-foreground]="selectedTier() !== 'supporter'"
-                    >Supporter</span
-                  >
-                  <div class="text-right">
-                    <span
-                      data-testid="supporter-min-price"
-                      class="font-mono text-sm text-foreground"
-                      >{{ supporterMinDollars() | currency: 'USD' }}</span
-                    >
-                    <p
-                      data-testid="supporter-min-label"
-                      class="text-2xs tracking-wider text-muted-foreground uppercase"
-                    >
-                      min
-                    </p>
-                  </div>
-                </div>
-                <p
-                  class="text-2xs tracking-wider text-muted-foreground uppercase"
-                >
-                  Help us make events sustainable
-                </p>
-
-                @if (selectedTier() === 'supporter') {
-                  <div
-                    class="animate-in slide-in-from-top-1 fade-in mt-4 space-y-3 duration-200"
-                    (click)="$event.stopPropagation()"
-                    (keydown.enter)="$event.stopPropagation()"
-                    tabindex="0"
-                    role="group"
-                    aria-label="Supporter tier options"
-                  >
-                    <!-- Explanation Text -->
-                    <p
-                      class="font-sans text-xs leading-relaxed text-foreground/80"
-                    >
-                      The Supporter tier is for those who want to financially
-                      contribute to making these events happen. It helps us
-                      cover costs and provide no-cost tickets to those who can't
-                      afford them. Completely optional, no perks. Just our
-                      eternal gratitude &lt;3
-                    </p>
+                  @if (option.selected && amountSlider(); as amount) {
                     <!-- Slider -->
                     <z-slider
-                      [zMin]="0"
-                      [zMax]="100"
-                      [zValue]="supporterSliderPosition()"
+                      data-testid="checkout-amount-slider"
+                      [zMin]="amount.bounds.min"
+                      [zMax]="amount.bounds.max"
+                      [zValue]="amount.value"
                       [zStep]="1"
+                      [zValueText]="amount.valueText"
+                      [zAriaLabel]="amount.label"
                       [zDisabled]="checkoutLocked()"
-                      (zSlideIndexChange)="
-                        sliderChanged.emit(supporterPositionToDollars($event))
-                      "
+                      (zSlideIndexChange)="onSliderChange($event)"
                       class="w-full"
                     />
                     <!-- Input -->
-                    <div class="group relative">
-                      <span
-                        class="absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-primary"
-                        >$</span
-                      >
+                    <bra-input-affix
+                      leading="$"
+                      data-testid="checkout-custom-amount-affix"
+                    >
                       <input
                         type="number"
+                        data-testid="checkout-custom-amount"
                         [value]="customAmount() / 100"
                         (input)="handleCustomAmountInput($event)"
                         [disabled]="checkoutLocked()"
-                        class="w-full rounded border border-primary/30 bg-card/80 py-3 pr-4 pl-8 font-mono text-base text-foreground transition-all placeholder:text-muted-foreground/40 focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-hidden"
-                        [min]="supporterMinDollars()"
+                        class="w-full rounded border border-secondary/30 bg-card/80 py-3 pr-4 font-mono text-base text-foreground transition-all placeholder:text-muted-foreground/40 focus:border-secondary focus:ring-1 focus:ring-secondary/50 focus:outline-hidden"
+                        [min]="customAmountMinDollars()"
+                        [attr.max]="customAmountMaxDollars()"
                         step="0.01"
-                        aria-label="Enter custom supporter amount"
+                        [attr.aria-invalid]="amountError() ? 'true' : null"
+                        [attr.aria-describedby]="
+                          amountError() ? 'checkout-amount-error' : null
+                        "
+                        [attr.aria-label]="
+                          'Enter custom amount for ' + option.tier.name
+                        "
                       />
-                    </div>
-                    @if (slidingScaleError()) {
+                    </bra-input-affix>
+                    @if (amountError()) {
                       <p
+                        id="checkout-amount-error"
+                        data-testid="checkout-amount-error"
                         class="ml-1 font-mono text-xs tracking-wide text-destructive-text uppercase"
                       >
-                        {{ slidingScaleError() }}
+                        {{ amountError() }}
                       </p>
                     }
-                  </div>
-                }
-              </button>
-
-              <!-- NOTAFLOF -->
-              @if (event().slidingScaleEnabled) {
-                <button
-                  type="button"
-                  data-testid="checkout-tier-notaflof"
-                  (click)="tierSelected.emit('notaflof')"
-                  [disabled]="checkoutLocked()"
-                  [attr.aria-pressed]="selectedTier() === 'notaflof'"
-                  class="group relative w-full rounded-lg border bg-background p-4 text-left transition-all duration-200 hover:bg-muted/5"
-                  [class.pointer-events-none]="checkoutLocked()"
-                  [class.opacity-60]="checkoutLocked()"
-                  [class.border-success]="selectedTier() === 'notaflof'"
-                  [class.border-border]="selectedTier() !== 'notaflof'"
-                >
-                  <div class="mb-1 flex items-center justify-between">
-                    <span
-                      class="font-display text-sm tracking-wide uppercase transition-colors"
-                      [class.text-success]="selectedTier() === 'notaflof'"
-                      [class.text-foreground]="selectedTier() !== 'notaflof'"
-                      >Community</span
-                    >
-                    <span class="font-mono text-sm text-foreground"
-                      >Sliding Scale</span
-                    >
-                  </div>
-                  <p
-                    class="text-2xs tracking-wider text-muted-foreground uppercase"
-                  >
-                    No one turned away for lack of funds
-                  </p>
-
-                  @if (selectedTier() === 'notaflof') {
-                    <div
-                      class="animate-in slide-in-from-top-1 fade-in mt-4 space-y-3 duration-200"
-                      (click)="$event.stopPropagation()"
-                      (keydown.enter)="$event.stopPropagation()"
-                      tabindex="0"
-                      role="group"
-                      aria-label="Community tier options"
-                    >
-                      <!-- Slider -->
-                      <z-slider
-                        [zMin]="(event().slidingScaleMin || 0) / 100"
-                        [zMax]="communitySliderMax()"
-                        [zValue]="customAmount() / 100"
-                        [zStep]="1"
-                        [zDisabled]="checkoutLocked()"
-                        (zSlideIndexChange)="sliderChanged.emit($event)"
-                        class="w-full"
-                      />
-                      <!-- Input -->
-                      <div class="group relative">
-                        <span
-                          class="absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-success"
-                          >$</span
-                        >
-                        <input
-                          type="number"
-                          [value]="customAmount() / 100"
-                          (input)="handleCustomAmountInput($event)"
-                          [disabled]="checkoutLocked()"
-                          class="w-full rounded border border-success/30 bg-card/80 py-3 pr-4 pl-8 font-mono text-base text-foreground transition-all placeholder:text-muted-foreground/40 focus:border-success focus:ring-1 focus:ring-success/50 focus:outline-hidden"
-                          [min]="(event().slidingScaleMin || 0) / 100"
-                          step="0.01"
-                          aria-label="Enter custom community amount"
-                        />
-                      </div>
-                      @if (slidingScaleError()) {
-                        <p
-                          class="ml-1 font-mono text-xs tracking-wide text-destructive-text uppercase"
-                        >
-                          {{ slidingScaleError() }}
-                        </p>
-                      }
-                    </div>
                   }
-                </button>
+                </bra-ticket-tier-option>
               }
             </div>
           </div>
@@ -435,12 +288,15 @@
               <span class="mono-label text-2xs text-muted-foreground"
                 >Unit Price</span
               >
-              <span class="font-mono text-sm text-card-foreground">
-                {{
-                  (selectedTier() === 'regular'
-                    ? event().price || 0
-                    : customAmount()) / 100 | currency: 'USD'
-                }}
+              <span
+                data-testid="checkout-unit-price"
+                class="font-mono text-sm text-card-foreground"
+              >
+                @if (amountUnparseable()) {
+                  —
+                } @else {
+                  {{ unitAmount() / 100 | currency: 'USD' }}
+                }
               </span>
             </div>
             <div class="h-px w-full bg-border"></div>
@@ -451,8 +307,13 @@
               <span
                 data-testid="checkout-total"
                 class="font-mono text-xl font-bold tracking-tight text-secondary-text"
-                >{{ totalAmount() / 100 | currency: 'USD' }}</span
               >
+                @if (amountUnparseable()) {
+                  —
+                } @else {
+                  {{ totalAmount() / 100 | currency: 'USD' }}
+                }
+              </span>
             </div>
           </div>
 
@@ -508,24 +369,39 @@
                 </div>
               </div>
             </div>
-          } @else if (
-            event().organizerPaymentReady === false && totalAmount() > 0
-          ) {
+          } @else if (paidCheckoutUnavailable()) {
             <div
               data-testid="payment-setup-incomplete"
-              class="rounded-lg border border-border p-6 text-center"
+              class="space-y-4 rounded-lg border border-border p-6 text-center"
             >
-              <p class="text-muted-foreground">
-                Tickets unavailable — payment setup incomplete
-              </p>
+              @if (canChooseFreeAmount()) {
+                <p class="text-muted-foreground">
+                  Paid tickets unavailable — payment setup incomplete
+                </p>
+                <p class="text-sm text-muted-foreground">
+                  This rate can be free. Set the amount to $0 to claim a ticket.
+                </p>
+                <z-button
+                  data-testid="payment-setup-choose-free"
+                  zType="outline"
+                  (click)="chooseFreeAmount()"
+                  class="w-full font-display tracking-widest uppercase"
+                >
+                  Set Amount to $0
+                </z-button>
+              } @else {
+                <p class="text-muted-foreground">
+                  Tickets unavailable — payment setup incomplete
+                </p>
+              }
             </div>
-          } @else if (slidingScaleError()) {
+          } @else if (amountError()) {
             <!--
-              Invalid custom amount (below the tier minimum or above
-              slidingScaleMax). Show a disabled paid CTA with the validation
-              message — never the free "GET TICKET" claim path (which the
-              backend rejects) and never a live Stripe form for an amount the
-              server will refuse.
+              Invalid selection (amount below the tier minimum or above its
+              maximum, or no tier to buy). Show a disabled paid CTA with the
+              validation message — never the free "GET TICKET" claim path
+              (which the backend rejects) and never a live Stripe form for an
+              amount the server will refuse.
             -->
             <div class="space-y-4" data-testid="checkout-amount-invalid">
               <z-button
@@ -540,7 +416,7 @@
                 data-testid="checkout-amount-invalid-message"
                 class="text-center font-mono text-xs tracking-wide text-destructive-text uppercase"
               >
-                {{ slidingScaleError() }}
+                {{ amountError() }}
               </p>
             </div>
           } @else if (totalAmount() > 0) {
@@ -702,8 +578,9 @@
       type="checkbox"
       data-testid="checkout-terms-checkbox"
       [checked]="termsAccepted()"
+      [disabled]="checkoutLocked()"
       (change)="onTermsToggle($event)"
-      class="focus-ring mt-0.5 h-6 w-6 shrink-0 cursor-pointer rounded border-muted-foreground bg-background text-primary focus:ring-primary focus:ring-offset-background"
+      class="focus-ring mt-0.5 h-6 w-6 shrink-0 cursor-pointer rounded border-muted-foreground bg-background text-primary focus:ring-primary focus:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
     />
     <label
       for="checkout-terms-checkbox"

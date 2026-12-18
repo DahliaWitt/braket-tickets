@@ -1,8 +1,13 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {isPendingResaleListingStatus} from '../../lib/resale_listing_transitions';
+import {
+  assertValidListingTransition,
+  buildCancellationPatch,
+  isPendingResaleListingStatus,
+} from '../../lib/resale_listing_transitions';
+import {isValidTicketStatus} from '../../lib/validators/ticketing';
 import {reopenResaleListing} from '../resale/helpers';
-import {requireEventWithInventory} from './inventory';
+import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
 /**
  * Owner key for order lookups on the composite indexes
@@ -90,11 +95,23 @@ export async function releaseOpenOrder(
     const {inventory} = await requireEventWithInventory({db}, order.eventId);
     await db.patch('event_inventory', inventory._id, {
       heldCount: Math.max(0, inventory.heldCount - order.quantity),
+      tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+        held: -order.quantity,
+      }),
     });
   } else if (order.resaleListingId) {
     const listing = await db.get('resale_listings', order.resaleListingId);
     if (listing && isPendingResaleListingStatus(listing.status)) {
       await reopenResaleListing(db, listing._id);
+      const sellerTicket = await db.get('tickets', listing.ticketId);
+      if (!sellerTicket || !isValidTicketStatus(sellerTicket.status)) {
+        assertValidListingTransition('listed', 'cancelled');
+        await db.patch(
+          'resale_listings',
+          listing._id,
+          buildCancellationPatch({now}),
+        );
+      }
     }
   }
 

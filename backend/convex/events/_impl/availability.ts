@@ -10,8 +10,17 @@ import {
   type PurchaseAccess,
 } from '../../lib/access/purchase';
 import {isListedResaleListingStatus} from '../../lib/resale_listing_transitions';
+import {
+  isSellableResaleTicket,
+  RESALE_LISTING_SCAN_LIMIT,
+} from '../../lib/resale/helpers';
+import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
-import {isActiveTicketStatus} from '../../lib/validators/ticketing';
+import {
+  isActiveTicketStatus,
+  ticketTierIdValidator,
+  type TicketTierId,
+} from '../../lib/validators/ticketing';
 import {throwInvalidInput} from '../../lib/errors';
 
 const purchaseAccessValidator = v.union(
@@ -38,9 +47,22 @@ export const eventAvailabilityAdminValidator = v.object({
   soldCount: v.number(),
   remainingTickets: v.number(),
   isSoldOut: v.boolean(),
+  /** Tiers that reached their own ticket limit. */
+  soldOutTierIds: v.array(ticketTierIdValidator),
+  /**
+   * Tickets left in each limited, on-sale tier, capped at the per-person
+   * maximum so it does not reveal sales pace. Unlimited and stopped tiers
+   * have no entry.
+   */
+  tierRemaining: v.record(ticketTierIdValidator, v.number()),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
   resaleAvailable: v.optional(v.number()),
+  /**
+   * Tiers the caller can buy on resale right now. Only the single-event query
+   * fills it; empty for anonymous callers, like `resaleAvailable`.
+   */
+  resaleTierIds: v.optional(v.array(ticketTierIdValidator)),
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -51,9 +73,22 @@ export const eventAvailabilityUserValidator = v.object({
   soldCount: v.optional(v.number()),
   remainingTickets: v.optional(v.number()),
   isSoldOut: v.boolean(),
+  /** Tiers that reached their own ticket limit. */
+  soldOutTierIds: v.array(ticketTierIdValidator),
+  /**
+   * Tickets left in each limited, on-sale tier, capped at the per-person
+   * maximum so it does not reveal sales pace. Unlimited and stopped tiers
+   * have no entry.
+   */
+  tierRemaining: v.record(ticketTierIdValidator, v.number()),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
   resaleAvailable: v.optional(v.number()),
+  /**
+   * Tiers the caller can buy on resale right now. Only the single-event query
+   * fills it; empty for anonymous callers, like `resaleAvailable`.
+   */
+  resaleTierIds: v.optional(v.array(ticketTierIdValidator)),
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -76,9 +111,13 @@ export const batchEventAvailabilityValidator = v.record(
 
 export interface AvailabilityShape {
   isSoldOut: boolean;
+  soldOutTierIds: TicketTierId[];
+  tierRemaining: Record<TicketTierId, number>;
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   resaleAvailable: number;
+  /** Absent from batch results, which do not look up resale tiers. */
+  resaleTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -89,9 +128,13 @@ export interface EventAvailabilityUser {
   soldCount?: number;
   remainingTickets?: number;
   isSoldOut: boolean;
+  soldOutTierIds: TicketTierId[];
+  tierRemaining: Record<TicketTierId, number>;
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   resaleAvailable: number;
+  /** Absent from batch results, which do not look up resale tiers. */
+  resaleTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -104,9 +147,7 @@ export interface EventAvailabilityAdmin extends EventAvailabilityUser {
 }
 
 export type EventAvailabilityResult =
-  | EventAvailabilityAdmin
-  | EventAvailabilityUser
-  | null;
+  EventAvailabilityAdmin | EventAvailabilityUser | null;
 
 export function buildAdminAvailability(
   base: AvailabilityShape,
@@ -127,9 +168,14 @@ export function buildUserAvailability(
 ): EventAvailabilityUser {
   return {
     isSoldOut: base.isSoldOut,
+    soldOutTierIds: base.soldOutTierIds,
+    tierRemaining: base.tierRemaining,
     userTicketCount: base.userTicketCount,
     ticketSalesStatus: base.ticketSalesStatus,
     resaleAvailable: base.resaleAvailable,
+    ...(base.resaleTierIds !== undefined
+      ? {resaleTierIds: base.resaleTierIds}
+      : {}),
     resaleEnabled: base.resaleEnabled,
     purchaseAccess: base.purchaseAccess,
     ...(base.isSubscribedToResaleNotifications !== undefined
@@ -147,6 +193,8 @@ type EventInventorySummary = {
   soldCount: number;
   remainingTickets: number;
   isSoldOut: boolean;
+  soldOutTierIds: TicketTierId[];
+  tierRemaining: Record<TicketTierId, number>;
 };
 
 async function resolveEventInventory(args: {
@@ -154,16 +202,14 @@ async function resolveEventInventory(args: {
   event: Doc<'events'>;
   eventId: Id<'events'>;
 }): Promise<EventInventorySummary> {
-  const inventory = await calculateEventInventory(
-    args.db,
-    args.eventId,
-    args.event.totalTickets,
-  );
+  const inventory = await calculateEventInventory(args.db, args.eventId);
 
   return {
     soldCount: inventory.soldCount,
     remainingTickets: inventory.remaining,
     isSoldOut: inventory.remaining === 0,
+    soldOutTierIds: inventory.soldOutTierIds,
+    tierRemaining: inventory.tierRemaining,
   };
 }
 
@@ -201,6 +247,8 @@ async function countUserTicketsForEvents(args: {
   );
 }
 
+const LISTED_RESALE_COUNT_LIMIT = 1_000;
+
 async function countListedResaleTicketsForEvent(
   db: Pick<QueryCtx['db'], 'query'>,
   eventId: Id<'events'>,
@@ -212,7 +260,55 @@ async function countListedResaleTicketsForEvent(
         q.eq('eventId', eventId).eq('status', 'listed'),
       ),
     (listing) => isListedResaleListingStatus(listing.status),
+    LISTED_RESALE_COUNT_LIMIT,
   );
+}
+
+/**
+ * Tiers the buyer can get on resale: distinct tiers of sellable tickets behind
+ * `listed` listings, leaving out the buyer's own and any tier no longer on the
+ * event. Reads the same oldest-first window resale checkout reads, so it lists
+ * exactly the tiers checkout can match, at a bounded cost of one listing page
+ * plus parallel ticket reads.
+ */
+async function listResaleTierIdsForBuyer(
+  db: Pick<QueryCtx['db'], 'query' | 'get'>,
+  event: Doc<'events'>,
+  buyerId: Id<'users'>,
+): Promise<TicketTierId[]> {
+  if (!event.resaleEnabled) {
+    return [];
+  }
+  const listings = await db
+    .query('resale_listings')
+    .withIndex('by_event_status', (q) =>
+      q.eq('eventId', event._id).eq('status', 'listed'),
+    )
+    .take(RESALE_LISTING_SCAN_LIMIT);
+  const candidateListings = listings.filter(
+    (listing) => listing.sellerId !== buyerId,
+  );
+  if (candidateListings.length === 0) {
+    return [];
+  }
+  const validTierIds = new Set(
+    resolveEventTicketTiers(event).map((tier) => tier.id),
+  );
+  const sellerTickets = await Promise.all(
+    candidateListings.map((listing) => db.get('tickets', listing.ticketId)),
+  );
+  const tierIds = new Set<TicketTierId>();
+  for (let i = 0; i < candidateListings.length; i += 1) {
+    const listing = candidateListings[i];
+    const sellerTicket = sellerTickets[i];
+    if (
+      isSellableResaleTicket(listing, sellerTicket) &&
+      validTierIds.has(sellerTicket.tier)
+    ) {
+      tierIds.add(sellerTicket.tier);
+    }
+  }
+  return [...tierIds];
 }
 
 async function hasResaleNotificationSubscription(
@@ -235,15 +331,21 @@ function buildAvailabilityBase(args: {
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
   resaleAvailable: number;
+  resaleTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
 }): AvailabilityShape {
   return {
     isSoldOut: args.inventory.isSoldOut,
+    soldOutTierIds: args.inventory.soldOutTierIds,
+    tierRemaining: args.inventory.tierRemaining,
     userTicketCount: args.userTicketCount,
     ticketSalesStatus: args.ticketSalesStatus,
     resaleAvailable: args.resaleAvailable,
+    ...(args.resaleTierIds !== undefined
+      ? {resaleTierIds: args.resaleTierIds}
+      : {}),
     resaleEnabled: args.resaleEnabled,
     purchaseAccess: args.purchaseAccess,
     ...(args.isSubscribedToResaleNotifications !== undefined
@@ -262,6 +364,7 @@ function buildEventAvailabilityResult(args: {
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
   resaleAvailable: number;
+  resaleTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -271,6 +374,7 @@ function buildEventAvailabilityResult(args: {
     ticketSalesStatus: args.ticketSalesStatus,
     userTicketCount: args.userTicketCount,
     resaleAvailable: args.resaleAvailable,
+    resaleTierIds: args.resaleTierIds,
     resaleEnabled: args.resaleEnabled,
     isSubscribedToResaleNotifications: args.isSubscribedToResaleNotifications,
     purchaseAccess: args.purchaseAccess,
@@ -346,20 +450,33 @@ export async function loadEventAvailability(
   if (!userId) {
     return buildUserAvailability({
       isSoldOut: inventory.isSoldOut,
+      soldOutTierIds: inventory.soldOutTierIds,
+      tierRemaining: inventory.tierRemaining,
       userTicketCount: 0,
       ticketSalesStatus,
       resaleAvailable: 0,
+      resaleTierIds: [],
       resaleEnabled: event.resaleEnabled ?? false,
       purchaseAccess,
     });
   }
 
-  const [userTicketCount, resaleAvailable, isSubscribedToResaleNotifications] =
-    await Promise.all([
-      countUserTicketsForEvent(ctx.db, userId, args.eventId),
-      countListedResaleTicketsForEvent(ctx.db, args.eventId),
-      hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
-    ]);
+  const resaleEnabled = event.resaleEnabled ?? false;
+  const [
+    userTicketCount,
+    resaleAvailable,
+    resaleTierIds,
+    isSubscribedToResaleNotifications,
+  ] = await Promise.all([
+    countUserTicketsForEvent(ctx.db, userId, args.eventId),
+    resaleEnabled
+      ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
+      : Promise.resolve(0),
+    resaleEnabled
+      ? listResaleTierIdsForBuyer(ctx.db, event, userId)
+      : Promise.resolve([]),
+    hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
+  ]);
 
   return buildEventAvailabilityResult({
     event,
@@ -368,6 +485,7 @@ export async function loadEventAvailability(
     ticketSalesStatus,
     userTicketCount,
     resaleAvailable,
+    resaleTierIds,
     resaleEnabled: event.resaleEnabled ?? false,
     isSubscribedToResaleNotifications,
     purchaseAccess,
@@ -424,10 +542,15 @@ export async function loadBatchEventAvailability(
       eventIds: orderedValidEventIds,
     }),
     Promise.all(
-      orderedValidEventIds.map(async (eventId) => ({
-        eventId,
-        count: await countListedResaleTicketsForEvent(ctx.db, eventId),
-      })),
+      orderedValidEventIds.map(async (eventId) => {
+        const event = eventById.get(eventId)!;
+        return {
+          eventId,
+          count: event.resaleEnabled
+            ? await countListedResaleTicketsForEvent(ctx.db, eventId)
+            : 0,
+        };
+      }),
     ),
     Promise.all(
       orderedValidEventIds.map(async (eventId) => {

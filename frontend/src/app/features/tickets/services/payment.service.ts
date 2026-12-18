@@ -9,7 +9,6 @@ import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
 import {logger} from '@/utils/logger';
 import {toEventId} from '@/utils/convex-id';
-import type {TicketTier} from '@shared/domain/ticket-tier';
 import {extractPaymentErrorMessage} from './payment-error-messages';
 import {GuestSessionTokenStoreService} from './guest-session-token-store.service';
 
@@ -31,6 +30,8 @@ type TicketQueryResult = FunctionReturnType<
 >[number];
 type StartCheckoutArgs = FunctionArgs<typeof api.orders.core.startCheckout>;
 type CheckoutTheme = NonNullable<StartCheckoutArgs['checkoutTheme']>;
+/** Id of one of the event's ticket tiers, as the order mutations take it. */
+type CheckoutTierId = FunctionArgs<typeof api.orders.core.open>['tier'];
 interface CheckoutOrder {
   orderId: StartCheckoutArgs['orderId'];
 }
@@ -115,7 +116,7 @@ export class PaymentService {
   async claimFreeTicket(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
   ): Promise<{success: boolean}> {
     const convexEventId = toEventId(eventId);
     // Fresh key per claim attempt. The Convex client reuses these identical
@@ -149,7 +150,7 @@ export class PaymentService {
   async claimFreeTicketAsGuest(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     sessionToken: string,
     termsAccepted: boolean,
   ): Promise<{success: boolean}> {
@@ -183,7 +184,7 @@ export class PaymentService {
   async startPrimaryCheckoutSession(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
   ): Promise<CheckoutSessionResponse> {
@@ -212,7 +213,7 @@ export class PaymentService {
   async startGuestCheckoutSession(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     sessionToken: string,
     checkoutTheme: CheckoutTheme,
@@ -245,7 +246,7 @@ export class PaymentService {
 
   async startResaleCheckoutSession(
     eventId: string,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
   ): Promise<CheckoutSessionResponse> {

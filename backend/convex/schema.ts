@@ -76,8 +76,11 @@ import {
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
+  eventTicketTierValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierCountValidator,
+  ticketTierIdValidator,
+  ticketTierPricingKindValidator,
 } from './lib/validators/ticketing';
 import {
   applicationAnswersValidator,
@@ -268,16 +271,28 @@ const schemaTables = {
     location: v.optional(v.string()),
     poster: v.optional(v.string()), // URL or Storage ID
     /**
-     * Base price in cents (USD).
+     * Ticket tiers the organizer sells for this event, in display order.
+     * Bounded by MAX_TICKET_TIERS_PER_EVENT. Read through
+     * `resolveEventTicketTiers` (lib/events/ticket_tiers.ts), never directly:
+     * events written before custom tiers lack this field until
+     * `migrations:backfillEventTicketTiers` has run.
      */
-    price: v.number(),
+    ticketTiers: v.optional(v.array(eventTicketTierValidator)),
+    /**
+     * @deprecated Legacy hardcoded pricing (regular / sliding scale /
+     * supporter). No longer written. `resolveEventTicketTiers` derives tiers
+     * from these for events not yet backfilled; remove the five fields once
+     * `migrations:backfillEventTicketTiers` has run everywhere.
+     */
+    price: v.optional(v.number()),
+    /** @deprecated See `price`. */
     slidingScaleEnabled: v.optional(v.boolean()),
+    /** @deprecated See `price`. */
     slidingScaleMin: v.optional(v.number()),
+    /** @deprecated See `price`. */
     slidingScaleMax: v.optional(v.number()),
     totalTickets: v.number(),
-    /**
-     * Default price for 'supporter' tier in cents.
-     */
+    /** @deprecated See `price`. */
     supporterDefaultPrice: v.optional(v.number()),
     maxTicketsPerUser: v.optional(v.number()),
 
@@ -393,6 +408,16 @@ const schemaTables = {
      * Updated transactionally with ticket_orders state transitions.
      */
     heldCount: v.number(),
+    /**
+     * `soldCount` / `heldCount` split by ticket tier id. Maintained for every
+     * tier on the same writes as the totals above, and enforced against a
+     * tier's `limit` when it has one. Kept here, not on the event, because it
+     * churns with every checkout. Absent until the first write after
+     * `migrations:backfillInventoryTierCounts`; a missing tier reads as zero.
+     */
+    tierCounts: v.optional(
+      v.record(ticketTierIdValidator, ticketTierCountValidator),
+    ),
   }),
 
   /**
@@ -434,12 +459,11 @@ const schemaTables = {
      */
     status: ticketStatusValidator,
     /**
-     * Pricing tier selected by user.
-     * - regular: Standard price.
-     * - notaflof: "No One Turned Away For Lack Of Funds" (sliding scale).
-     * - supporter: Higher price to support the event.
+     * Id of the event ticket tier this ticket was sold under (see
+     * `events.ticketTiers`). Tickets from before custom tiers carry the legacy
+     * ids 'regular', 'notaflof', or 'supporter'.
      */
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
 
     qrCode: v.optional(v.string()), // Data URL or text content
     checkedInAt: v.optional(v.number()), // Timestamp
@@ -455,6 +479,7 @@ const schemaTables = {
   })
     .index('by_user', ['userId'])
     .index('by_event_status', ['eventId', 'status'])
+    .index('by_event_and_tier', ['eventId', 'tier'])
     .index('by_user_event', ['userId', 'eventId'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
@@ -627,7 +652,15 @@ const schemaTables = {
      * Primary orders may reserve multiple tickets. Resale orders are always 1.
      */
     quantity: v.number(),
-    tier: tierValidator,
+    /** Id of the event ticket tier being bought. See `tickets.tier`. */
+    tier: ticketTierIdValidator,
+    /**
+     * The tier's pricing kind when the order opened: `range` means the buyer
+     * chose the amount. Price-spread stats read it so a later change to the
+     * tier's pricing does not reclassify past sales. Absent on orders from
+     * before it was recorded.
+     */
+    tierPricingKind: v.optional(ticketTierPricingKindValidator),
     /**
      * Snapshot of the buyer-visible amount in minor currency units (USD cents).
      */
@@ -956,6 +989,7 @@ const schemaTables = {
   })
     .index('by_event_status', ['eventId', 'status'])
     .index('by_ticket', ['ticketId'])
+    .index('by_ticket_status', ['ticketId', 'status'])
     .index('by_status', ['status'])
     .index('by_seller_event', ['sellerId', 'eventId']),
 

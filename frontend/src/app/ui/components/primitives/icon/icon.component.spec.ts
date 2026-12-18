@@ -66,6 +66,19 @@ describe('ZardIconComponent', () => {
     expect(iconSignal()).toBe(ZARD_ICONS['loader-circle']);
   });
 
+  it('has an arrow-down that mirrors arrow-up, for paired up/down controls', () => {
+    const paths = (icon: LucideIconData): string[] =>
+      icon.map(([, attrs]) => attrs['d']).sort();
+    expect(paths(ZARD_ICONS['arrow-down'])).toEqual([
+      'M12 5v14',
+      'm19 12-7 7-7-7',
+    ]);
+    expect(paths(ZARD_ICONS['arrow-up'])).toEqual([
+      'M12 19V5',
+      'm5 12 7-7 7 7',
+    ]);
+  });
+
   it('should return custom icon data directly when zType receives a LucideIconData object', async () => {
     const customIcon: LucideIconData = [['path', {d: 'M0 0'}]];
     hostComponent.iconType.set(customIcon);

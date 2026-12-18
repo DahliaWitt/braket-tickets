@@ -1,14 +1,31 @@
-import {describe, it, expect, beforeEach} from 'vitest';
+import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import {signal} from '@angular/core';
 import type {WritableSignal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {CheckoutStore} from './checkout-store';
+import {CheckoutStore, type SessionCreation} from './checkout-store';
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
 import {type Id} from '@convex/_generated/dataModel';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
+
+const REGULAR: EventTicketTier = {
+  id: 'regular',
+  name: 'Regular',
+  pricing: {kind: 'fixed', priceCents: 2000},
+};
+const SUPPORTER: EventTicketTier = {
+  id: 'supporter',
+  name: 'Supporter',
+  pricing: {kind: 'range', minCents: 2500},
+};
+const COMMUNITY: EventTicketTier = {
+  id: 'notaflof',
+  name: 'Community',
+  pricing: {kind: 'range', minCents: 500, maxCents: 1000},
+};
 
 /**
- * Minimal Event stub with the pricing fields the store reads. All other
+ * Minimal Event stub with the fields the store reads. All other
  * Doc<'events'> fields are defaulted via the cast.
  */
 function stubEvent(overrides: Partial<EventDetail> = {}): EventDetail {
@@ -16,19 +33,38 @@ function stubEvent(overrides: Partial<EventDetail> = {}): EventDetail {
     _id: 'event123' as Id<'events'>,
     _creationTime: Date.now(),
     title: 'Test Event',
-    price: 2000, // $20
-    supporterDefaultPrice: undefined,
-    slidingScaleEnabled: true,
-    slidingScaleMin: 500, // $5
-    slidingScaleMax: 1000, // $10
+    ticketTiers: [REGULAR, SUPPORTER, COMMUNITY],
     organizerPaymentReady: true,
     ...overrides,
   } as EventDetail;
 }
 
+/** A created checkout session that holds its order for 30 minutes. */
+function session(
+  overrides: Partial<{orderId: string; expiresAt: number}> = {},
+): {
+  orderId: string;
+  stripeCheckoutSessionId: string;
+  connectedAccountId: string | null;
+  expiresAt: number;
+} {
+  return {
+    orderId: 'order_1',
+    stripeCheckoutSessionId: 'cs_1',
+    connectedAccountId: null,
+    expiresAt: Date.now() + 30 * 60 * 1000,
+    ...overrides,
+  };
+}
+
 describe('CheckoutStore', () => {
   let store: CheckoutStore;
   let event: WritableSignal<EventDetail | null>;
+  let soldOutTierIds: WritableSignal<string[]>;
+  let isSoldOut: WritableSignal<boolean>;
+  let resaleEnabled: WritableSignal<boolean>;
+  let resaleAvailable: WritableSignal<number>;
+  let tierRemaining: WritableSignal<Record<string, number>>;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -42,72 +78,474 @@ describe('CheckoutStore', () => {
     });
     store = TestBed.inject(CheckoutStore);
     event = signal<EventDetail | null>(stubEvent());
+    soldOutTierIds = signal<string[]>([]);
+    isSoldOut = signal(false);
+    resaleEnabled = signal(false);
+    resaleAvailable = signal(0);
+    tierRemaining = signal<Record<string, number>>({});
     store.bind({
       event,
       remainingTickets: signal<number | null>(null),
       userTicketCount: signal(0),
-      resaleEnabled: signal(false),
-      resaleAvailable: signal(0),
-      isSoldOut: signal(false),
+      resaleEnabled,
+      resaleAvailable,
+      isSoldOut,
+      soldOutTierIds,
+      tierRemaining,
     });
   });
 
-  describe('m23 — community/sliding-scale bounds (frontend/backend parity)', () => {
-    it('blocks an over-max slider amount and keeps the validation error set', () => {
-      store.selectTier('notaflof');
-      // Slider offers up to communitySliderMax; a value above slidingScaleMax
-      // ($10) must be rejected exactly as the backend validator rejects it.
-      store.updateCustomAmountFromSlider(15); // $15 > $10 max
-
-      expect(store.slidingScaleError()).toBe('Maximum for community tier is $10.00');
-      expect(store.customAmount()).toBe(1500);
+  describe('tier list and initial selection', () => {
+    it('selects the first tier by default', () => {
+      expect(store.selectedTier()?.id).toBe('regular');
     });
 
-    it('does not clear a legitimate error when the slider re-fires with the same bad value', () => {
-      store.selectTier('notaflof');
-      store.updateCustomAmountFromInput('15'); // sets the max error
-      expect(store.slidingScaleError()).not.toBeNull();
+    it('selects the first tier that is not sold out', () => {
+      soldOutTierIds.set(['regular']);
+      expect(store.selectedTier()?.id).toBe('supporter');
+    });
 
-      // Regression guard: the slider path used to unconditionally clear the
-      // error. It must not resurrect a submittable state for an invalid amount.
-      store.updateCustomAmountFromSlider(15);
-      expect(store.slidingScaleError()).toBe('Maximum for community tier is $10.00');
+    it('resetPaymentForm returns to the first available tier at its minimum', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('9');
+      store.updateQuantity(2);
+
+      soldOutTierIds.set(['regular']);
+      store.resetPaymentForm();
+
+      expect(store.selectedTier()?.id).toBe('supporter');
+      expect(store.customAmount()).toBe(2500);
+      expect(store.ticketQuantity()).toBe(1);
+      expect(store.amountError()).toBeNull();
+    });
+  });
+
+  describe('fixed-price tier', () => {
+    it('charges the tier price per ticket', () => {
+      expect(store.unitAmount()).toBe(2000);
+      store.updateQuantity(2);
+      expect(store.totalAmount()).toBe(6000);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('ignores slider and typed amounts', () => {
+      store.updateCustomAmountFromSlider(100);
+      store.updateCustomAmountFromInput('1');
+      expect(store.unitAmount()).toBe(2000);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('treats a $0 fixed tier as free with no error', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+          ],
+        }),
+      );
+      expect(store.totalAmount()).toBe(0);
+      expect(store.amountError()).toBeNull();
+    });
+  });
+
+  describe('range tier amount (frontend/backend parity)', () => {
+    it("starts the amount at the organizer's default, and returns to it on every tier change", () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            REGULAR,
+            {
+              ...COMMUNITY,
+              pricing: {
+                kind: 'range',
+                minCents: 500,
+                maxCents: 1000,
+                defaultCents: 800,
+              },
+            },
+          ],
+        }),
+      );
+      store.selectTier('notaflof');
+      expect(store.customAmount()).toBe(800);
+      expect(store.totalAmount()).toBe(800);
+      store.updateCustomAmountFromInput('6');
+      store.selectTier('regular');
+      store.selectTier('notaflof');
+      expect(store.customAmount()).toBe(800);
+    });
+
+    it('resets the amount to the new minimum on every tier change', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('8');
+      store.selectTier('supporter');
+      expect(store.customAmount()).toBe(2500);
+      store.selectTier('notaflof');
+      expect(store.customAmount()).toBe(500);
+    });
+
+    it('blocks an above-max slider amount and keeps the amount as chosen', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromSlider(1500);
+
+      expect(store.amountError()).toBe('Maximum amount is $10.00');
+      expect(store.customAmount()).toBe(1500);
     });
 
     it('blocks a below-min slider amount', () => {
       store.selectTier('notaflof');
-      store.updateCustomAmountFromSlider(2); // $2 < $5 min
+      store.updateCustomAmountFromSlider(200);
 
-      expect(store.slidingScaleError()).toBe('Minimum amount is $5.00');
+      expect(store.amountError()).toBe('Minimum amount is $5.00');
       expect(store.customAmount()).toBe(200);
     });
 
-    it('accepts an in-range slider amount and clears the error', () => {
+    it('clears the error once the amount is back in range', () => {
       store.selectTier('notaflof');
-      store.updateCustomAmountFromInput('15'); // error first
-      expect(store.slidingScaleError()).not.toBeNull();
+      store.updateCustomAmountFromInput('15');
+      expect(store.amountError()).not.toBeNull();
 
-      store.updateCustomAmountFromSlider(8); // $8 within [5,10]
-      expect(store.slidingScaleError()).toBeNull();
+      store.updateCustomAmountFromSlider(800);
+      expect(store.amountError()).toBeNull();
       expect(store.customAmount()).toBe(800);
     });
 
-    it('still enforces the max on the typed input', () => {
+    it('enforces the max on the typed input', () => {
       store.selectTier('notaflof');
       store.updateCustomAmountFromInput('12');
 
-      expect(store.slidingScaleError()).toBe('Maximum for community tier is $10.00');
+      expect(store.amountError()).toBe('Maximum amount is $10.00');
       expect(store.customAmount()).toBe(1200);
     });
 
-    it('caps communitySliderMax at slidingScaleMax so the slider never offers a rejectable amount', () => {
-      // price $20, slidingScaleMax $10 → slider tops out at $10, not $20.
-      expect(store.communitySliderMax()).toBe(10);
+    it('accepts the exact bounds', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('5');
+      expect(store.amountError()).toBeNull();
+      store.updateCustomAmountFromInput('10');
+      expect(store.amountError()).toBeNull();
     });
 
-    it('leaves the slider at the price ceiling when no slidingScaleMax is configured', () => {
-      event.set(stubEvent({slidingScaleMax: undefined}));
-      expect(store.communitySliderMax()).toBe(20);
+    it('has no ceiling on an open-ended range', () => {
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('5000');
+      expect(store.amountError()).toBeNull();
+      expect(store.customAmount()).toBe(500000);
+    });
+
+    it('enforces the minimum on an open-ended range', () => {
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('24.99');
+      expect(store.amountError()).toBe('Minimum amount is $25.00');
+    });
+
+    it('rounds typed amounts to whole cents', () => {
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('30.556');
+      expect(store.customAmount()).toBe(3056);
+    });
+
+    it('reports an unparseable or negative typed amount and keeps the last amount', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('7');
+      store.updateCustomAmountFromInput('');
+      expect(store.amountError()).toBe('Invalid amount');
+      expect(store.customAmount()).toBe(700);
+
+      store.updateCustomAmountFromInput('-3');
+      expect(store.amountError()).toBe('Invalid amount');
+
+      store.updateCustomAmountFromSlider(600);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('rejects a typed amount that parses to infinity', () => {
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('1e400');
+      expect(store.amountError()).toBe('Invalid amount');
+      expect(store.amountUnparseable()).toBe(true);
+    });
+
+    it('flags the totals as stale while the typed amount is not a number', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('7');
+      expect(store.amountUnparseable()).toBe(false);
+
+      store.updateCustomAmountFromInput('');
+      expect(store.amountUnparseable()).toBe(true);
+
+      store.updateCustomAmountFromInput('8');
+      expect(store.amountUnparseable()).toBe(false);
+    });
+
+    it('clears an invalid-input error when the tier changes', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('abc');
+      store.selectTier('supporter');
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('treats a $0 amount on a range starting at $0 as free', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {
+              id: 'pwyc',
+              name: 'Pay what you can',
+              pricing: {kind: 'range', minCents: 0, maxCents: 2000},
+            },
+          ],
+        }),
+      );
+      expect(store.totalAmount()).toBe(0);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('flags an amount that falls out of range after the organizer edits the tier', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('6');
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            REGULAR,
+            SUPPORTER,
+            {...COMMUNITY, pricing: {kind: 'range', minCents: 700}},
+          ],
+        }),
+      );
+      expect(store.amountError()).toBe('Minimum amount is $7.00');
+    });
+  });
+
+  describe('sold-out tiers', () => {
+    it('refuses to select a sold-out tier', () => {
+      soldOutTierIds.set(['notaflof']);
+      store.selectTier('notaflof');
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('refuses an id that is not one of the event tiers', () => {
+      store.selectTier('tier_unknown');
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('moves off a tier that sells out while the buyer is choosing', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('9');
+
+      soldOutTierIds.set(['notaflof']);
+
+      expect(store.selectedTier()?.id).toBe('regular');
+      expect(store.totalAmount()).toBe(2000);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('lands on the next available tier at its minimum when earlier ones are sold out', () => {
+      store.selectTier('notaflof');
+      soldOutTierIds.set(['regular', 'notaflof']);
+
+      expect(store.selectedTier()?.id).toBe('supporter');
+      expect(store.customAmount()).toBe(2500);
+    });
+
+    it('moves off a tier the organizer removed', () => {
+      store.selectTier('notaflof');
+      event.set(stubEvent({ticketTiers: [REGULAR, SUPPORTER]}));
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('keeps the tier pinned while a checkout session is being created', () => {
+      // The buyer's own hold can be what exhausts the tier. Moving the
+      // selection then would make the displayed total drift from the charge.
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('9');
+      store.beginSessionCreation();
+
+      soldOutTierIds.set(['notaflof']);
+
+      expect(store.selectedTier()?.id).toBe('notaflof');
+      expect(store.totalAmount()).toBe(900);
+    });
+
+    it('keeps the tier pinned while a claim or payment is processing or finished', () => {
+      store.selectTier('notaflof');
+      store.paymentStatus.set('processing');
+      soldOutTierIds.set(['notaflof']);
+      expect(store.selectedTier()?.id).toBe('notaflof');
+
+      store.paymentStatus.set('success');
+      expect(store.selectedTier()?.id).toBe('notaflof');
+    });
+
+    it('releases the pinned tier once the buyer retries after a TIER_SOLD_OUT error', () => {
+      store.selectTier('notaflof');
+      store.setPaymentError(
+        'There are not enough tickets left in that tier. Choose fewer tickets or another tier.',
+      );
+      soldOutTierIds.set(['notaflof']);
+      expect(store.selectedTier()?.id).toBe('notaflof');
+
+      store.retryPayment();
+
+      expect(store.paymentStatus()).toBe('idle');
+      expect(store.selectedTier()?.id).toBe('regular');
+      store.selectTier('supporter');
+      expect(store.selectedTier()?.id).toBe('supporter');
+    });
+
+    it('reports that no tier can be chosen when every tier is sold out', () => {
+      soldOutTierIds.set(['regular', 'supporter', 'notaflof']);
+      expect(store.selectedTier()).toBeNull();
+      expect(store.totalAmount()).toBe(0);
+      expect(store.amountError()).toBe('Every tier is sold out');
+    });
+
+    it('reports that nothing is on sale for an event without tiers', () => {
+      event.set(stubEvent({ticketTiers: []}));
+      expect(store.selectedTier()).toBeNull();
+      expect(store.amountError()).toBe('No tickets are on sale');
+    });
+
+    it('refuses a $0 resale purchase, which the server cannot sell', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {
+              id: 'pwyc',
+              name: 'Pay what you can',
+              pricing: {kind: 'range', minCents: 0, maxCents: 2000},
+            },
+            {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+          ],
+        }),
+      );
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+
+      expect(store.amountError()).toBe(
+        'Resale tickets need an amount above $0',
+      );
+      store.updateCustomAmountFromSlider(500);
+      expect(store.amountError()).toBeNull();
+
+      store.selectTier('free');
+      expect(store.amountError()).toBe('Free tickets are not sold on resale');
+    });
+
+    it('ignores tier sell-outs for a resale purchase', () => {
+      // Resale opens only once primary stock is gone, and listings are matched
+      // by tier, so an exhausted tier is exactly what resale sells.
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      soldOutTierIds.set(['regular', 'supporter', 'notaflof']);
+
+      expect(store.isResalePurchase()).toBe(true);
+      expect(store.soldOutTierIds().size).toBe(0);
+      expect(store.selectedTier()?.id).toBe('regular');
+      store.selectTier('notaflof');
+      expect(store.selectedTier()?.id).toBe('notaflof');
+    });
+  });
+
+  describe('stopped tiers', () => {
+    const stop = (tier: EventTicketTier): EventTicketTier => ({
+      ...tier,
+      salesStopped: true,
+    });
+
+    it('lists stopped tiers as stopped', () => {
+      event.set(
+        stubEvent({ticketTiers: [REGULAR, stop(SUPPORTER), COMMUNITY]}),
+      );
+      expect([...store.salesStoppedTierIds()]).toEqual(['supporter']);
+    });
+
+    it('never selects a stopped tier by default', () => {
+      event.set(
+        stubEvent({ticketTiers: [stop(REGULAR), SUPPORTER, COMMUNITY]}),
+      );
+      expect(store.selectedTier()?.id).toBe('supporter');
+    });
+
+    it('refuses to select a stopped tier', () => {
+      event.set(
+        stubEvent({ticketTiers: [REGULAR, SUPPORTER, stop(COMMUNITY)]}),
+      );
+      store.selectTier('notaflof');
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('moves off a tier the organizer stops while the buyer is choosing', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('9');
+
+      event.set(
+        stubEvent({ticketTiers: [REGULAR, SUPPORTER, stop(COMMUNITY)]}),
+      );
+
+      expect(store.selectedTier()?.id).toBe('regular');
+      expect(store.totalAmount()).toBe(2000);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('resetPaymentForm skips stopped tiers', () => {
+      event.set(
+        stubEvent({ticketTiers: [stop(REGULAR), SUPPORTER, COMMUNITY]}),
+      );
+      store.selectTier('notaflof');
+      store.resetPaymentForm();
+      expect(store.selectedTier()?.id).toBe('supporter');
+    });
+
+    it('releases the pinned tier once the buyer retries after a TIER_NOT_ON_SALE error', () => {
+      store.selectTier('notaflof');
+      store.setPaymentError(
+        'That tier is no longer on sale. Choose another tier.',
+      );
+      event.set(
+        stubEvent({ticketTiers: [REGULAR, SUPPORTER, stop(COMMUNITY)]}),
+      );
+      expect(store.selectedTier()?.id).toBe('notaflof');
+
+      store.retryPayment();
+
+      expect(store.selectedTier()?.id).toBe('regular');
+      store.selectTier('notaflof');
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('reports that ticket sales have ended when every tier is stopped', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [stop(REGULAR), stop(SUPPORTER), stop(COMMUNITY)],
+        }),
+      );
+      expect(store.selectedTier()).toBeNull();
+      expect(store.totalAmount()).toBe(0);
+      expect(store.amountError()).toBe('Ticket sales have ended');
+    });
+
+    it('reports that no tier is available when every tier is stopped or sold out', () => {
+      event.set(
+        stubEvent({ticketTiers: [stop(REGULAR), SUPPORTER, COMMUNITY]}),
+      );
+      soldOutTierIds.set(['supporter', 'notaflof']);
+      expect(store.selectedTier()).toBeNull();
+      expect(store.amountError()).toBe('No tiers are available');
+    });
+
+    it('ignores stopped tiers for a resale purchase', () => {
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      event.set(
+        stubEvent({ticketTiers: [stop(REGULAR), SUPPORTER, COMMUNITY]}),
+      );
+
+      expect(store.salesStoppedTierIds().size).toBe(0);
+      expect(store.selectedTier()?.id).toBe('regular');
     });
   });
 
@@ -123,19 +561,14 @@ describe('CheckoutStore', () => {
     });
 
     it('stays locked once the active session id is set, after the in-flight flag clears', () => {
-      store.beginSessionCreation();
-      store.setActiveCheckoutSession({
-        orderId: 'order_1',
-        stripeCheckoutSessionId: 'cs_1',
-        connectedAccountId: null,
-      });
-      store.endSessionCreation();
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
       expect(store.checkoutLocked()).toBe(true);
     });
 
     it('releases the lock when session creation ends without a session id', () => {
-      store.beginSessionCreation();
-      store.endSessionCreation();
+      store.endSessionCreation(store.beginSessionCreation());
       expect(store.checkoutLocked()).toBe(false);
     });
 
@@ -143,20 +576,21 @@ describe('CheckoutStore', () => {
       // A remount (stripeResetKey bump) can start a second creation while the
       // first is still pending. The stale creation's endSessionCreation must NOT
       // release the lock the newer creation is holding.
-      store.beginSessionCreation(); // A
-      store.beginSessionCreation(); // B
+      const a = store.beginSessionCreation();
+      const b = store.beginSessionCreation();
       expect(store.checkoutLocked()).toBe(true);
 
-      store.endSessionCreation(); // A resolves
+      store.endSessionCreation(a);
       expect(store.checkoutLocked()).toBe(true);
 
-      store.endSessionCreation(); // B resolves
+      store.endSessionCreation(b);
       expect(store.checkoutLocked()).toBe(false);
     });
 
     it('never drops below zero when endSessionCreation is over-called', () => {
-      store.endSessionCreation();
-      store.endSessionCreation();
+      const creation = store.beginSessionCreation();
+      store.endSessionCreation(creation);
+      store.endSessionCreation(creation);
       expect(store.checkoutLocked()).toBe(false);
 
       store.beginSessionCreation();
@@ -170,53 +604,549 @@ describe('CheckoutStore', () => {
       store.updateCustomAmountFromInput('8'); // valid within [5,10]
       const tierBefore = store.selectedTier();
       const amountBefore = store.customAmount();
+      const totalBefore = store.totalAmount();
 
       store.beginSessionCreation();
       expect(store.checkoutLocked()).toBe(true);
 
       store.updateQuantity(1);
       store.selectTier('supporter');
-      store.updateCustomAmountFromSlider(9);
+      store.updateCustomAmountFromSlider(900);
       store.updateCustomAmountFromInput('7');
 
       expect(store.ticketQuantity()).toBe(1);
       expect(store.selectedTier()).toBe(tierBefore);
       expect(store.customAmount()).toBe(amountBefore);
+      expect(store.totalAmount()).toBe(totalBefore);
     });
   });
 
-  describe('m23 — supporter tier floor mirrors the backend', () => {
-    beforeEach(() => {
-      // supporterDefaultPrice ($5) sits below the regular price ($20): the
-      // backend floor is max(supporterDefaultPrice, price + 1) = $20.01, so the
-      // frontend must reject anything below the regular-price + $1 floor.
+  describe('quantity capped by the selected tier', () => {
+    it('caps the quantity at what the selected tier has left', () => {
+      tierRemaining.set({regular: 2});
+
+      store.updateQuantity(5);
+
+      expect(store.maxTickets()).toBe(2);
+      expect(store.ticketQuantity()).toBe(2);
+      expect(store.isAtMaxTickets()).toBe(true);
+      expect(store.maxTicketsLimitingTier()?.id).toBe('regular');
+    });
+
+    it('keeps the per-person maximum when the tier has more left, or no limit', () => {
+      tierRemaining.set({regular: 4});
+      expect(store.maxTickets()).toBe(4);
+      expect(store.maxTicketsLimitingTier()).toBeNull();
+
+      store.selectTier('supporter');
+      expect(store.maxTickets()).toBe(4);
+      expect(store.maxTicketsLimitingTier()).toBeNull();
+    });
+
+    it('brings the quantity down when the buyer switches to a tier with less left', () => {
+      tierRemaining.set({supporter: 1});
+      store.updateQuantity(3);
+      expect(store.ticketQuantity()).toBe(4);
+
+      store.selectTier('supporter');
+
+      expect(store.ticketQuantity()).toBe(1);
+      expect(store.totalAmount()).toBe(2500);
+    });
+
+    it('brings the quantity down when availability drops while choosing', () => {
+      store.updateQuantity(3);
+
+      tierRemaining.set({regular: 3});
+
+      expect(store.ticketQuantity()).toBe(3);
+    });
+
+    it('leaves the quantity alone while the selection is pinned', () => {
+      store.updateQuantity(3);
+      store.beginSessionCreation();
+
+      // The buyer's own hold is what used the tier up.
+      tierRemaining.set({regular: 0});
+
+      expect(store.ticketQuantity()).toBe(4);
+      expect(store.totalAmount()).toBe(8000);
+    });
+
+    it('ignores tier limits for a resale purchase', () => {
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      tierRemaining.set({regular: 0});
+
+      expect(store.maxTicketsLimitingTier()).toBeNull();
+      expect(store.checkoutQuantity()).toBe(1);
+    });
+  });
+
+  describe('price committed when checkout starts', () => {
+    // The server charges the amount the order was opened with, so an open
+    // checkout keeps showing that price; organizer edits apply to the next one.
+    function editTier(tierId: string, edit: Partial<EventTicketTier>): void {
       event.set(
-        stubEvent({price: 2000, supporterDefaultPrice: 500}),
+        stubEvent({
+          ticketTiers: [REGULAR, SUPPORTER, COMMUNITY].map((tier) =>
+            tier.id === tierId ? {...tier, ...edit} : tier,
+          ),
+        }),
+      );
+    }
+
+    it('returns the selection it commits, which is what the store then shows', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('6');
+      store.updateQuantity(1);
+
+      const {commitment} = store.beginSessionCreation();
+
+      expect(commitment).toEqual({
+        tier: COMMUNITY,
+        unitAmount: 600,
+        quantity: 2,
+        isResale: false,
+        maxTickets: 4,
+        limitedByTier: false,
+      });
+      expect(store.totalAmount()).toBe(1200);
+    });
+
+    it('keeps the amount and total when the organizer raises a range minimum above it', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('6');
+      store.updateQuantity(1);
+      store.beginSessionCreation();
+
+      editTier('notaflof', {
+        pricing: {kind: 'range', minCents: 2000, maxCents: 3000},
+      });
+
+      expect(store.amountError()).toBeNull();
+      expect(store.selectedTier()).toEqual(COMMUNITY);
+      expect(store.unitAmount()).toBe(600);
+      expect(store.totalAmount()).toBe(1200);
+    });
+
+    it('keeps the amount when the organizer lowers the maximum or switches the tier to fixed', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('9');
+      store.beginSessionCreation();
+
+      editTier('notaflof', {
+        pricing: {kind: 'range', minCents: 500, maxCents: 700},
+      });
+      expect(store.amountError()).toBeNull();
+      expect(store.totalAmount()).toBe(900);
+
+      editTier('notaflof', {pricing: {kind: 'fixed', priceCents: 1500}});
+      expect(store.amountError()).toBeNull();
+      expect(store.selectedTier()?.pricing.kind).toBe('range');
+      expect(store.totalAmount()).toBe(900);
+    });
+
+    it('keeps the total when a fixed tier is repriced, including to $0', () => {
+      store.updateQuantity(1);
+      store.beginSessionCreation();
+
+      editTier('regular', {pricing: {kind: 'fixed', priceCents: 3500}});
+      expect(store.unitAmount()).toBe(2000);
+      expect(store.totalAmount()).toBe(4000);
+
+      // A $0 total would offer the free claim in place of the paid hold.
+      editTier('regular', {pricing: {kind: 'fixed', priceCents: 0}});
+      expect(store.totalAmount()).toBe(4000);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('stays a one-ticket resale purchase when primary stock reopens', () => {
+      store.updateQuantity(2);
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      expect(store.checkoutQuantity()).toBe(1);
+      store.beginSessionCreation();
+
+      isSoldOut.set(false);
+      resaleAvailable.set(0);
+
+      expect(store.isResalePurchase()).toBe(true);
+      expect(store.checkoutQuantity()).toBe(1);
+      expect(store.totalAmount()).toBe(2000);
+    });
+
+    it('stays a primary purchase when the event sells out into resale', () => {
+      store.updateQuantity(2);
+      store.beginSessionCreation();
+
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+
+      expect(store.isResalePurchase()).toBe(false);
+      expect(store.checkoutQuantity()).toBe(3);
+      expect(store.totalAmount()).toBe(6000);
+    });
+
+    it('does not list the committed tier as sold out or stopped, but still lists others', () => {
+      store.selectTier('notaflof');
+      store.beginSessionCreation();
+
+      soldOutTierIds.set(['notaflof', 'regular']);
+      editTier('notaflof', {salesStopped: true});
+
+      expect([...store.soldOutTierIds()]).toEqual(['regular']);
+      expect(store.salesStoppedTierIds().size).toBe(0);
+      expect(store.selectedTier()?.id).toBe('notaflof');
+    });
+
+    it("keeps the quantity limit it had, so the buyer's own hold does not change the notice", () => {
+      tierRemaining.set({regular: 2});
+      store.updateQuantity(1);
+      expect(store.maxTicketsLimitingTier()?.id).toBe('regular');
+      store.beginSessionCreation();
+
+      // The hold just opened is what used the tier up.
+      tierRemaining.set({regular: 0});
+      soldOutTierIds.set(['regular']);
+
+      expect(store.maxTickets()).toBe(2);
+      expect(store.maxTicketsLimitingTier()?.id).toBe('regular');
+      expect(store.isAtMaxTickets()).toBe(true);
+      expect(store.soldOutTierIds().has('regular')).toBe(false);
+    });
+
+    it('keeps the committed price through processing, success, and payment errors', () => {
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+      editTier('regular', {pricing: {kind: 'fixed', priceCents: 0}});
+
+      store.paymentStatus.set('processing');
+      expect(store.totalAmount()).toBe(2000);
+      store.paymentStatus.set('success');
+      expect(store.totalAmount()).toBe(2000);
+      store.setPaymentError('Your reservation expired');
+      expect(store.totalAmount()).toBe(2000);
+    });
+
+    it('pins a free claim while it is processing and after it succeeds', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+          ],
+        }),
+      );
+
+      const claimed = store.beginFreeClaim();
+
+      expect(claimed?.tier.id).toBe('free');
+      expect(store.paymentStatus()).toBe('processing');
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {
+              id: 'free',
+              name: 'Free',
+              pricing: {kind: 'fixed', priceCents: 1000},
+            },
+          ],
+        }),
+      );
+      expect(store.totalAmount()).toBe(0);
+      store.paymentStatus.set('success');
+      expect(store.totalAmount()).toBe(0);
+    });
+
+    it('does not start a free claim when no tier can be chosen', () => {
+      soldOutTierIds.set(['regular', 'supporter', 'notaflof']);
+      expect(store.beginFreeClaim()).toBeNull();
+      expect(store.paymentStatus()).toBe('idle');
+    });
+
+    describe('after the checkout ends, live prices apply again', () => {
+      let creation: SessionCreation;
+
+      beforeEach(() => {
+        creation = store.beginSessionCreation();
+      });
+
+      function startedSession(): void {
+        store.setActiveCheckoutSession(creation, session());
+        store.endSessionCreation(creation);
+      }
+
+      function repriceRegular(): void {
+        editTier('regular', {pricing: {kind: 'fixed', priceCents: 3500}});
+        expect(store.totalAmount()).toBe(2000);
+      }
+
+      it('when the buyer closes checkout', () => {
+        startedSession();
+        repriceRegular();
+
+        store.closeCheckout();
+        store.resetSidebarState();
+
+        expect(store.totalAmount()).toBe(3500);
+        expect(store.beginSessionCreation().commitment?.unitAmount).toBe(3500);
+      });
+
+      it('when session creation fails', () => {
+        repriceRegular();
+
+        store.endSessionCreation(creation);
+
+        expect(store.checkoutLocked()).toBe(false);
+        expect(store.totalAmount()).toBe(3500);
+      });
+
+      it('when the buyer retries after a payment error', () => {
+        startedSession();
+        repriceRegular();
+        store.setPaymentError('Your reservation expired');
+
+        store.retryPayment();
+
+        expect(store.totalAmount()).toBe(3500);
+      });
+
+      it('when the payment form resets', () => {
+        startedSession();
+        repriceRegular();
+
+        store.resetPaymentForm();
+
+        expect(store.totalAmount()).toBe(3500);
+      });
+
+      it('and a range amount the organizer moved out of bounds is flagged', () => {
+        store.endSessionCreation(creation);
+        store.selectTier('notaflof');
+        store.updateCustomAmountFromInput('6');
+        creation = store.beginSessionCreation();
+        startedSession();
+        editTier('notaflof', {pricing: {kind: 'range', minCents: 700}});
+        expect(store.amountError()).toBeNull();
+
+        store.retryPayment();
+
+        expect(store.amountError()).toBe('Minimum amount is $7.00');
+      });
+    });
+  });
+  describe("the buyer's own hold after checkout closes", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function openAndClose(): void {
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+      store.closeCheckout();
+    }
+
+    it('does not let their own hold sell their tier out to them', () => {
+      tierRemaining.set({regular: 2});
+      store.updateQuantity(1);
+      openAndClose();
+
+      // The hold is what used the tier and the event up.
+      tierRemaining.set({regular: 0});
+      soldOutTierIds.set(['regular']);
+      isSoldOut.set(true);
+
+      expect(store.isSoldOut()).toBe(false);
+      expect(store.soldOutTierIds().has('regular')).toBe(false);
+      expect(store.selectedTier()?.id).toBe('regular');
+      expect(store.maxTickets()).toBe(2);
+    });
+
+    it('still shows other tiers as sold out', () => {
+      openAndClose();
+      soldOutTierIds.set(['regular', 'notaflof']);
+
+      expect([...store.soldOutTierIds()]).toEqual(['notaflof']);
+    });
+
+    it('counts their pending resale ticket as still available to them', () => {
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      openAndClose();
+
+      // Their hold moved the only listing to pending.
+      resaleAvailable.set(0);
+
+      expect(store.resaleAvailable()).toBe(1);
+      expect(store.isResalePurchase()).toBe(true);
+    });
+
+    it('stops counting the hold once it expires', () => {
+      vi.useFakeTimers();
+      openAndClose();
+      soldOutTierIds.set(['regular']);
+      isSoldOut.set(true);
+      expect(store.isSoldOut()).toBe(false);
+
+      vi.advanceTimersByTime(30 * 60 * 1000);
+
+      expect(store.isSoldOut()).toBe(true);
+      expect(store.soldOutTierIds().has('regular')).toBe(true);
+    });
+
+    it('stops counting the hold once it is cleared', () => {
+      openAndClose();
+      isSoldOut.set(true);
+
+      store.clearOwnHold();
+
+      expect(store.isSoldOut()).toBe(true);
+    });
+
+    it('does not count a hold in a tier the organizer stopped since', () => {
+      openAndClose();
+      isSoldOut.set(true);
+      event.set(
+        stubEvent({
+          ticketTiers: [{...REGULAR, salesStopped: true}, SUPPORTER, COMMUNITY],
+        }),
+      );
+
+      expect(store.isSoldOut()).toBe(true);
+    });
+
+    it('forgets the hold when the event changes', () => {
+      openAndClose();
+      isSoldOut.set(true);
+
+      store.resetPaymentForm();
+
+      expect(store.isSoldOut()).toBe(true);
+    });
+  });
+
+  describe('closing checkout while a session is being created', () => {
+    it('unlocks at once and ignores the late result', () => {
+      const creation = store.beginSessionCreation();
+      store.closeCheckout();
+      expect(store.checkoutLocked()).toBe(false);
+
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+
+      expect(store.activeCheckoutSessionId()).toBeNull();
+      expect(store.activeOrderId()).toBeNull();
+      expect(store.checkoutLocked()).toBe(false);
+    });
+
+    it('still remembers the hold the late result opened', () => {
+      const creation = store.beginSessionCreation();
+      store.closeCheckout();
+      store.setActiveCheckoutSession(creation, session());
+      isSoldOut.set(true);
+
+      expect(store.isSoldOut()).toBe(false);
+    });
+
+    it('does not let the late end release a newer creation', () => {
+      const stale = store.beginSessionCreation();
+      store.closeCheckout();
+      store.beginSessionCreation();
+
+      store.endSessionCreation(stale);
+
+      expect(store.checkoutLocked()).toBe(true);
+    });
+
+    it('ignores a result superseded by a newer creation', () => {
+      const first = store.beginSessionCreation();
+      const second = store.beginSessionCreation();
+
+      store.setActiveCheckoutSession(first, session({orderId: 'order_old'}));
+      expect(store.activeOrderId()).toBeNull();
+
+      store.setActiveCheckoutSession(second, session({orderId: 'order_new'}));
+      expect(store.activeOrderId()).toBe('order_new');
+    });
+  });
+
+  describe('resale tiers with listings', () => {
+    let resaleTierIds: WritableSignal<string[] | null>;
+
+    beforeEach(() => {
+      resaleTierIds = signal<string[] | null>(null);
+      store.bind({
+        event,
+        remainingTickets: signal<number | null>(null),
+        userTicketCount: signal(0),
+        resaleEnabled,
+        resaleAvailable,
+        isSoldOut,
+        soldOutTierIds,
+        tierRemaining,
+        resaleTierIds,
+      });
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+    });
+
+    it('preselects the first tier with a listed resale ticket', () => {
+      resaleTierIds.set(['notaflof']);
+
+      expect(store.selectedTier()?.id).toBe('notaflof');
+      expect([...store.soldOutTierIds()]).toEqual(['regular', 'supporter']);
+    });
+
+    it('stays out of resale mode when only the buyer own listing exists (resaleTierIds empty)', () => {
+      resaleTierIds.set([]);
+
+      expect(store.isResalePurchase()).toBe(false);
+    });
+  });
+
+  describe('adversarial checkout edge cases', () => {
+    it('marks non-safe huge numeric inputs as unparseable instead of overflowing', () => {
+      store.selectTier('notaflof');
+      store.updateCustomAmountFromInput('1e307');
+
+      expect(store.amountUnparseable()).toBe(true);
+      expect(store.amountError()).toBe('Invalid amount');
+    });
+
+    it('blocks primary checkout via amountError when maxTickets reaches zero', () => {
+      tierRemaining.set({regular: 0});
+      soldOutTierIds.set([]);
+
+      expect(store.maxTickets()).toBe(0);
+      expect(store.amountError()).toBe(
+        "You've reached the ticket limit for this event",
       );
     });
 
-    it('rejects a supporter amount at supporterDefaultPrice when it is below the regular-price floor', () => {
-      store.selectTier('supporter');
-      store.updateCustomAmountFromInput('5'); // $5 == supporterDefaultPrice, < floor
+    it('scopes own holds and in-flight session creations by eventId', () => {
+      const creation = store.beginSessionCreation();
+      expect(store.setActiveCheckoutSession(creation, session())).toBe(true);
+      store.closeCheckout();
 
-      expect(store.slidingScaleError()).toBe('Minimum amount is $21.00');
-      expect(store.customAmount()).toBe(500);
-    });
+      // Switch to a different event; the previous event's hold must not carry over.
+      event.set({...event()!, _id: 'evt_other' as EventDetail['_id']});
+      isSoldOut.set(true);
+      expect(store.isSoldOut()).toBe(true);
 
-    it('accepts a supporter amount above the regular-price + $1 floor', () => {
-      store.selectTier('supporter');
-      store.updateCustomAmountFromInput('25'); // $25 > $21 floor
-
-      expect(store.slidingScaleError()).toBeNull();
-      expect(store.customAmount()).toBe(2500);
-    });
-
-    it('honours a supporterDefaultPrice above the regular price as the floor', () => {
-      event.set(stubEvent({price: 2000, supporterDefaultPrice: 5000}));
-      store.selectTier('supporter');
-      store.updateCustomAmountFromInput('30'); // $30 < $50 default floor
-
-      expect(store.slidingScaleError()).toBe('Minimum amount is $50.00');
+      // A stale session creation from Event A returns false after switching to Event B.
+      const staleCreation = store.beginSessionCreation();
+      event.set({...event()!, _id: 'evt_third' as EventDetail['_id']});
+      expect(store.setActiveCheckoutSession(staleCreation, session())).toBe(
+        false,
+      );
+      expect(store.activeOrderId()).toBeNull();
     });
   });
 });

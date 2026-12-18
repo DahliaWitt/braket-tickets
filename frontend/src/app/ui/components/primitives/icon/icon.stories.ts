@@ -41,6 +41,8 @@ const meta: Meta<ZardIconComponent> = {
         'log-out',
         'arrow-right',
         'arrow-left',
+        'arrow-up',
+        'arrow-down',
         'chevron-down',
         'chevron-up',
         'loader-circle',

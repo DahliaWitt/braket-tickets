@@ -136,6 +136,9 @@ export class EventDetailsHarness extends ComponentHarness {
   private _soldOutBanner = this.locatorForOptional(
     '[data-testid="sold-out-banner"]',
   );
+  private _salesEndedBanner = this.locatorForOptional(
+    '[data-testid="sales-ended-banner"]',
+  );
   private _unsubscribeResaleBtn = this.locatorForOptional(
     '[data-testid="unsubscribe-resale-btn"]',
   );
@@ -149,6 +152,10 @@ export class EventDetailsHarness extends ComponentHarness {
   async isSoldOutBannerVisible(): Promise<boolean> {
     const el = await this._soldOutBanner();
     return el !== null;
+  }
+
+  async isSalesEndedBannerVisible(): Promise<boolean> {
+    return (await this._salesEndedBanner()) !== null;
   }
 
   async getSoldOutStatusActionGapPx(): Promise<number> {

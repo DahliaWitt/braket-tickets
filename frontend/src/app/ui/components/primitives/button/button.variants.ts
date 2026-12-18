@@ -27,6 +27,8 @@ export const buttonVariants = cva(
       },
       zSize: {
         default: 'h-11 px-4 py-2 data-icon-only:size-11 data-icon-only:p-0',
+        // 24px: the WCAG 2.2 AA minimum target. For dense icon controls only.
+        xs: 'h-6 gap-1 rounded-md px-2 text-xs data-icon-only:size-6 data-icon-only:p-0',
         sm: 'h-9 gap-1.5 rounded-md px-3 data-icon-only:size-9 data-icon-only:p-0',
         lg: 'h-12 rounded-md px-6 data-icon-only:size-12 data-icon-only:p-0',
       },

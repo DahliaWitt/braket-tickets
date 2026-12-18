@@ -1,7 +1,9 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  type TemplateRef,
   afterNextRender,
+  inject,
   viewChild,
 } from '@angular/core';
 import type {Meta, StoryObj} from '@storybook/angular-vite';
@@ -16,6 +18,8 @@ import {AttendeeExportService} from '@/features/admin/services/attendee-export.s
 import {EventManagementGuestsTabComponent} from '@/features/admin/pages/event-management/components/event-management-guests-tab/event-management-guests-tab.component';
 import {EventManagementPurchasesPanelComponent} from '@/features/admin/pages/event-management/components/event-management-purchases-panel/event-management-purchases-panel.component';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
+import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {BraDialogService} from './dialog.service';
 
 class StoryAdminEventsService {
   addGuest(): Promise<void> {
@@ -72,6 +76,7 @@ function buildPurchase(
     userName: 'Jordan Lee',
     userEmail: 'jordan@example.com',
     tier: 'supporter',
+    tierName: 'Supporter',
     quantity: 2,
     amount: 7800,
     status: 'completed',
@@ -82,11 +87,13 @@ function buildPurchase(
         id: 'ticket_story_1',
         status: 'valid',
         tier: 'supporter',
+        tierName: 'Supporter',
       },
       {
         id: 'ticket_story_2',
         status: 'used',
         tier: 'supporter',
+        tierName: 'Supporter',
       },
     ] as EventManagementPurchase['tickets'],
     ...overrides,
@@ -220,6 +227,42 @@ class DialogExportWorkflowStoryComponent {
   }
 }
 
+@Component({
+  selector: 'bt-story-dialog-sheet',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ZardButtonComponent],
+  template: `
+    <section class="min-h-screen p-6">
+      <button z-button zType="outline" type="button" (click)="open()">
+        [ see buyer view ]
+      </button>
+      <ng-template #preview>
+        <p class="text-sm text-muted-foreground">
+          tier list preview renders here.
+        </p>
+      </ng-template>
+    </section>
+  `,
+})
+class DialogSheetStoryComponent {
+  private readonly dialog = inject(BraDialogService);
+  private readonly preview =
+    viewChild.required<TemplateRef<unknown>>('preview');
+
+  constructor() {
+    afterNextRender(() => this.open());
+  }
+
+  protected open(): void {
+    this.dialog.create({
+      zTitle: 'what buyers see',
+      zContent: this.preview(),
+      zHideFooter: true,
+      zVariant: 'sheet',
+    });
+  }
+}
+
 const meta: Meta = {
   title: 'Braket/Composites/Dialog',
   tags: ['autodocs'],
@@ -271,6 +314,24 @@ export const ExportAttendeeList: Story = {
       description: {
         story:
           'App-proven dialog workflow for exporting attendees from the buyers panel.',
+      },
+    },
+  },
+};
+
+export const BottomSheetOnPhones: Story = {
+  render: () => ({
+    template: `<bt-story-dialog-sheet />`,
+    moduleMetadata: {imports: [DialogSheetStoryComponent]},
+  }),
+  globals: {
+    viewport: {value: 'mobile'},
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          '`zVariant: "sheet"` anchors the dialog to the bottom edge at full width below the `sm` breakpoint and falls back to the centered dialog above it. Title and header close button work as usual.',
       },
     },
   },

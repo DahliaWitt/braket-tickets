@@ -1,4 +1,5 @@
-import {ComponentHarness} from '@angular/cdk/testing';
+import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
 
 export class BraDialogHarness extends ComponentHarness {
   static hostSelector = 'bra-dialog';
@@ -28,6 +29,21 @@ export class BraDialogHarness extends ComponentHarness {
 
   async getRole(): Promise<string | null> {
     return (await this.host()).getAttribute('role');
+  }
+
+  /** `default` (centered) or `sheet` (bottom sheet on phones). */
+  async getVariant(): Promise<string | null> {
+    return (await this.host()).getAttribute('data-variant');
+  }
+
+  /** The sheet variant anchors to the bottom edge below the `sm` breakpoint. */
+  async isBottomAnchoredOnPhones(): Promise<boolean> {
+    const tokens = await this.getHostClassTokens();
+    return (
+      tokens.includes('bottom-0') &&
+      tokens.includes('inset-x-0') &&
+      !tokens.includes('top-[50%]')
+    );
   }
 
   private async getHostClassTokens(): Promise<string[]> {
@@ -155,22 +171,40 @@ export class BraDialogHarness extends ComponentHarness {
   }
 
   async clickCancel(): Promise<void> {
-    const btn = await this.cancelButton();
-    if (!btn) {
-      throw new Error(
-        'Cancel button [data-testid="z-cancel-button"] is not present in the dialog',
-      );
-    }
+    const btn = await this.waitForFooterButton(
+      this.cancelButton,
+      'Cancel button [data-testid="z-cancel-button"]',
+    );
     await btn.click();
   }
 
   async clickOk(): Promise<void> {
-    const btn = await this.okButton();
-    if (!btn) {
-      throw new Error(
-        'OK button [data-testid="z-ok-button"] is not present in the dialog',
-      );
-    }
+    const btn = await this.waitForFooterButton(
+      this.okButton,
+      'OK button [data-testid="z-ok-button"]',
+    );
     await btn.click();
+  }
+
+  /**
+   * The dialog host is attached before its footer renders, and zoneless
+   * locators do not retry, so a click right after opening has to wait.
+   */
+  private async waitForFooterButton(
+    locate: () => Promise<TestElement | null>,
+    name: string,
+  ): Promise<TestElement> {
+    let button: TestElement | null = null;
+    await waitForHarnessCondition(
+      async () => {
+        button = await locate();
+        return button !== null;
+      },
+      {description: `${name} to be present in the dialog`},
+    );
+    if (!button) {
+      throw new Error(`${name} is not present in the dialog`);
+    }
+    return button;
   }
 }

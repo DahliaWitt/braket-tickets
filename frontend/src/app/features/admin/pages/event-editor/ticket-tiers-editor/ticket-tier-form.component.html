@@ -1,0 +1,430 @@
+<!-- Name -->
+<div class="space-y-2">
+  <label
+    [for]="ids().name"
+    class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+    >tier name</label
+  >
+  <input
+    #nameInput
+    type="text"
+    data-testid="ticket-tier-name"
+    [id]="ids().name"
+    [value]="tier().name"
+    (input)="updateField('name', $event)"
+    (blur)="touch('name')"
+    [attr.maxlength]="maxNameLength"
+    placeholder="General"
+    [class]="inputClass('name')"
+    [attr.aria-invalid]="fieldError('name') ? 'true' : null"
+    [attr.aria-describedby]="fieldError('name') ? ids().error : null"
+  />
+  @if (fieldError('name'); as message) {
+    <p
+      [id]="ids().error"
+      data-testid="ticket-tier-error"
+      class="text-xs text-destructive-text uppercase"
+    >
+      {{ message }}
+    </p>
+  }
+  @if (showSuggestions()) {
+    <div
+      class="flex flex-wrap items-center gap-1.5"
+      data-testid="ticket-tier-name-suggestions"
+    >
+      <span class="mr-1 font-mono text-2xs text-muted-foreground"
+        >common names</span
+      >
+      @for (name of nameSuggestions(); track name) {
+        <button
+          z-button
+          zType="outline"
+          zSize="sm"
+          type="button"
+          data-testid="ticket-tier-name-suggestion"
+          (click)="pickSuggestion(name)"
+          class="font-normal"
+        >
+          {{ name }}
+        </button>
+      }
+    </div>
+  }
+</div>
+
+<!-- Price -->
+<bra-rule-heading [level]="5" class="mt-6 mb-3">price</bra-rule-heading>
+<bra-segmented-control
+  fullWidth
+  [options]="pricingOptions"
+  [value]="tier().pricingKind"
+  (valueChange)="setPricingKind($event)"
+  [ariaLabel]="label() + ' pricing'"
+/>
+<!--
+  Amounts first, tier limit last, in both modes. Range: minimum, default, and
+  maximum in checkout order; two columns on phones so "100.00" fits.
+-->
+<div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+  @if (tier().pricingKind === 'fixed') {
+    <div class="min-w-0 space-y-2 sm:col-span-2">
+      <label
+        [for]="ids().price"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        >price<span class="sr-only"> in dollars</span></label
+      >
+      <bra-input-affix leading="$">
+        <input
+          type="text"
+          inputmode="decimal"
+          data-testid="ticket-tier-price"
+          [id]="ids().price"
+          [value]="tier().price"
+          (input)="updateField('price', $event)"
+          (blur)="touch('price')"
+          placeholder="0.00"
+          [class]="inputClass('price')"
+          [attr.aria-invalid]="fieldError('price') ? 'true' : null"
+          [attr.aria-describedby]="priceDescribedBy('price')"
+        />
+      </bra-input-affix>
+    </div>
+  } @else {
+    <div class="min-w-0 space-y-2">
+      <label
+        [for]="ids().min"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        >minimum<span class="sr-only"> in dollars</span></label
+      >
+      <bra-input-affix leading="$">
+        <input
+          type="text"
+          inputmode="decimal"
+          data-testid="ticket-tier-min-price"
+          [id]="ids().min"
+          [value]="tier().minPrice"
+          (input)="updateField('minPrice', $event)"
+          (blur)="touch('min')"
+          placeholder="0.00"
+          [class]="inputClass('min')"
+          [attr.aria-invalid]="fieldError('min') ? 'true' : null"
+          [attr.aria-describedby]="priceDescribedBy('min')"
+        />
+      </bra-input-affix>
+    </div>
+    <div class="min-w-0 space-y-2">
+      <label
+        [for]="ids().default"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        >default<span class="sr-only">
+          in dollars, where checkout starts, optional</span
+        ></label
+      >
+      <bra-input-affix leading="$">
+        <input
+          type="text"
+          inputmode="decimal"
+          data-testid="ticket-tier-default-price"
+          [id]="ids().default"
+          [value]="tier().defaultPrice"
+          (input)="updateField('defaultPrice', $event)"
+          (blur)="touch('default')"
+          placeholder="minimum"
+          [class]="inputClass('default')"
+          [attr.aria-invalid]="fieldError('default') ? 'true' : null"
+          [attr.aria-describedby]="priceDescribedBy('default')"
+        />
+      </bra-input-affix>
+    </div>
+    <div class="min-w-0 space-y-2">
+      <label
+        [for]="ids().max"
+        class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+        >maximum<span class="sr-only"> in dollars, optional</span></label
+      >
+      <bra-input-affix leading="$">
+        <input
+          type="text"
+          inputmode="decimal"
+          data-testid="ticket-tier-max-price"
+          [id]="ids().max"
+          [value]="tier().maxPrice"
+          (input)="updateField('maxPrice', $event)"
+          (blur)="touch('max')"
+          placeholder="no max"
+          [class]="inputClass('max')"
+          [attr.aria-invalid]="fieldError('max') ? 'true' : null"
+          [attr.aria-describedby]="priceDescribedBy('max')"
+        />
+      </bra-input-affix>
+    </div>
+  }
+  <div class="min-w-0 space-y-2">
+    <label
+      [for]="ids().limit"
+      class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+      >tier limit</label
+    >
+    <input
+      type="text"
+      inputmode="numeric"
+      data-testid="ticket-tier-limit"
+      [id]="ids().limit"
+      [value]="tier().limit"
+      (input)="updateField('limit', $event)"
+      (blur)="touch('limit')"
+      placeholder="no limit"
+      [class]="inputClass('limit')"
+      [attr.aria-invalid]="fieldError('limit') ? 'true' : null"
+      [attr.aria-describedby]="limitDescribedBy()"
+    />
+  </div>
+</div>
+@if (fieldError('limit'); as message) {
+  <p
+    [id]="ids().error"
+    data-testid="ticket-tier-error"
+    class="mt-2 text-xs text-destructive-text uppercase"
+  >
+    {{ message }}
+  </p>
+}
+@if (limitWarnings().length > 0) {
+  <div
+    [id]="ids().limitWarning"
+    data-testid="ticket-tier-limit-warnings"
+    class="mt-2 space-y-1 border-l-2 border-warning pl-2.5"
+  >
+    @for (warning of limitWarnings(); track warning) {
+      <p
+        data-testid="ticket-tier-limit-warning"
+        class="font-mono text-2xs text-foreground dark:text-warning"
+      >
+        {{ warning }}
+      </p>
+    }
+  </div>
+}
+<div
+  class="mt-4 flex items-baseline justify-between gap-4 border-y border-border py-2.5"
+>
+  <span
+    class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+    aria-hidden="true"
+    >buyers pay</span
+  >
+  <span
+    [id]="ids().pay"
+    data-testid="ticket-tier-buyers-pay"
+    class="text-right font-mono text-sm"
+    [class.text-destructive-text]="pricingError()"
+    [class.text-muted-foreground]="!pricingError() && !pricing().complete"
+    [class.text-foreground]="!pricingError() && pricing().complete"
+    ><span class="sr-only">buyers pay: </span>
+    @if (pricingError(); as message) {
+      <span
+        [id]="ids().error"
+        data-testid="ticket-tier-error"
+        class="uppercase"
+        >{{ message }}</span
+      >
+    } @else {
+      {{ buyersPay() }}
+    }
+  </span>
+</div>
+
+<!-- Sales -->
+<bra-rule-heading [level]="5" class="mt-6 mb-3">sales</bra-rule-heading>
+<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+  <!-- The label stays put; the switch carries on/off and the help line below says "sales stopped". -->
+  <z-switch
+    data-testid="ticket-tier-sales-toggle"
+    [zChecked]="!tier().salesStopped"
+    (zCheckedChange)="patch({salesStopped: !$event})"
+  >
+    <span
+      data-testid="ticket-tier-sales-label"
+      class="font-sans text-sm font-normal"
+      >on sale</span
+    >
+  </z-switch>
+  <div class="flex items-center gap-2.5">
+    <span
+      data-testid="ticket-tier-sold"
+      class="font-mono text-xs"
+      [class.text-destructive-text]="soldOut()"
+      [class.text-muted-foreground]="!soldOut()"
+      >{{ soldText() }}</span
+    >
+    @if (hasLimit()) {
+      <div class="w-24">
+        <z-progress-bar
+          zSize="sm"
+          zShape="square"
+          [zType]="soldOut() ? 'destructive' : 'default'"
+          [progress]="soldPercent()"
+          [zAriaLabel]="soldText()"
+        />
+      </div>
+    }
+  </div>
+</div>
+@if (salesHelp(); as help) {
+  <p
+    data-testid="ticket-tier-sales-help"
+    class="mt-1 font-mono text-2xs"
+    [class.text-destructive-text]="soldOut() && !tier().salesStopped"
+    [class.text-muted-foreground]="!soldOut() || tier().salesStopped"
+  >
+    {{ help }}
+  </p>
+}
+
+<!-- At checkout -->
+<bra-rule-heading [level]="5" class="mt-6 mb-3">at checkout</bra-rule-heading>
+<div class="flex items-center justify-between gap-4">
+  <z-switch
+    data-testid="ticket-tier-description-toggle"
+    [zChecked]="tier().showDescription"
+    (zCheckedChange)="patch({showDescription: $event})"
+  >
+    <span
+      data-testid="ticket-tier-description-label"
+      class="font-sans text-sm font-normal"
+      >show subtext under the tier name</span
+    >
+  </z-switch>
+  @if (tier().showDescription) {
+    <span
+      [id]="ids().count"
+      data-testid="ticket-tier-description-count"
+      class="shrink-0 font-mono text-2xs text-muted-foreground"
+      >{{ tier().description.length }} / {{ maxDescriptionLength }}</span
+    >
+  }
+</div>
+@if (tier().showDescription) {
+  <input
+    type="text"
+    data-testid="ticket-tier-description"
+    aria-label="subtext"
+    [id]="ids().description"
+    [value]="tier().description"
+    (input)="updateField('description', $event)"
+    (blur)="touch('description')"
+    [attr.maxlength]="maxDescriptionLength"
+    placeholder="Standard admission"
+    [class]="'mt-2 ' + inputClass('description')"
+    [attr.aria-invalid]="fieldError('description') ? 'true' : null"
+    [attr.aria-describedby]="
+      fieldError('description') ? ids().error + ' ' + ids().count : ids().count
+    "
+  />
+  @if (fieldError('description'); as message) {
+    <p
+      [id]="ids().error"
+      data-testid="ticket-tier-error"
+      class="mt-2 text-xs text-destructive-text uppercase"
+    >
+      {{ message }}
+    </p>
+  }
+}
+<div class="mt-3">
+  @if (detailsShown()) {
+    <div class="space-y-2">
+      <div class="flex items-baseline justify-between gap-4">
+        <label
+          [for]="ids().details"
+          class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          >details, shown once a buyer picks this tier</label
+        >
+        <span
+          [id]="ids().detailsCount"
+          data-testid="ticket-tier-details-count"
+          class="shrink-0 font-mono text-2xs text-muted-foreground"
+          >{{ tier().details.length }} / {{ maxDetailsLength }}</span
+        >
+      </div>
+      <textarea
+        #detailsInput
+        rows="3"
+        data-testid="ticket-tier-details"
+        [id]="ids().details"
+        [value]="tier().details"
+        (input)="updateField('details', $event)"
+        (blur)="touch('details')"
+        [attr.maxlength]="maxDetailsLength"
+        [class]="inputClass('details')"
+        [attr.aria-invalid]="fieldError('details') ? 'true' : null"
+        [attr.aria-describedby]="
+          fieldError('details')
+            ? ids().error + ' ' + ids().detailsCount
+            : ids().detailsCount
+        "
+      ></textarea>
+      @if (fieldError('details'); as message) {
+        <p
+          [id]="ids().error"
+          data-testid="ticket-tier-error"
+          class="text-xs text-destructive-text uppercase"
+        >
+          {{ message }}
+        </p>
+      }
+    </div>
+  } @else {
+    <button
+      z-button
+      zType="ghost"
+      zSize="sm"
+      type="button"
+      data-testid="ticket-tier-details-reveal"
+      (click)="revealDetails()"
+      class="px-0 font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+    >
+      + add details
+    </button>
+  }
+</div>
+
+<!-- Footer -->
+<div
+  class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"
+>
+  <div class="min-w-0 flex-1">
+    @if (canDelete()) {
+      <button
+        z-button
+        zType="ghost"
+        zSize="sm"
+        type="button"
+        data-testid="ticket-tier-remove"
+        [attr.aria-label]="'delete tier ' + label()"
+        (click)="deleteTier.emit()"
+        class="px-0 font-normal text-destructive-text hover:bg-transparent hover:underline"
+      >
+        delete tier
+      </button>
+    } @else if (deleteBlockedReason(); as reason) {
+      <p
+        data-testid="ticket-tier-delete-blocked"
+        class="font-mono text-2xs text-muted-foreground"
+      >
+        {{ reason }}
+      </p>
+    }
+  </div>
+  <button
+    z-button
+    zSize="sm"
+    type="button"
+    data-testid="ticket-tier-done"
+    (click)="done.emit()"
+    class="bg-foreground font-mono text-xs tracking-widest text-background uppercase hover:bg-foreground/90"
+  >
+    [ done ]
+  </button>
+</div>

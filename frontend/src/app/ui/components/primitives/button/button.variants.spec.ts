@@ -18,4 +18,12 @@ describe('buttonVariants', () => {
     expect(classes).toContain('bg-background');
     expect(classes).toContain('dark:hover:bg-input/50');
   });
+
+  it('has a 24px xs size whose icon-only square meets the WCAG 2.2 AA target', () => {
+    const classes = buttonVariants({zSize: 'xs'});
+
+    expect(classes).toContain('h-6');
+    expect(classes).toContain('data-icon-only:size-6');
+    expect(classes).toContain('data-icon-only:p-0');
+  });
 });

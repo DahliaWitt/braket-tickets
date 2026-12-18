@@ -9,7 +9,7 @@ import {isTestEnvironment, isUnitTestRuntime} from '../lib/environment';
 import {
   rosterStatusValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 
 export {adminAuditLogValidator} from '../lib/admin_audit_log_validators';
@@ -66,7 +66,7 @@ export const ticketDocValidator = v.object({
   guestSessionId: v.optional(v.id('guest_sessions')),
   guestEmailLower: v.optional(v.string()),
   status: ticketStatusValidator,
-  tier: tierValidator,
+  tier: ticketTierIdValidator,
   qrCode: v.optional(v.string()),
   checkedInAt: v.optional(v.number()),
   checkedInBy: v.optional(v.id('users')),

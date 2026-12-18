@@ -40,7 +40,13 @@ describe('AdminEventsService', () => {
     _creationTime: Date.now(),
     title: 'Test Event',
     date: '2024-01-01T20:00:00.000Z',
-    price: 2500,
+    ticketTiers: [
+      {
+        id: 'general',
+        name: 'General',
+        pricing: {kind: 'fixed' as const, priceCents: 2500},
+      },
+    ],
     totalTickets: 100,
     status: 'published' as const,
     ticketSalesStatus: 'active' as const,
@@ -56,7 +62,24 @@ describe('AdminEventsService', () => {
     isSoldOut: false,
     totalTickets: 100,
     imported: {total: 0, checkedIn: 0, bySource: []},
-    tierCounts: {regular: 40, notaflof: 5, supporter: 5},
+    tierBreakdown: [
+      {
+        tierId: 'general',
+        name: 'General',
+        ticketCount: 40,
+        grossCents: 100000,
+        netCents: 92000,
+        quantity: 40,
+      },
+      {
+        tierId: 'sliding',
+        name: 'Pay what you can',
+        ticketCount: 10,
+        grossCents: 25000,
+        netCents: 23000,
+        quantity: 10,
+      },
+    ],
     salesByDay: [{date: '2024-01-01', quantity: 10}],
     revenue: {
       grossCents: 125000,
@@ -65,11 +88,6 @@ describe('AdminEventsService', () => {
       refundedCents: 0,
       lostProcessingFeeCents: 0,
       netCents: 115000,
-    },
-    revenueByTier: {
-      regular: {grossCents: 100000, netCents: 92000, quantity: 40},
-      notaflof: {grossCents: 12500, netCents: 11500, quantity: 5},
-      supporter: {grossCents: 12500, netCents: 11500, quantity: 5},
     },
     checkInStats: {checkedIn: 0, checkInRate: 0, buckets: []},
   };
@@ -84,14 +102,16 @@ describe('AdminEventsService', () => {
         userEmail: 'john@example.com',
         quantity: 2,
         amount: 5000,
-        tier: 'regular',
+        tier: 'general',
+        tierName: 'General',
         status: 'completed',
         createdAt: Date.now(),
         tickets: [
           {
             id: 'ticket1' as Id<'tickets'>,
             status: 'valid',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
         ],
       },
@@ -219,7 +239,8 @@ describe('AdminEventsService', () => {
       const mockStats: EventTierPricingStats = {
         tiers: [
           {
-            tier: 'notaflof',
+            tier: 'sliding',
+            tierName: 'Pay what you can',
             count: 2,
             min: 1000,
             max: 1500,

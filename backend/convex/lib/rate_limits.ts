@@ -36,6 +36,10 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   orderStartCheckout: {kind: 'fixed window', rate: 5, period: MINUTE},
   orderSyncCheckoutSession: {kind: 'fixed window', rate: 10, period: MINUTE},
 
+  // Resale listing creation/cancellation: 20 per user per minute.
+  resaleListTicket: {kind: 'fixed window', rate: 20, period: MINUTE},
+  resaleCancelListing: {kind: 'fixed window', rate: 20, period: MINUTE},
+
   // Auth: 3 password changes per user per hour.
   changePassword: {kind: 'fixed window', rate: 3, period: HOUR},
 

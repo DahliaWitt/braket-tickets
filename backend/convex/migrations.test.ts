@@ -3,6 +3,12 @@ import {convexTest} from './setup.testing';
 import {api, internal} from './_generated/api';
 import type {Id} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
+import {
+  COMMUNITY_TIER_DESCRIPTION,
+  REGULAR_TIER_DESCRIPTION,
+  SUPPORTER_TIER_DESCRIPTION,
+  SUPPORTER_TIER_DETAILS,
+} from '@shared/domain/ticket-tier';
 
 async function runBackfill(
   t: ReturnType<typeof convexTest>,
@@ -188,5 +194,172 @@ describe('token digest migrations', () => {
       user: await ctx.db.get(userId),
     }));
     expect(rerun).toEqual(migrated);
+  });
+});
+
+describe('ticket tier backfills', () => {
+  async function seedLegacyEvent(
+    t: ReturnType<typeof convexTest>,
+    overrides: {slidingScaleEnabled?: boolean; soldCount?: number} = {},
+  ) {
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Legacy Pricing Community', status: 'published'},
+    )) as Id<'organizers'>;
+    const eventId = (await t.mutation(
+      api.testing.events.seedLegacyPricedEvent,
+      {
+        organizerId,
+        title: 'Legacy Pricing Event',
+        price: 2000,
+        supporterDefaultPrice: 3500,
+        slidingScaleEnabled: overrides.slidingScaleEnabled ?? true,
+        slidingScaleMin: 500,
+        slidingScaleMax: 1500,
+        soldCount: overrides.soldCount,
+      },
+    )) as Id<'events'>;
+    return {organizerId, eventId};
+  }
+
+  it('moves legacy pricing columns into ticket tiers and is idempotent', async () => {
+    const t = convexTest();
+    const {eventId, organizerId} = await seedLegacyEvent(t);
+    const modernEventId = (await t.mutation(api.testing.events.seedEvent, {
+      title: 'Already Tiered Event',
+      date: '2030-01-01',
+      ticketTiers: [
+        {
+          id: 'tier_keep',
+          name: 'Keep Me',
+          pricing: {kind: 'fixed', priceCents: 700},
+          limit: 9,
+        },
+      ],
+      organizerId,
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+    })) as Id<'events'>;
+
+    await runBackfill(t, internal.migrations.backfillEventTicketTiers);
+    const afterFirstRun = await t.run(async (ctx) => ({
+      legacy: await ctx.db.get('events', eventId),
+      modern: await ctx.db.get('events', modernEventId),
+    }));
+    await runBackfill(t, internal.migrations.backfillEventTicketTiers);
+    const afterSecondRun = await t.run(async (ctx) =>
+      ctx.db.get('events', eventId),
+    );
+
+    expect(afterFirstRun.legacy?.ticketTiers).toEqual([
+      {
+        id: 'regular',
+        name: 'Regular',
+        description: REGULAR_TIER_DESCRIPTION,
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+      {
+        id: 'supporter',
+        name: 'Supporter',
+        description: SUPPORTER_TIER_DESCRIPTION,
+        details: SUPPORTER_TIER_DETAILS,
+        pricing: {kind: 'range', minCents: 3500},
+      },
+      {
+        id: 'notaflof',
+        name: 'Community',
+        description: COMMUNITY_TIER_DESCRIPTION,
+        pricing: {kind: 'range', minCents: 500, maxCents: 1500},
+      },
+    ]);
+    for (const legacyField of [
+      'price',
+      'slidingScaleEnabled',
+      'slidingScaleMin',
+      'slidingScaleMax',
+      'supporterDefaultPrice',
+    ]) {
+      expect(afterFirstRun.legacy).not.toHaveProperty(legacyField);
+    }
+    expect(afterFirstRun.modern?.ticketTiers).toEqual([
+      {
+        id: 'tier_keep',
+        name: 'Keep Me',
+        pricing: {kind: 'fixed', priceCents: 700},
+        limit: 9,
+      },
+    ]);
+    expect(afterSecondRun).toEqual(afterFirstRun.legacy);
+  });
+
+  it('gives buyers the same tiers before and after the backfill', async () => {
+    const t = convexTest();
+    const {eventId} = await seedLegacyEvent(t, {slidingScaleEnabled: false});
+
+    const before = await t.query(api.testing.events.getEvent, {eventId});
+    await runBackfill(t, internal.migrations.backfillEventTicketTiers);
+    const after = await t.query(api.testing.events.getEvent, {eventId});
+
+    expect(after?.ticketTiers).toEqual(before?.ticketTiers);
+    expect(after?.ticketTiers.map((tier) => tier.id)).toEqual([
+      'regular',
+      'supporter',
+    ]);
+  });
+
+  it('rebuilds per-tier counts from tickets and open orders, overwriting drift', async () => {
+    const t = convexTest();
+    const {eventId} = await seedLegacyEvent(t);
+    const buyerId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'tier-count-buyer@example.com',
+      name: 'Tier Count Buyer',
+    })) as Id<'users'>;
+    const holderId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'tier-count-holder@example.com',
+      name: 'Tier Count Holder',
+    })) as Id<'users'>;
+    for (const [tier, status] of [
+      ['regular', 'valid'],
+      ['regular', 'used'],
+      ['regular', 'refunded'],
+      ['notaflof', 'valid'],
+    ] as const) {
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId: buyerId,
+        eventId,
+        status,
+        tier,
+        trustSource: 'open_access',
+      });
+    }
+    await t.mutation(api.testing.orders.seedPayment, {
+      userId: holderId,
+      eventId,
+      amount: 7000,
+      quantity: 2,
+      tier: 'supporter',
+      status: 'pending',
+      trustSource: 'open_access',
+    });
+    const inventoryId = await t.run(async (ctx) => {
+      const event = await ctx.db.get('events', eventId);
+      return event!.inventoryId!;
+    });
+    // Stale per-tier counts, as an event sold before the backfill would have.
+    await t.mutation(api.testing.events.overrideInventoryCounts, {
+      eventId,
+      tierCounts: {regular: {soldCount: 99, heldCount: 99}},
+    });
+
+    await runBackfill(t, internal.migrations.backfillInventoryTierCounts);
+
+    const inventory = await t.run(async (ctx) =>
+      ctx.db.get('event_inventory', inventoryId),
+    );
+    expect(inventory?.tierCounts).toEqual({
+      regular: {soldCount: 2, heldCount: 0},
+      notaflof: {soldCount: 1, heldCount: 0},
+      supporter: {soldCount: 0, heldCount: 2},
+    });
   });
 });

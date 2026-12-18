@@ -323,42 +323,17 @@
           <p class="mono-label block pl-1 text-xs text-muted-foreground">
             Community Visibility
           </p>
-          <div
-            role="group"
-            aria-label="Community visibility"
-            class="flex w-fit rounded-lg border border-border bg-muted/30 p-1"
-          >
-            <button
-              type="button"
-              data-testid="profile-status-draft"
-              [attr.aria-pressed]="profileModel().status === 'draft'"
-              (click)="setProfileStatus('draft')"
-              [class]="
-                profileModel().status === 'draft'
-                  ? 'rounded-md bg-foreground px-3 py-1.5 font-mono text-xs tracking-widest text-background uppercase shadow-sm'
-                  : 'rounded-md px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground'
-              "
-            >
-              Draft
-            </button>
-            <button
-              type="button"
-              data-testid="profile-status-published"
-              [attr.aria-pressed]="profileModel().status === 'published'"
-              (click)="setProfileStatus('published')"
-              [disabled]="
-                !canSetPublishedStatus() &&
-                profileModel().status !== 'published'
-              "
-              [class]="
-                profileModel().status === 'published'
-                  ? 'rounded-md bg-foreground px-3 py-1.5 font-mono text-xs tracking-widest text-background uppercase shadow-sm'
-                  : 'rounded-md px-3 py-1.5 font-mono text-xs tracking-widest text-muted-foreground uppercase hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40'
-              "
-            >
-              Published
-            </button>
-          </div>
+          <bra-segmented-control
+            ariaLabel="Community visibility"
+            [options]="
+              statusOptions(profileModel().status, canSetPublishedStatus(), {
+                draft: 'profile-status-draft',
+                published: 'profile-status-published',
+              })
+            "
+            [value]="profileModel().status"
+            (valueChange)="$event && setProfileStatus($event)"
+          />
           <p class="pl-1 font-sans text-xs text-muted-foreground">
             Published communities can accept applications and must have at least
             one vetting question.

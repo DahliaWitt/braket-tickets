@@ -1,5 +1,11 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
+import type {EventTicketTier, TicketTierId} from '@shared/domain/ticket-tier';
+import {
+  findEventTicketTier,
+  resolveEventTicketTiers,
+  type EventTicketTierSource,
+} from '../events/ticket_tiers';
 import {assertPositiveInteger, throwOrderError} from './access';
 
 type InventoryReadCtx = {
@@ -11,7 +17,116 @@ export type EventWithInventory = {
   inventory: Doc<'event_inventory'>;
 };
 
-export function getRemainingPrimaryInventory(
+type CapacityEvent = Pick<Doc<'events'>, 'totalTickets'> &
+  EventTicketTierSource;
+type InventoryCounts = Pick<
+  Doc<'event_inventory'>,
+  'soldCount' | 'heldCount' | 'tierCounts'
+>;
+type TicketTierCounts = NonNullable<Doc<'event_inventory'>['tierCounts']>;
+type TicketTierCount = TicketTierCounts[string];
+
+const EMPTY_TIER_COUNT: TicketTierCount = {soldCount: 0, heldCount: 0};
+
+/** Sold and held counts for one tier; a tier with no entry yet reads as zero. */
+export function getTicketTierCount(
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+  tierId: TicketTierId,
+): TicketTierCount {
+  const counts = inventory.tierCounts;
+  return counts && Object.hasOwn(counts, tierId)
+    ? counts[tierId]
+    : EMPTY_TIER_COUNT;
+}
+
+/**
+ * Returns `tierCounts` with one tier's counters moved by the given deltas,
+ * clamped at zero. Every write to `soldCount` / `heldCount` must go through
+ * this for the order's tier so the per-tier split stays equal to the totals.
+ *
+ * Returns `undefined` while the row has no `tierCounts` at all. That state
+ * means "sold before per-tier counting, not yet rebuilt": starting a partial
+ * count there would look authoritative and undercount earlier sales. The
+ * counts are established in full by `ensureTicketTierCounts` (on the first
+ * tier edit) or `migrations:backfillInventoryTierCounts`. New events start
+ * with an empty record, so they count from their first hold.
+ */
+export function withTicketTierCountDelta(
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+  tierId: TicketTierId,
+  delta: {sold?: number; held?: number},
+): TicketTierCounts | undefined {
+  if (inventory.tierCounts === undefined) {
+    return undefined;
+  }
+  const current = getTicketTierCount(inventory, tierId);
+  return {
+    ...inventory.tierCounts,
+    [tierId]: {
+      soldCount: Math.max(0, current.soldCount + (delta.sold ?? 0)),
+      heldCount: Math.max(0, current.heldCount + (delta.held ?? 0)),
+    },
+  };
+}
+
+/**
+ * Tickets a tier can still sell under its own limit, or `null` when the tier
+ * has no limit. Ignores event capacity.
+ */
+export function getRemainingForTicketTier(
+  tier: Pick<EventTicketTier, 'id' | 'limit'>,
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+): number | null {
+  if (tier.limit === undefined) {
+    return null;
+  }
+  const count = getTicketTierCount(inventory, tier.id);
+  return Math.max(0, tier.limit - count.soldCount - count.heldCount);
+}
+
+/**
+ * Ids of on-sale tiers that have reached their own limit. A stopped tier is
+ * left out: buyers see it as stopped (`salesStopped`), not sold out.
+ */
+export function getSoldOutTicketTierIds(
+  event: EventTicketTierSource,
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+): TicketTierId[] {
+  return resolveEventTicketTiers(event)
+    .filter(
+      (tier) =>
+        !tier.salesStopped && getRemainingForTicketTier(tier, inventory) === 0,
+    )
+    .map((tier) => tier.id);
+}
+
+/**
+ * Tickets left in each limited, on-sale tier, by tier id, as the hold path
+ * counts them (`getRemainingForTicketTier`), capped at `cap`. Tiers with no
+ * limit, and stopped tiers, have no entry. Buyers see this, so callers pass
+ * the per-person maximum as `cap`: checkout never needs a larger number, and
+ * a larger one would show how fast the tier is selling.
+ */
+export function getCappedTicketTierRemaining(
+  event: EventTicketTierSource,
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+  cap: number,
+): Record<TicketTierId, number> {
+  const remainingByTier: Record<TicketTierId, number> = {};
+  for (const tier of resolveEventTicketTiers(event)) {
+    if (tier.salesStopped) {
+      continue;
+    }
+    const remaining = getRemainingForTicketTier(tier, inventory);
+    if (remaining !== null) {
+      remainingByTier[tier.id] = Math.min(remaining, cap);
+    }
+  }
+  return remainingByTier;
+}
+
+/** Tickets left under the event's total capacity, ignoring tier limits. */
+export function getRemainingEventCapacity(
   event: Pick<Doc<'events'>, 'totalTickets'>,
   inventory: Pick<Doc<'event_inventory'>, 'soldCount' | 'heldCount'>,
 ): number {
@@ -19,6 +134,34 @@ export function getRemainingPrimaryInventory(
     0,
     event.totalTickets - inventory.soldCount - inventory.heldCount,
   );
+}
+
+/**
+ * Primary tickets that can still be sold: event capacity, further capped by
+ * what the on-sale tiers can still sell when every one of them has a limit. A
+ * stopped tier counts as nothing left. An event whose tiers are all exhausted
+ * or stopped is sold out even with capacity left, which is what lets resale
+ * open for it.
+ */
+export function getRemainingPrimaryInventory(
+  event: CapacityEvent,
+  inventory: InventoryCounts,
+): number {
+  const capacityRemaining = getRemainingEventCapacity(event, inventory);
+
+  let tierRemaining = 0;
+  for (const tier of resolveEventTicketTiers(event)) {
+    if (tier.salesStopped) {
+      continue;
+    }
+    const remaining = getRemainingForTicketTier(tier, inventory);
+    if (remaining === null) {
+      return capacityRemaining;
+    }
+    tierRemaining += remaining;
+  }
+
+  return Math.min(capacityRemaining, tierRemaining);
 }
 
 export async function requireEventWithInventory(
@@ -49,21 +192,32 @@ export async function requireEventWithInventory(
   return {event, inventory};
 }
 
+/**
+ * Requires the event's total capacity to cover `quantity`. Tier limits are
+ * checked separately when a hold is placed (`reservePrimaryInventoryHold`).
+ */
 export function assertInventoryCanCoverQuantity(args: {
   event: Pick<Doc<'events'>, 'totalTickets'>;
   inventory: Pick<Doc<'event_inventory'>, 'soldCount' | 'heldCount'>;
   quantity: number;
 }): void {
-  const remaining = getRemainingPrimaryInventory(args.event, args.inventory);
+  const remaining = getRemainingEventCapacity(args.event, args.inventory);
   if (remaining < args.quantity) {
     throwOrderError('SOLD_OUT', 'This event is sold out');
   }
 }
 
+/**
+ * Places a checkout hold for `quantity` tickets of one tier. Fails with
+ * `TIER_NOT_ON_SALE` when the organizer stopped the tier's sales, `SOLD_OUT`
+ * when the event cannot cover the quantity, and `TIER_SOLD_OUT` when the event
+ * can but the tier's own limit cannot.
+ */
 export async function reservePrimaryInventoryHold(
   ctx: {db: MutationCtx['db']},
   args: {
-    event: Pick<Doc<'events'>, '_id' | 'inventoryId' | 'totalTickets'>;
+    event: Pick<Doc<'events'>, '_id' | 'inventoryId'> & CapacityEvent;
+    tierId: TicketTierId;
     quantity: number;
   },
 ): Promise<void> {
@@ -85,14 +239,35 @@ export async function reservePrimaryInventoryHold(
     throwOrderError('INVALID_STATE', 'Event inventory linkage is invalid');
   }
 
+  const tier = findEventTicketTier(args.event, args.tierId);
+  if (!tier) {
+    throwOrderError('INVALID_STATE', 'Ticket tier is not available');
+  }
+  if (tier.salesStopped) {
+    throwOrderError('TIER_NOT_ON_SALE', `The ${tier.name} tier is not on sale`);
+  }
+
   assertInventoryCanCoverQuantity({
     event: args.event,
     inventory,
     quantity: args.quantity,
   });
 
+  const tierRemaining = getRemainingForTicketTier(tier, inventory);
+  if (tierRemaining !== null && tierRemaining < args.quantity) {
+    throwOrderError(
+      'TIER_SOLD_OUT',
+      tierRemaining === 0
+        ? `The ${tier.name} tier is sold out`
+        : `Only ${tierRemaining} left in the ${tier.name} tier`,
+    );
+  }
+
   await ctx.db.patch('event_inventory', inventory._id, {
     heldCount: inventory.heldCount + args.quantity,
+    tierCounts: withTicketTierCountDelta(inventory, args.tierId, {
+      held: args.quantity,
+    }),
   });
 }
 

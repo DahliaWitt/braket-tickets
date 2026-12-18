@@ -5,19 +5,20 @@ import {buildTicketRosterProjection} from '../lib/ticket_roster_projection';
 import {
   callerTrustSourceValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
-import type {TicketTier} from '@shared/domain/ticket-tier';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
 import type {TicketStatus} from '@shared/domain/ticket-status';
 import {testingMutation} from './wrappers';
 import {insertSeedOrder} from './orders';
+import {withTicketTierCountDelta} from '../lib/orders/inventory';
 
 interface InsertSeedTicketArgs {
   userId?: Id<'users'>;
   eventId: Id<'events'>;
   orderId?: Id<'ticket_orders'>;
   status: TicketStatus;
-  tier: TicketTier;
+  tier: TicketTierId;
   guestSessionId?: Id<'guest_sessions'>;
   checkedInAt?: number;
   checkedInBy?: Id<'users'>;
@@ -73,6 +74,9 @@ export async function insertSeedTicket(
         if (inventory && inventory.eventId === args.eventId) {
           await ctx.db.patch('event_inventory', inventory._id, {
             soldCount: inventory.soldCount + 1,
+            tierCounts: withTicketTierCountDelta(inventory, args.tier, {
+              sold: 1,
+            }),
           });
         }
       }
@@ -120,7 +124,7 @@ export const seedTicket = testingMutation({
     eventId: v.id('events'),
     orderId: v.optional(v.id('ticket_orders')),
     status: ticketStatusValidator,
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     guestSessionId: v.optional(v.id('guest_sessions')),
     trustSource: v.optional(callerTrustSourceValidator),
     trustViaOrganizerId: v.optional(v.id('organizers')),

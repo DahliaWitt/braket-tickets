@@ -30,6 +30,14 @@ type MockListByOrganizerResult = NonNullable<
 >;
 type MockOrganizerEvent = MockListByOrganizerResult['events'][number];
 
+function fixedPriceTiers(
+  priceCents: number,
+): MockOrganizerEvent['ticketTiers'] {
+  return [
+    {id: 'regular', name: 'Regular', pricing: {kind: 'fixed', priceCents}},
+  ];
+}
+
 function makeMockEvent(
   overrides: Partial<Omit<MockOrganizerEvent, '_id' | 'organizerId'>> & {
     _id?: string;
@@ -42,7 +50,7 @@ function makeMockEvent(
     _creationTime: Date.now(),
     title: 'Test Event',
     date: '2026-06-01',
-    price: 2000,
+    ticketTiers: fixedPriceTiers(2000),
     totalTickets: 100,
     organizerId: organizerId as MockOrganizerEvent['organizerId'],
     ticketSalesStatus: 'active',
@@ -305,8 +313,16 @@ describe('CommunityEventsComponent', () => {
 
   describe('populated state', () => {
     const mockEvents: MockOrganizerEvent[] = [
-      makeMockEvent({_id: 'evt1', title: 'Event One', price: 1500}),
-      makeMockEvent({_id: 'evt2', title: 'Event Two', price: 2500}),
+      makeMockEvent({
+        _id: 'evt1',
+        title: 'Event One',
+        ticketTiers: fixedPriceTiers(1500),
+      }),
+      makeMockEvent({
+        _id: 'evt2',
+        title: 'Event Two',
+        ticketTiers: fixedPriceTiers(2500),
+      }),
     ];
 
     it('renders event cards for each event', async () => {
@@ -386,7 +402,7 @@ describe('CommunityEventsComponent', () => {
           events: [
             makeMockEvent({
               title: 'Public Preview Event',
-              price: 1800,
+              ticketTiers: fixedPriceTiers(1800),
               visibility: 'public_viewable',
             }),
           ],
@@ -407,7 +423,7 @@ describe('CommunityEventsComponent', () => {
           events: [
             makeMockEvent({
               title: 'Public Preview Event',
-              price: 1800,
+              ticketTiers: fixedPriceTiers(1800),
               visibility: 'public_viewable',
             }),
           ],
