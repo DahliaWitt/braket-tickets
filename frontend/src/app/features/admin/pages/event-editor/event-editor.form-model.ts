@@ -33,12 +33,7 @@ export interface EventFormModel {
   endTime: string;
   location: string;
   description: string;
-  price: string; // String for input compatibility
   totalTickets: string; // String for input compatibility
-  slidingScaleEnabled: boolean;
-  slidingScaleMin: string;
-  slidingScaleMax: string;
-  supporterDefaultPrice: string;
   maxTicketsPerUser: string;
   organizerId: string;
   visibility: EventVisibility;
@@ -48,7 +43,7 @@ export interface LoadedEventState {
   event: EditableEvent;
   currentPosterUrl: string | null;
   eventModel: EventFormModel;
-  ticketTiers?: TicketTierDraft[];
+  ticketTiers: TicketTierDraft[];
 }
 
 export interface EventEditorSourceState {
@@ -57,7 +52,6 @@ export interface EventEditorSourceState {
   createOrganizerId: string;
 }
 
-export const DEFAULT_NOTAFLOF_MAX_AMOUNT = '10';
 const STRICT_USD_AMOUNT_PATTERN = /^(?:\d+|\d+\.\d{1,2}|\.\d{1,2})$/;
 const INVALID_USD_AMOUNT_MESSAGE = 'Use a dollar amount like 20 or 20.00';
 
@@ -78,12 +72,7 @@ export function createEmptyEventFormModel(organizerId = ''): EventFormModel {
     endTime: '',
     location: '',
     description: '',
-    price: '0',
     totalTickets: '100',
-    slidingScaleEnabled: false,
-    slidingScaleMin: '0',
-    slidingScaleMax: DEFAULT_NOTAFLOF_MAX_AMOUNT,
-    supporterDefaultPrice: '5',
     maxTicketsPerUser: '4',
     organizerId,
     visibility: 'private',
@@ -110,11 +99,6 @@ export function parseStrictUsdCents(value: string): StrictUsdParseResult {
   return {valid: true, cents: dollars * 100 + cents};
 }
 
-export function parseOptionalStrictUsdCents(value: string): number | undefined {
-  const parsed = parseStrictUsdCents(value);
-  return parsed.valid ? parsed.cents : undefined;
-}
-
 export function invalidUsdAmountError(
   value: string,
 ): {kind: string; message: string} | null {
@@ -134,26 +118,6 @@ export function invalidUsdAmountError(
     kind: 'invalidDecimal',
     message: INVALID_USD_AMOUNT_MESSAGE,
   };
-}
-
-export function invalidOptionalUsdAmountError(
-  value: string,
-): {kind: string; message: string} | null {
-  const parsed = parseStrictUsdCents(value);
-  return parsed.valid || parsed.reason === 'blank'
-    ? null
-    : {
-        kind: 'invalidDecimal',
-        message: INVALID_USD_AMOUNT_MESSAGE,
-      };
-}
-
-export function requireStrictUsdCents(value: string, field: string): number {
-  const parsed = parseStrictUsdCents(value);
-  if (!parsed.valid) {
-    throw new Error(`Invalid ${field}`);
-  }
-  return parsed.cents;
 }
 
 export function parseOptionalWholeNumber(value: string): number | undefined {
@@ -179,18 +143,7 @@ export function buildEventFormModel(evt: EditableEvent): EventFormModel {
     endTime: evt.endDate ? formatEventTimeInput(evt.endDate) : '',
     location: evt.location || '',
     description: evt.description || '',
-    price: String((evt.price || 0) / 100),
     totalTickets: String(evt.totalTickets ?? 100),
-    slidingScaleEnabled: evt.slidingScaleEnabled || false,
-    slidingScaleMin: String((evt.slidingScaleMin || 0) / 100),
-    slidingScaleMax: String((evt.slidingScaleMax || 0) / 100),
-    // Absent (never set or cleared) must render as empty, not a default. A
-    // default here would re-materialize the field on the next save and silently
-    // undo a clear.
-    supporterDefaultPrice:
-      evt.supporterDefaultPrice !== undefined
-        ? String(evt.supporterDefaultPrice / 100)
-        : '',
     maxTicketsPerUser:
       evt.maxTicketsPerUser !== undefined ? String(evt.maxTicketsPerUser) : '',
     organizerId: evt.organizerId ?? '',
@@ -359,7 +312,7 @@ export function resolveTicketTierDraftsFromSource(
   previous?: {source: EventEditorSourceState; value: TicketTierDraft[]},
 ): TicketTierDraft[] {
   if (source.loadedState) {
-    return source.loadedState.ticketTiers ?? createDefaultTicketTierDrafts();
+    return source.loadedState.ticketTiers;
   }
   if (!source.id) {
     return previous && previous.source.id === undefined

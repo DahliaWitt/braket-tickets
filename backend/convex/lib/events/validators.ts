@@ -29,12 +29,6 @@ export const eventDocFields = {
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
   poster: v.optional(v.string()),
-  // Temporary legacy pricing fields kept until the new event editor lands (PR 7).
-  price: v.optional(v.number()),
-  slidingScaleEnabled: v.optional(v.boolean()),
-  slidingScaleMin: v.optional(v.number()),
-  slidingScaleMax: v.optional(v.number()),
-  supporterDefaultPrice: v.optional(v.number()),
   ticketTiers: v.array(eventTicketTierValidator),
   totalTickets: v.number(),
   maxTicketsPerUser: v.optional(v.number()),
@@ -119,9 +113,6 @@ export const ticketTierStatsValidator = v.record(
 
 export const eventEditDetailValidator = v.object({
   ...canonicalEventFields,
-  // Temporary legacy fields for old event-editor until PR 7 replaces the editor.
-  price: v.number(),
-  ticketTiers: v.optional(v.array(eventTicketTierValidator)),
   posterUrl: v.union(v.string(), v.null()),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
@@ -296,24 +287,14 @@ export const announcementOptionsValidator = v.union(
   }),
 );
 
-const legacySliderConfigValidator = v.object({
-  enabled: v.boolean(),
-  min: v.optional(v.number()),
-  max: v.optional(v.number()),
-});
-
 export const createEventArgs = {
   title: v.string(),
   description: v.optional(v.string()),
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
-  /** Tiers to sell, in display order. Temporary optional during legacy editor bridge (PR 6). */
-  ticketTiers: v.optional(v.array(ticketTierInputValidator)),
-  // Temporary legacy create pricing args kept until the new event editor lands in PR 6.
-  price: v.optional(v.number()),
-  supporterDefaultPrice: v.optional(v.union(v.number(), v.null())),
-  sliderConfig: v.optional(legacySliderConfigValidator),
+  /** Tiers to sell, in display order. At least one is required. */
+  ticketTiers: v.array(ticketTierInputValidator),
   totalTickets: v.number(),
   status: eventStatusValidator,
   poster: v.optional(v.string()),
@@ -338,13 +319,6 @@ export const updateEventArgs = {
    * new; existing tiers left out are removed (rejected once they have tickets).
    */
   ticketTiers: v.optional(v.array(ticketTierInputValidator)),
-  // Temporary legacy update pricing args kept until the new event editor lands in PR 6.
-  price: v.optional(v.number()),
-  supporterDefaultPrice: v.optional(v.union(v.number(), v.null())),
-  slidingScaleEnabled: v.optional(v.boolean()),
-  slidingScaleMin: v.optional(v.number()),
-  slidingScaleMax: v.optional(v.number()),
-  sliderConfig: v.optional(legacySliderConfigValidator),
   /** New location; `null` clears the stored location. */
   location: v.optional(v.union(v.string(), v.null())),
   poster: v.optional(v.string()),

@@ -16,18 +16,11 @@ import {
   MAX_EVENT_LOCATION_LENGTH,
 } from '../../lib/validation';
 import {throwInvalidInput} from '../../lib/errors';
-import {
-  MAX_TICKET_PRICE_CENTS,
-  type EventTicketTier,
-  type TicketTierInput,
+import type {
+  EventTicketTier,
+  TicketTierInput,
 } from '@shared/domain/ticket-tier';
-import {
-  deriveLegacyTicketTiers,
-  isLegacyTicketTierId,
-  prepareEventTicketTiers,
-  resolveEventTicketTiers,
-} from './ticket_tiers';
-import {projectLegacyPricingFields} from './read_models';
+import {prepareEventTicketTiers, resolveEventTicketTiers} from './ticket_tiers';
 import {
   MIN_STRIPE_CHARGE_CENTS,
   canTierReachMinPaidOrder,
@@ -56,21 +49,11 @@ interface EventWriteValidationInput {
   maxTicketsPerUser?: number;
 }
 
-interface LegacySliderConfig {
-  enabled: boolean;
-  min?: number;
-  max?: number;
-}
-
 export interface CreateEventInput extends EventWriteValidationInput {
   title: string;
   date: string;
   endDate?: string;
-  ticketTiers?: TicketTierInput[];
-  // Temporary legacy pricing args until PR 6 lands the custom tier editor.
-  price?: number;
-  supporterDefaultPrice?: number;
-  sliderConfig?: LegacySliderConfig;
+  ticketTiers: TicketTierInput[];
   totalTickets: number;
   status: EventStatus;
   poster?: string;
@@ -93,13 +76,6 @@ export interface UpdateEventInput extends Omit<
   status?: EventStatus;
   totalTickets?: number;
   ticketTiers?: TicketTierInput[];
-  // Temporary legacy pricing args until PR 6 lands the custom tier editor.
-  price?: number;
-  supporterDefaultPrice?: number | null;
-  slidingScaleEnabled?: boolean;
-  slidingScaleMin?: number;
-  slidingScaleMax?: number;
-  sliderConfig?: LegacySliderConfig;
   location?: string | null;
   poster?: string;
   organizerId?: Id<'organizers'>;
@@ -148,44 +124,6 @@ function validateBaseEventWriteInput(
 
 const DEFAULT_MAX_TICKETS_PER_USER = 4;
 
-function validateLegacyCentsArg(
-  value: number | null | undefined,
-  label: string,
-  field: string,
-): void {
-  if (value === undefined || value === null) return;
-  if (!Number.isInteger(value) || value < 0 || value > MAX_TICKET_PRICE_CENTS) {
-    throwInvalidInput(
-      `${label} must be a whole number of cents between 0 and ${MAX_TICKET_PRICE_CENTS}`,
-      {field},
-    );
-  }
-}
-
-function validateLegacyPricingArgs(args: {
-  price?: number;
-  supporterDefaultPrice?: number | null;
-  slidingScaleMin?: number;
-  slidingScaleMax?: number;
-  sliderConfig?: LegacySliderConfig;
-}): void {
-  validateLegacyCentsArg(args.price, 'Price', 'price');
-  validateLegacyCentsArg(
-    args.supporterDefaultPrice,
-    'Supporter default price',
-    'supporterDefaultPrice',
-  );
-  const min = args.sliderConfig?.min ?? args.slidingScaleMin;
-  const max = args.sliderConfig?.max ?? args.slidingScaleMax;
-  validateLegacyCentsArg(min, 'Sliding scale minimum', 'slidingScaleMin');
-  validateLegacyCentsArg(max, 'Sliding scale maximum', 'slidingScaleMax');
-  if (min !== undefined && max !== undefined && max < min) {
-    throwInvalidInput('Sliding scale maximum must be at least the minimum', {
-      field: 'slidingScaleMax',
-    });
-  }
-}
-
 function assertEventTiersReachMinPaidOrder(
   tiers: ReadonlyArray<EventTicketTier>,
   limits: {totalTickets: number; maxTicketsPerUser?: number},
@@ -214,22 +152,8 @@ function assertEventTiersReachMinPaidOrder(
   }
 }
 
-export function hasLegacyPricingUpdate(args: UpdateEventInput): boolean {
-  return (
-    args.price !== undefined ||
-    args.supporterDefaultPrice !== undefined ||
-    args.slidingScaleEnabled !== undefined ||
-    args.slidingScaleMin !== undefined ||
-    args.slidingScaleMax !== undefined ||
-    args.sliderConfig !== undefined
-  );
-}
-
 export function validateCreateEventInput(args: CreateEventInput) {
   validateBaseEventWriteInput(args);
-  if (args.ticketTiers === undefined) {
-    validateLegacyPricingArgs(args);
-  }
   if (args.endDate !== undefined) {
     assertEventEndAfterStart(args.date, args.endDate);
   }
@@ -267,9 +191,6 @@ export function assertEventEndAfterStart(
 
 export function validateUpdateEventInput(args: UpdateEventInput) {
   validateBaseEventWriteInput(args);
-  if (args.ticketTiers === undefined && hasLegacyPricingUpdate(args)) {
-    validateLegacyPricingArgs(args);
-  }
 
   if (
     args.resaleFeePct !== undefined &&
@@ -297,14 +218,7 @@ export function toEventCreateFields(
   args: CreateEventInput,
   ticketTiers: EventTicketTier[],
 ): EventCreateFields {
-  const {
-    announcement: _announcement,
-    ticketTiers: _tierInputs,
-    price: _price,
-    supporterDefaultPrice: _supporterDefaultPrice,
-    sliderConfig: _sliderConfig,
-    ...rest
-  } = args;
+  const {announcement: _announcement, ticketTiers: _tierInputs, ...rest} = args;
 
   return {...rest, ticketTiers};
 }
@@ -322,12 +236,6 @@ export function toEventUpdatePatch(
     maxTicketsPerUser,
     ticketTiers: _tierInputs,
     announcement: _announcement,
-    price: _price,
-    supporterDefaultPrice: _supporterDefaultPrice,
-    slidingScaleEnabled: _slidingScaleEnabled,
-    slidingScaleMin: _slidingScaleMin,
-    slidingScaleMax: _slidingScaleMax,
-    sliderConfig: _sliderConfig,
     ...rest
   } = args;
   const updates: Partial<Doc<'events'>> = {...rest};
@@ -368,20 +276,9 @@ export async function prepareEventCreateFields(
   args: CreateEventInput,
 ): Promise<EventCreateFields> {
   validateCreateEventInput(args);
-  const usingLegacyAdapter = args.ticketTiers === undefined;
-  const tierInputs: TicketTierInput[] =
-    args.ticketTiers ??
-    deriveLegacyTicketTiers({
-      price: args.price ?? 0,
-      supporterDefaultPrice: args.supporterDefaultPrice,
-      slidingScaleEnabled: args.sliderConfig?.enabled,
-      slidingScaleMin: args.sliderConfig?.min,
-      slidingScaleMax: args.sliderConfig?.max,
-    });
   const ticketTiers = await prepareEventTicketTiers(db, {
     existingEvent: null,
-    tiers: tierInputs,
-    allowDerivedLegacyIds: usingLegacyAdapter,
+    tiers: args.ticketTiers,
   });
   assertEventTiersReachMinPaidOrder(ticketTiers, {
     totalTickets: args.totalTickets,
@@ -454,79 +351,10 @@ export async function prepareEventUpdateFields(
 
   let ticketTiers: EventTicketTier[] | undefined;
   let effectiveTiersForValidation: ReadonlyArray<EventTicketTier> | undefined;
-  const usingLegacyAdapter =
-    args.ticketTiers === undefined && hasLegacyPricingUpdate(args);
-  let effectiveTierInputs: TicketTierInput[] | undefined = args.ticketTiers;
-  if (usingLegacyAdapter) {
-    const existingTiers = resolveEventTicketTiers(event);
-    if (existingTiers.some((tier) => !isLegacyTicketTierId(tier.id))) {
-      throwInvalidInput(
-        'Cannot update legacy pricing fields on an event with custom ticket tiers; send ticketTiers instead',
-        {field: 'ticketTiers'},
-      );
-    }
-    const currentLegacy = projectLegacyPricingFields(event, existingTiers);
-    const existingById = new Map(existingTiers.map((tier) => [tier.id, tier]));
-    const nextSlidingScaleEnabled =
-      args.sliderConfig?.enabled ??
-      args.slidingScaleEnabled ??
-      currentLegacy.slidingScaleEnabled;
-    const suppliedCommunityMin = args.sliderConfig?.min ?? args.slidingScaleMin;
-    const suppliedCommunityMax = args.sliderConfig?.max ?? args.slidingScaleMax;
-    if (
-      nextSlidingScaleEnabled === true &&
-      !existingById.has('notaflof') &&
-      suppliedCommunityMin === undefined
-    ) {
-      throwInvalidInput(
-        'Sliding scale minimum is required when enabling Community pricing',
-        {field: 'slidingScaleMin'},
-      );
-    }
-    const derivedTiers = deriveLegacyTicketTiers({
-      price: args.price ?? currentLegacy.price,
-      supporterDefaultPrice:
-        args.supporterDefaultPrice === null
-          ? undefined
-          : (args.supporterDefaultPrice ?? currentLegacy.supporterDefaultPrice),
-      slidingScaleEnabled: nextSlidingScaleEnabled,
-      slidingScaleMin: suppliedCommunityMin ?? currentLegacy.slidingScaleMin,
-      slidingScaleMax: suppliedCommunityMax ?? currentLegacy.slidingScaleMax,
-    });
-    const editedRegular = args.price !== undefined;
-    const editedSupporter =
-      args.price !== undefined || args.supporterDefaultPrice !== undefined;
-    const editedCommunityPricing =
-      suppliedCommunityMin !== undefined || suppliedCommunityMax !== undefined;
-    // Preserve per-tier controls the legacy editor payload cannot express
-    // (limit, salesStopped, custom labels/copy) AND preserve untouched tiers'
-    // canonical pricing (e.g. custom supporter maxCents/defaultCents).
-    effectiveTierInputs = derivedTiers.map((tier) => {
-      const existing = existingById.get(tier.id);
-      if (!existing) return tier;
-      const keepExistingPricing =
-        (tier.id === 'regular' && !editedRegular) ||
-        (tier.id === 'supporter' && !editedSupporter) ||
-        (tier.id === 'notaflof' && !editedCommunityPricing);
-      return {
-        ...tier,
-        ...(keepExistingPricing ? {pricing: existing.pricing} : {}),
-        name: existing.name,
-        ...(existing.description !== undefined
-          ? {description: existing.description}
-          : {}),
-        ...(existing.details !== undefined ? {details: existing.details} : {}),
-        ...(existing.limit !== undefined ? {limit: existing.limit} : {}),
-        ...(existing.salesStopped === true ? {salesStopped: true} : {}),
-      };
-    });
-  }
-
-  if (effectiveTierInputs !== undefined) {
+  if (args.ticketTiers !== undefined) {
     const nextTiers = await prepareEventTicketTiers(db, {
       existingEvent: event,
-      tiers: effectiveTierInputs,
-      allowDerivedLegacyIds: usingLegacyAdapter,
+      tiers: args.ticketTiers,
     });
     effectiveTiersForValidation = nextTiers;
     // Skip the write when nothing changed and the event already stores tiers.

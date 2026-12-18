@@ -269,14 +269,6 @@ async function assertTicketTiersRemovable(
   }
 }
 
-const LEGACY_TIER_ID_SET = new Set<string>(
-  Object.values(LEGACY_TICKET_TIER_IDS),
-);
-
-export function isLegacyTicketTierId(id: TicketTierId): boolean {
-  return LEGACY_TIER_ID_SET.has(id);
-}
-
 /**
  * Validates an editor-submitted tier list and turns it into the stored form.
  *
@@ -284,10 +276,6 @@ export function isLegacyTicketTierId(id: TicketTierId): boolean {
  * Every other tier gets a fresh server-generated id, so clients never choose
  * ids. Existing tiers left out of the list are removed, which is rejected
  * while any ticket or open checkout still references them.
- *
- * `allowDerivedLegacyIds` is strictly for server-side legacy pricing adapters
- * (create/update without `ticketTiers`) so derived `regular`/`supporter`/
- * `notaflof` ids pass while client-supplied arbitrary ids stay rejected.
  */
 export async function prepareEventTicketTiers(
   db: MutationCtx['db'],
@@ -295,7 +283,6 @@ export async function prepareEventTicketTiers(
     /** `null` when creating a new event. */
     existingEvent: Doc<'events'> | null;
     tiers: ReadonlyArray<TicketTierInput>;
-    allowDerivedLegacyIds?: boolean;
   },
 ): Promise<EventTicketTier[]> {
   const validationError = validateTicketTiers(args.tiers);
@@ -319,10 +306,7 @@ export async function prepareEventTicketTiers(
     if (tier.id === undefined) {
       return normalizeTicketTier(tier, generateTicketTierId());
     }
-    const isAllowedId =
-      existingIds.has(tier.id) ||
-      (args.allowDerivedLegacyIds === true && isLegacyTicketTierId(tier.id));
-    if (!isAllowedId || keptIds.has(tier.id)) {
+    if (!existingIds.has(tier.id) || keptIds.has(tier.id)) {
       throwInvalidInput('Ticket tier does not exist on this event', {
         field: 'ticketTiers',
       });

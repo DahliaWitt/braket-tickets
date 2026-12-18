@@ -8,11 +8,13 @@ import {
 import type {Page} from '@playwright/test';
 import {api} from '@convex/_generated/api';
 import {Id} from '@convex/_generated/dataModel';
+import {openEventEditor} from '../helpers/event-editor';
 import {EventManagementHarness} from '../../src/app/features/admin/pages/event-management/event-management.harness';
 import {EventEditorHarness} from '../../src/app/features/admin/pages/event-editor/event-editor.component.harness';
 import {CheckInComponentHarness} from '../../src/app/features/admin/pages/check-in/check-in.component.harness';
 import {ZardSelectComponentHarness} from '../../src/app/ui/components/primitives/select/select.component.harness';
 import {BraToastHarness} from '../../src/app/ui/components/composites/toast/toast.component.harness';
+import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 
 async function setupOrgWithAdmin(
   convexHelper: ConvexHelper,
@@ -223,7 +225,7 @@ test.describe('Comprehensive Admin Event Management', () => {
       const eventLocation = 'E2E Test Venue';
       const regularPrice = 25;
       const totalTickets = 150;
-      const supporterPrice = 60;
+      const supporterMinPrice = 60;
       const maxTicketsPerUser = 4;
       // Navigate to community-admin to set the community context first.
       // The event editor auto-scopes the community from CommunityContextService,
@@ -242,25 +244,37 @@ test.describe('Comprehensive Admin Event Management', () => {
       await expect(adminPage).toHaveURL(/\/community-admin\/events\/new/);
       // Wait for the form to be ready before filling fields
       await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.getByText(orgName, {exact: true})).toBeVisible({
-        timeout: 15000,
-      });
 
       // Fill in basic event details via EventEditorHarness
       const editorEnv = createEnvironment(adminPage);
       const editorHarness = await editorEnv.getHarness(EventEditorHarness);
+      // The scoped community shows in the "who can buy" section header.
+      await expect
+        .poll(() => editorHarness.getHeaderCommunityName(), {timeout: 15000})
+        .toBe(orgName);
       await editorHarness.setTitle(eventTitle);
       await editorHarness.setLocation(eventLocation);
-      await editorHarness.setPrice(regularPrice.toString());
       await editorHarness.setTotalTickets(totalTickets.toString());
-      // supporterDefaultPrice has no harness method — fill directly
-      await adminPage.fill('#supporterDefaultPrice', supporterPrice.toString());
       await editorHarness.setMaxTicketsPerUser(maxTicketsPerUser.toString());
 
-      // Select date using date picker
-      await adminPage
-        .getByRole('button', {name: /Pick a date|Choose date/})
-        .click();
+      // Start from the classic preset (regular + supporter + community), then
+      // set each tier's amounts. The tiers are untouched at this point, so the
+      // preset applies without a confirm dialog.
+      const tiersEditor = await editorHarness.getTicketTiersEditor();
+      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
+      await expect
+        .poll(() => tiersEditor.getTierNames(), {timeout: 5000})
+        .toEqual(CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name));
+      const [regularTier, supporterTier, communityTier] =
+        await tiersEditor.getTiers();
+      await regularTier.setPrice(regularPrice.toString());
+      await supporterTier.setMinPrice(supporterMinPrice.toString());
+      await communityTier.setMinPrice('20');
+      await communityTier.setMaxPrice('100');
+
+      // Select date using date picker (the harness reopens the details section,
+      // which closed when the tickets section opened)
+      await (await editorHarness.getStartDatePicker()).open();
       await expect(adminPage.locator('bra-calendar')).toBeVisible({
         timeout: 5000,
       });
@@ -287,19 +301,6 @@ test.describe('Comprehensive Admin Event Management', () => {
       await adminPage
         .getByRole('button', {name: dateName, exact: false})
         .click();
-
-      // Enable sliding scale
-      const slidingScaleCheckbox = adminPage.locator('#slidingScaleEnabled');
-      if (await slidingScaleCheckbox.isVisible()) {
-        await slidingScaleCheckbox.check();
-      } else {
-        await adminPage.getByLabel('Enable Sliding Scale').click();
-      }
-
-      // Fill sliding scale values
-      await expect(adminPage.locator('#slidingScaleMin')).toBeVisible();
-      await adminPage.fill('#slidingScaleMin', '20');
-      await adminPage.fill('#slidingScaleMax', '100');
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
@@ -551,13 +552,12 @@ test.describe('Comprehensive Admin Event Management', () => {
         },
       );
 
-      // Navigate to edit page
-      await adminPage.goto(`/admin/events/${eventId}/edit`);
-      // Wait for loading state to complete and form to be visible
-      await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.locator('#title')).toHaveValue(originalTitle, {
-        timeout: 10000,
-      });
+      // Navigate to edit page and wait for the saved event to load
+      const editHarness = await openEventEditor(
+        adminPage,
+        eventId,
+        originalTitle,
+      );
 
       // Modify event details via EventEditorHarness
       const updatedTitle = `${originalTitle} [UPDATED]`;
@@ -565,11 +565,12 @@ test.describe('Comprehensive Admin Event Management', () => {
       const updatedPrice = 35;
       const updatedMaxTickets = 6;
 
-      const editEnv = createEnvironment(adminPage);
-      const editHarness = await editEnv.getHarness(EventEditorHarness);
       await editHarness.setTitle(updatedTitle);
       await editHarness.setLocation(updatedLocation);
-      await editHarness.setPrice(updatedPrice.toString());
+      const regularTier = await (
+        await editHarness.getTicketTiersEditor()
+      ).getTier(0);
+      await regularTier.setPrice(updatedPrice.toString());
       await editHarness.setMaxTicketsPerUser(updatedMaxTickets.toString());
 
       // Save changes (in edit mode, save stays on the edit page and reloads the event)
@@ -583,14 +584,84 @@ test.describe('Comprehensive Admin Event Management', () => {
       );
 
       // Verify all fields show updated values
-      await expect(adminPage.locator('#title')).toHaveValue(updatedTitle);
-      await expect(adminPage.locator('#location')).toHaveValue(updatedLocation);
-      await expect(adminPage.locator('#price')).toHaveValue(
-        updatedPrice.toString(),
+      await expect
+        .poll(() => editHarness.getTitle(), {timeout: 10000})
+        .toBe(updatedTitle);
+      await expect
+        .poll(() => editHarness.getLocation(), {timeout: 10000})
+        .toBe(updatedLocation);
+      await expect
+        .poll(
+          async () =>
+            (
+              await (await editHarness.getTicketTiersEditor()).getTier(0)
+            ).getPrice(),
+          {timeout: 10000},
+        )
+        .toBe(updatedPrice.toString());
+      await expect
+        .poll(() => editHarness.getMaxTicketsPerUser(), {timeout: 10000})
+        .toBe(updatedMaxTickets.toString());
+    });
+
+    test('phone buyer view sheet opens the tapped tier in the editor', async ({
+      adminPage,
+      convexHelper,
+    }) => {
+      const eventTitle = uniqueName('Buyer Sheet Event');
+      const organizerId = await convexHelper.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: uniqueName('Buyer Sheet Org')},
       );
-      await expect(adminPage.locator('#maxTicketsPerUser')).toHaveValue(
-        updatedMaxTickets.toString(),
+      const eventId = await convexHelper.mutation(
+        api.testing.events.seedEvent,
+        {
+          title: eventTitle,
+          date: '2030-07-15',
+          totalTickets: 100,
+          status: 'draft',
+          organizerId,
+          ticketTiers: [
+            {
+              id: 'tier_e2e_sheet_early',
+              name: 'Early Bird',
+              pricing: {kind: 'fixed', priceCents: 1200},
+            },
+            {
+              id: 'tier_e2e_sheet_door',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 1800},
+            },
+          ],
+        },
       );
+
+      // Below the lg breakpoint the buyer view lives in a sheet.
+      await adminPage.setViewportSize({width: 390, height: 844});
+      const editor = await openEventEditor(adminPage, eventId, eventTitle);
+
+      const sheet = await editor.openBuyerViewSheet();
+      // The card uppercases names with CSS, so compare without regard to case.
+      await expect
+        .poll(async () =>
+          (await sheet.getTierNames()).map((name) => name.toLowerCase()),
+        )
+        .toEqual(['early bird', 'door']);
+
+      await sheet.clickTier('Door');
+
+      await expect
+        .poll(async () => (await editor.getBuyerViewSheet()) === null, {
+          timeout: 10000,
+        })
+        .toBe(true);
+      await expect.poll(() => editor.getOpenSection()).toBe('tickets');
+      const tiers = await editor.getTicketTiersEditor();
+      await expect.poll(() => tiers.getOpenTierIndex()).toBe(1);
+      // Focus lands on the tapped tier's row, not back on "[ see buyer view ]".
+      await expect
+        .poll(() => editor.getFocusedTierKey(), {timeout: 10000})
+        .toBe('tier_e2e_sheet_door');
     });
 
     test('guest management: add, send invite, and remove guests', async ({
