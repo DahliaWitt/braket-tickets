@@ -70,15 +70,15 @@ export function isInitialNavigationTerminalEvent(
     }
     <router-outlet />
     <!--
+      Eager, not deferred: a failed toast chunk would silence every toast for
+      the rest of the session, since Angular never retries a failed @defer.
+    -->
+    <bra-toast />
+    <!--
       Every @defer needs an @error branch: without one, a failed chunk fetch
       (flaky mobile network, blocked request) is reported as an uncaught
       NG0750 (COMMUNITY-26). The reporter records the failure in Sentry.
     -->
-    @defer (on immediate) {
-      <bra-toast />
-    } @error {
-      <app-defer-load-failure block="toast" />
-    }
     @defer (on idle) {
       <app-dev-overlay />
     } @error {

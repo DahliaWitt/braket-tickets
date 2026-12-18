@@ -27,7 +27,7 @@ vi.mock('@/core/services/sentry-loader', async (importOriginal) => ({
 class ReadyComponent {}
 
 describe('App when deferred chunks fail to load (COMMUNITY-26)', () => {
-  it('keeps the app running without the toast host, reports it to Sentry, and raises no NG0750', async () => {
+  it('keeps the toast host (it is eager), reports the failed overlay, and raises no NG0750', async () => {
     const handleError = vi.fn();
     await TestBed.configureTestingModule({
       imports: [App],
@@ -50,13 +50,9 @@ describe('App when deferred chunks fail to load (COMMUNITY-26)', () => {
     await fixture.whenStable();
 
     expect(await harness.isInitialRouteShellVisible()).toBe(false);
-    expect(await harness.isToastHostRendered()).toBe(false);
+    expect(await harness.isToastHostRendered()).toBe(true);
     expect(handleError).not.toHaveBeenCalled();
-    expect(captureSentryMessage).toHaveBeenCalledWith(
-      DEFER_LOAD_FAILURE_MESSAGE,
-      {level: 'warning', tags: {defer_block: 'toast'}},
-      expect.anything(),
-    );
+    expect(captureSentryMessage).toHaveBeenCalledOnce();
     expect(captureSentryMessage).toHaveBeenCalledWith(
       DEFER_LOAD_FAILURE_MESSAGE,
       {level: 'warning', tags: {defer_block: 'dev-overlay'}},

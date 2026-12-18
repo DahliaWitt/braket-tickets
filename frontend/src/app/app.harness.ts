@@ -13,7 +13,6 @@ export class AppHarness extends ComponentHarness {
     return (await this.initialRouteShell()) !== null;
   }
 
-  /** False until the deferred toast host loads, and for good if its chunk fails. */
   async isToastHostRendered(): Promise<boolean> {
     return (await this.toast()) !== null;
   }

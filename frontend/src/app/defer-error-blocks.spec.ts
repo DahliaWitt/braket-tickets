@@ -135,7 +135,7 @@ describe('@defer blocks', () => {
   });
 
   it('finds the known blocks (guards against the scan silently matching nothing)', () => {
-    expect(blocks.length).toBeGreaterThanOrEqual(6);
+    expect(blocks.length).toBeGreaterThanOrEqual(5);
   });
 
   it('all declare an @error branch so a failed chunk load cannot throw NG0750', () => {
