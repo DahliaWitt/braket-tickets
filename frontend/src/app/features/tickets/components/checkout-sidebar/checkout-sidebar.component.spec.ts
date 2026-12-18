@@ -331,9 +331,10 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
   });
 
   // GET TICKET and VIEW TICKETS are the checkout's primary actions, so they
-  // use the default (primary) z-button like the paid pay button. Color
-  // overrides passed through class can't beat the variant's dark: classes,
-  // which is how VIEW TICKETS once rendered green text on a pink fill.
+  // use the default (primary) z-button like the guest Continue button and
+  // Stripe's own pay button. Color overrides passed through class can't beat
+  // the variant's dark: classes, which is how VIEW TICKETS once rendered green
+  // text on a pink fill.
   describe('primary checkout actions', () => {
     it('renders VIEW TICKETS as a plain primary button', async () => {
       fixture.componentRef.setInput('isGuest', false);
