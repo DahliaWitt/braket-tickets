@@ -7,6 +7,7 @@
 import {resolveSiteUrl} from '../lib/site_url';
 import {EVENT_DATE_TIME_ZONE, formatEventDateTime} from '../lib/timezone';
 import {escapeHtml} from '../lib/email/escape_html';
+import {formatEmailUsdCents} from '../lib/email/format_usd';
 
 // Base styles for email-safe CSS (inline everything)
 const baseStyles = {
@@ -360,6 +361,119 @@ export function resaleAvailableTemplate(
   return {
     subject: `Resale ticket available for ${safeTitle}`,
     html: wrapEmail(content, `Resale ticket available for ${safeTitle}`),
+  };
+}
+
+/**
+ * "4.2", "10": one decimal with no trailing zero, the same rounding the
+ * tickets page shows the seller when they list.
+ */
+function formatFeePercent(pct: number): string {
+  return String(Number(pct.toFixed(1)));
+}
+
+/**
+ * Sent to the seller when their resale listing sells. Goes out at settlement,
+ * in the same mutation that queues the Stripe refund, so the copy says the
+ * refund is on its way, not that it has landed.
+ *
+ * `amounts` is null when there is no refundable seller payment
+ * (complimentary or imported ticket). The cents values come straight from
+ * settlement so the breakdown rows always add up.
+ */
+export function resaleSoldTemplate(args: {
+  event: {title: string; date: string; endDate?: string; location?: string};
+  sellerName?: string;
+  amounts: {
+    paidCents: number;
+    resaleFeeCents: number;
+    resaleFeePct: number;
+    refundCents: number;
+  } | null;
+}): {subject: string; html: string} {
+  const {event, sellerName, amounts} = args;
+  const safeTitle = escapeHtml(event.title);
+  const safeLocation = event.location ? escapeHtml(event.location) : '';
+  const dateStr = formatEventDateTime(event);
+  const ticketsUrl = `${resolveSiteUrl()}/tickets`;
+  const refundCents = amounts?.refundCents ?? 0;
+  const hasRefund = refundCents > 0;
+  const showBreakdown =
+    amounts !== null && amounts.paidCents > 0 && amounts.resaleFeeCents > 0;
+  const refundFormatted = formatEmailUsdCents(refundCents);
+
+  const greeting = sellerName
+    ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          Hey ${escapeHtml(sellerName)},
+      </p>`
+    : '';
+
+  let refundCopy: string;
+  if (hasRefund) {
+    refundCopy = `A refund of <strong style="color: ${baseStyles.textLight};">${escapeHtml(refundFormatted)}</strong> is on its way back to your original payment method. Depending on your bank, it can take several days to show up.`;
+  } else if (showBreakdown) {
+    refundCopy = `The resale fee covered the full amount you paid, so there's no refund on this one.`;
+  } else {
+    refundCopy = `No refund is owed on this one, so there's nothing else you need to do.`;
+  }
+  const refundBlock = `<p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${refundCopy}
+      </p>`;
+
+  const rowCell = `padding: 10px 0; border-bottom: 1px solid ${baseStyles.border};`;
+  const breakdownBlock = showBreakdown
+    ? `<p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">REFUND BREAKDOWN</p>
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+        <tbody>
+          <tr>
+            <td style="${rowCell} color: ${baseStyles.textMuted};">You paid</td>
+            <td style="${rowCell} color: ${baseStyles.textLight}; text-align: right;">${escapeHtml(formatEmailUsdCents(amounts.paidCents))}</td>
+          </tr>
+          <tr>
+            <td style="${rowCell} color: ${baseStyles.textMuted};">Resale fee (${escapeHtml(formatFeePercent(amounts.resaleFeePct))}%)</td>
+            <td style="${rowCell} color: ${baseStyles.textLight}; text-align: right;">-${escapeHtml(formatEmailUsdCents(amounts.resaleFeeCents))}</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 0; color: ${baseStyles.textLight}; font-weight: 600;">Your refund</td>
+            <td style="padding: 10px 0; color: ${baseStyles.textLight}; font-weight: 600; text-align: right;">${escapeHtml(refundFormatted)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="margin: 0 0 24px 0; font-size: 13px; line-height: 1.5; color: ${baseStyles.textDim};">
+          This fee is set by the event organizer. It helps cover card processing fees, which aren't refunded.
+      </p>`
+    : '';
+
+  const content = `
+      <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
+          Your ticket sold~ <span style="white-space: nowrap;">(ﾉ◕ヮ◕)ﾉ</span>
+      </h2>
+      ${greeting}
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          Someone picked up the resale ticket you listed for <strong style="color: ${baseStyles.textLight};">${safeTitle}</strong>.
+      </p>
+      <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
+          <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
+          <p style="margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: ${baseStyles.accentPink};">${safeTitle}</p>
+          <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
+          ${safeLocation ? `<p style="margin: 0; font-size: 16px; color: ${baseStyles.textMuted};">${safeLocation}</p>` : ''}
+      </div>
+      ${refundBlock}
+      ${breakdownBlock}
+      ${ctaButton(ticketsUrl, 'View My Tickets')}
+      <p style="margin: 24px 0 0 0; font-size: 13px; line-height: 1.5; color: ${baseStyles.textDim};">
+          If anything looks off, reply to this email and we'll sort it out~
+      </p>
+  `;
+
+  return {
+    subject: `Your resale ticket for ${event.title} sold`,
+    html: wrapEmail(
+      content,
+      hasRefund
+        ? `Your ticket sold. A ${refundFormatted} refund is on its way.`
+        : `Your resale ticket for ${event.title} sold.`,
+    ),
   };
 }
 
