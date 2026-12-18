@@ -1078,8 +1078,8 @@ describe('refund confirmation emails', () => {
       });
     }
 
-    // The SECOND payout's charge.refunded webhook arrives first: its
-    // cumulative total covers both payouts, so the delta is their sum.
+    // The SECOND payout's charge.refunded webhook arrives first. Its
+    // cumulative total covers both payouts, but its own refund is $20.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 4250,
@@ -1131,8 +1131,8 @@ describe('refund confirmation emails', () => {
       await ctx.db.patch('tickets', tickets[0]!._id, {status: 'refunded'});
     });
 
-    // $10 genuine dashboard refund: no subset of the in-flight payouts
-    // ({$22.50}) sums to it, so it is not mistaken for a payout.
+    // $10 genuine dashboard refund: it matches no in-flight payout amount
+    // ($22.50), so it is not mistaken for a payout.
     await t.mutation(internal.orders.core.applyExternalRefund, {
       orderId,
       refundedAmountCents: 1000,
