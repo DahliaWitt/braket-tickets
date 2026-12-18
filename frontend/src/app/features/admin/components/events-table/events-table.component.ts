@@ -178,7 +178,7 @@ type RouteQueryParams = Readonly<
                       data-testid="edit-event"
                       [href]="eventRouteHref(event, 'edit')"
                       (click)="navigateToEvent($event, event, 'edit')"
-                      class="border-none bg-info hover:bg-info/90"
+                      class="border-none bg-info hover:bg-info/90 dark:bg-info dark:hover:bg-info/90"
                     >
                       EDIT
                     </a>
@@ -301,7 +301,7 @@ type RouteQueryParams = Readonly<
               <a
                 z-button
                 zType="default"
-                class="flex-1 border-none bg-info hover:bg-info/90"
+                class="flex-1 border-none bg-info hover:bg-info/90 dark:bg-info dark:hover:bg-info/90"
                 data-testid="edit-event"
                 [href]="eventRouteHref(event, 'edit')"
                 (click)="navigateToEvent($event, event, 'edit')"
