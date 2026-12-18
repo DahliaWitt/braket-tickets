@@ -129,6 +129,7 @@ describe('validateTicketTiers', () => {
       ['Caf\u00e9', 'Cafe\u0301'],
       ['Stra\u00dfe', 'STRASSE'],
       ['Stra\u00dfe', 'STRA\u1e9eE'],
+      ['\u1e9e\u0307', 'S\u1e60'],
     ]) {
       expect(
         validateTicketTiers([fixed(1000, first), fixed(2000, second)]),
