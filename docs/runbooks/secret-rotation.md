@@ -132,7 +132,8 @@ from the user's URL. For emergency rotation:
 2. Deploy that compatibility code.
 3. Regenerate or expire long-lived token classes by product flow:
    - create replacement magic links/admin invites
-   - let guest sessions expire or force rotation through the resume flow
+   - let guest sessions expire (24h hard expiry); a buyer who re-enters their
+     email at checkout gets a fresh session digested with the new secret
    - issue new unsubscribe-link tokens on future email sends
 4. Remove the old-secret fallback only after the old links are expired or
    intentionally invalidated.
