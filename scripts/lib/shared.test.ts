@@ -6,6 +6,7 @@ import {describe, expect, it} from 'vitest';
 
 import {
   ADMIN_KEY,
+  assertDockerContainerName,
   buildEnv,
   CONVEX_LOCAL_BACKEND_INSTANCE_NAME,
   CONVEX_LOCAL_BACKEND_INSTANCE_SECRET,
@@ -25,6 +26,30 @@ describe('local Convex backend release', () => {
     expect(CONVEX_LOCAL_BACKEND_INSTANCE_SECRET).toMatch(/^[a-f0-9]{64}$/);
     expect(ADMIN_KEY).toMatch(
       new RegExp(`^${CONVEX_LOCAL_BACKEND_INSTANCE_NAME}\\|[a-f0-9]+$`),
+    );
+  });
+});
+
+describe('assertDockerContainerName', () => {
+  it('accepts the default hostname-based container name', () => {
+    expect(() =>
+      assertDockerContainerName('convex-local-backend-3210-runner.ci_01'),
+    ).not.toThrow();
+  });
+
+  it.each([
+    'name; rm -rf /',
+    'name && id',
+    '$(id)',
+    '`id`',
+    'name with space',
+    '-v',
+    '--privileged',
+    'a',
+    '',
+  ])('rejects %j', (name) => {
+    expect(() => assertDockerContainerName(name)).toThrow(
+      /Invalid Docker container name/,
     );
   });
 });
