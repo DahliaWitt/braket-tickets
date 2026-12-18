@@ -20,9 +20,6 @@ export class EventManagementBuyersTabHarness extends ComponentHarness {
   private readonly getImportSurface = this.locatorForOptional(
     ImportSurfaceComponentHarness,
   );
-  private readonly getImportLoadError = this.locatorForOptional(
-    '[data-testid="ticket-import-load-error"]',
-  );
 
   async clickImportButton(): Promise<void> {
     await (await this.getImportButton()).click();
@@ -40,12 +37,6 @@ export class EventManagementBuyersTabHarness extends ComponentHarness {
   /** The lazily-rendered import surface harness (null until the panel opens). */
   async getImportSurfaceHarness(): Promise<ImportSurfaceComponentHarness | null> {
     return this.getImportSurface();
-  }
-
-  /** Fallback text shown when the import surface chunk fails to load. */
-  async getImportLoadErrorText(): Promise<string | null> {
-    const el = await this.getImportLoadError();
-    return el ? (await el.text()).trim() : null;
   }
 
   async clickPurchaseTicketsToggle(purchaseId: string): Promise<void> {

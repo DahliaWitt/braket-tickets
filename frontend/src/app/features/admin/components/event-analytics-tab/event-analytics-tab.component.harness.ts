@@ -158,23 +158,6 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
     return this.getCheckInChartHarness();
   }
 
-  private getSalesChartLoadErrorEl = this.locatorForOptional(
-    '[data-testid="sales-chart-load-error"]',
-  );
-  private getCheckInChartLoadErrorEl = this.locatorForOptional(
-    '[data-testid="check-in-chart-load-error"]',
-  );
-
-  /** Fallback text shown when the sales-chart chunk fails to load. */
-  async getSalesChartLoadErrorText(): Promise<string | null> {
-    return this.readTrimmed(this.getSalesChartLoadErrorEl);
-  }
-
-  /** Fallback text shown when the check-in-chart chunk fails to load. */
-  async getCheckInChartLoadErrorText(): Promise<string | null> {
-    return this.readTrimmed(this.getCheckInChartLoadErrorEl);
-  }
-
   private getSalesEmptyStateEl = this.locatorForOptional(
     '[data-testid="sales-empty-state"]',
   );
