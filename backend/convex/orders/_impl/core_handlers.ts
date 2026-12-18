@@ -1222,6 +1222,9 @@ async function confirmAppliedRefund(
     refundDiscriminator: `${args.stripeRefundId ?? `zero-ledger-${args.ledgerRefundedAfter}`}-tickets-${refundedTicketCount}`,
     refundedAmountCents: args.newlyRecordedRefundCents,
     ticketsRefunded: args.ticketsCancelled,
+    ticketsRemaining: orderTickets.filter((ticket) =>
+      isActiveTicketStatus(ticket.status),
+    ).length,
     // Complete once no active ticket remains, or, for paid orders, once
     // every cent is back even if a checked-in ticket survives. The ticket
     // test matters for resellers: a kept resale fee means the refunded
@@ -1264,6 +1267,7 @@ async function sendRefundConfirmationEmail(
     refundDiscriminator: string;
     refundedAmountCents: number;
     ticketsRefunded: number;
+    ticketsRemaining: number;
     isFullRefund: boolean;
   },
 ): Promise<void> {
@@ -1312,6 +1316,7 @@ async function sendRefundConfirmationEmail(
       refundedAmountCents: args.refundedAmountCents,
       currency: order.currency,
       ticketsRefunded: args.ticketsRefunded,
+      ticketsRemaining: args.ticketsRemaining,
       isFullRefund: args.isFullRefund,
       isFreeOrder: order.amountCents === 0,
       supportEmail: emailReplyTo()?.[0],

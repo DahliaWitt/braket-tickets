@@ -724,6 +724,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 5000,
       currency: 'USD',
       ticketsRefunded: 2,
+      ticketsRemaining: 0,
       isFullRefund: true,
       isFreeOrder: false,
       supportEmail: 'contact@braket.gay',
@@ -743,24 +744,26 @@ describe('refundConfirmationTemplate', () => {
     expect(html).toContain('mailto:contact@braket.gay');
   });
 
-  it('renders a partial single-ticket refund with singular copy', () => {
+  it('names a partial single-ticket refund as one of several tickets', () => {
     const {subject, html} = refundConfirmationTemplate({
       event: refundEvent,
       refundedAmountCents: 2500,
       currency: 'USD',
       ticketsRefunded: 1,
+      ticketsRemaining: 1,
       isFullRefund: false,
       isFreeOrder: false,
     });
 
     expect(subject).toBe('Your partial refund for Warehouse Communion');
     expect(html).not.toContain('(partial refund)');
-    expect(html).toContain('The rest of your order is unchanged.');
+    expect(html).toContain('Your other ticket is still valid.');
+    expect(html).not.toContain('The rest of your order is unchanged.');
     expect(html).toContain('$25.00 USD');
     expect(html).toContain(
-      'Your ticket has been cancelled and can no longer be used for entry.',
+      '1 of your tickets has been cancelled and can no longer be used for entry.',
     );
-    expect(html).not.toContain('tickets have been cancelled');
+    expect(html).not.toContain('Your ticket has been cancelled');
     expect(html).toContain('reply to this email');
   });
 
@@ -770,6 +773,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 0,
       currency: 'USD',
       ticketsRefunded: 1,
+      ticketsRemaining: 0,
       isFullRefund: true,
       isFreeOrder: true,
     });
@@ -789,6 +793,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 0,
       currency: 'USD',
       ticketsRefunded: 2,
+      ticketsRemaining: 3,
       isFullRefund: false,
       isFreeOrder: true,
     });
@@ -796,10 +801,10 @@ describe('refundConfirmationTemplate', () => {
     expect(subject).toBe('Your tickets for Warehouse Communion were cancelled');
     expect(html).toContain('Tickets cancelled');
     expect(html).toContain(
-      '2 tickets have been cancelled and can no longer be used for entry.',
+      '2 of your tickets have been cancelled and can no longer be used for entry.',
     );
     expect(html).toContain('They were free tickets');
-    expect(html).toContain('Any other tickets on your order are still valid.');
+    expect(html).toContain('Your other 3 tickets are still valid.');
     expect(html).not.toMatch(/refund/i);
   });
 
@@ -809,6 +814,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 0,
       currency: 'USD',
       ticketsRefunded: 1,
+      ticketsRemaining: 0,
       isFullRefund: true,
       isFreeOrder: false,
     });
@@ -825,11 +831,14 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 1000,
       currency: 'USD',
       ticketsRefunded: 0,
+      ticketsRemaining: 2,
       isFullRefund: false,
       isFreeOrder: false,
     });
 
     expect(html).toContain('No tickets were cancelled for this refund');
+    expect(html).toContain('The rest of your order is unchanged.');
+    expect(html).not.toContain('still valid');
     expect(html).toContain('$10.00 USD');
   });
 
@@ -842,6 +851,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 2500,
       currency: 'USD',
       ticketsRefunded: 1,
+      ticketsRemaining: 0,
       isFullRefund: true,
       isFreeOrder: false,
     });
@@ -861,6 +871,7 @@ describe('refundConfirmationTemplate', () => {
       refundedAmountCents: 2500,
       currency: 'USD',
       ticketsRefunded: 1,
+      ticketsRemaining: 1,
       isFullRefund: false,
       isFreeOrder: false,
     });

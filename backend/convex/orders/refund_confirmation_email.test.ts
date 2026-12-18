@@ -167,7 +167,10 @@ describe('refund confirmation emails', () => {
     );
     expect(refundEmails[0]!.html).toContain('$25.00 USD');
     expect(refundEmails[0]!.html).toContain(
-      'Your ticket has been cancelled and can no longer be used for entry.',
+      '1 of your tickets has been cancelled and can no longer be used for entry.',
+    );
+    expect(refundEmails[0]!.html).toContain(
+      'Your other ticket is still valid.',
     );
     expect(refundEmails[0]!.html).toContain('within several business days');
     expect(refundEmails[0]!.html).toContain('Standard Refund Event');
@@ -246,7 +249,10 @@ describe('refund confirmation emails', () => {
     );
     expect(refundEmails[0]!.html).toContain('$25.00 USD');
     expect(refundEmails[0]!.html).toContain(
-      'Your ticket has been cancelled and can no longer be used for entry.',
+      '1 of your tickets has been cancelled and can no longer be used for entry.',
+    );
+    expect(refundEmails[0]!.html).toContain(
+      'Your other ticket is still valid.',
     );
   });
 

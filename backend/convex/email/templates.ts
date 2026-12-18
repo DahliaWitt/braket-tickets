@@ -1145,7 +1145,9 @@ export function payoutSentTemplate(
  * cancellations on paid orders whose money was already returned by an
  * earlier refund. `ticketsRefunded` is the count cancelled by THIS refund;
  * it can be 0 for money-only adjustments reconciled from external Stripe
- * refunds.
+ * refunds. `ticketsRemaining` is the count still usable on the order
+ * afterwards, so a partial cancellation names itself ("1 of your tickets")
+ * instead of reading as if the whole order was cancelled.
  *
  * Free orders (`isFreeOrder`) get cancellation framing instead: no money
  * moved and none will, so "refund" vocabulary would read like a billing
@@ -1157,6 +1159,7 @@ export function refundConfirmationTemplate(args: {
   refundedAmountCents: number;
   currency: 'USD';
   ticketsRefunded: number;
+  ticketsRemaining: number;
   isFullRefund: boolean;
   isFreeOrder: boolean;
   supportEmail?: string;
@@ -1171,12 +1174,21 @@ export function refundConfirmationTemplate(args: {
   const safeAmount = escapeHtml(amountFormatted);
   const plural = args.ticketsRefunded > 1;
 
+  const someTicketsRemain = args.ticketsRemaining > 0;
   const ticketsLine =
     args.ticketsRefunded === 0
       ? 'No tickets were cancelled for this refund — it only adjusted the payment.'
-      : args.ticketsRefunded === 1
-        ? 'Your ticket has been cancelled and can no longer be used for entry.'
-        : `${args.ticketsRefunded} tickets have been cancelled and can no longer be used for entry.`;
+      : someTicketsRemain
+        ? args.ticketsRefunded === 1
+          ? '1 of your tickets has been cancelled and can no longer be used for entry.'
+          : `${args.ticketsRefunded} of your tickets have been cancelled and can no longer be used for entry.`
+        : args.ticketsRefunded === 1
+          ? 'Your ticket has been cancelled and can no longer be used for entry.'
+          : `${args.ticketsRefunded} tickets have been cancelled and can no longer be used for entry.`;
+  const remainingTicketsLine =
+    args.ticketsRemaining === 1
+      ? 'Your other ticket is still valid.'
+      : `Your other ${args.ticketsRemaining} tickets are still valid.`;
 
   const supportLine = args.supportEmail
     ? `Questions? Reach us at <a href="mailto:${escapeHtml(args.supportEmail)}" style="color: ${baseStyles.accentViolet}; text-decoration: underline;">${escapeHtml(args.supportEmail)}</a> or just reply to this email~`
@@ -1201,11 +1213,11 @@ export function refundConfirmationTemplate(args: {
     const freeLine = plural
       ? 'They were free tickets, so there’s no charge to send back.'
       : 'It was a free ticket, so there’s no charge to send back.';
-    const remainingLine = args.isFullRefund
-      ? ''
-      : `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
-          Any other tickets on your order are still valid.
-      </p>`;
+    const remainingLine = someTicketsRemain
+      ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${remainingTicketsLine}
+      </p>`
+      : '';
     // Subjects are plain text, not HTML — use the raw title.
     const subject = plural
       ? `Your tickets for ${args.event.title} were cancelled`
@@ -1248,7 +1260,9 @@ export function refundConfirmationTemplate(args: {
   // means for the rest of the order.
   const scopeLine = args.isFullRefund
     ? 'Your order is now fully refunded.'
-    : 'The rest of your order is unchanged.';
+    : args.ticketsRefunded > 0 && someTicketsRemain
+      ? remainingTicketsLine
+      : 'The rest of your order is unchanged.';
 
   const content = `
       <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
