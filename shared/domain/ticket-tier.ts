@@ -342,8 +342,8 @@ export function getTicketTierNameKey(name: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
-    .toUpperCase()
-    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/ς/g, 'σ')
     .normalize('NFKC');
 }
 

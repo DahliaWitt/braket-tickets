@@ -146,6 +146,8 @@ describe('validateTicketTiers', () => {
       validateTicketTiers([
         fixed(1000, 'Early bird'),
         fixed(2000, 'Earlybird'),
+        fixed(3000, 'K\u0131r'),
+        fixed(4000, 'Kir'),
       ]),
     ).toBeNull();
   });
