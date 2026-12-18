@@ -483,6 +483,26 @@ describe('ZardSliderComponent', () => {
     expect(host.slideChanges()).toEqual([52]);
   });
 
+  it('stays finite and does not emit NaN when zMax collapses to zMin', async () => {
+    host.min.set(10);
+    host.max.set(50);
+    host.value.set(20);
+    await fixture.whenStable();
+
+    host.max.set(10);
+    await fixture.whenStable();
+
+    const slider = getSliderComponent();
+    expect(slider.percentValue()).toBe(0);
+    expect(slider.lastEmittedValue()).toBe(10);
+
+    slider.handleKeydown(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+    await fixture.whenStable();
+    expect(host.slideChanges()).toEqual([]);
+    expect(slider.percentValue()).toBe(0);
+    expect(slider.lastEmittedValue()).toBe(10);
+  });
+
   it('exposes a single tab stop on the slider role and removes it from tab order when disabled', async () => {
     await fixture.whenStable();
 

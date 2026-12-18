@@ -29,7 +29,11 @@ function convertValueToPercentage(
   min: number,
   max: number,
 ): number {
-  return ((value - min) / (max - min)) * 100;
+  const span = max - min;
+  if (span <= 0) {
+    return 0;
+  }
+  return ((value - min) / span) * 100;
 }
 
 export {clamp, roundToStep, roundToStepClamped, convertValueToPercentage};
