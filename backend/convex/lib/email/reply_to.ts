@@ -9,8 +9,9 @@ import type {Doc} from '../../_generated/dataModel';
  * reminders, event announcements) pass the community's contact email, so a
  * member's reply reaches that community instead of the platform inbox.
  *
- * A community's address is user-supplied (`organizers.email` is only
- * length-checked on write) and goes into a mail header, so every send path
+ * A community's address is user-supplied (the settings form checks its
+ * format, but the backend only checks `organizers.email` for length) and goes
+ * into a mail header, so every send path
  * resolves it through {@link resolveReplyTo}. That function accepts only one
  * bare mailbox and falls back to the platform address for anything else.
  *
@@ -21,15 +22,17 @@ import type {Doc} from '../../_generated/dataModel';
 const MAX_ADDRESS_LENGTH = 254;
 const MAX_LOCAL_PART_LENGTH = 64;
 
-// One bare addr-spec, deliberately narrower than RFC 5322: a dot-atom local
-// part of common characters and an ASCII hostname with an alphabetic TLD. It
+// One bare addr-spec: an RFC 5322 dot-atom local part (the same character
+// set as the Angular email validator on the community settings form) and an
+// ASCII hostname with at least one dot and an alphabetic TLD. Dot-atom text
 // excludes every character that means something in an address header
 // (whitespace including CR/LF, commas, semicolons, colons, angle brackets,
-// quotes, parentheses, backslashes) and non-ASCII, so a match is exactly one
-// mailbox and cannot add a header, a display name or a second recipient.
-// Unusual-but-valid addresses fail closed to the platform address.
+// quotes, parentheses, square brackets, backslashes) and non-ASCII, so a
+// match is exactly one mailbox and cannot add a header, a display name or a
+// second recipient. Quoted local parts, IP literals, single-label hosts and
+// non-ASCII addresses fail closed to the platform address.
 const BARE_MAILBOX =
-  /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
 /**
  * Returns the trimmed address when it is a single bare mailbox that is safe

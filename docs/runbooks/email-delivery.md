@@ -99,10 +99,10 @@ Emails sent in a community's voice set Reply-To to that community's contact emai
 | New-event announcement                                     | Community contact email     | `backend/convex/lib/marketing_emails/announcements.ts` |
 | Everything else (auth, tickets, payouts, resale, invites…) | Platform (`EMAIL_REPLY_TO`) | Callers pass no `replyTo`                              |
 
-The community contact email is `organizers.email`, edited by community admins as **Email** on `/community-admin/settings` and shown on event pages. The app checks it at send time, not when it is saved. A community email gets the platform address instead when:
+The community contact email is `organizers.email`, edited by community admins as **Email** on `/community-admin/settings` and shown on event pages. The settings form checks its format, but the backend stores any value up to 254 characters, so every send checks it again. A community email gets the platform address instead when:
 
 - the community has no email set
-- the value is not exactly one bare address such as `hello@example.org`. Display names (`Name <a@b.org>`), lists, spaces, line breaks and non-ASCII addresses all fall back.
+- the value is not one plain address with a dotted domain, such as `hello@example.org`. Display names (`Name <a@b.org>`), lists, spaces, line breaks, quoted names, IP-literal or single-label domains (`org@localhost`) and non-ASCII addresses all fall back.
 
 The fallback is silent: no error is recorded and the email still sends.
 

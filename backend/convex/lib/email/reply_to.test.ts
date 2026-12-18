@@ -31,6 +31,10 @@ describe('sanitizeReplyToAddress', () => {
     'ORG@EXAMPLE.COM',
     'a@b.cd',
     'org@xn--bcher-kva.example',
+    // Dot-atom characters the settings form accepts; none has header meaning.
+    "o'brien@club.example",
+    'door&crew@club.example',
+    "a!#$%&'*+/=?^_`{|}~-z@club.example",
   ])('accepts the bare mailbox %s', (address) => {
     expect(sanitizeReplyToAddress(address)).toBe(address);
   });

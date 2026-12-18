@@ -74,7 +74,7 @@ When unsure whether a change is material, treat it as refund-request eligible an
 1. Confirm the organizer's cancellation decision in writing or from a trusted admin channel.
 2. In the admin UI, set the event status to `cancelled`.
 3. Confirm public listings and checkout no longer show the event as purchasable.
-4. Send a broadcast to affected buyers that states the event was cancelled and refunds will be processed.
+4. Send a broadcast to affected buyers that states the event was cancelled and refunds will be processed. Replies to a broadcast go to the community's contact email, not Braket, so name `contact@braket.gay` in the message for refund questions.
 5. Export or list completed paid orders for the event from the event management purchases panel.
 6. For each completed paid order, use **Force Refund All** unless a narrower refund is legally reviewed and documented.
 7. Verify each order has `order_financial_events.kind = "payment_refunded"` and tickets are marked `refunded`.
@@ -90,7 +90,7 @@ Because these changes are currently product-field edits rather than distinct lif
 1. Confirm the exact old and new event details: date, time, venue, title, and replacement event, if any.
 2. Capture a before/after snapshot in the private support record.
 3. Send a broadcast to affected buyers explaining the change and the refund request deadline/process.
-4. Direct refund requests to `contact@braket.gay`.
+4. Direct refund requests to `contact@braket.gay`, and write that address in the broadcast body. Replies to a broadcast go to the community's contact email (see [Replies reach the wrong inbox](./email-delivery.md#replies-reach-the-wrong-inbox)), so a buyer who hits reply reaches the community, not Braket.
 5. For each request, verify the requester against the order email, account email, ticket, or Stripe receipt detail already held by Braket.
 6. Record the verified request timestamp; this starts the 30-calendar-day refund clock for that buyer.
 7. Use the event management purchases panel to refund the relevant order:
