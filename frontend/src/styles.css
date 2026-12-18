@@ -403,7 +403,7 @@
     z-index: 0;
     pointer-events: none;
     opacity: 0.45;
-    background-image: url('/waterfallTexture.webp');
+    background-image: url('/waterfallTexture.svg');
     background-size: 150% auto;
     background-position: center;
     /* Removed background-attachment: fixed - causes severe scroll jank in Safari.
