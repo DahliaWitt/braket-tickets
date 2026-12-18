@@ -9,6 +9,7 @@ import {
   throwNotFound,
 } from '../../lib/errors';
 import {guardEmailDedup} from '../../lib/email_dedup';
+import {formatEmailUsdCents} from '../../lib/email/format_usd';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {payoutSentTemplate} from '../../email/templates';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
@@ -1154,7 +1155,7 @@ export async function markEventPaidOutImpl(
       const dedupKey = `payout-sent-${args.eventId}`;
       const alreadySent = await guardEmailDedup(ctx, dedupKey);
       if (!alreadySent) {
-        const amountFormatted = `$${(args.payoutAmountCents / 100).toFixed(2)}`;
+        const amountFormatted = formatEmailUsdCents(args.payoutAmountCents);
         const {subject, html} = payoutSentTemplate(
           organizer.name,
           amountFormatted,

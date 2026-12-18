@@ -10,7 +10,12 @@ import {
 } from '../../lib/errors';
 import {logger} from '../../lib/logger';
 import {scheduleBroadcastCatchup} from '../../lib/broadcast_catchup';
-import {enqueueTicketEmailDelivery} from '../../lib/email_delivery_wrapper';
+import {
+  enqueueEmailDelivery,
+  enqueueTicketEmailDelivery,
+} from '../../lib/email_delivery_wrapper';
+import {guardEmailDedup} from '../../lib/email_dedup';
+import {resaleSoldTemplate} from '../../email/templates';
 import {stripePool} from '../../lib/resilience';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {executeStoredProcessorRefund} from '../payments/refund_processing';
@@ -324,6 +329,73 @@ async function enqueueTicketDeliveryEmail(
   await enqueueTicketEmailDelivery(ctx, {orderId: order._id});
 }
 
+export function buildResaleSoldDedupKey(
+  listingId: Id<'resale_listings'>,
+): string {
+  return `resale-sold-${listingId}`;
+}
+
+/**
+ * Tells the seller their listing sold and how much is coming back to them.
+ * Settlement only runs once per listing (preflight requires the listing to be
+ * pending and held by this order), so the dedup guard is a second line of
+ * defense, matching the payout-sent email.
+ */
+async function enqueueSellerSoldEmail(
+  ctx: MutationCtx,
+  listing: Doc<'resale_listings'>,
+  event: Doc<'events'>,
+  settlement: ResaleSettlement,
+): Promise<void> {
+  const seller = await ctx.db.get('users', listing.sellerId);
+  const recipientEmail = seller?.email?.trim() ?? '';
+  if (!recipientEmail) {
+    logger.warn(
+      'resale',
+      `resale sold email: no recipient email for seller ${listing.sellerId} on listing ${listing._id}`,
+    );
+    return;
+  }
+
+  const alreadySent = await guardEmailDedup(
+    ctx,
+    buildResaleSoldDedupKey(listing._id),
+  );
+  if (alreadySent) return;
+
+  const {subject, html} = resaleSoldTemplate({
+    event: {
+      title: event.title,
+      date: event.date,
+      endDate: event.endDate,
+      location: event.location,
+    },
+    sellerName: seller?.name,
+    // `none` means there is no refundable seller payment, so the seller gets
+    // the "nothing owed" copy with no breakdown. `immediate` keeps its
+    // amounts so a fee that ate the whole payment still shows its math.
+    amounts:
+      settlement.refund.kind === 'none'
+        ? null
+        : {
+            paidCents: settlement.sellerPaidAmount,
+            resaleFeeCents: settlement.resaleFeeCents,
+            resaleFeePct: event.resaleFeePct ?? 0,
+            refundCents: settlement.sellerRefundAmount,
+          },
+  });
+
+  await enqueueEmailDelivery(
+    ctx,
+    {to: recipientEmail, subject, html},
+    {
+      source: 'resale_sold',
+      sourceId: listing._id as string,
+      recipient: recipientEmail,
+    },
+  );
+}
+
 export type PreflightedResale = {
   order: Doc<'ticket_orders'>;
   listing: Doc<'resale_listings'>;
@@ -387,6 +459,7 @@ export type RefundDecision =
     };
 
 export type ResaleSettlement = {
+  sellerPaidAmount: number;
   resaleFeeCents: number;
   sellerRefundAmount: number;
   lostProcessingFeeCents: number;
@@ -498,12 +571,16 @@ export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
 ): ResaleSettlement {
   const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
-  const {resaleFeeCents, sellerRefundAmount, lostProcessingFeeCents} =
-    calculateResaleSellerSettlement(
-      sellerOrder,
-      sellerFinancial?.originalProcessorFeeCents,
-      event.resaleFeePct,
-    );
+  const {
+    sellerPaidAmount,
+    resaleFeeCents,
+    sellerRefundAmount,
+    lostProcessingFeeCents,
+  } = calculateResaleSellerSettlement(
+    sellerOrder,
+    sellerFinancial?.originalProcessorFeeCents,
+    event.resaleFeePct,
+  );
 
   // `loadOrderFinancial` already returns null unless the seller order is
   // completed with a recorded payment event, so `sellerFinancial !== null`
@@ -525,6 +602,7 @@ export function deriveResaleSettlement(
 
   if (!isRefundable) {
     return {
+      sellerPaidAmount,
       resaleFeeCents,
       sellerRefundAmount,
       lostProcessingFeeCents,
@@ -534,6 +612,7 @@ export function deriveResaleSettlement(
 
   if (!needsSellerRefund) {
     return {
+      sellerPaidAmount,
       resaleFeeCents,
       sellerRefundAmount,
       lostProcessingFeeCents,
@@ -554,6 +633,7 @@ export function deriveResaleSettlement(
   }
 
   return {
+    sellerPaidAmount,
     resaleFeeCents,
     sellerRefundAmount,
     lostProcessingFeeCents,
@@ -738,25 +818,41 @@ async function applySellerRefundAndCompleteListing(
 }
 
 /**
- * Buyer-facing side effects that must happen AFTER the listing + ticket
- * state transitions: clear the buyer's resale notification subscription
- * for this event (they just got a ticket, they don't need a waitlist
- * anymore) and queue the ticket delivery email.
+ * Side effects that must happen AFTER the listing + ticket state
+ * transitions: clear the buyer's resale notification subscription for this
+ * event (they just got a ticket, they don't need a waitlist anymore), email
+ * the seller that their ticket sold, and queue the buyer's ticket delivery.
  *
- * Email enqueue is skipped in test/unit runtimes so delivery state stays
- * deterministic and provider mocks are not required.
+ * The seller email runs in every runtime: `enqueueEmailDelivery` captures it
+ * to `testEmails` under IS_TEST instead of calling a provider. The ticket
+ * delivery action needs provider mocks, so it is skipped in test/unit
+ * runtimes.
  */
 async function queueResaleSideEffects(
-  ctx: ResaleSettlementMutationCtx,
-  order: Doc<'ticket_orders'>,
+  ctx: MutationCtx,
+  pre: PreflightedResale,
+  settlement: ResaleSettlement,
 ): Promise<void> {
   await removeBuyerResaleNotificationSubscription(ctx.db, {
-    eventId: order.eventId,
-    userId: order.userId,
+    eventId: pre.order.eventId,
+    userId: pre.order.userId,
   });
 
+  // A seller notification must never fail a settlement the buyer already paid
+  // for. Unlike the scheduled ticket-delivery action, this enqueue runs inline
+  // and throws on missing email config or a provider rejection.
+  try {
+    await enqueueSellerSoldEmail(ctx, pre.listing, pre.event, settlement);
+  } catch (error: unknown) {
+    logger.error(
+      'resale',
+      `resale sold email: enqueue failed for listing ${pre.listing._id}; settlement continues`,
+      getAppErrorMessage(error) ?? String(error),
+    );
+  }
+
   if (isTestEnvironment() || isUnitTestRuntime()) return;
-  await enqueueTicketDeliveryEmail(ctx, order);
+  await enqueueTicketDeliveryEmail(ctx, pre.order);
 }
 
 /**
@@ -772,13 +868,16 @@ async function queueResaleSideEffects(
  *  5. apply listing refund + completion patch (including seller-refund
  *                                              enqueue on the `queued`
  *                                              branch).
- *  6. queue side effects — email + notification subscription cleanup.
+ *  6. queue side effects — notification subscription cleanup, seller
+ *                          "ticket sold" email, buyer ticket email.
  *
  * Steps 1–3 leave the DB untouched; a throw from any of them is free.
  *
  * Steps 4–6 all run inside the same Convex mutation transaction. A throw
  * from any of them must roll all of them back, which needs the throw to
- * abort the transaction it ran in. prepareStripeOrderSettlementHandler
+ * abort the transaction it ran in. The one exception is the seller "ticket
+ * sold" email in step 6: its failure is caught and logged so a notification
+ * cannot undo a paid sale. prepareStripeOrderSettlementHandler
  * catches errors for released (expired) orders and commits a late-invalid
  * refund, so it runs completion for those orders in a nested mutation
  * (`internal.orders.core.completeReleasedOrder`): the throw aborts that
@@ -786,12 +885,12 @@ async function queueResaleSideEffects(
  * completeResaleOrderState rejects a released order before any write unless
  * its caller opts in, so no other path reaches these steps for one.
  * The *async actions* that steps 5 and 6
- * schedule (Stripe seller refund on the `queued` branch, ticket-delivery
- * email) execute outside the transaction and may fail independently;
- * the scheduling itself is transactional.
+ * schedule (Stripe seller refund on the `queued` branch, seller sold email,
+ * ticket-delivery email) execute outside the transaction and may fail
+ * independently; the scheduling itself is transactional.
  */
 export async function finalizeResaleState(
-  ctx: ResaleSettlementMutationCtx,
+  ctx: MutationCtx,
   args: FinalizeResaleArgs,
 ): Promise<null> {
   const pre = await preflightResaleFinalization(ctx, args);
@@ -805,7 +904,7 @@ export async function finalizeResaleState(
     settlement,
     completedAt,
   );
-  await queueResaleSideEffects(ctx, pre.order);
+  await queueResaleSideEffects(ctx, pre, settlement);
 
   return null;
 }

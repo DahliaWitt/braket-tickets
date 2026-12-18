@@ -3994,7 +3994,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "resale_sold";
           sourceId: string;
         },
         boolean
@@ -4021,7 +4022,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "resale_sold";
           sourceId: string;
         },
         null
@@ -4043,7 +4045,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "resale_sold";
           sourceId: string;
         },
         null
@@ -4274,7 +4277,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "resale_sold";
           sourceId: string;
           subject: string;
           text?: string;
@@ -4310,7 +4314,8 @@ export declare const internal: {
             | "ticket"
             | "payout"
             | "resale_available"
-            | "auth";
+            | "auth"
+            | "resale_sold";
           sourceId: string;
           subject: string;
           text?: string;

@@ -8,6 +8,7 @@ import {
   payoutSentTemplate,
   purchasedTicketTemplate,
   resaleAvailableTemplate,
+  resaleSoldTemplate,
   ticketPurchaseReminderTemplate,
   vettingDigestTemplate,
   vettingSubmissionTemplate,
@@ -401,6 +402,159 @@ describe('resaleAvailableTemplate', () => {
   });
 });
 
+describe('resaleSoldTemplate', () => {
+  const event = {
+    title: 'Late Night Resale',
+    date: '2026-02-27T07:30:00.000Z',
+    location: 'Afterhours',
+  };
+  const FEE_NOTE =
+    "This fee is set by the event organizer. It helps cover card processing fees, which aren't refunded.";
+  const TIMING = 'Depending on your bank, it can take several days to show up.';
+
+  // Collapse whitespace so assertions can read a row as "label amount".
+  function text(html: string): string {
+    return html
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  it('shows paid, fee with percentage, and refund rows when a fee was taken', () => {
+    process.env.SITE_URL = 'https://braket.gay';
+
+    const {subject, html} = resaleSoldTemplate({
+      event,
+      sellerName: 'Sam',
+      amounts: {
+        paidCents: 2500,
+        resaleFeeCents: 105,
+        resaleFeePct: 4.2,
+        refundCents: 2395,
+      },
+    });
+    const body = text(html);
+
+    expect(subject).toBe('Your resale ticket for Late Night Resale sold');
+    expect(body).toContain('REFUND BREAKDOWN');
+    expect(body).toContain('You paid $25.00');
+    expect(body).toContain('Resale fee (4.2%) -$1.05');
+    expect(body).toContain('Your refund $23.95');
+    expect(body.indexOf('You paid')).toBeLessThan(body.indexOf('Resale fee'));
+    expect(body.indexOf('Resale fee')).toBeLessThan(
+      body.indexOf('Your refund'),
+    );
+    expect(body).toContain(FEE_NOTE);
+    expect(body).toContain(
+      'A refund of $23.95 is on its way back to your original payment method.',
+    );
+    expect(body).toContain(TIMING);
+    expect(body).not.toContain('business days');
+    expect(body).toContain('Hey Sam,');
+    expect(body).toContain('Thu, Feb 26, 2026, 11:30 PM PST');
+    expect(html).toContain('https://braket.gay/tickets');
+    expect(body).not.toContain('No refund is owed');
+  });
+
+  it('formats a whole-number fee percentage without trailing zeros', () => {
+    const {html} = resaleSoldTemplate({
+      event,
+      amounts: {
+        paidCents: 2000,
+        resaleFeeCents: 200,
+        resaleFeePct: 10,
+        refundCents: 1800,
+      },
+    });
+
+    expect(text(html)).toContain('Resale fee (10%) -$2.00');
+  });
+
+  it('rounds the fee percentage to one decimal like the tickets page', () => {
+    const {html} = resaleSoldTemplate({
+      event,
+      amounts: {
+        paidCents: 2000,
+        resaleFeeCents: 85,
+        resaleFeePct: 4.25,
+        refundCents: 1915,
+      },
+    });
+
+    expect(text(html)).toContain('Resale fee (4.3%) -$0.85');
+  });
+
+  it('keeps the breakdown but drops refund promises when the fee eats the whole amount', () => {
+    const {html} = resaleSoldTemplate({
+      event,
+      amounts: {
+        paidCents: 2500,
+        resaleFeeCents: 2500,
+        resaleFeePct: 100,
+        refundCents: 0,
+      },
+    });
+    const body = text(html);
+
+    expect(body).toContain('You paid $25.00');
+    expect(body).toContain('Resale fee (100%) -$25.00');
+    expect(body).toContain('Your refund $0.00');
+    expect(body).toContain(FEE_NOTE);
+    expect(body).toContain(
+      "The resale fee covered the full amount you paid, so there's no refund on this one.",
+    );
+    expect(body).not.toContain('on its way');
+    expect(body).not.toContain(TIMING);
+    expect(body).not.toContain('No refund is owed');
+  });
+
+  it('skips the breakdown and any fee mention when no fee was taken', () => {
+    const {html} = resaleSoldTemplate({
+      event,
+      amounts: {
+        paidCents: 2500,
+        resaleFeeCents: 0,
+        resaleFeePct: 0,
+        refundCents: 2500,
+      },
+    });
+    const body = text(html);
+
+    expect(body).toContain(
+      'A refund of $25.00 is on its way back to your original payment method.',
+    );
+    expect(body).toContain(TIMING);
+    expect(body).not.toContain('REFUND BREAKDOWN');
+    expect(body).not.toContain('You paid');
+    expect(body).not.toMatch(/\bfees?\b/i);
+  });
+
+  it('uses the no-refund copy with no breakdown when nothing was paid', () => {
+    const {subject, html} = resaleSoldTemplate({event, amounts: null});
+    const body = text(html);
+
+    expect(subject).toBe('Your resale ticket for Late Night Resale sold');
+    expect(body).toContain('No refund is owed');
+    expect(body).not.toContain('refund of');
+    expect(body).not.toContain('$0.00');
+    expect(body).not.toContain('REFUND BREAKDOWN');
+    expect(body).not.toContain(FEE_NOTE);
+    expect(body).not.toContain(TIMING);
+    expect(body).not.toContain('Hey ');
+  });
+
+  it('escapes the event title in HTML but keeps the subject plain text', () => {
+    const {subject, html} = resaleSoldTemplate({
+      event: {...event, title: 'Tom & Jerry <live>'},
+      amounts: null,
+    });
+
+    expect(subject).toBe('Your resale ticket for Tom & Jerry <live> sold');
+    expect(html).toContain('Tom &amp; Jerry &lt;live&gt;');
+    expect(html).not.toContain('<live>');
+  });
+});
+
 describe('ticketPurchaseReminderTemplate', () => {
   it('formats event time in the platform Los Angeles timezone in HTML and text', () => {
     const {html, text} = ticketPurchaseReminderTemplate({
@@ -730,6 +884,10 @@ describe('display names in email HTML', () => {
     [
       'payoutSentTemplate organizer',
       (n) => payoutSentTemplate(n, '$10.00', 'Show', 'evt_1', 'club').html,
+    ],
+    [
+      'resaleSoldTemplate seller',
+      (n) => resaleSoldTemplate({event, sellerName: n, amounts: null}).html,
     ],
   ])('escapes markup in the %s name', (_label, render) => {
     process.env.SITE_URL = 'https://braket.gay';
