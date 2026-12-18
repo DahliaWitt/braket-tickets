@@ -1,6 +1,4 @@
-import {readdirSync, readFileSync} from 'node:fs';
-import {dirname, join, relative} from 'node:path';
-import {fileURLToPath} from 'node:url';
+/// <reference types="vite/client" />
 import {
   parseTemplate,
   TmplAstRecursiveVisitor,
@@ -19,18 +17,19 @@ import {describe, expect, it} from 'vitest';
 
 const REPORTER_SELECTOR = 'app-defer-load-failure';
 
-const appDir = dirname(fileURLToPath(import.meta.url));
-
-function listSourceFiles(dir: string): string[] {
-  return readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return listSourceFiles(path);
-    const isTemplateSource =
-      entry.name.endsWith('.html') ||
-      (entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts'));
-    return isTemplateSource ? [path] : [];
-  });
-}
+// Raw imports rather than fs reads: they put every template and component in
+// this spec's module graph, so `vitest related` (the affected-tests CI run)
+// selects this guard whenever one of them changes.
+const htmlSources = import.meta.glob<string>('./**/*.html', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const tsSources = import.meta.glob<string>(['./**/*.ts', '!./**/*.spec.ts'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 interface TemplateSource {
   text: string;
@@ -39,12 +38,8 @@ interface TemplateSource {
 }
 
 /** Inline `template:` strings from `@Component({...})` decorators. */
-function inlineTemplates(path: string): TemplateSource[] {
-  const source = ts.createSourceFile(
-    path,
-    readFileSync(path, 'utf8'),
-    ts.ScriptTarget.Latest,
-  );
+function inlineTemplates(path: string, text: string): TemplateSource[] {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest);
   const templates: TemplateSource[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -115,11 +110,22 @@ function deferBlocksIn(template: string, url: string): TmplAstDeferredBlock[] {
 }
 
 describe('@defer blocks', () => {
-  const blocks = listSourceFiles(appDir).flatMap((path) => {
-    const url = relative(appDir, path);
-    const templates: TemplateSource[] = path.endsWith('.html')
-      ? [{text: readFileSync(path, 'utf8'), lineOffset: 0}]
-      : inlineTemplates(path);
+  const sources: [string, TemplateSource[]][] = [
+    ...Object.entries(htmlSources).map(
+      ([path, text]): [string, TemplateSource[]] => [
+        path,
+        [{text, lineOffset: 0}],
+      ],
+    ),
+    ...Object.entries(tsSources).map(
+      ([path, text]): [string, TemplateSource[]] => [
+        path,
+        inlineTemplates(path, text),
+      ],
+    ),
+  ];
+  const blocks = sources.flatMap(([path, templates]) => {
+    const url = path.replace(/^\.\//, '');
     return templates.flatMap(({text, lineOffset}) =>
       deferBlocksIn(text, url).map((block) => ({
         location: `${url}:${lineOffset + block.sourceSpan.start.line + 1}`,
