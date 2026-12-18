@@ -568,7 +568,7 @@ describe('guest_sessions', () => {
       expect(session?.pendingSessionTokenPrefix).toBeUndefined();
     });
 
-    test('does not overwrite an existing pending resume token', async () => {
+    test('replaces an existing pending resume token', async () => {
       const t = convexTest();
 
       const sessionId = await t.mutation(
@@ -609,10 +609,11 @@ describe('guest_sessions', () => {
         },
       );
 
+      // The newer link works and the superseded one no longer does.
       expect(firstPrepared).toEqual({status: 'prepared'});
-      expect(secondPrepared).toEqual({status: 'already_pending'});
-      expect(firstResult?._id).toBe(sessionId);
-      expect(secondResult).toBeNull();
+      expect(secondPrepared).toEqual({status: 'prepared'});
+      expect(firstResult).toBeNull();
+      expect(secondResult?._id).toBe(sessionId);
     });
 
     test('does not clear a pending resume token owned by another request', async () => {

@@ -10,6 +10,7 @@ import {
   completeResaleOrderState,
 } from '../lib/orders/complete';
 import {stripePool} from '../lib/resilience';
+import {rateLimiter} from '../lib/rate_limits';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 // Lets one test fail the broadcast catch-up step, which runs after primary
@@ -515,14 +516,6 @@ describe('orders', () => {
         termsAccepted: true,
       });
 
-      const clearPendingResumeToken = async () =>
-        t.run(async (ctx) => {
-          /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- resetting the pending digest so the next prepare is observable */
-          await ctx.db.patch('guest_sessions', withCart.sessionId, {
-            pendingSessionTokenDigest: undefined,
-          });
-          /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-        });
       const pendingDigest = async () =>
         (
           await t.run(async (ctx) =>
@@ -536,23 +529,43 @@ describe('orders', () => {
       });
       expect(await pendingDigest()).toBeTruthy();
 
+      const firstDigest = await pendingDigest();
+
       // A second tokenless entry 5 minutes later is over the courtesy-email
-      // limit: no resume token is prepared and no email goes out.
-      await clearPendingResumeToken();
+      // limit: the first link is left alone and no new email goes out.
       vi.setSystemTime(new Date('2030-01-01T00:05:00.000Z'));
       await t.action(api.guest_sessions.actions.initiateGuestSession, {
         email,
         eventId,
       });
-      expect(await pendingDigest()).toBeUndefined();
+      expect(await pendingDigest()).toBe(firstDigest);
 
-      // After the window the courtesy email is allowed again.
+      // After the window a fresh email goes out with a new link that replaces
+      // the first one (a buyer who lost the first email still gets a link).
       vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
       await t.action(api.guest_sessions.actions.initiateGuestSession, {
         email,
         eventId,
       });
-      expect(await pendingDigest()).toBeTruthy();
+      const replacedDigest = await pendingDigest();
+      expect(replacedDigest).toBeTruthy();
+      expect(replacedDigest).not.toBe(firstDigest);
+
+      // Daily ceiling: once the address's 24h budget is spent, no new link
+      // replaces the current one even after the 15-minute window.
+      await t.run(async (ctx) => {
+        await rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+          key: email,
+          count: 4,
+          throws: true,
+        });
+      });
+      vi.setSystemTime(new Date('2030-01-01T00:32:00.000Z'));
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      expect(await pendingDigest()).toBe(replacedDigest);
     } finally {
       vi.useRealTimers();
     }
@@ -1014,7 +1027,7 @@ describe('orders', () => {
           totalAmount: 2500,
           termsAccepted: true,
         }),
-      ).rejects.toThrow('Maximum 2 tickets per user');
+      ).rejects.toThrow('on hold in another checkout');
 
       // The same session can still replace its own hold (superseded, not
       // double-counted).

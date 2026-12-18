@@ -357,7 +357,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. Guest abandons mid-checkout. Backend captures session state.
-2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. If one of the email's active sessions holds an unexpired open order, it also emails a resume link tied to that session as a best-effort courtesy (at most one per email per 15 minutes, `guestSessionResumeEmail` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)).
+2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. If one of the email's active sessions holds an unexpired open order, it also emails a resume link tied to that session as a best-effort courtesy (at most one per email per 15 minutes and six per 24 hours, `guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)). Each new email replaces the previous pending resume link.
 3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working; first use promotes it.
 
 **Failure modes**

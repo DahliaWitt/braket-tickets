@@ -231,11 +231,14 @@ function assertTicketLimit(
   alreadyOwned: number,
   requestedQuantity: number,
   maxPerUser: number,
+  heldElsewhere = 0,
 ): void {
-  if (alreadyOwned + requestedQuantity > maxPerUser) {
+  if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
     throwOrderError(
       'INVALID_STATE',
-      `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
+      heldElsewhere > 0
+        ? `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}, and ${heldElsewhere} more are on hold in another checkout for this email. Finish that checkout or wait for its hold to expire.`
+        : `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
     );
   }
 }
@@ -469,9 +472,10 @@ export async function openPrimaryOrderState(
         )
       : 0;
   assertTicketLimit(
-    activeTicketCount + otherSessionHeldCount,
+    activeTicketCount,
     args.quantity,
     maxPerUser,
+    otherSessionHeldCount,
   );
 
   const expiresAt = now + ORDER_HOLD_EXPIRATION_MS;

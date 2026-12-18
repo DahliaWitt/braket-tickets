@@ -4819,7 +4819,7 @@ export declare const internal: {
         "mutation",
         "internal",
         { sessionId: Id<"guest_sessions">; sessionToken: string },
-        { status: "prepared" | "already_pending" | "missing" }
+        { status: "prepared" | "missing" }
       >;
       rotateSessionToken: FunctionReference<
         "mutation",

@@ -123,22 +123,31 @@ export async function initiateGuestSessionHandler(
       {
         email,
         now: Date.now(),
-        // Scope "has something to resume" to the event the resume link will
-        // point at; falls back to most-recently-active when no session holds
-        // an open order for it.
+        // Only a session holding a live open order (for this event, when
+        // given) is a target; otherwise there is nothing to resume and no
+        // courtesy email is sent.
         ...(args.eventId ? {eventId: args.eventId} : {}),
       },
     );
 
+    // Charge the courtesy-email limits before preparing a token: preparing
+    // replaces any earlier pending resume token, so a link must only be
+    // replaced when a new email is actually allowed to go out.
     const resumeEmailAllowed =
-      existingSession && !existingSession.convertedToUserId
-        ? (
-            await rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
-              key: email,
-              throws: false,
-            })
-          ).ok
-        : false;
+      !!existingSession &&
+      !existingSession.convertedToUserId &&
+      (
+        await rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
+          key: email,
+          throws: false,
+        })
+      ).ok &&
+      (
+        await rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+          key: email,
+          throws: false,
+        })
+      ).ok;
 
     if (existingSession && resumeEmailAllowed) {
       // The buyer likely has an in-flight checkout in another browser context
@@ -156,19 +165,16 @@ export async function initiateGuestSessionHandler(
         },
       );
 
-      if (resumeTokenPreparation.status !== 'missing') {
-        const resumeEmailSent =
-          resumeTokenPreparation.status === 'prepared'
-            ? await sendSessionResumeEmail(
-                ctx,
-                {
-                  email,
-                  eventId: args.eventId,
-                  magicLinkToken: args.magicLinkToken,
-                },
-                resumeSessionToken,
-              )
-            : false;
+      if (resumeTokenPreparation.status === 'prepared') {
+        const resumeEmailSent = await sendSessionResumeEmail(
+          ctx,
+          {
+            email,
+            eventId: args.eventId,
+            magicLinkToken: args.magicLinkToken,
+          },
+          resumeSessionToken,
+        );
 
         // On success the resume token stays PENDING: session lookup accepts
         // the pending digest, and core.initiate promotes it to primary on
@@ -176,7 +182,7 @@ export async function initiateGuestSessionHandler(
         // credential and break the original device's checkout, and this path
         // is reachable without proof of possession, so anyone typing an email
         // could invalidate that email's in-flight session.
-        if (!resumeEmailSent && resumeTokenPreparation.status === 'prepared') {
+        if (!resumeEmailSent) {
           await ctx.runMutation(
             internal.guest_sessions.core.clearResumeSessionToken,
             {

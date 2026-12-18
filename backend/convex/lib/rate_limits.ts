@@ -91,6 +91,15 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
     period: 15 * MINUTE,
     capacity: 1,
   },
+  // Daily ceiling on the same courtesy email (6 per address per 24h), so a
+  // stranger who keeps re-creating an open hold under someone's address
+  // cannot mail them every 15 minutes around the clock.
+  guestSessionResumeEmailDaily: {
+    kind: 'token bucket',
+    rate: 6,
+    period: 24 * HOUR,
+    capacity: 6,
+  },
 
   // RBAC: community admin grant/revoke — 10 per admin per minute.
   grantCommunityAdmin: {kind: 'fixed window', rate: 10, period: MINUTE},

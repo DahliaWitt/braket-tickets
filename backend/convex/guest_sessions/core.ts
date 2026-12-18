@@ -70,8 +70,9 @@ function getMagicLinkErrorMessage(error: string | undefined): string {
  *
  * With multiple concurrent sessions per email, the newest one may be an empty
  * just-minted session while an older one holds the buyer's in-flight
- * checkout. Prefer a session with an open ticket order (something to actually
- * resume), then fall back to the most recently active session.
+ * checkout. Only a session holding a live (unexpired) open order is a target;
+ * among several, the most recently active wins. Returns null when no session
+ * has anything to resume.
  *
  * When `eventId` is provided, only open orders for THAT event qualify — the
  * resume link points at that event, so a session whose open cart belongs to a
@@ -302,11 +303,7 @@ export const rotateSessionToken = internalMutation({
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.object({
-    status: v.union(
-      v.literal('prepared'),
-      v.literal('already_pending'),
-      v.literal('missing'),
-    ),
+    status: v.union(v.literal('prepared'), v.literal('missing')),
   }),
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -314,9 +311,10 @@ export const prepareResumeSessionToken = internalMutation({
     if (!session || !isGuestSessionActive(session, now)) {
       return {status: 'missing' as const};
     }
-    if (session.pendingSessionTokenDigest) {
-      return {status: 'already_pending' as const};
-    }
+    // Replace any earlier pending token: a buyer who lost or ignored the first
+    // resume email gets a working link in the next one. The caller charges the
+    // per-email courtesy-email limits first, which bounds how often a link can
+    // be replaced.
 
     await ctx.db.patch('guest_sessions', args.sessionId, {
       pendingSessionTokenDigest: await digestBearerToken(
