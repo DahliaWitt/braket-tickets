@@ -5,6 +5,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 const addIntegrationMock = vi.fn();
 const browserTracingIntegrationMock = vi.fn(() => ({name: 'browserTracing'}));
 const captureExceptionMock = vi.fn();
+const captureMessageMock = vi.fn();
 const createErrorHandlerMock = vi.fn();
 const createFeedbackFormMock = vi.fn();
 const handleErrorMock = vi.fn();
@@ -30,6 +31,7 @@ vi.mock('@sentry/angular', () => ({
   addIntegration: addIntegrationMock,
   browserTracingIntegration: browserTracingIntegrationMock,
   captureException: captureExceptionMock,
+  captureMessage: captureMessageMock,
   createErrorHandler: createErrorHandlerMock,
   getFeedback: getFeedbackMock,
   init: initMock,
@@ -42,6 +44,7 @@ describe('sentry-loader', () => {
     addIntegrationMock.mockReset();
     browserTracingIntegrationMock.mockClear();
     captureExceptionMock.mockReset();
+    captureMessageMock.mockReset();
     createFeedbackFormMock.mockReset();
     createErrorHandlerMock.mockReset();
     createErrorHandlerMock.mockReturnValue({
@@ -239,6 +242,56 @@ describe('sentry-loader', () => {
     expect(createErrorHandlerMock).toHaveBeenCalledOnce();
     expect(handleErrorMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it('captures handled-failure messages with level and tags', async () => {
+    const {captureSentryMessage} = await import('./sentry-loader');
+    const context = {level: 'warning' as const, tags: {defer_block: 'toast'}};
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        context,
+        runtimeConfig,
+      ),
+    ).resolves.toBe(true);
+
+    expect(initMock).toHaveBeenCalledOnce();
+    expect(captureMessageMock).toHaveBeenCalledWith(
+      'Deferred chunk failed to load',
+      context,
+    );
+  });
+
+  it('does not load Sentry to capture a message when disabled', async () => {
+    runtimeConfig = {...runtimeConfig, enableSentry: false, sentryDsn: ''};
+    const {captureSentryMessage} = await import('./sentry-loader');
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        {level: 'warning', tags: {}},
+        runtimeConfig,
+      ),
+    ).resolves.toBe(false);
+
+    expect(initMock).not.toHaveBeenCalled();
+    expect(captureMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('reports false instead of throwing when Sentry cannot capture a message', async () => {
+    captureMessageMock.mockImplementation(() => {
+      throw new Error('transport down');
+    });
+    const {captureSentryMessage} = await import('./sentry-loader');
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        {level: 'warning', tags: {}},
+        runtimeConfig,
+      ),
+    ).resolves.toBe(false);
   });
 
   it('does not construct a Sentry error handler when disabled', async () => {

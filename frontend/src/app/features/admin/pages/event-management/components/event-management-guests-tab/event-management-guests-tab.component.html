@@ -97,6 +97,14 @@
         <div class="p-6 text-center font-mono text-sm text-muted-foreground">
           loading importer…
         </div>
+      } @error {
+        <div
+          class="p-6 text-center font-mono text-sm text-muted-foreground"
+          data-testid="guest-import-load-error"
+        >
+          importer failed to load — refresh to try again
+          <app-defer-load-failure block="guest-importer" />
+        </div>
       }
     </div>
   }

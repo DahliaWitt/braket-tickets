@@ -21,14 +21,12 @@ import {BraToastComponent} from '@ui/components/composites/toast/toast.component
 import {OfflineBannerComponent} from '@ui/components/primitives/offline-banner/offline-banner.component';
 import {DevOverlayComponent} from '@ui/components/composites/dev-overlay/dev-overlay.component';
 import {SeoService} from '@/core/services/seo.service';
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 export function isInitialNavigationTerminalEvent(
   event: RouterEvent,
 ): event is
-  | NavigationEnd
-  | NavigationCancel
-  | NavigationError
-  | NavigationSkipped {
+  NavigationEnd | NavigationCancel | NavigationError | NavigationSkipped {
   return (
     event instanceof NavigationEnd ||
     event instanceof NavigationError ||
@@ -47,6 +45,7 @@ export function isInitialNavigationTerminalEvent(
     BraToastComponent,
     OfflineBannerComponent,
     DevOverlayComponent,
+    DeferLoadFailureComponent,
   ],
   template: `
     <app-offline-banner />
@@ -70,11 +69,20 @@ export function isInitialNavigationTerminalEvent(
       </div>
     }
     <router-outlet />
+    <!--
+      Every @defer needs an @error branch: without one, a failed chunk fetch
+      (flaky mobile network, blocked request) is reported as an uncaught
+      NG0750 (COMMUNITY-26). The reporter records the failure in Sentry.
+    -->
     @defer (on immediate) {
       <bra-toast />
+    } @error {
+      <app-defer-load-failure block="toast" />
     }
     @defer (on idle) {
       <app-dev-overlay />
+    } @error {
+      <app-defer-load-failure block="dev-overlay" />
     }
   `,
 })
