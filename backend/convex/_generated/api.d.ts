@@ -5488,7 +5488,7 @@ export declare const internal: {
       cleanupExhaustedRefundConfirmations: FunctionReference<
         "mutation",
         "internal",
-        { cursor?: string | null },
+        { cursor?: string | null; cutoff?: number },
         { deleted: number }
       >;
       retryPendingRefundConfirmations: FunctionReference<

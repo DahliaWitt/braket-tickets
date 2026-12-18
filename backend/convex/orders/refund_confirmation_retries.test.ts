@@ -287,4 +287,73 @@ describe('refund confirmation retries', () => {
     expect(remaining).toBeNull();
     vi.useRealTimers();
   });
+
+  it('purge continuations reuse the first run cutoff so the cursor stays valid', async () => {
+    vi.useFakeTimers();
+    const t = convexTest();
+    const orderId = await seedPaidOrder(t, 'cutoff-buyer@example.com', 'cut');
+    const retentionMs = 30 * 24 * 60 * 60 * 1000;
+    const firstRunCutoff = Date.now() - retentionMs;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i += 1) {
+        await ctx.db.insert('refundConfirmationRetries', {
+          orderId,
+          dedupKey: `cutoff-pending-${i}`,
+          sourceId: `${orderId}:${i}`,
+          recipient: 'cutoff-buyer@example.com',
+          subject: 'Your refund',
+          html: '<p>refund</p>',
+          lastError: 'scheduler unavailable',
+          attempts: 1,
+          lastFailedAt: firstRunCutoff - 1000,
+        });
+      }
+    });
+
+    const before = Date.now();
+    await t.mutation(
+      internal.orders.refund_confirmation_retries
+        .cleanupExhaustedRefundConfirmations,
+      {},
+    );
+
+    // The continuation must carry the first run's cutoff: recomputing it
+    // from a later clock changes the index range and invalidates the cursor.
+    const continuations = await t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).filter(
+        (job) => job.name.includes('cleanupExhaustedRefundConfirmations'),
+      ),
+    );
+    expect(continuations).toHaveLength(1);
+    const carried: unknown = continuations[0]!.args[0]?.cutoff;
+    expect(typeof carried).toBe('number');
+    // convex-test's clock can run a few ms ahead of the test's.
+    expect(Math.abs((carried as number) - (before - retentionMs))).toBeLessThan(
+      5_000,
+    );
+
+    // An explicit cutoff is honored: an exhausted row newer than it stays.
+    const keptId = await t.run(async (ctx) =>
+      ctx.db.insert('refundConfirmationRetries', {
+        orderId,
+        dedupKey: 'cutoff-exhausted-newer',
+        sourceId: `${orderId}:kept`,
+        recipient: 'cutoff-buyer@example.com',
+        subject: 'Your refund',
+        html: '<p>refund</p>',
+        lastError: 'scheduler unavailable',
+        attempts: REFUND_CONFIRMATION_MAX_ATTEMPTS,
+        lastFailedAt: firstRunCutoff - 1000,
+      }),
+    );
+    await t.mutation(
+      internal.orders.refund_confirmation_retries
+        .cleanupExhaustedRefundConfirmations,
+      {cutoff: firstRunCutoff - 10_000},
+    );
+    expect(
+      await t.run((ctx) => ctx.db.get('refundConfirmationRetries', keptId)),
+    ).not.toBeNull();
+    vi.useRealTimers();
+  });
 });

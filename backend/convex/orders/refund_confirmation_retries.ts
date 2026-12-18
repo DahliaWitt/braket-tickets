@@ -80,10 +80,17 @@ const CLEANUP_BATCH_SIZE = 100;
  * `cleanup exhausted refund confirmation retries` cron.
  */
 export const cleanupExhaustedRefundConfirmations = internalMutation({
-  args: {cursor: v.optional(v.union(v.string(), v.null()))},
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    // Set by the first (cron) run and carried through every continuation.
+    // A pagination cursor is only valid against the exact index range it
+    // came from, so recomputing the cutoff from each run's own clock would
+    // make the next page throw an invalid-cursor error.
+    cutoff: v.optional(v.number()),
+  },
   returns: v.object({deleted: v.number()}),
   handler: async (ctx, args) => {
-    const cutoff = Date.now() - EXHAUSTED_RETENTION_MS;
+    const cutoff = args.cutoff ?? Date.now() - EXHAUSTED_RETENTION_MS;
     // Walk every row older than the cutoff, oldest failure first, carrying
     // the cursor across runs so rows still being retried can never pin the
     // scan on one page.
@@ -103,7 +110,7 @@ export const cleanupExhaustedRefundConfirmations = internalMutation({
         0,
         internal.orders.refund_confirmation_retries
           .cleanupExhaustedRefundConfirmations,
-        {cursor: page.continueCursor},
+        {cursor: page.continueCursor, cutoff},
       );
     }
     return {deleted};
