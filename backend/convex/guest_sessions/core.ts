@@ -291,14 +291,9 @@ export const rotateSessionToken = internalMutation({
 
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
-  returns: v.union(
-    v.object({
-      status: v.literal('prepared'),
-      previousPendingDigest: v.optional(v.string()),
-      previousPendingPrefix: v.optional(v.string()),
-    }),
-    v.object({status: v.literal('missing')}),
-  ),
+  returns: v.object({
+    status: v.union(v.literal('prepared'), v.literal('missing')),
+  }),
   handler: async (ctx, args) => {
     const now = Date.now();
     const session = await ctx.db.get('guest_sessions', args.sessionId);
@@ -306,8 +301,8 @@ export const prepareResumeSessionToken = internalMutation({
       return {status: 'missing' as const};
     }
     // Replace any earlier pending token: a buyer who lost or ignored the first
-    // resume email gets a working link in the next one. The previous digest is
-    // returned so the caller can restore that link if the new email fails.
+    // resume email gets a working link in the next one. The caller writes the
+    // token only after that email was sent.
     await ctx.db.patch('guest_sessions', args.sessionId, {
       pendingSessionTokenDigest: await digestBearerToken(
         'guest_session',
@@ -315,30 +310,12 @@ export const prepareResumeSessionToken = internalMutation({
       ),
       pendingSessionTokenPrefix: tokenPrefix(args.sessionToken),
     });
-    return {
-      status: 'prepared' as const,
-      ...(session.pendingSessionTokenDigest !== undefined
-        ? {previousPendingDigest: session.pendingSessionTokenDigest}
-        : {}),
-      ...(session.pendingSessionTokenPrefix !== undefined
-        ? {previousPendingPrefix: session.pendingSessionTokenPrefix}
-        : {}),
-    };
+    return {status: 'prepared' as const};
   },
 });
 
 export const clearResumeSessionToken = internalMutation({
-  args: {
-    sessionId: v.id('guest_sessions'),
-    sessionToken: v.string(),
-    /**
-     * The pending token this one replaced (from prepareResumeSessionToken).
-     * Restored instead of clearing, so a failed send does not kill the link
-     * from an earlier, successfully delivered resume email.
-     */
-    restorePendingDigest: v.optional(v.string()),
-    restorePendingPrefix: v.optional(v.string()),
-  },
+  args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.object({
     status: v.union(
       v.literal('cleared'),
@@ -358,8 +335,8 @@ export const clearResumeSessionToken = internalMutation({
     const matchesPending = session.pendingSessionTokenDigest === tokenDigest;
     if (matchesPending) {
       await ctx.db.patch('guest_sessions', args.sessionId, {
-        pendingSessionTokenDigest: args.restorePendingDigest,
-        pendingSessionTokenPrefix: args.restorePendingPrefix,
+        pendingSessionTokenDigest: undefined,
+        pendingSessionTokenPrefix: undefined,
       });
     }
 

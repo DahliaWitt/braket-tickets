@@ -1095,7 +1095,9 @@ describe('orders', () => {
           totalAmount: 2500,
           termsAccepted: true,
         }),
-      ).rejects.toThrow('on hold in another checkout');
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'HELD_IN_OTHER_CHECKOUT'}),
+      });
 
       // The same session can still replace its own hold (superseded, not
       // double-counted).

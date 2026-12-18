@@ -118,42 +118,29 @@ async function sendCourtesyResumeEmail(
     ]);
     if (!shortWindow.ok || !daily.ok) return;
 
+    // Send first, record second. The new token is written as the session's
+    // pending resume token only after the email went out, so a failed send
+    // never touches the link from an earlier delivered email, and concurrent
+    // failed sends cannot leave an undelivered token in place.
     const resumeSessionToken = generateBearerToken();
-    const preparation = await ctx.runMutation(
+    const sent = await sendSessionResumeEmail(ctx, args, resumeSessionToken);
+    if (!sent) return;
+
+    await Promise.all([
+      rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
+        key: args.email,
+        throws: false,
+      }),
+      rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+        key: args.email,
+        throws: false,
+      }),
+    ]);
+    // 'missing' means the session ended while the email was in flight; its
+    // link was going to be dead either way.
+    await ctx.runMutation(
       internal.guest_sessions.core.prepareResumeSessionToken,
       {sessionId: target._id, sessionToken: resumeSessionToken},
-    );
-    if (preparation.status !== 'prepared') return;
-
-    const sent = await sendSessionResumeEmail(ctx, args, resumeSessionToken);
-    if (sent) {
-      await Promise.all([
-        rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
-          key: args.email,
-          throws: false,
-        }),
-        rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
-          key: args.email,
-          throws: false,
-        }),
-      ]);
-      return;
-    }
-
-    // The new link never reached the buyer: put back the link from any
-    // earlier resume email instead of leaving the session with none.
-    await ctx.runMutation(
-      internal.guest_sessions.core.clearResumeSessionToken,
-      {
-        sessionId: target._id,
-        sessionToken: resumeSessionToken,
-        ...(preparation.previousPendingDigest !== undefined
-          ? {restorePendingDigest: preparation.previousPendingDigest}
-          : {}),
-        ...(preparation.previousPendingPrefix !== undefined
-          ? {restorePendingPrefix: preparation.previousPendingPrefix}
-          : {}),
-      },
     );
   } catch (error) {
     logger.error(

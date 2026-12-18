@@ -611,7 +611,7 @@ describe('guest_sessions', () => {
 
       // The newer link works and the superseded one no longer does.
       expect(firstPrepared).toEqual({status: 'prepared'});
-      expect(secondPrepared).toMatchObject({status: 'prepared'});
+      expect(secondPrepared).toEqual({status: 'prepared'});
       expect(firstResult).toBeNull();
       expect(secondResult?._id).toBe(sessionId);
     });

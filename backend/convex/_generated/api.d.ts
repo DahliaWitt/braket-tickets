@@ -4704,12 +4704,7 @@ export declare const internal: {
       clearResumeSessionToken: FunctionReference<
         "mutation",
         "internal",
-        {
-          restorePendingDigest?: string;
-          restorePendingPrefix?: string;
-          sessionId: Id<"guest_sessions">;
-          sessionToken: string;
-        },
+        { sessionId: Id<"guest_sessions">; sessionToken: string },
         { status: "cleared" | "inactive" | "skipped" }
       >;
       getById: FunctionReference<
@@ -4824,12 +4819,7 @@ export declare const internal: {
         "mutation",
         "internal",
         { sessionId: Id<"guest_sessions">; sessionToken: string },
-        | {
-            previousPendingDigest?: string;
-            previousPendingPrefix?: string;
-            status: "prepared";
-          }
-        | { status: "missing" }
+        { status: "prepared" | "missing" }
       >;
       rotateSessionToken: FunctionReference<
         "mutation",

@@ -63,7 +63,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     expect(redemptions[0].userId).toBeUndefined();
   });
 
-  it('mints a fresh session for a tokenless re-entry even when the resume email fails', async () => {
+  it('mints a fresh session for a tokenless re-entry and attaches the magic link to it', async () => {
     const t = convexTest();
     const email = 'reuse-guest@example.com';
     const existingSessionToken = 'existing-reuse-session-token';
@@ -93,8 +93,9 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       },
     );
 
-    // Break the resume-email path: re-entry must still succeed. The courtesy
-    // email is best-effort and can never block checkout.
+    // No eventId and no open order, so no courtesy email is attempted here
+    // (failed sends are covered in orders/core.test.ts). The broken site URL
+    // only guards against an email path sneaking back into plain re-entry.
     const originalSiteUrl = process.env['SITE_URL'];
     process.env['SITE_URL'] = 'not-a-url';
     let freshSessionToken: string;
@@ -558,7 +559,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     ).resolves.toEqual({sessionToken: 'minted-after-action-limit'});
   });
 
-  it('falls through to initiate when an active session retires before resume preparation or during resume email failure', async () => {
+  it('returns the minted session when the target retires mid-send or the resume email fails', async () => {
     const email = 'race-fallthrough@example.com';
     const existingSession = {
       _id: 'guest_session_1' as Id<'guest_sessions'>,
@@ -644,12 +645,13 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         });
         expect(result.sessionToken).toBeTruthy();
         // initiate mints first; the courtesy email step runs after it and its
-        // failures never surface to the caller.
+        // failures never surface to the caller. A failed send records no
+        // resume token at all (nothing to clear); a sent email records it, and
+        // 'missing' (target retired mid-send) is tolerated.
         expect(guestSessionCalls).toEqual(
-          mode === 'inactive_on_clear'
-            ? [initiate, prepare, clear]
-            : [initiate, prepare],
+          mode === 'inactive_on_clear' ? [initiate] : [initiate, prepare],
         );
+        expect(guestSessionCalls).not.toContain(clear);
       } finally {
         if (originalSiteUrl === undefined) {
           delete process.env['SITE_URL'];
