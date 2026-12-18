@@ -18,6 +18,8 @@ import {ZardSliderHarness} from './slider.component.harness';
       [zStep]="step()"
       [zDisabled]="disabled()"
       [zOrientation]="orientation()"
+      [zValueText]="valueText()"
+      [zAriaLabel]="ariaLabel()"
       (zSlideIndexChange)="onSlide($event)"
     />
   `,
@@ -31,6 +33,8 @@ class TestHostComponent {
   readonly step = signal(1);
   readonly disabled = signal(false);
   readonly orientation = signal<'horizontal' | 'vertical'>('horizontal');
+  readonly valueText = signal<((value: number) => string) | null>(null);
+  readonly ariaLabel = signal<string | null>(null);
 
   readonly slideChanges = signal<number[]>([]);
 
@@ -114,6 +118,28 @@ describe('ZardSliderComponent', () => {
 
     const slider = await loader.getHarness(ZardSliderHarness);
     expect(await slider.getValue()).toBe(25);
+  });
+
+  describe('accessibility', () => {
+    it('announces the value against the maximum by default', async () => {
+      host.value.set(37);
+      await fixture.whenStable();
+
+      const slider = await loader.getHarness(ZardSliderHarness);
+      expect(await slider.getValueText()).toBe('37 of 100');
+      expect(await slider.getAccessibleName()).toBeNull();
+    });
+
+    it('announces the formatted value and name when given', async () => {
+      host.valueText.set((value) => `$${value * 2}`);
+      host.ariaLabel.set('Ticket amount');
+      host.value.set(30);
+      await fixture.whenStable();
+
+      const slider = await loader.getHarness(ZardSliderHarness);
+      expect(await slider.getValueText()).toBe('$60');
+      expect(await slider.getAccessibleName()).toBe('Ticket amount');
+    });
   });
 
   it('should prefer zValue over zDefault when zValue is in range', async () => {
@@ -418,5 +444,36 @@ describe('ZardSliderComponent', () => {
     await fixture.whenStable();
 
     expect(host.slideChanges()).toEqual([25]);
+  });
+
+  it('recalculates thumb percent when zMax changes with an unchanged zValue', async () => {
+    host.min.set(0);
+    host.max.set(100);
+    host.value.set(50);
+    await fixture.whenStable();
+
+    const slider = getSliderComponent();
+    expect(slider.percentValue()).toBe(50);
+
+    host.max.set(200);
+    await fixture.whenStable();
+    expect(slider.percentValue()).toBe(25);
+  });
+
+  it('exposes a single tab stop on the slider role and removes it from tab order when disabled', async () => {
+    await fixture.whenStable();
+
+    const hostEl = fixture.nativeElement as HTMLElement;
+    const tabbables = hostEl.querySelectorAll('[tabindex="0"]');
+    expect(tabbables).toHaveLength(1);
+    expect(tabbables[0].getAttribute('role')).toBe('slider');
+
+    host.disabled.set(true);
+    await fixture.whenStable();
+
+    expect(hostEl.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
+    expect(
+      hostEl.querySelector('[role="slider"]')?.getAttribute('tabindex'),
+    ).toBe('-1');
   });
 });
