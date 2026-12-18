@@ -127,6 +127,14 @@ describe('extractPaymentErrorMessage', () => {
     expect(extractPaymentErrorMessage(new Error(''))).toBe(GENERIC_FALLBACK);
   });
 
+  it('returns the fallback for a redacted production error with a Request ID', () => {
+    const err = new Error(
+      '[CONVEX A(guest_sessions/actions:initiateGuestSession)] [Request ID: abcdef1234567890] Server Error\n  Called by client',
+    );
+
+    expect(extractPaymentErrorMessage(err)).toBe(GENERIC_FALLBACK);
+  });
+
   it('uses a caller-provided fallback for unmappable errors', () => {
     const fallback = 'Could not start guest checkout. Please try again.';
 

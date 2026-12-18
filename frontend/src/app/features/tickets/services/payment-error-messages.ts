@@ -102,7 +102,8 @@ export function extractPaymentErrorMessage(
     !message ||
     message === 'CONVEX_ERROR' ||
     message === 'Error' ||
-    message === 'Server Error'
+    // Unhandled prod errors keep their Request ID after normalization.
+    /^(?:\[Request ID:[^\]]*\]\s*)?Server Error$/.test(message)
   ) {
     return fallback;
   }
