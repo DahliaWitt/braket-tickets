@@ -1,13 +1,5 @@
 # Convex Testing — Agent Instructions
 
-## Before Writing Tests
-
-Load these skills first:
-
-- `.agents/skills/convex-best-practices/SKILL.md`
-- `.agents/skills/convex-functions/SKILL.md`
-- `.agents/skills/convex-security-check/SKILL.md`
-
 ## The Single Source of Truth Principle
 
 Production mutations are the API. Tests must exercise the real API.
