@@ -14,7 +14,7 @@ const BASE_EVENT: EventCardData = {
   soldCount: 118,
   ticketSalesStatus: 'active',
   visibility: 'public',
-  posterUrl: '/waterfallTexture.svg',
+  posterUrl: '/waterfallTexture.webp',
 };
 
 const meta: Meta<EventCardComponent> = {
