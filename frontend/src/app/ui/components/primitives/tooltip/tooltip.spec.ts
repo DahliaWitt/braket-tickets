@@ -3,7 +3,6 @@ import {PortalModule} from '@angular/cdk/portal';
 import {
   ChangeDetectionStrategy,
   Component,
-  provideZonelessChangeDetection,
   type Renderer2,
   signal,
 } from '@angular/core';
@@ -140,7 +139,6 @@ describe('ZardTooltipDirective', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);

@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ReasonDialogComponent} from './reason-dialog.component';
 import {ReasonDialogHarness} from './reason-dialog.harness';
 import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
@@ -15,10 +14,7 @@ describe('ReasonDialogComponent', () => {
   async function createComponent(visibilityLabel: string) {
     await TestBed.configureTestingModule({
       imports: [ReasonDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BRA_MODAL_DATA, useValue: {visibilityLabel}},
-      ],
+      providers: [{provide: BRA_MODAL_DATA, useValue: {visibilityLabel}}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ReasonDialogComponent);
@@ -81,7 +77,6 @@ describe('ReasonDialogHarness', () => {
     await TestBed.configureTestingModule({
       imports: [ReasonDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: BRA_MODAL_DATA,
           useValue: {visibilityLabel: 'VISIBLE TO THE APPLICANT'},

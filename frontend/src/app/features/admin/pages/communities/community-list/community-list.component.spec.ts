@@ -5,11 +5,7 @@ import {Subject} from 'rxjs';
 import {AdminCommunityListComponent} from './community-list.component';
 import {AdminCommunityListComponentHarness} from './community-list.component.harness';
 import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -82,7 +78,6 @@ async function setup() {
   await TestBed.configureTestingModule({
     imports: [AdminCommunityListComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([
         {path: 'admin/communities', component: RouteStubComponent},
         {path: 'community-admin/pending', component: RouteStubComponent},
@@ -125,7 +120,6 @@ async function setupLoading() {
   await TestBed.configureTestingModule({
     imports: [AdminCommunityListComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: CONVEX, useValue: convex},
       {provide: BraDialogService, useValue: loadingDialogMock},
@@ -171,7 +165,6 @@ async function renderEmptyStateTitles(
   await TestBed.configureTestingModule({
     imports: [AdminCommunityListComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: CONVEX, useValue: convex},
       {provide: BraDialogService, useValue: {create: vi.fn()}},

@@ -1,11 +1,6 @@
 import {ComponentHarness, type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
@@ -119,10 +114,7 @@ describe('BraDropdownDirective', () => {
 
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDropdownService, useValue: dropdownService},
-      ],
+      providers: [{provide: BraDropdownService, useValue: dropdownService}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -161,7 +153,6 @@ describe('BraDropdownDirective', () => {
     await TestBed.configureTestingModule({
       imports: [AriaLabelHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDropdownService, useValue: explicitLabelService},
       ],
     }).compileComponents();
@@ -302,10 +293,7 @@ describe('BraDropdownDirective', () => {
 
     await TestBed.configureTestingModule({
       imports: [ExistingIdHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDropdownService, useValue: existingIdService},
-      ],
+      providers: [{provide: BraDropdownService, useValue: existingIdService}],
     }).compileComponents();
 
     const existingIdFixture = TestBed.createComponent(ExistingIdHostComponent);

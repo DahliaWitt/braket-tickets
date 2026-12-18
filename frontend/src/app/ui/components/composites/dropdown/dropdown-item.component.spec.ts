@@ -1,11 +1,6 @@
 import {type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
@@ -48,10 +43,7 @@ describe('BraDropdownMenuItemComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDropdownService, useValue: dropdownService},
-      ],
+      providers: [{provide: BraDropdownService, useValue: dropdownService}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);

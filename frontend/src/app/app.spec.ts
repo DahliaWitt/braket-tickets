@@ -8,7 +8,6 @@ import {
   provideRouter,
   Router,
 } from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {App, isInitialNavigationTerminalEvent} from './app';
 import {AppHarness} from './app.harness';
 import {SeoService} from '@/core/services/seo.service';
@@ -24,7 +23,6 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: 'ready', component: ReadyComponent}]),
         {provide: SeoService, useValue: {init: vi.fn()}},
       ],

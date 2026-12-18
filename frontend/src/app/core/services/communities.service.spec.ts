@@ -3,7 +3,6 @@ import {CommunitiesService} from '@/core/services/communities.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach} from 'vitest';
 import {
   createMockConvexClient,
@@ -35,7 +34,6 @@ describe('CommunitiesService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         CommunitiesService,
         {provide: CONVEX, useValue: convexClientMock},
       ],

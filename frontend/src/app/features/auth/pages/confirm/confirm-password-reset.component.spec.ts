@@ -1,6 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ConfirmPasswordResetComponent} from './confirm-password-reset.component';
 import {ConfirmPasswordResetComponentHarness} from './confirm-password-reset.component.harness';
 import {AuthService} from '@/core/services/auth.service';
@@ -45,7 +44,6 @@ describe('ConfirmPasswordResetComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmPasswordResetComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         provideRouter([]),
@@ -199,7 +197,6 @@ describe('ConfirmPasswordResetComponent', () => {
       await TestBed.configureTestingModule({
         imports: [ConfirmPasswordResetComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: PasswordService, useValue: authServiceMock},
           provideRouter([]),

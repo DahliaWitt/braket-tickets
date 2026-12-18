@@ -1,6 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -210,7 +210,6 @@ async function setup(options?: {
   await TestBed.configureTestingModule({
     imports: [CommunityAdminSettingsComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: CONVEX, useValue: convexMock},
       {provide: BraDialogService, useValue: dialogMock},
@@ -292,7 +291,6 @@ describe('CommunityAdminSettingsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminSettingsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: {create: vi.fn()}},
@@ -1729,7 +1727,6 @@ describe('CommunityAdminSettingsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminSettingsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: dialogMock},

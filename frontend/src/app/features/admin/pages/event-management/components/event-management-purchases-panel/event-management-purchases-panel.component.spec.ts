@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {toast} from 'ngx-sonner';
@@ -74,7 +73,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementPurchasesPanelComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},
         {provide: BraDialogService, useValue: {create: vi.fn()}},

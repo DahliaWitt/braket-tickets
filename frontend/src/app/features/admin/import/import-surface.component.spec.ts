@@ -1,12 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {ImportSurfaceComponent} from './import-surface.component';
 import {ImportSurfaceComponentHarness} from './import-surface.component.harness';
@@ -54,7 +49,6 @@ describe('ImportSurfaceComponent', () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: BrowserPlatformService,
           useValue: {downloadBlob},

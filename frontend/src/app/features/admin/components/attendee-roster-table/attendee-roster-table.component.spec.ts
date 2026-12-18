@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {EVENT_MANAGER_PLUGINS} from '@angular/platform-browser';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -148,7 +147,6 @@ describe('AttendeeRosterTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AttendeeRosterTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: EVENT_MANAGER_PLUGINS,
           useClass: BraDebounceEventManagerPlugin,

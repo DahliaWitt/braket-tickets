@@ -7,7 +7,6 @@ import {
   Router,
   RouterLink,
 } from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {of} from 'rxjs';
 import {UnsubscribeComponent} from './unsubscribe';
 import {UnsubscribeHarness} from './unsubscribe.harness';
@@ -39,7 +38,6 @@ describe('UnsubscribeComponent', () => {
     await TestBed.configureTestingModule({
       imports: [UnsubscribeComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: UnsubscribePreferencesService, useValue: preferencesService},
         {

@@ -1,6 +1,6 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection, signal, computed} from '@angular/core';
+import {signal, computed} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {CheckInComponent} from './check-in.component';
 import {CheckInComponentHarness} from './check-in.component.harness';
@@ -280,7 +280,6 @@ describe('CheckInComponent', () => {
     await TestBed.configureTestingModule({
       imports: [CheckInComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: WEB_HAPTICS_CTOR, useValue: MockWebHaptics},
         {provide: QR_SCANNER_CTOR, useValue: MockQrScanner},
         {provide: AuthService, useValue: authServiceMock},

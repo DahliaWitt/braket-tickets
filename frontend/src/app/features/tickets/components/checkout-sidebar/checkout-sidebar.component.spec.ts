@@ -1,9 +1,5 @@
 import {describe, it, expect, beforeEach, vi} from 'vitest';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {provideRouter, Router} from '@angular/router';
@@ -47,7 +43,6 @@ describe('CheckoutSidebarComponent — logarithmic supporter slider', () => {
     TestBed.configureTestingModule({
       imports: [CheckoutSidebarComponent, CheckoutSidebarRouteStubComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {path: '**', component: CheckoutSidebarRouteStubComponent},
         ]),

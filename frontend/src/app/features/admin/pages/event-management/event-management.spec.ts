@@ -1,6 +1,5 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {By} from '@angular/platform-browser';
 import {ActivatedRoute, convertToParamMap} from '@angular/router';
@@ -439,7 +438,6 @@ describe('EventManagement', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagement],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {
           provide: SettlementExportService,
@@ -511,7 +509,6 @@ describe('EventManagement', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagement],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {
           provide: SettlementExportService,

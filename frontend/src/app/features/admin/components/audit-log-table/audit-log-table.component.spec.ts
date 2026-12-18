@@ -1,6 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {vi} from 'vitest';
 import {
@@ -80,11 +79,7 @@ describe('AuditLogTableComponent', () => {
   const setupComponent = async (mockConvex: MockConvexClient) => {
     await TestBed.configureTestingModule({
       imports: [AuditLogTableComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        {provide: CONVEX, useValue: mockConvex},
-      ],
+      providers: [provideRouter([]), {provide: CONVEX, useValue: mockConvex}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AuditLogTableComponent);
@@ -184,11 +179,7 @@ describe('AuditLogTableComponent', () => {
     const mockConvex = makeMockConvex([]);
     await TestBed.configureTestingModule({
       imports: [AuditLogTableComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        {provide: CONVEX, useValue: mockConvex},
-      ],
+      providers: [provideRouter([]), {provide: CONVEX, useValue: mockConvex}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AuditLogTableComponent);

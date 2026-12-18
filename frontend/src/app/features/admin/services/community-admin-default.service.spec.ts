@@ -1,9 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {
-  provideZonelessChangeDetection,
-  signal,
-  type WritableSignal,
-} from '@angular/core';
+import {signal, type WritableSignal} from '@angular/core';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
@@ -28,7 +24,6 @@ describe('CommunityAdminDefaultService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         CommunityAdminDefaultService,
         {provide: AuthService, useValue: {user: currentUser}},
         {provide: CONVEX, useValue: convexClient},

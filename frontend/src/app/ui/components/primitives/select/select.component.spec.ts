@@ -1,11 +1,6 @@
 import {type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {By, EVENT_MANAGER_PLUGINS} from '@angular/platform-browser';
 import {vi} from 'vitest';
@@ -64,7 +59,6 @@ describe('ZardSelectComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -406,7 +400,6 @@ describe('ZardSelectComponent dropdown Escape propagation', () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         // The `.prevent-with-stop` template modifier is applied by this plugin,
         // so it must be registered for the real keydown binding to fire.
         {

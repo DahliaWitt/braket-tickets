@@ -7,7 +7,6 @@ import {
   type TemplateRef,
   ViewContainerRef,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -69,10 +68,7 @@ describe('BraDialogComponent', () => {
         PortalContentComponent,
         TemplateHostComponent,
       ],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDialogOptions, useFactory: () => options},
-      ],
+      providers: [{provide: BraDialogOptions, useFactory: () => options}],
     }).compileComponents();
   });
 

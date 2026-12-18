@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
@@ -107,10 +106,7 @@ describe('MarketingAnnouncementCardComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [MarketingAnnouncementCardComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: CONVEX, useValue: convexMock},
-      ],
+      providers: [{provide: CONVEX, useValue: convexMock}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(MarketingAnnouncementCardComponent);

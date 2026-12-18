@@ -3,7 +3,6 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {EventCardComponent, type EventCardData} from './event-card.component';
 import {EventCardHarness} from './event-card.harness';
 
@@ -33,7 +32,7 @@ describe('EventCardComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideRouter([]), provideZonelessChangeDetection()],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(TestHostComponent);

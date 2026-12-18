@@ -4,7 +4,6 @@ import {
   inject,
   provideEnvironmentInitializer,
   provideBrowserGlobalErrorListeners,
-  provideZonelessChangeDetection,
 } from '@angular/core';
 import {DOCUMENT, IMAGE_CONFIG, IMAGE_LOADER} from '@angular/common';
 import {provideHttpClient} from '@angular/common/http';
@@ -30,7 +29,6 @@ import {BrowserPlatformService} from './core/services/browser-platform.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideZonelessChangeDetection(),
     provideBrowserGlobalErrorListeners(),
     provideConvex(environment.convexUrl),
     provideConvexAuthFromExisting(AuthService),

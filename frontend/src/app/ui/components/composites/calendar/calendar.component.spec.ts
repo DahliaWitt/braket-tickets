@@ -2,7 +2,6 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
-  provideZonelessChangeDetection,
   signal,
   type WritableSignal,
 } from '@angular/core';
@@ -79,7 +78,6 @@ describe('BraCalendarComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);

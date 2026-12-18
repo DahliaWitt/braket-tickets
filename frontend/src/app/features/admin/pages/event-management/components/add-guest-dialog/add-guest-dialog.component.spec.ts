@@ -1,5 +1,4 @@
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
@@ -21,7 +20,6 @@ describe('AddGuestDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AddGuestDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: data},
       ],

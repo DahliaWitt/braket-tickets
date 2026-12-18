@@ -8,7 +8,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {PublicCommunitiesService} from '@/core/services/public-communities.service';
 import {CONVEX} from 'convex-angular';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {api} from '@convex/_generated/api';
 import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
@@ -148,7 +148,6 @@ async function setup(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -189,7 +188,6 @@ async function setupError(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -225,7 +223,6 @@ async function setupAuthenticatedError() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -274,7 +271,6 @@ async function setupLoading(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -325,7 +321,6 @@ async function setupRelationshipLoading() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -382,7 +377,6 @@ async function setupRelationshipError() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
