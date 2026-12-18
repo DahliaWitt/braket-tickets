@@ -1092,7 +1092,7 @@ export declare const api: {
             guestSessionId?: Id<"guest_sessions">;
             status: "valid" | "used" | "refunded" | "expired";
             tier: string;
-            tierName?: string;
+            tierName: string;
             user?: { email?: string; name?: string };
             userId?: Id<"users">;
           };

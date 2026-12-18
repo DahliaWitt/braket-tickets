@@ -34,8 +34,7 @@ export const checkIn = mutation({
         guestSessionId: v.optional(v.id('guest_sessions')),
         status: ticketStatusValidator,
         tier: ticketTierIdValidator,
-        // Temporary optional during PR 3 bridge so unmigrated frontend specs compile (required again in PR 4).
-        tierName: v.optional(v.string()),
+        tierName: v.string(),
         checkedInAt: v.optional(v.number()),
         checkedInBy: v.optional(v.id('users')),
         event: v.optional(
