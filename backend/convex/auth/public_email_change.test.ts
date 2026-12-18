@@ -312,7 +312,7 @@ describe('Email Change (Better Auth)', () => {
           _creationTime: Date.now(),
           email: 'new-email@example.com',
           emailVerified: true,
-          name: '<b>Profile Sync User</b>',
+          name: '  Profile Sync User  ',
           image: 'https://example.com/new.png',
         },
       } as never);

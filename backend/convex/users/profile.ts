@@ -62,10 +62,7 @@ type UserApplicationRow = {
   } | null;
   isCommunityAdmin?: boolean;
   communityAccessSource?:
-    | 'approved_application'
-    | 'magic_link'
-    | 'direct_member'
-    | 'shared';
+    'approved_application' | 'magic_link' | 'direct_member' | 'shared';
   trustedViaOrganizerName?: string;
 };
 
@@ -194,7 +191,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
 
-    // Security: Sanitize name (strip HTML) at storage boundary.
+    // Trim and length-cap the name. It is stored as typed; sinks escape it.
     const safeName = sanitizeName(args.name);
 
     // SECURITY: Explicit field mapping instead of spread to prevent accidental
