@@ -52,7 +52,6 @@ import {
 import {takeFromQuery} from '../../lib/query_scan';
 import {emailReplyTo} from '../../lib/resend_component';
 import {refundConfirmationTemplate} from '../../email/templates';
-import {logger} from '../../lib/logger';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
