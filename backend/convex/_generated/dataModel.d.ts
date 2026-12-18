@@ -833,6 +833,7 @@ export type DataModel = {
   };
   magic_link_redemption_log: {
     document: {
+      guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       magicLinkId: Id<"magic_links">;
       redeemedAt: number;
@@ -843,6 +844,7 @@ export type DataModel = {
     fieldPaths:
       | "_creationTime"
       | "_id"
+      | "guestEmailLower"
       | "guestSessionId"
       | "magicLinkId"
       | "redeemedAt"
@@ -853,6 +855,11 @@ export type DataModel = {
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_magicLink: ["magicLinkId", "_creationTime"];
       by_magicLink_guest: ["magicLinkId", "guestSessionId", "_creationTime"];
+      by_magicLink_guestEmail: [
+        "magicLinkId",
+        "guestEmailLower",
+        "_creationTime",
+      ];
       by_magicLink_user: ["magicLinkId", "userId", "_creationTime"];
       by_user: ["userId", "_creationTime"];
     };
@@ -1614,6 +1621,12 @@ export type DataModel = {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_event_and_state: ["eventId", "state", "_creationTime"];
+      by_guestEmail_event_state: [
+        "guestEmailLower",
+        "eventId",
+        "state",
+        "_creationTime",
+      ];
       by_owner_guest_event_state: [
         "guestSessionId",
         "eventId",

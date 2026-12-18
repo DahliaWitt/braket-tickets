@@ -1,5 +1,7 @@
 export const PAYMENT_ERROR_CODES = [
   'SESSION_EXPIRED',
+  // No longer thrown: email re-entry now mints a fresh session. Kept so a
+  // frontend talking to a backend deployed before that change still maps it.
   'SESSION_RESUME_REQUIRED',
   'SOLD_OUT',
   'ORDER_NOT_OPEN',

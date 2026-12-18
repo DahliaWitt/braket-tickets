@@ -80,6 +80,17 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // legitimate buyer bouncing between an in-app browser and their real browser
   // can burn several entries in minutes.
   initiateGuestSession: {kind: 'fixed window', rate: 5, period: HOUR},
+  // Courtesy "resume your checkout" email: at most 1 per email per 15 minutes,
+  // so a stranger typing an address cannot repeatedly mail its owner. Over
+  // the limit the email is skipped and checkout continues on a fresh session.
+  // Token bucket (not fixed window): fixed windows start at a random offset,
+  // so two sends could straddle a boundary minutes apart.
+  guestSessionResumeEmail: {
+    kind: 'token bucket',
+    rate: 1,
+    period: 15 * MINUTE,
+    capacity: 1,
+  },
 
   // RBAC: community admin grant/revoke — 10 per admin per minute.
   grantCommunityAdmin: {kind: 'fixed window', rate: 10, period: MINUTE},

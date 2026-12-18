@@ -357,7 +357,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. Guest abandons mid-checkout. Backend captures session state.
-2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked — and, as a best-effort courtesy, emails a resume link tied to the abandoned session.
+2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. If one of the email's active sessions holds an unexpired open order, it also emails a resume link tied to that session as a best-effort courtesy (at most one per email per 15 minutes, `guestSessionResumeEmail` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)).
 3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working; first use promotes it.
 
 **Failure modes**
@@ -368,8 +368,8 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 
 **Cross-session invariants** (one email may hold several concurrent sessions):
 
-- `maxTicketsPerUser` is enforced per email across all its sessions ([lib/orders/open.ts](backend/convex/lib/orders/open.ts)).
-- One magic-link redemption per email across sessions, and a buyer's own redemption never locks them out of a maxed link ([lib/guest_sessions/lifecycle.ts](backend/convex/lib/guest_sessions/lifecycle.ts)).
+- `maxTicketsPerUser` is enforced per email across all its sessions, counting issued tickets plus unexpired open holds from the email's other sessions ([lib/orders/open.ts](backend/convex/lib/orders/open.ts)).
+- One magic-link redemption per email across sessions, and a buyer's own redemption never locks them out of a maxed link ([lib/guest_sessions/lifecycle.ts](backend/convex/lib/guest_sessions/lifecycle.ts)). Guest emails are not verified, so anyone holding a maxed link's token and a redeemer's email can also enter through it; the link token remains the access secret.
 
 **Code anchors**
 

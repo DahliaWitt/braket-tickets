@@ -485,7 +485,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     expect(currentAccepted).toBe(true);
   });
 
-  it('targets an older active session behind a newer converted row and still mints a new session', async () => {
+  it('finds no resume target for sessions without an open order and still mints a new session', async () => {
     const t = convexTest();
     const email = 'reordered-email@example.com';
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -508,6 +508,8 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       convertedToUserId: userId,
     });
 
+    // Neither session holds an open order, so there is nothing to resume and
+    // no courtesy email target.
     const reusable = await t.query(
       internal.guest_sessions.core.getResumeTargetByEmail,
       {
@@ -515,7 +517,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         now: Date.now(),
       },
     );
-    expect(reusable?._id).toBe(activeSessionId);
+    expect(reusable).toBeNull();
 
     // Re-entry on another device mints a concurrent session and leaves the
     // older active one (and its credential) alone.
@@ -533,6 +535,38 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       },
     );
     expect(older?._id).toBe(activeSessionId);
+  });
+
+  it('charges the mint rate limit in initiate unless the action already did', async () => {
+    const t = convexTest();
+    const email = 'mint-limit@example.com';
+    // A token-holding entry skips the action's limit. If the token stops being
+    // reusable before initiate runs, initiate mints a session and must charge
+    // the limit itself (5 per email per hour).
+    for (let i = 0; i < 5; i++) {
+      await t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        existingSessionToken: `stale-token-${i}`,
+        sessionToken: `minted-${i}`,
+      });
+    }
+    await expect(
+      t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        existingSessionToken: 'stale-token-5',
+        sessionToken: 'minted-5',
+      }),
+    ).rejects.toThrow('RateLimited');
+
+    // When the action already charged the limit, initiate does not charge it
+    // a second time.
+    await expect(
+      t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        sessionToken: 'minted-after-action-limit',
+        mintRateLimitApplied: true,
+      }),
+    ).resolves.toEqual({sessionToken: 'minted-after-action-limit'});
   });
 
   it('falls through to initiate when an active session retires before resume preparation or during resume email failure', async () => {

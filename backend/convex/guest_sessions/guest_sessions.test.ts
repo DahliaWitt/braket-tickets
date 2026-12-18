@@ -3,6 +3,7 @@ import {convexTest} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id, Doc} from '../_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
+import {EMAIL_SESSION_SCAN_LIMIT} from '../lib/guest_sessions/lifecycle';
 
 /**
  * Guest Sessions Tests
@@ -168,13 +169,13 @@ describe('guest_sessions', () => {
       expect(result.sessionToken).toBeTruthy();
       expect(result.sessionToken).not.toBe('existing-reuse-session-token');
 
-      // The old session gains a PENDING resume token (courtesy email sent) but
-      // its primary credential is untouched: the original device's checkout
-      // keeps working, and the emailed link promotes on first use.
+      // The old session holds no open order, so it is not a resume target: no
+      // pending resume token, no courtesy email, and its primary credential is
+      // untouched so the original device keeps working.
       const session = await getSession(t, sessionId);
       expect(session!.sessionToken).toBeUndefined();
       expect(session!.sessionTokenDigest).toBeTruthy();
-      expect(session!.pendingSessionTokenDigest).toBeTruthy();
+      expect(session!.pendingSessionTokenDigest).toBeUndefined();
       expect(session!.magicLinkId).toBeUndefined();
 
       const oldSession = await t.query(
@@ -249,6 +250,50 @@ describe('guest_sessions', () => {
           magicLinkToken: token,
         }),
       ).rejects.toThrow('redemption limit');
+    });
+
+    test("finds an email's redemption even when it sits past the session scan cap", async () => {
+      const t = convexTest();
+      const adminId = await createUser(t, 'scan-cap-admin@test.com');
+      const token = `scan-cap-link-${Date.now()}`;
+      const linkId = await createMagicLinkWithConfig(t, {
+        createdBy: adminId,
+        token,
+        maxRedemptions: 1,
+      });
+      const email = 'scan-cap-guest@test.com';
+
+      // Retired sessions accumulate per email. Fill the legacy scan window
+      // (EMAIL_SESSION_SCAN_LIMIT oldest rows) with sessions that never
+      // redeemed the link.
+      for (let i = 0; i < EMAIL_SESSION_SCAN_LIMIT; i++) {
+        await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+          email,
+          sessionToken: `scan-cap-filler-${i}`,
+        });
+      }
+
+      // The redemption lands on a session beyond the scan window.
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        magicLinkToken: token,
+      });
+
+      // The link is now maxed; the same email re-entering must still be
+      // recognised as the redeemer via the email-anchored lookup.
+      const result = await t.action(
+        api.guest_sessions.actions.initiateGuestSession,
+        {email, magicLinkToken: token},
+      );
+      expect(result.sessionToken).toBeTruthy();
+      const redemptions = await t.run(async (ctx) =>
+        ctx.db
+          .query('magic_link_redemption_log')
+          .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
+          .collect(),
+      );
+      expect(redemptions).toHaveLength(1);
+      expect(redemptions[0].guestEmailLower).toBe(email);
     });
 
     test('does not revive an inactivity-expired session when initiating again', async () => {

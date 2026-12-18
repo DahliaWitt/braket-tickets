@@ -4798,6 +4798,7 @@ export declare const internal: {
           email: string;
           existingSessionToken?: string;
           magicLinkToken?: string;
+          mintRateLimitApplied?: boolean;
           sessionToken: string;
         },
         { sessionToken: string }

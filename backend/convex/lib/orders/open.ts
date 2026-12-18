@@ -194,6 +194,39 @@ async function countActiveOwnedTicketsForEvent(
   return count;
 }
 
+/**
+ * Sums the quantities of unexpired open orders that the same guest email holds
+ * for this event through OTHER guest sessions. Re-entering an email mints a
+ * concurrent session, and each session's open order is superseded only for
+ * that session, so without this count two devices could each open a hold up
+ * to `maxTicketsPerUser` and both complete. Bounded by the index scan; real
+ * counts are in the single digits.
+ */
+async function countOtherSessionOpenOrderQuantityForEmail(
+  db: MutationCtx['db'],
+  owner: Extract<OrderOwnerKey, {type: 'guest'}>,
+  emailLower: string,
+  eventId: Id<'events'>,
+  now: number,
+): Promise<number> {
+  const orders = await db
+    .query('ticket_orders')
+    .withIndex('by_guestEmail_event_state', (q) =>
+      q
+        .eq('guestEmailLower', emailLower)
+        .eq('eventId', eventId)
+        .eq('state', 'open'),
+    )
+    .take(50);
+  let quantity = 0;
+  for (const order of orders) {
+    if (order.guestSessionId === owner.guestSessionId) continue;
+    if (order.expiresAt <= now) continue;
+    quantity += order.quantity;
+  }
+  return quantity;
+}
+
 function assertTicketLimit(
   alreadyOwned: number,
   requestedQuantity: number,
@@ -425,7 +458,21 @@ export async function openPrimaryOrderState(
     owner,
     args.eventId,
   );
-  assertTicketLimit(activeTicketCount, args.quantity, maxPerUser);
+  const otherSessionHeldCount =
+    owner.type === 'guest' && args.identity.type === 'guest'
+      ? await countOtherSessionOpenOrderQuantityForEmail(
+          ctx.db,
+          owner,
+          args.identity.email.toLowerCase(),
+          args.eventId,
+          now,
+        )
+      : 0;
+  assertTicketLimit(
+    activeTicketCount + otherSessionHeldCount,
+    args.quantity,
+    maxPerUser,
+  );
 
   const expiresAt = now + ORDER_HOLD_EXPIRATION_MS;
   const connectedAccountId = await resolveOrderConnectedAccountId(

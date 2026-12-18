@@ -130,7 +130,17 @@ export async function initiateGuestSessionHandler(
       },
     );
 
-    if (existingSession && !existingSession.convertedToUserId) {
+    const resumeEmailAllowed =
+      existingSession && !existingSession.convertedToUserId
+        ? (
+            await rateLimiter.limit(ctx, 'guestSessionResumeEmail', {
+              key: email,
+              throws: false,
+            })
+          ).ok
+        : false;
+
+    if (existingSession && resumeEmailAllowed) {
       // The buyer likely has an in-flight checkout in another browser context
       // (e.g. Instagram's in-app browser vs Safari). Email them a resume link
       // for that session as a best-effort courtesy, then continue minting a
@@ -185,5 +195,8 @@ export async function initiateGuestSessionHandler(
     existingSessionToken: args.existingSessionToken,
     magicLinkToken: args.magicLinkToken,
     sessionToken,
+    // Tokenless entries were charged above; token-holding entries were not,
+    // so initiate charges the limit itself if it ends up minting.
+    mintRateLimitApplied: !hasValidExistingSessionToken,
   });
 }

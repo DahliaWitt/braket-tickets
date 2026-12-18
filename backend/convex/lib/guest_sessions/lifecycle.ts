@@ -110,8 +110,12 @@ export async function getActiveGuestSession(
 
 /**
  * Bounded scan cap for sessions sharing one email. Session creation is
- * rate-limited per email and sessions hard-expire after 24h, so real counts
- * stay single-digit; the cap only guards against pathological data.
+ * rate-limited per email, and expired or replaced sessions are deleted unless
+ * a ticket, order, or redemption references them (then retired and kept), so
+ * per-email counts track real purchase history. Callers that must see every
+ * row use an email-anchored index first (tickets.guestEmailLower,
+ * magic_link_redemption_log.guestEmailLower) and this scan only for legacy
+ * rows, which sit on the oldest sessions this ascending scan returns.
  */
 export const EMAIL_SESSION_SCAN_LIMIT = 100;
 
@@ -143,6 +147,21 @@ export async function hasEmailRedeemedMagicLink(
   magicLinkId: Id<'magic_links'>,
   email: string,
 ): Promise<boolean> {
+  // Primary anchor: the redemption's email snapshot, one indexed lookup no
+  // matter how many (retired) sessions the email has accumulated.
+  const byEmail = await db
+    .query('magic_link_redemption_log')
+    .withIndex('by_magicLink_guestEmail', (q) =>
+      q
+        .eq('magicLinkId', magicLinkId)
+        .eq('guestEmailLower', email.toLowerCase()),
+    )
+    .first();
+  if (byEmail) return true;
+
+  // Legacy rows written before guestEmailLower existed: scan the email's
+  // sessions. Those rows sit on the email's oldest sessions, which is the
+  // ascending slice listGuestSessionsByEmail returns.
   const sessions = await listGuestSessionsByEmail(db, email);
   for (const session of sessions) {
     const redemption = await db
@@ -189,6 +208,7 @@ export async function createGuestSession(
     await ctx.db.insert('magic_link_redemption_log', {
       magicLinkId: args.magicLinkId,
       guestSessionId: sessionId,
+      guestEmailLower: args.email.toLowerCase(),
       redeemedAt: now,
     });
   }
@@ -253,6 +273,7 @@ export async function attachMagicLinkTrustToGuestSession(
     await ctx.db.insert('magic_link_redemption_log', {
       magicLinkId,
       guestSessionId: sessionId,
+      guestEmailLower: session.email.toLowerCase(),
       redeemedAt: now,
     });
   }

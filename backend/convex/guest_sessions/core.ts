@@ -18,7 +18,7 @@
  */
 
 import {v} from 'convex/values';
-import type {Id} from '../_generated/dataModel';
+import type {Doc, Id} from '../_generated/dataModel';
 import {
   internalAction,
   internalMutation,
@@ -46,6 +46,7 @@ import {
   migrateOneGuestSessionToUser,
 } from '../lib/guest_sessions/migration';
 import {guestSessionDocValidator} from '../lib/guest_sessions/validators';
+import {rateLimiter} from '../lib/rate_limits';
 import {throwAppError} from '../lib/errors';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 
@@ -93,20 +94,20 @@ export const getResumeTargetByEmail = internalQuery({
 
     const lastTouched = (session: (typeof activeSessions)[number]): number =>
       session.lastActiveAt ?? session._creationTime;
+    const isLiveOpenOrder = (order: Doc<'ticket_orders'>): boolean =>
+      order.state === 'open' && order.expiresAt > args.now;
 
-    let fallback = activeSessions[0];
-    for (const session of activeSessions) {
-      if (lastTouched(session) > lastTouched(fallback)) {
-        fallback = session;
-      }
-    }
-
+    // Only a session holding a live (unexpired) open order has anything to
+    // resume. An empty session is not a target: the fresh session minted for
+    // this device serves the buyer equally well, and mailing a resume link for
+    // an empty session would let anyone trigger mail to any address that has
+    // an active guest session.
     const eventId = args.eventId;
-    let bestWithOpenOrder: (typeof activeSessions)[number] | null = null;
+    let target: (typeof activeSessions)[number] | null = null;
     for (const session of activeSessions) {
-      const hasOpenOrder = eventId
+      const orders = eventId
         ? // Fully indexed on [guestSessionId, eventId, state].
-          (await ctx.db
+          await ctx.db
             .query('ticket_orders')
             .withIndex('by_owner_guest_event_state', (q) =>
               q
@@ -114,28 +115,23 @@ export const getResumeTargetByEmail = internalQuery({
                 .eq('eventId', eventId)
                 .eq('state', 'open'),
             )
-            .first()) !== null
+            .take(20)
         : // No event in context: the index prefix stops at guestSessionId, so
           // read the session's orders (a session holds only a handful) and
           // check state in memory.
-          (
-            await ctx.db
-              .query('ticket_orders')
-              .withIndex('by_owner_guest_event_state', (q) =>
-                q.eq('guestSessionId', session._id),
-              )
-              .take(50)
-          ).some((order) => order.state === 'open');
-      if (!hasOpenOrder) continue;
-      if (
-        bestWithOpenOrder === null ||
-        lastTouched(session) > lastTouched(bestWithOpenOrder)
-      ) {
-        bestWithOpenOrder = session;
+          await ctx.db
+            .query('ticket_orders')
+            .withIndex('by_owner_guest_event_state', (q) =>
+              q.eq('guestSessionId', session._id),
+            )
+            .take(50);
+      if (!orders.some(isLiveOpenOrder)) continue;
+      if (target === null || lastTouched(session) > lastTouched(target)) {
+        target = session;
       }
     }
 
-    return bestWithOpenOrder ?? fallback;
+    return target;
   },
 });
 
@@ -153,6 +149,14 @@ export const initiate = internalMutation({
     existingSessionToken: v.optional(v.string()),
     magicLinkToken: v.optional(v.string()),
     sessionToken: v.string(),
+    /**
+     * True when the calling action already charged the `initiateGuestSession`
+     * limit for this entry. The action skips the limit for callers holding a
+     * valid session token; if that token stops being reusable before this
+     * mutation runs, minting must still be limited, so the limit is charged
+     * here unless the action says it already was.
+     */
+    mintRateLimitApplied: v.optional(v.boolean()),
   },
   returns: v.object({
     sessionToken: v.string(),
@@ -176,7 +180,9 @@ export const initiate = internalMutation({
         // The redemption cap is already accounted for by this email's earlier
         // redemption, and createGuestSession will not burn another. A buyer's
         // own redemption must never lock them out of re-entering their email
-        // on a new device via the same link.
+        // on a new device via the same link. Guest emails are unverified, so
+        // anyone holding this link's token and a redeemer's email can enter
+        // too; the link token stays the access secret (docs/cujs.md).
         magicLinkId = link._id;
       } else {
         const validation = await validateMagicLinkToken(ctx.db, {
@@ -243,6 +249,13 @@ export const initiate = internalMutation({
     // redemption dedup (lib/guest_sessions/lifecycle.ts). Active sessions stay
     // untouched (another device may be mid-checkout); only inactive unretired
     // rows are retired here as hygiene, and the cleanup cron handles the rest.
+    if (args.mintRateLimitApplied !== true) {
+      await rateLimiter.limit(ctx, 'initiateGuestSession', {
+        key: email,
+        throws: true,
+      });
+    }
+
     const unretiredSessions = await loadUnretiredGuestSessionsByEmail(
       ctx,
       email,

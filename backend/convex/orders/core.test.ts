@@ -498,6 +498,66 @@ describe('orders', () => {
     expect(newerSession?.pendingSessionTokenDigest).toBeUndefined();
   });
 
+  it('sends at most one courtesy resume email per email per 15 minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-throttle-guest@example.com';
+      const withCart = await createGuestSession(t, email);
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: withCart.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
+
+      const clearPendingResumeToken = async () =>
+        t.run(async (ctx) => {
+          /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- resetting the pending digest so the next prepare is observable */
+          await ctx.db.patch('guest_sessions', withCart.sessionId, {
+            pendingSessionTokenDigest: undefined,
+          });
+          /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+        });
+      const pendingDigest = async () =>
+        (
+          await t.run(async (ctx) =>
+            ctx.db.get('guest_sessions', withCart.sessionId),
+          )
+        )?.pendingSessionTokenDigest;
+
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      expect(await pendingDigest()).toBeTruthy();
+
+      // A second tokenless entry 5 minutes later is over the courtesy-email
+      // limit: no resume token is prepared and no email goes out.
+      await clearPendingResumeToken();
+      vi.setSystemTime(new Date('2030-01-01T00:05:00.000Z'));
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      expect(await pendingDigest()).toBeUndefined();
+
+      // After the window the courtesy email is allowed again.
+      vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
+      await t.action(api.guest_sessions.actions.initiateGuestSession, {
+        email,
+        eventId,
+      });
+      expect(await pendingDigest()).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('resume targeting ignores an open order belonging to a different event', async () => {
     const t = convexTest();
     const {eventId: targetEventId} = await createEventWithInventory(t, {
@@ -537,8 +597,9 @@ describe('orders', () => {
       eventId: targetEventId,
     });
 
-    // No session holds an open order for the target event, so targeting falls
-    // back to most-recently-active rather than the unrelated cart.
+    // No session holds an open order for the target event, so there is
+    // nothing to resume: neither the unrelated cart nor the newer empty
+    // session gets a resume token (and no courtesy email is sent).
     const [cartSession, newerSession] = await t.run(async (ctx) =>
       Promise.all([
         ctx.db.get('guest_sessions', otherEventCart.sessionId),
@@ -546,7 +607,7 @@ describe('orders', () => {
       ]),
     );
     expect(cartSession?.pendingSessionTokenDigest).toBeUndefined();
-    expect(newerSession?.pendingSessionTokenDigest).toBeTruthy();
+    expect(newerSession?.pendingSessionTokenDigest).toBeUndefined();
   });
 
   it('late settlement after guest-session cleanup still anchors the ticket to the buyer email', async () => {
@@ -918,6 +979,93 @@ describe('orders', () => {
       ctx.db.get('event_inventory', inventoryId),
     );
     expect(inventory?.soldCount).toBe(3);
+  });
+
+  it("counts open holds from the same email's other guest sessions against the cap", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t, {
+        maxTicketsPerUser: 2,
+      });
+      const email = 'concurrent-holds-guest@example.com';
+      // Two concurrent sessions for one email (re-entry on a second device).
+      const first = await createGuestSession(t, email);
+      const second = await createGuestSession(t, email);
+
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: first.sessionToken,
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+        termsAccepted: true,
+      });
+
+      // Neither order has completed, but the first session already holds the
+      // whole cap: the second session must not open another hold.
+      await expect(
+        t.mutation(api.orders.core.openForGuest, {
+          sessionToken: second.sessionToken,
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+          termsAccepted: true,
+        }),
+      ).rejects.toThrow('Maximum 2 tickets per user');
+
+      // The same session can still replace its own hold (superseded, not
+      // double-counted).
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: first.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: second.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+      });
+
+      // Once the first session's hold expires it stops counting.
+      vi.setSystemTime(new Date('2030-01-01T02:00:00.000Z'));
+      await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: second.sessionToken,
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+        termsAccepted: true,
+      });
+
+      const openOrders = await t.run(async (ctx) =>
+        ctx.db
+          .query('ticket_orders')
+          .withIndex('by_guestEmail_event_state', (q) =>
+            q
+              .eq('guestEmailLower', email)
+              .eq('eventId', eventId)
+              .eq('state', 'open'),
+          )
+          .collect(),
+      );
+      const unexpired = openOrders.filter(
+        (order) => order.expiresAt > Date.now(),
+      );
+      expect(unexpired).toHaveLength(1);
+      expect(unexpired[0].guestSessionId).toBe(second.sessionId);
+      expect(unexpired[0].quantity).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('per-email cap survives retirement of the ticketed session that bought the tickets', async () => {
