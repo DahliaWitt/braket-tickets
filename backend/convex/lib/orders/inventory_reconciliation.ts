@@ -1,14 +1,9 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
-import {throwOrderError} from './access';
 import {requireEventWithInventory} from './inventory';
 
 type InventoryReconciliationReadCtx = {
   db: QueryCtx['db'] | MutationCtx['db'];
-};
-
-type InventoryReconciliationWriteCtx = {
-  db: MutationCtx['db'];
 };
 
 export type InventoryHoldReconciliation = {
@@ -63,43 +58,5 @@ export async function getPrimaryHeldInventoryReconciliation(
     storedHeldCount: inventory.heldCount,
     openPrimaryHeldCount,
     drift: inventory.heldCount - openPrimaryHeldCount,
-  };
-}
-
-export async function repairPrimaryHeldInventoryCount(
-  ctx: InventoryReconciliationWriteCtx,
-  args: {
-    eventId: Id<'events'>;
-    expectedStoredHeldCount?: number;
-  },
-): Promise<InventoryHoldReconciliation & {repaired: boolean}> {
-  const reconciliation = await getPrimaryHeldInventoryReconciliation(
-    ctx,
-    args.eventId,
-  );
-
-  if (
-    args.expectedStoredHeldCount !== undefined &&
-    args.expectedStoredHeldCount !== reconciliation.storedHeldCount
-  ) {
-    throwOrderError(
-      'INVALID_STATE',
-      'Stored held count changed before inventory repair',
-    );
-  }
-
-  if (reconciliation.drift === 0) {
-    return {...reconciliation, repaired: false};
-  }
-
-  await ctx.db.patch('event_inventory', reconciliation.inventoryId, {
-    heldCount: reconciliation.openPrimaryHeldCount,
-  });
-
-  return {
-    ...reconciliation,
-    storedHeldCount: reconciliation.openPrimaryHeldCount,
-    drift: 0,
-    repaired: true,
   };
 }

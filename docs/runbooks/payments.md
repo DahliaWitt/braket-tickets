@@ -98,11 +98,7 @@ pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}
 pnpm convex run --prod orders/core:getHeldInventoryReconciliation '{"eventId":"<event_id>"}'
 ```
 
-Only repair after confirming `openPrimaryHeldCount` is the intended held count and passing the current stored value as a guard:
-
-```bash
-pnpm convex run --prod orders/core:repairHeldInventoryCount '{"eventId":"<event_id>","expectedStoredHeldCount":<current_held_count>}'
-```
+The check is read-only. `drift` is `storedHeldCount - openPrimaryHeldCount`. Every `heldCount` change runs in the same Convex transaction as the order change that causes it, so a non-zero `drift` means a code bug. There is no repair command. Recovery is a code fix for the bug plus a one-off migration that corrects the affected `event_inventory` rows.
 
 ---
 
