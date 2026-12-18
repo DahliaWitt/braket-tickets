@@ -37,6 +37,15 @@ describe('escapeCsvValue', () => {
       // Leading =, and a comma → apostrophe lands inside the quoted cell.
       expect(escapeCsvValue('=1,2')).toBe('"\'=1,2"');
     });
+
+    it('prefixes formula markers preceded by leading whitespace', () => {
+      expect(escapeCsvValue(' =HYPERLINK("http://evil")')).toBe(
+        '"\' =HYPERLINK(""http://evil"")"',
+      );
+      expect(escapeCsvValue('  +1+1')).toBe("'  +1+1");
+      expect(escapeCsvValue('\n-2')).toBe('"\'\n-2"');
+      expect(escapeCsvValue('  @SUM(A1:A2)')).toBe("'  @SUM(A1:A2)");
+    });
   });
 
   describe('structural escaping (unchanged behavior)', () => {

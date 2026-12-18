@@ -1,4 +1,5 @@
 import type {EventVisibility} from '../domain/event-visibility';
+import type {TicketTierPricing} from '../domain/ticket-tier';
 
 export interface BuyerPricingInput {
   price: number;
@@ -13,10 +14,7 @@ export interface BuyerPricingInput {
 }
 
 export type BuyerPricingKind =
-  | 'regular'
-  | 'sliding_scale'
-  | 'resale'
-  | 'sign_in_required';
+  'regular' | 'sliding_scale' | 'resale' | 'sign_in_required';
 
 export interface BuyerPricingSummary {
   kind: BuyerPricingKind;
@@ -41,6 +39,63 @@ const USD_FORMATTER = new Intl.NumberFormat('en-US', {
 
 export function formatUsdCents(cents: number): string {
   return USD_FORMATTER.format(cents / 100);
+}
+
+/**
+ * Price copy for one tier: "$25" for a fixed price, "$15-$40" for a bounded
+ * range, and "From $25" for a range with no maximum.
+ */
+export function formatTicketTierPrice(pricing: TicketTierPricing): string {
+  if (pricing.kind === 'fixed') {
+    return formatUsdCents(pricing.priceCents);
+  }
+  if (pricing.maxCents === undefined) {
+    return `From ${formatUsdCents(pricing.minCents)}`;
+  }
+  return `${formatUsdCents(pricing.minCents)}-${formatUsdCents(pricing.maxCents)}`;
+}
+
+const USD_CENTS_FORMATTER = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+});
+
+const FREE_PRICE_TEXT = 'Free';
+
+export interface TicketTierPriceColumn {
+  /** Main price text: "$25.00", "$60.00", "Free", or "Sliding Scale". */
+  text: string;
+  /** Small label under it: "min", "or more", the range ("$20-$100"), or `null`. */
+  label: string | null;
+}
+
+/**
+ * Price column of a tier option at checkout and in the organizer's buyer
+ * preview: a fixed price, the minimum of an open-ended range marked "min", or
+ * "Sliding Scale" with the range beneath it. $0 reads "Free" either way, with
+ * "or more" under an open-ended range that starts there.
+ */
+export function getTicketTierPriceColumn(
+  pricing: TicketTierPricing,
+): TicketTierPriceColumn {
+  if (pricing.kind === 'fixed') {
+    return {
+      text:
+        pricing.priceCents === 0
+          ? FREE_PRICE_TEXT
+          : USD_CENTS_FORMATTER.format(pricing.priceCents / 100),
+      label: null,
+    };
+  }
+  if (pricing.maxCents === undefined) {
+    return pricing.minCents === 0
+      ? {text: FREE_PRICE_TEXT, label: 'or more'}
+      : {
+          text: USD_CENTS_FORMATTER.format(pricing.minCents / 100),
+          label: 'min',
+        };
+  }
+  return {text: 'Sliding Scale', label: formatTicketTierPrice(pricing)};
 }
 
 /**

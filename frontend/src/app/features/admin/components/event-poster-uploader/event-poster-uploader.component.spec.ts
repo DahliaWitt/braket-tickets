@@ -19,6 +19,7 @@ import {EventPosterUploaderHarness} from './event-poster-uploader.component.harn
     <app-event-poster-uploader
       [currentPosterUrl]="currentPosterUrl()"
       [uploadProgress]="uploadProgress()"
+      [layout]="layout()"
       (fileChanged)="onFileChanged($event)"
     />
   `,
@@ -26,6 +27,7 @@ import {EventPosterUploaderHarness} from './event-poster-uploader.component.harn
 class TestHostComponent {
   readonly currentPosterUrl = signal<string | null>(null);
   readonly uploadProgress = signal<number | null>(null);
+  readonly layout = signal<'default' | 'compact'>('default');
   lastEmittedFile: File | null = undefined!;
 
   onFileChanged(file: File | null): void {
@@ -41,6 +43,7 @@ async function setup(
   options: {
     currentPosterUrl?: string | null;
     uploadProgress?: number | null;
+    layout?: 'default' | 'compact';
   } = {},
 ): Promise<{
   fixture: ComponentFixture<TestHostComponent>;
@@ -56,6 +59,7 @@ async function setup(
   const host = fixture.componentInstance;
   host.currentPosterUrl.set(options.currentPosterUrl ?? null);
   host.uploadProgress.set(options.uploadProgress ?? null);
+  host.layout.set(options.layout ?? 'default');
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -425,6 +429,54 @@ describe('EventPosterUploaderComponent', () => {
 
       expect(host.lastEmittedFile).toBeUndefined();
       vi.restoreAllMocks();
+    });
+  });
+
+  describe('layout', () => {
+    function pick(component: EventPosterUploaderComponent, name: string) {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+      const file = new File(['data'], name, {type: 'image/jpeg'});
+      component.onFileChange({
+        target: {files: [file]},
+      } as unknown as globalThis.Event);
+    }
+
+    it('shows "no file selected" in the default layout', async () => {
+      const {harness} = await setup();
+      expect(await harness.isCompact()).toBe(false);
+      expect(await harness.getFileName()).toBe('no file selected');
+    });
+
+    it('compact shows no file name until one is picked', async () => {
+      const {harness} = await setup({layout: 'compact'});
+      expect(await harness.isCompact()).toBe(true);
+      expect(await harness.getFileName()).toBeNull();
+      expect(await harness.hasClearButton()).toBe(false);
+    });
+
+    it('compact shows the picked name and cancel, and cancel clears it', async () => {
+      const {fixture, harness, host, component} = await setup({
+        layout: 'compact',
+      });
+      pick(component, 'flyer.jpg');
+      await fixture.whenStable();
+
+      expect(await harness.getFileName()).toBe('flyer.jpg');
+      expect(await harness.hasPreviewImage()).toBe(true);
+      await harness.clickClear();
+      expect(host.lastEmittedFile).toBeNull();
+      expect(await harness.getFileName()).toBeNull();
+      vi.restoreAllMocks();
+    });
+
+    it('compact keeps the zone as the one labelled file control', async () => {
+      const {harness} = await setup({layout: 'compact'});
+      expect(await harness.getFileInputAriaLabel()).toBe(
+        'Upload event poster — click or drag an image here',
+      );
+      await harness.focusFileInput();
+      expect(await harness.isFileInputFocused()).toBe(true);
     });
   });
 });
