@@ -1,7 +1,6 @@
 import {describe, it, expect} from 'vitest';
 import {getAppErrorMessage} from './errors';
 import {
-  stripHtmlTags,
   sanitizeName,
   validateStringLength,
   validateArrayField,
@@ -24,44 +23,6 @@ function expectValidationMessage(fn: () => void, message: string): void {
   expect(getAppErrorMessage(caught)).toContain(message);
 }
 
-describe('stripHtmlTags', () => {
-  it('removes script tags', () => {
-    expect(stripHtmlTags('<script>alert(1)</script>')).toBe('alert(1)');
-  });
-
-  it('removes nested HTML tags', () => {
-    expect(stripHtmlTags('<b><i>bold italic</i></b>')).toBe('bold italic');
-  });
-
-  it('removes self-closing tags', () => {
-    expect(stripHtmlTags('before<br/>after')).toBe('beforeafter');
-  });
-
-  it('removes tags with attributes', () => {
-    expect(stripHtmlTags('<a href="http://evil.com">click</a>')).toBe('click');
-  });
-
-  it('trims whitespace', () => {
-    expect(stripHtmlTags('  hello  ')).toBe('hello');
-  });
-
-  it('handles string with no HTML', () => {
-    expect(stripHtmlTags('Alice Smith')).toBe('Alice Smith');
-  });
-
-  it('handles empty string', () => {
-    expect(stripHtmlTags('')).toBe('');
-  });
-
-  it('removes img/onerror XSS vector', () => {
-    expect(stripHtmlTags('<img src=x onerror=alert(1)>')).toBe('');
-  });
-
-  it('preserves angle brackets in non-tag contexts', () => {
-    expect(stripHtmlTags('5 > 3 and 2 < 4')).toBe('5 > 3 and 2 < 4');
-  });
-});
-
 describe('sanitizeName', () => {
   it('returns undefined for undefined input', () => {
     expect(sanitizeName(undefined)).toBeUndefined();
@@ -71,22 +32,22 @@ describe('sanitizeName', () => {
     expect(sanitizeName('')).toBeUndefined();
   });
 
-  it('returns undefined when only HTML tags (empty after strip)', () => {
-    expect(sanitizeName('<script></script>')).toBeUndefined();
-  });
-
-  it('strips HTML and returns clean name', () => {
-    expect(sanitizeName('<b>Alice</b>')).toBe('Alice');
-  });
-
-  it('strips XSS payload from name', () => {
-    expect(sanitizeName('<script>alert(1)</script>')).toBe('alert(1)');
+  it('stores markup as typed instead of stripping it', () => {
+    // Names are plain text; sinks escape on output (see sanitizeName docs).
+    expect(sanitizeName('<b>Alice</b>')).toBe('<b>Alice</b>');
+    expect(sanitizeName('Bob <bob@example.com>')).toBe('Bob <bob@example.com>');
+    expect(sanitizeName('Ana <3')).toBe('Ana <3');
   });
 
   it('truncates to MAX_NAME_LENGTH', () => {
     const longName = 'A'.repeat(200);
     const result = sanitizeName(longName);
     expect(result).toHaveLength(MAX_NAME_LENGTH);
+  });
+
+  it('does not split a surrogate pair when truncating', () => {
+    const result = sanitizeName('A'.repeat(MAX_NAME_LENGTH - 1) + '😀😀');
+    expect(result).toBe('A'.repeat(MAX_NAME_LENGTH - 1) + '😀');
   });
 
   it('preserves normal names unchanged', () => {
