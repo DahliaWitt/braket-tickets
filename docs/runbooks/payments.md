@@ -247,6 +247,122 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
 
+### Buyer refund confirmation email
+
+Refunds applied through `applyExternalRefundHandler` in
+[orders/\_impl/core_handlers.ts](../../backend/convex/orders/_impl/core_handlers.ts)
+send the buyer a confirmation. That covers admin refunds (standard,
+force-all, single ticket), zero-dollar free-ticket cancellations, and
+external Stripe-dashboard refunds reconciled by the `charge.refunded`
+webhook. Late-invalid auto-refunds (`orders/core:markLateInvalidRefunded`)
+do not go through this handler and send no refund confirmation.
+
+- Each Stripe refund gets one money email. Its amount is the money that refund
+  newly recorded on the order's ledger (`order_financial_events`, one
+  `payment_refunded` row per Stripe refund id), not a difference of Stripe's
+  cumulative `amount_refunded`. It also reports the tickets that
+  application cancelled. Consequences:
+  - Webhooks can arrive in any order, and admin actions snapshot the
+    refunded total before refunding. Every refund's money is still
+    confirmed once, with its own amount.
+  - Two partial refunds produce two money emails. When the later refund's
+    webhook arrives first, its email also reports every ticket its
+    cumulative total cancels; the earlier refund's email then reports only
+    its money.
+  - Webhook redeliveries, action retries, and an admin refund's own webhook
+    echo record no new ledger row, so they send nothing unless they cancel
+    tickets. This holds for as long as Stripe redelivers.
+  - An application that cancels tickets without recording new money (a
+    force refund whose echo landed first, or an echo whose cumulative total
+    covers a refund the ledger has not seen yet) sends an extra ticket-only
+    email.
+    It uses the cancellation subject and heading described below for free
+    orders, and its copy says the cancellation sent no additional money. It
+    does not claim an earlier refund was confirmed, because that email may
+    predate this feature or still be parked for retry.
+- When tickets stay on the order, the email says how many of the buyer's
+  tickets were cancelled and how many are still valid. Checked-in tickets are
+  never called valid.
+- The refund subject says full (not partial) once no active ticket remains on the
+  order. Paid orders also count as full once the refunded total (the higher
+  of Stripe's cumulative total and the ledger total) reaches the order
+  amount, even if a checked-in ticket survives. The ticket test covers
+  resellers, whose kept resale fee means the money never reaches the order
+  amount. The body only says "Your order is now fully refunded" when the
+  money really is all back, so a reseller's last-ticket refund omits it.
+- Delivery uses `source: 'refund'` with a
+  `sourceId: {orderId}:{refundKey}-tickets-{N}` discriminator. `refundKey`
+  is the Stripe refund id, or `zero-ledger-{L}` when there is none (L is the
+  ledger refunded total in cents after the application). N is the order's
+  refunded-ticket count after the application. A
+  same-refund application that cancels additional tickets (a force refund
+  whose echo landed first) gets a distinct N and sends corrective copy.
+- An `emailDedup` row keyed
+  `refund-confirmation-{orderId}-{refundKey}-tickets-{N}` also
+  guards against concurrent duplicates. Those rows are pruned after 24
+  hours by the `cleanup stale email dedup keys` cron; the ledger is what
+  prevents repeats after that.
+- Email problems never block or roll back refund state:
+  - A missing recipient, missing event, or render error is logged under the
+    `payments` scope and the email is not sent. It is not retried, and no
+    later application re-sends it, because that refund's money is already
+    on the ledger.
+  - An enqueue error releases the just-inserted dedup row in the same
+    transaction and parks the rendered email in the
+    `refundConfirmationRetries` table.
+  - Delivery failures after a successful enqueue are recorded in
+    `emailDeliveryFailures` with `source === 'refund'` and use the critical
+    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+- Parked emails are re-sent by the `retry pending refund confirmations`
+  cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
+  `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,
+  re-checks each row's original dedup key, and deletes each row once it
+  enqueues.
+- A parked row stops being retried automatically once `attempts` reaches
+  `REFUND_CONFIRMATION_MAX_ATTEMPTS` in
+  [lib/orders/refund_confirmation.ts](../../backend/convex/lib/orders/refund_confirmation.ts).
+  The cron then logs `Refund confirmation retries exhausted; operator action
+required` under the `payments` scope. To recover:
+  1. Check the row's `lastError` and fix the cause.
+  2. Force one retry by passing the row's `_id` as `retryId` to
+     `orders/refund_confirmation_retries:retryPendingRefundConfirmations`:
+
+     ```bash
+     pnpm convex run --prod orders/refund_confirmation_retries:retryPendingRefundConfirmations '{"retryId":"<refundConfirmationRetries_id>"}'
+     ```
+
+  3. Exhausted rows keep the recipient address and rendered email. The
+     `cleanup exhausted refund confirmation retries` cron (daily; it pages
+     through rows 100 at a time, rescheduling itself until done) deletes rows
+     whose attempts are exhausted and whose `lastFailedAt` is more than 30
+     days old, so a forced retry must happen within that window.
+- Money-only refunds that match an in-flight resale seller payout send no
+  email.
+  - In-flight payouts are `completed` listings on the order's tickets whose
+    `sellerRefundState` is `pending` or `retrying`. Each Stripe refund is
+    matched on its own amount against a single listing's
+    `sellerRefundAmountCents`.
+  - Seller proceeds are paid as a Stripe refund against the seller's
+    original order. This rule keeps the seller from receiving a "refund"
+    confirmation for a successful sale when the webhook races ahead of the
+    resale settlement. When the settlement records the payout first, the
+    webhook finds the ledger row already there and sends nothing.
+  - Genuine refunds still email normally on orders whose resale payouts are
+    settled (`completed`) or `failed`, and so do refunds that cancel tickets.
+  - A genuine money-only refund that happens to equal an in-flight payout
+    amount is also suppressed. A payout marked `failed` whose Stripe refund
+    actually went through would email the seller.
+- Free orders, and paid-order applications that recorded no new money, get
+  cancellation framing instead of refund framing: subject
+  `Your ticket(s) for {event} was/were cancelled` and heading
+  `Ticket(s) cancelled`. When other tickets stay on the order, the subject
+  is `{N} of your tickets for {event} was/were cancelled` and the heading
+  `{N} ticket(s) cancelled`. Free orders also carry no refund vocabulary anywhere
+  in the message. No money moved, so a "refund" subject would read like a
+  billing error; the email's job is telling the holder their entry
+  credential no longer works. Delivery still flows through the same
+  `source: 'refund'` pipeline and dedup keys.
+
 ---
 
 ## Reconcile revenue

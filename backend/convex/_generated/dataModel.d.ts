@@ -366,7 +366,8 @@ export type DataModel = {
         | "payout"
         | "resale_available"
         | "auth"
-        | "resale_sold";
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveries">;
       _creationTime: number;
@@ -413,7 +414,8 @@ export type DataModel = {
         | "payout"
         | "resale_available"
         | "auth"
-        | "resale_sold";
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveryFailures">;
       _creationTime: number;
@@ -1395,6 +1397,42 @@ export type DataModel = {
       by_idempotencyKey: ["idempotencyKey", "_creationTime"];
       by_status_and_createdAt: ["status", "createdAt", "_creationTime"];
       by_stripePayoutId: ["stripePayoutId", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
+  refundConfirmationRetries: {
+    document: {
+      attempts: number;
+      dedupKey: string;
+      html: string;
+      lastError: string;
+      lastFailedAt: number;
+      orderId: Id<"ticket_orders">;
+      recipient: string;
+      sourceId: string;
+      subject: string;
+      _id: Id<"refundConfirmationRetries">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "attempts"
+      | "dedupKey"
+      | "html"
+      | "lastError"
+      | "lastFailedAt"
+      | "orderId"
+      | "recipient"
+      | "sourceId"
+      | "subject";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_attempts: ["attempts", "_creationTime"];
+      by_dedupKey: ["dedupKey", "_creationTime"];
+      by_lastFailedAt: ["lastFailedAt", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
