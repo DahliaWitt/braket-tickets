@@ -199,6 +199,32 @@ describe('sanitize on cyclic and hostile values', () => {
     expect(sanitize(proxy)).toBe(UNSANITIZABLE_VALUE);
   });
 
+  it('marks only the bad element of an array, Map, or Set', () => {
+    const {proxy, revoke} = Proxy.revocable({}, {});
+    revoke();
+
+    expect(sanitize(['kept', proxy])).toEqual(['kept', UNSANITIZABLE_VALUE]);
+    expect(sanitize(new Map([['k', proxy]]))).toEqual(
+      new Map([['k', UNSANITIZABLE_VALUE]]),
+    );
+    expect(sanitize(new Set(['kept', proxy]))).toEqual(
+      new Set(['kept', UNSANITIZABLE_VALUE]),
+    );
+  });
+
+  it('keeps an Error whose message is not a string', () => {
+    const error = Object.assign(new Error(), {
+      message: {detail: 'mail me at someone@example.com'},
+      code: 42,
+    });
+
+    const sanitized = sanitize(error);
+
+    expect(sanitized).toBeInstanceOf(Error);
+    expect(sanitized.message).toEqual({detail: `mail me at ${REDACTED_VALUE}`});
+    expect(sanitized).toMatchObject({code: 42});
+  });
+
   it('does not mutate the original cyclic value', () => {
     const node: Record<string, unknown> = {token: 'abcdefgh12345678'};
     node['self'] = node;
