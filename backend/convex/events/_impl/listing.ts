@@ -29,14 +29,14 @@ export async function loadCanonicalListAvailability(
 ): Promise<Map<Id<'events'>, PublicEventAvailabilitySummary>> {
   const results = await Promise.all(
     events.map(async (event) => {
-      const inventory = await calculateEventInventory(
-        db,
-        event._id,
-        event.totalTickets,
-      );
+      const inventory = await calculateEventInventory(db, event._id);
       return [
         event._id,
-        {soldCount: inventory.soldCount, isSoldOut: inventory.remaining === 0},
+        {
+          soldCount: inventory.soldCount,
+          isSoldOut: inventory.remaining === 0,
+          soldOutTierIds: inventory.soldOutTierIds,
+        },
       ] as const;
     }),
   );

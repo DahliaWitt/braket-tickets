@@ -3,6 +3,9 @@ import {components, internal} from './_generated/api';
 import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
+import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
+import {validateTicketTiers} from '@shared/domain/ticket-tier';
+import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
 
 export const migrations = new Migrations<DataModel>(components.migrations);
 
@@ -172,6 +175,70 @@ export const backfillEventBroadcastDeliveries = migrations.define({
     return {};
   },
 });
+
+/**
+ * Moves events from the hardcoded pricing columns (`price`, sliding scale,
+ * supporter default) to `ticketTiers`, then drops those columns. The derived
+ * tiers reuse the ids 'regular' / 'notaflof' / 'supporter' that existing
+ * orders and tickets already store, so those tables need no migration.
+ * Idempotent. Until it has run, reads fall back to the same derivation
+ * (`resolveEventTicketTiers`), so buyers see the same tiers before and after.
+ */
+export const backfillEventTicketTiers = migrations.define({
+  table: 'events',
+  migrateOne: (_ctx, event) => {
+    const hasLegacyPricing =
+      event.price !== undefined ||
+      event.slidingScaleEnabled !== undefined ||
+      event.slidingScaleMin !== undefined ||
+      event.slidingScaleMax !== undefined ||
+      event.supporterDefaultPrice !== undefined;
+    if (event.ticketTiers !== undefined && !hasLegacyPricing) return {};
+
+    const ticketTiers = resolveEventTicketTiers(event);
+    const validationError = validateTicketTiers(ticketTiers);
+    if (validationError) {
+      throw new Error(
+        `Derived invalid ticketTiers for event ${event._id}: ${validationError.message}`,
+      );
+    }
+
+    return {
+      ticketTiers,
+      price: undefined,
+      slidingScaleEnabled: undefined,
+      slidingScaleMin: undefined,
+      slidingScaleMax: undefined,
+      supporterDefaultPrice: undefined,
+    };
+  },
+});
+
+/**
+ * Rebuilds `event_inventory.tierCounts` from tickets and open orders so tier
+ * limits and the "tier has tickets" guard see sales made before per-tier
+ * counting existed. Counts what the live counters count (see
+ * `calculateTicketTierCounts`). Overwrites rather than merges, so it is also
+ * a repair tool. One event per transaction: each run reads all of that
+ * event's valid, used, and refunded tickets.
+ */
+export const backfillInventoryTierCounts = migrations.define({
+  table: 'event_inventory',
+  batchSize: 1,
+  migrateOne: async (ctx, inventory) => {
+    return {
+      tierCounts: await calculateTicketTierCounts(ctx, inventory.eventId, {
+        knownSoldCount: inventory.soldCount,
+      }),
+    };
+  },
+});
+
+/** Runs both custom-ticket-tier backfills in order. */
+export const runTicketTierBackfills = migrations.runner([
+  internal.migrations.backfillEventTicketTiers,
+  internal.migrations.backfillInventoryTierCounts,
+]);
 
 export const runTokenDigestBackfills = migrations.runner([
   internal.migrations.backfillMagicLinkTokenDigests,

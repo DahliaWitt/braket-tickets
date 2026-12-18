@@ -16,22 +16,19 @@ import {
   MAX_EVENT_LOCATION_LENGTH,
 } from '../../lib/validation';
 import {throwInvalidInput} from '../../lib/errors';
+import type {
+  EventTicketTier,
+  TicketTierInput,
+} from '@shared/domain/ticket-tier';
+import {deriveLegacyTicketTiers, prepareEventTicketTiers} from './ticket_tiers';
 import {eventStartInstantMs, parseUtcInstant} from '@shared/event-time';
 import {
   MAX_EVENT_DURATION_DAYS,
   MAX_EVENT_DURATION_MS,
 } from '@shared/constants';
 
-export interface SliderConfigInput {
-  enabled: boolean;
-  min?: number;
-  max?: number;
-}
-
 export type AnnouncementInput =
-  | {mode: 'skip'}
-  | {mode: 'now'}
-  | {mode: 'scheduled'; scheduledFor: number};
+  {mode: 'skip'} | {mode: 'now'} | {mode: 'scheduled'; scheduledFor: number};
 
 type EventCreateFields = Omit<Doc<'events'>, '_id' | '_creationTime'>;
 
@@ -44,32 +41,38 @@ interface EventWriteValidationInput {
   /** ISO UTC end instant; `null` (update only) clears the stored value. */
   endDate?: string | null;
   location?: string;
-  price?: number;
   totalTickets?: number;
   maxTicketsPerUser?: number;
+}
+
+interface LegacySliderConfig {
+  enabled: boolean;
+  min?: number;
+  max?: number;
 }
 
 export interface CreateEventInput extends EventWriteValidationInput {
   title: string;
   date: string;
   endDate?: string;
-  price: number;
+  ticketTiers?: TicketTierInput[];
+  // Temporary legacy pricing args until PR 6 lands the custom tier editor.
+  price?: number;
+  supporterDefaultPrice?: number;
+  sliderConfig?: LegacySliderConfig;
   totalTickets: number;
   status: EventStatus;
   poster?: string;
   organizerId: Id<'organizers'>;
-  supporterDefaultPrice?: number;
   maxTicketsPerUser?: number;
   visibility: EventVisibility;
-  sliderConfig?: SliderConfigInput;
   announcement?: AnnouncementInput;
 }
 
-export interface UpdateEventInput
-  extends Omit<
-    EventWriteValidationInput,
-    'description' | 'location' | 'maxTicketsPerUser'
-  > {
+export interface UpdateEventInput extends Omit<
+  EventWriteValidationInput,
+  'description' | 'location' | 'maxTicketsPerUser'
+> {
   title?: string;
   // `null` is an explicit clear sentinel on these optional fields (update
   // only). It survives the wire where an omitted key cannot express "remove".
@@ -78,17 +81,19 @@ export interface UpdateEventInput
   endDate?: string | null;
   status?: EventStatus;
   totalTickets?: number;
+  ticketTiers?: TicketTierInput[];
+  // Temporary legacy pricing args until PR 6 lands the custom tier editor.
   price?: number;
+  supporterDefaultPrice?: number | null;
+  slidingScaleEnabled?: boolean;
+  slidingScaleMin?: number;
+  slidingScaleMax?: number;
+  sliderConfig?: LegacySliderConfig;
   location?: string | null;
   poster?: string;
   organizerId?: Id<'organizers'>;
   ticketSalesStatus?: TicketSalesStatus;
-  supporterDefaultPrice?: number | null;
   maxTicketsPerUser?: number | null;
-  slidingScaleEnabled?: boolean;
-  slidingScaleMin?: number;
-  slidingScaleMax?: number;
-  sliderConfig?: SliderConfigInput;
   announcement?: AnnouncementInput;
   resaleEnabled?: boolean;
   resaleFeePct?: number;
@@ -124,7 +129,6 @@ function validateBaseEventWriteInput(
     validateISODate(args.endDate, 'endDate');
   }
 
-  validateNonNegative(args.price, 'Price', true);
   validateNonNegative(args.totalTickets, 'Total tickets', false);
   validateNonNegative(args.maxTicketsPerUser, 'Max tickets per user', false);
   validateInteger(args.totalTickets, 'Total tickets');
@@ -170,13 +174,6 @@ export function assertEventEndAfterStart(
 
 export function validateUpdateEventInput(args: UpdateEventInput) {
   validateBaseEventWriteInput(args);
-  validateNonNegative(args.slidingScaleMin, 'Sliding scale minimum', true);
-  validateNonNegative(args.slidingScaleMax, 'Sliding scale maximum', true);
-  validateNonNegative(
-    args.supporterDefaultPrice,
-    'Supporter default price',
-    true,
-  );
 
   if (
     args.resaleFeePct !== undefined &&
@@ -188,28 +185,53 @@ export function validateUpdateEventInput(args: UpdateEventInput) {
   }
 }
 
-export function toEventCreateFields(args: CreateEventInput): EventCreateFields {
-  const {sliderConfig, announcement: _announcement, ...rest} = args;
+/**
+ * Removes the legacy pricing columns. Applied whenever an event's
+ * `ticketTiers` are written, so an event never carries both forms.
+ */
+const CLEARED_LEGACY_PRICING_FIELDS = {
+  price: undefined,
+  slidingScaleEnabled: undefined,
+  slidingScaleMin: undefined,
+  slidingScaleMax: undefined,
+  supporterDefaultPrice: undefined,
+} satisfies Partial<Doc<'events'>>;
 
-  return {
-    ...rest,
-    slidingScaleEnabled: sliderConfig?.enabled,
-    slidingScaleMin: sliderConfig?.min,
-    slidingScaleMax: sliderConfig?.max,
-  };
+export function toEventCreateFields(
+  args: CreateEventInput,
+  ticketTiers: EventTicketTier[],
+): EventCreateFields {
+  const {
+    announcement: _announcement,
+    ticketTiers: _tierInputs,
+    price: _price,
+    supporterDefaultPrice: _supporterDefaultPrice,
+    sliderConfig: _sliderConfig,
+    ...rest
+  } = args;
+
+  return {...rest, ticketTiers};
 }
 
-export function toEventUpdatePatch(args: UpdateEventInput): EventUpdatePatch {
+export function toEventUpdatePatch(
+  args: UpdateEventInput,
+  ticketTiers: EventTicketTier[] | undefined,
+): EventUpdatePatch {
   const {
-    sliderConfig,
     organizerId,
     ticketSalesStatus,
     endDate,
     description,
     location,
-    supporterDefaultPrice,
     maxTicketsPerUser,
+    ticketTiers: _tierInputs,
     announcement: _announcement,
+    price: _price,
+    supporterDefaultPrice: _supporterDefaultPrice,
+    slidingScaleEnabled: _slidingScaleEnabled,
+    slidingScaleMin: _slidingScaleMin,
+    slidingScaleMax: _slidingScaleMax,
+    sliderConfig: _sliderConfig,
     ...rest
   } = args;
   const updates: Partial<Doc<'events'>> = {...rest};
@@ -227,17 +249,12 @@ export function toEventUpdatePatch(args: UpdateEventInput): EventUpdatePatch {
   if (typeof location === 'string') {
     updates.location = location;
   }
-  if (typeof supporterDefaultPrice === 'number') {
-    updates.supporterDefaultPrice = supporterDefaultPrice;
-  }
   if (typeof maxTicketsPerUser === 'number') {
     updates.maxTicketsPerUser = maxTicketsPerUser;
   }
 
-  if (sliderConfig !== undefined) {
-    updates.slidingScaleEnabled = sliderConfig.enabled;
-    updates.slidingScaleMin = sliderConfig.min;
-    updates.slidingScaleMax = sliderConfig.max;
+  if (ticketTiers !== undefined) {
+    updates.ticketTiers = ticketTiers;
   }
   if (organizerId !== undefined) {
     updates.organizerId = organizerId;
@@ -255,24 +272,141 @@ export async function prepareEventCreateFields(
   args: CreateEventInput,
 ): Promise<EventCreateFields> {
   validateCreateEventInput(args);
+  const tierInputs: TicketTierInput[] =
+    args.ticketTiers ??
+    deriveLegacyTicketTiers({
+      price: args.price ?? 0,
+      supporterDefaultPrice: args.supporterDefaultPrice,
+      slidingScaleEnabled: args.sliderConfig?.enabled,
+      slidingScaleMin: args.sliderConfig?.min,
+      slidingScaleMax: args.sliderConfig?.max,
+    });
+  const ticketTiers = await prepareEventTicketTiers(db, {
+    existingEvent: null,
+    tiers: tierInputs,
+  });
 
   if (args.poster) {
     await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
   }
 
-  return toEventCreateFields(args);
+  return toEventCreateFields(args, ticketTiers);
 }
 
+function areTicketTierPricingsEqual(
+  a: EventTicketTier['pricing'],
+  b: EventTicketTier['pricing'],
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'fixed' && b.kind === 'fixed') {
+    return a.priceCents === b.priceCents;
+  }
+  if (a.kind === 'range' && b.kind === 'range') {
+    return (
+      a.minCents === b.minCents &&
+      a.maxCents === b.maxCents &&
+      a.defaultCents === b.defaultCents
+    );
+  }
+  return false;
+}
+
+/**
+ * Key-order-independent structural equality for stored vs normalized tier
+ * lists. Real Convex reads documents with keys sorted lexicographically while
+ * `normalizeTicketTier` constructs objects in insertion order, so
+ * `JSON.stringify` would report false diffs on any tier with optional fields.
+ */
+export function areEventTicketTiersEqual(
+  a: ReadonlyArray<EventTicketTier>,
+  b: ReadonlyArray<EventTicketTier>,
+): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((tierA, i) => {
+    const tierB = b[i];
+    return (
+      tierA.id === tierB.id &&
+      tierA.name === tierB.name &&
+      tierA.description === tierB.description &&
+      tierA.details === tierB.details &&
+      tierA.limit === tierB.limit &&
+      tierA.salesStopped === tierB.salesStopped &&
+      areTicketTierPricingsEqual(tierA.pricing, tierB.pricing)
+    );
+  });
+}
+
+/**
+ * Builds the patch for an event update. When the update carries `ticketTiers`
+ * and they differ from what the event resolves to today, the patch sets the
+ * new list; `legacyPricingCleared` then tells the caller to also drop the
+ * legacy pricing columns (see `clearLegacyPricingFields`).
+ */
 export async function prepareEventUpdateFields(
   db: MutationCtx['db'],
   uploaderUserId: Id<'users'>,
+  event: Doc<'events'>,
   args: UpdateEventInput,
 ): Promise<EventUpdatePatch> {
   validateUpdateEventInput(args);
 
+  let ticketTiers: EventTicketTier[] | undefined;
+  const hasLegacyPricingUpdate =
+    args.price !== undefined ||
+    args.supporterDefaultPrice !== undefined ||
+    args.slidingScaleEnabled !== undefined ||
+    args.slidingScaleMin !== undefined ||
+    args.slidingScaleMax !== undefined ||
+    args.sliderConfig !== undefined;
+  const effectiveTierInputs: TicketTierInput[] | undefined =
+    args.ticketTiers ??
+    (hasLegacyPricingUpdate
+      ? deriveLegacyTicketTiers({
+          price: args.price ?? event.price ?? 0,
+          supporterDefaultPrice:
+            args.supporterDefaultPrice === null
+              ? undefined
+              : (args.supporterDefaultPrice ?? event.supporterDefaultPrice),
+          slidingScaleEnabled:
+            args.sliderConfig?.enabled ??
+            args.slidingScaleEnabled ??
+            event.slidingScaleEnabled,
+          slidingScaleMin:
+            args.sliderConfig?.min ??
+            args.slidingScaleMin ??
+            event.slidingScaleMin,
+          slidingScaleMax:
+            args.sliderConfig?.max ??
+            args.slidingScaleMax ??
+            event.slidingScaleMax,
+        })
+      : undefined);
+  if (effectiveTierInputs !== undefined) {
+    const nextTiers = await prepareEventTicketTiers(db, {
+      existingEvent: event,
+      tiers: effectiveTierInputs,
+    });
+    // Skip the write when nothing changed and the event already stores tiers.
+    const unchanged =
+      event.ticketTiers !== undefined &&
+      areEventTicketTiersEqual(event.ticketTiers, nextTiers);
+    ticketTiers = unchanged ? undefined : nextTiers;
+  }
+
   if (args.poster) {
     await assertUploadConfirmed(db, args.poster, 'poster', uploaderUserId);
   }
 
-  return toEventUpdatePatch(args);
+  return toEventUpdatePatch(args, ticketTiers);
+}
+
+/**
+ * Adds removal of the legacy pricing columns to a patch that writes
+ * `ticketTiers`. Must run after `pruneNoopEventPatch`, which drops the
+ * `undefined` values `ctx.db.patch` uses to delete a field.
+ */
+export function clearLegacyPricingFields(patch: Partial<Doc<'events'>>): void {
+  if (patch.ticketTiers !== undefined) {
+    Object.assign(patch, CLEARED_LEGACY_PRICING_FIELDS);
+  }
 }

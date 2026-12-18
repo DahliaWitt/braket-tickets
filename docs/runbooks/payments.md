@@ -44,11 +44,11 @@ When investigating a ticketing incident, check these in order:
 ### Quick invariants
 
 - Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
-- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`
+- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`, capped by the sum of remaining capacity across on-sale (`salesStopped !== true`) tiers when every on-sale tier has a `limit` (see `getRemainingPrimaryInventory` in [backend/convex/lib/orders/inventory.ts](../../backend/convex/lib/orders/inventory.ts))
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing
 - `ticket_orders.state = completed` means tickets were issued or resale completed
 - `ticket_orders.state = released` means the hold is gone and the order no longer blocks inventory
-- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event
+- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event, and when `event_inventory.tierCounts` is present each tier's `heldCount` should equal that tier's open primary `ticket_orders.quantity`
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
 
 ---

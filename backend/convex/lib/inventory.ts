@@ -1,5 +1,11 @@
 import {DatabaseReader} from '../_generated/server';
 import {Id} from '../_generated/dataModel';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
+import {
+  getCappedTicketTierRemaining,
+  getRemainingPrimaryInventory,
+  getSoldOutTicketTierIds,
+} from './orders/inventory';
 
 /**
  * Inventory result from calculating event availability.
@@ -14,8 +20,18 @@ import {Id} from '../_generated/dataModel';
 export interface EventInventory {
   /** Number of tickets in 'valid' or 'used' status */
   soldCount: number;
-  /** Remaining tickets available (clamped to 0, accounts for sold + held) */
+  /**
+   * Remaining tickets available (clamped to 0, accounts for sold + held and
+   * for tier limits when every tier has one)
+   */
   remaining: number;
+  /** Tiers that reached their own limit, regardless of event capacity. */
+  soldOutTierIds: TicketTierId[];
+  /**
+   * Tickets left in each limited, on-sale tier, capped at the event's
+   * per-person maximum (see `getCappedTicketTierRemaining`).
+   */
+  tierRemaining: Record<TicketTierId, number>;
 }
 
 /**
@@ -23,13 +39,11 @@ export interface EventInventory {
  *
  * @param db - Database reader.
  * @param eventId - The event ID to calculate inventory for.
- * @param totalTickets - The `totalTickets` allowed for the event (event capacity).
  * @returns The canonical inventory snapshot for this event.
  */
 export async function calculateEventInventory(
   db: DatabaseReader,
   eventId: Id<'events'>,
-  totalTickets: number,
 ): Promise<EventInventory> {
   const event = await db.get('events', eventId);
   if (!event?.inventoryId) {
@@ -41,13 +55,14 @@ export async function calculateEventInventory(
     throw new Error(`Event ${eventId} has invalid inventory linkage`);
   }
 
-  const remaining = Math.max(
-    0,
-    totalTickets - inventory.soldCount - inventory.heldCount,
-  );
-
   return {
     soldCount: inventory.soldCount,
-    remaining,
+    remaining: getRemainingPrimaryInventory(event, inventory),
+    soldOutTierIds: getSoldOutTicketTierIds(event, inventory),
+    tierRemaining: getCappedTicketTierRemaining(
+      event,
+      inventory,
+      event.maxTicketsPerUser ?? 4,
+    ),
   };
 }

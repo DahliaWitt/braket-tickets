@@ -1,3 +1,4 @@
+import {fixedPriceTiers} from '../testing/tier_fixtures';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import {api} from '../_generated/api';
@@ -377,7 +378,7 @@ describe('Events', () => {
     const eventId = await admin.mutation(api.events.management.create, {
       title: 'Organized Event',
       date: '2024-01-01T00:00:00.000Z',
-      price: 1000,
+      ticketTiers: fixedPriceTiers(1000),
       totalTickets: 50,
       status: 'published',
       visibility: 'private',

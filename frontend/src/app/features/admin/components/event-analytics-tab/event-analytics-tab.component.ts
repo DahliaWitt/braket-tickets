@@ -22,7 +22,7 @@ import {CheckInActivityFeedComponent} from '@/features/admin/components/check-in
 import {AttendeeRosterTableComponent} from '@/features/admin/components/attendee-roster-table/attendee-roster-table.component';
 import {type CheckInMode} from '@/features/admin/components/check-in-summary-strip/check-in-summary-strip.component';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
-import type {TicketTier} from '@shared/domain/ticket-tier';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {EVENT_DATE_TIME_ZONE} from '@/utils/event-date-format';
 import {eventStartInstantMs} from '@shared/event-time';
@@ -46,7 +46,7 @@ function formatPlatformChartTime(value: string | number): string {
 }
 
 export interface TierPricingStat {
-  tier: TicketTier;
+  tier: TicketTierId;
   count: number;
   min: number;
   max: number;

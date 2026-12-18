@@ -1,3 +1,4 @@
+import {fixedPriceTiers} from '../testing/tier_fixtures';
 import type {EventStatus} from '@shared/domain/event-status';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
@@ -5,6 +6,12 @@ import {describe, it, expect, vi, assert} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, authz} from '../lib/authz';
+import {
+  COMMUNITY_TIER_DESCRIPTION,
+  REGULAR_TIER_DESCRIPTION,
+  SUPPORTER_TIER_DESCRIPTION,
+  SUPPORTER_TIER_DETAILS,
+} from '@shared/domain/ticket-tier';
 
 async function createEventWithInventory(
   t: ReturnType<typeof convexTest>,
@@ -190,18 +197,14 @@ describe('Event management data', () => {
     const eventId = await asAdmin.mutation(api.events.management.create, {
       title: 'Draft to Publish Event',
       date: '2026-11-20T20:00:00.000Z',
-      price: 1500,
+      ticketTiers: fixedPriceTiers(1500),
       totalTickets: 20,
       status: 'draft',
       visibility: 'public',
       organizerId,
-      supporterDefaultPrice: 2500,
-      sliderConfig: {
-        enabled: true,
-        min: 0,
-        max: 5000,
-      },
     });
+
+    const before = await t.run(async (ctx) => ctx.db.get(eventId));
 
     await asAdmin.mutation(api.events.management.update, {
       id: eventId,
@@ -212,8 +215,11 @@ describe('Event management data', () => {
     expect(event?.status).toBe('published');
     expect(event?.organizerId).toBe(organizerId);
     expect(event?.visibility).toBe('public');
-    expect(event?.supporterDefaultPrice).toBe(2500);
-    expect(event?.slidingScaleEnabled).toBe(true);
+    // An update that does not mention tiers leaves them, ids included, alone.
+    expect(event?.ticketTiers).toEqual(before?.ticketTiers);
+    expect(event?.ticketTiers).toMatchObject([
+      {name: 'Regular', pricing: {kind: 'fixed', priceCents: 1500}},
+    ]);
   });
 });
 
@@ -844,7 +850,7 @@ describe('Event date validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Valid Date Event',
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 50,
         status: 'draft',
         visibility: 'private',
@@ -868,7 +874,7 @@ describe('Event date validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Bad Date Event',
         date: 'Dec 15, 2030',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 50,
         status: 'draft',
         visibility: 'private',
@@ -892,7 +898,7 @@ describe('Event date validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Bad Date Event',
         date: 'not-a-date',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 50,
         status: 'draft',
         visibility: 'private',
@@ -974,7 +980,7 @@ describe('Event end date', () => {
   const baseCreateArgs = {
     title: 'Overnight Event',
     date: '2030-12-15T20:00:00.000Z',
-    price: 1000,
+    ticketTiers: fixedPriceTiers(1000),
     totalTickets: 50,
     status: 'draft',
     visibility: 'private',
@@ -1132,7 +1138,7 @@ describe('Event write validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'a'.repeat(10_000),
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 100,
         status: 'draft',
         visibility: 'private',
@@ -1149,7 +1155,7 @@ describe('Event write validation', () => {
         title: 'Long Description Event',
         description: 'x'.repeat(100_000),
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 100,
         status: 'draft',
         visibility: 'private',
@@ -1165,13 +1171,13 @@ describe('Event write validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Negative Price Event',
         date: '2030-12-15T20:00:00.000Z',
-        price: -1000,
+        ticketTiers: fixedPriceTiers(-1000),
         totalTickets: 100,
         status: 'draft',
         visibility: 'private',
         organizerId,
       }),
-    ).rejects.toThrow('Price cannot be negative');
+    ).rejects.toThrow('Price must be zero or more');
   });
 
   it('create rejects totalTickets = 0', async () => {
@@ -1181,7 +1187,7 @@ describe('Event write validation', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Zero Ticket Event',
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 0,
         status: 'draft',
         visibility: 'private',
@@ -2691,13 +2697,27 @@ describe('listPublicUpcomingInternal', () => {
     const publicParty = results.find((r) => r.title === 'Public Party')!;
     expect(publicParty.soldCount).toBe(4);
     expect(publicParty).toMatchObject({isSoldOut: true});
-    expect(publicParty).toMatchObject({
-      price: 2000,
-      slidingScaleEnabled: true,
-      slidingScaleMin: 0,
-      slidingScaleMax: 2000,
-      supporterDefaultPrice: 3500,
-    });
+    expect(publicParty.ticketTiers).toEqual([
+      {
+        id: 'regular',
+        name: 'Regular',
+        description: REGULAR_TIER_DESCRIPTION,
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+      {
+        id: 'supporter',
+        name: 'Supporter',
+        description: SUPPORTER_TIER_DESCRIPTION,
+        details: SUPPORTER_TIER_DETAILS,
+        pricing: {kind: 'range', minCents: 3500},
+      },
+      {
+        id: 'notaflof',
+        name: 'Community',
+        description: COMMUNITY_TIER_DESCRIPTION,
+        pricing: {kind: 'range', minCents: 0, maxCents: 2000},
+      },
+    ]);
     // Verify posterUrl is null (not undefined) for events without posters
     expect(publicParty.posterUrl).toBe(null);
   });
@@ -3102,7 +3122,7 @@ describe('events publish announcement scheduling', () => {
       .mutation(api.events.management.create, {
         title: 'Launch Night',
         date: '2026-12-01T20:00:00.000Z',
-        price: 0,
+        ticketTiers: fixedPriceTiers(0),
         totalTickets: 50,
         status: 'published',
         visibility: 'private',
@@ -3190,7 +3210,7 @@ describe('events publish announcement scheduling', () => {
     const eventId = await asAdmin.mutation(api.events.management.create, {
       title: 'Pre-Draft Event',
       date: '2030-12-15T20:00:00.000Z',
-      price: 1000,
+      ticketTiers: fixedPriceTiers(1000),
       totalTickets: 50,
       status: 'draft',
       visibility: 'private',
@@ -3238,7 +3258,7 @@ describe('event publish — community draft guard', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Should Fail',
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 50,
         status: 'published',
         visibility: 'private',
@@ -3263,7 +3283,7 @@ describe('event publish — community draft guard', () => {
       asAdmin.mutation(api.events.management.create, {
         title: 'Draft OK',
         date: '2030-12-15T20:00:00.000Z',
-        price: 1000,
+        ticketTiers: fixedPriceTiers(1000),
         totalTickets: 50,
         status: 'draft',
         visibility: 'private',
@@ -3316,20 +3336,19 @@ describe('Event update clearable optional fields', () => {
     const eventId = await asAdmin.mutation(api.events.management.create, {
       title: 'Clearable Event',
       date: '2027-06-01T20:00:00.000Z',
-      price: 2000,
+      ticketTiers: fixedPriceTiers(2000),
       totalTickets: 20,
       status: 'draft',
       visibility: 'public',
       organizerId,
       location: 'Old Venue',
       description: 'Old description',
-      supporterDefaultPrice: 2500,
       maxTicketsPerUser: 4,
     });
     return {eventId, adminId};
   }
 
-  it('removes location, description, supporterDefaultPrice, and maxTicketsPerUser when passed null', async () => {
+  it('removes location, description, and maxTicketsPerUser when passed null', async () => {
     const t = convexTest();
     const {eventId, adminId} = await seedClearableEvent(t);
     const asAdmin = t.withIdentity({subject: adminId});
@@ -3337,21 +3356,18 @@ describe('Event update clearable optional fields', () => {
     const before = await t.run(async (ctx) => ctx.db.get('events', eventId));
     expect(before?.location).toBe('Old Venue');
     expect(before?.description).toBe('Old description');
-    expect(before?.supporterDefaultPrice).toBe(2500);
     expect(before?.maxTicketsPerUser).toBe(4);
 
     await asAdmin.mutation(api.events.management.update, {
       id: eventId,
       location: null,
       description: null,
-      supporterDefaultPrice: null,
       maxTicketsPerUser: null,
     });
 
     const after = await t.run(async (ctx) => ctx.db.get('events', eventId));
     expect(after?.location).toBeUndefined();
     expect(after?.description).toBeUndefined();
-    expect(after?.supporterDefaultPrice).toBeUndefined();
     expect(after?.maxTicketsPerUser).toBeUndefined();
   });
 
@@ -3369,7 +3385,6 @@ describe('Event update clearable optional fields', () => {
     expect(after?.title).toBe('Renamed Event');
     expect(after?.location).toBe('Old Venue');
     expect(after?.description).toBe('Old description');
-    expect(after?.supporterDefaultPrice).toBe(2500);
     expect(after?.maxTicketsPerUser).toBe(4);
   });
 
@@ -3381,15 +3396,14 @@ describe('Event update clearable optional fields', () => {
     await asAdmin.mutation(api.events.management.update, {
       id: eventId,
       location: 'New Venue',
-      supporterDefaultPrice: 3000,
+      maxTicketsPerUser: 6,
     });
 
     const after = await t.run(async (ctx) => ctx.db.get('events', eventId));
     expect(after?.location).toBe('New Venue');
-    expect(after?.supporterDefaultPrice).toBe(3000);
+    expect(after?.maxTicketsPerUser).toBe(6);
     // Untouched clearable fields stay put.
     expect(after?.description).toBe('Old description');
-    expect(after?.maxTicketsPerUser).toBe(4);
   });
 
   it('is a safe no-op when clearing a field that was never set', async () => {
@@ -3403,22 +3417,22 @@ describe('Event update clearable optional fields', () => {
     const eventId = await asAdmin.mutation(api.events.management.create, {
       title: 'No Optionals Event',
       date: '2027-06-01T20:00:00.000Z',
-      price: 2000,
+      ticketTiers: fixedPriceTiers(2000),
       totalTickets: 20,
       status: 'draft',
       visibility: 'public',
       organizerId,
-      // location / supporterDefaultPrice intentionally omitted (never set).
+      // location / maxTicketsPerUser intentionally omitted (never set).
     });
 
     await asAdmin.mutation(api.events.management.update, {
       id: eventId,
       location: null,
-      supporterDefaultPrice: null,
+      maxTicketsPerUser: null,
     });
 
     const after = await t.run(async (ctx) => ctx.db.get('events', eventId));
     expect(after?.location).toBeUndefined();
-    expect(after?.supporterDefaultPrice).toBeUndefined();
+    expect(after?.maxTicketsPerUser).toBeUndefined();
   });
 });
