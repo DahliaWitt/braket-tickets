@@ -63,7 +63,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     expect(redemptions[0].userId).toBeUndefined();
   });
 
-  it('rejects creating a second active session for an email without the existing session token', async () => {
+  it('mints a fresh session for a tokenless re-entry and attaches the magic link to it', async () => {
     const t = convexTest();
     const email = 'reuse-guest@example.com';
     const existingSessionToken = 'existing-reuse-session-token';
@@ -78,7 +78,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       },
     )) as Id<'organizers'>;
 
-    await t.mutation(api.testing.magic_links.seedMagicLink, {
+    const {linkId} = await t.mutation(api.testing.magic_links.seedMagicLink, {
       createdBy: adminId,
       organizerId,
       token: 'reuse-guest-magic-link',
@@ -93,15 +93,21 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       },
     );
 
+    // No eventId and no open order, so no courtesy email is attempted here
+    // (failed sends are covered in orders/core.test.ts). The broken site URL
+    // only guards against an email path sneaking back into plain re-entry.
     const originalSiteUrl = process.env['SITE_URL'];
     process.env['SITE_URL'] = 'not-a-url';
+    let freshSessionToken: string;
     try {
-      await expect(
-        t.action(api.guest_sessions.actions.initiateGuestSession, {
+      const result = await t.action(
+        api.guest_sessions.actions.initiateGuestSession,
+        {
           email,
           magicLinkToken: 'reuse-guest-magic-link',
-        }),
-      ).rejects.toThrow('active guest session already exists');
+        },
+      );
+      freshSessionToken = result.sessionToken;
     } finally {
       if (originalSiteUrl === undefined) {
         delete process.env['SITE_URL'];
@@ -110,6 +116,11 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       }
     }
 
+    expect(freshSessionToken).toBeTruthy();
+    expect(freshSessionToken).not.toBe(existingSessionToken);
+
+    // Old session is untouched: primary token still valid, no leftover
+    // pending resume token after the failed send, no magic link attached.
     const session = await t.run(async (ctx) => ctx.db.get(sessionId));
     expect(session?.sessionToken).toBeUndefined();
     expect(session?.sessionTokenDigest).toBeTruthy();
@@ -126,13 +137,76 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     );
     expect(resumed.sessionToken).toBe(existingSessionToken);
 
-    const redemptions = await t.run(async (ctx) =>
+    const sessions = await t.run(async (ctx) =>
+      ctx.db
+        .query('guest_sessions')
+        .withIndex('by_email', (q) => q.eq('email', email))
+        .collect(),
+    );
+    expect(sessions).toHaveLength(2);
+
+    // The fresh session carries the magic link and its single redemption; the
+    // old session gains neither.
+    const oldSessionRedemptions = await t.run(async (ctx) =>
       ctx.db
         .query('magic_link_redemption_log')
         .withIndex('by_guestSession', (q) => q.eq('guestSessionId', sessionId))
         .collect(),
     );
-    expect(redemptions).toHaveLength(0);
+    expect(oldSessionRedemptions).toHaveLength(0);
+
+    const linkRedemptions = await t.run(async (ctx) =>
+      ctx.db
+        .query('magic_link_redemption_log')
+        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
+        .collect(),
+    );
+    expect(linkRedemptions).toHaveLength(1);
+    const freshSession = sessions.find((s) => s._id !== sessionId);
+    expect(linkRedemptions[0].guestSessionId).toBe(freshSession?._id);
+    expect(freshSession?.magicLinkId).toBe(linkId);
+  });
+
+  it('burns at most one magic-link redemption per email across re-entries', async () => {
+    const t = convexTest();
+    const email = 'dedup-guest@example.com';
+    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'dedup-admin@test.com',
+      name: 'Dedup Admin',
+    })) as Id<'users'>;
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Dedup Guest Org',
+      },
+    )) as Id<'organizers'>;
+
+    const {linkId} = await t.mutation(api.testing.magic_links.seedMagicLink, {
+      createdBy: adminId,
+      organizerId,
+      token: 'dedup-guest-magic-link',
+      status: 'active',
+      maxRedemptions: 2,
+    });
+
+    // Same buyer redeems the link, then re-enters their email from another
+    // browser context. The second session must not burn a second redemption.
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {
+      email,
+      magicLinkToken: 'dedup-guest-magic-link',
+    });
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {
+      email,
+      magicLinkToken: 'dedup-guest-magic-link',
+    });
+
+    const linkRedemptions = await t.run(async (ctx) =>
+      ctx.db
+        .query('magic_link_redemption_log')
+        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
+        .collect(),
+    );
+    expect(linkRedemptions).toHaveLength(1);
 
     const sessions = await t.run(async (ctx) =>
       ctx.db
@@ -140,7 +214,24 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         .withIndex('by_email', (q) => q.eq('email', email))
         .collect(),
     );
-    expect(sessions).toHaveLength(1);
+    expect(sessions).toHaveLength(2);
+    // Both sessions still carry the magic link trust reference.
+    for (const session of sessions) {
+      expect(session.magicLinkId).toBe(linkId);
+    }
+
+    // A different email consumes the second (and final) redemption normally.
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {
+      email: 'other-guest@example.com',
+      magicLinkToken: 'dedup-guest-magic-link',
+    });
+    const allRedemptions = await t.run(async (ctx) =>
+      ctx.db
+        .query('magic_link_redemption_log')
+        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
+        .collect(),
+    );
+    expect(allRedemptions).toHaveLength(2);
   });
 
   it('does not reuse a session that is past the inactivity window', async () => {
@@ -395,7 +486,7 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
     expect(currentAccepted).toBe(true);
   });
 
-  it('detects an older active session behind a newer converted or inactive row for the same email', async () => {
+  it('mints a new session beside an older active one and a newer converted one', async () => {
     const t = convexTest();
     const email = 'reordered-email@example.com';
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -418,110 +509,160 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       convertedToUserId: userId,
     });
 
-    const reusable = await t.query(
-      internal.guest_sessions.core.getReusableByEmail,
-      {
-        email,
-        now: Date.now(),
-      },
-    );
-    expect(reusable?._id).toBe(activeSessionId);
-
+    // Re-entry on another device mints a concurrent session and leaves the
+    // older active one (and its credential) alone.
     await expect(
       t.mutation(internal.guest_sessions.core.initiate, {
         email,
-        sessionToken: 'attempted-duplicate-token',
+        sessionToken: 'second-device-token',
       }),
-    ).rejects.toThrow('active guest session already exists');
+    ).resolves.toEqual({sessionToken: 'second-device-token'});
+    const older = await t.query(
+      internal.guest_sessions.core.getBySessionToken,
+      {
+        sessionToken: 'older-active-token',
+        now: Date.now(),
+      },
+    );
+    expect(older?._id).toBe(activeSessionId);
   });
 
-  it('falls through to initiate when an active session retires before resume preparation or during resume email failure', async () => {
-    const email = 'race-fallthrough@example.com';
+  it('charges the mint rate limit in initiate unless the action already did', async () => {
+    const t = convexTest();
+    const email = 'mint-limit@example.com';
+    // A token-holding entry skips the action's limit. If the token stops being
+    // reusable before initiate runs, initiate mints a session and must charge
+    // the limit itself (5 per email per hour).
+    for (let i = 0; i < 5; i++) {
+      await t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        existingSessionToken: `stale-token-${i}`,
+        sessionToken: `minted-${i}`,
+      });
+    }
+    await expect(
+      t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        existingSessionToken: 'stale-token-5',
+        sessionToken: 'minted-5',
+      }),
+    ).rejects.toThrow('RateLimited');
+
+    // When the action already charged the limit, initiate does not charge it
+    // a second time.
+    await expect(
+      t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        sessionToken: 'minted-after-action-limit',
+        mintRateLimitApplied: true,
+      }),
+    ).resolves.toEqual({sessionToken: 'minted-after-action-limit'});
+  });
+
+  it('returns the minted session when the resume target retires mid-send', async () => {
     const existingSession = {
       _id: 'guest_session_1' as Id<'guest_sessions'>,
       _creationTime: Date.now(),
-      email,
+      email: 'race-fallthrough@example.com',
       expiresAt: Date.now() + 60_000,
     };
-
-    const runCase = async (
-      mode: 'missing_on_prepare' | 'inactive_on_clear',
-    ) => {
-      const prepare = getFunctionName(
-        internal.guest_sessions.core.prepareResumeSessionToken,
-      );
-      const clear = getFunctionName(
-        internal.guest_sessions.core.clearResumeSessionToken,
-      );
-      const initiate = getFunctionName(internal.guest_sessions.core.initiate);
-      const guestSessionCalls: string[] = [];
-      const mockCtx = {
-        runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
-          if (
-            getFunctionName(ref) ===
-            getFunctionName(internal.guest_sessions.core.getReusableByEmail)
-          ) {
-            return existingSession;
-          }
-          return null;
-        }),
-        runMutation: vi.fn(
-          async (
-            ref: FunctionReference<'mutation', 'internal'>,
-            args: Record<string, unknown>,
-          ) => {
-            if (typeof ref === 'string') {
-              // Child component call (e.g. rateLimiter)
-              return {ok: true};
-            }
-            let name: string;
-            try {
-              name = getFunctionName(ref);
-            } catch {
-              return {ok: true};
-            }
-            if (name === prepare) {
-              guestSessionCalls.push(name);
-              return mode === 'missing_on_prepare'
-                ? {status: 'missing'}
-                : {status: 'prepared'};
-            }
-            if (name === clear) {
-              guestSessionCalls.push(name);
-              return {status: 'inactive'};
-            }
-            if (name === initiate) {
-              guestSessionCalls.push(name);
-              return {sessionToken: String(args['sessionToken'])};
-            }
+    const prepare = getFunctionName(
+      internal.guest_sessions.core.prepareResumeSessionToken,
+    );
+    const initiate = getFunctionName(internal.guest_sessions.core.initiate);
+    const guestSessionCalls: string[] = [];
+    const mockCtx = {
+      runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+        let name: string;
+        try {
+          name = getFunctionName(ref);
+        } catch {
+          return {ok: true, retryAfter: undefined};
+        }
+        if (
+          name ===
+          getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
+        ) {
+          return existingSession;
+        }
+        return null;
+      }),
+      runMutation: vi.fn(
+        async (
+          ref: FunctionReference<'mutation', 'internal'>,
+          args: Record<string, unknown>,
+        ) => {
+          let name: string;
+          try {
+            name = getFunctionName(ref);
+          } catch {
             // Rate limiter component call
             return {ok: true};
-          },
-        ),
-      } as unknown as ActionCtx;
+          }
+          if (name === prepare) {
+            guestSessionCalls.push(name);
+            return {status: 'missing'};
+          }
+          if (name === initiate) {
+            guestSessionCalls.push(name);
+            return {sessionToken: String(args['sessionToken'])};
+          }
+          return {ok: true};
+        },
+      ),
+    } as unknown as ActionCtx;
 
-      const originalSiteUrl = process.env['SITE_URL'];
-      if (mode === 'inactive_on_clear') {
-        process.env['SITE_URL'] = 'not-a-url';
-      }
-      try {
-        const result = await initiateGuestSessionHandler(mockCtx, {email});
-        expect(result.sessionToken).toBeTruthy();
-        expect(guestSessionCalls).toEqual(
-          mode === 'inactive_on_clear'
-            ? [prepare, clear, initiate]
-            : [prepare, initiate],
-        );
-      } finally {
-        if (originalSiteUrl === undefined) {
-          delete process.env['SITE_URL'];
-        } else {
-          process.env['SITE_URL'] = originalSiteUrl;
+    const result = await initiateGuestSessionHandler(mockCtx, {
+      email: existingSession.email,
+      eventId: 'event_1' as Id<'events'>,
+    });
+    // initiate mints first; the courtesy email runs after it, and a target
+    // that retired before its resume token was recorded is tolerated.
+    expect(result.sessionToken).toBeTruthy();
+    expect(guestSessionCalls).toEqual([initiate, prepare]);
+  });
+
+  it('returns the minted session when the courtesy lookup throws', async () => {
+    const initiate = getFunctionName(internal.guest_sessions.core.initiate);
+    const mockCtx = {
+      runQuery: vi.fn(async (ref: FunctionReference<'query', 'internal'>) => {
+        let name: string;
+        try {
+          name = getFunctionName(ref);
+        } catch {
+          return {ok: true, retryAfter: undefined};
         }
-      }
-    };
+        if (
+          name ===
+          getFunctionName(internal.guest_sessions.core.getResumeTargetByEmail)
+        ) {
+          throw new Error('lookup exploded');
+        }
+        return null;
+      }),
+      runMutation: vi.fn(
+        async (
+          ref: FunctionReference<'mutation', 'internal'>,
+          args: Record<string, unknown>,
+        ) => {
+          let name: string;
+          try {
+            name = getFunctionName(ref);
+          } catch {
+            return {ok: true};
+          }
+          if (name === initiate) {
+            return {sessionToken: String(args['sessionToken'])};
+          }
+          return {ok: true};
+        },
+      ),
+    } as unknown as ActionCtx;
 
-    await runCase('missing_on_prepare');
-    await runCase('inactive_on_clear');
+    const result = await initiateGuestSessionHandler(mockCtx, {
+      email: 'courtesy-throws@example.com',
+      eventId: 'event_1' as Id<'events'>,
+    });
+    expect(result.sessionToken).toBeTruthy();
   });
 });

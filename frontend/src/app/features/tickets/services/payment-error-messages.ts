@@ -38,9 +38,17 @@ const PAYMENT_ERROR_MESSAGES = {
   ORDER_CONNECTED_ACCOUNT_MISMATCH:
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',
+  HELD_IN_OTHER_CHECKOUT:
+    'Tickets for this email are already on hold in another checkout. Finish that checkout on the device where you started it (or from a resume link, if we emailed you one), or try again in 30 minutes when the hold expires.',
 } satisfies Record<PaymentErrorCode, string>;
 
-export function extractPaymentErrorMessage(err: unknown): string {
+const GENERIC_PAYMENT_FALLBACK =
+  'Payment processing failed. Please try again or contact support if the problem persists.';
+
+export function extractPaymentErrorMessage(
+  err: unknown,
+  fallback: string = GENERIC_PAYMENT_FALLBACK,
+): string {
   let message = '';
 
   if (err instanceof ConvexError) {
@@ -50,6 +58,19 @@ export function extractPaymentErrorMessage(err: unknown): string {
     } else {
       const obj = asRecord(data);
       if (obj) {
+        // The @convex-dev/rate-limiter component throws ConvexError with
+        // {kind: 'RateLimited', name, retryAfter} and no `code` field, so it
+        // would otherwise fall through every branch below to the generic
+        // fallback. Surface the wait time when we have it.
+        if (obj['kind'] === 'RateLimited') {
+          const retryAfter = obj['retryAfter'];
+          if (typeof retryAfter === 'number' && retryAfter > 0) {
+            const minutes = Math.max(1, Math.ceil(retryAfter / 60_000));
+            return `Too many attempts, try again in about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+          }
+          return PAYMENT_ERROR_MESSAGES.RATE_LIMITED;
+        }
+
         const code = typeof obj['code'] === 'string' ? obj['code'] : null;
         const rawMessage =
           typeof obj['message'] === 'string' ? obj['message'] : '';
@@ -81,9 +102,10 @@ export function extractPaymentErrorMessage(err: unknown): string {
     !message ||
     message === 'CONVEX_ERROR' ||
     message === 'Error' ||
-    message === 'Server Error'
+    // Unhandled prod errors keep their Request ID after normalization.
+    /^(?:\[Request ID:[^\]]*\]\s*)?Server Error$/.test(message)
   ) {
-    return 'Payment processing failed. Please try again or contact support if the problem persists.';
+    return fallback;
   }
 
   return message;

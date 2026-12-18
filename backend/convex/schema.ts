@@ -417,6 +417,14 @@ const schemaTables = {
      * by setting userId and clearing guestSessionId.
      */
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased buyer email captured at guest issuance. Anchors the
+     * per-email ticket cap (lib/orders/open.ts) independently of guest
+     * session lifecycle — sessions are retired (credentials cleared) or
+     * deleted by cleanup and re-entry hygiene, but the cap must survive. Set only for guest-issued tickets and
+     * retained through guest→user migration so the cap survives conversion.
+     */
+    guestEmailLower: v.optional(v.string()),
 
     /**
      * - valid: Usable ticket.
@@ -451,6 +459,7 @@ const schemaTables = {
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
+    .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
     // Used by getRecentCheckIns and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
     .index('by_event_checkedInAt', ['eventId', 'checkedInAt'])
@@ -595,6 +604,15 @@ const schemaTables = {
      */
     userId: v.optional(v.id('users')),
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased buyer email snapshotted at order open for guest orders.
+     * Completion copies it onto issued tickets (`tickets.guestEmailLower`),
+     * which anchors the per-email ticket cap. Snapshotted rather than read
+     * from `guest_sessions` at completion time because the session row may
+     * already be retired or erased (cleanup cron, re-entry hygiene, privacy
+     * deletion) when a delayed payment settles.
+     */
+    guestEmailLower: v.optional(v.string()),
     eventId: v.id('events'),
     /**
      * - primary: consumes event_inventory heldCount while open
@@ -669,6 +687,9 @@ const schemaTables = {
       'idempotencyKey',
     ])
     .index('by_event_and_state', ['eventId', 'state'])
+    // Per-email guest cap: counts unexpired open holds from the email's other
+    // guest sessions so concurrent checkouts cannot exceed maxTicketsPerUser.
+    .index('by_guestEmail_event_state', ['guestEmailLower', 'eventId', 'state'])
     .index('by_stripeCheckoutSessionId', ['stripeCheckoutSessionId'])
     .index('by_stripePaymentIntentId', ['stripePaymentIntentId']),
 
@@ -1232,12 +1253,20 @@ const schemaTables = {
     magicLinkId: v.id('magic_links'),
     userId: v.optional(v.id('users')),
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased guest email, snapshotted for guest redemptions. Anchors the
+     * one-redemption-per-email check without scanning the email's sessions,
+     * which accumulate now that sessions are retired rather than deleted.
+     * Absent on user redemptions and on guest rows written before this field.
+     */
+    guestEmailLower: v.optional(v.string()),
     redeemedAt: v.number(),
   })
     .index('by_magicLink', ['magicLinkId'])
     .index('by_user', ['userId'])
     .index('by_magicLink_user', ['magicLinkId', 'userId'])
     .index('by_magicLink_guest', ['magicLinkId', 'guestSessionId'])
+    .index('by_magicLink_guestEmail', ['magicLinkId', 'guestEmailLower'])
     .index('by_guestSession', ['guestSessionId']),
 
   /**

@@ -357,17 +357,24 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. Guest abandons mid-checkout. Backend captures session state.
-2. After a short delay, an email is sent containing a resume link tied to the same guest session.
-3. Guest clicks the link, lands back on the event page with the prior state, and can complete payment.
+2. When the guest re-enters the same email without the original device's session token (new browser context, e.g. an in-app browser vs Safari), the backend mints a fresh session immediately — re-entry is never blocked. After minting, if another of the email's active sessions holds an unexpired open order for the event, it also emails a resume link tied to that session as a best-effort courtesy. Per address that email is limited to one per 15 minutes, plus a burst of six that then refills at one per 4 hours (`guestSessionResumeEmail` and `guestSessionResumeEmailDaily` in [lib/rate_limits.ts](backend/convex/lib/rate_limits.ts)). Both are spent before the send, so parallel entries mail the address once, and a failed send still uses its slot. The new link is recorded only after its email was sent, and it then replaces the link from any earlier resume email.
+3. Guest either continues in the fresh session, or clicks the emailed link to land back in the abandoned session with its prior state. The resume token stays pending until first use, so the original device's credential keeps working until then. First use promotes it to the session's credential, which signs the original device out of that session.
 
 **Failure modes**
 
-- Resume link expires: guest must start fresh. The cart is gone.
+- Resume link expires: guest continues in a fresh session. The old cart is gone.
+- Resume email fails to send: checkout still proceeds in the fresh session; no new link is recorded, so the link from any earlier resume email keeps working.
+- The other session's hold fills the email's `maxTicketsPerUser`: the fresh session's checkout is refused with `HELD_IN_OTHER_CHECKOUT` until that hold completes or expires (30 minutes). The buyer finishes on the original device or through a resume link, if one was emailed; the courtesy email is only sent on a tokenless entry made while the hold exists.
 - Inventory was bought up while the user was away: standard sold-out behavior takes over.
+
+**Cross-session invariants** (one email may hold several concurrent sessions):
+
+- `maxTicketsPerUser` is enforced per email across all its sessions, counting issued tickets plus unexpired open holds from the email's other sessions ([lib/orders/open.ts](backend/convex/lib/orders/open.ts)).
+- One magic-link redemption per email across sessions, and a buyer's own redemption never locks them out of a maxed link ([lib/guest_sessions/lifecycle.ts](backend/convex/lib/guest_sessions/lifecycle.ts)). Guest emails are not verified, so anyone holding a maxed link's token and a redeemer's email can also enter through it; the link token remains the access secret.
 
 **Code anchors**
 
-- Backend: [guest_sessions/\_impl/actions.ts](backend/convex/guest_sessions/_impl/actions.ts), [guest_sessions/core.ts](backend/convex/guest_sessions/core.ts) (`prepareResumeSessionToken`, `promoteResumeSessionToken`)
+- Backend: [guest_sessions/\_impl/actions.ts](backend/convex/guest_sessions/_impl/actions.ts), [guest_sessions/core.ts](backend/convex/guest_sessions/core.ts) (`prepareResumeSessionToken`, use-time promotion in `initiate`)
 - Email: `guestCheckoutResumeTemplate` in [email/templates.ts](backend/convex/email/templates.ts)
 
 ### 3.4 Claim a free ticket
