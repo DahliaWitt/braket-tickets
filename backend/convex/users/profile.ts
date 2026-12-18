@@ -178,8 +178,9 @@ export const get = query({
  * stored value. The name is sanitized and capped at 100 chars.
  *
  * @param name - (Optional) New display name. Must not be blank after sanitizing.
- * @param image - (Optional) Profile image URL/ID.
- * @throws INVALID_INPUT if `name` is sent but sanitizes to empty.
+ * @param image - (Optional) Profile image URL/ID. Must not be blank.
+ * @throws INVALID_INPUT if `name` is sent but sanitizes to empty, or `image`
+ *   is sent blank.
  */
 export const update = mutation({
   args: {
@@ -205,6 +206,9 @@ export const update = mutation({
       updates.name = safeName;
     }
     if (args.image !== undefined) {
+      if (args.image.trim().length === 0) {
+        throwInvalidInput('Image is required', {fieldName: 'image'});
+      }
       updates.image = args.image;
     }
 
