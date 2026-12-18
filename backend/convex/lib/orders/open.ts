@@ -235,17 +235,14 @@ function assertTicketLimit(
   heldElsewhere = 0,
 ): void {
   if (alreadyOwned + requestedQuantity > maxPerUser) {
-    throwOrderError(
-      'INVALID_STATE',
-      `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
-    );
+    throwOrderError('INVALID_STATE', `Maximum ${maxPerUser} tickets per user.`);
   }
   if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
     // Distinct code so the buyer sees why (another device's hold) and how to
     // get out (the emailed resume link, or the hold expiring).
     throwOrderError(
       'HELD_IN_OTHER_CHECKOUT',
-      `Maximum ${maxPerUser} tickets per user. ${heldElsewhere} are on hold in another checkout for this email.`,
+      `Maximum ${maxPerUser} tickets per user. Some are on hold in another checkout for this email.`,
     );
   }
 }

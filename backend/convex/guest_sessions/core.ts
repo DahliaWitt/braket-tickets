@@ -314,42 +314,6 @@ export const prepareResumeSessionToken = internalMutation({
   },
 });
 
-export const clearResumeSessionToken = internalMutation({
-  args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
-  returns: v.object({
-    status: v.union(
-      v.literal('cleared'),
-      v.literal('inactive'),
-      v.literal('skipped'),
-    ),
-  }),
-  handler: async (ctx, args) => {
-    const now = Date.now();
-    const session = await ctx.db.get('guest_sessions', args.sessionId);
-    if (!session) return {status: 'inactive' as const};
-
-    const tokenDigest = await digestBearerToken(
-      'guest_session',
-      args.sessionToken,
-    );
-    const matchesPending = session.pendingSessionTokenDigest === tokenDigest;
-    if (matchesPending) {
-      await ctx.db.patch('guest_sessions', args.sessionId, {
-        pendingSessionTokenDigest: undefined,
-        pendingSessionTokenPrefix: undefined,
-      });
-    }
-
-    if (!isGuestSessionActive(session, now)) {
-      return {status: 'inactive' as const};
-    }
-
-    return {
-      status: matchesPending ? ('cleared' as const) : ('skipped' as const),
-    };
-  },
-});
-
 export const getById = internalQuery({
   args: {sessionId: v.id('guest_sessions')},
   returns: v.union(guestSessionDocValidator, v.null()),

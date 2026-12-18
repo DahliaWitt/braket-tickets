@@ -572,9 +572,6 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
       const prepare = getFunctionName(
         internal.guest_sessions.core.prepareResumeSessionToken,
       );
-      const clear = getFunctionName(
-        internal.guest_sessions.core.clearResumeSessionToken,
-      );
       const initiate = getFunctionName(internal.guest_sessions.core.initiate);
       const guestSessionCalls: string[] = [];
       const mockCtx = {
@@ -618,10 +615,6 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
                 ? {status: 'missing'}
                 : {status: 'prepared'};
             }
-            if (name === clear) {
-              guestSessionCalls.push(name);
-              return {status: 'inactive'};
-            }
             if (name === initiate) {
               guestSessionCalls.push(name);
               return {sessionToken: String(args['sessionToken'])};
@@ -644,12 +637,11 @@ describe('guest_sessions_actions.initiateGuestSession', () => {
         expect(result.sessionToken).toBeTruthy();
         // initiate mints first; the courtesy email step runs after it and its
         // failures never surface to the caller. A failed send records no
-        // resume token at all (nothing to clear); a sent email records it, and
+        // resume token at all; a sent email records it, and
         // 'missing' (target retired mid-send) is tolerated.
         expect(guestSessionCalls).toEqual(
           mode === 'send_fails' ? [initiate] : [initiate, prepare],
         );
-        expect(guestSessionCalls).not.toContain(clear);
       } finally {
         if (originalSiteUrl === undefined) {
           delete process.env['SITE_URL'];

@@ -616,76 +616,6 @@ describe('guest_sessions', () => {
       expect(secondResult?._id).toBe(sessionId);
     });
 
-    test('does not clear a pending resume token owned by another request', async () => {
-      const t = convexTest();
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'pending-owner@test.com',
-          sessionToken: 'current-token',
-        },
-      );
-
-      await t.mutation(internal.guest_sessions.core.prepareResumeSessionToken, {
-        sessionId,
-        sessionToken: 'first-pending-token',
-      });
-      await t.mutation(internal.guest_sessions.core.clearResumeSessionToken, {
-        sessionId,
-        sessionToken: 'second-pending-token',
-      });
-
-      const firstResult = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: 'first-pending-token',
-          now: Date.now(),
-        },
-      );
-
-      expect(firstResult?._id).toBe(sessionId);
-    });
-
-    test('clears pending resume token without rotating the active token', async () => {
-      const t = convexTest();
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'cleared-resume@test.com',
-          sessionToken: 'current-token',
-        },
-      );
-
-      await t.mutation(internal.guest_sessions.core.prepareResumeSessionToken, {
-        sessionId,
-        sessionToken: 'cleared-resume-token',
-      });
-      await t.mutation(internal.guest_sessions.core.clearResumeSessionToken, {
-        sessionId,
-        sessionToken: 'cleared-resume-token',
-      });
-
-      const pendingResult = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: 'cleared-resume-token',
-          now: Date.now(),
-        },
-      );
-      const currentResult = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: 'current-token',
-          now: Date.now(),
-        },
-      );
-
-      expect(pendingResult).toBeNull();
-      expect(currentResult?._id).toBe(sessionId);
-    });
-
     test('in-flight resume and rotation mutations cannot re-credential a retired session', async () => {
       const t = convexTest();
       vi.useFakeTimers();
@@ -723,7 +653,7 @@ describe('guest_sessions', () => {
         );
         expect(cleaned).toBe(1);
 
-        // Using the emailed resume link, clear, rotate, and prepare must all
+        // Using the emailed resume link, rotate and prepare must both
         // refuse to touch it. The resume link mints a new session instead.
         const resumed = await t.mutation(
           internal.guest_sessions.core.initiate,
@@ -734,15 +664,6 @@ describe('guest_sessions', () => {
           },
         );
         expect(resumed).toEqual({sessionToken: 'fresh-after-retire-token'});
-
-        const cleared = await t.mutation(
-          internal.guest_sessions.core.clearResumeSessionToken,
-          {
-            sessionId,
-            sessionToken: 'in-flight-resume-token',
-          },
-        );
-        expect(cleared).toEqual({status: 'inactive'});
 
         await t.mutation(internal.guest_sessions.core.rotateSessionToken, {
           sessionId,

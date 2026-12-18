@@ -4701,12 +4701,6 @@ export declare const internal: {
         {},
         number
       >;
-      clearResumeSessionToken: FunctionReference<
-        "mutation",
-        "internal",
-        { sessionId: Id<"guest_sessions">; sessionToken: string },
-        { status: "cleared" | "inactive" | "skipped" }
-      >;
       getById: FunctionReference<
         "query",
         "internal",
