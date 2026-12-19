@@ -891,8 +891,11 @@ describe('tier limits in buyer and organizer read models', () => {
       totalAmount: 2500,
     });
 
+    // Read as someone else: each holder's own view counts their hold as
+    // released.
+    const viewer = await createUser(t, 'Sold Out Viewer');
     const availability = await t
-      .withIdentity({subject: first})
+      .withIdentity({subject: viewer})
       .query(api.events.public.getAvailability, {eventId, now: Date.now()});
 
     expect(availability?.isSoldOut).toBe(true);
@@ -1148,6 +1151,9 @@ describe('stopping and resuming sales of a tier', () => {
       totalTickets: 50,
     });
     const buyer = await createUser(t, 'Exhausting Buyer');
+    // The holder's own view counts their hold as released, so read the event
+    // as someone else.
+    const viewer = await createUser(t, 'Exhaustion Viewer');
     await openOrder(t, buyer, {
       eventId,
       tier: EARLY,
@@ -1156,7 +1162,7 @@ describe('stopping and resuming sales of a tier', () => {
     });
     const availability = () =>
       t
-        .withIdentity({subject: buyer})
+        .withIdentity({subject: viewer})
         .query(api.events.public.getAvailability, {eventId, now: Date.now()});
 
     // General has no limit, so the event still has tickets to sell.

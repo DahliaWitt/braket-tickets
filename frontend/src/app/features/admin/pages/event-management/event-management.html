@@ -110,7 +110,23 @@
     </div>
 
     <!-- Ticket Sales Status Banner -->
-    @if (isSoldOut()) {
+    @if (allTiersSalesStopped()) {
+      <div
+        class="flex items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4"
+        data-testid="all-tiers-stopped-banner"
+      >
+        <z-icon zType="circle-alert" class="text-warning" />
+        <div>
+          <p class="font-display tracking-wider text-warning uppercase">
+            Sales Stopped
+          </p>
+          <p class="font-mono text-xs text-warning">
+            Every ticket tier has sales stopped, so buyers see sales ended. Turn
+            a tier back on in the editor to sell again.
+          </p>
+        </div>
+      </div>
+    } @else if (isSoldOut()) {
       <div
         class="flex items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
       >
@@ -207,36 +223,29 @@
             Ticket Tiers
           </p>
           <div class="grid grid-cols-1 gap-3 text-sm">
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Regular</span
+            @for (tier of data.tierBreakdown; track tier.tierId) {
+              <div
+                class="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
+                data-testid="ticket-tier-row"
               >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.regular
-              }}</span>
-            </div>
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Notaflof</span
-              >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.notaflof
-              }}</span>
-            </div>
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Supporter</span
-              >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.supporter
-              }}</span>
-            </div>
+                <span
+                  class="min-w-0 truncate font-mono text-xs text-muted-foreground uppercase"
+                  data-testid="ticket-tier-name"
+                  [attr.title]="tier.name"
+                  >{{ tier.name }}</span
+                >
+                <span
+                  class="shrink-0 font-display text-lg text-foreground"
+                  data-testid="ticket-tier-sold"
+                  >{{ tier.ticketCount }}
+                  @if (tier.limit !== undefined) {
+                    <span class="text-muted-foreground">
+                      / {{ tier.limit }}</span
+                    >
+                  }
+                </span>
+              </div>
+            }
           </div>
         </div>
       </z-card>
@@ -442,6 +451,7 @@
         [ticketSalesStatus]="ticketSalesStatus()"
         [isUpdatingStatus]="isUpdatingStatus()"
         [isSoldOut]="isSoldOut()"
+        [allTiersSalesStopped]="allTiersSalesStopped()"
         (exportSettlementReport)="exportSettlementReport()"
         (updateTicketSalesStatus)="updateTicketSalesStatus($event)"
       />

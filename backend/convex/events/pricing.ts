@@ -12,8 +12,7 @@ export const getEventTierPricingStats = query({
     tiers: v.array(
       v.object({
         tier: ticketTierIdValidator,
-        // Temporary optional during PR 3 bridge so unmigrated frontend specs compile (required again in PR 4).
-        tierName: v.optional(v.string()),
+        tierName: v.string(),
         count: v.number(),
         min: v.number(),
         max: v.number(),

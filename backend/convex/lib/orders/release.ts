@@ -1,5 +1,5 @@
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx} from '../../_generated/server';
+import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
@@ -57,7 +57,7 @@ export async function patchOrderState(
 }
 
 export async function listOpenOrdersForOwnerAndEvent(
-  db: MutationCtx['db'],
+  db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<Array<Doc<'ticket_orders'>>> {

@@ -49,6 +49,7 @@ import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {toast} from 'ngx-sonner';
 import {EventDatePipe} from '@/utils/event-date.pipe';
+import {areAllTicketTierSalesStopped} from '@shared/domain/ticket-tier';
 
 const TIER_PRICING_STATS_ERROR_MESSAGE =
   'Pricing cards are temporarily unavailable. Try refreshing the page.';
@@ -258,19 +259,12 @@ export class EventManagement {
     },
   });
 
+  // Fetched whatever the tiers' current pricing: a tier switched from range to
+  // fixed still has its buyer-chosen sales, and the backend decides per order.
   readonly tierPricingStatsResource = resource({
-    params: () => {
-      const summary = this.summary();
-      const event = summary?.event;
-      return {
-        eventId: event?._id ?? null,
-        hasVariableTierSales:
-          event?.slidingScaleEnabled === true ||
-          (summary?.tierCounts.supporter ?? 0) > 0,
-      };
-    },
+    params: () => ({eventId: this.summary()?.event._id ?? null}),
     loader: ({params}): Promise<EventTierPricingStats> => {
-      if (!params.eventId || !params.hasVariableTierSales) {
+      if (!params.eventId) {
         return Promise.resolve({tiers: []});
       }
       return this.adminEventsService.getTierPricingStats(params.eventId);
@@ -483,6 +477,14 @@ export class EventManagement {
    */
   readonly isSoldOut = computed(() => this.summary()?.isSoldOut ?? false);
 
+  /**
+   * Every tier has sales stopped. The backend then reports the event sold out,
+   * so the banner and the resume note say the tiers are stopped instead.
+   */
+  readonly allTiersSalesStopped = computed(() =>
+    areAllTicketTierSalesStopped(this.summary()?.event?.ticketTiers ?? []),
+  );
+
   /** Loading state for status update */
   readonly isUpdatingStatus = signal(false);
 
@@ -531,7 +533,7 @@ export class EventManagement {
           location: summary.event.location,
         },
         revenue: summary.revenue,
-        revenueByTier: summary.revenueByTier,
+        tierBreakdown: summary.tierBreakdown,
         purchases: purchasesPayload.purchases,
         resaleMetrics: resalePayload.resaleMetrics,
         resaleListings: resalePayload.resaleListings,

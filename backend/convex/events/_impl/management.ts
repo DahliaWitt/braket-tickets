@@ -34,7 +34,7 @@ import type {TicketTierId} from '@shared/domain/ticket-tier';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
-type TierBreakdownRow = NonNullable<ManagementSummary['tierBreakdown']>[number];
+type TierBreakdownRow = ManagementSummary['tierBreakdown'][number];
 
 type ManagementAuthArgs = {
   eventId: Id<'events'>;
@@ -283,19 +283,6 @@ export async function buildManagementSummary(
       })),
   };
 
-  const legacyRow = (tierId: 'regular' | 'notaflof' | 'supporter') => {
-    const row = tierBreakdownById.get(tierId);
-    return {
-      ticketCount: row?.ticketCount ?? 0,
-      grossCents: row?.grossCents ?? 0,
-      netCents: row?.netCents ?? 0,
-      quantity: row?.quantity ?? 0,
-    };
-  };
-  const regularLegacy = legacyRow('regular');
-  const notaflofLegacy = legacyRow('notaflof');
-  const supporterLegacy = legacyRow('supporter');
-
   return {
     event: toEventDocShape(event),
     soldCount: canonicalSoldCount,
@@ -304,28 +291,6 @@ export async function buildManagementSummary(
     isSoldOut: canonicalIsSoldOut,
     totalTickets: event.totalTickets,
     tierBreakdown: Array.from(tierBreakdownById.values()),
-    tierCounts: {
-      regular: regularLegacy.ticketCount,
-      notaflof: notaflofLegacy.ticketCount,
-      supporter: supporterLegacy.ticketCount,
-    },
-    revenueByTier: {
-      regular: {
-        grossCents: regularLegacy.grossCents,
-        netCents: regularLegacy.netCents,
-        quantity: regularLegacy.quantity,
-      },
-      notaflof: {
-        grossCents: notaflofLegacy.grossCents,
-        netCents: notaflofLegacy.netCents,
-        quantity: notaflofLegacy.quantity,
-      },
-      supporter: {
-        grossCents: supporterLegacy.grossCents,
-        netCents: supporterLegacy.netCents,
-        quantity: supporterLegacy.quantity,
-      },
-    },
     revenue: {
       grossCents,
       processingFeeCents,

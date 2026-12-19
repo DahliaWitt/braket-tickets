@@ -509,7 +509,7 @@ export async function startTicketOrderCheckoutSessionImpl(
     eventId: order.eventId,
   };
   const ticketDescription = formatTicketTierLineDescription(
-    getTicketTierName(event.ticketTiers ?? [], order.tier),
+    getTicketTierName(event.ticketTiers, order.tier),
     order.kind,
   );
 

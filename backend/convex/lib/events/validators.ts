@@ -29,14 +29,13 @@ export const eventDocFields = {
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
   poster: v.optional(v.string()),
-  // Temporary legacy pricing fields kept until frontend consumers migrate to `ticketTiers` (PR 4 / PR 6).
-  price: v.number(),
+  // Temporary legacy pricing fields kept until the new event editor lands (PR 7).
+  price: v.optional(v.number()),
   slidingScaleEnabled: v.optional(v.boolean()),
   slidingScaleMin: v.optional(v.number()),
   slidingScaleMax: v.optional(v.number()),
   supporterDefaultPrice: v.optional(v.number()),
-  // Temporary optional during PR 3 bridge so unmigrated frontend stories/specs compile.
-  ticketTiers: v.optional(v.array(eventTicketTierValidator)),
+  ticketTiers: v.array(eventTicketTierValidator),
   totalTickets: v.number(),
   maxTicketsPerUser: v.optional(v.number()),
   organizerId: v.id('organizers'),
@@ -120,6 +119,9 @@ export const ticketTierStatsValidator = v.record(
 
 export const eventEditDetailValidator = v.object({
   ...canonicalEventFields,
+  // Temporary legacy fields for old event-editor until PR 7 replaces the editor.
+  price: v.number(),
+  ticketTiers: v.optional(v.array(eventTicketTierValidator)),
   posterUrl: v.union(v.string(), v.null()),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
@@ -188,8 +190,7 @@ const purchaseObject = v.object({
   amount: v.number(),
   refundedAmountCents: v.optional(v.number()),
   tier: ticketTierIdValidator,
-  // Temporary optional during PR 3 bridge so unmigrated frontend specs compile (required again in PR 4).
-  tierName: v.optional(v.string()),
+  tierName: v.string(),
   status: v.union(v.literal('completed'), v.literal('refunded')),
   createdAt: v.number(),
   tickets: v.array(
@@ -197,7 +198,7 @@ const purchaseObject = v.object({
       id: v.id('tickets'),
       status: ticketStatusValidator,
       tier: ticketTierIdValidator,
-      tierName: v.optional(v.string()),
+      tierName: v.string(),
     }),
   ),
 });
@@ -229,31 +230,7 @@ export const managementSummaryValidator = v.object({
   remainingCount: v.number(),
   isSoldOut: v.boolean(),
   totalTickets: v.number(),
-  // Temporary optional during PR 3 bridge so unmigrated frontend specs compile (required again in PR 4).
-  tierBreakdown: v.optional(v.array(tierBreakdownObject)),
-  // Temporary legacy tier aggregates kept until admin views migrate to `tierBreakdown` (PR 4).
-  tierCounts: v.object({
-    regular: v.number(),
-    notaflof: v.number(),
-    supporter: v.number(),
-  }),
-  revenueByTier: v.object({
-    regular: v.object({
-      grossCents: v.number(),
-      netCents: v.number(),
-      quantity: v.number(),
-    }),
-    notaflof: v.object({
-      grossCents: v.number(),
-      netCents: v.number(),
-      quantity: v.number(),
-    }),
-    supporter: v.object({
-      grossCents: v.number(),
-      netCents: v.number(),
-      quantity: v.number(),
-    }),
-  }),
+  tierBreakdown: v.array(tierBreakdownObject),
   revenue: revenueObject,
   salesByDay: v.array(
     v.object({

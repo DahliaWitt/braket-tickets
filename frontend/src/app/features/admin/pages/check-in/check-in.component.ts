@@ -19,12 +19,14 @@ import {api} from '@convex/_generated/api';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {CheckInScannerComponent} from '@/features/admin/components/check-in-scanner/check-in-scanner.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraInputAffixComponent} from '@ui/components/primitives/input-affix/input-affix.component';
 import {CheckInService} from '@/features/admin/services/check-in.service';
 import {readInputValue} from '@ui/utils/dom-event';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 
 import {type Id} from '@convex/_generated/dataModel';
+import {getTicketTierListName} from '@shared/domain/ticket-tier';
 import {type FunctionReturnType} from 'convex/server';
 type Ticket = FunctionReturnType<typeof api.tickets.public.listByEvent>[0];
 type Guest = FunctionReturnType<typeof api.events.guests.listByEvent>[0];
@@ -62,6 +64,7 @@ interface ManualFeedback {
     ZardSkeletonComponent,
     CheckInScannerComponent,
     ZardInputDirective,
+    BraInputAffixComponent,
   ],
   templateUrl: './check-in.component.html',
 })
@@ -205,12 +208,25 @@ export class CheckInComponent implements OnInit {
 
   readonly activeTab = signal<'tickets' | 'guests'>('tickets');
 
+  /** Tiers of the selected event; ticket rows only carry the tier id. */
+  private readonly selectedEventTiers = computed(
+    () =>
+      this.events().find((e) => e._id === this.selectedEventId())
+        ?.ticketTiers ?? [],
+  );
+
+  /** Display name for a ticket's tier, resolved from the selected event. */
+  ticketTierName(ticket: Ticket): string {
+    return getTicketTierListName(this.selectedEventTiers(), ticket.tier);
+  }
+
   // Precomputed searchable lists
   readonly searchableTickets = computed<SearchableTicket[]>(() => {
+    const tiers = this.selectedEventTiers();
     return this.tickets().map((t) => ({
       ...t,
       searchStr:
-        `${t._id} ${t.user?.name || ''} ${t.user?.email || ''} ${t.guestEmail || ''} ${t.tier}`.toLowerCase(),
+        `${t._id} ${t.user?.name || ''} ${t.user?.email || ''} ${t.guestEmail || ''} ${getTicketTierListName(tiers, t.tier)}`.toLowerCase(),
     }));
   });
 
@@ -430,7 +446,7 @@ export class CheckInComponent implements OnInit {
 
   ticketCheckInLabel(ticket: Ticket, rowIndex: number): string {
     const attendee = this.ticketAttendeeName(ticket);
-    const tier = ticket.tier || 'ticket';
+    const tier = this.ticketTierName(ticket);
     const status = this.ticketDisplayStatus(ticket) || 'unknown status';
     return `Check in ticket row ${rowIndex + 1}, ${tier} ticket, status ${status}, id ${this.idSuffix(ticket._id)}, for ${attendee}`;
   }

@@ -2,13 +2,13 @@ import {describe, expect, it} from 'vitest';
 import {
   MAX_ORDER_TOTAL_CENTS,
   MAX_TICKET_PRICE_CENTS,
+  MIN_STRIPE_CHARGE_CENTS,
   type EventTicketTier,
 } from '@shared/domain/ticket-tier';
 import {
   assertPaidOrderMinAmount,
   canTierReachMinPaidOrder,
   isTierResalePayable,
-  MIN_STRIPE_CHARGE_CENTS,
   validateTierPricing,
 } from './pricing';
 
