@@ -188,6 +188,23 @@ describe('ticket tier drafts', () => {
       ).toBe(false);
     });
 
+    it('keeps a non-finite range amount distinct from a blank one', () => {
+      const range: TicketTierDraft = {
+        ...base,
+        pricingKind: 'range',
+        minPrice: '10',
+        maxPrice: '',
+        defaultPrice: '',
+      };
+      const huge = '9'.repeat(400);
+      expect(ticketTierDraftsEqual([range], [{...range, maxPrice: huge}])).toBe(
+        false,
+      );
+      expect(
+        ticketTierDraftsEqual([range], [{...range, defaultPrice: huge}]),
+      ).toBe(false);
+    });
+
     it('compares the subtext only while its toggle is on', () => {
       const hidden = {...base, showDescription: false, description: 'Typed'};
       expect(ticketTierDraftsEqual([base], [hidden])).toBe(true);

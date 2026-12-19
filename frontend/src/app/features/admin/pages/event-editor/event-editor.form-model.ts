@@ -324,19 +324,19 @@ export function resolveTicketTierDraftsFromSource(
 
 /**
  * An amount as it would save: cents when it parses, null when blank, and the
- * raw text otherwise, so an invalid edit never matches a valid amount.
+ * raw text otherwise, so an invalid edit never matches a valid amount. A
+ * non-finite number counts as invalid: JSON would print it as null and match
+ * a blank amount, and the shared validator rejects it anyway.
  */
 function amountSignature(value: string): number | string | null {
   const parsed = parseStrictUsdCents(value);
-  if (parsed.valid) return parsed.cents;
+  if (parsed.valid) {
+    return Number.isFinite(parsed.cents) ? parsed.cents : `invalid:${value}`;
+  }
   return parsed.reason === 'blank' ? null : `invalid:${value}`;
 }
 
-/**
- * A limit as it would save, by the same rules as {@link amountSignature}. A
- * non-finite number counts as invalid: JSON would print it as null and match
- * a blank limit, and the shared validator rejects it anyway.
- */
+/** A limit as it would save, by the same rules as {@link amountSignature}. */
 function limitSignature(value: string): number | string | null {
   const parsed = parseTicketTierLimit(value);
   if ('message' in parsed) return `invalid:${value}`;
