@@ -539,6 +539,14 @@
                     or fewer
                   </p>
                 }
+                @if (serverFieldErrors()[q.id]; as serverError) {
+                  <p
+                    class="pt-1 text-xs text-destructive-text uppercase"
+                    [id]="q.id + '-server-error'"
+                  >
+                    {{ serverError }}
+                  </p>
+                }
               </fieldset>
             }
           }

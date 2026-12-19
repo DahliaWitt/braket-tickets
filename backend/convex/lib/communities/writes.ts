@@ -87,6 +87,16 @@ function validateCommunityVettingQuestions(
       'Question',
       MAX_VETTING_QUESTION_LENGTH,
     );
+    // Applicants cannot answer a choice question with no choices, and the
+    // submit validator rejects any answer to it.
+    if (
+      (question.type === 'select' || question.type === 'checkbox') &&
+      (question.options?.length ?? 0) === 0
+    ) {
+      throwInvalidInput(`Add at least one option to "${question.question}"`, {
+        fieldName: question.id,
+      });
+    }
     if (question.options) {
       validateArrayField(
         question.options,
