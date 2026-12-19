@@ -1,0 +1,157 @@
+import {
+  ComponentHarness,
+  HarnessPredicate,
+  type BaseHarnessFilters,
+} from '@angular/cdk/testing';
+
+export interface BraTicketTierOptionHarnessFilters extends BaseHarnessFilters {
+  /** Tier name, exact string or pattern. */
+  name?: string | RegExp;
+}
+
+export class BraTicketTierOptionHarness extends ComponentHarness {
+  static hostSelector = 'bra-ticket-tier-option';
+
+  static with(
+    options: BraTicketTierOptionHarnessFilters = {},
+  ): HarnessPredicate<BraTicketTierOptionHarness> {
+    return new HarnessPredicate(BraTicketTierOptionHarness, options).addOption(
+      'name',
+      options.name,
+      (harness, name) =>
+        HarnessPredicate.stringMatches(harness.getName(), name),
+    );
+  }
+
+  private readonly _button = this.locatorFor(
+    '[data-slot="tier-option-button"]',
+  );
+
+  private async optionalText(slot: string): Promise<string | null> {
+    const el = await this.locatorForOptional(`[data-slot="${slot}"]`)();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async getName(): Promise<string> {
+    return (await this.optionalText('tier-option-name')) ?? '';
+  }
+
+  async getPriceText(): Promise<string> {
+    return (await this.optionalText('tier-option-price')) ?? '';
+  }
+
+  /** Small label under the price ("min", or the range of a sliding scale). */
+  async getPriceLabel(): Promise<string | null> {
+    return this.optionalText('tier-option-price-label');
+  }
+
+  async getDescription(): Promise<string | null> {
+    return this.optionalText('tier-option-description');
+  }
+
+  /** Longer note, shown only while the tier is selected. */
+  async getDetails(): Promise<string | null> {
+    return this.optionalText('tier-option-details');
+  }
+
+  /** Text of the area under a selected tier (note plus projected content). */
+  async getPanelText(): Promise<string | null> {
+    return this.optionalText('tier-option-panel');
+  }
+
+  /**
+   * Whether the header sits tight on a panel below it. True only when the
+   * panel holds a note or projected content; a panel holding nothing but
+   * Angular's comment anchors counts as empty. Mirrors the button's `:has()`
+   * bottom-padding utility.
+   */
+  async isHeaderTightToPanel(): Promise<boolean> {
+    return (await this._button()).matchesSelector(
+      ':has(+ [data-slot="tier-option-panel"]:not(:empty))',
+    );
+  }
+
+  async isSelected(): Promise<boolean> {
+    return (
+      (await (await this._button()).getAttribute('aria-pressed')) === 'true'
+    );
+  }
+
+  async isDisabled(): Promise<boolean> {
+    return (
+      (await (await this._button()).getProperty<boolean>('disabled')) ?? false
+    );
+  }
+
+  /** Shows the link-style hand cursor on hover (not-allowed while disabled). */
+  async hasPointerCursor(): Promise<boolean> {
+    return (await this._button()).hasClass('cursor-pointer');
+  }
+
+  /** Whether hovering the card changes its border or fill. */
+  async hasHoverState(): Promise<boolean> {
+    const host = await this.host();
+    return (
+      (await host.hasClass('hover:bg-muted/40')) ||
+      (await host.hasClass('hover:bg-secondary/10'))
+    );
+  }
+
+  async isSoldOut(): Promise<boolean> {
+    return (await this.optionalText('tier-option-sold-out')) !== null;
+  }
+
+  async isSalesStopped(): Promise<boolean> {
+    return (await this.optionalText('tier-option-sales-stopped')) !== null;
+  }
+
+  /** "Sold Out", "Sales ended", or null when the tier can be picked. */
+  async getUnavailableText(): Promise<string | null> {
+    return (
+      (await this.optionalText('tier-option-sales-stopped')) ??
+      (await this.optionalText('tier-option-sold-out'))
+    );
+  }
+
+  /** Drawn as unavailable or disabled: muted fill, name, and price. */
+  async isDimmed(): Promise<boolean> {
+    return (await (await this.host()).getAttribute('data-dimmed')) !== null;
+  }
+
+  /** Whether the card fades with opacity, which drags its text below AA. */
+  async usesOpacity(): Promise<boolean> {
+    const classes = (await (await this.host()).getAttribute('class')) ?? '';
+    return classes.split(/\s+/).some((name) => name.startsWith('opacity-'));
+  }
+
+  /** Whether the name and price use the muted text token. */
+  async hasMutedText(): Promise<boolean> {
+    const name = await this.locatorFor('[data-slot="tier-option-name"]')();
+    const price = await this.locatorFor('[data-slot="tier-option-price"]')();
+    return (
+      (await name.hasClass('text-muted-foreground')) &&
+      (await price.hasClass('text-muted-foreground'))
+    );
+  }
+
+  async isPriceStruckThrough(): Promise<boolean> {
+    const price = await this.locatorFor('[data-slot="tier-option-price"]')();
+    return price.hasClass('line-through');
+  }
+
+  async getTestId(): Promise<string | null> {
+    return (await this._button()).getAttribute('data-testid');
+  }
+
+  async click(): Promise<void> {
+    await (await this._button()).click();
+  }
+
+  async focus(): Promise<void> {
+    await (await this._button()).focus();
+  }
+
+  async isFocused(): Promise<boolean> {
+    return (await this._button()).isFocused();
+  }
+}

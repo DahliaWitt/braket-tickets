@@ -7,6 +7,7 @@ import {
   computed,
   inject,
 } from '@angular/core';
+import {NgTemplateOutlet} from '@angular/common';
 import {toast} from 'ngx-sonner';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {
@@ -20,14 +21,17 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 @Component({
   selector: 'app-event-poster-uploader',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardIconComponent],
+  imports: [ZardIconComponent, NgTemplateOutlet],
+  host: {class: 'block'},
   template: `
-    <div class="flex flex-col items-start gap-6 sm:flex-row">
+    <div [class]="wrapperClasses()">
       <!-- Upload zone / preview pane -->
       <div
         data-testid="poster-upload-zone"
         [class]="
-          'group relative aspect-4/5 w-48 flex-none overflow-hidden rounded-sm ' +
+          'group relative aspect-4/5 flex-none overflow-hidden rounded-sm ' +
+          zoneWidthClass() +
+          ' ' +
           'border-2 transition-colors duration-150 ' +
           'focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 ' +
           uploadZoneClasses()
@@ -148,46 +152,71 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
         }
       </div>
 
-      <!-- Controls -->
-      <div class="grow space-y-4">
-        <div class="space-y-2">
-          <span
-            class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-            data-testid="poster-controls-label"
-            >{{ effectivePosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
-          >
-          <div class="flex items-center gap-4">
-            <label
-              for="posterUpload"
-              class="cursor-pointer rounded-sm border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 uppercase transition-colors hover:border-primary/30 hover:bg-accent/10"
-            >
-              [ choose file ]
-            </label>
-            <span
-              class="max-w-[200px] truncate font-mono text-xs text-muted-foreground"
-            >
-              {{ fileName() || 'no file selected' }}
-            </span>
-            @if (fileName()) {
-              <button
-                type="button"
-                data-testid="poster-clear-btn"
-                (click)="clearFile(); $event.stopPropagation()"
-                class="font-mono text-xs text-destructive-text uppercase hover:text-destructive-text"
-                aria-label="Cancel file upload"
+      <ng-template #clearButton>
+        <button
+          type="button"
+          data-testid="poster-clear-btn"
+          (click)="clearFile(); $event.stopPropagation()"
+          class="min-h-6 shrink-0 font-mono text-xs text-destructive-text uppercase hover:text-destructive-text"
+          aria-label="Cancel file upload"
+        >
+          [ cancel ]
+        </button>
+      </ng-template>
+
+      @if (layout() === 'compact') {
+        <!-- The zone is the picker, so compact drops the separate choose-file control. -->
+        <div class="w-full space-y-1.5" data-testid="poster-compact-controls">
+          @if (fileName()) {
+            <div class="flex items-center justify-between gap-2">
+              <span
+                data-testid="poster-file-name"
+                class="min-w-0 truncate font-mono text-2xs text-muted-foreground"
+                >{{ fileName() }}</span
               >
-                [ cancel ]
-              </button>
-            }
-          </div>
-          <p class="font-mono text-2xs text-muted-foreground italic">
-            Recommended: 4:5 or 1:1 ratio, max 5MB
-          </p>
-          <p class="font-mono text-2xs text-muted-foreground">
+              <ng-container [ngTemplateOutlet]="clearButton" />
+            </div>
+          }
+          <p class="font-mono text-2xs leading-snug text-muted-foreground">
+            Recommended: 4:5 or 1:1 ratio, max 5MB.
             {{ acceptedImageFormatsMessage }}
           </p>
         </div>
-      </div>
+      } @else {
+        <!-- Controls -->
+        <div class="grow space-y-4">
+          <div class="space-y-2">
+            <span
+              class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
+              data-testid="poster-controls-label"
+              >{{ effectivePosterUrl() ? 'Replace Flyer' : 'Add Flyer' }}</span
+            >
+            <div class="flex items-center gap-4">
+              <label
+                for="posterUpload"
+                class="cursor-pointer rounded-sm border border-border bg-muted px-4 py-2 font-mono text-xs tracking-widest text-foreground/80 uppercase transition-colors hover:border-primary/30 hover:bg-accent/10"
+              >
+                [ choose file ]
+              </label>
+              <span
+                data-testid="poster-file-name"
+                class="max-w-[200px] truncate font-mono text-xs text-muted-foreground"
+              >
+                {{ fileName() || 'no file selected' }}
+              </span>
+              @if (fileName()) {
+                <ng-container [ngTemplateOutlet]="clearButton" />
+              }
+            </div>
+            <p class="font-mono text-2xs text-muted-foreground italic">
+              Recommended: 4:5 or 1:1 ratio, max 5MB
+            </p>
+            <p class="font-mono text-2xs text-muted-foreground">
+              {{ acceptedImageFormatsMessage }}
+            </p>
+          </div>
+        </div>
+      }
     </div>
   `,
 })
@@ -206,6 +235,23 @@ export class EventPosterUploaderComponent {
    * Passed down from the parent, which owns the upload operation.
    */
   readonly uploadProgress = input<number | null>(null);
+
+  /**
+   * `default`: drop zone with a replace-file panel beside it (stacked on
+   * narrow screens). `compact`: zone fills the host's width with only the
+   * picked file name and hints under it, for a narrow side column.
+   */
+  readonly layout = input<'default' | 'compact'>('default');
+
+  protected readonly wrapperClasses = computed(() =>
+    this.layout() === 'compact'
+      ? 'flex flex-col items-start gap-2'
+      : 'flex flex-col items-start gap-6 sm:flex-row',
+  );
+
+  protected readonly zoneWidthClass = computed(() =>
+    this.layout() === 'compact' ? 'w-full' : 'w-48',
+  );
 
   /** Emits the selected File when the user picks one, or null when they clear the selection. */
   fileChanged = output<File | null>();
