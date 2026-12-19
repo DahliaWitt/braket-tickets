@@ -144,6 +144,12 @@ export class BraTicketTierOptionComponent {
    * `<prefix>-<tier id>`; its parts get `<prefix>-name`, `<prefix>-price`, etc.
    */
   readonly testIdPrefix = input('tier-option');
+  /**
+   * Replaces the price column with this text and drops its label. For the
+   * organizer's preview, where a draft price can be one no buyer could pay
+   * (a reversed range); checkout leaves this unset.
+   */
+  readonly priceOverride = input<string | undefined>(undefined);
 
   /**
    * Emits the tier when it is clicked. Never emits while disabled, or while
@@ -151,9 +157,12 @@ export class BraTicketTierOptionComponent {
    */
   readonly selectTier = output<TicketTierInput>();
 
-  protected readonly price = computed(() =>
-    getTicketTierPriceColumn(this.tier().pricing),
-  );
+  protected readonly price = computed(() => {
+    const override = this.priceOverride();
+    return override === undefined
+      ? getTicketTierPriceColumn(this.tier().pricing)
+      : {text: override, label: null};
+  });
 
   /**
    * Why the tier cannot be picked. A stopped tier reads "Sales ended" even if
