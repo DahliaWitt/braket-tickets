@@ -1,4 +1,7 @@
-import {getContactDialogDescription} from './event-details-copy';
+import {
+  getContactDialogDescription,
+  getVettedOnlyMessage,
+} from './event-details-copy';
 
 describe('getContactDialogDescription', () => {
   it('describes the email-only contact flow without awkward mail app copy', () => {
@@ -29,6 +32,23 @@ describe('getContactDialogDescription', () => {
 
     expect(getContactDialogDescription({})).toBe(
       'This community has not shared a direct contact method yet.',
+    );
+  });
+});
+
+describe('getVettedOnlyMessage', () => {
+  it('says why only vetted-only tickets are left, in lowercase brand voice', () => {
+    expect(getVettedOnlyMessage('all-locked')).toBe(
+      'tickets for this event are for vetted community members',
+    );
+    expect(getVettedOnlyMessage('sold-out')).toBe(
+      'open tickets are sold out — the ones left are for vetted community members',
+    );
+    expect(getVettedOnlyMessage('sales-ended')).toBe(
+      'open ticket sales have ended — the ones left are for vetted community members',
+    );
+    expect(getVettedOnlyMessage('gone')).toBe(
+      'open tickets are gone — the ones left are for vetted community members',
     );
   });
 });

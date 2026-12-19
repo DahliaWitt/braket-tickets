@@ -27,6 +27,10 @@ const meta: Meta<BraTicketTierOptionComponent> = {
     selected: {control: 'boolean'},
     soldOut: {control: 'boolean'},
     salesStopped: {control: 'boolean'},
+    vettedAccess: {
+      control: 'inline-radio',
+      options: ['none', 'granted', 'locked'],
+    },
     disabled: {control: 'boolean'},
     activatableWhenUnavailable: {control: 'boolean'},
   },
@@ -40,6 +44,7 @@ const meta: Meta<BraTicketTierOptionComponent> = {
     selected: false,
     soldOut: false,
     salesStopped: false,
+    vettedAccess: 'none',
     disabled: false,
     activatableWhenUnavailable: false,
   },
@@ -52,6 +57,7 @@ const meta: Meta<BraTicketTierOptionComponent> = {
           [selected]="selected"
           [soldOut]="soldOut"
           [salesStopped]="salesStopped"
+          [vettedAccess]="vettedAccess"
           [disabled]="disabled"
           [activatableWhenUnavailable]="activatableWhenUnavailable"
         />
@@ -104,6 +110,64 @@ export const SalesEnded: Story = {
 /** Organizer preview: reads as ended but still opens the tier when clicked. */
 export const SalesEndedActivatable: Story = {
   args: {salesStopped: true, activatableWhenUnavailable: true},
+};
+
+const MEMBERS: TicketTierInput = {
+  id: 'members',
+  name: 'Members',
+  description: 'For vetted community members',
+  pricing: {kind: 'fixed', priceCents: 1500},
+  visibility: 'public_viewable',
+};
+
+/**
+ * A tier only vetted members can buy, seen by someone who is not vetted: the
+ * price stays plain, the card is not pickable, and it says why.
+ */
+export const VettedOnlyLocked: Story = {
+  args: {tier: MEMBERS, vettedAccess: 'locked'},
+};
+
+/** The same tier seen by a vetted member: marked as theirs, picks normally. */
+export const VettedOnlyGranted: Story = {
+  args: {tier: MEMBERS, vettedAccess: 'granted'},
+};
+
+export const VettedOnlyGrantedSelected: Story = {
+  args: {tier: MEMBERS, vettedAccess: 'granted', selected: true},
+};
+
+/** Sold out wins over the lock as the reason shown. */
+export const VettedOnlyLockedSoldOut: Story = {
+  args: {tier: MEMBERS, vettedAccess: 'locked', soldOut: true},
+};
+
+/** Checkout as an unvetted buyer sees it: open tiers, then a locked one. */
+export const TierListWithLockedTier: Story = {
+  render: () => ({
+    props: {
+      tiers: [
+        {
+          id: 'regular',
+          name: 'Regular',
+          description: 'Standard admission',
+          pricing: {kind: 'fixed', priceCents: 2500},
+        },
+        MEMBERS,
+      ] satisfies TicketTierInput[],
+    },
+    template: `
+      <div class="mx-auto max-w-md space-y-3 p-8">
+        @for (tier of tiers; track tier.id) {
+          <bra-ticket-tier-option
+            [tier]="tier"
+            [selected]="tier.id === 'regular'"
+            [vettedAccess]="tier.id === 'members' ? 'locked' : 'none'"
+          />
+        }
+      </div>
+    `,
+  }),
 };
 
 export const WithProjectedContent: Story = {

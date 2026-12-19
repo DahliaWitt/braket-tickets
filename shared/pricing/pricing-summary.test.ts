@@ -4,6 +4,7 @@ import {
   formatUsdCents,
   getBuyerPricingSummary,
   getTicketTierPriceColumn,
+  getVettedOnlyTicketTierIds,
 } from './pricing-summary';
 import type {EventTicketTier} from '../domain/ticket-tier';
 
@@ -183,13 +184,15 @@ describe('getBuyerPricingSummary', () => {
       });
     });
 
-    it('falls back to a free fixed price when there are no tiers', () => {
-      expect(getBuyerPricingSummary({ticketTiers: []})).toMatchObject({
-        kind: 'fixed',
-        primaryText: '$0',
-        secondaryText: undefined,
-        unitAmountCents: 0,
-        totalAmountCents: 0,
+    // Every event has a tier, so no tiers means every one is hidden from
+    // this viewer. A "$0" here would advertise a free ticket that is not there.
+    it('says no tickets are on sale, with no price, when the viewer sees no tier', () => {
+      expect(getBuyerPricingSummary({ticketTiers: []})).toEqual({
+        kind: 'none_on_sale',
+        primaryText: 'No tickets on sale',
+        ariaLabel: 'No tickets on sale',
+        unitAmountCents: null,
+        totalAmountCents: null,
       });
     });
 
@@ -357,5 +360,126 @@ describe('getBuyerPricingSummary', () => {
         }),
       ).toMatchObject({kind: 'sign_in_required'});
     });
+  });
+});
+
+describe('vetted-only tiers', () => {
+  const open = {id: 'open', ...fixed(2500)};
+  const members = {id: 'members', ...fixed(1000)};
+  const vip = {id: 'vip', ...fixed(9000)};
+
+  it('leaves a locked tier out of the headline and the tier count', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members, open, vip],
+        lockedTierIds: ['members'],
+      }),
+    ).toMatchObject({
+      kind: 'fixed',
+      primaryText: '$25',
+      secondaryText: '+1 more tier',
+      unitAmountCents: 2500,
+    });
+  });
+
+  it('says vetted only, with no price, when every tier is locked', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members, vip],
+        lockedTierIds: ['members', 'vip'],
+      }),
+    ).toEqual({
+      kind: 'vetted_only',
+      primaryText: 'Vetted only',
+      ariaLabel: 'Tickets for vetted members only',
+      unitAmountCents: null,
+      totalAmountCents: null,
+    });
+  });
+
+  it('says vetted only when the open tiers are sold out but a locked one is on sale', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [open, members],
+        soldOutTierIds: ['open'],
+        lockedTierIds: ['members'],
+      }).kind,
+    ).toBe('vetted_only');
+  });
+
+  it('says vetted only when the open tiers are stopped but a locked one is on sale', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [{...open, salesStopped: true}, members],
+        lockedTierIds: ['members'],
+      }).kind,
+    ).toBe('vetted_only');
+  });
+
+  it('keeps the open price when the locked tier is gone too', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [open, members],
+        soldOutTierIds: ['open', 'members'],
+        lockedTierIds: ['members'],
+      }),
+    ).toMatchObject({kind: 'fixed', primaryText: '$25'});
+  });
+
+  it('says sales ended on the open price when every tier is stopped', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [
+          {...open, salesStopped: true},
+          {...members, salesStopped: true},
+        ],
+        lockedTierIds: ['members'],
+      }),
+    ).toMatchObject({primaryText: '$25', secondaryText: 'sales ended'});
+  });
+
+  it('prices resale from a tier the viewer can buy', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members, open],
+        lockedTierIds: ['members'],
+        isResale: true,
+      }).primaryText,
+    ).toBe('$25 resale');
+  });
+
+  it('hides prices for a signed-out viewer of a gated event before anything else', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members],
+        lockedTierIds: ['members'],
+        canSeePrice: false,
+      }).kind,
+    ).toBe('sign_in_required');
+  });
+});
+
+describe('getVettedOnlyTicketTierIds', () => {
+  const tiers = [
+    {id: 'open'},
+    {id: 'members', visibility: 'public_viewable' as const},
+    {id: 'secret', visibility: 'private' as const},
+  ];
+
+  it('lists the tiers that narrow a public event', () => {
+    expect(getVettedOnlyTicketTierIds('public', tiers)).toEqual([
+      'members',
+      'secret',
+    ]);
+  });
+
+  it('lists only private tiers on a public_viewable event', () => {
+    expect(getVettedOnlyTicketTierIds('public_viewable', tiers)).toEqual([
+      'secret',
+    ]);
+  });
+
+  it('lists nothing on a private event', () => {
+    expect(getVettedOnlyTicketTierIds('private', tiers)).toEqual([]);
   });
 });

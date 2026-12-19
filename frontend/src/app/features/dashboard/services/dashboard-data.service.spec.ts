@@ -403,6 +403,27 @@ describe('DashboardDataService', () => {
         ]);
       });
     });
+
+    it('keeps the tiers each event reports locked to this viewer', async () => {
+      availabilityByKey = {
+        'event-1': {
+          'event-1': {
+            isSoldOut: false,
+            soldOutTierIds: [],
+            lockedTierIds: ['members'],
+            purchaseAccess: {allowed: true, source: 'open_access'},
+          },
+        },
+      };
+      eventsServiceMock.getUpcoming.mockResolvedValue([mockEvents[0]]);
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(service.eventAvailability()['event-1']?.lockedTierIds).toEqual([
+          'members',
+        ]);
+      });
+    });
   });
 
   describe('availability error handling', () => {

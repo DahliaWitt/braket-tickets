@@ -68,6 +68,7 @@ interface AvailabilityForEventDetails {
   userTicketCount: number;
   resaleAvailable?: number;
   resaleTierIds?: string[];
+  lockedTierIds?: string[];
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: {
@@ -2585,6 +2586,417 @@ describe('EventDetailsComponent', () => {
       });
       expect(await harness.isVettingNoticeVisible()).toBe(true);
       localFixture.destroy();
+    });
+  });
+
+  describe('vetted-only tiers on a public event', () => {
+    const gatedEventId = 'vetted-tiers-test';
+    const OPEN = {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed' as const, priceCents: 1000},
+    };
+    const MEMBERS = {
+      id: 'members',
+      name: 'Members',
+      pricing: {kind: 'fixed' as const, priceCents: 0},
+      visibility: 'public_viewable' as const,
+    };
+    const VIP = {
+      id: 'vip',
+      name: 'VIP',
+      pricing: {kind: 'fixed' as const, priceCents: 5000},
+      visibility: 'private' as const,
+    };
+    let emitAvailability: ((data: unknown) => void) | null;
+    let emitEvent: ((data: unknown) => void)[];
+
+    beforeEach(() => {
+      // The sidebar's sign-in links rebuild the return URL with the router.
+      Object.assign(mockRouter, {
+        parseUrl: vi.fn(() => ({queryParams: {}})),
+      });
+    });
+
+    function asSignedOut(): void {
+      userSubject.next(null);
+      mockAuthService.user = () => null;
+      mockAuthService.isAuthenticated = () => false;
+      mockAuthService.email = () => null;
+    }
+
+    async function loadGatedEvent(
+      ticketTiers: unknown[],
+      availability: Partial<AvailabilityForEventDetails> = {},
+    ): Promise<void> {
+      emitAvailability = null;
+      emitEvent = [];
+      const doc = {
+        ...mockEvent,
+        _id: gatedEventId,
+        visibility: 'public',
+        organizer: {
+          _id: 'org1',
+          name: 'Void Collective',
+          slug: 'void-collective',
+        },
+        ticketTiers,
+      } as unknown as EventDetail;
+      const initialAvailability = {
+        ...defaultAvailability,
+        purchaseAccess: {allowed: true, source: 'open_access' as const},
+        ...availability,
+      };
+      const liveOnUpdate = vi
+        .fn()
+        .mockImplementation(
+          (queryRef, args, onData: (data: unknown) => void) => {
+            void queryRef;
+            const typedArgs = args as Record<string, string>;
+            if ('id' in typedArgs) {
+              emitEvent.push(onData);
+              emitAsync(onData, doc);
+            } else if ('eventId' in typedArgs) {
+              emitAvailability = onData;
+              emitAsync(onData, initialAvailability);
+            } else {
+              emitAsync(onData, null);
+            }
+            return () => void 0;
+          },
+        );
+      mockConvexClient.onUpdate = liveOnUpdate;
+      mockConvexClient.client.onUpdate = liveOnUpdate;
+      fixture.componentRef.setInput('id', gatedEventId);
+      await fixture.whenStable();
+    }
+
+    async function pushGatedAvailability(
+      availability: Partial<AvailabilityForEventDetails>,
+    ): Promise<void> {
+      expect(emitAvailability).not.toBeNull();
+      emitAvailability!({
+        ...defaultAvailability,
+        purchaseAccess: {allowed: true, source: 'open_access'},
+        ...availability,
+      });
+      await fixture.whenStable();
+    }
+
+    async function pushGatedTiers(ticketTiers: unknown[]): Promise<void> {
+      const doc = {
+        ...mockEvent,
+        _id: gatedEventId,
+        visibility: 'public',
+        ticketTiers,
+      };
+      for (const emit of emitEvent) emit(doc);
+      await fixture.whenStable();
+    }
+
+    async function pageHarness(): Promise<EventDetailsHarness> {
+      return TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventDetailsHarness,
+      );
+    }
+
+    async function openCheckout(): Promise<CheckoutSidebarHarness> {
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      return TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+    }
+
+    describe('signed out', () => {
+      beforeEach(() => asSignedOut());
+
+      it('lets a guest buy the open tier and shows the locked one with one sign-in step', async () => {
+        await loadGatedEvent([OPEN, MEMBERS], {lockedTierIds: ['members']});
+        const page = await pageHarness();
+
+        expect(await page.isGetTicketsButtonVisible()).toBe(true);
+        expect(await page.isVettedTiersGateVisible()).toBe(false);
+
+        const checkout = await openCheckout();
+        expect(await checkout.isGuestEmailStepVisible()).toBe(true);
+        expect(await checkout.isGuestVettedHintVisible()).toBe(true);
+
+        await component.onGuestEmailCollected('guest@example.com');
+        await fixture.whenStable();
+
+        expect(await checkout.getTierNames()).toEqual(['Regular', 'Members']);
+        expect(await checkout.isTierSelected('regular')).toBe(true);
+        expect(await checkout.isTierVettedLocked('members')).toBe(true);
+        expect(await checkout.getTierPriceText('members')).toBe('Free');
+        expect(await checkout.getLockedTiersNoteText()).toBe(
+          'Members is for vetted community members',
+        );
+        expect(await checkout.countVettingSignInLinks()).toBe(1);
+
+        await checkout.selectTier('members');
+        await fixture.whenStable();
+        expect(component.selectedTier()?.id).toBe('regular');
+
+        await component.createCheckoutSession();
+        expect(
+          mockPaymentService.startGuestCheckoutSession,
+        ).toHaveBeenLastCalledWith(
+          gatedEventId,
+          1,
+          'regular',
+          1000,
+          'guest_session_123',
+          'light',
+          false,
+        );
+      });
+
+      it('shows a sign-in gate instead of a buy button when every tier is vetted-only', async () => {
+        await loadGatedEvent([MEMBERS], {lockedTierIds: ['members']});
+        const page = await pageHarness();
+
+        expect(component.canBuyTickets()).toBe(false);
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSoldOutBannerVisible()).toBe(false);
+        expect(await page.isVettedTiersGateVisible()).toBe(true);
+        expect(await page.getVettedTiersGateMessage()).toBe(
+          'tickets for this event are for vetted community members',
+        );
+        expect(await page.getVettedTiersGateStep()).toBe('sign-in');
+
+        await page.clickVettedTiersGateSignIn();
+        expect(mockRouter.navigate).toHaveBeenCalledWith(['/login'], {
+          queryParams: {returnUrl: '/events/1?buy=true&source=sidebar#details'},
+        });
+      });
+
+      it('does not open checkout from buy=true when every tier is vetted-only', async () => {
+        fixture.componentRef.setInput('buy', 'true');
+        await loadGatedEvent([MEMBERS], {lockedTierIds: ['members']});
+
+        expect(component.isPaymentSidebarOpen()).toBe(false);
+      });
+    });
+
+    describe('signed in, not vetted', () => {
+      it('notes the locked tier once, with apply for vetting, next to the open tier', async () => {
+        await loadGatedEvent([OPEN, MEMBERS], {lockedTierIds: ['members']});
+        const checkout = await openCheckout();
+
+        expect(await checkout.isTierVettedLocked('members')).toBe(true);
+        expect(await checkout.countApplyForVettingLinks()).toBe(1);
+      });
+
+      it('points to vetting with this community when every tier is vetted-only', async () => {
+        await loadGatedEvent([MEMBERS], {lockedTierIds: ['members']});
+        const page = await pageHarness();
+
+        expect(await page.getVettedTiersGateStep()).toBe('apply');
+      });
+
+      it('says the application is in review instead of offering to apply again', async () => {
+        mockAppsService.getMyApplicationForOrganizer.mockResolvedValue({
+          status: 'pending',
+        });
+        await loadGatedEvent([MEMBERS], {lockedTierIds: ['members']});
+        const page = await pageHarness();
+
+        expect(await page.getVettedTiersGateStep()).toBe('pending');
+      });
+
+      it('does not call the event sold out while vetted-only tickets remain', async () => {
+        await loadGatedEvent([OPEN, MEMBERS], {
+          lockedTierIds: ['members'],
+          soldOutTierIds: ['regular'],
+        });
+        const page = await pageHarness();
+
+        expect(await page.isSoldOutBannerVisible()).toBe(false);
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.getVettedTiersGateMessage()).toBe(
+          'open tickets are sold out — the ones left are for vetted community members',
+        );
+        expect(await page.getVettedTiersGateStep()).toBe('apply');
+      });
+
+      it('says open sales ended when the open tier is stopped', async () => {
+        await loadGatedEvent([{...OPEN, salesStopped: true}, MEMBERS], {
+          lockedTierIds: ['members'],
+        });
+        const page = await pageHarness();
+
+        expect(await page.isSalesEndedBannerVisible()).toBe(false);
+        expect(await page.getVettedTiersGateMessage()).toBe(
+          'open ticket sales have ended — the ones left are for vetted community members',
+        );
+      });
+
+      it('calls the event sold out once the vetted-only tier is gone too', async () => {
+        await loadGatedEvent([OPEN, MEMBERS], {
+          lockedTierIds: ['members'],
+          soldOutTierIds: ['regular', 'members'],
+          remainingTickets: 0,
+          isSoldOut: true,
+        });
+        const page = await pageHarness();
+
+        expect(await page.isSoldOutBannerVisible()).toBe(true);
+        expect(await page.isVettedTiersGateVisible()).toBe(false);
+      });
+
+      it('moves the buyer off a tier that becomes locked while they choose', async () => {
+        await loadGatedEvent([OPEN, MEMBERS]);
+        component.openPaymentSidebar(false);
+        component.selectTier('members');
+        await fixture.whenStable();
+        expect(component.selectedTier()?.id).toBe('members');
+
+        await pushGatedAvailability({lockedTierIds: ['members']});
+
+        expect(component.selectedTier()?.id).toBe('regular');
+        expect(component.totalAmount()).toBe(1000);
+      });
+
+      it('swaps the open checkout for the vetting panel when only locked tiers are left', async () => {
+        await loadGatedEvent([OPEN, MEMBERS]);
+        const checkout = await openCheckout();
+
+        await pushGatedAvailability({
+          lockedTierIds: ['members'],
+          soldOutTierIds: ['regular'],
+        });
+
+        expect(component.selectedTier()).toBeNull();
+        expect(await checkout.isVettingRequiredVisible()).toBe(true);
+        expect(await checkout.getVettingRequiredMessage()).toBe(
+          'open tickets are sold out — the ones left are for vetted community members',
+        );
+        expect(await checkout.isFreeTicketVisible()).toBe(false);
+        expect(await checkout.isStripePaymentVisible()).toBe(false);
+      });
+
+      it('explains a TIER_VETTED_ONLY rejection and lets the buyer retry on an open tier', async () => {
+        await loadGatedEvent([
+          OPEN,
+          {...MEMBERS, pricing: {kind: 'fixed', priceCents: 2000}},
+        ]);
+        const checkout = await openCheckout();
+        component.selectTier('members');
+        await fixture.whenStable();
+
+        const message =
+          'That tier is for vetted community members. Choose another tier.';
+        mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
+          new Error(message),
+        );
+        await expect(component.createCheckoutSession()).rejects.toThrow(
+          message,
+        );
+        component.onStripePaymentError(message);
+        await pushGatedAvailability({lockedTierIds: ['members']});
+
+        expect(component.paymentStatus()).toBe('error');
+        expect(component.paymentErrorMessage()).toBe(message);
+
+        await checkout.clickRetry();
+        await fixture.whenStable();
+
+        expect(component.selectedTier()?.id).toBe('regular');
+        expect(await checkout.isTierVettedLocked('members')).toBe(true);
+      });
+
+      it('maps a TIER_VETTED_ONLY free-claim rejection to buyer copy', async () => {
+        await loadGatedEvent([MEMBERS, OPEN]);
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        expect(component.selectedTier()?.id).toBe('members');
+        mockPaymentService.claimFreeTicket.mockRejectedValueOnce(
+          new ConvexError({
+            code: 'TIER_VETTED_ONLY',
+            message: 'raw backend diagnostic',
+            tierId: 'members',
+          }),
+        );
+
+        await component.onFreeTicketClaimed();
+
+        expect(component.paymentStatus()).toBe('error');
+        expect(component.paymentErrorMessage()).toBe(
+          'That tier is for vetted community members. Choose another tier.',
+        );
+      });
+
+      it('only offers resale in tiers the buyer can buy', async () => {
+        await loadGatedEvent([MEMBERS, OPEN], {
+          lockedTierIds: ['members'],
+          isSoldOut: true,
+          remainingTickets: 0,
+          resaleEnabled: true,
+          resaleAvailable: 1,
+          resaleTierIds: ['regular'],
+        });
+        const page = await pageHarness();
+
+        expect(component.isResalePurchase()).toBe(true);
+        expect(await page.getGetTicketsButtonText()).toBe('Get Resale Ticket');
+        expect(await page.isVettedTiersGateVisible()).toBe(false);
+        expect(component.selectedTier()?.id).toBe('regular');
+      });
+    });
+
+    describe('vetted member', () => {
+      it('sees every tier, marks the vetted ones, and gets a ticket in one', async () => {
+        await loadGatedEvent([OPEN, MEMBERS, VIP], {
+          purchaseAccess: {allowed: true, source: 'direct'},
+        });
+        const checkout = await openCheckout();
+
+        expect(await checkout.getTierNames()).toEqual([
+          'Regular',
+          'Members',
+          'VIP',
+        ]);
+        expect(await checkout.isTierVettedGranted('regular')).toBe(false);
+        expect(await checkout.isTierVettedGranted('members')).toBe(true);
+        expect(await checkout.isTierVettedGranted('vip')).toBe(true);
+        expect(await checkout.isLockedTiersNoteVisible()).toBe(false);
+
+        await checkout.selectTier('members');
+        await fixture.whenStable();
+        await checkout.claimFreeTicket();
+        await fixture.whenStable();
+
+        expect(mockPaymentService.claimFreeTicket).toHaveBeenCalledWith(
+          gatedEventId,
+          1,
+          'members',
+        );
+      });
+    });
+
+    it('says no tickets are on sale, without hinting at hidden tiers, when no tier is visible', async () => {
+      asSignedOut();
+      await loadGatedEvent([]);
+      const page = await pageHarness();
+
+      expect(component.canBuyTickets()).toBe(false);
+      expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
+      expect(await page.isGetTicketsButtonVisible()).toBe(false);
+      expect(await page.isVettedTiersGateVisible()).toBe(false);
+      expect(await page.isSoldOutBannerVisible()).toBe(false);
+    });
+
+    it('moves to no tickets on sale when the organizer hides the last visible tier', async () => {
+      await loadGatedEvent([OPEN]);
+      expect(component.canBuyTickets()).toBe(true);
+
+      await pushGatedTiers([]);
+
+      const page = await pageHarness();
+      expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
     });
   });
 });

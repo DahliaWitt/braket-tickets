@@ -22,6 +22,11 @@ export interface EventAvailability {
   isSoldOut: boolean;
   /** Tiers that reached their own limit, for the price headline. */
   soldOutTierIds?: readonly TicketTierId[];
+  /**
+   * Tiers this viewer sees but may not buy (vetted members only), so the
+   * price headline skips them.
+   */
+  lockedTierIds?: readonly TicketTierId[];
   userTicketCount?: number;
   ticketSalesStatus?: 'active' | 'paused' | 'ended';
   purchaseAccess: {
@@ -211,6 +216,7 @@ export class DashboardDataService {
           merged[eventId] = {
             isSoldOut: availability.isSoldOut,
             soldOutTierIds: availability.soldOutTierIds,
+            lockedTierIds: availability.lockedTierIds,
             userTicketCount: availability.userTicketCount ?? 0,
             ticketSalesStatus: availability.ticketSalesStatus ?? 'active',
             purchaseAccess: availability.purchaseAccess,

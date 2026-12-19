@@ -54,7 +54,7 @@
   <!-- Sidebar Content -->
   <div class="relative flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
     @if (paymentStatus() === 'idle') {
-      @if (isGuest() && !guestEmail()) {
+      @if (isGuest() && !guestEmail() && !purchaseBlockedByVetting()) {
         <!-- Guest Email Collection -->
         <div
           class="animate-in slide-in-from-bottom-2 fade-in space-y-8 duration-300"
@@ -112,6 +112,20 @@
             >
             <div class="h-px flex-1 bg-border"></div>
           </div>
+
+          @if (lockedOnSaleTiers().length > 0) {
+            <p
+              data-testid="guest-sidebar-vetted-hint"
+              class="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground"
+            >
+              <z-icon
+                zType="shield"
+                class="mt-1 shrink-0 text-secondary-text"
+              />
+              some rates are for vetted community members. sign in if you're one
+              of them.
+            </p>
+          }
 
           <a
             routerLink="/login"
@@ -213,6 +227,7 @@
                   [selected]="option.selected"
                   [soldOut]="option.soldOut"
                   [salesStopped]="option.salesStopped"
+                  [vettedAccess]="option.vettedAccess"
                   [disabled]="checkoutLocked()"
                   (selectTier)="tierSelected.emit(option.tier.id)"
                 >
@@ -265,6 +280,28 @@
                     }
                   }
                 </bra-ticket-tier-option>
+              }
+
+              @if (lockedTiersNote(); as note) {
+                <!-- One next step for every locked tier above, not one each. -->
+                <div
+                  data-testid="checkout-locked-tiers-note"
+                  class="flex items-start gap-3 rounded-lg border border-dashed border-secondary/30 bg-secondary/5 p-4"
+                >
+                  <z-icon
+                    zType="shield"
+                    class="mt-0.5 shrink-0 text-secondary-text"
+                  />
+                  <div>
+                    <p
+                      data-testid="checkout-locked-tiers-note-text"
+                      class="text-sm leading-relaxed text-muted-foreground"
+                    >
+                      {{ note }}
+                    </p>
+                    <ng-container [ngTemplateOutlet]="vettingNextStep" />
+                  </div>
+                </div>
               }
             </div>
           </div>
@@ -340,32 +377,17 @@
                   >
                     vetted community
                   </p>
-                  <p class="text-sm leading-relaxed text-muted-foreground">
-                    Tickets unavailable — community vetting required.
+                  <p
+                    data-testid="checkout-vetting-required-message"
+                    class="text-sm leading-relaxed text-muted-foreground"
+                  >
+                    @if (vettedOnlyMessage(); as message) {
+                      {{ message }}
+                    } @else {
+                      Tickets unavailable — community vetting required.
+                    }
                   </p>
-                  @if (isGuest()) {
-                    <a
-                      routerLink="/login"
-                      [queryParams]="loginQueryParams()"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
-                      data-testid="checkout-vetting-sign-in"
-                    >
-                      sign in to get started
-                      <z-icon zType="arrow-right" class="h-3 w-3" />
-                    </a>
-                  } @else {
-                    <a
-                      [routerLink]="[
-                        '/vetting',
-                        event().organizer?.slug ?? event().organizerId,
-                      ]"
-                      class="mt-3 inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
-                      data-testid="checkout-apply-for-vetting"
-                    >
-                      apply for vetting
-                      <z-icon zType="arrow-right" class="h-3 w-3" />
-                    </a>
-                  }
+                  <ng-container [ngTemplateOutlet]="vettingNextStep" />
                 </div>
               </div>
             </div>
@@ -606,4 +628,42 @@
       >
     </label>
   </div>
+</ng-template>
+
+<!--
+  The one next step toward vetting: sign in (returning here), or apply, or
+  wait on an application already in review. Shared by the blocked panel and
+  the note under locked tiers.
+-->
+<ng-template #vettingNextStep>
+  @if (isGuest()) {
+    <a
+      routerLink="/login"
+      [queryParams]="loginQueryParams()"
+      class="mt-3 inline-flex min-h-6 items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+      data-testid="checkout-vetting-sign-in"
+    >
+      sign in to get started
+      <z-icon zType="arrow-right" class="h-3 w-3" />
+    </a>
+  } @else if (vettingApplicationPending()) {
+    <p
+      class="mt-3 font-mono text-2xs tracking-widest text-secondary-text uppercase"
+      data-testid="checkout-vetting-pending"
+    >
+      your vetting application is in review
+    </p>
+  } @else {
+    <a
+      [routerLink]="[
+        '/vetting',
+        event().organizer?.slug ?? event().organizerId,
+      ]"
+      class="mt-3 inline-flex min-h-6 items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+      data-testid="checkout-apply-for-vetting"
+    >
+      apply for vetting
+      <z-icon zType="arrow-right" class="h-3 w-3" />
+    </a>
+  }
 </ng-template>

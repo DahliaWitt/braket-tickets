@@ -120,6 +120,62 @@ export class EventDetailsHarness extends ComponentHarness {
     return el !== null;
   }
 
+  // --- Vetted-only tiers ---
+  private _vettedTiersGate = this.locatorForOptional(
+    '[data-testid="vetted-tiers-gate"]',
+  );
+  private _vettedTiersGateMessage = this.locatorForOptional(
+    '[data-testid="vetted-tiers-gate-message"]',
+  );
+  private _vettedTiersGateSignIn = this.locatorForOptional(
+    '[data-testid="vetted-tiers-gate-sign-in"]',
+  );
+  private _vettedTiersGateApply = this.locatorForOptional(
+    '[data-testid="vetted-tiers-gate-apply"]',
+  );
+  private _vettedTiersGatePending = this.locatorForOptional(
+    '[data-testid="vetted-tiers-gate-pending"]',
+  );
+  private _noTicketsOnSale = this.locatorForOptional(
+    '[data-testid="no-tickets-on-sale"]',
+  );
+
+  /** The action bar says the tickets left are for vetted members only. */
+  async isVettedTiersGateVisible(): Promise<boolean> {
+    return (await this._vettedTiersGate()) !== null;
+  }
+
+  async getVettedTiersGateMessage(): Promise<string | null> {
+    const el = await this._vettedTiersGateMessage();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Which next step the vetted-only gate offers, or null without a gate. */
+  async getVettedTiersGateStep(): Promise<
+    'sign-in' | 'apply' | 'pending' | null
+  > {
+    if (await this._vettedTiersGateSignIn()) return 'sign-in';
+    if (await this._vettedTiersGateApply()) return 'apply';
+    if (await this._vettedTiersGatePending()) return 'pending';
+    return null;
+  }
+
+  async getVettedTiersGateApplyHref(): Promise<string | null> {
+    const el = await this._vettedTiersGateApply();
+    return el ? el.getAttribute('href') : null;
+  }
+
+  async clickVettedTiersGateSignIn(): Promise<void> {
+    const btn = await this._vettedTiersGateSignIn();
+    if (!btn) throw new Error('Vetted tiers gate sign-in button not found');
+    await btn.click();
+  }
+
+  /** The neutral "no tickets on sale right now" status. */
+  async isNoTicketsOnSaleVisible(): Promise<boolean> {
+    return (await this._noTicketsOnSale()) !== null;
+  }
+
   // --- Paused Sales Banner ---
   private _pausedSalesBanner = this.locatorForOptional(
     '[data-testid="paused-sales-banner"]',

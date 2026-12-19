@@ -1288,6 +1288,121 @@ describe('DashboardComponent', () => {
         fixture.componentInstance.priceSummary(event).unitAmountCents,
       ).toBe(3500);
     });
+
+    const membersTiers = [
+      {
+        id: 'members',
+        name: 'Members',
+        pricing: {kind: 'fixed' as const, priceCents: 1000},
+        visibility: 'public_viewable' as const,
+      },
+      {
+        id: 'door',
+        name: 'Door',
+        pricing: {kind: 'fixed' as const, priceCents: 3500},
+      },
+    ];
+
+    it('skips tiers the batch availability reports locked to this viewer', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: membersTiers,
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        eventAvailability: {
+          [event._id]: {...availability[event._id], lockedTierIds: ['members']},
+        },
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event)).toMatchObject({
+        primaryText: '$35',
+        unitAmountCents: 3500,
+      });
+    });
+
+    it('shows the vetted-only tier price to a vetted member', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: membersTiers,
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        eventAvailability: {
+          [event._id]: {...availability[event._id], lockedTierIds: []},
+        },
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        '$10',
+      );
+    });
+
+    it('treats vetted-only tiers as locked until availability arrives', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: membersTiers,
+      } as never as UpcomingEvent;
+      setup({approvals: mockApprovals, events: [event]});
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        '$35',
+      );
+    });
+
+    it('says vetted only and offers no Get Tickets when every tier is locked', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: [membersTiers[0]],
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        applicationStatus: 'approved',
+        eventAvailability: {
+          [event._id]: {...availability[event._id], lockedTierIds: ['members']},
+        },
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        'Vetted only',
+      );
+      expect(await harness.hasGetTicketsCta()).toBe(false);
+      expect(await harness.getViewEventHrefs()).toEqual(['/events/1']);
+    });
+
+    it('offers no Get Tickets when the viewer can see no tier', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: [],
+      } as never as UpcomingEvent;
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        applicationStatus: 'approved',
+        eventAvailability: purchaseAccessFor([event]),
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        'No tickets on sale',
+      );
+      expect(await harness.hasGetTicketsCta()).toBe(false);
+    });
   });
 
   describe('loading state', () => {

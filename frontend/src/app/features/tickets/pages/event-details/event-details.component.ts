@@ -53,7 +53,10 @@ import {EventDetailsSidebarFocusService} from './event-details-sidebar-focus.ser
 import {EventTicketStatusComponent} from './event-ticket-status.component';
 import {awaitCheckoutSettlement} from './checkout-settlement';
 import {CheckoutStore} from './checkout-store';
-import {getContactDialogDescription} from './event-details-copy';
+import {
+  getContactDialogDescription,
+  getVettedOnlyMessage,
+} from './event-details-copy';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 
@@ -296,6 +299,11 @@ export class EventDetailsComponent {
   readonly resaleAvailableCapped = computed(
     () => this.availability()?.resaleAvailableCapped ?? false,
   );
+  private readonly noLockedTiers: readonly TicketTierId[] = [];
+  /** Tiers the buyer sees but may not buy: for vetted members only. */
+  private readonly lockedTierIds = computed(
+    () => this.availability()?.lockedTierIds ?? this.noLockedTiers,
+  );
   /** Tiers the buyer can get on resale; null while availability is unknown. */
   private readonly resaleTierIds = computed(
     () => this.availability()?.resaleTierIds ?? null,
@@ -372,23 +380,79 @@ export class EventDetailsComponent {
   readonly unitAmount = this.checkoutStore.unitAmount;
   readonly totalAmount = this.checkoutStore.totalAmount;
 
+  readonly lockedTierIdSet = this.checkoutStore.lockedTierIds;
+  /** Why only vetted-only tickets are left for this buyer, or `null`. */
+  readonly vettedOnlyReason = this.checkoutStore.vettedOnlyReason;
+
+  private readonly hasPurchaseAccess = computed(
+    () => this.availability()?.purchaseAccess.allowed ?? false,
+  );
+  private readonly salesActive = computed(
+    () =>
+      this.ticketSalesStatus() === 'active' ||
+      this.ticketSalesStatus() === null,
+  );
+
   readonly canBuyTickets = computed(() => {
     const evt = this.event();
     if (!evt) return false;
 
-    const hasPurchaseAccess =
-      this.availability()?.purchaseAccess.allowed ?? false;
-
-    const salesActive =
-      this.ticketSalesStatus() === 'active' ||
-      this.ticketSalesStatus() === null;
     const notSoldOut = !this.isSoldOut();
+    // Nothing the buyer could pick: the tiers left are vetted-only, or every
+    // tier is hidden from them. Resale offers only tiers they can buy.
+    const somethingToPick =
+      this.isResalePurchase() ||
+      (this.vettedOnlyReason() === null &&
+        !this.checkoutStore.noTiersVisible());
     return (
-      hasPurchaseAccess &&
-      salesActive &&
-      (notSoldOut || this.isResalePurchase())
+      this.hasPurchaseAccess() &&
+      this.salesActive() &&
+      (notSoldOut || this.isResalePurchase()) &&
+      somethingToPick
     );
   });
+
+  /** Copy for {@link vettedOnlyReason}, or `null`. */
+  readonly vettedOnlyMessage = computed(() => {
+    const reason = this.vettedOnlyReason();
+    return reason === null ? null : getVettedOnlyMessage(reason);
+  });
+
+  /**
+   * The tickets left are for vetted members and this buyer is not one yet:
+   * the action bar shows how to become one instead of a buy button.
+   */
+  readonly vettedTiersGateMessage = computed<string | null>(() => {
+    const message = this.vettedOnlyMessage();
+    if (
+      message === null ||
+      !this.availability() ||
+      !this.hasPurchaseAccess() ||
+      !this.salesActive() ||
+      this.limitReached()
+    ) {
+      return null;
+    }
+    return message;
+  });
+
+  /**
+   * The buyer can see no tier: every one is for vetted members only and
+   * hidden. Says nothing is on sale, without hinting that hidden tiers exist.
+   */
+  readonly noTicketsOnSale = computed(
+    () =>
+      this.availability() !== null &&
+      this.checkoutStore.noTiersVisible() &&
+      this.hasPurchaseAccess() &&
+      this.salesActive() &&
+      !this.isSoldOut(),
+  );
+
+  /** The signed-in buyer has a vetting application waiting on review. */
+  readonly vettingApplicationPending = computed(
+    () => this.auth.user() !== null && this.applicationStatus() === 'pending',
+  );
 
   readonly limitReached = computed(() => {
     const evt = this.event();
@@ -410,6 +474,7 @@ export class EventDetailsComponent {
       soldOutTierIds: this.soldOutTierIds,
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
+      lockedTierIds: this.lockedTierIds,
     });
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({

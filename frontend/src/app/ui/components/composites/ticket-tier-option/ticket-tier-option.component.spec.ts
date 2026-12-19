@@ -8,7 +8,10 @@ import {
   signal,
 } from '@angular/core';
 import type {TicketTierInput} from '@shared/domain/ticket-tier';
-import {BraTicketTierOptionComponent} from './ticket-tier-option.component';
+import {
+  BraTicketTierOptionComponent,
+  type TicketTierVettedAccess,
+} from './ticket-tier-option.component';
 import {BraTicketTierOptionHarness} from './ticket-tier-option.component.harness';
 
 const FIXED: TicketTierInput = {
@@ -38,6 +41,7 @@ const BOUNDED_RANGE: TicketTierInput = {
       [selected]="selected()"
       [soldOut]="soldOut()"
       [salesStopped]="salesStopped()"
+      [vettedAccess]="vettedAccess()"
       [disabled]="disabled()"
       [activatableWhenUnavailable]="activatable()"
       testIdPrefix="checkout-tier"
@@ -54,6 +58,7 @@ class TestHostComponent {
   readonly selected = signal(false);
   readonly soldOut = signal(false);
   readonly salesStopped = signal(false);
+  readonly vettedAccess = signal<TicketTierVettedAccess>('none');
   readonly disabled = signal(false);
   readonly activatable = signal(false);
   readonly project = signal(true);
@@ -302,6 +307,94 @@ describe('BraTicketTierOptionComponent', () => {
       expect(await harness.isDisabled()).toBe(true);
       await harness.click();
       expect(host.picked()).toBeNull();
+    });
+  });
+
+  describe('vetted-only tiers', () => {
+    it('shows no vetted marker on a tier open to everyone', async () => {
+      expect(await harness.isVettedLocked()).toBe(false);
+      expect(await harness.isVettedGranted()).toBe(false);
+      expect(await harness.hasDashedBorder()).toBe(false);
+    });
+
+    it('shows a locked tier with its plain price and a reason, and blocks it', async () => {
+      await set((h) => h.vettedAccess.set('locked'));
+      expect(await harness.isVettedLocked()).toBe(true);
+      expect(await harness.getUnavailableText()).toBe('Vetted only');
+      expect(await harness.getPriceText()).toBe('$25.00');
+      expect(await harness.isPriceStruckThrough()).toBe(false);
+      expect(await harness.isDimmed()).toBe(true);
+      expect(await harness.usesOpacity()).toBe(false);
+      expect(await harness.hasDashedBorder()).toBe(true);
+      expect(await harness.isDisabled()).toBe(true);
+      expect(await harness.hasHoverState()).toBe(false);
+      await harness.click();
+      expect(host.picked()).toBeNull();
+    });
+
+    it('keeps a locked tier in the tab order and names the reason in its label', async () => {
+      await set((h) => h.vettedAccess.set('locked'));
+      expect(await harness.isNativelyDisabled()).toBe(false);
+      await harness.focus();
+      expect(await harness.isFocused()).toBe(true);
+      const label = await harness.getButtonText();
+      expect(label).toContain('Regular');
+      expect(label).toContain('$25.00');
+      expect(label).toContain('Vetted only');
+    });
+
+    it('takes a locked tier out of the tab order while checkout is disabled', async () => {
+      await set((h) => {
+        h.vettedAccess.set('locked');
+        h.disabled.set(true);
+      });
+      expect(await harness.isNativelyDisabled()).toBe(true);
+    });
+
+    it('says sold out or sales ended over vetted only', async () => {
+      await set((h) => {
+        h.vettedAccess.set('locked');
+        h.soldOut.set(true);
+      });
+      expect(await harness.getUnavailableText()).toBe('Sold Out');
+      expect(await harness.isVettedLocked()).toBe(false);
+      expect(await harness.isPriceStruckThrough()).toBe(true);
+      expect(await harness.isNativelyDisabled()).toBe(true);
+
+      await set((h) => h.salesStopped.set(true));
+      expect(await harness.getUnavailableText()).toBe('Sales ended');
+    });
+
+    it('marks a granted tier for vetted members and lets it be picked', async () => {
+      await set((h) => h.vettedAccess.set('granted'));
+      expect(await harness.isVettedGranted()).toBe(true);
+      expect(await harness.getVettedGrantedText()).toBe('Vetted members');
+      expect(await harness.isVettedLocked()).toBe(false);
+      expect(await harness.isDimmed()).toBe(false);
+      expect(await harness.isDisabled()).toBe(false);
+      expect(await harness.hasDashedBorder()).toBe(false);
+      await harness.click();
+      expect(host.picked()).toBe('regular');
+    });
+
+    it('keeps the granted marker on a granted tier that sold out', async () => {
+      await set((h) => {
+        h.vettedAccess.set('granted');
+        h.soldOut.set(true);
+      });
+      expect(await harness.isVettedGranted()).toBe(true);
+      expect(await harness.getUnavailableText()).toBe('Sold Out');
+    });
+
+    it('lets the organizer preview open a locked tier', async () => {
+      await set((h) => {
+        h.vettedAccess.set('locked');
+        h.activatable.set(true);
+      });
+      expect(await harness.isVettedLocked()).toBe(true);
+      expect(await harness.isDisabled()).toBe(false);
+      await harness.click();
+      expect(host.picked()).toBe('regular');
     });
   });
 });

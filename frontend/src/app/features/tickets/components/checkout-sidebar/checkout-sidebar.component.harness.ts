@@ -211,10 +211,99 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
+  /** Cannot be picked: natively disabled, or `aria-disabled` while locked. */
   async isTierDisabled(tierId: string): Promise<boolean> {
     const btn = await this.locatorForOptional(this.tierSelector(tierId))();
     if (!btn) throw new Error(`Tier button "${tierId}" not found`);
-    return (await btn.getProperty<boolean>('disabled')) ?? false;
+    return (
+      ((await btn.getProperty<boolean>('disabled')) ?? false) ||
+      (await btn.getAttribute('aria-disabled')) === 'true'
+    );
+  }
+
+  /** Whether the tier shows "Vetted only": visible, priced, not buyable. */
+  async isTierVettedLocked(tierId: string): Promise<boolean> {
+    return (await this.tierPart(tierId, 'vetted-locked')) !== null;
+  }
+
+  /** Whether the tier carries the vetted-members marker. */
+  async isTierVettedGranted(tierId: string): Promise<boolean> {
+    return (await this.tierPart(tierId, 'vetted-granted')) !== null;
+  }
+
+  async isTierPriceStruckThrough(tierId: string): Promise<boolean> {
+    const el = await this.tierPart(tierId, 'price');
+    if (!el) throw new Error(`Tier price "${tierId}" not found`);
+    return el.hasClass('line-through');
+  }
+
+  /** Text of the single note under the tier list about locked tiers. */
+  async getLockedTiersNoteText(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="checkout-locked-tiers-note-text"]',
+    )();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async isLockedTiersNoteVisible(): Promise<boolean> {
+    return (
+      (await this.locatorForOptional(
+        '[data-testid="checkout-locked-tiers-note"]',
+      )()) !== null
+    );
+  }
+
+  /** How many "sign in to get started" vetting links the sidebar shows. */
+  async countVettingSignInLinks(): Promise<number> {
+    return (
+      await this.locatorForAll('[data-testid="checkout-vetting-sign-in"]')()
+    ).length;
+  }
+
+  /** How many "apply for vetting" links the sidebar shows. */
+  async countApplyForVettingLinks(): Promise<number> {
+    return (
+      await this.locatorForAll('[data-testid="checkout-apply-for-vetting"]')()
+    ).length;
+  }
+
+  async getApplyForVettingHref(): Promise<string | null> {
+    const link = await this._applyForVetting();
+    return link ? link.getAttribute('href') : null;
+  }
+
+  async isVettingPendingVisible(): Promise<boolean> {
+    return (
+      (await this.locatorForOptional(
+        '[data-testid="checkout-vetting-pending"]',
+      )()) !== null
+    );
+  }
+
+  /** The guest email step's hint that some rates need a vetted sign-in. */
+  async isGuestVettedHintVisible(): Promise<boolean> {
+    return (
+      (await this.locatorForOptional(
+        '[data-testid="guest-sidebar-vetted-hint"]',
+      )()) !== null
+    );
+  }
+
+  async isGuestEmailStepVisible(): Promise<boolean> {
+    return (await this._guestEmailInput()) !== null;
+  }
+
+  async clickCheckoutVettingSignIn(): Promise<void> {
+    const link = await this._checkoutVettingSignIn();
+    if (!link) throw new Error('Checkout vetting sign-in link not found');
+    await link.click();
+  }
+
+  async getVettingRequiredMessage(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="checkout-vetting-required-message"]',
+    )();
+    return el ? (await el.text()).trim() : null;
   }
 
   async isTierSoldOut(tierId: string): Promise<boolean> {

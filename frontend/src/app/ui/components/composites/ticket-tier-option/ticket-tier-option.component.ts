@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import type {TicketTierInput} from '@shared/domain/ticket-tier';
 import {getTicketTierPriceColumn} from '@shared/pricing/pricing-summary';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ticketTierOptionVariants} from './ticket-tier-option.variants';
 
 /** See `vettedAccess` on {@link BraTicketTierOptionComponent}. */
@@ -23,20 +24,23 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
 @Component({
   selector: 'bra-ticket-tier-option',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ZardIconComponent],
   host: {
     '[class]': 'frameClasses()',
     'data-slot': 'tier-option',
     '[attr.data-dimmed]': 'dimmed() || null',
+    '[attr.data-vetted-access]': 'vettedAccess()',
   },
   template: `
     <button
       type="button"
       data-slot="tier-option-button"
       [attr.data-testid]="buttonTestId()"
-      [disabled]="isDisabled()"
+      [disabled]="isDisabled() && !softDisabled()"
+      [attr.aria-disabled]="softDisabled() ? 'true' : null"
       [attr.aria-pressed]="selected()"
       (click)="onClick()"
-      class="focus-ring group relative w-full cursor-pointer rounded-lg p-4 text-left disabled:cursor-not-allowed [&:has(+[data-slot=tier-option-panel]:not(:empty))]:pb-2"
+      class="focus-ring group relative w-full cursor-pointer rounded-lg p-4 text-left disabled:cursor-not-allowed aria-disabled:cursor-not-allowed [&:has(+[data-slot=tier-option-panel]:not(:empty))]:pb-2"
       [class.pointer-events-none]="disabled()"
     >
       <span class="flex items-start justify-between gap-3">
@@ -56,7 +60,7 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
             class="font-mono text-sm"
             [class.text-foreground]="!dimmed()"
             [class.text-muted-foreground]="dimmed()"
-            [class.line-through]="isUnavailable()"
+            [class.line-through]="isGone()"
             >{{ price().text }}</span
           >
           @if (price().label; as priceLabel) {
@@ -88,13 +92,25 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
               <span
                 data-slot="tier-option-vetted-locked"
                 [attr.data-testid]="testIdPrefix() + '-vetted-locked'"
-                class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
-                >Vetted only</span
+                class="mt-0.5 flex items-center justify-end gap-1 font-mono text-2xs tracking-wider text-secondary-text uppercase"
+                ><z-icon zType="shield" zSize="sm" />Vetted only</span
               >
             }
           }
         </span>
       </span>
+      @if (vettedAccess() === 'granted') {
+        <!--
+          A perk the buyer qualifies for. Drawn under the name, apart from the
+          price column, so it never reads as a reason the tier is unavailable.
+        -->
+        <span
+          data-slot="tier-option-vetted-granted"
+          [attr.data-testid]="testIdPrefix() + '-vetted-granted'"
+          class="mt-1 flex w-fit items-center gap-1 font-mono text-2xs tracking-wider text-secondary-text uppercase"
+          ><z-icon zType="shield-check" zSize="sm" />Vetted members</span
+        >
+      }
       @if (tier().description) {
         <span
           data-slot="tier-option-description"
@@ -145,7 +161,9 @@ export class BraTicketTierOptionComponent {
    * tier is not restricted beyond its event. `granted`: it is, and the viewer
    * qualifies, so the tier is marked as vetted-only but picks normally.
    * `locked`: it is, and the viewer does not qualify, so the tier shows but
-   * cannot be picked.
+   * cannot be picked. A locked card stays focusable (`aria-disabled`, not
+   * `disabled`) so keyboard and screen reader users reach it and hear why.
+   * Sold out and sales ended win over locked as the shown reason.
    */
   readonly vettedAccess = input<TicketTierVettedAccess>('none');
   /** Blocks selection without marking the tier unavailable (e.g. checkout locked). */
@@ -192,10 +210,32 @@ export class BraTicketTierOptionComponent {
     () => this.unavailableReason() !== null,
   );
 
+  /** Unavailable only because the viewer is not vetted. */
+  protected readonly isLocked = computed(
+    () => this.unavailableReason() === 'vetted-only',
+  );
+
+  /**
+   * Sold out or stopped: the price is struck through. A locked tier keeps a
+   * plain price, since it is still on sale to the people it is for.
+   */
+  protected readonly isGone = computed(
+    () => this.isUnavailable() && !this.isLocked(),
+  );
+
   protected readonly isDisabled = computed(
     () =>
       this.disabled() ||
       (this.isUnavailable() && !this.activatableWhenUnavailable()),
+  );
+
+  /**
+   * A locked tier that only its lock keeps from being picked: it stays in the
+   * tab order with `aria-disabled` so its reason can be reached and read.
+   * Sold-out, stopped, and host-disabled cards use the native `disabled`.
+   */
+  protected readonly softDisabled = computed(
+    () => this.isDisabled() && this.isLocked() && !this.disabled(),
   );
 
   protected readonly buttonTestId = computed(() => {
@@ -213,6 +253,7 @@ export class BraTicketTierOptionComponent {
       selected: this.selected(),
       dimmed: this.dimmed(),
       interactive: !this.isDisabled(),
+      locked: this.isLocked(),
     }),
   );
 
