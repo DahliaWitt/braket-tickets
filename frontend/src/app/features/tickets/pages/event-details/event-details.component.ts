@@ -102,19 +102,36 @@ export class EventDetailsComponent {
     return this.auth.userRole() === 'root_admin';
   }
 
-  private readonly queries = injectQueries(() => ({
-    event: {
-      query: api.events.public.get,
-      args: {id: this.eventId()},
-    },
-    availability: {
-      query: api.events.public.getAvailability,
-      args: {
-        eventId: this.eventId(),
-        now: Math.floor(Date.now() / 60000) * 60000,
+  /**
+   * Guest session whose open orders the server counts as this buyer's own in
+   * availability: the session of the guest's latest email entry, or the one a
+   * resume link carries. Signed-in buyers are identified by their account.
+   */
+  private readonly availabilityGuestToken = computed(() =>
+    this.auth.user()
+      ? null
+      : (this.checkoutStore.holdOwnerGuestToken() ??
+        this.resumeGuestSessionToken() ??
+        null),
+  );
+
+  private readonly queries = injectQueries(() => {
+    const guestSessionToken = this.availabilityGuestToken();
+    return {
+      event: {
+        query: api.events.public.get,
+        args: {id: this.eventId()},
       },
-    },
-  }));
+      availability: {
+        query: api.events.public.getAvailability,
+        args: {
+          eventId: this.eventId(),
+          now: Math.floor(Date.now() / 60000) * 60000,
+          ...(guestSessionToken ? {guestSessionToken} : {}),
+        },
+      },
+    };
+  });
 
   private readonly organizerResource = resource({
     params: () => {
@@ -239,7 +256,15 @@ export class EventDetailsComponent {
     () => safeResourceValue(this.appStatusResource)?.status ?? null,
   );
   readonly loading = computed(() => {
-    if (this.queries.isLoading()) {
+    // Availability resubscribes when the guest session changes. Keep showing
+    // the last result meanwhile instead of the page skeleton; a new event
+    // reloads the event query too, which still shows it.
+    const statuses = this.queries.statuses();
+    const eventPending = statuses.event === 'pending';
+    const availabilityPending =
+      statuses.availability === 'pending' &&
+      (eventPending || this.queries.results().availability === undefined);
+    if (eventPending || availabilityPending) {
       return true;
     }
 
@@ -267,11 +292,11 @@ export class EventDetailsComponent {
     return this.event()?.ticketSalesStatus ?? 'active';
   });
 
-  private readonly serverSoldOut = computed(
-    () => this.availability()?.isSoldOut ?? false,
-  );
-  /** Sold out for this buyer: their own checkout hold does not count. */
-  readonly isSoldOut = this.checkoutStore.isSoldOut;
+  /**
+   * Sold out for this buyer. The server counts their own open orders as
+   * released, so a hold they left behind does not sell the event out to them.
+   */
+  readonly isSoldOut = computed(() => this.availability()?.isSoldOut ?? false);
   /**
    * Every tier's sales are stopped. The server then reports the event sold
    * out (which opens resale), but buyers should read that sales ended.
@@ -290,7 +315,8 @@ export class EventDetailsComponent {
   readonly userTicketCount = computed(
     () => this.availability()?.userTicketCount ?? 0,
   );
-  private readonly serverResaleAvailable = computed(
+  /** Listed resale tickets, counting one the buyer's own order has pending. */
+  readonly resaleAvailable = computed(
     () => this.availability()?.resaleAvailable ?? 0,
   );
   readonly resaleAvailableCapped = computed(
@@ -300,8 +326,6 @@ export class EventDetailsComponent {
   private readonly resaleTierIds = computed(
     () => this.availability()?.resaleTierIds ?? null,
   );
-  /** Listed resale tickets, counting one the buyer's own hold has pending. */
-  readonly resaleAvailable = this.checkoutStore.resaleAvailable;
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );
@@ -329,7 +353,7 @@ export class EventDetailsComponent {
   });
   readonly isResalePurchase = this.checkoutStore.isResalePurchase;
   readonly isPaymentSidebarOpen = signal(false);
-  readonly guestEmailSubmitting = signal(false);
+  readonly guestEmailSubmitting = this.checkoutStore.guestEmailSubmitting;
   readonly initialized = signal(false);
   readonly guestEmail = this.checkoutStore.guestEmail;
   readonly buyerEmail = this.checkoutStore.buyerEmail;
@@ -405,8 +429,8 @@ export class EventDetailsComponent {
       remainingTickets: this.remainingTickets,
       userTicketCount: this.userTicketCount,
       resaleEnabled: this.resaleEnabled,
-      resaleAvailable: this.serverResaleAvailable,
-      isSoldOut: this.serverSoldOut,
+      resaleAvailable: this.resaleAvailable,
+      isSoldOut: this.isSoldOut,
       soldOutTierIds: this.soldOutTierIds,
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
@@ -509,30 +533,21 @@ export class EventDetailsComponent {
   }
 
   async onGuestEmailCollected(email: string): Promise<void> {
-    if (this.guestEmailSubmitting()) return;
-    const targetEventId = this.eventId();
-    const wasSidebarOpen = this.isPaymentSidebarOpen();
-    this.guestEmailSubmitting.set(true);
+    // One request per sidebar opening. Closing, resetting, or switching
+    // events drops it, so its answer is ignored and the next opening can
+    // submit again.
+    const request = this.checkoutStore.beginGuestEmailSubmission();
+    if (request === null) return;
     try {
       const {sessionToken} = await this.paymentService.initiateGuestSession(
         email,
         this.magicLinkToken(),
-        targetEventId,
+        this.eventId(),
       );
-      if (
-        this.eventId() !== targetEventId ||
-        (wasSidebarOpen && !this.isPaymentSidebarOpen())
-      ) {
-        return;
-      }
+      if (!this.checkoutStore.isCurrentGuestEmailSubmission(request)) return;
       this.checkoutStore.setGuestSession(email, sessionToken);
     } catch (error: unknown) {
-      if (
-        this.eventId() !== targetEventId ||
-        (wasSidebarOpen && !this.isPaymentSidebarOpen())
-      ) {
-        return;
-      }
+      if (!this.checkoutStore.isCurrentGuestEmailSubmission(request)) return;
       // Never render error.message: prod Convex redacts it to "Server Error"
       // for every error type and carries the payload only on error.data.
       this.paymentStatus.set('error');
@@ -543,7 +558,7 @@ export class EventDetailsComponent {
         ),
       );
     } finally {
-      this.guestEmailSubmitting.set(false);
+      this.checkoutStore.endGuestEmailSubmission(request);
     }
   }
 
@@ -747,9 +762,6 @@ export class EventDetailsComponent {
       ) {
         return;
       }
-      if (finalState === 'completed' || finalState === 'released') {
-        this.checkoutStore.clearOwnHold();
-      }
       if (finalState === 'completed') {
         this.paymentService.triggerRefresh();
         this.paymentStatus.set('success');
@@ -800,8 +812,9 @@ export class EventDetailsComponent {
       if (this.amountError()) return;
       // Pins what is claimed, so an organizer repricing the tier while the
       // claim is in flight cannot flip the confirmation to paid copy.
-      const committed = this.checkoutStore.beginFreeClaim();
-      if (!committed) return;
+      const claim = this.checkoutStore.beginFreeClaim();
+      if (!claim) return;
+      const committed = claim.commitment;
       const targetEventId = evt._id;
       const tier = committed.tier.id;
 
@@ -823,14 +836,14 @@ export class EventDetailsComponent {
             tier,
           );
         }
-        if (this.event()?._id !== targetEventId) return;
-
-        // The claim replaced any hold the buyer had open.
-        this.checkoutStore.clearOwnHold();
+        // The tickets exist now, whatever the sidebar shows.
         this.paymentService.triggerRefresh();
+        // Closing checkout mid-claim drops the claim: its outcome must not
+        // replace a checkout opened since.
+        if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
         this.paymentStatus.set('success');
       } catch (error: unknown) {
-        if (this.event()?._id !== targetEventId) return;
+        if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
         this.paymentStatus.set('error');
         this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
       }

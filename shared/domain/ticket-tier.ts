@@ -74,6 +74,13 @@ export const MAX_TICKET_PRICE_CENTS = 1_000_000;
 export const MAX_ORDER_TOTAL_CENTS = 99_999_999;
 
 /**
+ * Least a paid order can charge: Stripe's minimum USD charge ($0.50). A
+ * positive total below it cannot be paid; a $0 total goes through the free
+ * claim instead.
+ */
+export const MIN_STRIPE_CHARGE_CENTS = 50;
+
+/**
  * Ids of the three tiers that were hardcoded before organizers could define
  * their own. Events, orders, and tickets created before that change keep
  * these ids.

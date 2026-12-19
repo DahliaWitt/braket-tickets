@@ -16,15 +16,13 @@ import {
   MAX_EVENT_LOCATION_LENGTH,
 } from '../../lib/validation';
 import {throwInvalidInput} from '../../lib/errors';
-import type {
-  EventTicketTier,
-  TicketTierInput,
-} from '@shared/domain/ticket-tier';
-import {prepareEventTicketTiers, resolveEventTicketTiers} from './ticket_tiers';
 import {
   MIN_STRIPE_CHARGE_CENTS,
-  canTierReachMinPaidOrder,
-} from '../payments/pricing';
+  type EventTicketTier,
+  type TicketTierInput,
+} from '@shared/domain/ticket-tier';
+import {prepareEventTicketTiers, resolveEventTicketTiers} from './ticket_tiers';
+import {canTierReachMinPaidOrder} from '../payments/pricing';
 import {eventStartInstantMs, parseUtcInstant} from '@shared/event-time';
 import {
   MAX_EVENT_DURATION_DAYS,

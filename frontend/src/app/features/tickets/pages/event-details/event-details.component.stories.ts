@@ -93,7 +93,7 @@ function buildEvent(overrides: Partial<EventDetail> = {}): EventDetail {
     visibility: 'public',
     status: 'published',
     organizerId: 'org_void' as EventDetail['organizerId'],
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'East Warehouse',
     description:
       'A late-night warehouse session with dense low-end, projection work, and a strict no-phone floor policy.',

@@ -1,4 +1,4 @@
-import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
+import {describe, it, expect, beforeEach} from 'vitest';
 import {signal} from '@angular/core';
 import type {WritableSignal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
@@ -39,20 +39,16 @@ function stubEvent(overrides: Partial<EventDetail> = {}): EventDetail {
   } as EventDetail;
 }
 
-/** A created checkout session that holds its order for 30 minutes. */
-function session(
-  overrides: Partial<{orderId: string; expiresAt: number}> = {},
-): {
+/** A created checkout session. */
+function session(overrides: Partial<{orderId: string}> = {}): {
   orderId: string;
   stripeCheckoutSessionId: string;
   connectedAccountId: string | null;
-  expiresAt: number;
 } {
   return {
     orderId: 'order_1',
     stripeCheckoutSessionId: 'cs_1',
     connectedAccountId: null,
-    expiresAt: Date.now() + 30 * 60 * 1000,
     ...overrides,
   };
 }
@@ -844,7 +840,7 @@ describe('CheckoutStore', () => {
 
       const claimed = store.beginFreeClaim();
 
-      expect(claimed?.tier.id).toBe('free');
+      expect(claimed?.commitment.tier.id).toBe('free');
       expect(store.paymentStatus()).toBe('processing');
       event.set(
         stubEvent({
@@ -939,95 +935,202 @@ describe('CheckoutStore', () => {
       });
     });
   });
-  describe("the buyer's own hold after checkout closes", () => {
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    function openAndClose(): void {
+  describe('availability from the server', () => {
+    it('uses the counts as given, with no client-side credit for a closed checkout', () => {
+      tierRemaining.set({regular: 2});
+      store.updateQuantity(1);
       const creation = store.beginSessionCreation();
       store.setActiveCheckoutSession(creation, session());
       store.endSessionCreation(creation);
       store.closeCheckout();
-    }
 
-    it('does not let their own hold sell their tier out to them', () => {
-      tierRemaining.set({regular: 2});
-      store.updateQuantity(1);
-      openAndClose();
-
-      // The hold is what used the tier and the event up.
       tierRemaining.set({regular: 0});
       soldOutTierIds.set(['regular']);
       isSoldOut.set(true);
-
-      expect(store.isSoldOut()).toBe(false);
-      expect(store.soldOutTierIds().has('regular')).toBe(false);
-      expect(store.selectedTier()?.id).toBe('regular');
-      expect(store.maxTickets()).toBe(2);
-    });
-
-    it('still shows other tiers as sold out', () => {
-      openAndClose();
-      soldOutTierIds.set(['regular', 'notaflof']);
-
-      expect([...store.soldOutTierIds()]).toEqual(['notaflof']);
-    });
-
-    it('counts their pending resale ticket as still available to them', () => {
-      isSoldOut.set(true);
-      resaleEnabled.set(true);
-      resaleAvailable.set(1);
-      openAndClose();
-
-      // Their hold moved the only listing to pending.
-      resaleAvailable.set(0);
-
-      expect(store.resaleAvailable()).toBe(1);
-      expect(store.isResalePurchase()).toBe(true);
-    });
-
-    it('stops counting the hold once it expires', () => {
-      vi.useFakeTimers();
-      openAndClose();
-      soldOutTierIds.set(['regular']);
-      isSoldOut.set(true);
-      expect(store.isSoldOut()).toBe(false);
-
-      vi.advanceTimersByTime(30 * 60 * 1000);
 
       expect(store.isSoldOut()).toBe(true);
       expect(store.soldOutTierIds().has('regular')).toBe(true);
     });
 
-    it('stops counting the hold once it is cleared', () => {
-      openAndClose();
-      isSoldOut.set(true);
-
-      store.clearOwnHold();
-
-      expect(store.isSoldOut()).toBe(true);
-    });
-
-    it('does not count a hold in a tier the organizer stopped since', () => {
-      openAndClose();
-      isSoldOut.set(true);
+    it('lets the buyer pick any tier the server gives back capacity for', () => {
+      // Capacity 1, and the buyer's own closed hold takes it: the server
+      // reports both tiers as buyable for this buyer.
       event.set(
         stubEvent({
-          ticketTiers: [{...REGULAR, salesStopped: true}, SUPPORTER, COMMUNITY],
+          ticketTiers: [
+            {...REGULAR, limit: 10},
+            {...SUPPORTER, limit: 10},
+          ],
         }),
       );
+      tierRemaining.set({regular: 1, supporter: 1});
 
-      expect(store.isSoldOut()).toBe(true);
+      store.selectTier('supporter');
+
+      expect(store.selectedTier()?.id).toBe('supporter');
+      expect(store.maxTickets()).toBe(1);
+      expect(store.amountError()).toBeNull();
     });
 
-    it('forgets the hold when the event changes', () => {
-      openAndClose();
+    it('counts a resale listing the server reports as available', () => {
       isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
 
+      expect(store.resaleAvailable()).toBe(1);
+      expect(store.isResalePurchase()).toBe(true);
+    });
+  });
+
+  describe('guest session used for availability', () => {
+    it('keeps the latest guest session after checkout closes', () => {
+      store.setGuestSession('first@example.com', 'token_first');
+      store.closeCheckout();
+
+      expect(store.guestSessionToken()).toBeNull();
+      expect(store.holdOwnerGuestToken()).toBe('token_first');
+    });
+
+    it('switches to the session of a different email entered later', () => {
+      store.setGuestSession('first@example.com', 'token_first');
+      store.closeCheckout();
+      store.setGuestSession('second@example.com', 'token_second');
+
+      expect(store.holdOwnerGuestToken()).toBe('token_second');
+    });
+  });
+
+  describe('guest email request', () => {
+    it('blocks a second submit within one opening', () => {
+      const first = store.beginGuestEmailSubmission();
+
+      expect(first).not.toBeNull();
+      expect(store.guestEmailSubmitting()).toBe(true);
+      expect(store.beginGuestEmailSubmission()).toBeNull();
+    });
+
+    it('drops the request when checkout closes so the next opening can submit', () => {
+      const stale = store.beginGuestEmailSubmission()!;
+      store.closeCheckout();
+
+      expect(store.guestEmailSubmitting()).toBe(false);
+      expect(store.isCurrentGuestEmailSubmission(stale)).toBe(false);
+
+      const next = store.beginGuestEmailSubmission()!;
+      store.endGuestEmailSubmission(stale);
+
+      expect(store.isCurrentGuestEmailSubmission(next)).toBe(true);
+      expect(store.guestEmailSubmitting()).toBe(true);
+
+      store.endGuestEmailSubmission(next);
+      expect(store.guestEmailSubmitting()).toBe(false);
+    });
+
+    it('drops the request on sidebar and event resets', () => {
+      const viaSidebar = store.beginGuestEmailSubmission()!;
+      store.resetSidebarState();
+      expect(store.isCurrentGuestEmailSubmission(viaSidebar)).toBe(false);
+
+      const viaEvent = store.beginGuestEmailSubmission()!;
       store.resetPaymentForm();
+      expect(store.isCurrentGuestEmailSubmission(viaEvent)).toBe(false);
+    });
+  });
 
-      expect(store.isSoldOut()).toBe(true);
+  describe('free claim identity', () => {
+    beforeEach(() => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+          ],
+        }),
+      );
+    });
+
+    it('belongs to the open checkout until it closes', () => {
+      const claim = store.beginFreeClaim()!;
+      expect(store.isCurrentFreeClaim(claim)).toBe(true);
+
+      store.closeCheckout();
+
+      expect(store.isCurrentFreeClaim(claim)).toBe(false);
+    });
+
+    it('is not current once a newer claim starts', () => {
+      const first = store.beginFreeClaim()!;
+      store.closeCheckout();
+      const second = store.beginFreeClaim()!;
+
+      expect(store.isCurrentFreeClaim(first)).toBe(false);
+      expect(store.isCurrentFreeClaim(second)).toBe(true);
+    });
+  });
+
+  describe('minimum card payment', () => {
+    const QUARTER: EventTicketTier = {
+      id: 'quarter',
+      name: 'Quarter',
+      pricing: {kind: 'fixed', priceCents: 25},
+    };
+    const CHEAP_RANGE: EventTicketTier = {
+      id: 'cheap_range',
+      name: 'Cheap Range',
+      pricing: {kind: 'range', minCents: 0, maxCents: 500},
+    };
+
+    beforeEach(() => {
+      event.set(stubEvent({ticketTiers: [QUARTER, CHEAP_RANGE]}));
+    });
+
+    it('tells the buyer to add tickets when one $0.25 ticket is below it', () => {
+      expect(store.totalAmount()).toBe(25);
+      expect(store.amountError()).toBe(
+        'Minimum card payment is $0.50. Choose at least 2 tickets',
+      );
+    });
+
+    it('accepts two $0.25 tickets', () => {
+      store.updateQuantity(1);
+
+      expect(store.totalAmount()).toBe(50);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('tells the buyer to raise a range amount below it', () => {
+      store.selectTier('cheap_range');
+      store.updateCustomAmountFromInput('0.25');
+
+      expect(store.amountError()).toBe(
+        'Minimum card payment is $0.50. Choose a higher amount',
+      );
+    });
+
+    it('keeps a $0 claim valid', () => {
+      store.selectTier('cheap_range');
+      store.updateCustomAmountFromInput('0');
+
+      expect(store.totalAmount()).toBe(0);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('applies to a one-ticket resale purchase', () => {
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      store.selectTier('cheap_range');
+      store.updateCustomAmountFromInput('0.25');
+
+      expect(store.isResalePurchase()).toBe(true);
+      expect(store.amountError()).toBe(
+        'Minimum card payment is $0.50. Choose a higher amount',
+      );
+    });
+
+    it('cannot suggest more tickets past the quantity limit', () => {
+      tierRemaining.set({quarter: 1});
+
+      expect(store.amountError()).toBe('Minimum card payment is $0.50');
     });
   });
 
@@ -1043,15 +1146,6 @@ describe('CheckoutStore', () => {
       expect(store.activeCheckoutSessionId()).toBeNull();
       expect(store.activeOrderId()).toBeNull();
       expect(store.checkoutLocked()).toBe(false);
-    });
-
-    it('still remembers the hold the late result opened', () => {
-      const creation = store.beginSessionCreation();
-      store.closeCheckout();
-      store.setActiveCheckoutSession(creation, session());
-      isSoldOut.set(true);
-
-      expect(store.isSoldOut()).toBe(false);
     });
 
     it('does not let the late end release a newer creation', () => {
@@ -1130,16 +1224,7 @@ describe('CheckoutStore', () => {
       );
     });
 
-    it('scopes own holds and in-flight session creations by eventId', () => {
-      const creation = store.beginSessionCreation();
-      expect(store.setActiveCheckoutSession(creation, session())).toBe(true);
-      store.closeCheckout();
-
-      // Switch to a different event; the previous event's hold must not carry over.
-      event.set({...event()!, _id: 'evt_other' as EventDetail['_id']});
-      isSoldOut.set(true);
-      expect(store.isSoldOut()).toBe(true);
-
+    it('scopes in-flight session creations by eventId', () => {
       // A stale session creation from Event A returns false after switching to Event B.
       const staleCreation = store.beginSessionCreation();
       event.set({...event()!, _id: 'evt_third' as EventDetail['_id']});

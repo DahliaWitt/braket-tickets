@@ -204,6 +204,11 @@ export class EventDetailsHarness extends ComponentHarness {
   // --- Event Title ---
   private _eventTitle = this.locatorForOptional('[data-testid="event-title"]');
 
+  /** Whether the event content is shown now, without waiting for it. */
+  async isEventTitleVisible(): Promise<boolean> {
+    return (await this._eventTitle()) !== null;
+  }
+
   async getEventTitle(): Promise<string> {
     await this.waitForContent();
     const errorState = await this._errorState();

@@ -1766,7 +1766,7 @@ export declare const api: {
       getAvailability: FunctionReference<
         "query",
         "public",
-        { eventId: Id<"events">; now: number },
+        { eventId: Id<"events">; guestSessionToken?: string; now: number },
         | null
         | {
             isSoldOut: boolean;

@@ -303,7 +303,7 @@ export class SettlementExportService {
       doc.setFontSize(9);
       doc.setTextColor(BRAND_PALETTE.foreground);
       doc.text(
-        'The following refunds have been processed and are excluded from the settlement figures on Page 1.',
+        'The following refunds have been processed and are excluded from the settlement summary.',
         14,
         42,
       );
