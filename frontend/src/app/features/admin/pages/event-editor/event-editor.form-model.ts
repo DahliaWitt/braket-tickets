@@ -332,10 +332,16 @@ function amountSignature(value: string): number | string | null {
   return parsed.reason === 'blank' ? null : `invalid:${value}`;
 }
 
-/** A limit as it would save, by the same rules as {@link amountSignature}. */
+/**
+ * A limit as it would save, by the same rules as {@link amountSignature}. A
+ * non-finite number counts as invalid: JSON would print it as null and match
+ * a blank limit, and the shared validator rejects it anyway.
+ */
 function limitSignature(value: string): number | string | null {
   const parsed = parseTicketTierLimit(value);
-  return 'message' in parsed ? `invalid:${value}` : (parsed.limit ?? null);
+  if ('message' in parsed) return `invalid:${value}`;
+  if (parsed.limit === undefined) return null;
+  return Number.isFinite(parsed.limit) ? parsed.limit : `invalid:${value}`;
 }
 
 /**

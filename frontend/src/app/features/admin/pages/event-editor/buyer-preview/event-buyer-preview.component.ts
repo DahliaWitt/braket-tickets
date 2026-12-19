@@ -84,6 +84,7 @@ export function startingThumbPercent(tier: TicketTierInput): number {
             [soldOut]="option.soldOut"
             [salesStopped]="option.salesStopped"
             [activatableWhenUnavailable]="true"
+            [priceOverride]="option.priceInvalid ? 'fix price' : undefined"
             (selectTier)="openTier.emit(option.key)"
           >
             @if (option.selected && option.priceInvalid) {
