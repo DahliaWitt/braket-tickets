@@ -54,6 +54,8 @@ import {AuthSessionSync} from './auth-session-sync';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {
   AUTH_SETTLE_TIMEOUT_MS,
+  CONVEX_AUTH_RECOVERY_DELAYS_MS,
+  CONVEX_AUTH_RESUME_MIN_INTERVAL_MS,
   MISSING_USER_REPAIR_MAX_QUERY_ERRORS,
   type ConvexClientWithErrorHandling,
   type SessionChannelMessage,
@@ -161,6 +163,10 @@ export class AuthService implements ConvexAuthProvider {
   private readonly injector = inject(Injector);
 
   private sessionSync: AuthSessionSync | null = null;
+  private convexAuthRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private convexAuthRecoveryAttempt = 0;
+  private convexAuthRecoveryInFlight = false;
+  private lastResumeRecoveryAt = 0;
 
   /**
    * Better Auth session data.
@@ -322,8 +328,14 @@ export class AuthService implements ConvexAuthProvider {
       },
     });
 
+    const stopResumeListener = this.browser.onResume(() =>
+      this.recoverConvexAuthOnResume(),
+    );
+
     this.destroyRef.onDestroy(() => {
       this.sessionSync?.disconnect();
+      stopResumeListener();
+      this.resetConvexAuthRecovery();
     });
   }
 
@@ -556,6 +568,7 @@ export class AuthService implements ConvexAuthProvider {
     // latch so guards wait for this session's own profile query (or an explicit
     // sync failure) instead of inheriting a stale timeout decision.
     this.authSettleTimedOut.set(false);
+    this.resetConvexAuthRecovery();
     if (!session) {
       this.missingUserRepairSessionKey = null;
       this.missingUserRepairQueuedSessionKey = null;
@@ -580,6 +593,106 @@ export class AuthService implements ConvexAuthProvider {
   private notifyConvexAuthChanged(): void {
     this.error.set(undefined);
     this.reauthVersion.update((version) => version + 1);
+  }
+
+  /**
+   * Called when `fetchAccessToken` gives Convex no token for a live session.
+   * Convex then clears its auth (`AuthenticationManager.refetchToken` and
+   * `tryToReauthenticate`), and convex-angular only calls `setAuth` again when
+   * `reauthVersion` changes. Without a retry here the tab stays
+   * unauthenticated until reload. Attempts follow
+   * `CONVEX_AUTH_RECOVERY_DELAYS_MS`; once those run out, only
+   * `recoverConvexAuthOnResume` retries.
+   */
+  private scheduleConvexAuthRecovery(): void {
+    if (this.convexAuthRecoveryTimer !== null) {
+      return;
+    }
+    const delayMs =
+      CONVEX_AUTH_RECOVERY_DELAYS_MS[this.convexAuthRecoveryAttempt];
+    if (delayMs === undefined) {
+      logger.warn(
+        '[AuthService] Convex auth recovery attempts used up; waiting for the tab to resume',
+      );
+      return;
+    }
+    this.convexAuthRecoveryAttempt += 1;
+    this.convexAuthRecoveryTimer = setTimeout(() => {
+      this.convexAuthRecoveryTimer = null;
+      void this.recoverConvexAuth('retry');
+    }, delayMs);
+  }
+
+  private resetConvexAuthRecovery(): void {
+    if (this.convexAuthRecoveryTimer !== null) {
+      clearTimeout(this.convexAuthRecoveryTimer);
+      this.convexAuthRecoveryTimer = null;
+    }
+    this.convexAuthRecoveryAttempt = 0;
+  }
+
+  /**
+   * A tab that wakes from sleep or comes back online can hold a Better Auth
+   * session while Convex has dropped its auth. Better Auth's own client
+   * re-checks the session on the same two events.
+   */
+  private recoverConvexAuthOnResume(): void {
+    if (!this.isAuthenticated() || this.convexAuthReady()) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastResumeRecoveryAt < CONVEX_AUTH_RESUME_MIN_INTERVAL_MS) {
+      return;
+    }
+    this.lastResumeRecoveryAt = now;
+    void this.recoverConvexAuth('resume');
+  }
+
+  /**
+   * Re-checks the Better Auth session while Convex has no accepted token. If
+   * the session is gone, signs out locally and re-runs the current route's
+   * guards. If it is still valid, bumps `reauthVersion` so convex-angular
+   * calls `setAuth` and fetches a fresh token.
+   */
+  private async recoverConvexAuth(trigger: 'retry' | 'resume'): Promise<void> {
+    if (
+      this.convexAuthRecoveryInFlight ||
+      !this.isAuthenticated() ||
+      this.convexAuthReady()
+    ) {
+      return;
+    }
+    this.convexAuthRecoveryInFlight = true;
+    const sessionVersion = this.sessionStateVersion;
+    try {
+      const {data, error} = await this.authClient.getSession();
+      if (sessionVersion !== this.sessionStateVersion) {
+        // A login, logout, or refresh replaced the session meanwhile.
+        return;
+      }
+      if (error) {
+        throw new Error(error.message || 'Failed to check session');
+      }
+      if (!data) {
+        logger.info(
+          '[AuthService] Session ended while Convex auth was lost; signing out',
+        );
+        this.clearLocalAuthState({broadcast: false});
+        this.toast.error('session expired. please log in again.');
+        await this.router.navigateByUrl(this.router.url, {replaceUrl: true});
+        return;
+      }
+      logger.info(`[AuthService] Restoring Convex auth (${trigger})`);
+      this.notifyConvexAuthChanged();
+    } catch (err) {
+      logger.warn(
+        '[AuthService] Could not check the session to restore Convex auth',
+        err,
+      );
+      this.scheduleConvexAuthRecovery();
+    } finally {
+      this.convexAuthRecoveryInFlight = false;
+    }
   }
 
   private scheduleMissingUserRepair(session: BetterAuthSession): void {
@@ -659,8 +772,13 @@ export class AuthService implements ConvexAuthProvider {
       return 'skip';
     }
 
+    // `users.profile.current` returns null whenever Convex has no identity, so
+    // a null profile only means the app user is missing once Convex has
+    // accepted the token. Repairing earlier calls `syncCurrentUser` without an
+    // identity, which throws UNAUTHENTICATED on every retry.
     if (
       !this.authInitialized() ||
+      !this.convexAuthReady() ||
       this.userQuery.isLoading() ||
       this.isSyncingUser()
     ) {
@@ -745,6 +863,11 @@ export class AuthService implements ConvexAuthProvider {
         },
       });
       this.error.set(undefined);
+      if (token === null) {
+        this.scheduleConvexAuthRecovery();
+      } else {
+        this.resetConvexAuthRecovery();
+      }
       return token;
     } catch (err) {
       const authError =
@@ -754,6 +877,7 @@ export class AuthService implements ConvexAuthProvider {
       this.error.set(authError);
       logger.error('Exception fetching Convex token from Better Auth:', err);
       this.handleFatalConvexAuthError(authError);
+      this.scheduleConvexAuthRecovery();
       return null;
     }
   }
@@ -1414,10 +1538,10 @@ export class AuthService implements ConvexAuthProvider {
       await retryWithDelays({
         delaysMs: retryDelaysMs,
         run: async () => {
-          const freshToken = await this.fetchAccessToken({
-            forceRefreshToken: true,
-          });
-          if (!freshToken) {
+          // `syncCurrentUser` resolves the caller from the Convex identity.
+          // Until Convex accepts a token the mutation runs without one and
+          // throws UNAUTHENTICATED, so wait here without calling the server.
+          if (!this.convexAuthReady()) {
             throw new SessionNotReadyError('Convex auth');
           }
 
