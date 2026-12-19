@@ -71,6 +71,12 @@ const STRIPE_WEBHOOK_SECRET_PATTERN = /\bwhsec_[A-Za-z0-9_]+\b/g;
 const LABELED_SECRET_VALUE_PATTERN =
   /\b(token|secret|api[_ -]?key|authorization|bearer)(\s*[:=]\s*|\s+)([A-Za-z0-9._~+/=-]{8,})\b/gi;
 
+// OAuth `state` values, as Better Auth logs them (`state: '<value>'`) and as
+// they appear in callback URLs (`?state=<value>`). The 16-char floor keeps
+// ordinary status words such as `state: 'submitted'` readable.
+const OAUTH_STATE_VALUE_PATTERN =
+  /\b(state['"]?\s*[:=]\s*)(['"]?)([A-Za-z0-9._~+/=-]{16,})\2/gi;
+
 const NORMALIZED_SENSITIVE_FIELD_PATTERNS = SENSITIVE_FIELD_PATTERNS.map(
   (pattern) => normalizeKeyParts(pattern),
 );
@@ -156,7 +162,13 @@ function isLuhnValid(raw) {
 }
 
 export function sanitizeString(value) {
+  // State runs first so a digit run inside it cannot be half-redacted by the
+  // phone pattern and then slip past the state match.
   const withCommonPiiRedacted = value
+    .replace(
+      OAUTH_STATE_VALUE_PATTERN,
+      (_match, label, quote) => `${label}${quote}${REDACTED_VALUE}${quote}`,
+    )
     .replace(EMAIL_PATTERN, REDACTED_VALUE)
     .replace(SSN_PATTERN, REDACTED_VALUE)
     .replace(US_PHONE_PATTERN, REDACTED_VALUE)

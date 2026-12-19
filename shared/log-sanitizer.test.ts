@@ -85,6 +85,45 @@ describe('sanitizeString labeled-secret redaction', () => {
   });
 });
 
+describe('sanitizeString OAuth state redaction', () => {
+  // Shape of the value Better Auth logs on a state mismatch (COMMUNITY-4E).
+  const STATE = '6-GSKijBsMmq378A-RyrplhqB90eOqgc';
+
+  it('redacts the quoted state Better Auth prints in error details', () => {
+    const output = sanitizeString(
+      `[BetterAuthError: State mismatch: verification not found] details: {\n    state: '${STATE}'\n  }`,
+    );
+    expect(output).not.toContain(STATE);
+    expect(output).toContain(`state: '${REDACTED_VALUE}'`);
+    expect(output).toContain('State mismatch: verification not found');
+  });
+
+  it('redacts state in a callback URL and keeps the other params', () => {
+    const output = sanitizeString(
+      `/api/auth/callback/google?state=${STATE}&scope=email`,
+    );
+    expect(output).toBe(
+      `/api/auth/callback/google?state=${REDACTED_VALUE}&scope=email`,
+    );
+  });
+
+  it('redacts a state value whose digits would otherwise match the phone pattern', () => {
+    const digitState = 'Ab3125550123Cd9876543210Ef';
+    expect(sanitizeString(`"state":"${digitState}"`)).toBe(
+      `"state":"${REDACTED_VALUE}"`,
+    );
+  });
+
+  it('leaves ordinary status words readable', () => {
+    expect(sanitizeString("{ state: 'submitted' }")).toBe(
+      "{ state: 'submitted' }",
+    );
+    expect(sanitizeString('Invalid state: in_transit')).toBe(
+      'Invalid state: in_transit',
+    );
+  });
+});
+
 describe('sanitize on HttpErrorResponse-like records', () => {
   it('redacts a token leaked through a plain record url/message field', () => {
     // Angular HttpErrorResponse is not an Error subclass; sanitize() treats it

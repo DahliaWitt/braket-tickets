@@ -1686,7 +1686,7 @@ async function recoverStuckPayoutBatches(
           stripePayoutId: batch.stripePayoutId,
           failureReason: `recovered_from_stripe:${payout.status}`,
         });
-        logger.info('stripe', 'Recovered stuck submitted batch as failed', {
+        logger.warn('stripe', 'Recovered stuck submitted batch as failed', {
           batchId: batch.batchId,
           stripePayoutId: batch.stripePayoutId,
         });
