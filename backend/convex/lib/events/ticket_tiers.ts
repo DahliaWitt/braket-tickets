@@ -77,6 +77,41 @@ function deriveLegacySupporterPricing(
     : {kind: 'range', minCents};
 }
 
+/** Structural equality of two tier pricings. */
+export function areTicketTierPricingsEqual(
+  a: EventTicketTier['pricing'],
+  b: EventTicketTier['pricing'],
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'fixed' && b.kind === 'fixed') {
+    return a.priceCents === b.priceCents;
+  }
+  if (a.kind === 'range' && b.kind === 'range') {
+    return (
+      a.minCents === b.minCents &&
+      a.maxCents === b.maxCents &&
+      a.defaultCents === b.defaultCents
+    );
+  }
+  return false;
+}
+
+/**
+ * True when a supporter tier's pricing is exactly what a legacy event with no
+ * supporter default derives from its regular price. The legacy projection
+ * reports such a tier as "no supporter default", so the old edit form leaves
+ * the field blank and the supporter floor keeps tracking the regular price.
+ */
+export function isUnsetLegacySupporterPricing(
+  regularPriceCents: number,
+  supporterPricing: EventTicketTier['pricing'],
+): boolean {
+  return areTicketTierPricingsEqual(
+    supporterPricing,
+    deriveLegacySupporterPricing(regularPriceCents, undefined),
+  );
+}
+
 /**
  * Builds the tier list an event had under the old hardcoded pricing fields:
  * regular at `price`, supporter (always sold) from its default price, and

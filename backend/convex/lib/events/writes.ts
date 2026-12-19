@@ -23,6 +23,7 @@ import {
   type TicketTierInput,
 } from '@shared/domain/ticket-tier';
 import {
+  areTicketTierPricingsEqual,
   deriveLegacyTicketTiers,
   isLegacyTicketTierId,
   prepareEventTicketTiers,
@@ -391,24 +392,6 @@ export async function prepareEventCreateFields(
   }
 
   return toEventCreateFields(args, ticketTiers);
-}
-
-function areTicketTierPricingsEqual(
-  a: EventTicketTier['pricing'],
-  b: EventTicketTier['pricing'],
-): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'fixed' && b.kind === 'fixed') {
-    return a.priceCents === b.priceCents;
-  }
-  if (a.kind === 'range' && b.kind === 'range') {
-    return (
-      a.minCents === b.minCents &&
-      a.maxCents === b.maxCents &&
-      a.defaultCents === b.defaultCents
-    );
-  }
-  return false;
 }
 
 /**
