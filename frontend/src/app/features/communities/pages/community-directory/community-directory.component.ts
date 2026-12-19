@@ -44,9 +44,6 @@ type CommunityListItem = FunctionReturnType<
           >
             community directory
           </h1>
-          <p class="max-w-2xl text-muted-foreground">
-            the communities on braket. get vetted, get in.
-          </p>
         </div>
 
         @if (isLoading()) {
