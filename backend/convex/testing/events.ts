@@ -7,7 +7,10 @@ import {
   validateCreateEventInput,
   type CreateEventInput,
 } from '../lib/events/writes';
-import {deriveLegacyTicketTiers} from '../lib/events/ticket_tiers';
+import {
+  deriveLegacyTicketTiers,
+  resolveEventTicketTiers,
+} from '../lib/events/ticket_tiers';
 import {throwInvalidInput} from '../lib/errors';
 import {
   eventTicketTierValidator,
@@ -157,10 +160,16 @@ export async function insertSeedEvent(
         ? args.endDate
         : `${args.endDate}T12:00:00.000Z`;
 
-  // Explicit tiers keep the ids the test chose. Otherwise build the classic
-  // set from the price shorthand, with its well-known legacy ids.
+  // Explicit tiers keep the ids the test chose, and their `visibility`, which
+  // is dropped when `public` just as production storage drops it. Otherwise
+  // build the classic set from the price shorthand, with its well-known
+  // legacy ids.
   const ticketTiers =
-    args.ticketTiers ??
+    args.ticketTiers?.map(({visibility, ...tier}) =>
+      visibility !== undefined && visibility !== 'public'
+        ? {...tier, visibility}
+        : tier,
+    ) ??
     deriveLegacyTicketTiers({
       price: args.price ?? 0,
       supporterDefaultPrice: args.supporterDefaultPrice,
@@ -475,6 +484,8 @@ export const getEvent = testingQuery({
   returns: v.union(canonicalEventDocValidator, v.null()),
   handler: async ({db}, {eventId}) => {
     const event = await db.get('events', eventId);
-    return event ? toEventDocShape(event) : null;
+    return event
+      ? toEventDocShape(event, resolveEventTicketTiers(event))
+      : null;
   },
 });

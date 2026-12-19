@@ -284,7 +284,7 @@ export async function buildManagementSummary(
   };
 
   return {
-    event: toEventDocShape(event),
+    event: toEventDocShape(event, resolveEventTicketTiers(event)),
     soldCount: canonicalSoldCount,
     heldCount: canonicalHeldCount,
     remainingCount: canonicalRemainingCount,
@@ -420,7 +420,7 @@ export async function buildManagementPurchases(
   );
 
   return {
-    event: toEventDocShape(event),
+    event: toEventDocShape(event, resolveEventTicketTiers(event)),
     purchases,
   };
 }
@@ -502,7 +502,7 @@ export async function buildManagementResale(
   );
 
   return {
-    event: toEventDocShape(event),
+    event: toEventDocShape(event, resolveEventTicketTiers(event)),
     resaleMetrics: {
       totalListings: resaleListingsRaw.length,
       activeListings: resaleListingsRaw.filter((listing) =>

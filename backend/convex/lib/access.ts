@@ -75,6 +75,17 @@ export {
   type PurchaseAccessGranted,
 } from './access/purchase';
 export {
+  canPurchaseTicketTier,
+  getTicketTierAccess,
+  listTicketTiersForHolder,
+  listTicketTiersVisibleToAnonymous,
+  listTicketTiersVisibleToUser,
+  resolveEventTicketTierAccess,
+  type EventTicketTierAccess,
+  type TicketTierAccess,
+  type TicketTierPurchaseDecision,
+} from './access/ticket_tiers';
+export {
   isOrderOwnedByIdentity,
   requireGuestCheckoutAccess,
 } from './orders/access';

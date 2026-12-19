@@ -192,6 +192,20 @@ until the backfill has completed in every deployment. The schema-narrowing
 deploy is its own check: Convex rejects a schema without those columns while
 any event document still has one.
 
+Tiers may carry a `visibility` that narrows who sees and buys them. It needs no
+migration: the field is optional, legacy-derived tiers have none (they follow
+their event), and `normalizeTicketTier` stores it only when it is not `public`.
+The rules and enforcement points are in
+[community-access-ops.md](community-access-ops.md#per-tier-visibility). Buyer
+payloads pick their tiers explicitly: `toEventDocShape` takes the tier list as
+an argument (`backend/convex/lib/events/read_models.ts`), so a new read path
+must choose between every tier (organizer surfaces) and the caller's tiers
+(`listTicketTiersVisibleToUser` / `listTicketTiersForHolder` in `lib/access.ts`).
+Once any event stores a tier `visibility`, a release whose schema or tier
+validators lack the field fails to deploy (schema) or to return those events
+(return validators); clear the field from those tiers before rolling back past
+it.
+
 **Rollback constraint:** Once `backfillEventTicketTiers` clears legacy `price`
 on any event, or new `ticketTiers` events/orders are written, do not redeploy a
 pre-widened release (Convex rejects a schema requiring `events.price` or the old

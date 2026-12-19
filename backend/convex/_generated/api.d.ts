@@ -809,6 +809,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -1318,6 +1319,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -1355,6 +1357,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -1406,6 +1409,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -1450,6 +1454,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -1514,6 +1519,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -1599,6 +1605,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -1679,6 +1686,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title?: string;
           totalTickets?: number;
@@ -1801,6 +1809,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -1815,6 +1824,7 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            lockedTierIds: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1839,6 +1849,7 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            lockedTierIds: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1871,6 +1882,7 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              lockedTierIds: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
@@ -1895,6 +1907,7 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              lockedTierIds: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
@@ -1958,6 +1971,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -2009,6 +2023,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -2060,6 +2075,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -3057,6 +3073,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -3111,6 +3128,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets?: number;
@@ -3156,6 +3174,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets?: number;
@@ -3661,6 +3680,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -3733,6 +3753,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -4756,6 +4777,7 @@ export declare const internal: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -4800,6 +4822,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -4864,6 +4887,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -4949,6 +4973,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "private" | "public_viewable" | "public";
             }>;
             title: string;
             totalTickets: number;
@@ -5036,6 +5061,7 @@ export declare const internal: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "private" | "public_viewable" | "public";
           }>;
           title: string;
           totalTickets: number;
@@ -5956,7 +5982,7 @@ export declare const internal: {
       notifySubscribersForListedTicket: FunctionReference<
         "mutation",
         "internal",
-        { eventId: Id<"events">; sellerId: Id<"users"> },
+        { eventId: Id<"events">; sellerId: Id<"users">; tier?: string },
         number
       >;
       onSellerRefundComplete: FunctionReference<

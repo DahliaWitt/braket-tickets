@@ -1,6 +1,13 @@
 import {describe, expect, it} from 'vitest';
 import {
+  EVENT_VISIBILITIES,
+  getMostRestrictiveVisibility,
+  type EventVisibility,
+} from './event-visibility';
+import {
   areAllTicketTierSalesStopped,
+  doesTicketTierNarrowEvent,
+  getEffectiveTicketTierVisibility,
   CLASSIC_TICKET_TIER_PRESET,
   DEFAULT_TICKET_TIERS,
   MAX_ORDER_TOTAL_CENTS,
@@ -608,5 +615,69 @@ describe('listTicketTierErrors', () => {
     expect(Object.isFrozen(CLASSIC_TICKET_TIER_PRESET.tiers[0].pricing)).toBe(
       true,
     );
+  });
+});
+
+describe('tier visibility', () => {
+  it('picks the visibility that lets fewer people in', () => {
+    expect(getMostRestrictiveVisibility('public', 'private')).toBe('private');
+    expect(getMostRestrictiveVisibility('private', 'public')).toBe('private');
+    expect(getMostRestrictiveVisibility('public', 'public_viewable')).toBe(
+      'public_viewable',
+    );
+    expect(
+      getMostRestrictiveVisibility('public_viewable', 'public_viewable'),
+    ).toBe('public_viewable');
+  });
+
+  const expected: Record<
+    EventVisibility,
+    Record<EventVisibility | 'absent', EventVisibility>
+  > = {
+    public: {
+      absent: 'public',
+      public: 'public',
+      public_viewable: 'public_viewable',
+      private: 'private',
+    },
+    public_viewable: {
+      absent: 'public_viewable',
+      public: 'public_viewable',
+      public_viewable: 'public_viewable',
+      private: 'private',
+    },
+    private: {
+      absent: 'private',
+      public: 'private',
+      public_viewable: 'private',
+      private: 'private',
+    },
+  };
+
+  for (const eventVisibility of EVENT_VISIBILITIES) {
+    for (const tierVisibility of [...EVENT_VISIBILITIES, 'absent'] as const) {
+      const tier =
+        tierVisibility === 'absent' ? {} : {visibility: tierVisibility};
+      const effective = expected[eventVisibility][tierVisibility];
+      it(`event ${eventVisibility} + tier ${tierVisibility} -> ${effective}`, () => {
+        expect(getEffectiveTicketTierVisibility(eventVisibility, tier)).toBe(
+          effective,
+        );
+        expect(doesTicketTierNarrowEvent(eventVisibility, tier)).toBe(
+          effective !== eventVisibility,
+        );
+      });
+    }
+  }
+
+  it('accepts every known visibility and rejects anything else', () => {
+    for (const visibility of EVENT_VISIBILITIES) {
+      expect(validateTicketTiers([{...fixed(1000), visibility}])).toBeNull();
+    }
+    expect(
+      validateTicketTiers([
+        {...fixed(1000), visibility: 'secret' as EventVisibility},
+      ]),
+    ).toMatchObject({index: 0, field: 'visibility'});
   });
 });

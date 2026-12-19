@@ -13,7 +13,10 @@ import {
 import {requireManageCommunity} from '../../lib/access';
 import {rateLimiter} from '../../lib/rate_limits';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
-import {mapEventsWithPosterUrls} from '../../lib/events/read_models';
+import {
+  allPayloadTicketTiers,
+  mapEventsWithPosterUrls,
+} from '../../lib/events/read_models';
 import {
   buildCommunityUserRows,
   type CommunityUserRow,
@@ -197,5 +200,10 @@ export async function listMyScannerEvents(
     ),
   );
 
-  return await mapEventsWithPosterUrls(ctx, eventArrays.flat());
+  // Door staff work every tier at the door.
+  return await mapEventsWithPosterUrls(
+    ctx,
+    eventArrays.flat(),
+    allPayloadTicketTiers,
+  );
 }

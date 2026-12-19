@@ -4,11 +4,14 @@ import type {QueryCtx} from '../../_generated/server';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
 import {countMatchingInQuery} from '../../lib/query_scan';
-import {canViewEvent, isPlatformAdmin} from '../../lib/access';
 import {
   canPurchaseEventForUser,
+  canViewEvent,
+  isPlatformAdmin,
+  resolveEventTicketTierAccess,
+  type EventTicketTierAccess,
   type PurchaseAccess,
-} from '../../lib/access/purchase';
+} from '../../lib/access';
 import {
   isListedResaleListingStatus,
   isPendingResaleListingStatus,
@@ -382,19 +385,79 @@ async function countListedResaleTicketsForEvent(
 }
 
 /**
+ * Listed resale tickets the caller may buy. When every tier is buyable this
+ * is the plain listing count. When only some are, each listing's ticket is
+ * read to keep tiers the caller may not buy (or see) out of the count; when
+ * none are, nothing is read.
+ */
+async function countBuyableListedResaleTickets(
+  db: Pick<QueryCtx['db'], 'query' | 'get'>,
+  eventId: Id<'events'>,
+  tierAccess: EventTicketTierAccess,
+): Promise<ListedResaleCount> {
+  const buyable = tierAccess.tiers.filter(
+    (entry) => entry.access === 'buyable',
+  );
+  if (buyable.length === tierAccess.tiers.length) {
+    return countListedResaleTicketsForEvent(db, eventId);
+  }
+  if (buyable.length === 0) {
+    return {count: 0, capped: false};
+  }
+  const listings = await db
+    .query('resale_listings')
+    .withIndex('by_event_status', (q) =>
+      q.eq('eventId', eventId).eq('status', 'listed'),
+    )
+    .take(LISTED_RESALE_COUNT_LIMIT + 1);
+  const tickets = await Promise.all(
+    listings.map((listing) => db.get('tickets', listing.ticketId)),
+  );
+  const rawCount = tickets.filter(
+    (ticket) => ticket !== null && tierAccess.isBuyable(ticket.tier),
+  ).length;
+  return rawCount > LISTED_RESALE_COUNT_LIMIT
+    ? {count: LISTED_RESALE_COUNT_LIMIT, capped: true}
+    : {count: rawCount, capped: false};
+}
+
+/**
+ * Per-tier lists cut down to what the caller may see: a hidden tier is left
+ * out of every one, so availability never reveals it.
+ */
+function toCallerInventory(
+  inventory: EventInventorySummary,
+  tierAccess: EventTicketTierAccess,
+): EventInventorySummary {
+  return {
+    ...inventory,
+    soldOutTierIds: inventory.soldOutTierIds.filter((tierId) =>
+      tierAccess.isVisible(tierId),
+    ),
+    tierRemaining: Object.fromEntries(
+      Object.entries(inventory.tierRemaining).filter(([tierId]) =>
+        tierAccess.isVisible(tierId),
+      ),
+    ),
+  };
+}
+
+/**
  * Tiers the buyer can get on resale: distinct tiers of sellable tickets behind
  * `listed` listings, leaving out the buyer's own, plus the tiers of listings
  * the buyer's own open resale orders hold (`ownPendingTierIds`). Leaves out
- * any tier no longer on the event and any tier whose single-ticket price
- * cannot reach the paid checkout minimum. Reads the same oldest-first window
- * resale checkout reads, so it lists exactly the tiers checkout can match, at
- * a bounded cost of one listing page plus parallel ticket reads.
+ * any tier no longer on the event, any tier whose single-ticket price cannot
+ * reach the paid checkout minimum, and any tier the buyer may not buy. Reads
+ * the same oldest-first window resale checkout reads, so it lists exactly the
+ * tiers checkout can match, at a bounded cost of one listing page plus
+ * parallel ticket reads.
  */
 async function listResaleTierIdsForBuyer(
   db: Pick<QueryCtx['db'], 'query' | 'get'>,
   event: Doc<'events'>,
   buyerId: Id<'users'>,
   ownPendingTierIds: readonly TicketTierId[],
+  tierAccess: EventTicketTierAccess,
 ): Promise<TicketTierId[]> {
   if (!event.resaleEnabled) {
     return [];
@@ -413,7 +476,9 @@ async function listResaleTierIdsForBuyer(
   }
   const validTierIds = new Set(
     resolveEventTicketTiers(event)
-      .filter(isTierResalePayable)
+      .filter(
+        (tier) => isTierResalePayable(tier) && tierAccess.isBuyable(tier.id),
+      )
       .map((tier) => tier.id),
   );
   const sellerTickets = await Promise.all(
@@ -466,6 +531,7 @@ async function hasResaleNotificationSubscription(
 
 function buildAvailabilityBase(args: {
   inventory: EventInventorySummary;
+  lockedTierIds: TicketTierId[];
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
   resaleAvailable: number;
@@ -479,8 +545,7 @@ function buildAvailabilityBase(args: {
     isSoldOut: args.inventory.isSoldOut,
     soldOutTierIds: args.inventory.soldOutTierIds,
     tierRemaining: args.inventory.tierRemaining,
-    // TODO(tier-visibility): resolve per caller.
-    lockedTierIds: [],
+    lockedTierIds: args.lockedTierIds,
     userTicketCount: args.userTicketCount,
     ticketSalesStatus: args.ticketSalesStatus,
     resaleAvailable: args.resaleAvailable,
@@ -502,6 +567,7 @@ function buildAvailabilityBase(args: {
 function buildEventAvailabilityResult(args: {
   event: Doc<'events'>;
   inventory: EventInventorySummary;
+  lockedTierIds: TicketTierId[];
   isRootAdmin: boolean;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   userTicketCount: number;
@@ -514,6 +580,7 @@ function buildEventAvailabilityResult(args: {
 }): EventAvailabilityResult {
   const base = buildAvailabilityBase({
     inventory: args.inventory,
+    lockedTierIds: args.lockedTierIds,
     ticketSalesStatus: args.ticketSalesStatus,
     userTicketCount: args.userTicketCount,
     resaleAvailable: args.resaleAvailable,
@@ -541,6 +608,7 @@ function buildBatchAvailabilityMap(args: {
   resaleByEventId: Map<Id<'events'>, ListedResaleCount>;
   userTicketsByEventId: Map<Id<'events'>, number>;
   purchaseAccessByEventId: Map<Id<'events'>, PurchaseAccess>;
+  tierAccessByEventId: Map<Id<'events'>, EventTicketTierAccess>;
   isRootAdmin: boolean;
 }): Record<string, EventAvailabilityResult> {
   const results: Record<string, EventAvailabilityResult> = {};
@@ -552,7 +620,11 @@ function buildBatchAvailabilityMap(args: {
       continue;
     }
 
-    const inventory = args.inventoryByEventId.get(eventId)!;
+    const tierAccess = args.tierAccessByEventId.get(eventId)!;
+    const inventory = toCallerInventory(
+      args.inventoryByEventId.get(eventId)!,
+      tierAccess,
+    );
     const resaleCount = args.resaleByEventId.get(eventId) ?? {
       count: 0,
       capped: false,
@@ -560,6 +632,7 @@ function buildBatchAvailabilityMap(args: {
     results[eventId] = buildEventAvailabilityResult({
       event,
       inventory,
+      lockedTierIds: tierAccess.lockedTierIds(),
       isRootAdmin: args.isRootAdmin,
       ticketSalesStatus: event.ticketSalesStatus ?? 'active',
       userTicketCount: args.userTicketsByEventId.get(eventId) ?? 0,
@@ -605,22 +678,27 @@ export async function loadEventAvailability(
     args.now,
   );
   const isRootAdminUser = userId ? await isPlatformAdmin(ctx, userId) : false;
-  const inventory = await resolveEventInventory({
-    db: ctx.db,
-    event,
-    eventId: args.eventId,
-    ownOpenOrders,
-  });
   const ticketSalesStatus = event.ticketSalesStatus ?? 'active';
   const purchaseAccess = await canPurchaseEventForUser(ctx, userId, event);
+  const tierAccess = await resolveEventTicketTierAccess(ctx, userId, event, {
+    eventPurchaseAccess: purchaseAccess,
+  });
+  const inventory = toCallerInventory(
+    await resolveEventInventory({
+      db: ctx.db,
+      event,
+      eventId: args.eventId,
+      ownOpenOrders,
+    }),
+    tierAccess,
+  );
 
   if (!userId) {
     return buildUserAvailability({
       isSoldOut: inventory.isSoldOut,
       soldOutTierIds: inventory.soldOutTierIds,
       tierRemaining: inventory.tierRemaining,
-      // TODO(tier-visibility): resolve per caller.
-      lockedTierIds: [],
+      lockedTierIds: tierAccess.lockedTierIds(),
       userTicketCount: 0,
       ticketSalesStatus,
       resaleAvailable: 0,
@@ -642,7 +720,7 @@ export async function loadEventAvailability(
   ] = await Promise.all([
     countUserTicketsForEvent(ctx.db, userId, args.eventId),
     resaleEnabled
-      ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
+      ? countBuyableListedResaleTickets(ctx.db, args.eventId, tierAccess)
       : Promise.resolve({count: 0, capped: false}),
     resaleEnabled
       ? listResaleTierIdsForBuyer(
@@ -650,18 +728,21 @@ export async function loadEventAvailability(
           event,
           userId,
           ownPendingResaleTierIds,
+          tierAccess,
         )
       : Promise.resolve([]),
     hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
   ]);
   const resaleCount = withOwnPendingResale(
     listedResaleCount,
-    ownPendingResaleTierIds.length,
+    ownPendingResaleTierIds.filter((tierId) => tierAccess.isBuyable(tierId))
+      .length,
   );
 
   return buildEventAvailabilityResult({
     event,
     inventory,
+    lockedTierIds: tierAccess.lockedTierIds(),
     isRootAdmin: isRootAdminUser,
     ticketSalesStatus,
     userTicketCount,
@@ -712,51 +793,53 @@ export async function loadBatchEventAvailability(
 
   const orderedValidEventIds = Array.from(validEventIds);
 
-  const [
-    userTicketsByEventId,
-    resaleCounts,
-    inventoryResults,
-    purchaseAccessResults,
-  ] = await Promise.all([
-    countUserTicketsForEvents({
-      db: ctx.db,
-      userId,
-      eventIds: orderedValidEventIds,
-    }),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => {
-        const event = eventById.get(eventId)!;
-        return {
-          eventId,
-          count: event.resaleEnabled
-            ? await countListedResaleTicketsForEvent(ctx.db, eventId)
-            : {count: 0, capped: false},
-        };
+  const [userTicketsByEventId, accessResults, inventoryResults] =
+    await Promise.all([
+      countUserTicketsForEvents({
+        db: ctx.db,
+        userId,
+        eventIds: orderedValidEventIds,
       }),
-    ),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => {
-        const event = eventById.get(eventId)!;
-        return {
-          eventId,
-          inventory: await resolveEventInventory({
-            db: ctx.db,
+      Promise.all(
+        orderedValidEventIds.map(async (eventId) => {
+          const event = eventById.get(eventId)!;
+          const access = await canPurchaseEventForUser(ctx, userId, event);
+          // Vetted status is looked up only for events whose tiers depend on
+          // it, and once per organizer for the whole batch.
+          const tierAccess = await resolveEventTicketTierAccess(
+            ctx,
+            userId,
             event,
+            {eventPurchaseAccess: access},
+          );
+          return {
             eventId,
-          }),
-        };
-      }),
-    ),
-    Promise.all(
-      orderedValidEventIds.map(async (eventId) => {
-        const event = eventById.get(eventId)!;
-        return {
-          eventId,
-          access: await canPurchaseEventForUser(ctx, userId, event),
-        };
-      }),
-    ),
-  ]);
+            access,
+            tierAccess,
+            count: event.resaleEnabled
+              ? await countBuyableListedResaleTickets(
+                  ctx.db,
+                  eventId,
+                  tierAccess,
+                )
+              : {count: 0, capped: false},
+          };
+        }),
+      ),
+      Promise.all(
+        orderedValidEventIds.map(async (eventId) => {
+          const event = eventById.get(eventId)!;
+          return {
+            eventId,
+            inventory: await resolveEventInventory({
+              db: ctx.db,
+              event,
+              eventId,
+            }),
+          };
+        }),
+      ),
+    ]);
 
   const inventoryByEventId = new Map(
     inventoryResults.map(
@@ -764,11 +847,14 @@ export async function loadBatchEventAvailability(
     ),
   );
   const resaleByEventId = new Map(
-    resaleCounts.map(({eventId, count}) => [eventId, count] as const),
+    accessResults.map(({eventId, count}) => [eventId, count] as const),
   );
   const purchaseAccessByEventId = new Map(
-    purchaseAccessResults.map(
-      ({eventId, access}) => [eventId, access] as const,
+    accessResults.map(({eventId, access}) => [eventId, access] as const),
+  );
+  const tierAccessByEventId = new Map(
+    accessResults.map(
+      ({eventId, tierAccess}) => [eventId, tierAccess] as const,
     ),
   );
 
@@ -779,6 +865,7 @@ export async function loadBatchEventAvailability(
     resaleByEventId,
     userTicketsByEventId,
     purchaseAccessByEventId,
+    tierAccessByEventId,
     isRootAdmin: isRootAdminUser,
   });
 }

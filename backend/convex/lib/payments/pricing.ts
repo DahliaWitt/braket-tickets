@@ -69,6 +69,17 @@ function throwPricingError(
 }
 
 /**
+ * The failure for a tier id the event does not have. Checkout also throws it
+ * for a tier the caller may not see, so the two cannot be told apart.
+ */
+export function throwUnknownTicketTier(errorCode?: PaymentErrorCode): never {
+  throwPricingError(
+    'This ticket tier is not available for this event',
+    errorCode,
+  );
+}
+
+/**
  * Checks that `totalAmount` for `quantity` tickets is an amount the event's
  * tier accepts: exactly the price for a fixed tier, within the range for a
  * pay-what-you-choose tier (open ranges stop at `MAX_TICKET_PRICE_CENTS`).
@@ -87,10 +98,7 @@ export function validateTierPricing(
 ): EventTicketTier {
   const tier = findEventTicketTier(event, args.tier);
   if (!tier) {
-    throwPricingError(
-      'This ticket tier is not available for this event',
-      args.errorCode,
-    );
+    throwUnknownTicketTier(args.errorCode);
   }
 
   if (!Number.isInteger(args.totalAmount) || args.totalAmount < 0) {
