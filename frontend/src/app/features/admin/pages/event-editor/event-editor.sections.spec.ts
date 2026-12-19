@@ -73,14 +73,14 @@ describe('event editor sections', () => {
       ticketsSummary([open], {totalTickets: ' ', visibility: 'public'}),
     ).toBe('1 tier');
     expect(ticketsSummary([open, members, hidden], publicEvent)).toBe(
-      '3 tiers, 2 vetted-only, 150 tickets total',
+      '3 tiers, 2 vetted only, 150 tickets total',
     );
     expect(
       ticketsSummary([members, hidden], {
         totalTickets: '',
         visibility: 'public_viewable',
       }),
-    ).toBe('2 tiers, 1 vetted-only');
+    ).toBe('2 tiers, 1 vetted only');
     expect(
       ticketsSummary([members, hidden], {
         totalTickets: '',

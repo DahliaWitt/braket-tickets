@@ -23,7 +23,7 @@ If you don't see many events, you might need to [get vetted](./vetting.md) into 
 
 Once you open an event, you'll see the available ticket tiers and pricing. Some events use sliding scale pricing, so you can pay what feels right within the range the organizer set.
 
-Some tiers are just for vetted members of the hosting community. If you're not vetted, you might see a tier marked as vetted only that you can't pick, and some members-only tiers won't show up for you at all. [Getting vetted](./vetting.md) opens them up.
+Some tiers are just for vetted members of the hosting community. If you're not vetted, some members-only tiers won't show up for you at all, and on a public event you might also see a tier marked vetted only that you can't pick. [Getting vetted](./vetting.md) opens them up.
 
 Pick your tier, set the quantity (up to the per-person limit), and head to checkout.
 

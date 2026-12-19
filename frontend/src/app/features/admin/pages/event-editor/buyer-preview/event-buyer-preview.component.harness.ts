@@ -112,8 +112,27 @@ export class EventBuyerPreviewHarness extends ComponentHarness {
     return (await (await this.eventTitle()).text()).trim();
   }
 
+  /** The total as shown: "$25.00", or "—" when there is nothing to pay for. */
   async getTotal(): Promise<string> {
     return (await (await this.totalEl()).text()).trim();
+  }
+
+  /** What screen readers get in place of the dash, or null when a total shows. */
+  async getTotalScreenReaderText(): Promise<string | null> {
+    const total = await this.totalEl();
+    if ((await total.getAttribute('aria-hidden')) !== 'true') return null;
+    const reason = await this.locatorForOptional(
+      '[data-testid="buyer-preview-total-reason"]',
+    )();
+    return reason ? (await reason.text()).trim() : null;
+  }
+
+  /** Note that signed-out visitors see no prices, or null. */
+  async getSignedOutNote(): Promise<string | null> {
+    const note = await this.locatorForOptional(
+      '[data-testid="buyer-preview-signed-out-note"]',
+    )();
+    return note ? (await note.text()).trim() : null;
   }
 
   /** Text of the amount stand-in under a selected range tier, or null. */

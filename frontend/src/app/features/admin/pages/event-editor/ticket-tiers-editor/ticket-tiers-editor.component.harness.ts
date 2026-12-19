@@ -46,6 +46,12 @@ export class EventTicketTierRowHarness extends ComponentHarness {
   private readonly rowVisibility = this.locatorForOptional(
     '[data-testid="ticket-tier-row-visibility"]',
   );
+  private readonly rowSummary = this.locatorFor(
+    '[data-testid="ticket-tier-row-summary"]',
+  );
+  private readonly rowCompact = this.locatorFor(
+    '[data-testid="ticket-tier-row-compact"]',
+  );
 
   /** Draft key of this tier (its saved id, or a client key for new tiers). */
   async getKey(): Promise<string | null> {
@@ -91,7 +97,16 @@ export class EventTicketTierRowHarness extends ComponentHarness {
 
   /** Header second line: subtext preview, "no subtext", or the row's problem. */
   async getSummary(): Promise<string> {
-    return (await this.item()).getSummary();
+    return (await (await this.rowSummary()).text()).trim();
+  }
+
+  /**
+   * The phone layout's price and sales lines under the name, as one string
+   * ("$25.00 sales stopped, 12 sold"). From sm up the same facts sit at the
+   * right (see {@link getRowPrice} and {@link getRowSoldText}).
+   */
+  async getCompactMeta(): Promise<string> {
+    return (await (await this.rowCompact()).text()).trim().replace(/\s+/g, ' ');
   }
 
   /** Header price: "$25.00", "$60.00 or more", "free to $10.00", "no price yet", or "fix the price". */
@@ -106,8 +121,9 @@ export class EventTicketTierRowHarness extends ComponentHarness {
 
   /**
    * Header visibility marker, read without opening the row: its visible text
-   * ("only vetted can buy"), its full text as read aloud, and whether the
-   * setting is in effect on this event. Null for a tier that follows the event.
+   * ("vetted only", "vetted only, hidden (no effect now)"), its full text as
+   * read aloud, and whether the setting is in effect on this event. Null for a
+   * tier that follows the event.
    */
   async getVisibilityMarker(): Promise<{
     text: string;
@@ -475,6 +491,11 @@ export class EventTicketTiersEditorHarness extends ComponentHarness {
     return (
       await this.locatorFor(TicketTierVisibilityWarningsHarness)()
     ).getWarnings();
+  }
+
+  /** The warnings under the list, for their "go to who can buy" button. */
+  getVisibilityWarningsHarness(): Promise<TicketTierVisibilityWarningsHarness> {
+    return this.locatorFor(TicketTierVisibilityWarningsHarness)();
   }
 
   /** List-level validation message (for example, too many tiers). */

@@ -139,6 +139,24 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await community.getRowSoldText()).toBe('20 of 20 sold');
     });
 
+    it('repeats price and sales under the name for the phone layout', async () => {
+      const [regular, community] = await harness.getTiers();
+      expect(await regular.getCompactMeta()).toBe('$20.00 0 sold');
+      expect(await community.getCompactMeta()).toBe(
+        'free to $10.00 20 of 20 sold',
+      );
+
+      host.tiers.update(([first, second]) => [
+        first,
+        {...second, salesStopped: true},
+      ]);
+      await fixture.whenStable();
+      expect(await community.getCompactMeta()).toBe(
+        'free to $10.00 sales stopped, 20 of 20 sold',
+      );
+      expect(await community.getSummary()).toBe('no subtext');
+    });
+
     it('opens one row at a time', async () => {
       const [regular, community] = await harness.getTiers();
       await regular.open();
@@ -202,15 +220,16 @@ describe('EventTicketTiersEditorComponent', () => {
       await fixture.whenStable();
       const [regular, community] = await harness.getTiers();
       expect(await regular.getVisibilityMarker()).toEqual({
-        text: 'only vetted can buy',
-        spoken: 'visibility: only vetted can buy',
+        text: 'vetted only',
+        spoken: 'visibility: vetted only',
         active: true,
       });
       expect(await community.getVisibilityMarker()).toEqual({
-        text: 'only vetted can see',
-        spoken: 'visibility: only vetted can see',
+        text: 'vetted only, hidden',
+        spoken: 'visibility: vetted only, hidden',
         active: true,
       });
+      expect(await community.getSummary()).toBe('no subtext');
       expect(await community.getRowSoldText()).toBe(
         'sales stopped, 20 of 20 sold',
       );
@@ -224,10 +243,30 @@ describe('EventTicketTiersEditorComponent', () => {
       host.eventVisibility.set('private');
       await fixture.whenStable();
       expect(await (await harness.getTier(0)).getVisibilityMarker()).toEqual({
-        text: 'only vetted can see (no effect now)',
-        spoken: 'visibility: only vetted can see (no effect now)',
+        text: 'vetted only, hidden (no effect now)',
+        spoken: 'visibility: vetted only, hidden (no effect now)',
         active: false,
       });
+    });
+
+    it('updates markers live as the event visibility changes', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'public_viewable'},
+        {...community, visibility: 'private'},
+      ]);
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      const [regular, community] = await harness.getTiers();
+      expect((await regular.getVisibilityMarker())?.text).toBe(
+        'vetted only (no effect now)',
+      );
+      expect((await community.getVisibilityMarker())?.text).toBe(
+        'vetted only, hidden',
+      );
+
+      host.eventVisibility.set('public');
+      await fixture.whenStable();
+      expect((await regular.getVisibilityMarker())?.text).toBe('vetted only');
     });
 
     it('writes a picked visibility to the bound draft, and passes the event visibility to the form', async () => {
@@ -236,9 +275,9 @@ describe('EventTicketTiersEditorComponent', () => {
       const regular = await harness.getTier(0);
       expect(await regular.getVisibility()).toBe('public');
       const form = await regular.form();
-      expect((await form.getVisibilityChoices())[1].inactiveNote).toBe(
-        'no effect: the event is already publicly viewable.',
-      );
+      expect(
+        (await form.getVisibilityChoices()).map((choice) => choice.moot),
+      ).toEqual([false, true, false]);
       await regular.setVisibility('private');
       expect(host.tiers()[0].visibility).toBe('private');
     });
@@ -326,6 +365,10 @@ describe('EventTicketTiersEditorComponent', () => {
       const [warning] = await harness.getVisibilityWarnings();
       expect(warning.id).toBe('none-buyable');
       expect(warning.text).toContain('make the event publicly viewable');
+      const warnings = await harness.getVisibilityWarningsHarness();
+      expect(await warnings.getAccessLinkLabels()).toEqual([
+        '[ go to who can buy ]',
+      ]);
 
       host.eventVisibility.set('public_viewable');
       await fixture.whenStable();
@@ -350,6 +393,17 @@ describe('EventTicketTiersEditorComponent', () => {
       host.eventVisibility.set('private');
       await fixture.whenStable();
       expect(await harness.getVisibilityWarnings()).toEqual([]);
+    });
+
+    it('asks the page to show who can buy from a warning', async () => {
+      let requests = 0;
+      host.editor().goToAccess.subscribe(() => requests++);
+      host.tiers.update((tiers) =>
+        tiers.map((tier) => ({...tier, visibility: 'private' as const})),
+      );
+      await fixture.whenStable();
+      await (await harness.getVisibilityWarningsHarness()).goToAccess();
+      expect(requests).toBe(1);
     });
   });
 

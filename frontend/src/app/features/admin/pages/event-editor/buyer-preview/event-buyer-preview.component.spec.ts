@@ -235,7 +235,42 @@ describe('EventBuyerPreviewComponent', () => {
 
     const [regular] = await harness.getTiers();
     expect(await regular.isSoldOut()).toBe(true);
-    expect(await harness.getTotal()).toBe('$0.00');
+    expect(await harness.getSelectedTierName()).toBeNull();
+    expect(await harness.getTotal()).toBe('—');
+    expect(await harness.getTotalScreenReaderText()).toBe(
+      'no total: nothing they can buy.',
+    );
+  });
+
+  it('shows a dash, not $0.00, for an open tier nobody can buy right now', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, salesStopped: true}},
+      TIERS[1],
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'regular');
+    await fixture.whenStable();
+    expect(await harness.getTotal()).toBe('—');
+    expect(await harness.getTotalScreenReaderText()).toBe(
+      'no total: they cannot buy this tier.',
+    );
+
+    fixture.componentRef.setInput('selectedKey', 'supporter');
+    await fixture.whenStable();
+    expect(await harness.getTotal()).toBe('$60.00');
+    expect(await harness.getTotalScreenReaderText()).toBeNull();
+  });
+
+  it('says nothing about signed-out visitors unless the event is publicly viewable', async () => {
+    for (const visibility of ['public', 'private'] as const) {
+      fixture.componentRef.setInput('eventVisibility', visibility);
+      await fixture.whenStable();
+      expect(await harness.getSignedOutNote()).toBeNull();
+    }
+    fixture.componentRef.setInput('eventVisibility', 'public_viewable');
+    await fixture.whenStable();
+    expect(await harness.getSignedOutNote()).toBe(
+      'signed-out visitors see "sign in for pricing" instead of prices.',
+    );
   });
 
   describe('preview as', () => {
@@ -263,13 +298,20 @@ describe('EventBuyerPreviewComponent', () => {
       );
     });
 
-    it('shows a vetted user every tier, marking the ones that narrow the event', async () => {
+    it('shows a vetted user every tier, marking the vetted only ones', async () => {
       expect(await harness.getTierAccess()).toEqual([
         {name: 'Regular', access: 'none'},
         {name: 'Supporter', access: 'granted'},
         {name: 'Community', access: 'granted'},
       ]);
+      const [regular, supporter] = await harness.getTiers();
+      expect(await regular.isVettedGranted()).toBe(false);
+      expect(await supporter.isVettedGranted()).toBe(true);
+      expect((await supporter.getVettedGrantedText())?.toLowerCase()).toBe(
+        'vetted only',
+      );
       expect(await harness.getAudienceNote()).toBeNull();
+      expect(await harness.getSignedOutNote()).toBeNull();
     });
 
     it('shows everyone else the vetted-to-buy tier locked and drops the private one', async () => {
@@ -279,8 +321,10 @@ describe('EventBuyerPreviewComponent', () => {
         {name: 'Regular', access: 'none'},
         {name: 'Supporter', access: 'locked'},
       ]);
+      const [, supporter] = await harness.getTiers();
+      expect(await supporter.isVettedLocked()).toBe(true);
       expect(await harness.getAudienceNote()).toBe(
-        'they see a publicly viewable tier but cannot buy it until they are vetted. hidden from them: Community.',
+        'they see "vetted only" tiers locked and cannot pick them. hidden from them: Community.',
       );
     });
 
@@ -300,7 +344,10 @@ describe('EventBuyerPreviewComponent', () => {
       fixture.componentRef.setInput('selectedKey', 'supporter');
       await fixture.whenStable();
       expect(await harness.getSelectedTierName()).toBe('Supporter');
-      expect(await harness.getTotal()).toBe('$0.00');
+      expect(await harness.getTotal()).toBe('—');
+      expect(await harness.getTotalScreenReaderText()).toBe(
+        'no total: they cannot buy this tier.',
+      );
     });
 
     it('still opens a locked tier in the editor', async () => {
@@ -316,27 +363,54 @@ describe('EventBuyerPreviewComponent', () => {
       expect(await harness.getEmptyText()).toBe(
         'no tiers for people who are not vetted.',
       );
-      expect(await harness.getTotal()).toBe('$0.00');
+      expect(await harness.getTotal()).toBe('—');
     });
 
-    it('on a publicly viewable event, locks every tier they see', async () => {
+    it('on a publicly viewable event, draws their tiers plainly and lets the event explain', async () => {
       fixture.componentRef.setInput('eventVisibility', 'public_viewable');
       await harness.setAudience('not vetted');
       expect(await harness.getTierAccess()).toEqual([
-        {name: 'Regular', access: 'locked'},
-        {name: 'Supporter', access: 'locked'},
+        {name: 'Regular', access: 'none'},
+        {name: 'Supporter', access: 'none'},
       ]);
+      for (const tier of await harness.getTiers()) {
+        expect(await tier.isVettedLocked()).toBe(false);
+        expect(await tier.isDisabled()).toBe(false);
+      }
       expect(await harness.getAudienceNote()).toBe(
-        'people who are not vetted can see this event but cannot buy any tier. hidden from them: Community.',
+        'they see these tiers but cannot buy any until they are vetted. the event page tells them why. hidden from them: Community.',
       );
-      expect(await harness.getTotal()).toBe('$0.00');
+      expect(await harness.getSignedOutNote()).toBe(
+        'signed-out visitors see "sign in for pricing" instead of prices.',
+      );
+      // Nothing preselected and no total: they cannot buy from this event.
+      expect(await harness.getSelectedTierName()).toBeNull();
+      expect(await harness.getTotal()).toBe('—');
 
+      fixture.componentRef.setInput('selectedKey', 'regular');
+      await fixture.whenStable();
+      expect(await harness.getSelectedTierName()).toBe('Regular');
+      expect(await harness.getTotal()).toBe('—');
+
+      // Vetted users buy anyway here, so no tier carries the vetted only mark.
       await harness.setAudience('vetted user');
       expect(await harness.getTierAccess()).toEqual([
         {name: 'Regular', access: 'none'},
         {name: 'Supporter', access: 'none'},
-        {name: 'Community', access: 'granted'},
+        {name: 'Community', access: 'none'},
       ]);
+      expect(await harness.getTotal()).toBe('$25.00');
+    });
+
+    it('updates live when the event visibility changes', async () => {
+      await harness.setAudience('not vetted');
+      expect((await harness.getTierAccess())[1].access).toBe('locked');
+      fixture.componentRef.setInput('eventVisibility', 'public_viewable');
+      await fixture.whenStable();
+      expect((await harness.getTierAccess())[1].access).toBe('none');
+      fixture.componentRef.setInput('eventVisibility', 'public');
+      await fixture.whenStable();
+      expect((await harness.getTierAccess())[1].access).toBe('locked');
     });
 
     it('on a private event, shows everyone else nothing at all', async () => {

@@ -4,6 +4,7 @@ import {
 } from '@shared/domain/event-visibility';
 import {
   doesTicketTierNarrowEvent,
+  doesTicketTierNarrowPurchase,
   getEffectiveTicketTierVisibility,
   type EventTicketTier,
   type TicketTierVisibility,
@@ -14,6 +15,10 @@ import {
  * event's visibility as currently picked in the editor. Pure, so the tier
  * form, the tier list, the access section, and the buyer preview all say
  * the same thing.
+ *
+ * Vocabulary: a tier "follows the event", is "vetted only" (stored
+ * `public_viewable`), or is "vetted only, hidden" (stored `private`).
+ * "Publicly viewable" and "private" name the event's own setting only.
  */
 
 type TierVisibilityInput = Pick<EventTicketTier, 'visibility'>;
@@ -39,53 +44,45 @@ export function describeVisibilityAudience(
   return AUDIENCE[visibility];
 }
 
+export const TIER_VISIBILITY_LABELS: Record<TicketTierVisibility, string> = {
+  public: 'follows the event',
+  public_viewable: 'vetted only',
+  private: 'vetted only, hidden',
+};
+
+/** Muted suffix for a stored setting that the event's visibility makes moot. */
+export const NO_EFFECT_NOW = '(no effect now)';
+
 export interface TicketTierVisibilityChoice {
   value: TicketTierVisibility;
   label: string;
   description: string;
   /** Who sees and buys the tier on this event, if the organizer picks this. */
   audience: VisibilityAudience;
-  /** Why picking this changes nothing on this event right now, or null. */
-  inactiveNote: string | null;
+  /** Picking this changes nothing on this event right now. */
+  moot: boolean;
 }
 
 const CHOICES: readonly {
   value: TicketTierVisibility;
-  label: string;
   description: string;
 }[] = [
   {
     value: EVENT_VISIBILITY.PUBLIC,
-    label: 'follows the event',
     description:
       'no extra limit. whoever can see and buy the event can see and buy this tier.',
   },
   {
     value: EVENT_VISIBILITY.PUBLIC_VIEWABLE,
-    label: 'publicly viewable',
     description:
       'everyone who sees the event sees this tier, but only vetted users can buy it. everyone else sees it locked.',
   },
   {
     value: EVENT_VISIBILITY.PRIVATE,
-    label: 'private',
     description:
-      'only vetted users see and buy this tier. everyone else does not see it at all.',
+      'only vetted users see this tier or buy it. it does not show up for anyone else.',
   },
 ];
-
-function inactiveNote(
-  eventVisibility: EventVisibility,
-  value: TicketTierVisibility,
-): string | null {
-  if (value === EVENT_VISIBILITY.PUBLIC) return null;
-  if (doesTicketTierNarrowEvent(eventVisibility, {visibility: value})) {
-    return null;
-  }
-  return eventVisibility === EVENT_VISIBILITY.PRIVATE
-    ? 'no effect while the event is private. it applies if you open the event up.'
-    : 'no effect: the event is already publicly viewable.';
-}
 
 /** The three choices, each with its audience on this event. */
 export function ticketTierVisibilityChoices(
@@ -93,22 +90,25 @@ export function ticketTierVisibilityChoices(
 ): TicketTierVisibilityChoice[] {
   return CHOICES.map((choice) => ({
     ...choice,
+    label: TIER_VISIBILITY_LABELS[choice.value],
     audience: describeVisibilityAudience(
       getEffectiveTicketTierVisibility(eventVisibility, {
         visibility: choice.value,
       }),
     ),
-    inactiveNote: inactiveNote(eventVisibility, choice.value),
+    moot:
+      choice.value !== EVENT_VISIBILITY.PUBLIC &&
+      !doesTicketTierNarrowEvent(eventVisibility, {visibility: choice.value}),
   }));
 }
 
 const CONTEXT: Record<EventVisibility, string> = {
   private:
-    'this event is private, so only signed-in vetted users see or buy any of its tiers. a setting here changes nothing for now; it is saved and applies if you make the event publicly viewable or public under who can buy.',
+    'this event is private, so only vetted users see it or buy from it, and a tier setting changes nothing for now. what you pick is saved and starts to apply if you make the event publicly viewable or public under who can buy.',
   public_viewable:
-    'this event is publicly viewable: anyone sees it, only signed-in vetted users buy. publicly viewable changes nothing for this tier; private hides it from everyone who is not vetted.',
+    'this event is publicly viewable: anyone sees it, but only vetted users can buy. "vetted only" adds nothing here; "vetted only, hidden" keeps this tier out of sight for everyone else.',
   public:
-    'this event is public: anyone sees it and anyone can buy, guests included. publicly viewable lets only vetted users buy this tier; private also hides it from everyone else.',
+    'this event is public: anyone sees it and anyone can buy, guests included.',
 };
 
 /** What a tier setting can do on an event with this visibility. */
@@ -119,7 +119,7 @@ export function ticketTierVisibilityContext(
 }
 
 export interface TicketTierVisibilityMarker {
-  /** Short state for a collapsed tier row. */
+  /** Short state for a collapsed tier row: the setting's name. */
   text: string;
   icon: 'eye-off' | 'shield-check';
   /** False when the tier's setting changes nothing on this event right now. */
@@ -128,8 +128,9 @@ export interface TicketTierVisibilityMarker {
 
 /**
  * Marker for a collapsed tier row, or null for a tier that follows its event.
- * A stored setting that changes nothing right now still shows, marked as such,
- * so the organizer knows it is there before opening the event up.
+ * A stored setting that changes nothing right now still shows (the row adds
+ * {@link NO_EFFECT_NOW}), so the organizer knows it is there before opening
+ * the event up.
  */
 export function ticketTierVisibilityMarker(
   eventVisibility: EventVisibility,
@@ -137,15 +138,10 @@ export function ticketTierVisibilityMarker(
 ): TicketTierVisibilityMarker | null {
   const own = tier.visibility ?? EVENT_VISIBILITY.PUBLIC;
   if (own === EVENT_VISIBILITY.PUBLIC) return null;
-  const active = doesTicketTierNarrowEvent(eventVisibility, tier);
-  const base =
-    own === EVENT_VISIBILITY.PRIVATE
-      ? {text: 'only vetted can see', icon: 'eye-off' as const}
-      : {text: 'only vetted can buy', icon: 'shield-check' as const};
   return {
-    ...base,
-    text: active ? base.text : `${base.text} (no effect now)`,
-    active,
+    text: TIER_VISIBILITY_LABELS[own],
+    icon: own === EVENT_VISIBILITY.PRIVATE ? 'eye-off' : 'shield-check',
+    active: doesTicketTierNarrowEvent(eventVisibility, tier),
   };
 }
 
@@ -167,10 +163,10 @@ export interface TicketTierVisibilityWarning {
 }
 
 export const ALL_TIERS_HIDDEN_WARNING =
-  'every tier is private, so people who are not vetted see this event with no tickets on it. if only vetted users should find it, make the event private; otherwise let a tier follow the event.';
+  'every tier is "vetted only, hidden", so people who are not vetted find this event with no tickets on it. if only vetted users should see the event at all, make the event private. otherwise, let at least one tier follow the event.';
 
 export const NO_TIER_BUYABLE_WARNING =
-  'every tier on sale is for vetted users only, so people who are not vetted can see this event but cannot buy a ticket. if that is the intent, make the event publicly viewable, which says so up front; otherwise let a tier follow the event.';
+  'every tier on sale is "vetted only", so people who are not vetted can see this event but cannot buy a ticket. if that is the plan, make the event publicly viewable, which tells them so up front. otherwise, let at least one tier follow the event.';
 
 /**
  * Non-blocking warnings about the tier settings as a whole:
@@ -213,22 +209,36 @@ export function ticketTierVisibilityWarnings(
 export type BuyerPreviewAudience = 'vetted' | 'unvetted';
 
 /**
+ * Whether this audience may buy from the event at all. People who are not
+ * vetted only can on a public event; elsewhere the event page's vetting gate
+ * stops them before any tier does.
+ */
+export function canAudienceBuyEvent(
+  audience: BuyerPreviewAudience,
+  eventVisibility: EventVisibility,
+): boolean {
+  return audience === 'vetted' || eventVisibility === EVENT_VISIBILITY.PUBLIC;
+}
+
+/**
  * How a tier appears to one audience: absent, shown but locked, shown with
- * the vetted-only mark, or shown plainly. Matches what the buyer page does
- * with the server's tier list and `lockedTierIds`.
+ * the vetted-only mark, or shown plainly. Matches the buyer page: a tier is
+ * locked only where the tier itself is what stops the buyer (a public event),
+ * and marked for vetted users only where it narrows who can buy.
  */
 export function ticketTierAccessFor(
   audience: BuyerPreviewAudience,
   eventVisibility: EventVisibility,
   tier: TierVisibilityInput,
 ): 'hidden' | 'locked' | 'granted' | 'none' {
-  const effective = getEffectiveTicketTierVisibility(eventVisibility, tier);
   if (audience === 'vetted') {
-    return doesTicketTierNarrowEvent(eventVisibility, tier)
+    return doesTicketTierNarrowPurchase(eventVisibility, tier)
       ? 'granted'
       : 'none';
   }
+  const effective = getEffectiveTicketTierVisibility(eventVisibility, tier);
   if (effective === EVENT_VISIBILITY.PRIVATE) return 'hidden';
-  if (effective === EVENT_VISIBILITY.PUBLIC_VIEWABLE) return 'locked';
-  return 'none';
+  return doesTicketTierNarrowPurchase(eventVisibility, tier)
+    ? 'locked'
+    : 'none';
 }

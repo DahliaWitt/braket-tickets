@@ -57,7 +57,8 @@ export function detailsSummary(
 
 /**
  * "3 tiers, 150 tickets total". When tiers keep people who are not vetted
- * out beyond what the event already does, "1 vetted-only" follows the count.
+ * out beyond what the event already does ("vetted only" or "vetted only,
+ * hidden" in effect), "1 vetted only" follows the count.
  */
 export function ticketsSummary(
   tiers: Parameters<typeof countNarrowingTicketTiers>[1],
@@ -68,7 +69,7 @@ export function ticketsSummary(
   const total = model.totalTickets.trim();
   const parts = [
     count,
-    vettedOnly > 0 ? `${vettedOnly} vetted-only` : '',
+    vettedOnly > 0 ? `${vettedOnly} vetted only` : '',
     total === '' ? '' : `${total} tickets total`,
   ];
   return parts.filter((part) => part !== '').join(', ');

@@ -79,6 +79,7 @@ import {
   withImpliedEndDate,
 } from './event-editor.sections';
 import {EventBuyerPreviewComponent} from './buyer-preview/event-buyer-preview.component';
+import {revealTierRow, revealVisibilityOptions} from './event-editor.focus';
 import {
   type EventFormModel,
   type LoadedEventState,
@@ -710,27 +711,16 @@ export class EventEditorComponent implements HasUnsavedChanges {
     this.openTierKey.set(key);
   }
 
-  /**
-   * Scrolls a tier's row into view and focuses its first invalid field, or
-   * its header when nothing in it is invalid. False when the row is missing.
-   */
   private revealTierRow(key: string): boolean {
-    const row = Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLElement>('[data-tier-key]'),
-    ).find((element) => element.dataset['tierKey'] === key);
-    if (!row) return false;
-    const reduceMotion =
-      this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)')
-        .matches ?? true;
-    row.scrollIntoView({
-      block: 'nearest',
-      behavior: reduceMotion ? 'auto' : 'smooth',
+    return revealTierRow(this.host.nativeElement, key);
+  }
+
+  /** Opens "who can buy" from a tier warning and focuses the picked visibility. */
+  showAccessSection(): void {
+    this.openSection.set('access');
+    afterNextRender(() => revealVisibilityOptions(this.host.nativeElement), {
+      injector: this.injector,
     });
-    const target =
-      row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-      row.querySelector<HTMLElement>('[data-slot="accordion-trigger"]');
-    target?.focus({preventScroll: true});
-    return true;
   }
 
   openBuyerSheet(): void {

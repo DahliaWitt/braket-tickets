@@ -401,22 +401,39 @@ export class EventEditorHarness extends ComponentHarness {
         ? 'visibility-public-viewable-helper'
         : `visibility-${value}-helper`;
     const helper = await this.locatorFor(`[data-testid="${testId}"]`)();
-    return (await helper.text())
-      .replace(/\s+/g, ' ')
-      .replace(/\s*\/\s*/g, ' / ')
-      .trim();
+    return (
+      (await helper.text())
+        .replace(/\s+/g, ' ')
+        // Screen readers get ", " between view and buy; the "/" is visual.
+        .replace(/\s*,\s*\/\s*/g, ' / ')
+        .trim()
+    );
   }
 
   /** Tier visibility warnings under the event's visibility options, as `{id, text}`. */
   async getAccessTierWarnings(): Promise<{id: string | null; text: string}[]> {
+    return (await this.getAccessTierWarningsHarness()).getWarnings();
+  }
+
+  /** The warnings under the event's visibility options, opening that section. */
+  async getAccessTierWarningsHarness(): Promise<TicketTierVisibilityWarningsHarness> {
     await this.openSection('access');
-    return (
-      await this.locatorFor(
-        new HarnessPredicate(TicketTierVisibilityWarningsHarness, {
-          ancestor: '[data-testid="editor-section-access"]',
-        }),
-      )()
-    ).getWarnings();
+    return this.locatorFor(
+      new HarnessPredicate(TicketTierVisibilityWarningsHarness, {
+        ancestor: '[data-testid="editor-section-access"]',
+      }),
+    )();
+  }
+
+  /** Value of the event visibility radio that has focus, or null. */
+  async getFocusedVisibility(): Promise<EventVisibility | null> {
+    for (const value of ['private', 'public_viewable', 'public'] as const) {
+      const radio = await this.locatorForOptional(
+        `input[name="visibility"][value="${value}"]`,
+      )();
+      if (radio && (await radio.isFocused())) return value;
+    }
+    return null;
   }
 
   private getCommunitySelect = this.locatorFor(

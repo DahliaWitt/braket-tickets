@@ -147,24 +147,76 @@
           <span zAccordionTitle data-testid="ticket-tier-title">{{
             row.displayName
           }}</span>
+          <!--
+            Second column under the name: subtext (or the row's problem), then
+            the visibility marker. On phones the price and sales move here too,
+            so the marker gets the row's full width instead of a narrow corner.
+            Each phrase is a no-wrap piece: lines break between phrases, never
+            inside one or between an icon and its words.
+          -->
           <span zAccordionSummary>
-            @if (
-              row.error && row.errorShown && openTierKey() !== row.tier.key
-            ) {
+            <span class="flex flex-col gap-0.5 whitespace-normal">
+              <span data-testid="ticket-tier-row-summary" class="truncate">
+                @if (
+                  row.error && row.errorShown && openTierKey() !== row.tier.key
+                ) {
+                  <span
+                    data-testid="ticket-tier-row-error"
+                    class="text-destructive-text uppercase"
+                    ><span class="sr-only">problem: </span
+                    >{{ row.error.message }}</span
+                  >
+                } @else {
+                  {{ row.summary }}
+                }
+              </span>
               <span
-                data-testid="ticket-tier-row-error"
-                class="text-destructive-text uppercase"
-                ><span class="sr-only">problem: </span
-                >{{ row.error.message }}</span
+                data-testid="ticket-tier-row-compact"
+                class="flex flex-col gap-0.5 sm:hidden"
               >
-            } @else {
-              {{ row.summary }}
-            }
+                <span
+                  class="text-xs"
+                  [class.text-foreground]="row.priceState === 'complete'"
+                  [class.text-destructive-text]="row.priceState === 'invalid'"
+                  >{{ row.price }}</span>{{ ' ' }}
+                <span
+                  class="flex flex-wrap gap-x-1.5"
+                  [class.text-destructive-text]="row.soldOut"
+                >
+                  @if (row.tier.salesStopped) {
+                    <span class="whitespace-nowrap">sales stopped,</span
+                    >{{ ' ' }}
+                  }
+                  <span class="whitespace-nowrap">{{ row.soldCountText }}</span>
+                </span>
+              </span>
+              @if (row.visibilityMarker; as marker) {
+                <span
+                  data-testid="ticket-tier-row-visibility"
+                  [attr.data-active]="marker.active"
+                  class="flex flex-wrap items-center gap-x-1.5"
+                  ><span
+                    class="inline-flex items-center gap-1 whitespace-nowrap"
+                    [class.text-foreground]="marker.active"
+                    ><z-icon
+                      [zType]="marker.icon"
+                      class="size-3 shrink-0"
+                      aria-hidden="true"
+                    /><span class="sr-only">visibility: </span
+                    >{{ marker.text }}</span
+                  >
+                  @if (!marker.active) {
+                    {{ ' '
+                    }}<span class="whitespace-nowrap">{{ noEffectNow }}</span>
+                  }
+                </span>
+              }
+            </span>
           </span>
-          <!-- Capped on phones so the price and sales wrap instead of squeezing the name. -->
+          <!-- Price and sales at the right from sm up; on phones they sit under the name. -->
           <span
             zAccordionMeta
-            class="flex max-w-28 flex-col items-end text-right sm:max-w-none"
+            class="hidden flex-col items-end text-right sm:flex"
           >
             <span
               data-testid="ticket-tier-row-price"
@@ -175,26 +227,11 @@
             >
             <span
               data-testid="ticket-tier-row-sold"
-              class="text-2xs"
+              class="text-2xs whitespace-nowrap"
               [class.text-destructive-text]="row.soldOut"
               [class.text-muted-foreground]="!row.soldOut"
               >{{ row.soldText }}</span
             >
-            @if (row.visibilityMarker; as marker) {
-              <span
-                data-testid="ticket-tier-row-visibility"
-                [attr.data-active]="marker.active"
-                class="flex items-center gap-1 text-2xs"
-                [class.text-foreground]="marker.active"
-                [class.text-muted-foreground]="!marker.active"
-                ><z-icon
-                  [zType]="marker.icon"
-                  class="size-3 shrink-0"
-                  aria-hidden="true"
-                /><span class="sr-only">visibility: </span
-                >{{ marker.text }}</span
-              >
-            }
           </span>
           <ng-template zAccordionContent>
             <app-event-ticket-tier-form
@@ -248,18 +285,30 @@
     </div>
   }
 
+  <!-- Same notice as the visibility warnings below, so the two read as one kind of thing. -->
   @if (capacityWarning(); as warning) {
-    <p
-      data-testid="ticket-tiers-capacity-warning"
-      class="border-l-2 border-warning pl-2.5 font-mono text-2xs text-foreground dark:text-warning"
+    <div
+      class="flex items-start gap-3 rounded-sm border border-warning/40 bg-warning/10 px-4 py-3"
     >
-      {{ warning }}
-    </p>
+      <z-icon
+        zType="triangle-alert"
+        class="mt-0.5 size-4 shrink-0 text-warning"
+        aria-hidden="true"
+      />
+      <p
+        data-testid="ticket-tiers-capacity-warning"
+        class="text-xs leading-relaxed text-foreground"
+      >
+        {{ warning }}
+      </p>
+    </div>
   }
 
   <app-ticket-tier-visibility-warnings
     [eventVisibility]="eventVisibility()"
     [tiers]="tiers()"
+    [offerAccessLink]="true"
+    (goToAccess)="goToAccess.emit()"
   />
 
   @if (listError(); as message) {

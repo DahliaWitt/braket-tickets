@@ -56,8 +56,8 @@ export interface TicketTierVisibilityChoiceText {
   description: string;
   /** "view: anyone buy: signed-in vetted users", lowercased, as read aloud. */
   audience: string;
-  /** Why the choice changes nothing right now, or null. */
-  inactiveNote: string | null;
+  /** Marked "(no effect now)": the event already does what this choice would. */
+  moot: boolean;
   checked: boolean;
 }
 
@@ -85,8 +85,8 @@ class TicketTierVisibilityChoiceHarness extends ComponentHarness {
   private readonly audience = this.locatorFor(
     '[data-testid="ticket-tier-visibility-audience"]',
   );
-  private readonly inactive = this.locatorForOptional(
-    '[data-testid="ticket-tier-visibility-inactive"]',
+  private readonly mootTag = this.locatorForOptional(
+    '[data-testid="ticket-tier-visibility-moot"]',
   );
 
   async read(): Promise<TicketTierVisibilityChoiceText> {
@@ -98,12 +98,12 @@ class TicketTierVisibilityChoiceHarness extends ComponentHarness {
       value,
       label: (await textOf(await this.label())) ?? '',
       description: (await textOf(await this.description())) ?? '',
-      // The "/" between view and buy is hidden from screen readers.
+      // Screen readers get a comma between view and buy; the "/" is visual.
       audience: ((await textOf(await this.audience())) ?? '')
-        .replace(/\s*\/\s*/, ' ')
+        .replace(/\s*,\s*\/\s*/, ' ')
         .replace(/\s+/g, ' ')
         .toLowerCase(),
-      inactiveNote: await textOf(await this.inactive()),
+      moot: (await textOf(await this.mootTag())) === '(no effect now)',
       checked: await (await this.radio()).getProperty<boolean>('checked'),
     };
   }
