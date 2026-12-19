@@ -180,6 +180,12 @@ describe('ticket tier drafts', () => {
       expect(ticketTierDraftsEqual([base], [{...base, limit: 'ten'}])).toBe(
         false,
       );
+      expect(
+        ticketTierDraftsEqual(
+          [{...base, limit: ''}],
+          [{...base, limit: '9'.repeat(309)}],
+        ),
+      ).toBe(false);
     });
 
     it('compares the subtext only while its toggle is on', () => {

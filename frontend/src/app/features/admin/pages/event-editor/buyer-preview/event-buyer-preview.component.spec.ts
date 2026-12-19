@@ -248,6 +248,30 @@ describe('EventBuyerPreviewComponent', () => {
     expect(opened).toEqual(['reversed']);
   });
 
+  it('labels a reversed range card as needing a fix, open or not', async () => {
+    fixture.componentRef.setInput('tiers', [
+      TIERS[0],
+      {
+        key: 'reversed',
+        tier: {
+          name: 'Community',
+          pricing: {kind: 'range', minCents: 6000, maxCents: 4000},
+        },
+      },
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'reversed');
+    await fixture.whenStable();
+
+    const [regular, reversed] = await harness.getTiers();
+    expect(await reversed.getPriceText()).toBe('fix price');
+    expect(await reversed.getPriceLabel()).toBeNull();
+    expect(await regular.getPriceText()).not.toBe('fix price');
+
+    fixture.componentRef.setInput('selectedKey', TIERS[0].key);
+    await fixture.whenStable();
+    expect(await reversed.getPriceText()).toBe('fix price');
+  });
+
   it('holds no form control, so nothing in it can submit or pay', async () => {
     fixture.componentRef.setInput('selectedKey', 'supporter');
     await fixture.whenStable();
