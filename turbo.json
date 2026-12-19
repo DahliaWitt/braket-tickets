@@ -87,7 +87,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -104,7 +105,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -121,7 +123,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -141,7 +144,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -164,7 +168,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -182,6 +187,7 @@
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
         "SENTRY_DSN",
+        "SENTRY_RELEASE",
         "E2E_GREP",
         "ALL_BROWSERS",
         "AUDIT_SUITE",

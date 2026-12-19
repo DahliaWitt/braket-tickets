@@ -288,6 +288,57 @@ describe('convex-log-forwarder sender routing', () => {
     fetchSpy.mockRestore();
   });
 
+  it.each([
+    {
+      name: 'tags events with SENTRY_RELEASE when it is set',
+      release: '0123456789abcdef0123456789abcdef01234567',
+      expected: '0123456789abcdef0123456789abcdef01234567',
+    },
+    {
+      name: 'omits the release when SENTRY_RELEASE is blank',
+      release: '  ',
+      expected: undefined,
+    },
+  ])('$name', async ({release, expected}) => {
+    const config = buildRuntimeConfig({
+      CONVEX_LOG_SINK: 'sentry',
+      SENTRY_DSN: 'https://public:private@o0.ingest.sentry.io/123',
+      SENTRY_RELEASE: release,
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(''),
+    } as Response);
+
+    await sendNormalizedEvent(
+      {
+        functionName: 'tickets.createTicket',
+        isErrorLike: true,
+        level: 'error',
+        message: 'forwarded',
+        rawLine: 'failure',
+        requestId: 'req-1',
+        sentryTraceId: '',
+        structured: null,
+      },
+      config,
+    );
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const body = init?.body;
+    if (typeof body !== 'string') {
+      throw new Error('Expected envelope body as string');
+    }
+    const sentryPayload = JSON.parse(body.split('\n')[2]);
+
+    expect(sentryPayload.release).toBe(expected);
+    expect(sentryPayload.tags).toMatchObject({
+      convex_target: 'prod',
+      convex_function: 'tickets.createTicket',
+    });
+    fetchSpy.mockRestore();
+  });
+
   it('sends sanitized Sentry payloads for raw Convex logs', async () => {
     const config = buildRuntimeConfig({
       CONVEX_LOG_SINK: 'sentry',

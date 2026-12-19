@@ -15,6 +15,7 @@ export type SentryRuntimeConfig = Pick<
   | 'sentryDsn'
   | 'enableSentryReplay'
   | 'sentryEnvironment'
+  | 'sentryRelease'
   | 'sentryReplaySessionSampleRate'
   | 'sentryReplayOnErrorSampleRate'
 >;
@@ -71,6 +72,9 @@ export async function initializeSentry(
     Sentry.init({
       dsn: config.sentryDsn,
       environment: config.sentryEnvironment,
+      // The deployed commit SHA, shared with the backend log forwarder so a
+      // spike in either can be tied to one deploy. Undefined outside deploys.
+      release: config.sentryRelease,
       tunnel: '/monitor',
       integrations: [Sentry.browserTracingIntegration()],
       // Restrict trace header propagation to our own backend origins only.

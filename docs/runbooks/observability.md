@@ -13,6 +13,7 @@ This runbook is for engineers who troubleshoot monitoring, logging, backups, and
 Source of truth:
 
 - `ops/docker-compose.yml`
+- `.github/workflows/deploy.yml` and `.github/workflows/deploy-preview.yml`
 - `frontend/scripts/runtime-config.ts`
 - `frontend/public/_headers`
 - `frontend/functions/monitor/proxy.ts`
@@ -22,6 +23,7 @@ Jump to:
 - [Restore the log forwarder](#restore-the-log-forwarder)
 - [Restore backups](#restore-backups)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
+- [Find the deploy behind an error](#find-the-deploy-behind-an-error)
 - [Replay QA checklist](#replay-qa-checklist)
 
 ## Restore the log forwarder
@@ -147,6 +149,30 @@ unzip -t /mnt/user/appdata/braket-tickets/convex-backups/convex-prod-TIMESTAMP.z
 | Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                        |
 
 The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code controls (`cf-connecting-ip`, `cf-connecting-ipv6`, `true-client-ip`, `x-forwarded-for`, and `x-real-ip`). Cloudflare may still attach network-level client IP metadata on Worker subrequests to non-Cloudflare origins, so a strict no-forwarding guarantee requires either provider-side IP discard or a non-Worker intermediary that you control.
+
+---
+
+## Find the deploy behind an error
+
+Every deployed event carries a Sentry `release`: the full 40-character SHA of the deployed commit. The frontend build and the log forwarder get the same value from one deploy run, so one release covers both sides of that deploy. Sentry creates the release the first time an event arrives with it.
+
+How the value gets there:
+
+- The `deploy-context` job in `deploy.yml` and `deploy-preview.yml` resolves the deployed ref to a full SHA (output `sha`).
+- The frontend build step passes it as `SENTRY_RELEASE`. `frontend/scripts/runtime-config.ts` puts it in `sentryRelease` for `preview` and `production` builds only, and `initializeSentry()` passes it to `Sentry.init({release})`. Local, test, and e2e builds have no release.
+- The observability job passes it to `docker compose up` as `SENTRY_RELEASE`, and the forwarder adds it as `release` on each event. The job runs after the Convex deploy. When the running forwarder's `SENTRY_RELEASE` differs from the new SHA, the status step reports `release_changed` and the job recreates the forwarder.
+
+To find events for a deploy:
+
+1. Get the SHA: the deployed commit on `main` (production) or `develop` (preview), or the `sha` output of the deploy run's `Resolve deploy ref` step.
+2. In Sentry Issues or Discover, search `release:<sha>`. Add `logger:convex-log-forwarder` for backend events only, or `!logger:convex-log-forwarder` for frontend events only.
+3. Use **Resolve > In the next release** on an issue fixed by a pending deploy. Release names are not semver, so Sentry orders them by creation date, and an event in any later release marks the issue `Regressed`.
+
+Caveats:
+
+- A forwarder restart replays the last `CONVEX_LOGS_HISTORY` lines (default 200) with the new release. An error logged by the old backend shortly before the deploy can show up under the new release.
+- A manual `workflow_dispatch` deploy with `force_all: false` rebuilds only the changed slices. The frontend then keeps its older release while the forwarder moves to the new one. Both are correct for the code each side runs.
+- Events sent before this tagging shipped show `release: (unknown)`.
 
 ---
 
