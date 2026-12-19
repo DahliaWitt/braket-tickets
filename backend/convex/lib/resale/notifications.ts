@@ -1,7 +1,12 @@
-import type {Id} from '../../_generated/dataModel';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {resaleAvailableTemplate} from '../../email/templates';
-import {canPurchaseEventForUser} from '../../lib/access/purchase';
+import {
+  canPurchaseEventForUser,
+  resolveEventTicketTierAccess,
+  type PurchaseAccess,
+} from '../../lib/access';
+import type {TicketTierId} from '../validators/ticketing';
 import {calculateEventInventory} from '../../lib/inventory';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {hasEventEnded} from '../../lib/timezone';
@@ -21,9 +26,34 @@ type ResaleNotificationMutationCtx = MutationCtx;
  */
 const NOTIFICATION_COOLDOWN_MS = 60 * 60 * 1000;
 
+/**
+ * Whether a subscriber may buy the listed ticket's tier. Without a tier (a job
+ * scheduled before listings passed one), only callers who may buy every tier
+ * qualify, so nobody hears about a ticket they cannot buy.
+ */
+async function canSubscriberBuyListedTier(
+  ctx: ResaleNotificationMutationCtx,
+  userId: Id<'users'>,
+  event: Doc<'events'>,
+  eventAccess: PurchaseAccess,
+  tier: TicketTierId | undefined,
+): Promise<boolean> {
+  const tierAccess = await resolveEventTicketTierAccess(ctx, userId, event, {
+    eventPurchaseAccess: eventAccess,
+  });
+  if (tier !== undefined) {
+    return tierAccess.isBuyable(tier);
+  }
+  return tierAccess.tiers.every((entry) => entry.access === 'buyable');
+}
+
 export async function notifySubscribersForListedTicketState(
   ctx: ResaleNotificationMutationCtx,
-  args: {eventId: Id<'events'>; sellerId: Id<'users'>},
+  args: {
+    eventId: Id<'events'>;
+    sellerId: Id<'users'>;
+    tier?: TicketTierId;
+  },
 ): Promise<number> {
   const event = await ctx.db.get('events', args.eventId);
   if (!event) return 0;
@@ -79,6 +109,18 @@ export async function notifySubscribersForListedTicketState(
       );
       if (!access.allowed) {
         await ctx.db.delete('resale_notifications', subscription._id);
+        return 0;
+      }
+      // Keep the subscription: a later listing may be in a tier they can buy.
+      if (
+        !(await canSubscriberBuyListedTier(
+          ctx,
+          subscription.userId,
+          event,
+          access,
+          args.tier,
+        ))
+      ) {
         return 0;
       }
 

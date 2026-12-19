@@ -23,7 +23,10 @@ import {
   buildCancellationPatch,
   buildNewListingStatusFields,
 } from '../lib/resale_listing_transitions';
-import {isValidTicketStatus} from '../lib/validators/ticketing';
+import {
+  isValidTicketStatus,
+  ticketTierIdValidator,
+} from '../lib/validators/ticketing';
 import {cleanupStaleResaleListingsState} from '../lib/resale/cleanup';
 import {
   notifySubscribersForListedTicketState,
@@ -136,6 +139,7 @@ export const listTicketForResale = mutation({
       {
         eventId: ticket.eventId,
         sellerId: userId,
+        tier: ticket.tier,
       },
     );
 
@@ -330,6 +334,11 @@ export const notifySubscribersForListedTicket = internalMutation({
   args: {
     eventId: v.id('events'),
     sellerId: v.id('users'),
+    /**
+     * Tier of the listed ticket. Optional only so jobs scheduled before it
+     * existed still run; without it only vetted subscribers are notified.
+     */
+    tier: v.optional(ticketTierIdValidator),
   },
   returns: v.number(),
   handler: async (ctx, args) =>

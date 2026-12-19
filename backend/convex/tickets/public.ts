@@ -11,7 +11,12 @@ import {
   ticketStatusValidator,
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
-import {canViewEventRoster, requireEventForRoster} from '../lib/access';
+import {
+  canViewEventRoster,
+  listTicketTiersForHolder,
+  requireEventForRoster,
+} from '../lib/access';
+import {resolveEventTicketTiers} from '../lib/events/ticket_tiers';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
 
 // Raw ticket document shape — matches the DB schema, no enriched fields.
@@ -101,12 +106,40 @@ export const getMyTickets = query({
       batchGetDocuments(ctx, 'ticket_orders', orderIds),
     ]);
 
+    // Each event carries the tiers the holder may see plus the tiers of
+    // their own tickets there, so every ticket can be named without handing
+    // over the event's other hidden tiers.
+    const heldTierIdsByEventId = new Map<string, Set<string>>();
+    for (const ticket of tickets) {
+      const held = heldTierIdsByEventId.get(ticket.eventId) ?? new Set();
+      held.add(ticket.tier);
+      heldTierIdsByEventId.set(ticket.eventId, held);
+    }
+    const holderTiersByEventId = new Map(
+      await Promise.all(
+        [...eventMap.values()].map(
+          async (event) =>
+            [
+              event._id,
+              await listTicketTiersForHolder(
+                ctx,
+                userId,
+                event,
+                heldTierIdsByEventId.get(event._id) ?? new Set(),
+              ),
+            ] as const,
+        ),
+      ),
+    );
+
     return tickets.map((ticket) => {
       const event = eventMap.get(ticket.eventId);
       const order = ticket.orderId ? orderMap.get(ticket.orderId) : undefined;
       return {
         ...ticket,
-        event: event ? toEventDocShape(event) : null,
+        event: event
+          ? toEventDocShape(event, holderTiersByEventId.get(event._id) ?? [])
+          : null,
         ...(event && order
           ? {
               resaleSellerSettlement: calculateResaleSellerSettlement(
@@ -223,7 +256,17 @@ export const get = query({
     if (ticket.userId === userId) {
       return {
         ...ticket,
-        event: event ? toEventDocShape(event) : null,
+        event: event
+          ? toEventDocShape(
+              event,
+              await listTicketTiersForHolder(
+                ctx,
+                userId,
+                event,
+                new Set([ticket.tier]),
+              ),
+            )
+          : null,
         user: user ? toTicketUserShape(user) : null,
       };
     }
@@ -232,9 +275,10 @@ export const get = query({
       return null;
     }
 
+    // Roster viewers (organizers, door staff) see every tier.
     return {
       ...ticket,
-      event: event ? toEventDocShape(event) : null,
+      event: toEventDocShape(event, resolveEventTicketTiers(event)),
       user: user ? toTicketUserShape(user) : null,
     };
   },

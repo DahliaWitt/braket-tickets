@@ -162,6 +162,30 @@ Event visibility is enforced centrally by `backend/convex/lib/access.ts`. Do not
 | `public_viewable` | anonymous users can view         | vetted users only                |
 | `public`          | anonymous users can view         | no vetting required              |
 
+### Per-tier visibility
+
+Each ticket tier may carry its own `visibility` (stored only when it is `public_viewable` or `private`; absent means `public`). A tier can only narrow its event: what applies is the stricter of the two (`getEffectiveTicketTierVisibility` in [shared/domain/ticket-tier.ts](../../shared/domain/ticket-tier.ts)). "Vetted" is the same answer as for a private event: `resolvePurchaseAccessForUser` (direct member, one-hop shared member, or root admin; community admins hold `event:purchase` too). Guests and anonymous visitors are never vetted.
+
+| Effective tier visibility | Who sees the tier              | Who can buy it                                  |
+| ------------------------- | ------------------------------ | ----------------------------------------------- |
+| `public`                  | everyone who can see the event | everyone who can buy the event                  |
+| `public_viewable`         | everyone who can see the event | vetted only; others see it in `lockedTierIds`   |
+| `private`                 | vetted only                    | vetted only; for others the tier does not exist |
+
+On a `public_viewable` event every tier is at least `public_viewable`, so an unvetted viewer gets every visible tier in `lockedTierIds`.
+
+Where it is enforced ([backend/convex/lib/access/ticket_tiers.ts](../../backend/convex/lib/access/ticket_tiers.ts), re-exported from `lib/access.ts`):
+
+- Buying: `canPurchaseTicketTier`, called from `openPrimaryOrderState` and `openResaleOrderState` in [backend/convex/lib/orders/open.ts](../../backend/convex/lib/orders/open.ts) for paid, guest, free-claim, and resale opens, and before an existing open hold is reused or resumed. A locked tier fails with `TIER_VETTED_ONLY` (`error.data.tierId` names it). A hidden tier fails with exactly the unknown-tier error (`PRICE_MISMATCH`, "This ticket tier is not available for this event").
+- Buyer payloads: `events.public.get`, `list`, `upcoming`, `listByOrganizer`, the anonymous landing cards (`GET /api/events/upcoming`), and availability (`soldOutTierIds`, `tierRemaining`, `resaleTierIds`, `resaleAvailable`) leave hidden tiers out. Resale counts and `resaleTierIds` include only tiers the caller can buy.
+- Ticket holders (`tickets.public.getMyTickets`, `tickets.public.get`) get the tiers they may see plus the tiers of their own tickets.
+- Resale alerts (`notifySubscribersForListedTicket`) go only to subscribers who can buy the listed ticket's tier; others stay subscribed.
+- Organizer surfaces (editor, management, analytics, check-in, scanner lists, exports, emails, receipts) always show every tier.
+
+An order already open when the organizer narrows a tier, or when the buyer loses vetted status, is not reused on a new open, but a payment for it still completes (same as a tier whose sales were stopped). An order on a vetted-only tier of a public event records the vetted source (`direct` or `shared`) in `ticket_orders.trustSource`, not `open_access`.
+
+If a buyer reports "Vetted only" on a tier they expect to buy, troubleshoot their vetted status with the trust checklist below, not the tier.
+
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
 
 ## Explain why a user still cannot access a trusted community

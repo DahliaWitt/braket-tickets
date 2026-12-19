@@ -1,5 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {createAutoDrainConvexTest} from '../../setup.testing';
+import {
+  createAutoDrainConvexTest,
+  finishAllScheduledFunctions,
+} from '../../setup.testing';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {addMember} from '../authz';
@@ -213,5 +216,152 @@ describe('subscribeToResaleNotifications', () => {
     );
     expect(subscription?.userId).toBe(userId);
     expect(subscription?.eventId).toBe(eventId);
+  });
+});
+
+describe('resale notifications and tier visibility', () => {
+  async function setupTieredResale() {
+    const t = convexTest();
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Tiered Resale Community',
+    });
+    const sellerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Tier Seller',
+      email: 'tier-seller@example.com',
+    });
+    const memberId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Tier Member',
+      email: 'tier-member@example.com',
+    });
+    await t.mutation(api.testing.applications.seedApprovedApplication, {
+      userId: memberId,
+      organizerId: orgId,
+    });
+    const outsiderId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Tier Outsider',
+      email: 'tier-outsider@example.com',
+    });
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Tiered Sold Out Event',
+      date: '2099-01-01T00:00:00.000Z',
+      organizerId: orgId,
+      totalTickets: 1,
+      visibility: 'public',
+      resaleEnabled: true,
+      ticketTiers: [
+        {id: 'open', name: 'Open', pricing: {kind: 'fixed', priceCents: 1000}},
+        {
+          id: 'members',
+          name: 'Members',
+          pricing: {kind: 'fixed', priceCents: 1000},
+          visibility: 'public_viewable',
+        },
+        {
+          id: 'secret',
+          name: 'Secret',
+          pricing: {kind: 'fixed', priceCents: 1000},
+          visibility: 'private',
+        },
+      ],
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: 'secret',
+      trustSource: 'direct',
+    });
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    const subscriptions = {
+      member: await t
+        .withIdentity({subject: memberId})
+        .mutation(api.resale.listings.subscribeToResaleNotifications, {
+          eventId,
+        }),
+      outsider: await t
+        .withIdentity({subject: outsiderId})
+        .mutation(api.resale.listings.subscribeToResaleNotifications, {
+          eventId,
+        }),
+    };
+    return {t, eventId, sellerId, subscriptions};
+  }
+
+  async function notifiedAt(
+    t: ReturnType<typeof convexTest>,
+    subscriptionId: Id<'resale_notifications'>,
+  ) {
+    // t.run serializes `undefined` to `null`.
+    return t.run(
+      async (ctx) =>
+        (await ctx.db.get('resale_notifications', subscriptionId))
+          ?.notifiedAt ?? null,
+    );
+  }
+
+  for (const tier of ['secret', 'members']) {
+    it(`notifies only subscribers who can buy a listed ${tier} ticket`, async () => {
+      const {t, eventId, sellerId, subscriptions} = await setupTieredResale();
+
+      const count = await t.mutation(
+        internal.resale.listings.notifySubscribersForListedTicket,
+        {eventId, sellerId, tier},
+      );
+      expect(count).toBe(1);
+      expect(await notifiedAt(t, subscriptions.member)).toEqual(
+        expect.any(Number),
+      );
+      expect(await notifiedAt(t, subscriptions.outsider)).toBeNull();
+      // The outsider stays subscribed for tiers they can buy.
+      const outsiderRow = await t.run((ctx) =>
+        ctx.db.get('resale_notifications', subscriptions.outsider),
+      );
+      expect(outsiderRow).not.toBeNull();
+    });
+  }
+
+  it('notifies everyone who can buy the event for an open tier', async () => {
+    const {t, eventId, sellerId} = await setupTieredResale();
+    const count = await t.mutation(
+      internal.resale.listings.notifySubscribersForListedTicket,
+      {eventId, sellerId, tier: 'open'},
+    );
+    expect(count).toBe(2);
+  });
+
+  it('notifies only vetted subscribers for a job scheduled without a tier', async () => {
+    const {t, eventId, sellerId, subscriptions} = await setupTieredResale();
+    const count = await t.mutation(
+      internal.resale.listings.notifySubscribersForListedTicket,
+      {eventId, sellerId},
+    );
+    expect(count).toBe(1);
+    expect(await notifiedAt(t, subscriptions.outsider)).toBeNull();
+  });
+
+  it('passes the listed ticket tier when a ticket is listed', async () => {
+    const {t, eventId, sellerId, subscriptions} = await setupTieredResale();
+    const secondTicketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: 'members',
+      trustSource: 'direct',
+    });
+    await t
+      .withIdentity({subject: sellerId})
+      .mutation(api.resale.listings.listTicketForResale, {
+        ticketId: secondTicketId,
+      });
+    await finishAllScheduledFunctions(t);
+    expect(await notifiedAt(t, subscriptions.member)).toEqual(
+      expect.any(Number),
+    );
+    expect(await notifiedAt(t, subscriptions.outsider)).toBeNull();
   });
 });

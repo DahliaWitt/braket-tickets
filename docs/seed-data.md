@@ -177,6 +177,7 @@ Gaps are intentional. The "not covered" table explains why.
 | Trust link between communities            | Sister City trusts Anfangszeit                                                 |
 | Sliding scale pricing                     | Concrete & Wax (Community tier, min 1500, max 4000)                            |
 | Custom ticket tiers with a tier limit     | Untitled March Show (Early Bird capped at 20, General, Pay What You Can)       |
+| Per-tier visibility on a public event     | Rooftop Listening (Members: vetted-only; Crew: hidden from unvetted, limit 10) |
 | Max tickets per user                      | Backyard Sessions (limit 2)                                                    |
 | Event with resale enabled                 | Concrete & Wax, Low Frequency, Rooftop Listening                               |
 | Notification prefs (digest + all)         | Kim digest on Anfangszeit, Nomi all on Sister City                             |

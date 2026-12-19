@@ -49,6 +49,7 @@ describe('events model helpers', () => {
         organizerId: 'org_1' as never,
       },
       {
+        ticketTiers: [],
         posterUrl: 'https://example.com/poster.png',
         organizer: {
           _id: 'org_1' as never,
@@ -162,12 +163,12 @@ describe('events model helpers', () => {
       ['poster_1', 'https://example.com/poster.png'],
     ]);
 
-    expect(toEventWithPosterUrl(event, posterUrlMap)).not.toHaveProperty(
+    expect(toEventWithPosterUrl(event, [], posterUrlMap)).not.toHaveProperty(
       'soldCount',
     );
 
     expect(
-      toEventWithPosterUrl(event, posterUrlMap, {
+      toEventWithPosterUrl(event, [], posterUrlMap, {
         soldCount: 4,
         isSoldOut: true,
       }),

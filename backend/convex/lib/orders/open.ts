@@ -1,7 +1,12 @@
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {canPurchaseEvent} from '../../lib/access/purchase';
+import {
+  canPurchaseEvent,
+  canPurchaseTicketTier,
+  type PurchaseAccessGranted,
+} from '../../lib/access';
+import {throwAppError} from '../../lib/errors';
 import type {CallerIdentity} from '../../lib/caller_identity';
 import {
   DEFAULT_CURRENCY,
@@ -18,7 +23,7 @@ import {
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
-import {validateTierPricing} from '../payments/pricing';
+import {throwUnknownTicketTier, validateTierPricing} from '../payments/pricing';
 import {
   isSellableResaleTicket,
   RESALE_LISTING_SCAN_LIMIT,
@@ -250,14 +255,16 @@ function assertTicketLimit(
   }
 }
 
-async function requirePrimaryPurchaseAccessForOrder(
+type OrderTrust = {
+  trustSource: Doc<'ticket_orders'>['trustSource'];
+  trustViaOrganizerId?: Id<'organizers'>;
+};
+
+async function requireEventPurchaseAccessForOrder(
   ctx: MutationCtx,
   identity: CallerIdentity,
   event: Doc<'events'>,
-): Promise<{
-  trustSource: Doc<'ticket_orders'>['trustSource'];
-  trustViaOrganizerId?: Id<'organizers'>;
-}> {
+): Promise<PurchaseAccessGranted> {
   const access = await canPurchaseEvent(ctx, identity, event);
   if (!access.allowed) {
     if (identity.type === 'guest') {
@@ -271,12 +278,48 @@ async function requirePrimaryPurchaseAccessForOrder(
       'You must be approved through the community vetting process to purchase tickets for this event',
     );
   }
+  return access;
+}
 
-  return {
-    trustSource: access.source,
+/**
+ * Tier gate for opening or reusing an order. A tier the caller may not see
+ * fails exactly like an unknown tier id, so hidden tiers cannot be probed. A
+ * vetted-only tier the caller can see fails with `TIER_VETTED_ONLY`.
+ * Returns the trust to record: the vetted source when the tier needed it.
+ */
+async function requireTierPurchaseAccessForOrder(
+  ctx: MutationCtx,
+  identity: CallerIdentity,
+  event: Doc<'events'>,
+  tierId: TicketTierId,
+  eventAccess: PurchaseAccessGranted,
+): Promise<OrderTrust> {
+  const decision = await canPurchaseTicketTier(
+    ctx,
+    identity,
+    event,
+    tierId,
+    eventAccess,
+  );
+  if (decision.kind === 'unavailable') {
+    throwUnknownTicketTier('PRICE_MISMATCH');
+  }
+  if (decision.kind === 'locked') {
+    throwAppError(
+      'TIER_VETTED_ONLY',
+      'This tier is for vetted community members only',
+      {tierId},
+    );
+  }
+  const trust: OrderTrust = {
+    trustSource: decision.access.source,
     trustViaOrganizerId:
-      access.source === 'shared' ? access.viaOrganizerId : undefined,
+      decision.access.source === 'shared'
+        ? decision.access.viaOrganizerId
+        : undefined,
   };
+  assertOrderTrustMetadata(trust);
+  return trust;
 }
 
 async function findEligibleResaleListing(
@@ -413,12 +456,21 @@ export async function openPrimaryOrderState(
   const {event} = await requireEventWithInventory({db: ctx.db}, args.eventId);
   assertPurchasableEvent(event);
 
-  const trust = await requirePrimaryPurchaseAccessForOrder(
+  const eventAccess = await requireEventPurchaseAccessForOrder(
     ctx,
     args.identity,
     event,
   );
-  assertOrderTrustMetadata(trust);
+  // Runs before the reuse below, so an open hold is not handed back once the
+  // caller may no longer buy its tier. An unknown tier fails here the same
+  // way `validateTierPricing` would fail it.
+  const trust = await requireTierPurchaseAccessForOrder(
+    ctx,
+    args.identity,
+    event,
+    args.tier,
+    eventAccess,
+  );
 
   for (const order of existingOrders) {
     if (
@@ -596,12 +648,11 @@ export async function openResaleOrderState(
       'Resale is not enabled for this event',
     );
   }
-  const trust = await requirePrimaryPurchaseAccessForOrder(
+  const eventAccess = await requireEventPurchaseAccessForOrder(
     ctx,
     args.identity,
     event,
   );
-  assertOrderTrustMetadata(trust);
 
   // Idempotent resume: if the buyer re-enters checkout while already holding a
   // matching open resale order, return it before the availability gate. The
@@ -618,6 +669,15 @@ export async function openResaleOrderState(
     },
   );
   if (resumableOrder) {
+    // A resumed hold is only handed back while the buyer may still buy its
+    // tier.
+    await requireTierPurchaseAccessForOrder(
+      ctx,
+      args.identity,
+      event,
+      resumableOrder.tier,
+      eventAccess,
+    );
     return resumableOrder;
   }
   // Checked after the resume so a hold opened while sold out stays reachable
@@ -629,6 +689,15 @@ export async function openResaleOrderState(
     );
   }
 
+  // Placed where `validateTierPricing` rejects unknown tiers, so a tier the
+  // buyer may not see fails at the same point with the same error.
+  const trust = await requireTierPurchaseAccessForOrder(
+    ctx,
+    args.identity,
+    event,
+    args.tier,
+    eventAccess,
+  );
   const pricedTier = validateTierPricing(event, {
     tier: args.tier,
     totalAmount: args.amountCents,

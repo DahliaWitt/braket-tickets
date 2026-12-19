@@ -20,7 +20,9 @@ import {
   throwIfEventHasTickets,
 } from './lifecycle';
 import {loadAdminVisibleEvents} from './queries';
+import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {
+  allPayloadTicketTiers,
   getPosterUrl,
   mapEventsWithPosterUrls,
   toEditableEventDetail,
@@ -268,6 +270,7 @@ export async function adminList(
   const eventsWithAvailability = await mapEventsWithPosterUrls(
     ctx,
     events,
+    allPayloadTicketTiers,
     availabilityByEventId,
   );
 
@@ -719,5 +722,6 @@ export async function getInternal(
   args: {id: Id<'events'>},
 ): Promise<ReturnType<typeof toEventDocShape> | null> {
   const event = await ctx.db.get('events', args.id);
-  return event ? toEventDocShape(event) : null;
+  // Server-internal (PDFs, emails): every tier, so any ticket can be named.
+  return event ? toEventDocShape(event, resolveEventTicketTiers(event)) : null;
 }

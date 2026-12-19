@@ -625,6 +625,7 @@ export type DataModel = {
               minCents: number;
             };
         salesStopped?: boolean;
+        visibility?: "private" | "public_viewable" | "public";
       }>;
       title: string;
       totalTickets: number;

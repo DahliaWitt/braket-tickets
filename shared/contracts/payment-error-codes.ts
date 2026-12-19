@@ -6,6 +6,12 @@ export const PAYMENT_ERROR_CODES = [
   'SOLD_OUT',
   'TIER_SOLD_OUT',
   'TIER_NOT_ON_SALE',
+  /**
+   * The caller can see the tier but only vetted community members may buy
+   * it. `error.data.tierId` names the tier. A tier the caller may not see at
+   * all fails like an unknown tier (`PRICE_MISMATCH`) instead.
+   */
+  'TIER_VETTED_ONLY',
   'ORDER_NOT_OPEN',
   'RESERVATION_EXPIRED',
   'EVENT_UNAVAILABLE',

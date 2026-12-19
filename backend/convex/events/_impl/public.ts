@@ -1,4 +1,4 @@
-import type {Id} from '../../_generated/dataModel';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import type {PublicEventPreview} from '@shared/contracts/public-event';
 import {
@@ -6,6 +6,7 @@ import {
   canViewEvent,
   filterViewableEvents,
   isPlatformAdmin,
+  listTicketTiersVisibleToUser,
 } from '../../lib/access';
 import {countMatchingInQuery} from '../../lib/query_scan';
 import {
@@ -18,6 +19,7 @@ import {
   getPosterUrl,
   mapEventsWithPosterUrls,
   toEventDetail,
+  type PayloadTicketTiersFor,
 } from '../../lib/events/read_models';
 import {resolveCommunityLogoUrl} from '../../lib/communities/read_models';
 import {
@@ -33,6 +35,29 @@ import {
   loadEventAvailability,
 } from './availability';
 
+/**
+ * The caller's tiers for each listed event. Vetted status is looked up only
+ * for events with a tier an unvetted caller may not see, once per organizer.
+ */
+async function loadVisibleTicketTiersFor(
+  ctx: QueryCtx,
+  userId: Id<'users'> | null,
+  events: ReadonlyArray<Doc<'events'>>,
+): Promise<PayloadTicketTiersFor> {
+  const tiersByEventId = new Map(
+    await Promise.all(
+      events.map(
+        async (event) =>
+          [
+            event._id,
+            await listTicketTiersVisibleToUser(ctx, userId, event),
+          ] as const,
+      ),
+    ),
+  );
+  return (event) => tiersByEventId.get(event._id) ?? [];
+}
+
 export async function listVisiblePublishedEvents(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
   // TODO(BRA-410): Replace this all-results read with a real paginated API.
@@ -43,7 +68,11 @@ export async function listVisiblePublishedEvents(ctx: QueryCtx) {
     .order('desc')
     .collect();
   const viewableEvents = await filterViewableEvents(ctx, userId, events);
-  return await mapEventsWithPosterUrls(ctx, viewableEvents);
+  return await mapEventsWithPosterUrls(
+    ctx,
+    viewableEvents,
+    await loadVisibleTicketTiersFor(ctx, userId, viewableEvents),
+  );
 }
 
 export async function listUpcomingPublishedEvents(ctx: QueryCtx) {
@@ -64,7 +93,11 @@ export async function listUpcomingPublishedEvents(ctx: QueryCtx) {
   const ongoingEvents = events.filter((event) => !hasEventEnded(event));
   const viewableEvents = await filterViewableEvents(ctx, userId, ongoingEvents);
 
-  return await mapEventsWithPosterUrls(ctx, viewableEvents);
+  return await mapEventsWithPosterUrls(
+    ctx,
+    viewableEvents,
+    await loadVisibleTicketTiersFor(ctx, userId, viewableEvents),
+  );
 }
 
 export async function listPublicUpcomingEvents(ctx: QueryCtx) {
@@ -107,6 +140,7 @@ export async function listEventsByOrganizer(
   const eventsWithAvailability = await mapEventsWithPosterUrls(
     ctx,
     events,
+    await loadVisibleTicketTiersFor(ctx, userId, events),
     availabilityByEventId,
   );
 
@@ -137,7 +171,7 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
   const isRootAdminUser =
     userId !== null ? await isPlatformAdmin(ctx, userId) : false;
 
-  const [posterUrl, organizer, guestCount] = await Promise.all([
+  const [posterUrl, organizer, guestCount, ticketTiers] = await Promise.all([
     getPosterUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
     isRootAdminUser
@@ -148,6 +182,7 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
           () => true,
         )
       : Promise.resolve(0),
+    listTicketTiersVisibleToUser(ctx, userId, event),
   ]);
 
   const organizerLogoUrl = await resolveCommunityLogoUrl(
@@ -155,6 +190,7 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
     organizer?.logoStorageId,
   );
   return toEventDetail(event, {
+    ticketTiers,
     posterUrl,
     organizer,
     organizerLogoUrl,

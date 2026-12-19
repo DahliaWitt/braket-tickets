@@ -1,9 +1,11 @@
 import type {Doc} from '../../_generated/dataModel';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
 import {
   batchGetStorageUrls,
   type StorageUrlContext,
 } from '../../lib/storage_urls';
 import {isOrganizerChargeReady} from '../../lib/stripe_connect_state';
+import {listTicketTiersVisibleToAnonymous} from '../access';
 import {resolveEventTicketTiers} from './ticket_tiers';
 import type {TicketTierStats} from './ticket_tier_stats';
 
@@ -16,7 +18,26 @@ export interface PublicEventAvailabilitySummary {
   soldOutTierIds?: string[];
 }
 
-export function toEventDocShape(event: EventDoc) {
+/**
+ * Which tiers a payload carries. Every caller chooses: organizer surfaces
+ * pass `resolveEventTicketTiers(event)` (all tiers); buyer and holder
+ * payloads pass the caller's tiers from `lib/access.ts`
+ * (`listTicketTiersVisibleToUser`, `listTicketTiersForHolder`), so a tier the
+ * caller may not see never leaves the server.
+ */
+export type PayloadTicketTiers = ReadonlyArray<EventTicketTier>;
+
+/** Picks a payload's tiers per event, for list mappers. */
+export type PayloadTicketTiersFor = (event: EventDoc) => PayloadTicketTiers;
+
+/** Organizer surfaces: every tier. */
+export const allPayloadTicketTiers: PayloadTicketTiersFor = (event) =>
+  resolveEventTicketTiers(event);
+
+export function toEventDocShape(
+  event: EventDoc,
+  ticketTiers: PayloadTicketTiers,
+) {
   return {
     _id: event._id,
     _creationTime: event._creationTime,
@@ -26,7 +47,7 @@ export function toEventDocShape(event: EventDoc) {
     endDate: event.endDate,
     location: event.location,
     poster: event.poster,
-    ticketTiers: resolveEventTicketTiers(event),
+    ticketTiers: [...ticketTiers],
     totalTickets: event.totalTickets,
     maxTicketsPerUser: event.maxTicketsPerUser,
     organizerId: event.organizerId,
@@ -41,11 +62,12 @@ export function toEventDocShape(event: EventDoc) {
 
 export function toEventWithPosterUrl(
   event: EventDoc,
+  ticketTiers: PayloadTicketTiers,
   posterUrlMap: Map<string, string | null>,
   availability?: PublicEventAvailabilitySummary,
 ) {
   return {
-    ...toEventDocShape(event),
+    ...toEventDocShape(event, ticketTiers),
     posterUrl: event.poster ? (posterUrlMap.get(event.poster) ?? null) : null,
     ...(availability
       ? {
@@ -59,6 +81,7 @@ export function toEventWithPosterUrl(
 export async function mapEventsWithPosterUrls(
   ctx: StorageUrlContext,
   events: ReadonlyArray<EventDoc>,
+  ticketTiersFor: PayloadTicketTiersFor,
   availabilityByEventId?: Map<string, PublicEventAvailabilitySummary>,
 ) {
   const posterUrlMap = await batchGetStorageUrls(
@@ -69,17 +92,25 @@ export async function mapEventsWithPosterUrls(
   return events.map((event) =>
     toEventWithPosterUrl(
       event,
+      ticketTiersFor(event),
       posterUrlMap,
       availabilityByEventId?.get(event._id),
     ),
   );
 }
 
+/**
+ * Anonymous landing-page card (also served by `GET /api/events/upcoming`).
+ * Carries only the tiers an anonymous visitor may see, and per-tier lists
+ * cut to match.
+ */
 export function toPublicEventCard(
   event: EventDoc,
   posterUrlMap: Map<string, string | null>,
   availability: PublicEventAvailabilitySummary,
 ) {
+  const ticketTiers = listTicketTiersVisibleToAnonymous(event);
+  const visibleTierIds = new Set(ticketTiers.map((tier) => tier.id));
   return {
     _id: event._id,
     title: event.title,
@@ -87,12 +118,16 @@ export function toPublicEventCard(
     date: event.date,
     endDate: event.endDate,
     location: event.location,
-    ticketTiers: resolveEventTicketTiers(event),
+    ticketTiers,
     totalTickets: event.totalTickets,
     soldCount: availability.soldCount,
     isSoldOut: availability.isSoldOut,
     ...(availability.soldOutTierIds !== undefined
-      ? {soldOutTierIds: availability.soldOutTierIds}
+      ? {
+          soldOutTierIds: availability.soldOutTierIds.filter((tierId) =>
+            visibleTierIds.has(tierId),
+          ),
+        }
       : {}),
     ticketSalesStatus: event.ticketSalesStatus,
     visibility: event.visibility,
@@ -165,13 +200,15 @@ function toEventOrganizerSummary(
 export function toEventDetail(
   event: EventDoc,
   args: {
+    /** The caller's tiers (`listTicketTiersVisibleToUser`). */
+    ticketTiers: PayloadTicketTiers;
     posterUrl: string | null;
     organizer: OrganizerDoc | null | undefined;
     organizerLogoUrl?: string | undefined;
     guestCount: number;
   },
 ) {
-  const eventData = toEventDocShape(event);
+  const eventData = toEventDocShape(event, args.ticketTiers);
 
   return {
     ...eventData,
@@ -190,7 +227,8 @@ export function toEditableEventDetail(
     ticketTierStats: TicketTierStats;
   },
 ) {
-  const eventData = toEventDocShape(event);
+  // The editor always sees every tier.
+  const eventData = toEventDocShape(event, resolveEventTicketTiers(event));
 
   return {
     ...eventData,

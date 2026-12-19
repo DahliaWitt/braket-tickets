@@ -9,6 +9,7 @@ import {
   addSeedTrustLink,
   insertSeedOrganizer,
 } from './communities';
+import {deriveLegacyTicketTiers} from '../lib/events/ticket_tiers';
 import {insertSeedEvent} from './events';
 import {insertSeedOrder} from './orders';
 import {insertSeedTicket} from './tickets';
@@ -458,7 +459,27 @@ export async function insertSeedDemoData(
       'Imagine a rooftop. Now imagine music on that rooftop. You have just imagined this event. Congratulations, you are now a promoter.\n\nThis description is a placeholder and will be replaced by someone with actual taste. Probably.',
     date: futureDate,
     location: 'Midnight Sound Rooftop, San Francisco CA',
-    price: 2000,
+    // The classic tiers (Regular $20 first, so the seeded checkout path is
+    // unchanged) plus per-tier visibility on a public event: a tier anyone
+    // sees but only vetted members buy, and one only vetted members see.
+    ticketTiers: [
+      ...deriveLegacyTicketTiers({price: 2000}),
+      {
+        id: 'tier_demo_members',
+        name: 'Members',
+        description: 'For vetted community members.',
+        pricing: {kind: 'fixed', priceCents: 1500},
+        visibility: 'public_viewable',
+      },
+      {
+        id: 'tier_demo_crew',
+        name: 'Crew',
+        description: 'Friends of the rooftop.',
+        pricing: {kind: 'fixed', priceCents: 1000},
+        limit: 10,
+        visibility: 'private',
+      },
+    ],
     totalTickets: 30,
     soldCount: 11,
     status: 'published',
