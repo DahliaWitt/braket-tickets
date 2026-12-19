@@ -371,6 +371,15 @@ describe('EventTicketTierFormComponent', () => {
       expect(await form.isDetailsShown()).toBe(true);
       expect(await form.getDetails()).toBe('Already written.');
     });
+
+    it('keeps filled details open when the organizer clears them', async () => {
+      host.tier.update((tier) => ({...tier, details: 'Already written.'}));
+      await fixture.whenStable();
+
+      await form.setDetails('');
+      expect(host.tier().details).toBe('');
+      expect(await form.isDetailsShown()).toBe(true);
+    });
   });
 
   describe('footer', () => {

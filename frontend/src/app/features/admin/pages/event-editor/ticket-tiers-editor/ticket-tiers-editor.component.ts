@@ -507,55 +507,19 @@ export class EventTicketTiersEditorComponent {
    * use. Asks first when saved tiers or unsaved edits would be discarded.
    */
   applyPreset(preset: TicketTierPreset): void {
-    const locked = this.lockedTiers();
-    const lockedKeys = new Set(locked.map((tier) => tier.key));
-    const takenNames = new Set(
-      locked.map((tier) => getTicketTierNameKey(tier.name)),
-    );
-    const added = createTicketTierDrafts(preset.tiers).filter(
-      (tier) => !takenNames.has(getTicketTierNameKey(tier.name)),
-    );
-    const next = [...locked, ...added].slice(0, MAX_TICKET_TIERS_PER_EVENT);
-    const replace = () => {
-      const dropped = this.rows()
-        .map((row, index): RemovedTier => ({
-          tier: row.tier,
-          index,
-          label: row.label,
-        }))
-        .filter(({tier}) => tier.id !== undefined && !lockedKeys.has(tier.key))
-        // Recorded as if deleted from the bottom up, so each index holds.
-        .reverse();
-      this.removedSaved.update((list) => [...list, ...dropped]);
-      this.lastRemoved.set(null);
-      this.tiers.set(next);
-      this.openTierKey.set(null);
-      this.presetsOpen.set(false);
-      // The [ use ] button is gone, so focus goes back to the toggle.
-      afterNextRender(() => this.presetsToggle()?.nativeElement.focus(), {
-        injector: this.injector,
-      });
-      const count = next.length === 1 ? '1 tier' : `${next.length} tiers`;
-      void this.announcer.announce(
-        `applied preset ${preset.name}. the list now has ${count}.`,
-        'polite',
-      );
-    };
-    const dropsSavedTiers = this.tiers().some(
-      (tier) => tier.id !== undefined && !lockedKeys.has(tier.key),
-    );
-    if (!this.hasUnsavedChanges() && !dropsSavedTiers) {
-      replace();
+    const plan = this.planPreset(preset);
+    if (!this.hasUnsavedChanges() && !plan.dropsSavedTiers) {
+      this.replaceWithPreset(preset, plan);
       return;
     }
-    const replaced = dropsSavedTiers
+    const replaced = plan.dropsSavedTiers
       ? 'the saved tiers below'
       : 'the tiers below';
     const unsaved = this.hasUnsavedChanges()
       ? ', including your unsaved changes to them'
       : '';
     const kept =
-      locked.length > 0
+      plan.locked.length > 0
         ? ' tiers that may have sales stay, and the preset adds its tiers after them.'
         : '';
     this.alertDialog.confirm({
@@ -565,8 +529,83 @@ export class EventTicketTiersEditorComponent {
       zCancelText: 'keep my tiers',
       zOkDestructive: true,
       zMaskClosable: false,
-      zOnOk: replace,
+      // Stats or the list may have changed while the dialog was open. Apply
+      // only what the organizer agreed to; otherwise ask again.
+      zOnOk: () => {
+        const current = this.planPreset(preset);
+        if (current.replacedSignature === plan.replacedSignature) {
+          this.replaceWithPreset(preset, current);
+        } else {
+          this.applyPreset(preset);
+        }
+      },
     });
+  }
+
+  /** What applying `preset` to the current list would keep, replace, and add. */
+  private planPreset(preset: TicketTierPreset): {
+    locked: TicketTierDraft[];
+    lockedKeys: ReadonlySet<string>;
+    next: TicketTierDraft[];
+    dropsSavedTiers: boolean;
+    /** Kept and replaced tier keys, to tell whether the list changed. */
+    replacedSignature: string;
+  } {
+    const locked = this.lockedTiers();
+    const lockedKeys = new Set(locked.map((tier) => tier.key));
+    const takenNames = new Set(
+      locked.map((tier) => getTicketTierNameKey(tier.name)),
+    );
+    const added = createTicketTierDrafts(preset.tiers).filter(
+      (tier) => !takenNames.has(getTicketTierNameKey(tier.name)),
+    );
+    const tiers = this.tiers();
+    return {
+      locked,
+      lockedKeys,
+      next: [...locked, ...added].slice(0, MAX_TICKET_TIERS_PER_EVENT),
+      dropsSavedTiers: tiers.some(
+        (tier) => tier.id !== undefined && !lockedKeys.has(tier.key),
+      ),
+      replacedSignature: JSON.stringify([
+        locked.map((tier) => tier.key),
+        tiers
+          .filter((tier) => !lockedKeys.has(tier.key))
+          .map((tier) => tier.key),
+      ]),
+    };
+  }
+
+  private replaceWithPreset(
+    preset: TicketTierPreset,
+    {
+      lockedKeys,
+      next,
+    }: {lockedKeys: ReadonlySet<string>; next: TicketTierDraft[]},
+  ): void {
+    const dropped = this.rows()
+      .map((row, index): RemovedTier => ({
+        tier: row.tier,
+        index,
+        label: row.label,
+      }))
+      .filter(({tier}) => tier.id !== undefined && !lockedKeys.has(tier.key))
+      // Recorded as if deleted from the bottom up, so each index holds.
+      .reverse();
+    this.removedSaved.update((list) => [...list, ...dropped]);
+    this.lastRemoved.set(null);
+    this.tiers.set(next);
+    this.openTierKey.set(null);
+    this.presetsOpen.set(false);
+    // The [ use ] button is gone, so focus goes back to the toggle.
+    afterNextRender(() => this.presetsToggle()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+    const count = next.length === 1 ? '1 tier' : `${next.length} tiers`;
+    void this.announcer.announce(
+      `applied preset ${preset.name}. the list now has ${count}.`,
+      'polite',
+    );
   }
 
   /** Unknown or missing stats count as "cannot remove". */

@@ -102,7 +102,7 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     return (await this.rowError()) !== null;
   }
 
-  async getPricingKind(): Promise<'fixed' | 'range'> {
+  async getPricingKind(): Promise<'fixed' | 'range' | null> {
     return (await this.form()).getPricingKind();
   }
 
