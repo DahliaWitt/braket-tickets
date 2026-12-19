@@ -209,7 +209,7 @@ This state is not a generic outage. The provider did not supply a usable verifie
 
 ## Repair auth sync after sign-in
 
-The frontend retries `syncCurrentUser` on a bounded schedule. If sign-in succeeds but `authSyncFailed` becomes true:
+The frontend retries `syncCurrentUser` on a bounded schedule. It calls the mutation only after the Convex backend has accepted the auth token (`CONVEX_AUTH_READY`, `frontend/src/app/core/utils/convex-auth-ready.ts`). Before that, `syncCurrentUser` has no identity and can only throw `UNAUTHENTICATED`. The missing-user repair waits for the same confirmation, because `users.profile.current` returns `null` whenever Convex has no identity. If sign-in succeeds but `authSyncFailed` becomes true:
 
 1. Check Convex logs for auth-sync failures.
 2. Look for verified-email failures such as:
@@ -220,6 +220,18 @@ The frontend retries `syncCurrentUser` on a bounded schedule. If sign-in succeed
 While `authSyncFailed` is true and no app `users` profile is loaded, protected routes fail closed to `/`. That redirect is expected; repair the sync problem before troubleshooting account, tickets, dashboard, or vetting pages.
 
 `backend/convex/auth/sync.ts` can link an existing app user by normalized email. `backend/convex/auth/sync.ts` throws if another user already owns that normalized email. Treat that case as a data-repair problem, not as a provider outage.
+
+## Recover a tab that lost Convex auth
+
+Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex client refetches them shortly before expiry. If `AuthService.fetchAccessToken` returns no token, the Convex client clears its auth. That happens when the token request fails, for example when the device wakes from sleep before its network is back. convex-angular does not call `setAuth` again until `reauthVersion` changes. `AuthService` restores auth itself (`frontend/src/app/core/services/auth.service.ts`):
+
+- After a token fetch returns no token for a live session, it re-checks the Better Auth session after 2, 10 and 30 seconds (`CONVEX_AUTH_RECOVERY_DELAYS_MS` in `auth.service.helpers.ts`), then stops.
+- While Convex auth is unconfirmed, it also re-checks when the tab becomes visible or the browser comes back online, at most once every 5 seconds (`CONVEX_AUTH_RESUME_MIN_INTERVAL_MS`).
+- Each check calls Better Auth `getSession()`. If the session is still valid, it bumps `reauthVersion` so convex-angular fetches a fresh token. If the session is gone, the tab signs out locally, shows "session expired. please log in again.", and re-runs the current route's guards.
+
+Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
+
+If a tab still stays on a loading skeleton with a valid session, switch away from the tab and back, or reload. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
 
 ## Understand optimistic route activation (expected behaviors)
 
