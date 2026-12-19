@@ -41,6 +41,7 @@ import {BraInputAffixComponent} from '@ui/components/primitives/input-affix/inpu
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {type EventDetail} from '@/core/models/event.types';
+import {getTicketTierVettedAccess} from '@/core/utils/ticket-tier-access';
 
 @Component({
   selector: 'app-checkout-sidebar',
@@ -102,7 +103,16 @@ export class CheckoutSidebarComponent {
   readonly soldOutTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   /** Tiers whose sales the organizer stopped, shown as ended and not selectable. */
   readonly salesStoppedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
+  /** Tiers shown as for vetted members only: priced, but not selectable. */
+  readonly lockedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   readonly purchaseBlockedByVetting = input(false);
+  /**
+   * Set when the only tickets left are for vetted members: replaces the
+   * event-level vetting copy in the blocked panel.
+   */
+  readonly vettedOnlyMessage = input<string | null>(null);
+  /** The signed-in buyer's vetting application is waiting on review. */
+  readonly vettingApplicationPending = input(false);
   /** Amount chosen for a range tier, in cents. */
   readonly customAmount = input.required<number>();
   /** Why the selection cannot be submitted, or `null`. */
@@ -256,6 +266,8 @@ export class CheckoutSidebarComponent {
     const selectedTier = this.selectedTier();
     const soldOut = this.soldOutTierIds();
     const stopped = this.salesStoppedTierIds();
+    const locked = this.lockedTierIds();
+    const visibility = this.event().visibility;
     return this.event().ticketTiers.map((liveTier) => {
       const selected = selectedTier !== null && liveTier.id === selectedTier.id;
       const tier = selected ? selectedTier : liveTier;
@@ -264,8 +276,36 @@ export class CheckoutSidebarComponent {
         selected,
         soldOut: soldOut.has(tier.id),
         salesStopped: stopped.has(tier.id),
+        vettedAccess: getTicketTierVettedAccess(visibility, tier, locked),
       };
     });
+  });
+
+  /**
+   * Locked tiers still on sale. They share one note under the list, with one
+   * next step, however many there are. A locked tier that sold out or stopped
+   * offers no vetted path, so it does not count.
+   */
+  readonly lockedOnSaleTiers = computed(() =>
+    this.tierOptions()
+      .filter(
+        (option) =>
+          option.vettedAccess === 'locked' &&
+          !option.soldOut &&
+          !option.salesStopped,
+      )
+      .map((option) => option.tier),
+  );
+
+  /** The note under the tier list about locked tiers, or `null`. */
+  readonly lockedTiersNote = computed(() => {
+    // The blocked panel below already says it when nothing else is left.
+    if (this.purchaseBlockedByVetting()) return null;
+    const tiers = this.lockedOnSaleTiers();
+    if (tiers.length === 0) return null;
+    return tiers.length === 1
+      ? `${tiers[0].name} is for vetted community members`
+      : 'some rates are for vetted community members';
   });
 
   /**

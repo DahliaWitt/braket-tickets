@@ -1234,4 +1234,169 @@ describe('CheckoutStore', () => {
       expect(store.activeOrderId()).toBeNull();
     });
   });
+
+  describe('vetted-only tiers', () => {
+    const MEMBERS: EventTicketTier = {
+      id: 'members',
+      name: 'Members',
+      pricing: {kind: 'fixed', priceCents: 1000},
+      visibility: 'public_viewable',
+    };
+    let lockedTierIds: WritableSignal<string[]>;
+
+    beforeEach(() => {
+      lockedTierIds = signal<string[]>([]);
+      event.set(stubEvent({ticketTiers: [MEMBERS, REGULAR, SUPPORTER]}));
+      store.bind({
+        event,
+        remainingTickets: signal<number | null>(null),
+        userTicketCount: signal(0),
+        resaleEnabled,
+        resaleAvailable,
+        isSoldOut,
+        soldOutTierIds,
+        tierRemaining,
+        lockedTierIds,
+      });
+    });
+
+    it('never preselects a locked tier', () => {
+      lockedTierIds.set(['members']);
+      expect(store.selectedTier()?.id).toBe('regular');
+      expect(store.unitAmount()).toBe(2000);
+    });
+
+    it('preselects a vetted-only tier for a buyer who may buy it', () => {
+      expect(store.selectedTier()?.id).toBe('members');
+    });
+
+    it('refuses to select a locked tier', () => {
+      lockedTierIds.set(['members']);
+      store.selectTier('members');
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('moves off a tier that becomes locked while the buyer is choosing', () => {
+      store.updateQuantity(1);
+      expect(store.selectedTier()?.id).toBe('members');
+
+      lockedTierIds.set(['members']);
+
+      expect(store.selectedTier()?.id).toBe('regular');
+      expect(store.totalAmount()).toBe(4000);
+    });
+
+    it('moves off a selected tier that disappears from the list', () => {
+      store.selectTier('supporter');
+      event.set(stubEvent({ticketTiers: [MEMBERS, REGULAR]}));
+      expect(store.selectedTier()?.id).toBe('members');
+    });
+
+    it('keeps the tier of an open checkout even if it becomes locked', () => {
+      store.beginSessionCreation();
+      lockedTierIds.set(['members']);
+      expect(store.selectedTier()?.id).toBe('members');
+      expect(store.lockedTierIds().has('members')).toBe(false);
+      expect(store.vettedOnlyReason()).toBeNull();
+    });
+
+    it('rejoins the live list once a failed checkout is retried', () => {
+      const creation = store.beginSessionCreation();
+      lockedTierIds.set(['members']);
+      store.endSessionCreation(creation);
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('has no vetted-only reason while an open tier can be bought', () => {
+      lockedTierIds.set(['members']);
+      expect(store.vettedOnlyReason()).toBeNull();
+    });
+
+    it('says every tier is vetted-only when all of them are locked', () => {
+      event.set(stubEvent({ticketTiers: [MEMBERS]}));
+      lockedTierIds.set(['members']);
+      expect(store.selectedTier()).toBeNull();
+      expect(store.vettedOnlyReason()).toBe('all-locked');
+      expect(store.amountError()).toBe('These tickets are for vetted members');
+    });
+
+    it('says the open tiers sold out when only locked ones are left', () => {
+      lockedTierIds.set(['members']);
+      soldOutTierIds.set(['regular', 'supporter']);
+      expect(store.selectedTier()).toBeNull();
+      expect(store.vettedOnlyReason()).toBe('sold-out');
+      expect(store.amountError()).toBe(
+        'The tickets left are for vetted members',
+      );
+    });
+
+    it('says open sales ended when the open tiers are stopped', () => {
+      lockedTierIds.set(['members']);
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            MEMBERS,
+            {...REGULAR, salesStopped: true},
+            {...SUPPORTER, salesStopped: true},
+          ],
+        }),
+      );
+      expect(store.vettedOnlyReason()).toBe('sales-ended');
+    });
+
+    it('says the open tiers are gone when some sold out and some stopped', () => {
+      lockedTierIds.set(['members']);
+      soldOutTierIds.set(['regular']);
+      event.set(
+        stubEvent({
+          ticketTiers: [MEMBERS, REGULAR, {...SUPPORTER, salesStopped: true}],
+        }),
+      );
+      expect(store.vettedOnlyReason()).toBe('gone');
+    });
+
+    it('offers no vetted path when the locked tier is gone too', () => {
+      lockedTierIds.set(['members']);
+      soldOutTierIds.set(['regular', 'supporter', 'members']);
+      expect(store.vettedOnlyReason()).toBeNull();
+      expect(store.amountError()).toBe('Every tier is sold out');
+    });
+
+    it('offers no vetted path once the event is sold out', () => {
+      lockedTierIds.set(['members']);
+      soldOutTierIds.set(['regular', 'supporter']);
+      isSoldOut.set(true);
+      expect(store.vettedOnlyReason()).toBeNull();
+    });
+
+    it('offers no vetted path for a resale purchase', () => {
+      lockedTierIds.set(['members']);
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      expect(store.isResalePurchase()).toBe(true);
+      expect(store.vettedOnlyReason()).toBeNull();
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('reports when the buyer can see no tier at all', () => {
+      expect(store.noTiersVisible()).toBe(false);
+      event.set(stubEvent({ticketTiers: []}));
+      expect(store.noTiersVisible()).toBe(true);
+      expect(store.selectedTier()).toBeNull();
+      expect(store.vettedOnlyReason()).toBeNull();
+    });
+
+    it('never lets quantity or the amount act on a locked tier', () => {
+      lockedTierIds.set(['members']);
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('30');
+      store.updateQuantity(1);
+      expect(store.selectedTier()?.id).toBe('supporter');
+      expect(store.totalAmount()).toBe(6000);
+      expect(store.beginSessionCreation().commitment?.tier.id).toBe(
+        'supporter',
+      );
+    });
+  });
 });

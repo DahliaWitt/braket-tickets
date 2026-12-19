@@ -21,7 +21,10 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
 import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import type {PublicEventCard} from '@shared/contracts/public-event';
-import {getBuyerPricingSummary} from '@shared/pricing/pricing-summary';
+import {
+  getBuyerPricingSummary,
+  getVettedOnlyTicketTierIds,
+} from '@shared/pricing/pricing-summary';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 
@@ -318,9 +321,18 @@ export class LandingComponent {
     void this.router.navigate(['/login']);
   }
 
+  /**
+   * Price headline for a card. The public list carries no per-viewer
+   * availability, so every tier narrower than its event counts as locked:
+   * the card never advertises a price this viewer might not be able to pay.
+   */
   priceSummary(event: PublicEventCard) {
     return getBuyerPricingSummary({
       ...event,
+      lockedTierIds: getVettedOnlyTicketTierIds(
+        event.visibility,
+        event.ticketTiers,
+      ),
       canSeePrice:
         event.visibility !== 'public_viewable' || this.auth.isAuthenticated(),
     });

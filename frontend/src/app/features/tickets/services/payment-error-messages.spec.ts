@@ -36,6 +36,18 @@ describe('extractPaymentErrorMessage', () => {
     }
   });
 
+  it('tells the buyer a vetted-only tier is for vetted members and to pick another', () => {
+    const err = new ConvexError({
+      code: 'TIER_VETTED_ONLY',
+      message: 'Tier members is for vetted members only',
+      tierId: 'members',
+    });
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'That tier is for vetted community members. Choose another tier.',
+    );
+  });
+
   it('falls back to the message for an unknown code', () => {
     const err = new ConvexError({
       code: 'SOME_UNMAPPED_CODE',

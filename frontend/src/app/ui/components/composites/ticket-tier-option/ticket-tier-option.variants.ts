@@ -14,6 +14,12 @@ export const ticketTierOptionVariants = cva(
         true: 'bg-muted/40',
         false: '',
       },
+      // A tier only vetted members can buy: a dashed edge marks it apart from
+      // sold-out tiers without leaning on color.
+      locked: {
+        true: 'border-dashed',
+        false: '',
+      },
       // Only a card that responds to a click gets a hover state.
       interactive: {
         true: '',
@@ -35,6 +41,7 @@ export const ticketTierOptionVariants = cva(
     defaultVariants: {
       selected: false,
       dimmed: false,
+      locked: false,
       interactive: false,
     },
   },

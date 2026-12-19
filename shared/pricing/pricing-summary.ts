@@ -1,6 +1,7 @@
 import type {EventVisibility} from '../domain/event-visibility';
 import {
   areAllTicketTierSalesStopped,
+  doesTicketTierNarrowEvent,
   getTicketTierStartingCents,
   type EventTicketTier,
   type TicketTierId,
@@ -22,6 +23,13 @@ export interface BuyerPricingInput {
    * without a listed ticket. Matched by tier id.
    */
   soldOutTierIds?: ReadonlyArray<TicketTierId>;
+  /**
+   * Tiers this viewer can see but not buy because they are for vetted members
+   * only. They never set or count toward the advertised price. Use the
+   * availability query's `lockedTierIds`, or
+   * {@link getVettedOnlyTicketTierIds} for a viewer known not to be vetted.
+   */
+  lockedTierIds?: ReadonlyArray<TicketTierId>;
   visibility?: EventVisibility;
   isResale?: boolean;
   quantity?: number;
@@ -29,7 +37,12 @@ export interface BuyerPricingInput {
 }
 
 export type BuyerPricingKind =
-  'fixed' | 'range' | 'resale' | 'sign_in_required';
+  | 'fixed'
+  | 'range'
+  | 'resale'
+  | 'sign_in_required'
+  | 'vetted_only'
+  | 'none_on_sale';
 
 export interface BuyerPricingSummary {
   kind: BuyerPricingKind;
@@ -113,6 +126,20 @@ export function getTicketTierPriceColumn(
   return {text: 'Sliding Scale', label: formatTicketTierPrice(pricing)};
 }
 
+/**
+ * Tiers that keep part of the event's audience out (see
+ * `doesTicketTierNarrowEvent`). For a viewer who is not vetted, such as
+ * someone signed out, every one of them that they can see is locked.
+ */
+export function getVettedOnlyTicketTierIds(
+  visibility: EventVisibility,
+  tiers: ReadonlyArray<Pick<EventTicketTier, 'id' | 'visibility'>>,
+): TicketTierId[] {
+  return tiers
+    .filter((tier) => doesTicketTierNarrowEvent(visibility, tier))
+    .map((tier) => tier.id);
+}
+
 function describeTicketTierPrice(pricing: TicketTierPricing): string {
   if (pricing.kind === 'fixed') {
     return `${formatUsdCents(pricing.priceCents)} ticket price`;
@@ -128,7 +155,11 @@ function describeTicketTierPrice(pricing: TicketTierPricing): string {
  *
  * Pricing mode precedence is intentional:
  * 1. `canSeePrice === false` hides prices and returns sign-in-required copy.
- * 2. `isResale === true` returns resale unit/total copy.
+ * 2. Tiers in `lockedTierIds` are left out: a card never advertises a price
+ *    the viewer cannot pay. When the only tiers left on sale are locked, the
+ *    summary says "Vetted only" with no price. When the viewer can see no
+ *    tier at all, it says "No tickets on sale", without hinting why.
+ * 3. `isResale === true` returns resale unit/total copy.
  * 3. Otherwise the first tier a buyer can pick is the headline, with the
  *    number of other on-sale tiers as secondary text. Stopped and sold-out
  *    tiers are skipped so a tier buyers cannot pick never sets the advertised
@@ -161,22 +192,54 @@ export function getBuyerPricingSummary(
   }
 
   const quantity = Math.max(1, input.quantity ?? 1);
-  const onSaleTiers = input.ticketTiers.filter(
-    (tier) => tier.salesStopped !== true,
-  );
-  const allStopped = areAllTicketTierSalesStopped(input.ticketTiers);
   const soldOut = new Set(input.soldOutTierIds ?? []);
-  const firstPickable = (tiers: BuyerPricingInput['ticketTiers']) =>
-    tiers.find((tier) => tier.id === undefined || !soldOut.has(tier.id)) ??
-    tiers[0];
+  const locked = new Set(input.lockedTierIds ?? []);
+  const isLocked = (tier: BuyerPricingInput['ticketTiers'][number]) =>
+    tier.id !== undefined && locked.has(tier.id);
+  const isPickable = (tier: BuyerPricingInput['ticketTiers'][number]) =>
+    tier.salesStopped !== true &&
+    (tier.id === undefined || !soldOut.has(tier.id));
+
+  // Every event has at least one tier, so an empty list means every tier is
+  // hidden from this viewer. Say nothing about why.
+  if (input.ticketTiers.length === 0) {
+    return {
+      kind: 'none_on_sale',
+      primaryText: 'No tickets on sale',
+      ariaLabel: 'No tickets on sale',
+      unitAmountCents: null,
+      totalAmountCents: null,
+    };
+  }
+
+  const tiers = input.ticketTiers.filter((tier) => !isLocked(tier));
+  const lockedOnSale = input.ticketTiers.some(
+    (tier) => isLocked(tier) && isPickable(tier),
+  );
+  // Every tier is locked, or every one the viewer could pay for is gone while
+  // a locked one is still on sale.
+  if (
+    tiers.length === 0 ||
+    (lockedOnSale && input.isResale !== true && !tiers.some(isPickable))
+  ) {
+    return {
+      kind: 'vetted_only',
+      primaryText: 'Vetted only',
+      ariaLabel: 'Tickets for vetted members only',
+      unitAmountCents: null,
+      totalAmountCents: null,
+    };
+  }
+  const onSaleTiers = tiers.filter((tier) => tier.salesStopped !== true);
+  const allStopped = areAllTicketTierSalesStopped(tiers);
+  const firstPickable = (list: BuyerPricingInput['ticketTiers']) =>
+    list.find((tier) => tier.id === undefined || !soldOut.has(tier.id)) ??
+    list[0];
   const headlineTier =
     input.isResale === true || allStopped
-      ? firstPickable(input.ticketTiers)
+      ? firstPickable(tiers)
       : firstPickable(onSaleTiers);
-  const headlinePricing: TicketTierPricing = headlineTier?.pricing ?? {
-    kind: 'fixed',
-    priceCents: 0,
-  };
+  const headlinePricing: TicketTierPricing = headlineTier.pricing;
   const unitAmountCents = Math.max(
     0,
     getTicketTierStartingCents(headlinePricing),

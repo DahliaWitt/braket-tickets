@@ -14,15 +14,27 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
 import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
 import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
-import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
+import {
+  EVENT_VISIBILITY,
+  type EventVisibility,
+} from '@shared/domain/event-visibility';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {
   getBuyerPricingSummary,
+  getVettedOnlyTicketTierIds,
   type BuyerPricingInput,
+  type BuyerPricingKind,
 } from '@shared/pricing/pricing-summary';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 import {outlineMonoCta} from '@/features/shared/outline-cta';
+
+/** Price summaries that mean this viewer has no tier to buy. */
+const NOTHING_TO_BUY_KINDS: ReadonlySet<BuyerPricingKind> = new Set([
+  'vetted_only',
+  'none_on_sale',
+]);
 
 @Component({
   selector: 'app-dashboard',
@@ -305,7 +317,8 @@ export class DashboardComponent {
   /**
    * View Model for Dashboard Events.
    * Pre-calculates whether each event is purchasable: backend purchase access
-   * granted, not sold out, sales active, and per-user ticket limit not hit.
+   * granted, not sold out, sales active, per-user ticket limit not hit, and
+   * some tier this viewer can buy (not every one vetted-only or hidden).
    */
   readonly dashboardEvents = computed(() => {
     const events = this.rawEvents();
@@ -321,7 +334,8 @@ export class DashboardComponent {
         !availability.isSoldOut &&
         availability.ticketSalesStatus !== 'paused' &&
         availability.ticketSalesStatus !== 'ended' &&
-        !isLimitReached;
+        !isLimitReached &&
+        !NOTHING_TO_BUY_KINDS.has(this.priceSummary(event).kind);
 
       return {...event, canPurchase};
     });
@@ -335,11 +349,26 @@ export class DashboardComponent {
     void this.auth.logout();
   }
 
-  /** Price headline, skipping tiers the batch availability says sold out. */
-  priceSummary(event: BuyerPricingInput & {_id: string}) {
+  /**
+   * Price headline, skipping tiers the batch availability says are sold out
+   * or locked to this viewer. Until availability arrives, every tier narrower
+   * than its event counts as locked, so no card advertises a price the
+   * viewer might not be able to pay.
+   */
+  priceSummary(
+    event: BuyerPricingInput & {
+      _id: string;
+      visibility: EventVisibility;
+      ticketTiers: readonly Pick<EventTicketTier, 'id' | 'visibility'>[];
+    },
+  ) {
+    const availability = this.eventAvailability()[event._id];
     return getBuyerPricingSummary({
       ...event,
-      soldOutTierIds: this.eventAvailability()[event._id]?.soldOutTierIds,
+      soldOutTierIds: availability?.soldOutTierIds,
+      lockedTierIds:
+        availability?.lockedTierIds ??
+        getVettedOnlyTicketTierIds(event.visibility, event.ticketTiers),
     });
   }
 }

@@ -378,6 +378,76 @@
                     <z-icon zType="circle-check" />
                     Ticket Limit Reached ({{ userTicketCount() }} owned)
                   </div>
+                } @else if (vettedTiersGateMessage(); as gateMessage) {
+                  <!--
+                    Every ticket this buyer could pick is gone (or never was),
+                    but some are on sale to vetted members: one next step
+                    instead of a sold-out dead end.
+                  -->
+                  <div
+                    role="status"
+                    data-testid="vetted-tiers-gate"
+                    class="w-full rounded border border-secondary/20 bg-secondary/5 px-5 py-4"
+                  >
+                    <div class="flex items-start gap-3">
+                      <z-icon
+                        zType="shield"
+                        class="mt-0.5 shrink-0 text-secondary-text"
+                      />
+                      <div>
+                        <p
+                          class="mb-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase"
+                        >
+                          vetted members only
+                        </p>
+                        <p
+                          data-testid="vetted-tiers-gate-message"
+                          class="text-sm leading-relaxed text-muted-foreground"
+                        >
+                          {{ gateMessage }}
+                        </p>
+                        @if (!auth.user()) {
+                          <button
+                            type="button"
+                            (click)="navigateToLogin()"
+                            class="mt-3 inline-flex min-h-6 cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                            data-testid="vetted-tiers-gate-sign-in"
+                          >
+                            sign in to get started
+                            <z-icon zType="arrow-right" class="h-3 w-3" />
+                          </button>
+                        } @else if (vettingApplicationPending()) {
+                          <p
+                            class="mt-3 font-mono text-2xs tracking-widest text-secondary-text uppercase"
+                            data-testid="vetted-tiers-gate-pending"
+                          >
+                            your vetting application is in review
+                          </p>
+                        } @else {
+                          <a
+                            [routerLink]="[
+                              '/vetting',
+                              evt.organizer?.slug ?? evt.organizerId,
+                            ]"
+                            class="mt-3 inline-flex min-h-6 items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                            data-testid="vetted-tiers-gate-apply"
+                          >
+                            apply for vetting
+                            <z-icon zType="arrow-right" class="h-3 w-3" />
+                          </a>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                } @else if (noTicketsOnSale()) {
+                  <div
+                    role="status"
+                    data-testid="no-tickets-on-sale"
+                    class="flex items-center gap-2 rounded border border-border bg-muted/40 px-4 py-3 font-mono text-xs tracking-wider text-muted-foreground uppercase"
+                  >
+                    <z-icon zType="circle-alert" />
+                    No tickets on sale right now
+                  </div>
                 } @else if (!canBuyTickets() && !isSoldOut()) {
                   @if (
                     event()?.visibility === EVENT_VISIBILITY.PUBLIC_VIEWABLE &&
@@ -480,7 +550,12 @@
       [selectedTier]="selectedTier()"
       [soldOutTierIds]="soldOutTierIdSet()"
       [salesStoppedTierIds]="salesStoppedTierIdSet()"
-      [purchaseBlockedByVetting]="checkoutBlockedByVetting()"
+      [purchaseBlockedByVetting]="
+        checkoutBlockedByVetting() || vettedOnlyMessage() !== null
+      "
+      [vettedOnlyMessage]="vettedOnlyMessage()"
+      [lockedTierIds]="lockedTierIdSet()"
+      [vettingApplicationPending]="vettingApplicationPending()"
       [customAmount]="customAmount()"
       [amountError]="amountError()"
       [amountUnparseable]="amountUnparseable()"

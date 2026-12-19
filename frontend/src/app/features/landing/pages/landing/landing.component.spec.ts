@@ -227,6 +227,73 @@ describe('LandingComponent', () => {
       expect(eventsText).toContain('$15-$40');
       expect(eventsText).not.toContain('Sign in for pricing');
     });
+
+    it('never headlines a vetted-only tier for a signed-out visitor', async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-members',
+          title: 'Members Night',
+          visibility: 'public',
+          ticketTiers: [
+            {
+              id: 'members',
+              name: 'Members',
+              pricing: {kind: 'fixed', priceCents: 500},
+              visibility: 'public_viewable',
+            },
+            {
+              id: 'door',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 2500},
+            },
+          ],
+        }),
+      ];
+
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('$25');
+      expect(eventsText).not.toContain('$5');
+    });
+
+    it('says vetted only when every tier a visitor sees is vetted-only', async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-members-only',
+          title: 'Members Only Night',
+          visibility: 'public',
+          ticketTiers: [
+            {
+              id: 'members',
+              name: 'Members',
+              pricing: {kind: 'fixed', priceCents: 500},
+              visibility: 'public_viewable',
+            },
+          ],
+        }),
+      ];
+
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('Vetted only');
+      expect(eventsText).not.toContain('$5');
+    });
+
+    it('says no tickets are on sale when every tier is hidden', async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-hidden',
+          title: 'Hidden Tiers Night',
+          visibility: 'public',
+          ticketTiers: [],
+        }),
+      ];
+
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('No tickets on sale');
+      expect(eventsText).not.toContain('$0');
+    });
   });
 
   // -----------------------------------------------------------------------

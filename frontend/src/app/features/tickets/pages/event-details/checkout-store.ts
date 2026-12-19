@@ -9,6 +9,7 @@ import {
   type Signal,
 } from '@angular/core';
 import {AuthService} from '@/core/services/auth.service';
+import type {VettedOnlyCopyReason} from './event-details-copy';
 import {type EventDetail} from '@/core/models/event.types';
 import {
   getTicketTierAmountError,
@@ -47,7 +48,19 @@ interface CheckoutSources {
    * bought on resale.
    */
   resaleTierIds?: Signal<readonly TicketTierId[] | null>;
+  /**
+   * Tiers the buyer can see but may not buy because they are for vetted
+   * members only, from the availability query. Absent: none.
+   */
+  lockedTierIds?: Signal<readonly TicketTierId[]>;
 }
+
+/**
+ * Why the only tickets left are ones the buyer may not buy because they are
+ * for vetted members: every tier the buyer sees is vetted-only, or the tiers
+ * open to them sold out, had their sales stopped, or (`gone`) a mix of both.
+ */
+export type VettedOnlyReason = VettedOnlyCopyReason;
 
 /**
  * One attempt to create a checkout session. Hand it back to
@@ -292,9 +305,56 @@ export class CheckoutStore {
     return set;
   }
 
-  /** Tiers the buyer cannot pick right now: sold out or stopped. */
+  /**
+   * Tiers the buyer sees but may not buy: they are for vetted members only.
+   * Not the tier of an open checkout: its order is already open, and the
+   * server decides whether it completes.
+   */
+  readonly lockedTierIds = computed<ReadonlySet<TicketTierId>>(() =>
+    this.exceptCommittedTier(this.sources()?.lockedTierIds?.() ?? []),
+  );
+
+  /** Tiers the buyer cannot pick right now: sold out, stopped, or locked. */
   private readonly unavailableTierIds = computed<ReadonlySet<TicketTierId>>(
-    () => new Set([...this.soldOutTierIds(), ...this.salesStoppedTierIds()]),
+    () =>
+      new Set([
+        ...this.soldOutTierIds(),
+        ...this.salesStoppedTierIds(),
+        ...this.lockedTierIds(),
+      ]),
+  );
+
+  /**
+   * Set when nothing is left for this buyer to buy but a vetted-only tier is
+   * still on sale, so the honest next step is getting vetted, not "sold out".
+   * `null` otherwise, including when the event is sold out, during a resale
+   * purchase (resale only offers tiers the buyer can buy), and while a
+   * checkout is open.
+   */
+  readonly vettedOnlyReason = computed<VettedOnlyReason | null>(() => {
+    if (this.isResalePurchase() || this.commitment() || this.isSoldOut()) {
+      return null;
+    }
+    const tiers = this.ticketTiers();
+    const locked = this.lockedTierIds();
+    const soldOut = this.soldOutTierIds();
+    const stopped = this.salesStoppedTierIds();
+    const onSale = (id: TicketTierId) => !soldOut.has(id) && !stopped.has(id);
+    const lockedOnSale = tiers.some(
+      (tier) => locked.has(tier.id) && onSale(tier.id),
+    );
+    if (!lockedOnSale) return null;
+    const open = tiers.filter((tier) => !locked.has(tier.id));
+    if (open.length === 0) return 'all-locked';
+    if (open.some((tier) => onSale(tier.id))) return null;
+    if (open.every((tier) => stopped.has(tier.id))) return 'sales-ended';
+    if (open.every((tier) => !stopped.has(tier.id))) return 'sold-out';
+    return 'gone';
+  });
+
+  /** The buyer can see no tier at all: every one is hidden from them. */
+  readonly noTiersVisible = computed(
+    () => this.event() !== null && this.ticketTiers().length === 0,
   );
 
   /**
@@ -479,6 +539,13 @@ export class CheckoutStore {
   private noSelectionReason(): string {
     const tiers = this.ticketTiers();
     if (tiers.length === 0) return 'No tickets are on sale';
+    const vettedOnly = this.vettedOnlyReason();
+    if (vettedOnly === 'all-locked') {
+      return 'These tickets are for vetted members';
+    }
+    if (vettedOnly !== null) {
+      return 'The tickets left are for vetted members';
+    }
     const unavailable = this.unavailableTierIds();
     if (!tiers.every((tier) => unavailable.has(tier.id))) {
       return 'Choose a ticket tier';

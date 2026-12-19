@@ -77,10 +77,44 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     );
   }
 
+  /** Cannot be picked: natively disabled, or `aria-disabled` while locked. */
   async isDisabled(): Promise<boolean> {
+    const button = await this._button();
+    return (
+      ((await button.getProperty<boolean>('disabled')) ?? false) ||
+      (await button.getAttribute('aria-disabled')) === 'true'
+    );
+  }
+
+  /** Natively disabled, so out of the tab order. */
+  async isNativelyDisabled(): Promise<boolean> {
     return (
       (await (await this._button()).getProperty<boolean>('disabled')) ?? false
     );
+  }
+
+  /** Shows the "Vetted only" lock: the viewer may see but not buy the tier. */
+  async isVettedLocked(): Promise<boolean> {
+    return (await this.optionalText('tier-option-vetted-locked')) !== null;
+  }
+
+  /** Shows the vetted-members marker on a tier the viewer qualifies for. */
+  async isVettedGranted(): Promise<boolean> {
+    return (await this.optionalText('tier-option-vetted-granted')) !== null;
+  }
+
+  async getVettedGrantedText(): Promise<string | null> {
+    return this.optionalText('tier-option-vetted-granted');
+  }
+
+  /** Whether the card edge is dashed (locked tiers). */
+  async hasDashedBorder(): Promise<boolean> {
+    return (await this.host()).hasClass('border-dashed');
+  }
+
+  /** The button's accessible name as text content (name, price, and status). */
+  async getButtonText(): Promise<string> {
+    return (await (await this._button()).text()).replace(/\s+/g, ' ').trim();
   }
 
   /** Shows the link-style hand cursor on hover (not-allowed while disabled). */
@@ -105,11 +139,12 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     return (await this.optionalText('tier-option-sales-stopped')) !== null;
   }
 
-  /** "Sold Out", "Sales ended", or null when the tier can be picked. */
+  /** "Sold Out", "Sales ended", "Vetted only", or null when the tier can be picked. */
   async getUnavailableText(): Promise<string | null> {
     return (
       (await this.optionalText('tier-option-sales-stopped')) ??
-      (await this.optionalText('tier-option-sold-out'))
+      (await this.optionalText('tier-option-sold-out')) ??
+      (await this.optionalText('tier-option-vetted-locked'))
     );
   }
 
