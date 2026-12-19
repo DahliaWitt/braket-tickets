@@ -1710,6 +1710,35 @@ describe('Communities', () => {
       },
     );
 
+    it('rejects a choice vetting question with a blank option', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const asAdmin = t.withIdentity({subject: rootAdminId});
+
+      await expect(
+        asAdmin.mutation(api.communities.profile.update, {
+          id: orgId,
+          vettingQuestions: [
+            {
+              id: 'q-choice',
+              question: 'Which nights work?',
+              type: 'select',
+              required: true,
+              options: ['Friday', '   '],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        data: {
+          code: 'INVALID_INPUT',
+          fieldName: 'q-choice',
+          message: 'Remove the blank option from "Which nights work?"',
+        },
+      });
+
+      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+      expect(organizer?.vettingQuestions).toBeUndefined();
+    });
+
     it('accepts choice vetting questions that have options', async () => {
       const {t, rootAdminId, orgId} = await setupDirectoryData();
       const asAdmin = t.withIdentity({subject: rootAdminId});

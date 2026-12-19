@@ -1075,6 +1075,10 @@ describe('VettingComponent', () => {
         /refresh the page/i,
       );
       expect(await harness.getQuestionServerErrorText('referral')).toBeNull();
+      // Screen readers reach the message through the control it describes.
+      expect(await harness.getWhyJoinDescribedBy()).toContain(
+        'whyJoin-server-error',
+      );
       const formError = await harness.getFormErrorText();
       expect(formError).toMatch(/highlighted question/i);
       expect(formError).not.toContain('CONVEX');
@@ -1098,6 +1102,26 @@ describe('VettingComponent', () => {
       const formError = await harness.getFormErrorText();
       expect(formError).toMatch(/refresh the page/i);
       expect(formError).not.toContain('added-after-load');
+    });
+
+    it('shows the backend message when a non-validation error names a field', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'CONFLICT',
+          fieldName: 'whyJoin',
+          message: 'You already have a pending application for this community.',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getFormErrorText()).toBe(
+        'You already have a pending application for this community.',
+      );
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toBeNull();
     });
 
     it('clears an inline server error when the applicant submits again', async () => {

@@ -125,11 +125,14 @@ function hasRestorableVettingDraft(
 }
 
 /**
- * The question id a backend answer-validation error points at, if any.
+ * The answer key a backend answer-validation error points at, if any.
  * Production redacts the message, so only ConvexError `data` is readable.
+ * Only INVALID_INPUT counts: other codes can carry a `fieldName` that has
+ * nothing to do with the applicant's answers.
  */
 function readRejectedFieldName(err: unknown): string | null {
   if (!(err instanceof ConvexError) || !isRecord(err.data)) return null;
+  if (err.data['code'] !== 'INVALID_INPUT') return null;
   const fieldName: unknown = err.data['fieldName'];
   return typeof fieldName === 'string' ? fieldName : null;
 }
@@ -813,6 +816,24 @@ export class VettingComponent {
     return isSignalFormFieldInvalid(field, submitted);
   }
 
+  /**
+   * Ids of the error messages currently shown for a question, for the
+   * control's `aria-describedby`. Null when there is nothing to announce.
+   */
+  describedByIds(
+    questionId: string,
+    field: MaybeFieldTree<VettingFieldValue> | null,
+  ): string | null {
+    const ids: string[] = [];
+    if (this.isFieldInvalid(field, false)) {
+      ids.push(`${questionId}-required-error`, `${questionId}-minlength-error`);
+    }
+    if (this.serverFieldErrors()[questionId]) {
+      ids.push(`${questionId}-server-error`);
+    }
+    return ids.length > 0 ? ids.join(' ') : null;
+  }
+
   hasError(
     field: MaybeFieldTree<VettingFieldValue> | null,
     errorName: string,
@@ -1033,7 +1054,7 @@ export class VettingComponent {
             "one of your answers wasn't accepted. check the highlighted question.";
         } else {
           error =
-            'this community updated its questions. refresh the page to load them, then try again.';
+            'this community may have updated its questions. refresh the page to load them, then try again.';
         }
         this.errorMsg.set(error);
 
