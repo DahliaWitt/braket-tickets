@@ -9,6 +9,9 @@ import type {TicketTierInput} from '@shared/domain/ticket-tier';
 import {getTicketTierPriceColumn} from '@shared/pricing/pricing-summary';
 import {ticketTierOptionVariants} from './ticket-tier-option.variants';
 
+/** See `vettedAccess` on {@link BraTicketTierOptionComponent}. */
+export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
+
 /**
  * One tier in a buyer's tier list: name, price column, subtext, and (while
  * selected) the longer note plus whatever the host projects under it, such as
@@ -81,6 +84,14 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
                 >Sold Out</span
               >
             }
+            @case ('vetted-only') {
+              <span
+                data-slot="tier-option-vetted-locked"
+                [attr.data-testid]="testIdPrefix() + '-vetted-locked'"
+                class="block font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+                >Vetted only</span
+              >
+            }
           }
         </span>
       </span>
@@ -129,6 +140,14 @@ export class BraTicketTierOptionComponent {
   readonly soldOut = input(false);
   /** The organizer stopped sales of this tier. */
   readonly salesStopped = input(false);
+  /**
+   * How the tier's vetted-only restriction applies to this viewer. `none`: the
+   * tier is not restricted beyond its event. `granted`: it is, and the viewer
+   * qualifies, so the tier is marked as vetted-only but picks normally.
+   * `locked`: it is, and the viewer does not qualify, so the tier shows but
+   * cannot be picked.
+   */
+  readonly vettedAccess = input<TicketTierVettedAccess>('none');
   /** Blocks selection without marking the tier unavailable (e.g. checkout locked). */
   readonly disabled = input(false);
   /**
@@ -160,13 +179,14 @@ export class BraTicketTierOptionComponent {
    * it is also sold out: stopping is the organizer's decision and will not
    * change if tickets free up, so it is the more accurate reason.
    */
-  readonly unavailableReason = computed<'sales-stopped' | 'sold-out' | null>(
-    () => {
-      if (this.salesStopped()) return 'sales-stopped';
-      if (this.soldOut()) return 'sold-out';
-      return null;
-    },
-  );
+  readonly unavailableReason = computed<
+    'sales-stopped' | 'sold-out' | 'vetted-only' | null
+  >(() => {
+    if (this.salesStopped()) return 'sales-stopped';
+    if (this.soldOut()) return 'sold-out';
+    if (this.vettedAccess() === 'locked') return 'vetted-only';
+    return null;
+  });
 
   protected readonly isUnavailable = computed(
     () => this.unavailableReason() !== null,

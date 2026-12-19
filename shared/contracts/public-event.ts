@@ -23,6 +23,13 @@ export const publicTicketTierValidator = v.object({
   ),
   limit: v.optional(v.number()),
   salesStopped: v.optional(v.boolean()),
+  visibility: v.optional(
+    v.union(
+      v.literal(EVENT_VISIBILITIES[0]),
+      v.literal(EVENT_VISIBILITIES[1]),
+      v.literal(EVENT_VISIBILITIES[2]),
+    ),
+  ),
 });
 
 /**

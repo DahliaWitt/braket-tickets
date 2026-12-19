@@ -56,6 +56,12 @@ export const eventAvailabilityAdminValidator = v.object({
    * have no entry.
    */
   tierRemaining: v.record(ticketTierIdValidator, v.number()),
+  /**
+   * Tiers the caller can see but may not buy because they are for vetted
+   * members only. A tier the caller may not see at all is left out of the
+   * event's `ticketTiers` and of every per-tier list here.
+   */
+  lockedTierIds: v.array(ticketTierIdValidator),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
   resaleAvailable: v.optional(v.number()),
@@ -84,6 +90,12 @@ export const eventAvailabilityUserValidator = v.object({
    * have no entry.
    */
   tierRemaining: v.record(ticketTierIdValidator, v.number()),
+  /**
+   * Tiers the caller can see but may not buy because they are for vetted
+   * members only. A tier the caller may not see at all is left out of the
+   * event's `ticketTiers` and of every per-tier list here.
+   */
+  lockedTierIds: v.array(ticketTierIdValidator),
   userTicketCount: v.optional(v.number()),
   ticketSalesStatus: ticketSalesStatusValidator,
   resaleAvailable: v.optional(v.number()),
@@ -118,6 +130,7 @@ export interface AvailabilityShape {
   isSoldOut: boolean;
   soldOutTierIds: TicketTierId[];
   tierRemaining: Record<TicketTierId, number>;
+  lockedTierIds: TicketTierId[];
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   resaleAvailable: number;
@@ -136,6 +149,7 @@ export interface EventAvailabilityUser {
   isSoldOut: boolean;
   soldOutTierIds: TicketTierId[];
   tierRemaining: Record<TicketTierId, number>;
+  lockedTierIds: TicketTierId[];
   userTicketCount: number;
   ticketSalesStatus: 'active' | 'paused' | 'ended';
   resaleAvailable: number;
@@ -177,6 +191,7 @@ export function buildUserAvailability(
     isSoldOut: base.isSoldOut,
     soldOutTierIds: base.soldOutTierIds,
     tierRemaining: base.tierRemaining,
+    lockedTierIds: base.lockedTierIds,
     userTicketCount: base.userTicketCount,
     ticketSalesStatus: base.ticketSalesStatus,
     resaleAvailable: base.resaleAvailable,
@@ -357,6 +372,8 @@ function buildAvailabilityBase(args: {
     isSoldOut: args.inventory.isSoldOut,
     soldOutTierIds: args.inventory.soldOutTierIds,
     tierRemaining: args.inventory.tierRemaining,
+    // TODO(tier-visibility): resolve per caller.
+    lockedTierIds: [],
     userTicketCount: args.userTicketCount,
     ticketSalesStatus: args.ticketSalesStatus,
     resaleAvailable: args.resaleAvailable,
@@ -477,6 +494,8 @@ export async function loadEventAvailability(
       isSoldOut: inventory.isSoldOut,
       soldOutTierIds: inventory.soldOutTierIds,
       tierRemaining: inventory.tierRemaining,
+      // TODO(tier-visibility): resolve per caller.
+      lockedTierIds: [],
       userTicketCount: 0,
       ticketSalesStatus,
       resaleAvailable: 0,

@@ -7,6 +7,13 @@
  * event, so a tier that has sold tickets can be renamed but never removed.
  */
 
+import {
+  EVENT_VISIBILITIES,
+  EVENT_VISIBILITY,
+  getMostRestrictiveVisibility,
+  type EventVisibility,
+} from './event-visibility';
+
 /** Stable key of a tier within its event, stored on orders and tickets. */
 export type TicketTierId = string;
 
@@ -17,6 +24,22 @@ export type TicketTierPricing =
    * absent). Checkout starts at `defaultCents`, or at `minCents` when absent.
    */
   | {kind: 'range'; minCents: number; maxCents?: number; defaultCents?: number};
+
+/**
+ * Who a tier is for, in the same terms as its event's visibility. A tier can
+ * narrow its event's audience but never widen it: what applies is the more
+ * restrictive of the two (see {@link getEffectiveTicketTierVisibility}).
+ *
+ * - `public`: no narrowing. Whoever can see and buy the event can see and buy
+ *   the tier.
+ * - `public_viewable`: everyone who sees the event sees the tier, but only
+ *   vetted members can buy it. Everyone else sees it locked.
+ * - `private`: only vetted members see or buy the tier.
+ *
+ * "Vetted" is the event's own rule: a member of the organizer's community or
+ * of a community it trusts, the same people who can buy a private event.
+ */
+export type TicketTierVisibility = EventVisibility;
 
 export interface EventTicketTier {
   id: TicketTierId;
@@ -33,6 +56,11 @@ export interface EventTicketTier {
    * unavailable, and tickets already sold stay valid. Absent means on sale.
    */
   salesStopped?: boolean;
+  /**
+   * Narrows who can see and buy this tier. Absent means `public`: the tier
+   * follows its event. Stored only when it narrows.
+   */
+  visibility?: TicketTierVisibility;
 }
 
 /** Tier as submitted by the event editor. New tiers have no `id` yet. */
@@ -165,6 +193,36 @@ export function areAllTicketTierSalesStopped(
   return tiers.length > 0 && tiers.every((tier) => tier.salesStopped === true);
 }
 
+/**
+ * The visibility that applies to a tier: the more restrictive of the event's
+ * and the tier's own. On a `private` event every tier is `private` whatever it
+ * says, so a tier setting only changes anything on a more open event.
+ */
+export function getEffectiveTicketTierVisibility(
+  eventVisibility: EventVisibility,
+  tier: Pick<EventTicketTier, 'visibility'>,
+): EventVisibility {
+  return getMostRestrictiveVisibility(
+    eventVisibility,
+    tier.visibility ?? EVENT_VISIBILITY.PUBLIC,
+  );
+}
+
+/**
+ * True when the tier itself keeps some of the event's audience out: its own
+ * setting is stricter than the event's. Buyers who do qualify see such a tier
+ * marked as vetted-only; a tier that merely inherits a vetted event is not
+ * marked, since every tier there is the same.
+ */
+export function doesTicketTierNarrowEvent(
+  eventVisibility: EventVisibility,
+  tier: Pick<EventTicketTier, 'visibility'>,
+): boolean {
+  return (
+    getEffectiveTicketTierVisibility(eventVisibility, tier) !== eventVisibility
+  );
+}
+
 const UNKNOWN_TIER_NAME = 'Ticket';
 
 /**
@@ -265,7 +323,14 @@ export function getTicketTierAmountError(
 export interface TicketTierValidationError {
   /** Index of the offending tier, or `null` for a list-level problem. */
   index: number | null;
-  field: 'tiers' | 'name' | 'description' | 'details' | 'pricing' | 'limit';
+  field:
+    | 'tiers'
+    | 'name'
+    | 'description'
+    | 'details'
+    | 'pricing'
+    | 'limit'
+    | 'visibility';
   message: string;
 }
 
@@ -429,6 +494,17 @@ function validateTicketTier(
       index,
       field: 'limit',
       message: 'Tier limit must be a whole number of at least 1',
+    };
+  }
+
+  if (
+    tier.visibility !== undefined &&
+    !EVENT_VISIBILITIES.includes(tier.visibility)
+  ) {
+    return {
+      index,
+      field: 'visibility',
+      message: 'Tier visibility is not a known option',
     };
   }
   return null;
