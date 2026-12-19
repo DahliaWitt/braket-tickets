@@ -1,3 +1,4 @@
+import {NgModule, signal} from '@angular/core';
 import {getTestBed} from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -8,6 +9,7 @@ import {
   resetMockAuthClient,
   sharedMockAuthClient,
 } from './testing/mock-auth-client';
+import {CONVEX_AUTH_READY} from './app/core/utils/convex-auth-ready';
 
 vi.mock('./lib/auth.client', () => ({
   authClient: sharedMockAuthClient,
@@ -141,8 +143,23 @@ if (typeof globalThis.BroadcastChannel === 'undefined') {
   };
 }
 
+/**
+ * Specs do not register convex-angular's auth state, so default the Convex
+ * auth gate to "confirmed". Specs that exercise the unconfirmed state provide
+ * `CONVEX_AUTH_READY` themselves, which overrides this default.
+ */
+@NgModule({
+  providers: [
+    {provide: CONVEX_AUTH_READY, useValue: signal(true).asReadonly()},
+  ],
+})
+class ConvexAuthReadyTestingModule {}
+
 // Initialize Angular test environment only if not already initialized
 const testBed = getTestBed();
 if (!testBed.platform) {
-  testBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+  testBed.initTestEnvironment(
+    [BrowserTestingModule, ConvexAuthReadyTestingModule],
+    platformBrowserTesting(),
+  );
 }

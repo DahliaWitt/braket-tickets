@@ -1,4 +1,5 @@
 import '../../../../../test-setup';
+import {signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {
   ActivatedRoute,
@@ -28,6 +29,7 @@ import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {createDeferred} from '@/testing/deferred';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -2417,5 +2419,122 @@ describe('CommunityAdminComponent', () => {
         'Community not found',
       );
     });
+  });
+});
+
+describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
+  it('drops isMemberOf and public.get when Convex auth is lost with a community selected, and resumes once confirmed', async () => {
+    const active = new Map<string, number>();
+    const subscribeCount = new Map<string, number>();
+    const track = (name: string) => {
+      subscribeCount.set(name, (subscribeCount.get(name) ?? 0) + 1);
+      active.set(name, (active.get(name) ?? 0) + 1);
+      return () => active.set(name, (active.get(name) ?? 1) - 1);
+    };
+
+    const convexMock: MockConvexClient = createMockConvexClient();
+    const onUpdate = vi
+      .fn()
+      .mockImplementation(
+        (query: unknown, _args: unknown, onData: (data: unknown) => void) => {
+          if (
+            functionReferenceMatches(
+              query,
+              api.communities.admins.listMyCommunities,
+            )
+          ) {
+            emitAsync(() => onData([FAKE_ORG_ID]));
+            return track('listMyCommunities');
+          }
+          if (
+            functionReferenceMatches(query, api.communities.admins.isMemberOf)
+          ) {
+            emitAsync(() => onData(true));
+            return track('isMemberOf');
+          }
+          if (functionReferenceMatches(query, api.communities.public.get)) {
+            emitAsync(() =>
+              onData({_id: FAKE_ORG_ID, name: 'Test Community', slug: 'test'}),
+            );
+            return track('public.get');
+          }
+          emitAsync(() => onData([]));
+          return () => void 0;
+        },
+      );
+    const onPaginatedUpdate = vi
+      .fn()
+      .mockImplementation(
+        (
+          _query: unknown,
+          _args: unknown,
+          _opts: unknown,
+          onData: (data: {
+            results: unknown[];
+            status: string;
+            loadMore: () => boolean;
+          }) => void,
+        ) => {
+          onData({results: [], status: 'Exhausted', loadMore: () => false});
+          return () => void 0;
+        },
+      );
+    convexMock.client.onUpdate = onUpdate;
+    convexMock.onUpdate = onUpdate;
+    convexMock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
+    convexMock.onPaginatedUpdate_experimental = onPaginatedUpdate;
+
+    const convexAuthReady = signal(true);
+    await TestBed.configureTestingModule({
+      imports: [CommunityAdminComponent],
+      providers: [
+        provideRouter([{path: '**', children: []}]),
+        {
+          provide: AuthService,
+          useValue: {
+            userRole: vi.fn(() => 'community_admin'),
+            logout: vi.fn(),
+            currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
+          },
+        },
+        {provide: CONVEX, useValue: convexMock},
+        {provide: BraDialogService, useValue: {create: vi.fn()}},
+        CommunityContextService,
+        {
+          provide: CommunitiesService,
+          useValue: {
+            get: vi.fn(),
+            getAdminBySlugOrId: vi.fn().mockResolvedValue(null),
+          },
+        },
+        {provide: ActivatedRoute, useValue: createActivatedRouteMock({})},
+        {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(CommunityAdminComponent);
+    await fixture.whenStable();
+    await fixture.whenStable();
+
+    const ctx = TestBed.inject(CommunityContextService);
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+    expect(active.get('isMemberOf')).toBe(1);
+    expect(active.get('public.get')).toBeGreaterThanOrEqual(1);
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+
+    expect(active.get('listMyCommunities')).toBe(0);
+    expect(active.get('isMemberOf')).toBe(0);
+    expect(active.get('public.get')).toBe(0);
+
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    await fixture.whenStable();
+
+    expect(subscribeCount.get('isMemberOf')).toBe(2);
+    expect(active.get('isMemberOf')).toBe(1);
+    expect(active.get('public.get')).toBeGreaterThanOrEqual(1);
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
   });
 });
