@@ -23,6 +23,7 @@ import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/aler
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {type EditableEvent} from '@/core/models/event.types';
+import {type EventVisibility} from '@shared/domain/event-visibility';
 import {
   getTicketTierNameKey,
   MAX_TICKET_TIERS_PER_EVENT,
@@ -46,6 +47,11 @@ import {
   EventTicketTierFormComponent,
   type TicketTierFormField,
 } from './ticket-tier-form.component';
+import {
+  ticketTierVisibilityMarker,
+  type TicketTierVisibilityMarker,
+} from './ticket-tier-visibility';
+import {TicketTierVisibilityWarningsComponent} from './ticket-tier-visibility-warnings.component';
 
 /** Sold count and removability per saved tier id, from `getForEdit`. */
 export type TicketTierStatsById = EditableEvent['ticketTierStats'];
@@ -85,6 +91,8 @@ interface TierRow {
   canDelete: boolean;
   deleteBlockedReason: string | null;
   error: TicketTierValidationError | null;
+  /** Who the tier keeps out beyond its event, or null when it follows. */
+  visibilityMarker: TicketTierVisibilityMarker | null;
   /** Whether the collapsed row may mark `error` yet. */
   errorShown: boolean;
   touched: ReadonlySet<TicketTierFormField>;
@@ -109,6 +117,7 @@ interface RemovedTier {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     EventTicketTierFormComponent,
+    TicketTierVisibilityWarningsComponent,
     ZardAccordionComponent,
     ZardAccordionContentDirective,
     ZardAccordionItemComponent,
@@ -139,6 +148,8 @@ export class EventTicketTiersEditorComponent {
   readonly presets = input<readonly TicketTierPreset[]>(TICKET_TIER_PRESETS);
   /** The event's total tickets field, for non-blocking tier limit warnings. */
   readonly totalTickets = input<string | number | null>(null);
+  /** The event's visibility as picked in the editor, saved or not. */
+  readonly eventVisibility = input<EventVisibility>('private');
   /** The page tried to save, so every tier error shows. */
   readonly saveAttempted = input(false);
 
@@ -209,6 +220,7 @@ export class EventTicketTiersEditorComponent {
     const touchedByKey = this.touchedFields();
     const visited = this.visitedTiers();
     const saveAttempted = this.saveAttempted();
+    const eventVisibility = this.eventVisibility();
     const interactedNameKeys = new Set<string>();
     for (const tier of tiers) {
       if (
@@ -272,6 +284,7 @@ export class EventTicketTiersEditorComponent {
           : removable
             ? LAST_TIER_DELETE_REASON
             : IN_USE_TIER_DELETE_REASON,
+        visibilityMarker: ticketTierVisibilityMarker(eventVisibility, tier),
         error: rowError,
         errorShown: rowError !== null && (revealErrors || touched.size > 0),
         touched,

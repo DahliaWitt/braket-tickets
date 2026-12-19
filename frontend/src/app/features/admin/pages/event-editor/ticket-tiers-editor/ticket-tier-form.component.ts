@@ -20,12 +20,15 @@ import {
   type BraSegmentedOption,
 } from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
+import {type EventVisibility} from '@shared/domain/event-visibility';
 import {
+  doesTicketTierNarrowEvent,
   MAX_TICKET_TIER_DESCRIPTION_LENGTH,
   MAX_TICKET_TIER_DETAILS_LENGTH,
   MAX_TICKET_TIER_NAME_LENGTH,
   type TicketTierPricing,
   type TicketTierValidationError,
+  type TicketTierVisibility,
 } from '@shared/domain/ticket-tier';
 import {
   describeTicketTierDraftPricing,
@@ -37,10 +40,19 @@ import {
   type TicketTierDraftTextField,
   type TicketTierPriceField,
 } from '../event-editor.form-model';
+import {
+  ticketTierVisibilityChoices,
+  ticketTierVisibilityContext,
+} from './ticket-tier-visibility';
 
 /** Inputs of the tier form that can carry an error. */
 export type TicketTierFormField =
-  TicketTierPriceField | 'name' | 'limit' | 'description' | 'details';
+  | TicketTierPriceField
+  | 'name'
+  | 'limit'
+  | 'description'
+  | 'details'
+  | 'visibility';
 
 const PRICE_FIELDS: ReadonlySet<TicketTierFormField> = new Set([
   'price',
@@ -93,6 +105,11 @@ export class EventTicketTierFormComponent {
   readonly nameSuggestions = input<readonly string[]>([]);
   /** Event capacity, for limit warnings. Null when unknown or invalid. */
   readonly totalTickets = input<number | null>(null);
+  /**
+   * The event's visibility as picked in the editor right now, saved or not,
+   * so the visibility copy says what each choice does on this event.
+   */
+  readonly eventVisibility = input<EventVisibility>('private');
   /** Fields the organizer has left, whose errors may show. */
   readonly touched = input<ReadonlySet<TicketTierFormField>>(new Set());
   /** Show errors on every field: a save was tried, or the tier was left. */
@@ -137,7 +154,25 @@ export class EventTicketTierFormComponent {
       detailsCount: `${base}-details-count`,
       limitWarning: `${base}-limit-warning`,
       error: `${base}-error`,
+      visibility: `${base}-visibility`,
+      visibilityContext: `${base}-visibility-context`,
     };
+  });
+
+  protected readonly visibilityChoices = computed(() =>
+    ticketTierVisibilityChoices(this.eventVisibility()),
+  );
+  protected readonly visibilityContext = computed(() =>
+    ticketTierVisibilityContext(this.eventVisibility()),
+  );
+  /** Tickets already sold stay valid when a tier is narrowed after sales. */
+  protected readonly visibilitySoldNote = computed(() => {
+    const sold = this.soldCount();
+    if (sold === null || sold === 0) return null;
+    if (!doesTicketTierNarrowEvent(this.eventVisibility(), this.tier())) {
+      return null;
+    }
+    return `the ${sold === 1 ? 'ticket' : `${sold} tickets`} already sold stay${sold === 1 ? 's' : ''} valid.`;
   });
 
   protected readonly showSuggestions = computed(
@@ -296,6 +331,11 @@ export class EventTicketTierFormComponent {
             price: tier.price.trim() === '' ? tier.minPrice : tier.price,
           },
     );
+  }
+
+  protected setVisibility(visibility: TicketTierVisibility): void {
+    if (this.tier().visibility === visibility) return;
+    this.patch({visibility});
   }
 
   protected revealDetails(): void {

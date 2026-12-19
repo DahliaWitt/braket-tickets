@@ -16,6 +16,7 @@ import {
   type TicketTierPricing,
   type TicketTierTemplate,
   type TicketTierValidationError,
+  type TicketTierVisibility,
 } from '@shared/domain/ticket-tier';
 
 /**
@@ -228,12 +229,22 @@ export interface TicketTierDraft {
   limit: string;
   /** The organizer stopped sales of this tier. Saved only when true. */
   salesStopped: boolean;
+  /**
+   * Who the tier is for. `public` follows the event and is never sent, so a
+   * tier that follows its event saves no narrowing.
+   */
+  visibility: TicketTierVisibility;
 }
 
 /** Text fields of a draft the tier list edits in place. */
 export type TicketTierDraftTextField = Exclude<
   keyof TicketTierDraft,
-  'key' | 'id' | 'pricingKind' | 'showDescription' | 'salesStopped'
+  | 'key'
+  | 'id'
+  | 'pricingKind'
+  | 'showDescription'
+  | 'salesStopped'
+  | 'visibility'
 >;
 
 let ticketTierDraftKeySeq = 0;
@@ -276,6 +287,7 @@ export function ticketTierToDraft(
         : '',
     limit: tier.limit !== undefined ? String(tier.limit) : '',
     salesStopped: tier.salesStopped === true,
+    visibility: tier.visibility ?? 'public',
   };
 }
 
@@ -303,6 +315,7 @@ export function createBlankTicketTierDraft(): TicketTierDraft {
     defaultPrice: '',
     limit: '',
     salesStopped: false,
+    visibility: 'public',
   };
 }
 
@@ -335,6 +348,7 @@ function ticketTierDraftSignature(draft: TicketTierDraft): string {
     draft.pricingKind === 'fixed' ? '' : draft.defaultPrice,
     draft.limit,
     draft.salesStopped,
+    draft.visibility,
   ]);
 }
 
@@ -478,7 +492,15 @@ function parseTicketTierLimit(
 const TIER_ERROR_FIELD_ORDER: Record<
   TicketTierValidationError['field'],
   number
-> = {tiers: 0, name: 1, pricing: 2, limit: 3, description: 4, details: 5};
+> = {
+  tiers: 0,
+  name: 1,
+  pricing: 2,
+  limit: 3,
+  description: 4,
+  details: 5,
+  visibility: 6,
+};
 
 function isEarlierTierError(
   a: TicketTierValidationError,
@@ -535,6 +557,7 @@ export function resolveTicketTierDrafts(
         ? {limit: limit.limit}
         : {}),
       ...(draft.salesStopped ? {salesStopped: true} : {}),
+      ...(draft.visibility !== 'public' ? {visibility: draft.visibility} : {}),
     };
   });
 
@@ -724,6 +747,9 @@ export function toPreviewTicketTiers(
         pricing,
         ...(limit !== null ? {limit} : {}),
         ...(draft.salesStopped ? {salesStopped: true} : {}),
+        ...(draft.visibility !== 'public'
+          ? {visibility: draft.visibility}
+          : {}),
       },
     };
   });

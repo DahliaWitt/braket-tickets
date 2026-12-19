@@ -3,8 +3,13 @@ import {
   Component,
   computed,
   input,
+  model,
   output,
 } from '@angular/core';
+import {
+  EVENT_VISIBILITY,
+  type EventVisibility,
+} from '@shared/domain/event-visibility';
 import {
   getTicketTierStartingCents,
   type TicketTierInput,
@@ -15,7 +20,15 @@ import {
   getTierAmountSlider,
 } from '@/features/tickets/components/checkout-sidebar/tier-amount-slider';
 import {BraTicketTierOptionComponent} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component';
+import {
+  BraSegmentedControlComponent,
+  type BraSegmentedOption,
+} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {type EditableEvent} from '@/core/models/event.types';
+import {
+  ticketTierAccessFor,
+  type BuyerPreviewAudience,
+} from '../ticket-tiers-editor/ticket-tier-visibility';
 
 export interface BuyerPreviewTier {
   /** Draft key; the editor opens this tier when the card is clicked. */
@@ -25,6 +38,19 @@ export interface BuyerPreviewTier {
 
 /** Sold counts by saved tier id; a null count is not known yet. */
 export type BuyerPreviewTierStats = EditableEvent['ticketTierStats'];
+
+const AUDIENCE_OPTIONS: readonly BraSegmentedOption<BuyerPreviewAudience>[] = [
+  {
+    value: 'vetted',
+    label: 'vetted user',
+    testId: 'buyer-preview-audience-vetted',
+  },
+  {
+    value: 'unvetted',
+    label: 'not vetted',
+    testId: 'buyer-preview-audience-unvetted',
+  },
+];
 
 const USD = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -54,9 +80,25 @@ export function startingThumbPercent(tier: TicketTierInput): number {
 @Component({
   selector: 'app-event-buyer-preview',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BraTicketTierOptionComponent],
+  imports: [BraSegmentedControlComponent, BraTicketTierOptionComponent],
   host: {class: 'block'},
   template: `
+    <div
+      class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+    >
+      <span
+        aria-hidden="true"
+        class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
+        >preview as</span
+      >
+      <bra-segmented-control
+        data-testid="buyer-preview-audience"
+        [options]="audienceOptions"
+        [value]="audience()"
+        (valueChange)="setAudience($event)"
+        ariaLabel="preview as"
+      />
+    </div>
     <div
       class="rounded-sm border border-border bg-background p-5"
       data-testid="buyer-preview"
@@ -78,10 +120,12 @@ export function startingThumbPercent(tier: TicketTierInput): number {
           <bra-ticket-tier-option
             testIdPrefix="buyer-preview-tier"
             [attr.data-key]="option.key"
+            [attr.data-vetted-access]="option.vettedAccess"
             [tier]="option.tier"
             [selected]="option.selected"
             [soldOut]="option.soldOut"
             [salesStopped]="option.salesStopped"
+            [vettedAccess]="option.vettedAccess"
             [activatableWhenUnavailable]="true"
             (selectTier)="openTier.emit(option.key)"
           >
@@ -112,7 +156,12 @@ export function startingThumbPercent(tier: TicketTierInput): number {
             }
           </bra-ticket-tier-option>
         } @empty {
-          <p class="font-mono text-2xs text-muted-foreground">no tiers yet.</p>
+          <p
+            class="font-mono text-2xs text-muted-foreground"
+            data-testid="buyer-preview-empty"
+          >
+            {{ emptyText() }}
+          </p>
         }
       </div>
       <div
@@ -126,6 +175,14 @@ export function startingThumbPercent(tier: TicketTierInput): number {
         >
       </div>
     </div>
+    @if (audienceNote(); as note) {
+      <p
+        class="mt-2.5 font-mono text-2xs text-foreground"
+        data-testid="buyer-preview-audience-note"
+      >
+        {{ note }}
+      </p>
+    }
     @if (hint()) {
       <p class="mt-2.5 font-mono text-2xs text-muted-foreground">
         {{ hint() }}
@@ -149,10 +206,15 @@ export class EventBuyerPreviewComponent {
   /** Sold counts keyed by saved tier id, for the sold-out state. */
   readonly tierStats = input<BuyerPreviewTierStats>({});
   readonly hint = input('');
+  /** The event's visibility as picked in the editor, saved or not. */
+  readonly eventVisibility = input<EventVisibility>(EVENT_VISIBILITY.PUBLIC);
+  /** Who the preview stands in for. */
+  readonly audience = model<BuyerPreviewAudience>('vetted');
 
   /** Emits the draft key of the tier the organizer clicked. */
   readonly openTier = output<string>();
 
+  protected readonly audienceOptions = AUDIENCE_OPTIONS;
   protected readonly startingCents = getTicketTierStartingCents;
   protected readonly startingThumbPercent = startingThumbPercent;
 
@@ -160,17 +222,48 @@ export class EventBuyerPreviewComponent {
     () => this.eventTitle().trim() || 'untitled event',
   );
 
-  private readonly availability = computed(() =>
-    this.tiers().map(({key, tier}) => {
-      const sold = tier.id ? (this.tierStats()[tier.id]?.soldCount ?? 0) : 0;
-      return {
-        key,
-        tier,
-        salesStopped: tier.salesStopped === true,
-        soldOut: tier.limit !== undefined && sold >= tier.limit,
-      };
-    }),
+  /** People who are not vetted never see a private event at all. */
+  private readonly eventHidden = computed(
+    () =>
+      this.audience() === 'unvetted' &&
+      this.eventVisibility() === EVENT_VISIBILITY.PRIVATE,
   );
+
+  private readonly withAccess = computed(() =>
+    this.tiers().map(({key, tier}) => ({
+      key,
+      tier,
+      access: ticketTierAccessFor(
+        this.audience(),
+        this.eventVisibility(),
+        tier,
+      ),
+    })),
+  );
+
+  /** Tiers this audience does not see, by name. */
+  private readonly hiddenNames = computed(() =>
+    this.withAccess()
+      .filter((option) => option.access === 'hidden')
+      .map((option) => option.tier.name),
+  );
+
+  private readonly availability = computed(() => {
+    if (this.eventHidden()) return [];
+    return this.withAccess().flatMap(({key, tier, access}) => {
+      if (access === 'hidden') return [];
+      const sold = tier.id ? (this.tierStats()[tier.id]?.soldCount ?? 0) : 0;
+      return [
+        {
+          key,
+          tier,
+          vettedAccess: access,
+          salesStopped: tier.salesStopped === true,
+          soldOut: tier.limit !== undefined && sold >= tier.limit,
+        },
+      ];
+    });
+  });
 
   /**
    * The open tier, or, with none open, the first one a buyer could pick (as
@@ -181,8 +274,12 @@ export class EventBuyerPreviewComponent {
     const key = this.selectedKey();
     if (key !== null && tiers.some((option) => option.key === key)) return key;
     return (
-      tiers.find((option) => !option.salesStopped && !option.soldOut)?.key ??
-      null
+      tiers.find(
+        (option) =>
+          !option.salesStopped &&
+          !option.soldOut &&
+          option.vettedAccess !== 'locked',
+      )?.key ?? null
     );
   });
 
@@ -200,10 +297,48 @@ export class EventBuyerPreviewComponent {
 
   protected readonly total = computed(() => {
     const selected = this.options().find((option) => option.selected);
+    // A locked tier shows, but this audience cannot buy it.
     return this.formatCents(
-      selected ? getTicketTierStartingCents(selected.tier.pricing) : 0,
+      selected && selected.vettedAccess !== 'locked'
+        ? getTicketTierStartingCents(selected.tier.pricing)
+        : 0,
     );
   });
+
+  protected readonly emptyText = computed(() => {
+    if (this.eventHidden()) {
+      return 'people who are not vetted cannot see this event at all.';
+    }
+    return this.tiers().length === 0
+      ? 'no tiers yet.'
+      : 'no tiers for people who are not vetted.';
+  });
+
+  /** What this audience misses, said in words so it does not rest on the cards alone. */
+  protected readonly audienceNote = computed(() => {
+    if (this.audience() !== 'unvetted' || this.eventHidden()) return null;
+    const notes: string[] = [];
+    if (this.eventVisibility() === EVENT_VISIBILITY.PUBLIC_VIEWABLE) {
+      notes.push(
+        'people who are not vetted can see this event but cannot buy any tier.',
+      );
+    } else if (
+      this.availability().some((option) => option.vettedAccess === 'locked')
+    ) {
+      notes.push(
+        'they see a publicly viewable tier but cannot buy it until they are vetted.',
+      );
+    }
+    const hidden = this.hiddenNames();
+    if (hidden.length > 0) {
+      notes.push(`hidden from them: ${hidden.join(', ')}.`);
+    }
+    return notes.length > 0 ? notes.join(' ') : null;
+  });
+
+  protected setAudience(audience: BuyerPreviewAudience | null): void {
+    if (audience !== null) this.audience.set(audience);
+  }
 
   protected formatCents(cents: number): string {
     return USD.format(cents / 100);

@@ -1,7 +1,11 @@
 import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {ZardAccordionItemHarness} from '@ui/components/composites/accordion/accordion.component.harness';
-import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
+import {
+  EventTicketTierFormHarness,
+  type TicketTierVisibilityValue,
+} from './ticket-tier-form.component.harness';
+import {TicketTierVisibilityWarningsHarness} from './ticket-tier-visibility-warnings.component.harness';
 
 async function isButtonDisabled(button: TestElement): Promise<boolean> {
   return (
@@ -38,6 +42,9 @@ export class EventTicketTierRowHarness extends ComponentHarness {
   );
   private readonly rowError = this.locatorForOptional(
     '[data-testid="ticket-tier-row-error"]',
+  );
+  private readonly rowVisibility = this.locatorForOptional(
+    '[data-testid="ticket-tier-row-visibility"]',
   );
 
   /** Draft key of this tier (its saved id, or a client key for new tiers). */
@@ -95,6 +102,34 @@ export class EventTicketTierRowHarness extends ComponentHarness {
   /** Header sold line: "86 sold", "20 of 20 sold", "sales stopped, 12 sold". */
   async getRowSoldText(): Promise<string> {
     return (await (await this.rowSold()).text()).trim();
+  }
+
+  /**
+   * Header visibility marker, read without opening the row: its visible text
+   * ("only vetted can buy"), its full text as read aloud, and whether the
+   * setting is in effect on this event. Null for a tier that follows the event.
+   */
+  async getVisibilityMarker(): Promise<{
+    text: string;
+    spoken: string;
+    active: boolean;
+  } | null> {
+    const marker = await this.rowVisibility();
+    if (!marker) return null;
+    const spoken = (await marker.text()).trim().replace(/\s+/g, ' ');
+    return {
+      text: spoken.replace(/^visibility:\s*/, ''),
+      spoken,
+      active: (await marker.getAttribute('data-active')) === 'true',
+    };
+  }
+
+  async getVisibility(): Promise<TicketTierVisibilityValue | null> {
+    return (await this.form()).getVisibility();
+  }
+
+  async setVisibility(value: TicketTierVisibilityValue): Promise<void> {
+    await (await this.form()).setVisibility(value);
   }
 
   /** Whether a closed row shows that the tier has a validation problem. */
@@ -433,6 +468,13 @@ export class EventTicketTiersEditorHarness extends ComponentHarness {
   async getCapacityWarning(): Promise<string | null> {
     const el = await this.capacityWarning();
     return el ? (await el.text()).trim() : null;
+  }
+
+  /** Tier visibility warnings under the list, as `{id, text}`. */
+  async getVisibilityWarnings(): Promise<{id: string | null; text: string}[]> {
+    return (
+      await this.locatorFor(TicketTierVisibilityWarningsHarness)()
+    ).getWarnings();
   }
 
   /** List-level validation message (for example, too many tiers). */

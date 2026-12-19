@@ -1,5 +1,6 @@
 import {type EventVisibility} from '@shared/domain/event-visibility';
 import {type EventFormModel} from './event-editor.form-model';
+import {countNarrowingTicketTiers} from './ticket-tiers-editor/ticket-tier-visibility';
 
 /**
  * The editor's collapsible sections, in page order, and the pure helpers that
@@ -54,13 +55,23 @@ export function detailsSummary(
   return parts.length > 0 ? parts.join(', ') : 'not filled in yet';
 }
 
+/**
+ * "3 tiers, 150 tickets total". When tiers keep people who are not vetted
+ * out beyond what the event already does, "1 vetted-only" follows the count.
+ */
 export function ticketsSummary(
-  tierCount: number,
-  totalTickets: string,
+  tiers: Parameters<typeof countNarrowingTicketTiers>[1],
+  model: Pick<EventFormModel, 'totalTickets' | 'visibility'>,
 ): string {
-  const tiers = `${tierCount} ${tierCount === 1 ? 'tier' : 'tiers'}`;
-  const total = totalTickets.trim();
-  return total === '' ? tiers : `${tiers}, ${total} tickets total`;
+  const count = `${tiers.length} ${tiers.length === 1 ? 'tier' : 'tiers'}`;
+  const vettedOnly = countNarrowingTicketTiers(model.visibility, tiers);
+  const total = model.totalTickets.trim();
+  const parts = [
+    count,
+    vettedOnly > 0 ? `${vettedOnly} vetted-only` : '',
+    total === '' ? '' : `${total} tickets total`,
+  ];
+  return parts.filter((part) => part !== '').join(', ');
 }
 
 const VISIBILITY_SUMMARY: Record<EventVisibility, string> = {

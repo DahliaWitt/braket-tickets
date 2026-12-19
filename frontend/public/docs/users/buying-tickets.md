@@ -14,7 +14,7 @@ access: public
 Browse the Events page to see what's coming up. What you can see depends on your access:
 
 - **Public events** are visible to everyone, even if you're not signed in.
-- **Public (viewable)** events are visible to everyone, but only vetted members can buy tickets.
+- **Publicly viewable** events are visible to everyone, but only vetted members can buy tickets.
 - **Private events** only show up if you're vetted into the hosting community.
 
 If you don't see many events, you might need to [get vetted](./vetting.md) into a community first.
@@ -22,6 +22,8 @@ If you don't see many events, you might need to [get vetted](./vetting.md) into 
 ## Choose your tickets
 
 Once you open an event, you'll see the available ticket tiers and pricing. Some events use sliding scale pricing, so you can pay what feels right within the range the organizer set.
+
+Some tiers are just for vetted members of the hosting community. If you're not vetted, you might see a tier marked as vetted only that you can't pick, and some members-only tiers won't show up for you at all. [Getting vetted](./vetting.md) opens them up.
 
 Pick your tier, set the quantity (up to the per-person limit), and head to checkout.
 

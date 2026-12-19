@@ -8,6 +8,7 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it} from 'vitest';
 import {type TicketTierValidationError} from '@shared/domain/ticket-tier';
+import {type EventVisibility} from '@shared/domain/event-visibility';
 import {
   createBlankTicketTierDraft,
   type TicketTierDraft,
@@ -31,6 +32,7 @@ import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
       [deleteBlockedReason]="deleteBlockedReason()"
       [nameSuggestions]="suggestions"
       [totalTickets]="totalTickets()"
+      [eventVisibility]="eventVisibility()"
       [touched]="touched()"
       [revealErrors]="revealErrors()"
       inputClasses="input"
@@ -54,6 +56,7 @@ class HostComponent {
   readonly canDelete = signal(false);
   readonly deleteBlockedReason = signal<string | null>(null);
   readonly totalTickets = signal<number | null>(100);
+  readonly eventVisibility = signal<EventVisibility>('public');
   readonly touched = signal<ReadonlySet<TicketTierFormField>>(new Set());
   readonly revealErrors = signal(false);
   readonly suggestions = ['General', 'Door'];
@@ -404,6 +407,119 @@ describe('EventTicketTierFormComponent', () => {
     it('emits done', async () => {
       await form.done();
       expect(host.doneCount).toBe(1);
+    });
+  });
+
+  describe('visibility', () => {
+    const VETTED = 'signed-in vetted users';
+
+    it('defaults to following the event and offers three choices', async () => {
+      const choices = await form.getVisibilityChoices();
+      expect(choices.map((choice) => choice.label)).toEqual([
+        'follows the event',
+        'publicly viewable',
+        'private',
+      ]);
+      expect(await form.getVisibility()).toBe('public');
+      expect(host.tier().visibility).toBe('public');
+    });
+
+    it('emits each choice and shows it checked', async () => {
+      for (const value of ['public_viewable', 'private', 'public'] as const) {
+        await form.setVisibility(value);
+        expect(host.tier().visibility).toBe(value);
+        expect(await form.getVisibility()).toBe(value);
+      }
+    });
+
+    it('says who views and buys each choice on a public event', async () => {
+      const choices = await form.getVisibilityChoices();
+      expect(choices.map((choice) => choice.audience)).toEqual([
+        'view: anyone buy: anyone',
+        `view: anyone buy: ${VETTED}`,
+        `view: ${VETTED} buy: ${VETTED}`,
+      ]);
+      expect(choices.every((choice) => choice.inactiveNote === null)).toBe(
+        true,
+      );
+      expect(await form.getVisibilityContext()).toBe(
+        'this event is public: anyone sees it and anyone can buy, guests included. publicly viewable lets only vetted users buy this tier; private also hides it from everyone else.',
+      );
+    });
+
+    it('on a publicly viewable event, says publicly viewable changes nothing', async () => {
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      const choices = await form.getVisibilityChoices();
+      expect(choices.map((choice) => choice.inactiveNote)).toEqual([
+        null,
+        'no effect: the event is already publicly viewable.',
+        null,
+      ]);
+      expect(choices[0].audience).toBe(`view: anyone buy: ${VETTED}`);
+      expect(await form.getVisibilityContext()).toBe(
+        'this event is publicly viewable: anyone sees it, only signed-in vetted users buy. publicly viewable changes nothing for this tier; private hides it from everyone who is not vetted.',
+      );
+    });
+
+    it('on a private event, says the setting changes nothing yet but still takes it', async () => {
+      host.eventVisibility.set('private');
+      await fixture.whenStable();
+      const choices = await form.getVisibilityChoices();
+      expect(choices.map((choice) => choice.inactiveNote !== null)).toEqual([
+        false,
+        true,
+        true,
+      ]);
+      expect(
+        choices.every(
+          (choice) => choice.audience === `view: ${VETTED} buy: ${VETTED}`,
+        ),
+      ).toBe(true);
+      expect(await form.getVisibilityContext()).toContain(
+        'a setting here changes nothing for now; it is saved and applies if you make the event publicly viewable or public under who can buy.',
+      );
+
+      await form.setVisibility('private');
+      expect(host.tier().visibility).toBe('private');
+    });
+
+    it('updates its copy live when the event visibility changes', async () => {
+      await form.setVisibility('public_viewable');
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      expect(
+        (await form.getVisibilityChoices())[1].inactiveNote,
+      ).not.toBeNull();
+      host.eventVisibility.set('public');
+      await fixture.whenStable();
+      expect((await form.getVisibilityChoices())[1].inactiveNote).toBeNull();
+      expect(await form.getVisibility()).toBe('public_viewable');
+    });
+
+    it('notes that tickets already sold stay valid once a sold tier is narrowed', async () => {
+      expect(await form.getVisibilityContext()).not.toContain('already sold');
+      await form.setVisibility('private');
+      expect(await form.getVisibilityContext()).toContain(
+        'the 12 tickets already sold stay valid.',
+      );
+      host.soldCount.set(1);
+      await fixture.whenStable();
+      expect(await form.getVisibilityContext()).toContain(
+        'the ticket already sold stays valid.',
+      );
+      host.eventVisibility.set('private');
+      await fixture.whenStable();
+      expect(await form.getVisibilityContext()).not.toContain('already sold');
+    });
+
+    it('is a labelled radio group, described by the event context', async () => {
+      const a11y = await form.getVisibilityGroupA11y();
+      expect(a11y.name).toBe('Supporter visibility');
+      expect(a11y.description).toContain('this event is public');
+      expect(a11y.radioNames).toHaveLength(3);
+      expect(new Set(a11y.radioNames).size).toBe(1);
+      expect(a11y.radiosDescribed).toBe(true);
     });
   });
 });

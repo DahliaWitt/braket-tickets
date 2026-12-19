@@ -475,6 +475,7 @@
                   [hasUnsavedChanges]="ticketTiersChanged()"
                   [saveAttempted]="submitted()"
                   [totalTickets]="eventModel().totalTickets"
+                  [eventVisibility]="eventModel().visibility"
                   [inputClasses]="inputClasses"
                   [errorClasses]="errorClasses"
                 />
@@ -637,6 +638,11 @@
                   </label>
                 </fieldset>
 
+                <app-ticket-tier-visibility-warnings
+                  [eventVisibility]="eventModel().visibility"
+                  [tiers]="ticketTiers()"
+                />
+
                 @if (eventModel().visibility !== EVENT_VISIBILITY.PRIVATE) {
                   <div
                     data-testid="visibility-info-banner"
@@ -653,7 +659,8 @@
                       } @else {
                         This event will be visible to everyone, including users
                         who are not logged in. Community vetting will not be
-                        required to purchase tickets.
+                        required to purchase tickets, except in tiers you limit
+                        to vetted users.
                       }
                     </p>
                   </div>
@@ -789,6 +796,8 @@
           [selectedKey]="openTierKey()"
           [eventTitle]="eventModel().title"
           [tierStats]="tierStats()"
+          [eventVisibility]="eventModel().visibility"
+          [(audience)]="previewAudience"
           hint="click a tier to open it in the editor."
           (openTier)="openTier($event)"
         />
@@ -804,6 +813,8 @@
       [selectedKey]="openTierKey()"
       [eventTitle]="eventModel().title"
       [tierStats]="tierStats()"
+      [eventVisibility]="eventModel().visibility"
+      [(audience)]="previewAudience"
       hint="tap a tier to open it in the editor."
       (openTier)="openTierFromSheet($event)"
     />

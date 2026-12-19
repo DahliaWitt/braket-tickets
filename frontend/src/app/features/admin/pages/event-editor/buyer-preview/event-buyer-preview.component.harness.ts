@@ -1,5 +1,10 @@
 import {ComponentHarness} from '@angular/cdk/testing';
 import {BraTicketTierOptionHarness} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component.harness';
+import {BraSegmentedControlHarness} from '@ui/components/primitives/segmented-control/segmented-control.component.harness';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
+
+/** Who the preview stands in for, by the switch's labels. */
+export type BuyerPreviewAudienceLabel = 'vetted user' | 'not vetted';
 
 export class EventBuyerPreviewHarness extends ComponentHarness {
   static hostSelector = 'app-event-buyer-preview';
@@ -13,6 +18,62 @@ export class EventBuyerPreviewHarness extends ComponentHarness {
   private readonly amount = this.locatorForOptional(
     '[data-testid="buyer-preview-amount"]',
   );
+
+  private readonly audienceSwitch = this.locatorFor(
+    BraSegmentedControlHarness.with({label: 'preview as'}),
+  );
+
+  /** Label of the audience the preview stands in for. */
+  async getAudience(): Promise<string | null> {
+    return (await this.audienceSwitch()).getSelectedLabel();
+  }
+
+  async getAudienceLabels(): Promise<string[]> {
+    return (await this.audienceSwitch()).getLabels();
+  }
+
+  async setAudience(label: BuyerPreviewAudienceLabel): Promise<void> {
+    await (await this.audienceSwitch()).select(label);
+    await waitForHarnessCondition(
+      async () => (await this.getAudience()) === label,
+      {description: `buyer preview to show ${label}`},
+    );
+  }
+
+  /** The audience switch, for keyboard checks. */
+  getAudienceSwitch(): Promise<BraSegmentedControlHarness> {
+    return this.audienceSwitch();
+  }
+
+  /**
+   * Each shown tier's vetted mark for this audience, in order: `none`,
+   * `granted` (marked vetted-only, pickable), or `locked`.
+   */
+  async getTierAccess(): Promise<{name: string; access: string | null}[]> {
+    const tiers = await this.getTiers();
+    return Promise.all(
+      tiers.map(async (tier) => ({
+        name: await tier.getName(),
+        access: await (await tier.host()).getAttribute('data-vetted-access'),
+      })),
+    );
+  }
+
+  /** Note under the preview about what this audience misses, or null. */
+  async getAudienceNote(): Promise<string | null> {
+    const note = await this.locatorForOptional(
+      '[data-testid="buyer-preview-audience-note"]',
+    )();
+    return note ? (await note.text()).trim() : null;
+  }
+
+  /** Text shown in place of an empty tier list, or null when tiers show. */
+  async getEmptyText(): Promise<string | null> {
+    const empty = await this.locatorForOptional(
+      '[data-testid="buyer-preview-empty"]',
+    )();
+    return empty ? (await empty.text()).trim() : null;
+  }
 
   getTiers(): Promise<BraTicketTierOptionHarness[]> {
     return this.locatorForAll(BraTicketTierOptionHarness)();
