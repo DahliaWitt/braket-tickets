@@ -1,7 +1,8 @@
 import {Injectable, computed, signal} from '@angular/core';
-import {injectQuery} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 
 /**
  * Tracks which community the current user is administering.
@@ -11,16 +12,21 @@ import type {Id} from '@convex/_generated/dataModel';
  * inject(CommunityContextService) to read and update selection.
  *
  * Reactive query: listMyCommunities — auto-updates when the backend changes.
+ * It subscribes only while Convex has accepted the auth token, and
+ * `selectedCommunityId` is null otherwise, so every shell query keyed on the
+ * selection skips instead of running with no identity.
  * Auto-selection: if exactly one community exists, it is selected without user
  * interaction. If multiple exist, the first is pre-selected until the user
  * explicitly calls selectCommunity().
  */
 @Injectable()
 export class CommunityContextService {
+  private readonly convexAuthReady = injectConvexAuthReady();
+
   /** Real-time query for all communities the authenticated user can administer. */
   private readonly communitiesQuery = injectQuery(
     api.communities.admins.listMyCommunities,
-    () => ({}),
+    () => (this.convexAuthReady() ? {} : skipToken),
   );
 
   /** All administerable community IDs, or empty array while loading. */
@@ -60,10 +66,13 @@ export class CommunityContextService {
    * present in `communities()` (which already includes every organizer for
    * platform admins via `listMyCommunities`) can become active. Returns null
    * until `listMyCommunities` has loaded so child views never query an
-   * unverified or revoked organizer.
+   * unverified or revoked organizer. Also null while Convex auth is not
+   * confirmed, so downstream queries skip in the same change-detection pass
+   * that drops auth instead of waiting for `listMyCommunities` to clear.
+   * The explicit selection is kept and comes back once auth is confirmed.
    */
   readonly selectedCommunityId = computed<Id<'organizers'> | null>(() => {
-    if (!this.isLoaded()) return null;
+    if (!this.convexAuthReady() || !this.isLoaded()) return null;
     const list = this.communities();
     const explicit = this._selectedId();
     if (explicit !== null && list.includes(explicit)) return explicit;

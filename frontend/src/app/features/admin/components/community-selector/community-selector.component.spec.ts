@@ -1,3 +1,4 @@
+import {signal, type WritableSignal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {ActivatedRoute, provideRouter, Router} from '@angular/router';
@@ -9,6 +10,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {CommunityAdminDefaultService} from '@/features/admin/services/community-admin-default.service';
 import {CONVEX} from 'convex-angular';
 import type {Id} from '@convex/_generated/dataModel';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -66,6 +68,7 @@ async function setup(options: {
   pendingIds?: string[];
   userRole?: 'root_admin' | 'community_admin';
   isSelectedDefault?: boolean;
+  convexAuthReady?: WritableSignal<boolean>;
 }) {
   const activatedRouteStub = {
     snapshot: {
@@ -132,6 +135,9 @@ async function setup(options: {
       {provide: CommunityAdminDefaultService, useValue: defaultServiceMock},
       {provide: CONVEX, useValue: convexClientMock},
       {provide: ActivatedRoute, useValue: activatedRouteStub},
+      ...(options.convexAuthReady
+        ? [{provide: CONVEX_AUTH_READY, useValue: options.convexAuthReady}]
+        : []),
     ],
   }).compileComponents();
 
@@ -155,6 +161,7 @@ async function setup(options: {
     authServiceMock,
     defaultServiceMock,
     activatedRouteStub,
+    onUpdate,
   };
 }
 
@@ -388,6 +395,34 @@ describe('CommunitySelectorComponent', () => {
 
       expect(await harness.hasSetDefaultButton()).toBe(true);
     });
+  });
+
+  describe('Convex auth gate', () => {
+    const communityA = 'org-a' as Id<'organizers'>;
+    const communityB = 'org-b' as Id<'organizers'>;
+
+    it.each(['community_admin', 'root_admin'] as const)(
+      'skips name lookups until Convex confirms auth (%s)',
+      async (userRole) => {
+        const convexAuthReady = signal(false);
+        const {fixture, onUpdate} = await setup({
+          communities: [communityA, communityB],
+          selectedId: communityA,
+          hasMultiple: true,
+          userRole,
+          convexAuthReady,
+        });
+
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        convexAuthReady.set(true);
+        await fixture.whenStable();
+
+        expect(onUpdate).toHaveBeenCalledTimes(
+          userRole === 'root_admin' ? 1 : 2,
+        );
+      },
+    );
   });
 
   describe('admin-override mode', () => {

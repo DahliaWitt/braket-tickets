@@ -19,6 +19,7 @@ import {
 } from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {CommunityAdminDefaultService} from '@/features/admin/services/community-admin-default.service';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {toast} from 'ngx-sonner';
@@ -124,6 +125,7 @@ export class CommunitySelectorComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly defaults = inject(CommunityAdminDefaultService);
+  private readonly convexAuthReady = injectConvexAuthReady();
   protected readonly isSavingDefault = signal(false);
 
   /**
@@ -149,21 +151,26 @@ export class CommunitySelectorComponent {
     () => this.auth.userRole() === 'root_admin' && !this.ctx.isAdminOverride(),
   );
 
-  /** Batch source (root-admin, non-override). Skipped otherwise. */
+  /**
+   * Batch source (root-admin, non-override). Skipped otherwise, and while
+   * Convex auth is not confirmed (`communities.list.list` requires a user).
+   */
   private readonly listQuery = injectQuery(api.communities.list.list, () =>
-    this.isListMode() ? {} : skipToken,
+    this.convexAuthReady() && this.isListMode() ? {} : skipToken,
   );
 
   /**
    * Per-ID source (community admin / override). Empty (no active
-   * subscriptions) in list mode.
+   * subscriptions) in list mode and while Convex auth is not confirmed:
+   * `communities.public.get` requires a user, and `ctx.communities()` can
+   * still hold the previous list for a tick after auth drops.
    */
   private readonly nameQueries = injectQueries(() => {
     const requests: Record<
       string,
       QueryRequest<typeof api.communities.public.get>
     > = {};
-    if (!this.isListMode()) {
+    if (this.convexAuthReady() && !this.isListMode()) {
       for (const id of this.idsToResolve()) {
         requests[id] = {query: api.communities.public.get, args: {id}};
       }

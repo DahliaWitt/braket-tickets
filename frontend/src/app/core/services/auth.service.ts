@@ -1,4 +1,13 @@
-import {DestroyRef, Injectable, computed, inject, signal} from '@angular/core';
+import {
+  DestroyRef,
+  Injectable,
+  Injector,
+  computed,
+  inject,
+  signal,
+  untracked,
+  type Signal,
+} from '@angular/core';
 import {toObservable} from '@angular/core/rxjs-interop';
 import {firstValueFrom, TimeoutError} from 'rxjs';
 import {filter, timeout} from 'rxjs/operators';
@@ -28,6 +37,7 @@ import {
   isRetryableAuthBackendError,
 } from '@/core/utils/auth.utils';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {
   isCompromisedPasswordError,
@@ -148,6 +158,7 @@ export class AuthService implements ConvexAuthProvider {
   private readonly authClient = inject(AUTH_CLIENT);
   private readonly browser = inject(BrowserPlatformService);
   private readonly toast = inject(BraToastService);
+  private readonly injector = inject(Injector);
 
   private sessionSync: AuthSessionSync | null = null;
 
@@ -257,10 +268,24 @@ export class AuthService implements ConvexAuthProvider {
     this.isAuthenticated() ? (this.user()?._id ?? null) : null,
   );
 
+  /**
+   * `CONVEX_AUTH_READY` reads convex-angular's auth state, which injects this
+   * service as its `CONVEX_AUTH` provider. Injecting it in a field initializer
+   * would be a DI cycle, so resolve it on first read. `untracked` keeps the
+   * one-time resolution out of the reading consumer's dependency graph.
+   */
+  private convexAuthReadyRef: Signal<boolean> | null = null;
+  private readonly convexAuthReady = computed(() => {
+    this.convexAuthReadyRef ??= untracked(() =>
+      this.injector.get(CONVEX_AUTH_READY),
+    );
+    return this.convexAuthReadyRef();
+  });
+
   private readonly scannerStaffQuery = injectScopedQuery(
     api.communities.scanners.hasAnyAssignment,
     this.scannerStaffScope,
-    () => ({}),
+    () => (this.convexAuthReady() ? {} : skipToken),
   );
 
   /** Whether the scanner staff query is still loading. */
