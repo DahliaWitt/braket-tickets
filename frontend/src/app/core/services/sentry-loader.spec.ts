@@ -126,6 +126,29 @@ describe('sentry-loader', () => {
     expect(browserTracingIntegrationMock).toHaveBeenCalledOnce();
   });
 
+  it('tags events with the deployed release when one is configured', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+
+    await initializeSentry({
+      ...runtimeConfig,
+      sentryRelease: '0123456789abcdef0123456789abcdef01234567',
+    });
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        release: '0123456789abcdef0123456789abcdef01234567',
+      }),
+    );
+  });
+
+  it('leaves the release unset when none is configured', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock.mock.calls[0]?.[0]?.['release']).toBeUndefined();
+  });
+
   it('starts Angular route tracing through TraceService injection', async () => {
     const {initializeSentryAngularTracing} = await import('./sentry-loader');
     const router = {};

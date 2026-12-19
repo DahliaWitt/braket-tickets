@@ -48,4 +48,40 @@ describe('runtime-config', () => {
     expect(defineArgs[1]).toContain('__BRAKET_RUNTIME__=');
     expect(defineArgs[1]).toContain('"sentryEnvironment":"preview"');
   });
+
+  it.each(['preview', 'production'] as const)(
+    'tags %s builds with the SENTRY_RELEASE commit SHA',
+    (mode) => {
+      const environment = createFrontendRuntimeConfig(mode, {
+        CONVEX_URL: 'https://example.convex.cloud',
+        SENTRY_DSN: 'https://public@o0.ingest.sentry.io/1',
+        SENTRY_RELEASE: '0123456789abcdef0123456789abcdef01234567',
+      });
+
+      expect(environment.sentryRelease).toBe(
+        '0123456789abcdef0123456789abcdef01234567',
+      );
+    },
+  );
+
+  it('leaves the release out of a production build without SENTRY_RELEASE', () => {
+    const environment = createFrontendRuntimeConfig('production', {
+      CONVEX_URL: 'https://example.convex.cloud',
+      SENTRY_DSN: 'https://public@o0.ingest.sentry.io/1',
+      GITHUB_SHA: '1234567890abcdef',
+    });
+
+    expect(environment).not.toHaveProperty('sentryRelease');
+  });
+
+  it.each(['development', 'test', 'e2e'] as const)(
+    'never tags %s builds with a release',
+    (mode) => {
+      const environment = createFrontendRuntimeConfig(mode, {
+        SENTRY_RELEASE: '0123456789abcdef0123456789abcdef01234567',
+      });
+
+      expect(environment).not.toHaveProperty('sentryRelease');
+    },
+  );
 });
