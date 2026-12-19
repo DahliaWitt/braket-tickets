@@ -243,7 +243,7 @@ test.describe('Tiered Purchase Flow', () => {
       // 7. Navigate to tickets page
       const communityTicketsHarness = await goToMyTickets(page);
 
-      // 8. Verify ticket card is present with notaflof tier in the UI via harness
+      // 8. Verify ticket card is present showing the community tier by name
       await expect
         .poll(
           () => communityTicketsHarness.getTicketCardByEventTitle(eventTitle),
@@ -257,7 +257,7 @@ test.describe('Tiered Purchase Flow', () => {
         (await communityTicketsHarness.getTicketCardByEventTitle(eventTitle))!;
       await expect
         .poll(() => communityTicketCard.getTierText(), {timeout: 10000})
-        .toMatch(/notaflof/i);
+        .toMatch(/community/i);
     });
   });
 
