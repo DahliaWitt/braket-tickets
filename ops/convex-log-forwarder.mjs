@@ -12,6 +12,49 @@ const ERROR_WORD_RE =
   /(^|[^a-z0-9])(error|exception|fatal|panic|failed|failure|uncaught)([^a-z0-9]|$)/i;
 const DEFAULT_SINK = 'none';
 
+// ConvexError codes thrown for user input or user state. A spike in these is
+// a trend worth alerting on, not a bug. Anything not listed stays a bug.
+// Canonical codes: backend/convex/lib/errors.ts. Domain codes:
+// communities/management/_impl/invites.ts, lib/magic_links/redemption.ts,
+// guest_sessions/core.ts, lib/marketing_emails/address_preferences.ts,
+// lib/orders/open.ts. RATE_LIMITED stands in for the rate limiter's
+// `{kind: 'RateLimited'}` payload.
+const EXPECTED_APP_ERROR_CODES = new Set([
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'INVALID_INPUT',
+  'INVALID_STATE',
+  'CONFLICT',
+  'INVALID_TOKEN',
+  'INVITE_CANCELLED',
+  'INVITE_EXPIRED',
+  'INVITE_ALREADY_REDEEMED',
+  'EMAIL_MISMATCH',
+  'INVALID_MAGIC_LINK',
+  'MAGIC_LINK_INVALID',
+  'MAGIC_LINK_PAUSED',
+  'MAGIC_LINK_DISABLED',
+  'MAGIC_LINK_EXPIRED',
+  'MAGIC_LINK_MAXED',
+  'HELD_IN_OTHER_CHECKOUT',
+  'RATE_LIMITED',
+]);
+
+// Codes common enough across functions that one issue per code is the
+// useful trend; other codes group per function.
+const CROSS_FUNCTION_APP_ERROR_CODES = new Set([
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+]);
+
+const CONVEX_ERROR_RE = /^(?:Uncaught )?ConvexError: (.*)$/m;
+const BETTER_AUTH_RE = /\[Better Auth\]/;
+const LEADING_ISO_TIMESTAMP_RE =
+  /^(['"]?)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/;
+const SECURITY_MARKER_RE = /\[SECURITY:([A-Z0-9_]+)\]/;
+const WORKPOOL_REPORT_RE = /\{"component":"workpool","event":"report".*\}/;
+
 const recentlyForwarded = new Map();
 
 async function runForever(config) {
@@ -180,34 +223,181 @@ function normalizeEvent(parsed, rawLine) {
   // The raw JSON always contains `"error":null` which would false-positive match.
   const isConvexStructured =
     fromObject && ('kind' in fromObject || 'executionId' in fromObject);
-  const level = isConvexStructured
+  const parsedLevel = isConvexStructured
     ? normalizeConvexLevel(fromObject, logLineSummary.level)
     : normalizeLevel(levelCandidate, rawLine);
+  // True when the line said "info"/"debug" itself (console level or a
+  // logLines entry) and nothing else, such as a thrown error, raised it.
+  const isQuietStructured =
+    Boolean(isConvexStructured) &&
+    (parsedLevel === 'info' || parsedLevel === 'debug') &&
+    normalizeExplicitConvexLevel(levelCandidate) === parsedLevel;
   const rawMessage = messageCandidate ?? rawLine;
+  const classification = classifyLogEvent({
+    functionName: functionCandidate ?? '',
+    isQuietStructured,
+    level: parsedLevel,
+    message: rawMessage,
+  });
+  const {level} = classification;
   const sanitizedStructured = fromObject ? sanitize(fromObject) : undefined;
   const sanitizedRawLine = sanitizedStructured
     ? JSON.stringify(sanitizedStructured)
     : sanitize(rawLine);
-  const isErrorLike = isConvexStructured
-    ? level === 'error' ||
-      level === 'fatal' ||
-      (messageCandidate
-        ? ERROR_WORD_RE.test(messageCandidate.toLowerCase())
-        : false)
-    : level === 'error' ||
-      level === 'fatal' ||
-      ERROR_WORD_RE.test(`${rawMessage} ${rawLine}`.toLowerCase());
+  const matchesErrorWord = isConvexStructured
+    ? messageCandidate
+      ? ERROR_WORD_RE.test(messageCandidate.toLowerCase())
+      : false
+    : ERROR_WORD_RE.test(`${rawMessage} ${rawLine}`.toLowerCase());
+  const isErrorLike =
+    classification.disposition === 'forward' ||
+    (classification.disposition === 'default' &&
+      (level === 'error' || level === 'fatal' || matchesErrorWord));
 
   return {
+    fingerprint: classification.fingerprint,
     functionName: functionCandidate ?? '',
     isErrorLike,
     level,
-    message: sanitize(rawMessage).slice(0, 2000),
+    message: sanitize(classification.message).slice(0, 2000),
     rawLine: sanitizedRawLine.slice(0, 4000),
     requestId: requestIdCandidate ?? '',
     sentryTraceId: sentryTraceIdCandidate ?? '',
     structured: sanitizedStructured,
+    tags: classification.tags,
   };
+}
+
+/**
+ * Sorts one Convex log event into a bug, an expected-but-counted error, or
+ * noise. Pure: reads only its argument.
+ *
+ * - disposition 'drop': never forward (healthy INFO/DEBUG lines).
+ * - disposition 'forward': always forward (expected_rate events, workpool
+ *   reports with failures).
+ * - disposition 'default': forward when the level or wording says error.
+ *
+ * Expected events come back at level `warning` with `noise_class:
+ * expected_rate` and an explicit fingerprint, so their event count is the
+ * trend. Bugs keep their level, carry no `noise_class` tag, and use Sentry's
+ * default grouping.
+ *
+ * @param {{functionName: string, isQuietStructured: boolean, level: string, message: string}} input
+ *   `message` must be the unsanitized text: sanitizing first can break the
+ *   JSON this function parses.
+ * @returns {{disposition: 'drop' | 'forward' | 'default', level: string, message: string, tags: Record<string, string>, fingerprint?: string[]}}
+ */
+export function classifyLogEvent({
+  functionName,
+  isQuietStructured,
+  level,
+  message,
+}) {
+  const passThrough = {disposition: 'default', level, message, tags: {}};
+
+  const failedWorkpoolReport = parseFailedWorkpoolReport(message);
+  if (failedWorkpoolReport) {
+    // The workpool logs every report at INFO, failures included.
+    return {...passThrough, disposition: 'forward', level: 'error'};
+  }
+
+  if (isQuietStructured) {
+    return {...passThrough, disposition: 'drop'};
+  }
+
+  if (BETTER_AUTH_RE.test(message)) {
+    const stableMessage = message.replace(LEADING_ISO_TIMESTAMP_RE, '$1');
+    const kind = betterAuthExpectedKind(stableMessage);
+    if (!kind) {
+      return {...passThrough, message: stableMessage};
+    }
+    return expectedRate(stableMessage, 'better_auth', ['better-auth', kind]);
+  }
+
+  if (message.trim() === 'Client disconnected') {
+    return expectedRate(message, 'client_disconnected', [
+      'convex-client-disconnected',
+    ]);
+  }
+
+  const securityMarker =
+    level === 'warning' ? message.match(SECURITY_MARKER_RE)?.[1] : undefined;
+  if (securityMarker) {
+    return expectedRate(message, 'security_warning', [
+      'convex-security',
+      securityMarker,
+    ]);
+  }
+
+  const appErrorCode = parseConvexErrorCode(message);
+  if (appErrorCode && EXPECTED_APP_ERROR_CODES.has(appErrorCode)) {
+    const fingerprint = CROSS_FUNCTION_APP_ERROR_CODES.has(appErrorCode)
+      ? ['convex-app-error', appErrorCode]
+      : ['convex-app-error', appErrorCode, functionName];
+    return {
+      ...expectedRate(message, 'app_error', fingerprint),
+      tags: {
+        noise_class: 'expected_rate',
+        signal_kind: 'app_error',
+        app_error_code: appErrorCode,
+      },
+    };
+  }
+
+  return passThrough;
+}
+
+function expectedRate(message, signalKind, fingerprint) {
+  return {
+    disposition: 'forward',
+    fingerprint,
+    level: 'warning',
+    message,
+    tags: {noise_class: 'expected_rate', signal_kind: signalKind},
+  };
+}
+
+function betterAuthExpectedKind(message) {
+  if (/\]: No session found\b/.test(message)) {
+    return 'no_session';
+  }
+  if (/state_mismatch|State mismatch: verification not found/.test(message)) {
+    return 'state_mismatch';
+  }
+  return null;
+}
+
+/** Returns the ConvexError `code` (or RATE_LIMITED for the rate limiter). */
+function parseConvexErrorCode(message) {
+  const payload = message.match(CONVEX_ERROR_RE)?.[1];
+  if (!payload) {
+    return null;
+  }
+  try {
+    const data = JSON.parse(payload);
+    if (data && typeof data === 'object') {
+      if (typeof data.code === 'string') return data.code;
+      if (data.kind === 'RateLimited') return 'RATE_LIMITED';
+    }
+  } catch {
+    // Not JSON: a string payload, or a payload cut off by the log line.
+  }
+  return payload.match(/"code":"([A-Z0-9_]+)"/)?.[1] ?? null;
+}
+
+function parseFailedWorkpoolReport(message) {
+  const json = message.match(WORKPOOL_REPORT_RE)?.[0];
+  if (!json) {
+    return null;
+  }
+  try {
+    const report = JSON.parse(json);
+    return typeof report.failed === 'number' && report.failed > 0
+      ? report
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function summarizeConvexLogLines(logLines) {
@@ -288,7 +478,9 @@ async function sendToSentry(event, config) {
     level: event.level,
     logger: 'convex-log-forwarder',
     message: event.message,
+    ...(event.fingerprint ? {fingerprint: event.fingerprint} : {}),
     tags: {
+      ...event.tags,
       convex_target: config.convexLogTarget,
       ...(event.functionName ? {convex_function: event.functionName} : {}),
       ...(event.requestId ? {convex_request_id: event.requestId} : {}),
@@ -354,16 +546,18 @@ function getStringValue(...values) {
 
 function normalizeConvexLevel(obj, logLineLevel = null) {
   const explicitLevel = normalizeExplicitConvexLevel(
-    getStringValue(obj.level, obj.severity, obj.logLevel, logLineLevel),
+    getStringValue(obj.level, obj.severity, obj.logLevel),
   );
   if (explicitLevel) return explicitLevel;
-  // Convex completion logs: error field is a string when the function failed, null on success
+  // Convex completion logs: error field is a string when the function failed,
+  // null on success. It outranks the console lines the function logged first.
   if (typeof obj.error === 'string' && obj.error.trim()) return 'error';
   // Some Convex log formats use success: false
   if (obj.success === false) return 'error';
-  const httpStatusLevel = normalizeHttpStatusLevel(obj.success);
-  if (httpStatusLevel) return httpStatusLevel;
-  return 'info';
+  return (
+    higherSeverity(normalizeHttpStatusLevel(obj.success), logLineLevel) ??
+    'info'
+  );
 }
 
 function normalizeHttpStatusLevel(success) {
@@ -494,7 +688,7 @@ const isMainModule = (() => {
   return fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 })();
 
-export {normalizeEvent, sendNormalizedEvent};
+export {normalizeEvent, processLogLine, sendNormalizedEvent};
 
 if (isMainModule) {
   await runForever(buildRuntimeConfig());

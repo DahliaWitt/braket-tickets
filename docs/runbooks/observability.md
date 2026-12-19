@@ -75,6 +75,40 @@ docker logs convex-log-forwarder --since 1h
 
 The forwarder keeps a 5000-entry in-memory dedup cache. A restart clears that cache, so the configured sink can receive a short spike of repeated errors after the service comes back.
 
+### Read forwarded events by class
+
+`classifyLogEvent()` in [`ops/convex-log-forwarder.mjs`](../../ops/convex-log-forwarder.mjs) sorts each Convex log event into one of three classes. Sentry alerts key off the tags below, so do not rename them.
+
+| Class         | What it covers                                                                                                                                                                                                                                  | Level             | Tags and grouping                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------- |
+| Bug           | Non-`ConvexError` throws, timeouts, HTTP 5xx, `logger.error` lines, `ConvexError` codes not on the allowlist (for example `AUTH_IDENTITY_COLLISION`, `CONFIGURATION_ERROR`), unknown `[Better Auth]` errors, workpool reports with `failed > 0` | `error` / `fatal` | No `noise_class` tag. Sentry's default grouping                                    |
+| Expected rate | Allowlisted `ConvexError` codes, Better Auth `No session found` and state mismatches, `Client disconnected`, `[SECURITY:*]` warnings                                                                                                            | `warning`         | `noise_class:expected_rate`, `signal_kind`, `app_error_code`. Explicit fingerprint |
+| Dropped       | Structured lines logged at INFO or DEBUG, even when they contain words like "failed" (for example a healthy workpool report or `payment_intent.payment_failed`). A workpool report with failures is the one exception and is forwarded as a bug | not sent          | None                                                                               |
+
+Expected-rate events are kept, not dropped: each one counts toward a stable issue, so a spike in `UNAUTHENTICATED` (an attack or an auth regression) shows up as a jump in that issue's event count.
+
+The allowlist is `EXPECTED_APP_ERROR_CODES` in the same file. Any code not on it stays a bug. Add a code only when user input or user state causes it.
+
+`signal_kind` values and fingerprints:
+
+| `signal_kind`         | Source                                                          | Fingerprint                                                                                                                               |
+| --------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_error`           | `ConvexError` with an allowlisted `code` (`app_error_code` tag) | `UNAUTHENTICATED`, `FORBIDDEN`: `['convex-app-error', code]` (one issue across functions). Others: `['convex-app-error', code, function]` |
+| `better_auth`         | `[Better Auth]: No session found`, `state_mismatch`             | `['better-auth', 'no_session' \| 'state_mismatch']`                                                                                       |
+| `client_disconnected` | `Client disconnected` completions                               | `['convex-client-disconnected']`                                                                                                          |
+| `security_warning`    | WARN lines carrying `[SECURITY:<MARKER>]`                       | `['convex-security', marker]`                                                                                                             |
+
+Rate limiter rejections (`ConvexError` with `kind: 'RateLimited'`) are reported as `app_error_code:RATE_LIMITED`. The forwarder strips the leading ISO timestamp from `[Better Auth]` messages, and `shared/log-sanitizer.mjs` redacts OAuth `state` values, so those issues keep one title.
+
+Sentry issue search queries (project `community`):
+
+- Bugs only: `logger:convex-log-forwarder !has:noise_class`
+- Expected-rate trends: `noise_class:expected_rate`
+- One code: `noise_class:expected_rate app_error_code:UNAUTHENTICATED`
+- One kind: `signal_kind:security_warning`
+
+The `convex_function` tag stays on every event, so open the cross-function `UNAUTHENTICATED` issue's tag breakdown to see which functions threw it.
+
 ---
 
 ## Restore backups
