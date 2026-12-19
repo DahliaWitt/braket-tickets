@@ -231,8 +231,26 @@ describe('getBuyerPricingSummary', () => {
         }),
       ).toMatchObject({
         primaryText: '$25',
-        secondaryText: '+1 more tier',
+        secondaryText: undefined,
+        ariaLabel: '$25 ticket price',
         unitAmountCents: 2500,
+      });
+    });
+
+    it('counts only tiers a buyer can still pick as more tiers available', () => {
+      expect(
+        getBuyerPricingSummary({
+          ticketTiers: [
+            {id: 'early', ...fixed(1000)},
+            {id: 'door', ...fixed(2500)},
+            {id: 'patron', ...fixed(5000)},
+          ],
+          soldOutTierIds: ['early'],
+        }),
+      ).toMatchObject({
+        primaryText: '$25',
+        secondaryText: '+1 more tier',
+        ariaLabel: '$25 ticket price, 1 more tier available',
       });
     });
 

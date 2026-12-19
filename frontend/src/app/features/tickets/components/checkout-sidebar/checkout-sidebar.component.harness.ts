@@ -368,6 +368,17 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     await button.click();
   }
 
+  async isGuestEmailContinueDisabled(): Promise<boolean> {
+    const button = await this._guestSidebarContinue();
+    if (!button) throw new Error('Guest sidebar continue button not found');
+    // ZardButton reflects zDisabled via the data-disabled host attribute.
+    return (await button.getAttribute('data-disabled')) !== null;
+  }
+
+  async isGuestEmailFormVisible(): Promise<boolean> {
+    return (await this._guestEmailInput()) !== null;
+  }
+
   async getCheckoutVettingSignInHref(): Promise<string | null> {
     const link = await this._checkoutVettingSignIn();
     return link ? link.getAttribute('href') : null;

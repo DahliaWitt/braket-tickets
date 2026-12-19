@@ -74,6 +74,31 @@ export function withTicketTierCountDelta(
 }
 
 /**
+ * The inventory counts as they would be once these orders' primary holds are
+ * released, with the arithmetic `releaseOpenOrder` uses. Resale orders hold
+ * no primary inventory and are skipped.
+ */
+export function withPrimaryHoldsReleased<T extends InventoryCounts>(
+  inventory: T,
+  orders: ReadonlyArray<
+    Pick<Doc<'ticket_orders'>, 'kind' | 'tier' | 'quantity'>
+  >,
+): T {
+  let released = inventory;
+  for (const order of orders) {
+    if (order.kind !== 'primary') continue;
+    released = {
+      ...released,
+      heldCount: Math.max(0, released.heldCount - order.quantity),
+      tierCounts: withTicketTierCountDelta(released, order.tier, {
+        held: -order.quantity,
+      }),
+    };
+  }
+  return released;
+}
+
+/**
  * Tickets a tier can still sell under its own limit, or `null` when the tier
  * has no limit. Ignores event capacity.
  */

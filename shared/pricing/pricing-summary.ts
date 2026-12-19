@@ -212,7 +212,11 @@ export function getBuyerPricingSummary(
     };
   }
 
-  const otherTierCount = Math.max(0, onSaleTiers.length - 1);
+  // Only tiers a buyer can still pick count as "more tiers available".
+  const otherTierCount = onSaleTiers.filter(
+    (tier) =>
+      tier !== headlineTier && (tier.id === undefined || !soldOut.has(tier.id)),
+  ).length;
   const secondaryText =
     otherTierCount === 0
       ? undefined

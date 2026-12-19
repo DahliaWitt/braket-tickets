@@ -1,6 +1,5 @@
 import {
   computed,
-  DestroyRef,
   effect,
   inject,
   Injectable,
@@ -16,10 +15,17 @@ import {
   getTicketTierMaxCents,
   getTicketTierMinCents,
   getTicketTierStartingCents,
+  MIN_STRIPE_CHARGE_CENTS,
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
 
+/**
+ * Availability from the server. The server already counts the buyer's own
+ * open orders on the event as released (their next checkout releases them),
+ * so a hold the buyer left behind never blocks them and the store uses these
+ * values as they are.
+ */
 interface CheckoutSources {
   event: Signal<EventDetail | null>;
   remainingTickets: Signal<number | null>;
@@ -44,24 +50,6 @@ interface CheckoutSources {
 }
 
 /**
- * A ticket hold the buyer's own checkout opened on the server. It keeps
- * counting against availability until it expires (30 minutes plus grace),
- * even after the buyer closes checkout, but the server hands it back to the
- * same buyer or releases it when they open a new checkout. So for this buyer
- * it never blocks a purchase.
- */
-interface OwnHold {
-  readonly eventId: string;
-  /** Signed-in buyer who opened it; `null` for a guest. */
-  readonly ownerUserId: string | null;
-  readonly tierId: TicketTierId;
-  readonly quantity: number;
-  readonly isResale: boolean;
-  /** When the server stops holding it, in epoch milliseconds. */
-  readonly expiresAt: number;
-}
-
-/**
  * One attempt to create a checkout session. Hand it back to
  * {@link CheckoutStore.setActiveCheckoutSession} and
  * {@link CheckoutStore.endSessionCreation} so a result that arrives after the
@@ -77,6 +65,17 @@ export interface SessionCreation {
 }
 
 /**
+ * One free-claim attempt. Hand it back to
+ * {@link CheckoutStore.isCurrentFreeClaim} before applying its result, so a
+ * claim that finishes after the buyer closed checkout does not change the
+ * checkout they opened since.
+ */
+export interface FreeClaim {
+  readonly id: number;
+  readonly commitment: CheckoutCommitment;
+}
+
+/**
  * What the buyer committed to when checkout started. While a checkout is
  * open, the store shows and acts on this instead of the live event: the
  * server charges the amount the order was opened with, so organizer edits
@@ -88,7 +87,7 @@ export interface CheckoutCommitment {
   readonly unitAmount: number;
   readonly quantity: number;
   readonly isResale: boolean;
-  /** Quantity limit at that moment, so the buyer's own hold cannot change the notice. */
+  /** Quantity limit at that moment, so later availability cannot change the notice. */
   readonly maxTickets: number;
   /** Whether the tier's own limit, not the per-person maximum, set {@link maxTickets}. */
   readonly limitedByTier: boolean;
@@ -113,7 +112,6 @@ function firstAvailableTierId(
 @Injectable()
 export class CheckoutStore {
   private readonly auth = inject(AuthService);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly sources = signal<CheckoutSources | null>(null);
 
   readonly paymentStatus = signal<'idle' | 'processing' | 'success' | 'error'>(
@@ -123,8 +121,8 @@ export class CheckoutStore {
   /**
    * Tickets the buyer asked for. Brought down to {@link maxTickets} when that
    * drops (another tier picked, or availability changed) unless the selection
-   * is pinned: the buyer's own hold can be what lowers it, and the charged
-   * total must not drift from what was submitted.
+   * is pinned: other buyers, or this purchase once it completes, can be what
+   * lowers it, and the charged total must not drift from what was submitted.
    */
   readonly ticketQuantity = linkedSignal<
     {max: number; pinned: boolean},
@@ -138,6 +136,26 @@ export class CheckoutStore {
   });
   readonly guestEmail = signal<string | null>(null);
   readonly guestSessionToken = signal<string | null>(null);
+  /**
+   * The newest guest session token, kept after checkout closes. The page
+   * passes it to the availability query so the server counts that session's
+   * open orders as the buyer's own. Entering another email replaces it, so
+   * another guest's hold is never counted.
+   */
+  readonly holdOwnerGuestToken = signal<string | null>(null);
+  /**
+   * The guest email request of the current sidebar opening, or `null`.
+   * Closing or resetting checkout drops it, so a late answer cannot apply to
+   * a later opening and the next opening can submit again.
+   */
+  private readonly guestEmailRequest = signal<number | null>(null);
+  private lastGuestEmailRequestId = 0;
+  readonly guestEmailSubmitting = computed(
+    () => this.guestEmailRequest() !== null,
+  );
+  /** The free claim of the current checkout, dropped when checkout ends. */
+  private activeFreeClaimId: number | null = null;
+  private lastFreeClaimId = 0;
   readonly activeOrderId = signal<string | null>(null);
   readonly activeCheckoutSessionId = signal<string | null>(null);
   readonly activeConnectedAccountId = signal<string | null>(null);
@@ -162,8 +180,6 @@ export class CheckoutStore {
   readonly sessionCreationInFlight = computed(
     () => this.inFlightCreations().size > 0,
   );
-  private readonly ownHold = signal<OwnHold | null>(null);
-  private ownHoldTimer: ReturnType<typeof setTimeout> | null = null;
   readonly stripeResetKey = signal<number>(0);
   readonly guestTermsAccepted = signal<boolean>(false);
 
@@ -176,61 +192,22 @@ export class CheckoutStore {
 
   readonly event = computed(() => this.sources()?.event() ?? null);
 
-  /** The buyer's own hold, while on the same event and buyer who opened it. */
-  private readonly activeOwnHold = computed(() => {
-    const hold = this.ownHold();
-    const currentEventId = this.event()?._id ?? null;
-    if (!hold || currentEventId === null || hold.eventId !== currentEventId) {
-      return null;
-    }
-    return hold.ownerUserId === (this.auth.user()?._id ?? null) ? hold : null;
-  });
+  /** Whether primary tickets are gone for this buyer, from the server. */
+  readonly isSoldOut = computed(() => this.sources()?.isSoldOut() ?? false);
 
-  /**
-   * The buyer's own primary hold, when its tier can still be bought. A hold
-   * in a stopped tier does not make the tier buyable again.
-   */
-  private readonly ownPrimaryHold = computed(() => {
-    const hold = this.activeOwnHold();
-    if (!hold || hold.isResale) return null;
-    const tier = this.ticketTiers().find(({id}) => id === hold.tierId);
-    return tier && tier.salesStopped !== true ? hold : null;
-  });
-
-  /**
-   * Whether primary tickets are gone for this buyer. Their own hold does not
-   * count: opening a new checkout reuses or releases it, so the tickets it
-   * holds are theirs to buy.
-   */
-  readonly isSoldOut = computed(
-    () =>
-      (this.sources()?.isSoldOut() ?? false) && this.ownPrimaryHold() === null,
-  );
-
-  /** Listed resale tickets, counting the one the buyer's own hold has pending. */
+  /** Listed resale tickets, counting one the buyer's own order has pending. */
   readonly resaleAvailable = computed(
-    () =>
-      (this.sources()?.resaleAvailable() ?? 0) +
-      (this.activeOwnHold()?.isResale ? 1 : 0),
+    () => this.sources()?.resaleAvailable() ?? 0,
   );
 
-  private readonly remainingTickets = computed(() => {
-    const remaining = this.sources()?.remainingTickets() ?? null;
-    const hold = this.ownPrimaryHold();
-    return remaining === null || !hold ? remaining : remaining + hold.quantity;
-  });
+  private readonly remainingTickets = computed(
+    () => this.sources()?.remainingTickets() ?? null,
+  );
 
+  private readonly noTierRemaining: Readonly<Record<TicketTierId, number>> = {};
   private readonly tierRemaining = computed<
     Readonly<Record<TicketTierId, number>>
-  >(() => {
-    const remaining = this.sources()?.tierRemaining() ?? {};
-    const hold = this.ownPrimaryHold();
-    if (!hold || !Object.hasOwn(remaining, hold.tierId)) return remaining;
-    return {
-      ...remaining,
-      [hold.tierId]: remaining[hold.tierId] + hold.quantity,
-    };
-  });
+  >(() => this.sources()?.tierRemaining() ?? this.noTierRemaining);
 
   private readonly liveIsResalePurchase = computed(() => {
     if (
@@ -241,14 +218,7 @@ export class CheckoutStore {
       return false;
     }
     const listedTiers = this.sources()?.resaleTierIds?.() ?? null;
-    if (
-      listedTiers !== null &&
-      listedTiers.length === 0 &&
-      !this.activeOwnHold()?.isResale
-    ) {
-      return false;
-    }
-    return true;
+    return listedTiers === null || listedTiers.length > 0;
   });
   /**
    * Primary stock reopening during a resale checkout must not turn it back
@@ -276,19 +246,12 @@ export class CheckoutStore {
    * each listing is matched to the buyer by tier, so an exhausted tier is
    * exactly what resale sells. Instead, resale marks the tiers with no listed
    * ticket, when the availability query says which those are.
-   *
-   * The tier of the buyer's own hold is never sold out to them.
    */
   readonly soldOutTierIds = computed<ReadonlySet<TicketTierId>>(() => {
     if (this.isResalePurchase()) {
       return this.exceptCommittedTier(this.tiersWithoutResale());
     }
-    const soldOut = this.exceptCommittedTier(
-      this.sources()?.soldOutTierIds() ?? [],
-    );
-    const hold = this.ownPrimaryHold();
-    if (hold) soldOut.delete(hold.tierId);
-    return soldOut;
+    return this.exceptCommittedTier(this.sources()?.soldOutTierIds() ?? []);
   });
 
   /** Tiers with no listed resale ticket; none when that is unknown. */
@@ -296,8 +259,6 @@ export class CheckoutStore {
     const listed = this.sources()?.resaleTierIds?.() ?? null;
     if (listed === null) return [];
     const withResale = new Set(listed);
-    const hold = this.activeOwnHold();
-    if (hold?.isResale) withResale.add(hold.tierId);
     return this.ticketTiers()
       .map((tier) => tier.id)
       .filter((id) => !withResale.has(id));
@@ -319,8 +280,9 @@ export class CheckoutStore {
   );
 
   /**
-   * Leaves out the tier of an open checkout. Its own hold can be what sells
-   * the tier out, and an open checkout still completes after sales stop, so
+   * Leaves out the tier of an open checkout. Other buyers, or this purchase
+   * once it completes, can sell the tier out, and an open checkout still
+   * completes after sales stop, so
    * the buyer's tier must not read as unavailable mid-checkout.
    */
   private exceptCommittedTier(ids: Iterable<TicketTierId>): Set<TicketTierId> {
@@ -337,9 +299,10 @@ export class CheckoutStore {
 
   /**
    * While a session is being created or is active, or a claim/payment is
-   * processing or has finished, the selection is pinned. The buyer's own hold
-   * can be what exhausts a tier, and moving the selection then would make the
-   * displayed total drift from what Stripe charges.
+   * processing or has finished, the selection is pinned. Other buyers, or the
+   * purchase itself once it completes, can exhaust a tier, and moving the
+   * selection then would make the displayed total drift from what Stripe
+   * charges.
    */
   private readonly selectionPinned = computed(
     () => this.checkoutLocked() || this.paymentStatus() !== 'idle',
@@ -483,8 +446,34 @@ export class CheckoutStore {
         ? 'This event is sold out'
         : "You've reached the ticket limit for this event";
     }
+    const total = this.liveUnitAmount() * this.checkoutQuantity();
+    if (total > 0 && total < MIN_STRIPE_CHARGE_CENTS) {
+      return this.minimumChargeError(tier);
+    }
     return null;
   });
+
+  /**
+   * Why a positive total below the minimum card charge cannot be paid, and
+   * what the buyer can change to reach it: a higher amount on a range tier,
+   * or more tickets when the per-ticket price allows.
+   */
+  private minimumChargeError(tier: EventTicketTier): string {
+    const message = `Minimum card payment is ${formatDollars(MIN_STRIPE_CHARGE_CENTS)}`;
+    const quantity = this.checkoutQuantity();
+    if (
+      tier.pricing.kind === 'range' &&
+      getTicketTierMaxCents(tier.pricing) * quantity >= MIN_STRIPE_CHARGE_CENTS
+    ) {
+      return `${message}. Choose a higher amount`;
+    }
+    const unit = this.liveUnitAmount();
+    const neededQuantity = Math.ceil(MIN_STRIPE_CHARGE_CENTS / unit);
+    if (!this.isResalePurchase() && neededQuantity <= this.maxTickets()) {
+      return `${message}. Choose at least ${neededQuantity} tickets`;
+    }
+    return message;
+  }
 
   /** Why no tier is selected: usually because none can be bought. */
   private noSelectionReason(): string {
@@ -574,8 +563,6 @@ export class CheckoutStore {
         untracked(() => this.closeCheckout());
       }
     });
-
-    this.destroyRef.onDestroy(() => this.clearOwnHold());
   }
 
   bind(sources: CheckoutSources): void {
@@ -585,6 +572,27 @@ export class CheckoutStore {
   setGuestSession(email: string, sessionToken: string): void {
     this.guestEmail.set(email);
     this.guestSessionToken.set(sessionToken);
+    this.holdOwnerGuestToken.set(sessionToken);
+  }
+
+  /**
+   * Starts the guest email request of this sidebar opening. Returns its id,
+   * or `null` while one is already in flight for this opening.
+   */
+  beginGuestEmailSubmission(): number | null {
+    if (this.guestEmailRequest() !== null) return null;
+    const id = ++this.lastGuestEmailRequestId;
+    this.guestEmailRequest.set(id);
+    return id;
+  }
+
+  /** Whether the request still belongs to the open sidebar. */
+  isCurrentGuestEmailSubmission(id: number): boolean {
+    return this.guestEmailRequest() === id;
+  }
+
+  endGuestEmailSubmission(id: number): void {
+    if (this.guestEmailRequest() === id) this.guestEmailRequest.set(null);
   }
 
   setGuestTermsAccepted(accepted: boolean): void {
@@ -594,10 +602,7 @@ export class CheckoutStore {
   resetPaymentForm(): void {
     if (!this.event()) return;
 
-    this.commitment.set(null);
-    this.inFlightCreations.set(NO_CREATIONS);
-    // A new event: a hold on the previous one does not matter here.
-    this.clearOwnHold();
+    this.endCheckoutAttempts();
     this.ticketQuantity.set(1);
     this.selectedTierId.set(
       firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
@@ -618,8 +623,7 @@ export class CheckoutStore {
   }
 
   resetSidebarState(): void {
-    this.commitment.set(null);
-    this.inFlightCreations.set(NO_CREATIONS);
+    this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
     this.guestEmail.set(null);
@@ -633,13 +637,12 @@ export class CheckoutStore {
   }
 
   /**
-   * Ends the open checkout. A session still being created is dropped: its
-   * result must not reopen checkout locked. The server-side hold it opens is
-   * still remembered (see {@link setActiveCheckoutSession}).
+   * Ends the open checkout. A session still being created, a guest email
+   * request, and a free claim are dropped: their results must not apply to a
+   * checkout opened later.
    */
   closeCheckout(): void {
-    this.commitment.set(null);
-    this.inFlightCreations.set(NO_CREATIONS);
+    this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
     this.guestEmail.set(null);
@@ -655,12 +658,21 @@ export class CheckoutStore {
   retryPayment(): void {
     this.commitment.set(null);
     this.inFlightCreations.set(NO_CREATIONS);
+    this.activeFreeClaimId = null;
     this.paymentStatus.set('idle');
     this.activeOrderId.set(null);
     this.activeCheckoutSessionId.set(null);
     this.activeConnectedAccountId.set(null);
     this.activeSessionGuestToken.set(null);
     this.stripeResetKey.update((k) => k + 1);
+  }
+
+  /** Drops whatever the current checkout has in flight or committed. */
+  private endCheckoutAttempts(): void {
+    this.commitment.set(null);
+    this.inFlightCreations.set(NO_CREATIONS);
+    this.guestEmailRequest.set(null);
+    this.activeFreeClaimId = null;
   }
 
   setPaymentError(message: string): void {
@@ -711,14 +723,21 @@ export class CheckoutStore {
   /**
    * Commits the current selection for a free claim and marks it processing,
    * so the success copy and the pinned tier cannot change under the claim.
-   * Returns what is being claimed, or `null` when no tier is selected.
+   * Returns the claim, or `null` when no tier is selected.
    */
-  beginFreeClaim(): CheckoutCommitment | null {
+  beginFreeClaim(): FreeClaim | null {
     const commitment = this.currentSelection();
     if (!commitment) return null;
     this.commitment.set(commitment);
     this.paymentStatus.set('processing');
-    return commitment;
+    const id = ++this.lastFreeClaimId;
+    this.activeFreeClaimId = id;
+    return {id, commitment};
+  }
+
+  /** Whether the claim still belongs to the open checkout. */
+  isCurrentFreeClaim(claim: FreeClaim): boolean {
+    return this.activeFreeClaimId === claim.id;
   }
 
   private currentSelection(): CheckoutCommitment | null {
@@ -736,8 +755,7 @@ export class CheckoutStore {
 
   /**
    * Makes a created session the active checkout, unless the checkout closed
-   * or a newer attempt started since it began. Either way the order it opened
-   * holds tickets on the server, so it is remembered as the buyer's own hold.
+   * or a newer attempt started since it began.
    */
   setActiveCheckoutSession(
     creation: SessionCreation,
@@ -745,23 +763,10 @@ export class CheckoutStore {
       orderId: string;
       stripeCheckoutSessionId: string;
       connectedAccountId: string | null;
-      expiresAt: number;
     },
   ): boolean {
-    const currentEventId = this.event()?._id ?? null;
     if (
-      creation.commitment &&
-      creation.eventId !== null &&
-      creation.eventId === currentEventId
-    ) {
-      this.rememberOwnHold(
-        creation.eventId,
-        creation.commitment,
-        result.expiresAt,
-      );
-    }
-    if (
-      creation.eventId !== currentEventId ||
+      creation.eventId !== (this.event()?._id ?? null) ||
       !this.inFlightCreations().has(creation.id) ||
       creation.id !== this.lastCreationId
     ) {
@@ -772,42 +777,6 @@ export class CheckoutStore {
     this.activeConnectedAccountId.set(result.connectedAccountId);
     this.activeSessionGuestToken.set(creation.guestSessionToken);
     return true;
-  }
-
-  /**
-   * Forgets the buyer's own hold once the server no longer holds it: the
-   * order completed, was released, or a free claim replaced it.
-   */
-  clearOwnHold(): void {
-    if (this.ownHoldTimer !== null) clearTimeout(this.ownHoldTimer);
-    this.ownHoldTimer = null;
-    this.ownHold.set(null);
-  }
-
-  private rememberOwnHold(
-    eventId: string,
-    commitment: CheckoutCommitment,
-    expiresAt: number,
-  ): void {
-    this.clearOwnHold();
-    const remainingMs = expiresAt - Date.now();
-    if (!(remainingMs > 0)) return;
-    this.ownHold.set({
-      eventId,
-      ownerUserId: this.auth.user()?._id ?? null,
-      tierId: commitment.tier.id,
-      quantity: commitment.quantity,
-      isResale: commitment.isResale,
-      expiresAt,
-    });
-    // Stop counting it back once it lapses. The server releases it a little
-    // later (after a grace period), so for that short while the buyer may see
-    // their own hold as taken; the opposite error would show tickets that are
-    // not there.
-    this.ownHoldTimer = setTimeout(() => {
-      this.ownHoldTimer = null;
-      this.ownHold.set(null);
-    }, remainingMs);
   }
 
   updateQuantity(delta: number): void {
