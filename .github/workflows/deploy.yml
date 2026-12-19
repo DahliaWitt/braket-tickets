@@ -311,7 +311,7 @@ jobs:
     # job's result, so a failed or skipped Convex deploy still restores an
     # offline forwarder.
     needs: [deploy-context, changes, deploy-convex]
-    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    if: ${{ !cancelled() && needs.deploy-context.result == 'success' && needs.changes.result == 'success' }}
     outputs:
       deployed: ${{ steps.status.outputs.needs_deploy }}
     concurrency:
