@@ -779,6 +779,41 @@ describe('CommunityDirectoryComponent', () => {
   });
 
   // -------------------------------------------------------------------------
+  // Community website link (Sentry feedback COMMUNITY-7G)
+  // -------------------------------------------------------------------------
+  describe('community website link', () => {
+    it('links the website in a new tab without leaking the opener', async () => {
+      const {harness} = await setup({communities: mockCommunities});
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(1);
+      expect(await links[0].getAttribute('href')).toBe('https://test.com');
+      expect(await links[0].getAttribute('target')).toBe('_blank');
+      expect(await links[0].getAttribute('rel')).toBe('noopener noreferrer');
+      expect(await links[0].text()).toContain('https://test.com');
+    });
+
+    it('links the website for signed-in users too', async () => {
+      const {harness} = await setup({
+        communities: mockCommunities,
+        isAuthenticated: true,
+      });
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(1);
+      expect(await links[0].getAttribute('href')).toBe('https://test.com');
+    });
+
+    it('does not link websites that are not http(s) URLs', async () => {
+      const {harness} = await setup({
+        communities: [
+          {...mockCommunities[0], _id: 'c3', website: 'test.com'},
+          {...mockCommunities[0], _id: 'c4', website: 'javascript:alert(1)'},
+        ],
+      });
+      expect((await harness.getCommunityWebsiteLinks()).length).toBe(0);
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // Loading state
   // -------------------------------------------------------------------------
   describe('loading state', () => {

@@ -45,7 +45,7 @@ type CommunityListItem = FunctionReturnType<
             community directory
           </h1>
           <p class="max-w-2xl text-muted-foreground">
-            the communities on braket — get vetted, get in.
+            the communities on braket. get vetted, get in.
           </p>
         </div>
 
@@ -96,7 +96,7 @@ type CommunityListItem = FunctionReturnType<
                 directory unavailable
               </h2>
               <p class="max-w-md text-sm leading-relaxed text-muted-foreground">
-                couldn&apos;t load communities right now — give it another shot
+                couldn&apos;t load communities right now. give it another shot.
               </p>
             </div>
             <button
@@ -166,10 +166,20 @@ type CommunityListItem = FunctionReturnType<
                     </p>
                   }
                 </div>
-                @if (community.website) {
-                  <p class="mono-label truncate text-xs text-muted-foreground">
+                @let websiteHref = toWebsiteHref(community.website);
+                @if (websiteHref) {
+                  <a
+                    data-testid="community-website-link"
+                    [href]="websiteHref"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [attr.aria-label]="
+                      community.name + ' website (opens in a new tab)'
+                    "
+                    class="mono-label block max-w-full self-start truncate py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  >
                     {{ community.website }}
-                  </p>
+                  </a>
                 }
 
                 <div class="mt-auto flex items-center justify-between gap-2">
@@ -272,7 +282,7 @@ type CommunityListItem = FunctionReturnType<
             data-testid="empty-state"
             class="block py-16"
             title="no communities listed yet"
-            description="new communities land here first — check back soon."
+            description="new communities land here first. check back soon."
           >
             <a
               routerLink="/"
@@ -398,6 +408,21 @@ export class CommunityDirectoryComponent {
       return map;
     },
   );
+
+  /**
+   * Returns the website as a link target only when it parses as an http(s)
+   * URL. Writes enforce this, but rows saved before that validation existed
+   * may hold bare domains or other schemes, which stay unlinked.
+   */
+  protected toWebsiteHref(website: string | null | undefined): string | null {
+    if (!website) return null;
+    try {
+      const {protocol} = new URL(website);
+      return protocol === 'http:' || protocol === 'https:' ? website : null;
+    } catch {
+      return null;
+    }
+  }
 
   protected retryDirectoryLoad(): void {
     if (this.auth.isAuthenticated()) {
