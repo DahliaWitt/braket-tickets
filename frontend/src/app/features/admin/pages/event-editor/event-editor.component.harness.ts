@@ -79,9 +79,6 @@ export class EventEditorHarness extends ComponentHarness {
   private getLocationInput = this.locatorFor('input#location');
   private getDescriptionTextArea = this.locatorFor('textarea#description');
   private getSaveButton = this.locatorFor('button[zType="default"]');
-  private getSaveDraftButton = this.locatorFor(
-    '[data-testid="save-draft-btn"]',
-  );
   private getCancelButton = this.locatorFor('button[z-button][zType="ghost"]');
   private getFileNameText = this.locatorFor('span.truncate');
   private getClearFileButton = this.locatorFor(
@@ -190,11 +187,6 @@ export class EventEditorHarness extends ComponentHarness {
 
   async clickSave() {
     const button = await this.getSaveButton();
-    await button.click();
-  }
-
-  async clickSaveDraft() {
-    const button = await this.getSaveDraftButton();
     await button.click();
   }
 
