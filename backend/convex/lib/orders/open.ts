@@ -15,11 +15,14 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {
   isActiveTicketStatus,
-  isValidTicketStatus,
-  type TicketTier,
+  type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
+import {
+  isSellableResaleTicket,
+  RESALE_LISTING_SCAN_LIMIT,
+} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
   assertPositiveInteger,
@@ -97,7 +100,7 @@ function isEquivalentOpenOrder(
   args: {
     kind: Doc<'ticket_orders'>['kind'];
     quantity: number;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     resaleListingId?: Id<'resale_listings'>;
   },
@@ -281,20 +284,20 @@ async function findEligibleResaleListing(
   args: {
     eventId: Id<'events'>;
     buyerUserId: Id<'users'>;
-    tier: TicketTier;
+    tier: TicketTierId;
   },
 ): Promise<{
   listing: Doc<'resale_listings'>;
   sellerTicket: Doc<'tickets'>;
 } | null> {
-  // Bound the scan to 50 candidate listings. If none match, the caller
+  // Bound the scan to the shared candidate window. If none match, the caller
   // throws `LISTING_UNAVAILABLE` instead of iterating unbounded history.
   const listings = await db
     .query('resale_listings')
     .withIndex('by_event_status', (q) =>
       q.eq('eventId', args.eventId).eq('status', 'listed'),
     )
-    .take(50);
+    .take(RESALE_LISTING_SCAN_LIMIT);
 
   for (const listing of listings) {
     if (listing.sellerId === args.buyerUserId) {
@@ -302,16 +305,7 @@ async function findEligibleResaleListing(
     }
 
     const sellerTicket = await db.get('tickets', listing.ticketId);
-    if (!sellerTicket) {
-      continue;
-    }
-    if (sellerTicket.eventId !== args.eventId) {
-      continue;
-    }
-    if (sellerTicket.userId !== listing.sellerId) {
-      continue;
-    }
-    if (!isValidTicketStatus(sellerTicket.status)) {
+    if (!isSellableResaleTicket(listing, sellerTicket)) {
       continue;
     }
     if (sellerTicket.tier !== args.tier) {
@@ -347,7 +341,7 @@ async function findResumableResaleOrder(
   existingOrders: Array<Doc<'ticket_orders'>>,
   args: {
     buyerUserId: Id<'users'>;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
   },
 ): Promise<Doc<'ticket_orders'> | null> {
@@ -387,7 +381,7 @@ export async function openPrimaryOrderState(
     identity: CallerIdentity;
     eventId: Id<'events'>;
     quantity: number;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     now?: number;
     /**
@@ -435,6 +429,29 @@ export async function openPrimaryOrderState(
         amountCents: args.amountCents,
       })
     ) {
+      if (args.amountCents === 0) {
+        // Re-verify price, stop-sales, and per-user limits before reusing a
+        // pre-existing $0 hold for a free claim.
+        const currentTier = validateTierPricing(event, {
+          tier: args.tier,
+          totalAmount: args.amountCents,
+          quantity: args.quantity,
+          errorCode: 'PRICE_MISMATCH',
+        });
+        if (currentTier.salesStopped === true) {
+          throwOrderError(
+            'TIER_NOT_ON_SALE',
+            `Sales have ended for the ${currentTier.name} tier`,
+          );
+        }
+        const maxPerUser = event.maxTicketsPerUser ?? 4;
+        const activeTicketCount = await countActiveOwnedTicketsForEvent(
+          ctx.db,
+          owner,
+          args.eventId,
+        );
+        assertTicketLimit(activeTicketCount, args.quantity, maxPerUser);
+      }
       // If a free claim dedups onto a pre-existing open hold, persist the
       // claim's idempotency key so the completed order remains discoverable on
       // retry. Without this, a retry would miss the key and double-issue.
@@ -451,7 +468,7 @@ export async function openPrimaryOrderState(
     }
   }
 
-  validateTierPricing(event, {
+  const pricedTier = validateTierPricing(event, {
     tier: args.tier,
     totalAmount: args.amountCents,
     quantity: args.quantity,
@@ -494,7 +511,7 @@ export async function openPrimaryOrderState(
 
   await reservePrimaryInventoryHold(
     {db: ctx.db},
-    {event, quantity: args.quantity},
+    {event, tierId: args.tier, quantity: args.quantity},
   );
 
   const orderId = await ctx.db.insert('ticket_orders', {
@@ -509,6 +526,7 @@ export async function openPrimaryOrderState(
     kind: 'primary',
     quantity: args.quantity,
     tier: args.tier,
+    tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,
     state: 'open',
@@ -546,7 +564,7 @@ export async function openResaleOrderState(
   args: {
     identity: CallerIdentity;
     eventId: Id<'events'>;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     now?: number;
   },
@@ -578,13 +596,6 @@ export async function openResaleOrderState(
       'Resale is not enabled for this event',
     );
   }
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale tickets are only available when the event is sold out',
-    );
-  }
-
   const trust = await requirePrimaryPurchaseAccessForOrder(
     ctx,
     args.identity,
@@ -609,8 +620,16 @@ export async function openResaleOrderState(
   if (resumableOrder) {
     return resumableOrder;
   }
+  // Checked after the resume so a hold opened while sold out stays reachable
+  // after the organizer resumes primary sales.
+  if (getRemainingPrimaryInventory(event, inventory) > 0) {
+    throwOrderError(
+      'LISTING_UNAVAILABLE',
+      'Resale tickets are only available when the event is sold out',
+    );
+  }
 
-  validateTierPricing(event, {
+  const pricedTier = validateTierPricing(event, {
     tier: args.tier,
     totalAmount: args.amountCents,
     quantity: 1,
@@ -657,6 +676,7 @@ export async function openResaleOrderState(
     resaleListingId: listedListing._id,
     quantity: 1,
     tier: listingTier,
+    tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,
     state: 'open',

@@ -25,8 +25,16 @@ import {
   isUsedTicketStatus,
 } from '../../lib/validators/ticketing';
 import {toDateKeyInEventTimeZone} from '../../lib/timezone';
+import {
+  getTicketTierListName,
+  resolveEventTicketTiers,
+} from '../../lib/events/ticket_tiers';
+import {getRemainingPrimaryInventory} from '../../lib/orders/inventory';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
+
+type TierBreakdownRow = NonNullable<ManagementSummary['tierBreakdown']>[number];
 
 type ManagementAuthArgs = {
   eventId: Id<'events'>;
@@ -127,22 +135,51 @@ export async function buildManagementSummary(
     : null;
   const canonicalSoldCount = inventory?.soldCount ?? activeTickets.length;
   const canonicalHeldCount = inventory?.heldCount ?? 0;
-  const canonicalRemainingCount = Math.max(
-    0,
-    event.totalTickets - canonicalSoldCount - canonicalHeldCount,
-  );
+  const canonicalRemainingCount = getRemainingPrimaryInventory(event, {
+    soldCount: canonicalSoldCount,
+    heldCount: canonicalHeldCount,
+    tierCounts: inventory?.tierCounts,
+  });
   const canonicalIsSoldOut = canonicalRemainingCount === 0;
 
-  const tierCounts: ManagementSummary['tierCounts'] = {
-    regular: 0,
-    notaflof: 0,
-    supporter: 0,
+  // One row per tier on the event, in tier order. A tier id seen only on
+  // tickets or orders (community tickets from before sliding scale was turned
+  // off) is appended on first sight.
+  const ticketTiers = resolveEventTicketTiers(event);
+  const tierBreakdownById = new Map<TicketTierId, TierBreakdownRow>(
+    ticketTiers.map((tier) => [
+      tier.id,
+      {
+        tierId: tier.id,
+        name: tier.name,
+        ...(tier.limit !== undefined ? {limit: tier.limit} : {}),
+        ticketCount: 0,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+    ]),
+  );
+  const tierBreakdownRow = (tierId: TicketTierId): TierBreakdownRow => {
+    let row = tierBreakdownById.get(tierId);
+    if (!row) {
+      row = {
+        tierId,
+        name: getTicketTierListName(ticketTiers, tierId),
+        ticketCount: 0,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      };
+      tierBreakdownById.set(tierId, row);
+    }
+    return row;
   };
   let checkedIn = 0;
   const bucketMap = new Map<number, number>();
 
   for (const ticket of activeTickets) {
-    tierCounts[ticket.tier] += 1;
+    tierBreakdownRow(ticket.tier).ticketCount += 1;
     if (isUsedTicketStatus(ticket.status) && ticket.checkedInAt !== undefined) {
       checkedIn += 1;
       const bucketKey =
@@ -180,11 +217,6 @@ export async function buildManagementSummary(
   let platformFeeCents = 0;
   let refundedCents = 0;
   let lostProcessingFeeCents = 0;
-  const revenueByTier: ManagementSummary['revenueByTier'] = {
-    regular: {grossCents: 0, netCents: 0, quantity: 0},
-    notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-    supporter: {grossCents: 0, netCents: 0, quantity: 0},
-  };
 
   for (const order of eventOrders) {
     const createdAt = order.createdAt;
@@ -194,12 +226,11 @@ export async function buildManagementSummary(
       (salesByDayMap.get(dateKey) ?? 0) + order.quantity,
     );
 
-    const recognizedQuantityFromTickets = (
-      ticketsByOrderId.get(order.orderId) ?? []
-    ).filter((ticket) => isActiveTicketStatus(ticket.status)).length;
+    const orderTickets = ticketsByOrderId.get(order.orderId) ?? [];
     const recognizedQuantity =
-      recognizedQuantityFromTickets > 0
-        ? recognizedQuantityFromTickets
+      orderTickets.length > 0
+        ? orderTickets.filter((ticket) => isActiveTicketStatus(ticket.status))
+            .length
         : order.recognizedQuantity;
 
     grossCents += order.capturedAmountCents;
@@ -208,9 +239,10 @@ export async function buildManagementSummary(
     refundedCents += order.refundedAmountCents;
     lostProcessingFeeCents += order.lostProcessingFeeCents;
 
-    revenueByTier[order.tier].grossCents += order.capturedAmountCents;
-    revenueByTier[order.tier].netCents += order.netRevenueCents;
-    revenueByTier[order.tier].quantity += recognizedQuantity;
+    const tierRow = tierBreakdownRow(order.tier);
+    tierRow.grossCents += order.capturedAmountCents;
+    tierRow.netCents += order.netRevenueCents;
+    tierRow.quantity += recognizedQuantity;
   }
 
   const salesByDay = Array.from(salesByDayMap.entries())
@@ -251,6 +283,19 @@ export async function buildManagementSummary(
       })),
   };
 
+  const legacyRow = (tierId: 'regular' | 'notaflof' | 'supporter') => {
+    const row = tierBreakdownById.get(tierId);
+    return {
+      ticketCount: row?.ticketCount ?? 0,
+      grossCents: row?.grossCents ?? 0,
+      netCents: row?.netCents ?? 0,
+      quantity: row?.quantity ?? 0,
+    };
+  };
+  const regularLegacy = legacyRow('regular');
+  const notaflofLegacy = legacyRow('notaflof');
+  const supporterLegacy = legacyRow('supporter');
+
   return {
     event: toEventDocShape(event),
     soldCount: canonicalSoldCount,
@@ -258,7 +303,29 @@ export async function buildManagementSummary(
     remainingCount: canonicalRemainingCount,
     isSoldOut: canonicalIsSoldOut,
     totalTickets: event.totalTickets,
-    tierCounts,
+    tierBreakdown: Array.from(tierBreakdownById.values()),
+    tierCounts: {
+      regular: regularLegacy.ticketCount,
+      notaflof: notaflofLegacy.ticketCount,
+      supporter: supporterLegacy.ticketCount,
+    },
+    revenueByTier: {
+      regular: {
+        grossCents: regularLegacy.grossCents,
+        netCents: regularLegacy.netCents,
+        quantity: regularLegacy.quantity,
+      },
+      notaflof: {
+        grossCents: notaflofLegacy.grossCents,
+        netCents: notaflofLegacy.netCents,
+        quantity: notaflofLegacy.quantity,
+      },
+      supporter: {
+        grossCents: supporterLegacy.grossCents,
+        netCents: supporterLegacy.netCents,
+        quantity: supporterLegacy.quantity,
+      },
+    },
     revenue: {
       grossCents,
       processingFeeCents,
@@ -272,7 +339,6 @@ export async function buildManagementSummary(
         refundedCents -
         lostProcessingFeeCents,
     },
-    revenueByTier,
     salesByDay,
     checkInStats,
     imported,
@@ -284,6 +350,7 @@ export async function buildManagementPurchases(
   args: ManagementAuthArgs,
 ): Promise<ManagementPurchases> {
   const {event} = await loadAndRequireManageEvent(ctx, args);
+  const ticketTiers = resolveEventTicketTiers(event);
 
   // All three datasets participate in the per-surface cap contract so an
   // oversized event throws MANAGEMENT_DATA_TOO_LARGE instead of silently
@@ -352,6 +419,7 @@ export async function buildManagementPurchases(
       id: ticket._id,
       status: ticket.status,
       tier: ticket.tier,
+      tierName: getTicketTierListName(ticketTiers, ticket.tier),
       createdAt: ticket._creationTime,
     });
     ticketsByOrderId.set(ticket.orderId, orderTickets);
@@ -374,6 +442,7 @@ export async function buildManagementPurchases(
       refundedAmountCents:
         order.refundedAmountCents > 0 ? order.refundedAmountCents : undefined,
       tier: order.tier,
+      tierName: getTicketTierListName(ticketTiers, order.tier),
       status: order.status,
       createdAt: order.createdAt,
       tickets: orderTickets,

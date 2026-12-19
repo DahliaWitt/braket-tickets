@@ -24,6 +24,7 @@ import {
   getPosterUrl,
   mapEventsWithPosterUrls,
   toEditableEventDetail,
+  toEventDocShape,
 } from '../../lib/events/read_models';
 import {
   requireCreateEvent,
@@ -38,6 +39,8 @@ import {
   type CreateEventInput,
   type UpdateEventInput,
   assertEventEndAfterStart,
+  clearLegacyPricingFields,
+  hasLegacyPricingUpdate,
   prepareEventCreateFields,
   prepareEventUpdateFields,
 } from '../../lib/events/writes';
@@ -45,6 +48,8 @@ import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
 import {releaseOrderState} from '../../lib/orders/release';
+import {ensureTicketTierCounts} from '../../lib/orders/inventory_reconciliation';
+import {loadTicketTierStats} from '../../lib/events/ticket_tier_stats';
 import {
   buildManagementPurchases,
   buildManagementResale,
@@ -279,11 +284,15 @@ export async function getForEdit(
 ): Promise<EventEditDetail> {
   const {event} = await resolveEditableEventForCaller(ctx, ctx.db, args.id);
 
-  const posterUrl = await getPosterUrl(ctx, event.poster);
-  const organizer = await ctx.db.get('organizers', event.organizerId);
+  const [posterUrl, organizer, ticketTierStats] = await Promise.all([
+    getPosterUrl(ctx, event.poster),
+    ctx.db.get('organizers', event.organizerId),
+    loadTicketTierStats(ctx.db, event),
+  ]);
   return toEditableEventDetail(event, {
     posterUrl,
     organizer,
+    ticketTierStats,
   });
 }
 
@@ -367,6 +376,7 @@ export async function create(
     eventId,
     soldCount: 0,
     heldCount: 0,
+    tierCounts: {},
   });
   await ctx.db.patch('events', eventId, {inventoryId});
 
@@ -448,13 +458,19 @@ export async function update(
     assertEventEndAfterStart(args.date ?? event.date, nextEndDate);
   }
 
+  if (args.ticketTiers !== undefined || hasLegacyPricingUpdate(args)) {
+    await ensureTicketTierCounts({db: ctx.db}, event);
+  }
+
   const {id, announcement, ...updateArgs} = args;
   const preparedPatch = await prepareEventUpdateFields(
     ctx.db,
     userId,
+    event,
     updateArgs as UpdateEventInput,
   );
   const patch = pruneNoopEventPatch(event, preparedPatch);
+  clearLegacyPricingFields(patch);
   // Explicit `null` on a clearable optional field removes it. This must run
   // after pruneNoopEventPatch, which drops the `undefined` sentinel that
   // ctx.db.patch uses to delete a field. applyClearableField skips a clear when
@@ -467,14 +483,6 @@ export async function update(
   }
   if (args.location === null) {
     applyClearableField(patch, 'location', null, event.location);
-  }
-  if (args.supporterDefaultPrice === null) {
-    applyClearableField(
-      patch,
-      'supporterDefaultPrice',
-      null,
-      event.supporterDefaultPrice,
-    );
   }
   if (args.maxTicketsPerUser === null) {
     applyClearableField(
@@ -710,6 +718,7 @@ export async function continueEventRemovalCleanup(
 export async function getInternal(
   ctx: QueryCtx,
   args: {id: Id<'events'>},
-): Promise<Doc<'events'> | null> {
-  return await ctx.db.get('events', args.id);
+): Promise<ReturnType<typeof toEventDocShape> | null> {
+  const event = await ctx.db.get('events', args.id);
+  return event ? toEventDocShape(event) : null;
 }

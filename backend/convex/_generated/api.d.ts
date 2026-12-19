@@ -799,6 +799,22 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1075,7 +1091,8 @@ export declare const api: {
             eventId: Id<"events">;
             guestSessionId?: Id<"guest_sessions">;
             status: "valid" | "used" | "refunded" | "expired";
-            tier: "regular" | "notaflof" | "supporter";
+            tier: string;
+            tierName: string;
             user?: { email?: string; name?: string };
             userId?: Id<"users">;
           };
@@ -1296,6 +1313,22 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1316,10 +1349,26 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           poster?: string;
-          price: number;
+          price?: number;
           sliderConfig?: { enabled: boolean; max?: number; min?: number };
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
+          supporterDefaultPrice?: number | null;
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id?: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1356,6 +1405,26 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTierStats: Record<
+            string,
+            { canRemove: boolean; soldCount: number | null }
+          >;
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1389,6 +1458,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -1403,9 +1488,11 @@ export declare const api: {
             tickets: Array<{
               id: Id<"tickets">;
               status: "valid" | "used" | "refunded" | "expired";
-              tier: "regular" | "notaflof" | "supporter";
+              tier: string;
+              tierName?: string;
             }>;
-            tier: "regular" | "notaflof" | "supporter";
+            tier: string;
+            tierName?: string;
             userEmail?: string;
             userId?: Id<"users">;
             userName: string;
@@ -1440,6 +1527,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -1514,6 +1617,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -1553,6 +1672,15 @@ export declare const api: {
           };
           salesByDay: Array<{ date: string; quantity: number }>;
           soldCount: number;
+          tierBreakdown?: Array<{
+            grossCents: number;
+            limit?: number;
+            name: string;
+            netCents: number;
+            quantity: number;
+            ticketCount: number;
+            tierId: string;
+          }>;
           tierCounts: { notaflof: number; regular: number; supporter: number };
           totalTickets: number;
         }
@@ -1589,6 +1717,22 @@ export declare const api: {
           status?: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number | null;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id?: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title?: string;
           totalTickets?: number;
           visibility?: "private" | "public_viewable" | "public";
@@ -1609,7 +1753,8 @@ export declare const api: {
             median: number;
             min: number;
             mode: Array<number>;
-            tier: "regular" | "notaflof" | "supporter";
+            tier: string;
+            tierName?: string;
           }>;
         }
       >;
@@ -1655,6 +1800,22 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1679,9 +1840,13 @@ export declare const api: {
               | { allowed: false };
             remainingTickets: number;
             resaleAvailable?: number;
+            resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
+            resaleTierIds?: Array<string>;
             soldCount: number;
+            soldOutTierIds: Array<string>;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            tierRemaining: Record<string, number>;
             totalTickets: number;
             userTicketCount?: number;
           }
@@ -1699,9 +1864,13 @@ export declare const api: {
               | { allowed: false };
             remainingTickets?: number;
             resaleAvailable?: number;
+            resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
+            resaleTierIds?: Array<string>;
             soldCount?: number;
+            soldOutTierIds: Array<string>;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            tierRemaining: Record<string, number>;
             totalTickets?: number;
             userTicketCount?: number;
           }
@@ -1727,9 +1896,13 @@ export declare const api: {
                 | { allowed: false };
               remainingTickets: number;
               resaleAvailable?: number;
+              resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
+              resaleTierIds?: Array<string>;
               soldCount: number;
+              soldOutTierIds: Array<string>;
               ticketSalesStatus?: "active" | "paused" | "ended";
+              tierRemaining: Record<string, number>;
               totalTickets: number;
               userTicketCount?: number;
             }
@@ -1747,9 +1920,13 @@ export declare const api: {
                 | { allowed: false };
               remainingTickets?: number;
               resaleAvailable?: number;
+              resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
+              resaleTierIds?: Array<string>;
               soldCount?: number;
+              soldOutTierIds: Array<string>;
               ticketSalesStatus?: "active" | "paused" | "ended";
+              tierRemaining: Record<string, number>;
               totalTickets?: number;
               userTicketCount?: number;
             }
@@ -1785,6 +1962,22 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1825,6 +2018,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -1865,6 +2074,22 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -1998,7 +2223,7 @@ export declare const api: {
           eventId: Id<"events">;
           idempotencyKey?: string;
           quantity: number;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
         },
         { orderId: Id<"ticket_orders">; success: boolean }
       >;
@@ -2011,7 +2236,7 @@ export declare const api: {
           quantity: number;
           sessionToken: string;
           termsAccepted: boolean;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
         },
         { orderId: Id<"ticket_orders">; success: boolean }
       >;
@@ -2048,7 +2273,7 @@ export declare const api: {
             | "late_invalid";
           releasedAt?: number;
           state: "open" | "completed" | "released";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
         }>
       >;
       open: FunctionReference<
@@ -2057,7 +2282,7 @@ export declare const api: {
         {
           eventId: Id<"events">;
           quantity: number;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           totalAmount: number;
         },
         {
@@ -2074,7 +2299,7 @@ export declare const api: {
           quantity: number;
           sessionToken: string;
           termsAccepted: boolean;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           totalAmount: number;
         },
         {
@@ -2086,11 +2311,7 @@ export declare const api: {
       openResale: FunctionReference<
         "mutation",
         "public",
-        {
-          eventId: Id<"events">;
-          tier: "regular" | "notaflof" | "supporter";
-          totalAmount: number;
-        },
+        { eventId: Id<"events">; tier: string; totalAmount: number },
         {
           expiresAt: number;
           orderId: Id<"ticket_orders">;
@@ -2855,10 +3076,37 @@ export declare const api: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
         } | null
+      >;
+      overrideInventoryCounts: FunctionReference<
+        "mutation",
+        "public",
+        {
+          eventId: Id<"events">;
+          heldCount?: number;
+          soldCount?: number;
+          tierCounts?: Record<string, { heldCount: number; soldCount: number }>;
+        },
+        null
       >;
       seedEvent: FunctionReference<
         "mutation",
@@ -2872,7 +3120,7 @@ export declare const api: {
           organizerId: Id<"organizers">;
           paidOutAt?: number;
           poster?: string;
-          price: number;
+          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
           slidingScaleEnabled?: boolean;
@@ -2882,6 +3130,22 @@ export declare const api: {
           status?: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets?: number;
           visibility?: "private" | "public_viewable" | "public";
@@ -2901,7 +3165,7 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price: number;
+            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
             slidingScaleEnabled?: boolean;
@@ -2911,6 +3175,22 @@ export declare const api: {
             status?: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets?: number;
             visibility?: "private" | "public_viewable" | "public";
@@ -2940,6 +3220,22 @@ export declare const api: {
         "mutation",
         "public",
         { organizerId: Id<"organizers">; title: string; totalTickets: number },
+        Id<"events">
+      >;
+      seedLegacyPricedEvent: FunctionReference<
+        "mutation",
+        "public",
+        {
+          organizerId: Id<"organizers">;
+          price: number;
+          slidingScaleEnabled?: boolean;
+          slidingScaleMax?: number;
+          slidingScaleMin?: number;
+          soldCount?: number;
+          supporterDefaultPrice?: number;
+          title: string;
+          totalTickets?: number;
+        },
         Id<"events">
       >;
     };
@@ -3055,7 +3351,7 @@ export declare const api: {
           quantity?: number;
           status: "pending" | "completed" | "refunded";
           stripePaymentIntentId?: string;
-          tier?: "regular" | "notaflof" | "supporter";
+          tier?: string;
           trustSource: "direct" | "shared" | "open_access";
           trustViaOrganizerId?: Id<"organizers">;
           userId: Id<"users">;
@@ -3137,7 +3433,7 @@ export declare const api: {
           guestSessionId?: Id<"guest_sessions">;
           orderId?: Id<"ticket_orders">;
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           trustSource?: "direct" | "shared" | "open_access";
           trustViaOrganizerId?: Id<"organizers">;
           userId: Id<"users">;
@@ -3389,6 +3685,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -3408,7 +3720,7 @@ export declare const api: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           user: {
             _id: Id<"users">;
             email?: string;
@@ -3450,6 +3762,22 @@ export declare const api: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -3475,7 +3803,7 @@ export declare const api: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           userId?: Id<"users">;
         }>
       >;
@@ -3503,7 +3831,7 @@ export declare const api: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           user: {
             _id: Id<"users">;
             email?: string;
@@ -4462,6 +4790,22 @@ export declare const internal: {
           status: "draft" | "published" | "cancelled";
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -4495,6 +4839,22 @@ export declare const internal: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -4509,9 +4869,11 @@ export declare const internal: {
             tickets: Array<{
               id: Id<"tickets">;
               status: "valid" | "used" | "refunded" | "expired";
-              tier: "regular" | "notaflof" | "supporter";
+              tier: string;
+              tierName?: string;
             }>;
-            tier: "regular" | "notaflof" | "supporter";
+            tier: string;
+            tierName?: string;
             userEmail?: string;
             userId?: Id<"users">;
             userName: string;
@@ -4546,6 +4908,22 @@ export declare const internal: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -4620,6 +4998,22 @@ export declare const internal: {
             status: "draft" | "published" | "cancelled";
             supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
+            ticketTiers?: Array<{
+              description?: string;
+              details?: string;
+              id: string;
+              limit?: number;
+              name: string;
+              pricing:
+                | { kind: "fixed"; priceCents: number }
+                | {
+                    defaultCents?: number;
+                    kind: "range";
+                    maxCents?: number;
+                    minCents: number;
+                  };
+              salesStopped?: boolean;
+            }>;
             title: string;
             totalTickets: number;
             visibility: "private" | "public_viewable" | "public";
@@ -4659,6 +5053,15 @@ export declare const internal: {
           };
           salesByDay: Array<{ date: string; quantity: number }>;
           soldCount: number;
+          tierBreakdown?: Array<{
+            grossCents: number;
+            limit?: number;
+            name: string;
+            netCents: number;
+            quantity: number;
+            ticketCount: number;
+            tierId: string;
+          }>;
           tierCounts: { notaflof: number; regular: number; supporter: number };
           totalTickets: number;
         }
@@ -4698,8 +5101,25 @@ export declare const internal: {
           slidingScaleMax?: number;
           slidingScaleMin?: number;
           soldCount: number;
+          soldOutTierIds?: Array<string>;
           supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTiers?: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
           title: string;
           totalTickets: number;
           visibility: "private" | "public_viewable" | "public";
@@ -5083,7 +5503,35 @@ export declare const internal: {
       },
       any
     >;
+    backfillEventTicketTiers: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillGuestSessionTokenDigests: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    backfillInventoryTierCounts: FunctionReference<
       "mutation",
       "internal",
       {
@@ -5140,6 +5588,20 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    runTicketTierBackfills: FunctionReference<
       "mutation",
       "internal",
       {
@@ -5284,7 +5746,8 @@ export declare const internal: {
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
           stripePaymentIntentId?: string;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
+          tierPricingKind?: "fixed" | "range";
           tosAcceptedAt?: number;
           tosVersion?: string;
           trustSource: "direct" | "shared" | "open_access";
@@ -5322,7 +5785,8 @@ export declare const internal: {
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
           stripePaymentIntentId?: string;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
+          tierPricingKind?: "fixed" | "range";
           tosAcceptedAt?: number;
           tosVersion?: string;
           trustSource: "direct" | "shared" | "open_access";
@@ -5373,7 +5837,8 @@ export declare const internal: {
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
           stripePaymentIntentId?: string;
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
+          tierPricingKind?: "fixed" | "range";
           tosAcceptedAt?: number;
           tosVersion?: string;
           trustSource: "direct" | "shared" | "open_access";
@@ -5517,6 +5982,12 @@ export declare const internal: {
         { ticketId: Id<"tickets"> },
         Id<"ticket_orders"> | null
       >;
+      _prepareTicketsForRefund: FunctionReference<
+        "mutation",
+        "internal",
+        { ticketIds: Array<Id<"tickets">> },
+        null
+      >;
       calculateRefundableAmount: FunctionReference<
         "query",
         "internal",
@@ -5619,6 +6090,24 @@ export declare const internal: {
           processorFeeCents?: number;
           stripeRefundId: string;
         }
+      >;
+      reconcileCompletedSellerRefund: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          connectedAccountNetCents?: number;
+          listingId: Id<"resale_listings">;
+          platformFeeCents?: number;
+          processorFeeCents?: number;
+          stripeRefundId: string;
+        },
+        null
+      >;
+      retryFailedSellerRefund: FunctionReference<
+        "mutation",
+        "internal",
+        { listingId: Id<"resale_listings"> },
+        null
       >;
     };
   };
@@ -6088,7 +6577,7 @@ export declare const internal: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           userId?: Id<"users">;
         } | null
       >;
@@ -6115,7 +6604,7 @@ export declare const internal: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           userId?: Id<"users">;
         } | null
       >;
@@ -6142,7 +6631,7 @@ export declare const internal: {
           rosterSortKey?: string;
           rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
           status: "valid" | "used" | "refunded" | "expired";
-          tier: "regular" | "notaflof" | "supporter";
+          tier: string;
           userId?: Id<"users">;
         }>
       >;

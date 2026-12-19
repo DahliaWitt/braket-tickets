@@ -175,7 +175,8 @@ Gaps are intentional. The "not covered" table explains why.
 | Admin audit log entries                   | Event update, application review, check-in, magic link redemption, admin grant |
 | Admin invites                             | Pending, redeemed, cancelled                                                   |
 | Trust link between communities            | Sister City trusts Anfangszeit                                                 |
-| Sliding scale pricing                     | Concrete & Wax (min 1500, max 4000)                                            |
+| Sliding scale pricing                     | Concrete & Wax (Community tier, min 1500, max 4000)                            |
+| Custom ticket tiers with a tier limit     | Untitled March Show (Early Bird capped at 20, General, Pay What You Can)       |
 | Max tickets per user                      | Backyard Sessions (limit 2)                                                    |
 | Event with resale enabled                 | Concrete & Wax, Low Frequency, Rooftop Listening                               |
 | Notification prefs (digest + all)         | Kim digest on Anfangszeit, Nomi all on Sister City                             |
