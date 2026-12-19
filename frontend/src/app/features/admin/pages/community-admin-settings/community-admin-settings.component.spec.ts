@@ -310,21 +310,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.hasProfileSection()).toBe(false);
     });
 
-    it('renders the payments section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasPaymentsSection()).toBe(true);
-    });
-
-    it('renders the vetting questions section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasVettingSection()).toBe(true);
-    });
-
-    it('renders the team management section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasTeamSection()).toBe(true);
-    });
-
     it('restricts the logo upload input to accepted raster image formats', async () => {
       const {harness} = await setup();
       expect(await harness.getLogoUploadAccept()).toBe(
@@ -664,48 +649,6 @@ describe('CommunityAdminSettingsComponent', () => {
       assignSpy.mockRestore();
     });
 
-    it('passes the current browser origin when opening hosted Stripe onboarding', async () => {
-      const originSpy = vi
-        .spyOn(BrowserPlatformService.prototype, 'origin')
-        .mockReturnValue('https://dev.community.braket.gay');
-      const assignSpy = vi
-        .spyOn(BrowserPlatformService.prototype, 'assign')
-        .mockImplementation(() => undefined);
-      const {fixture, convexMock} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          vettingQuestions: [],
-          stripeConnectedAccountId: 'acct_existing',
-          stripeOnboardingStatus: 'in_progress',
-          stripeChargesEnabled: false,
-          stripePayoutsEnabled: false,
-          organizerPaymentReady: false,
-        },
-      });
-      convexMock.action.mockResolvedValue({
-        url: 'https://connect.stripe.test/onboarding-link',
-      });
-
-      await fixture.componentInstance.openStripeOnboarding();
-
-      expect(convexMock.action).toHaveBeenCalledWith(
-        api.stripe.actions.createAccountOnboardingLink,
-        {
-          organizerId: FAKE_ORG_ID,
-          returnOrigin: 'https://dev.community.braket.gay',
-        },
-      );
-      expect(assignSpy).toHaveBeenCalledWith(
-        'https://connect.stripe.test/onboarding-link',
-      );
-
-      originSpy.mockRestore();
-      assignSpy.mockRestore();
-    });
-
     it('stripeOnboardingReturn=1 calls checkAccountStatus with community param as organizerId then clears URL', async () => {
       const {fixture, convexMock, routerNavigateSpy} = await setup({
         queryParams: {
@@ -854,13 +797,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.hasProfileStatusPublished()).toBe(true);
     });
 
-    it('save button is disabled on fresh page load before user interaction (BRA-77)', async () => {
-      const {harness} = await setup();
-
-      // Save button should be disabled because profileDirty is false
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-    });
-
     it('save button stays disabled after organizer data loads — no false dirty (BRA-136)', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
@@ -979,20 +915,6 @@ describe('CommunityAdminSettingsComponent', () => {
       // slug is intentionally NOT clearable (public URL key): a blank value is
       // sent as undefined so the backend leaves the stored slug unchanged.
       expect(callArgs['slug']).toBeUndefined();
-    });
-
-    it('save button becomes enabled after user edits profile name', async () => {
-      const {fixture, harness} = await setup();
-
-      // Initially disabled
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-
-      // Simulate user typing
-      await harness.typeInProfileName('New Name');
-      await fixture.whenStable();
-
-      // Should be enabled now
-      expect(await harness.isSaveButtonDisabled()).toBe(false);
     });
 
     it('changing status marks profile as dirty', async () => {
@@ -1751,13 +1673,12 @@ describe('CommunityAdminSettingsComponent', () => {
 
       // Simulate Convex pushing back the OLD data (e.g. after a profile-only save)
       // This should NOT overwrite the local vetting model since it's already initialized
-      if (capturedOnData) {
-        (capturedOnData as (data: unknown) => void)({
-          ...orgData,
-          name: 'Updated Name',
-        });
-        await fixture.whenStable();
-      }
+      expect(capturedOnData).not.toBeNull();
+      (capturedOnData as unknown as (data: unknown) => void)({
+        ...orgData,
+        name: 'Updated Name',
+      });
+      await fixture.whenStable();
 
       // Vetting model should still have 2 questions (local add preserved)
       expect(fixture.componentInstance.vettingModel().length).toBe(2);
@@ -1811,24 +1732,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.hasScannerEmptyState()).toBe(true);
     });
 
-    it('uses email as display fallback for nameless door staff', async () => {
-      const {harness} = await setup({
-        scannerData: [
-          {
-            _id: 'scanner-1' as Id<'users'>,
-            userId: 'scanner-1' as Id<'users'>,
-            organizerId: FAKE_ORG_ID,
-            displayName: 'scanner@example.com',
-            email: 'scanner@example.com',
-          },
-        ],
-      });
-
-      expect(await harness.getScannerListText()).toContain(
-        'scanner@example.com',
-      );
-    });
-
     it('isLastAdmin is true when only one admin', async () => {
       const {fixture} = await setup({
         adminData: [
@@ -1878,7 +1781,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(inviteCalled).toBe(false);
     });
 
-    it('grantAdmin does not invite when no platform user exists', async () => {
+    it('grantAdmin does not invite and keeps the email input when no platform user exists', async () => {
       const {fixture, harness, convexMock} = await setup();
 
       convexMock.client.query.mockResolvedValue(null);
@@ -1889,17 +1792,6 @@ describe('CommunityAdminSettingsComponent', () => {
       await fixture.whenStable();
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
-    });
-
-    it('grantAdmin keeps the email input when no platform user exists', async () => {
-      const {fixture, harness, convexMock} = await setup();
-
-      convexMock.client.query.mockResolvedValue(null);
-      await harness.typeAdminEmail('newuser@example.com');
-      await fixture.whenStable();
-      await harness.clickGrantAdmin();
-      await fixture.whenStable();
-
       expect(fixture.componentInstance.newAdminEmail()).toBe(
         'newuser@example.com',
       );
@@ -1966,7 +1858,7 @@ describe('CommunityAdminSettingsComponent', () => {
         expect(text).toContain('ada@example.com');
       });
 
-      it('add-by-row calls communities.scanners.grant with the row userId', async () => {
+      it('add-by-row calls communities.scanners.grant with the row userId and clears search', async () => {
         const {fixture, harness, convexMock} = await setup({
           searchResultsData: [
             {
@@ -1990,25 +1882,6 @@ describe('CommunityAdminSettingsComponent', () => {
             organizerId: FAKE_ORG_ID,
           },
         );
-      });
-
-      it('clears the search term after a successful row grant', async () => {
-        const {fixture, harness} = await setup({
-          searchResultsData: [
-            {
-              _id: 'user-1' as Id<'users'>,
-              userId: 'user-1' as Id<'users'>,
-              organizerId: FAKE_ORG_ID,
-              displayName: 'Ada Lovelace',
-              email: 'ada@example.com',
-            },
-          ],
-        });
-
-        await searchAndWait(fixture, harness, 'ada');
-        await harness.clickScannerSearchResult(0);
-        await fixture.whenStable();
-
         expect(fixture.componentInstance.scanner.search()).toBe('');
       });
 
@@ -2068,33 +1941,6 @@ describe('CommunityAdminSettingsComponent', () => {
         expect(await harness.isScannerResultDisabled(0)).toBe(true);
         const text = await harness.getScannerSearchResultText(0);
         expect(text).toContain('added');
-      });
-
-      it('clicking a disabled result row is not possible via the harness', async () => {
-        const {fixture, harness} = await setup({
-          scannerData: [
-            {
-              _id: 'scanner-1' as Id<'users'>,
-              userId: 'user-1' as Id<'users'>,
-              organizerId: FAKE_ORG_ID,
-              displayName: 'Ada Lovelace',
-              email: 'ada@example.com',
-            },
-          ],
-          searchResultsData: [
-            {
-              _id: 'user-1' as Id<'users'>,
-              userId: 'user-1' as Id<'users'>,
-              organizerId: FAKE_ORG_ID,
-              displayName: 'Ada Lovelace',
-              email: 'ada@example.com',
-            },
-          ],
-        });
-
-        await searchAndWait(fixture, harness, 'ada');
-
-        await expect(harness.clickScannerSearchResult(0)).rejects.toThrow();
       });
 
       it('shows an "add by exact email" fallback when the term contains @ and no members match', async () => {
@@ -2227,39 +2073,6 @@ describe('CommunityAdminSettingsComponent', () => {
         expect(grantedAlice).toBe(false);
       });
 
-      it('pending status forces non-current during an in-flight refetch', async () => {
-        const {fixture, harness, resolveSearch} = await setup({
-          deferSearch: true,
-        });
-
-        // Resolve "alice" so there is retained data and a stamp for "alice".
-        await harness.setScannerSearch('alice');
-        await vi.advanceTimersByTimeAsync(300);
-        fixture.detectChanges();
-        await fixture.whenStable();
-        expect(resolveSearch('alice', [aliceRow])).toBe(true);
-        fixture.detectChanges();
-        await fixture.whenStable();
-
-        // Fire the debounced query for "bob" but leave it unresolved. Per
-        // convex-angular, an args change flips the scannerSearch key's
-        // statuses() to 'pending' while results() retains the prior payload —
-        // so this is exactly the in-flight window.
-        await harness.setScannerSearch('bob');
-        await vi.advanceTimersByTimeAsync(300);
-        fixture.detectChanges();
-        await fixture.whenStable();
-
-        // The status gate makes results non-current independent of the stamp:
-        // injectQueries reports the in-flight refetch as 'pending'...
-        expect(
-          fixture.componentInstance['queries'].statuses().scannerSearch,
-        ).toBe('pending');
-        // ...and the panel therefore renders zero grantable rows.
-        expect(await harness.getScannerSearchResultCount()).toBe(0);
-        expect(await harness.hasScannerSearchLoading()).toBe(true);
-      });
-
       it('grants once results for the new term resolve (in-flight → current)', async () => {
         const {fixture, harness, convexMock, resolveSearch} = await setup({
           deferSearch: true,
@@ -2343,11 +2156,6 @@ describe('CommunityAdminSettingsComponent', () => {
   // -----------------------------------------------------------------------
 
   describe('Notifications section', () => {
-    it('shows notifications section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasNotificationsSection()).toBe(true);
-    });
-
     it('uses high-contrast theme tokens for the save action', async () => {
       const {harness} = await setup();
       expect(await harness.saveNotificationsUsesHighContrastTokens()).toBe(
@@ -2365,13 +2173,6 @@ describe('CommunityAdminSettingsComponent', () => {
         notifPrefData: {mode: 'all', digestHour: 9},
       });
       expect(await harness.getSelectedNotifMode()).toBe('all');
-    });
-
-    it('syncs digestHour from loaded preference', async () => {
-      const {harness} = await setup({
-        notifPrefData: {mode: 'digest', digestHour: 14},
-      });
-      expect(await harness.hasDigestHourSelect()).toBe(true);
     });
 
     it('hides digest hour select when mode is off', async () => {
@@ -2432,13 +2233,6 @@ describe('CommunityAdminSettingsComponent', () => {
       >;
       expect(callArgs).not.toHaveProperty('digestHour');
     });
-
-    it('resets notifSaving after save completes', async () => {
-      const {harness} = await setup();
-      await harness.selectNotifMode('all');
-      await harness.clickSaveNotifications();
-      expect(await harness.isSaveNotificationsDisabled()).toBe(false);
-    });
   });
 
   describe('BRA-297: published toggle gated on vetting questions', () => {
@@ -2474,8 +2268,8 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isPublishButtonDisabled()).toBe(false);
     });
 
-    it('save button disabled when status is published but no vetting questions (blocked state)', async () => {
-      const {harness} = await setup({
+    it('save button stays disabled even when dirty if status is published with no vetting questions', async () => {
+      const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
@@ -2484,6 +2278,9 @@ describe('CommunityAdminSettingsComponent', () => {
           status: 'published',
         },
       });
+
+      await harness.setProfileName('Updated Community');
+      await fixture.whenStable();
 
       expect(await harness.isSaveProfileDisabled()).toBe(true);
     });

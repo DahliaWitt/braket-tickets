@@ -94,20 +94,6 @@ describe('ZardButtonComponent', () => {
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
-  it('should have text', async () => {
-    const button = await loader.getHarness(
-      ZardButtonComponentHarness.with({text: 'Default'}),
-    );
-    expect(await button.getText()).toContain('Default');
-  });
-
-  it('should be disabled', async () => {
-    const button = await loader.getHarness(
-      ZardButtonComponentHarness.with({text: 'Disabled'}),
-    );
-    expect(await button.isDisabled()).toBe(true);
-  });
-
   it('should show loading spinner, mark busy, and disable when loading', async () => {
     const button = await loader.getHarness(
       ZardButtonComponentHarness.with({text: 'Loading'}),

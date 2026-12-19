@@ -371,16 +371,18 @@ describe('BraDropdownService', () => {
       expect(service.isOpen()).toBe(true);
     });
 
-    it('should cancel the pending grace timer on close so it cannot fire later', async () => {
+    it('should cancel the pending grace timer on close so it cannot close a reopened menu', async () => {
       openViaHover();
       service.scheduleHoverClose();
 
       service.close();
       expect(service.isOpen()).toBe(false);
 
-      // If the timer leaked, this would throw or reopen; it must stay closed.
+      // Reopen the same trigger before GRACE_MS elapses: if close() leaked the
+      // earlier grace timer, it would fire and close this fresh open state.
+      openViaHover();
       await wait(GRACE_MS + 20);
-      expect(service.isOpen()).toBe(false);
+      expect(service.isOpen()).toBe(true);
     });
 
     it('should not attach hover keep-alive in click mode', async () => {
@@ -403,25 +405,6 @@ describe('BraDropdownService', () => {
   });
 
   describe('multi-trigger isolation', () => {
-    it('should track activeTrigger per element, not globally', () => {
-      const triggerA = component.trigger()!;
-      const menuRef = component.menu()!;
-
-      service.toggle(
-        triggerA,
-        menuRef,
-        component.viewContainerRef,
-        'menu-a',
-        'trigger-a',
-      );
-      expect(service.activeTrigger()).toBe(triggerA.nativeElement);
-      expect(service.isOpen()).toBe(true);
-
-      service.close();
-      expect(service.activeTrigger()).toBeNull();
-      expect(service.isOpen()).toBe(false);
-    });
-
     it('should switch activeTrigger when a different trigger opens', async () => {
       const secondFixture = TestBed.createComponent(TestComponent);
       const secondComponent = secondFixture.componentInstance;

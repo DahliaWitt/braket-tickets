@@ -583,13 +583,12 @@ describe('VettingComponent', () => {
       await fixture.whenStable();
 
       const whyJoinField = fixture.componentInstance.getField('whyJoin');
-      if (whyJoinField) {
-        const state = whyJoinField();
-        const errors = state.errors();
-        expect(errors.some((e: {kind: string}) => e.kind === 'maxLength')).toBe(
-          false,
-        );
-      }
+      expect(whyJoinField).not.toBeNull();
+      const state = whyJoinField!();
+      const errors = state.errors();
+      expect(errors.some((e: {kind: string}) => e.kind === 'maxLength')).toBe(
+        false,
+      );
     }, 30_000);
   });
 

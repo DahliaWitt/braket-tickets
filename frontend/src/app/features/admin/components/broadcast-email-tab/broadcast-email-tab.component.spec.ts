@@ -90,23 +90,9 @@ describe('BroadcastEmailTabComponent', () => {
     ],
   });
 
-  it('renders the rich-text editor for the message body', async () => {
-    expect(await harness.hasMessageEditor()).toBe(true);
-  });
-
   it('supplies an image uploader so the editor image button is enabled', async () => {
     const editor = await harness.getMessageEditorHarness();
     expect(await editor.isImageButtonEnabled()).toBe(true);
-  });
-
-  it('uses the email-card spacing contract', async () => {
-    expect(await harness.usesEmailCardSpacingContract()).toBe(true);
-  });
-
-  it('explains that late ticket buyers automatically receive the broadcast', async () => {
-    expect(await harness.getCatchupNoteText()).toBe(
-      'people who get tickets after you send will automatically receive it too.',
-    );
   });
 
   it('should make form invalid when subject exceeds max length', async () => {

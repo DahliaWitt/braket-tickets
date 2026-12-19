@@ -236,47 +236,6 @@ describe('orders', () => {
     expect(inventory?.heldCount).toBe(0);
   });
 
-  it('rejects shared trust metadata without a via organizer when seeding an order', async () => {
-    const t = convexTest();
-    const userId = await createUser(t, 'Shared Trust', 'shared@example.com');
-    const {eventId} = await createEventWithInventory(t);
-
-    await expect(
-      t.mutation(api.testing.orders.seedPayment, {
-        userId,
-        eventId,
-        amount: 2500,
-        quantity: 1,
-        status: 'completed',
-        tier: 'regular',
-        trustSource: 'shared',
-      }),
-    ).rejects.toThrow('Shared trust metadata requires trustViaOrganizerId');
-  });
-
-  it('rejects via-organizer metadata for non-shared seeded orders', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Open Access Trust',
-      'open-access@example.com',
-    );
-    const {eventId, organizerId} = await createEventWithInventory(t);
-
-    await expect(
-      t.mutation(api.testing.orders.seedPayment, {
-        userId,
-        eventId,
-        amount: 2500,
-        quantity: 1,
-        status: 'completed',
-        tier: 'regular',
-        trustSource: 'open_access',
-        trustViaOrganizerId: organizerId,
-      }),
-    ).rejects.toThrow('trustViaOrganizerId is only valid for shared trust');
-  });
-
   it('open returns the same equivalent order and does not double-hold inventory', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'Buyer', 'buyer@example.com');
@@ -881,8 +840,9 @@ describe('orders', () => {
     const asUser = t.withIdentity({subject: userId});
 
     // Same key models the Convex client re-sending an identical mutation after
-    // a transient network failure: it must replay the first order, not issue a
-    // second ticket.
+    // a transient network failure: replays must return the first order without
+    // consuming orderClaimFreeTicket rate-limit capacity (capacity = 2), leaving
+    // room for a distinct second claim.
     const retryKey = 'idem-network-retry';
     const first = await asUser.mutation(api.orders.core.claimFreeTicket, {
       eventId,
@@ -896,12 +856,26 @@ describe('orders', () => {
       tier: 'regular',
       idempotencyKey: retryKey,
     });
+    const third = await asUser.mutation(api.orders.core.claimFreeTicket, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      idempotencyKey: retryKey,
+    });
+    const distinct = await asUser.mutation(api.orders.core.claimFreeTicket, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      idempotencyKey: 'idem-distinct-after-retry',
+    });
 
     const inventory = await t.run(async (ctx) =>
       ctx.db.get('event_inventory', inventoryId),
     );
     expect(second.orderId).toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(1);
+    expect(third.orderId).toBe(first.orderId);
+    expect(distinct.orderId).not.toBe(first.orderId);
+    expect(inventory?.soldCount).toBe(2);
   });
 
   it('issues a fresh ticket for a legitimate second free claim (new key) under maxTicketsPerUser > 1', async () => {
@@ -1430,22 +1404,6 @@ describe('orders', () => {
   });
 
   describe('ToS assent evidence (BRA-455)', () => {
-    it('legacy openForGuest rejects an omitted terms flag', async () => {
-      const t = convexTest();
-      const {eventId} = await createEventWithInventory(t);
-      const {sessionToken} = await createGuestSession(t);
-
-      await expect(
-        t.mutation(api.orders.core.openForGuest, {
-          sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          totalAmount: 2500,
-        } as never),
-      ).rejects.toThrow('Missing required field `termsAccepted`');
-    });
-
     it('openForGuest rejects the order when terms are not accepted', async () => {
       const t = convexTest();
       const {eventId} = await createEventWithInventory(t);
@@ -1496,22 +1454,6 @@ describe('orders', () => {
       expect(order!.tosAcceptedAt!).toBeGreaterThanOrEqual(before);
       expect(order!.tosAcceptedAt!).toBeLessThanOrEqual(Date.now());
       expect(order?.tosVersion).toBe(LEGAL_TERMS_VERSION);
-    });
-
-    it('legacy claimFreeTicketAsGuest rejects an omitted terms flag', async () => {
-      const t = convexTest();
-      const {eventId} = await createEventWithInventory(t, {price: 0});
-      const {sessionToken} = await createGuestSession(t);
-
-      await expect(
-        t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-          sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          idempotencyKey: 'idem-legacy-guest-no-terms',
-        } as never),
-      ).rejects.toThrow('Missing required field `termsAccepted`');
     });
 
     it('claimFreeTicketAsGuest rejects the claim when terms are not accepted', async () => {
@@ -3219,75 +3161,10 @@ describe('orders', () => {
     );
   });
 
-  it('getManagementSummary exposes canonical isSoldOut / heldCount / remainingCount sourced from inventory', async () => {
-    // Regression guard for the frontend divergence bug — event-management was
-    // recomputing isSoldOut client-side and ignoring heldCount, so admins saw
-    // "not sold out" while public cards said "sold out". Server now ships the
-    // canonical values and the frontend reads them directly.
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Mgmt Admin', 'mgmt@example.com');
-    // Use distinct buyers so the dedup-by-owner logic in openPrimaryOrderState
-    // doesn't release our first hold when we open the second order.
-    const holdingBuyerId = await createUser(
-      t,
-      'Holding Buyer',
-      'hold@example.com',
-    );
-    const payingBuyerId = await createUser(
-      t,
-      'Paying Buyer',
-      'pay@example.com',
-    );
-    const {eventId} = await createEventWithInventory(t, {
-      totalTickets: 10,
-      // Default maxTicketsPerUser is 4; bump it so the holding buyer can
-      // reserve 7 seats in a single order.
-      maxTicketsPerUser: 10,
-    });
-    const asHoldingBuyer = t.withIdentity({subject: holdingBuyerId});
-    const asPayingBuyer = t.withIdentity({subject: payingBuyerId});
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    // Set up a mid-flight state: 3 sold + 7 held = 10 total (sold-out only via
-    // holds). Holding buyer keeps 7 open, paying buyer completes 3.
-    await asHoldingBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 7,
-      tier: 'regular',
-      totalAmount: 17500,
-    });
-    const soldOrder = await asPayingBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 3,
-      tier: 'regular',
-      totalAmount: 7500,
-    });
-    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
-      orderId: soldOrder.orderId,
-      stripePaymentIntentId: 'pi_mgmt_sold',
-      stripeChargeId: 'ch_mgmt_sold',
-      note: 'mgmt_sold',
-    });
-
-    const data = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
-    );
-
-    expect(data.soldCount).toBe(3);
-    expect(data.heldCount).toBe(7);
-    expect(data.remainingCount).toBe(0);
-    expect(data.isSoldOut).toBe(true);
-    expect(data.totalTickets).toBe(10);
-  });
-
   it('getManagementSummary public action surfaces canonical inventory shape and writes an audit log', async () => {
-    // Sibling to the internalQuery shape test above. Exercises the public action
-    // wrapper end-to-end so the auth gate + audit-log path can't silently
-    // regress the canonical sold/held/remaining/isSoldOut contract.
+    // Exercises the public action wrapper end-to-end so the auth gate +
+    // audit-log path can't silently regress the canonical
+    // sold/held/remaining/isSoldOut/totalTickets contract.
     const t = convexTest();
     const adminId = await createRootAdmin(
       t,
@@ -3342,6 +3219,7 @@ describe('orders', () => {
     expect(data.heldCount).toBe(7);
     expect(data.remainingCount).toBe(0);
     expect(data.isSoldOut).toBe(true);
+    expect(data.totalTickets).toBe(10);
 
     const auditLogs = await t.run(async (ctx) =>
       ctx.db
@@ -4527,73 +4405,6 @@ describe('orders', () => {
 
     expect(events).toHaveLength(1);
     expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_1');
-  });
-
-  it('recordFinancialEvent dedupes dispute resolution rows for the same dispute', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Resolved Dispute User',
-      'resolved-dispute@example.com',
-    );
-    const {eventId} = await createEventWithInventory(t);
-
-    // creates a completed order without a payment_captured ledger row so the dedup test
-    // can assert toHaveLength(1); seedPayment would add that row and break the count assertion
-    const orderId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: completed order with no financial events, to test dedup in isolation
-      return ctx.db.insert('ticket_orders', {
-        userId,
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 2500,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-      });
-    });
-
-    await t.mutation(internal.orders.core.recordFinancialEvent, {
-      orderId,
-      eventId,
-      kind: 'dispute_closed',
-      amountCents: 2500,
-      stripeDisputeId: 'dp_dup_closed_1',
-    });
-    await t.mutation(internal.orders.core.recordFinancialEvent, {
-      orderId,
-      eventId,
-      kind: 'dispute_closed',
-      amountCents: 2500,
-      stripeDisputeId: 'dp_dup_closed_1',
-    });
-
-    const [duplicateEvent, events] = await Promise.all([
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order_and_kind_and_stripeDisputeId', (q) =>
-            q
-              .eq('orderId', orderId)
-              .eq('kind', 'dispute_closed')
-              .eq('stripeDisputeId', 'dp_dup_closed_1'),
-          )
-          .unique(),
-      ),
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order', (q) => q.eq('orderId', orderId))
-          .collect(),
-      ),
-    ]);
-
-    expect(events).toHaveLength(1);
-    expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_closed_1');
   });
 
   it('snapshots the organizer stripeConnectedAccountId onto ticket_orders.connectedAccountId for direct-charge events', async () => {

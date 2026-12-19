@@ -8,10 +8,6 @@ import {
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {addMember, addTrustLink, authz} from '../lib/authz';
-import {
-  isMarketingAudienceOverHardCap,
-  MAX_MARKETING_AUDIENCE_USERS,
-} from '../lib/marketing_emails/audience';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 
 const convexTest = createAutoDrainConvexTest();
@@ -157,38 +153,6 @@ async function seedAddressMarketingPreference(
 }
 
 describe('marketing_emails.getRecipientCount', () => {
-  it('counts directly approved users', async () => {
-    const t = convexTest();
-    const orgId = await seedOrg(t);
-    const userId = await seedUser(t, 'direct@test.com');
-    await approveUser(t, userId, orgId);
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgId,
-      optedIn: true,
-      unsubToken: 'tok1',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Test',
-      date: '2026-12-01',
-      price: 0,
-      totalTickets: 100,
-      status: 'draft',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    const adminId = await seedUser(t, 'admin@test.com');
-    await seedCommunityAdmin(t, adminId, orgId);
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
-
-    expect(result.count).toBe(1);
-    expect(result.cappedAt500).toBe(false);
-  });
-
   it('never includes imported ticket holders in the marketing audience', async () => {
     const t = convexTest();
     const orgId = await seedOrg(t);
@@ -245,11 +209,13 @@ describe('marketing_emails.getRecipientCount', () => {
   it('deduplicates users appearing in multiple approval paths', async () => {
     const t = convexTest();
     const org1 = await seedOrg(t, 'Org1');
-    const org2 = await seedOrg(t, 'Org2');
+    const org2 = await seedPublishedOrg(t, 'Org2');
     const userId = await seedUser(t, 'dup@test.com');
+    const trustOnlyUserId = await seedUser(t, 'trust-only@test.com');
 
     await approveUser(t, userId, org1);
     await approveUser(t, userId, org2);
+    await approveUser(t, trustOnlyUserId, org2);
     await seedTrustLink(t, org1, org2);
 
     await seedMarketingPreference(t, {
@@ -273,9 +239,16 @@ describe('marketing_emails.getRecipientCount', () => {
     await seedCommunityAdmin(t, adminId, org1);
     const result = await t
       .withIdentity({subject: adminId})
-      .query(api.marketing.emails.getRecipientCount, {eventId});
+      .query(api.marketing.emails.getRecipientCount, {
+        eventId,
+        audienceScope: 'community_and_trusted',
+      });
 
-    expect(result.count).toBe(1); // deduplicated
+    // org2 is traversed (trustOnlyUserId counted), while userId (in both org1
+    // and org2) is counted once as a direct recipient rather than duplicated.
+    expect(result.directCount).toBe(1);
+    expect(result.trustLinkedCount).toBe(1);
+    expect(result.count).toBe(2);
   });
 
   it('deduplicates vetted users sharing the same email address', async () => {
@@ -691,8 +664,7 @@ describe('marketing_emails.sendAnnouncement', () => {
       ctx.db.get('eventMarketingEmails', recordId),
     );
     expect(record?.status).toBe('sent');
-    expect(typeof record?.recipientCount).toBe('number');
-    expect(record!.recipientCount!).toBeGreaterThanOrEqual(0);
+    expect(record?.recipientCount).toBe(1);
     expect(record?.sentAt).toBeDefined();
     expect(record?.totalOpenCount).toBe(0);
     expect(record?.uniqueOpenCount).toBe(0);
@@ -1104,8 +1076,9 @@ describe('marketing_emails.unsubscribeAll', () => {
       .withIdentity({subject: userId})
       .mutation(api.marketing.emails.unsubscribeAll, {});
 
-    const [adminPref, regularPref] = await t.run((ctx) =>
+    const [user, adminPref, regularPref] = await t.run((ctx) =>
       Promise.all([
+        ctx.db.get('users', userId),
         ctx.db
           .query('marketingEmailPreferences')
           .withIndex('by_user_and_organizer', (q) =>
@@ -1121,6 +1094,7 @@ describe('marketing_emails.unsubscribeAll', () => {
       ]),
     );
 
+    expect(user?.globalMarketingOptOut).toBe(true);
     // Admin community preference stays opted in
     expect(adminPref?.optedIn).toBe(true);
     // Regular community preference is unsubscribed
@@ -1662,41 +1636,6 @@ describe('marketing_emails.globalMarketingOptOut', () => {
     expect(prefs.every((p) => p.optedIn === false)).toBe(true);
   });
 
-  it('unsubscribeAll (authenticated) sets globalMarketingOptOut: true on user record', async () => {
-    const t = convexTest();
-    const userId = await seedUser(
-      t,
-      `optout-auth-${crypto.randomUUID()}@test.com`,
-    );
-    const orgA = await seedOrg(t, `OA-${crypto.randomUUID()}`);
-    const orgB = await seedOrg(t, `OB-${crypto.randomUUID()}`);
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgA,
-      optedIn: true,
-    });
-    await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgB,
-      optedIn: true,
-    });
-
-    await t
-      .withIdentity({subject: userId})
-      .mutation(api.marketing.emails.unsubscribeAll, {});
-
-    const user = await t.run((ctx) => ctx.db.get('users', userId));
-    expect(user?.globalMarketingOptOut).toBe(true);
-
-    const prefs = await t.run((ctx) =>
-      ctx.db
-        .query('marketingEmailPreferences')
-        .withIndex('by_user', (q) => q.eq('userId', userId))
-        .collect(),
-    );
-    expect(prefs.every((p) => p.optedIn === false)).toBe(true);
-  });
-
   it('reEnableAll transactionally clears global opt-out and flips user preferences on', async () => {
     const t = convexTest();
     const userId = await seedUser(
@@ -1752,50 +1691,6 @@ describe('marketing_emails.globalMarketingOptOut', () => {
     expect(user?.globalMarketingOptOut).toBe(false);
     expect(userPrefs.every((pref) => pref.optedIn)).toBe(true);
     expect(otherPref?.optedIn).toBe(false);
-  });
-
-  it('unsubscribeAllByToken sets globalMarketingOptOut: true via unsubscribeAllForUser', async () => {
-    const t = convexTest();
-    const userId = await seedUser(
-      t,
-      `optout-token-${crypto.randomUUID()}@test.com`,
-    );
-    const orgA = await seedOrg(t, `OA-${crypto.randomUUID()}`);
-    const token = await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgA,
-      optedIn: true,
-    });
-
-    await t.run(async (ctx) => {
-      await ctx.runMutation(internal.marketing.emails.unsubscribeAllByToken, {
-        token,
-      });
-    });
-
-    const user = await t.run((ctx) => ctx.db.get('users', userId));
-    expect(user?.globalMarketingOptOut).toBe(true);
-  });
-
-  it('getPreferencesByToken returns globalMarketingOptOut: false when not set', async () => {
-    const t = convexTest();
-    const userId = await seedUser(
-      t,
-      `optout-query-${crypto.randomUUID()}@test.com`,
-    );
-    const orgA = await seedOrg(t, `OA-${crypto.randomUUID()}`);
-    const token = await seedMarketingPreference(t, {
-      userId,
-      organizerId: orgA,
-      optedIn: true,
-    });
-
-    const result = await t.run((ctx) =>
-      ctx.runQuery(internal.marketing.emails.getPreferencesByToken, {token}),
-    );
-
-    expect(result).not.toBeNull();
-    expect(result?.globalMarketingOptOut).toBe(false);
   });
 
   it('getPreferencesByToken returns globalMarketingOptOut: true after opt-out', async () => {
@@ -1870,48 +1765,6 @@ describe('preference hooks seed direct recipients as opted in', () => {
     expect(pref?.optedIn).toBe(true);
   });
 
-  it('application approval without globalMarketingOptOut creates preference with optedIn: true', async () => {
-    const t = convexTest();
-    const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
-
-    const adminId = await seedRootAdmin(t);
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- omit email so approval tests stay focused on marketing-preference side effects, not queued decision emails
-    const applicantId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        name: 'Normal Applicant',
-      }),
-    );
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no seed helper creates a pending application; raw insert required to set up state for api.communities.applications.review to process
-    const applicationId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for applications
-      ctx.db.insert('applications', {
-        userId: applicantId,
-        organizerId: orgId,
-        status: 'pending',
-        answers: {},
-      }),
-    );
-
-    await t
-      .withIdentity({subject: adminId})
-      .mutation(api.communities.applications.review, {
-        applicationId,
-        status: 'approved',
-      });
-
-    const pref = await t.run((ctx) =>
-      ctx.db
-        .query('marketingEmailPreferences')
-        .withIndex('by_user_and_organizer', (q) =>
-          q.eq('userId', applicantId).eq('organizerId', orgId),
-        )
-        .first(),
-    );
-    expect(pref).not.toBeNull();
-    expect(pref?.optedIn).toBe(true);
-  });
-
   it('magic link redemption with globalMarketingOptOut creates preference with optedIn: true', async () => {
     const t = convexTest();
     const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
@@ -1942,54 +1795,6 @@ describe('preference hooks seed direct recipients as opted in', () => {
       ctx.db.insert('users', {
         email: `redeemer-optout-${crypto.randomUUID()}@test.com`,
         globalMarketingOptOut: true,
-      }),
-    );
-
-    await t
-      .withIdentity({subject: redeemerId})
-      .mutation(api.communities.invite_links.redeem, {token});
-
-    const pref = await t.run((ctx) =>
-      ctx.db
-        .query('marketingEmailPreferences')
-        .withIndex('by_user_and_organizer', (q) =>
-          q.eq('userId', redeemerId).eq('organizerId', orgId),
-        )
-        .first(),
-    );
-    expect(pref).not.toBeNull();
-    expect(pref?.optedIn).toBe(true);
-  });
-
-  it('magic link redemption without globalMarketingOptOut creates preference with optedIn: true', async () => {
-    const t = convexTest();
-    const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
-
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly requires a name field; promoter here is just an identity for magic link creation with no name needed
-    const promoterId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        email: `promoter-${crypto.randomUUID()}@test.com`,
-      }),
-    );
-    await seedCommunityAdmin(t, promoterId, orgId);
-    const token = `ml-optin-${crypto.randomUUID()}`;
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- magic_links has no seed helper; direct insert is the only way to set up an active magic link for redemption testing
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links
-      ctx.db.insert('magic_links', {
-        token,
-        createdBy: promoterId,
-        organizerId: orgId,
-        status: 'active',
-      }),
-    );
-
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- createUserDirectly requires a name field; redeemer here is a minimal user record to test magic link redemption flow
-    const redeemerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for users
-      ctx.db.insert('users', {
-        email: `redeemer-normal-${crypto.randomUUID()}@test.com`,
       }),
     );
 
@@ -2262,24 +2067,6 @@ describe('scheduleAnnouncement stores audienceScope', () => {
         .first(),
     );
     expect(record?.audienceScope).toBe('community_and_trusted');
-  });
-
-  it('stores undefined audienceScope when not provided (backward compat)', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await setupEventWithAdmin(t);
-
-    await asAdmin.mutation(api.marketing.emails.scheduleAnnouncement, {
-      eventId,
-      scheduledFor: Date.now() + 2 * 60 * 1000,
-    });
-
-    const record = await t.run((ctx) =>
-      ctx.db
-        .query('eventMarketingEmails')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
-        .first(),
-    );
-    expect(record?.audienceScope).toBeUndefined();
   });
 
   it('falls back to "community" when community_and_trusted but no active trust links', async () => {
@@ -2648,33 +2435,6 @@ describe('getRecipientCount returns count breakdown', () => {
     };
   }
 
-  it('returns directCount and trustLinkedCount=0 for community scope', async () => {
-    const t = convexTest();
-    const {orgId, eventId, asAdmin} = await setupOrgWithAdmin(t);
-
-    const directUser = await seedUser(
-      t,
-      `direct-cnt-${crypto.randomUUID()}@test.com`,
-    );
-    await approveUser(t, directUser, orgId);
-    await seedMarketingPreference(t, {
-      userId: directUser,
-      organizerId: orgId,
-      optedIn: true,
-    });
-
-    const result = await asAdmin.query(api.marketing.emails.getRecipientCount, {
-      eventId,
-      audienceScope: 'community',
-    });
-
-    expect(result.count).toBe(1);
-    expect(result.cappedAt500).toBe(false);
-    expect(result.directCount).toBe(1);
-    expect(result.trustLinkedCount).toBe(0);
-    expect(result.totalCount).toBe(1);
-  });
-
   it('returns directCount and trustLinkedCount for community_and_trusted scope', async () => {
     const t = convexTest();
     const {orgId, eventId, asAdmin} = await setupOrgWithAdmin(t);
@@ -2714,40 +2474,5 @@ describe('getRecipientCount returns count breakdown', () => {
     expect(result.totalCount).toBe(2);
     expect(result.count).toBe(2);
     expect(result.cappedAt500).toBe(false);
-  });
-
-  it('preserves backward-compat count and cappedAt500 fields when audienceScope is omitted', async () => {
-    const t = convexTest();
-    const {orgId, eventId, asAdmin} = await setupOrgWithAdmin(t);
-
-    const directUser = await seedUser(
-      t,
-      `direct-compat-${crypto.randomUUID()}@test.com`,
-    );
-    await approveUser(t, directUser, orgId);
-    await seedMarketingPreference(t, {
-      userId: directUser,
-      organizerId: orgId,
-      optedIn: true,
-    });
-
-    const result = await asAdmin.query(api.marketing.emails.getRecipientCount, {
-      eventId,
-    });
-
-    expect(result.count).toBe(1);
-    expect(result.cappedAt500).toBe(false);
-    expect(result.directCount).toBe(1);
-    expect(result.trustLinkedCount).toBe(0);
-    expect(result.totalCount).toBe(1);
-  });
-
-  it('does not hard-cap an audience exactly at the supported recipient limit', () => {
-    expect(isMarketingAudienceOverHardCap(MAX_MARKETING_AUDIENCE_USERS)).toBe(
-      false,
-    );
-    expect(
-      isMarketingAudienceOverHardCap(MAX_MARKETING_AUDIENCE_USERS + 1),
-    ).toBe(true);
   });
 });

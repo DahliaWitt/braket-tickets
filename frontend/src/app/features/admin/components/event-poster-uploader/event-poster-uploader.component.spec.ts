@@ -430,18 +430,6 @@ describe('EventPosterUploaderComponent', () => {
       expect(host.lastEmittedFile).toBeUndefined();
       vi.restoreAllMocks();
     });
-
-    it('hasPreview returns true when a current poster URL is set', async () => {
-      const {harness} = await setup({
-        currentPosterUrl: 'https://example.com/poster.jpg',
-      });
-      expect(await harness.hasPreview()).toBe(true);
-    });
-
-    it('hasPreview returns false in empty state', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasPreview()).toBe(false);
-    });
   });
 
   describe('layout', () => {

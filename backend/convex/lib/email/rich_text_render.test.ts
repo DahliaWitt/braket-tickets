@@ -215,15 +215,15 @@ describe('renderRichBody — HTML rendering', () => {
   it('never emits a client-supplied src even if one is smuggled onto the node', () => {
     // The validator drops a client `src`, but assert defensively that render
     // uses only the durable map value keyed by storageId.
-    const {html} = renderRichBody(
-      docWith([
-        {
-          type: 'image',
-          attrs: {storageId: 'sid1', alt: 'x'},
-        },
-      ]),
-      imageMap,
-    );
+    const smuggledNode = {
+      type: 'image',
+      attrs: {
+        storageId: 'sid1',
+        alt: 'x',
+        src: 'https://attacker.example/evil.png',
+      },
+    };
+    const {html} = renderRichBody(docWith([smuggledNode as never]), imageMap);
     expect(html).toContain(`src="${DURABLE_IMG}"`);
     expect(html).not.toContain('attacker');
   });

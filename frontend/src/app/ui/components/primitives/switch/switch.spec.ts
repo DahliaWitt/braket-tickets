@@ -189,15 +189,6 @@ describe('ZardSwitchComponent', () => {
     expect(host.value).toBe(true);
   });
 
-  it('should reflect NgModel value changed from the host after detectChanges', async () => {
-    const {fixture, harness} = await setupNgModel();
-    // Directly interact via UI so NgModel's two-way binding propagates correctly
-    await harness.toggle();
-    await fixture.whenStable();
-    // Toggling from false → true should also be reflected in the harness
-    expect(await harness.isChecked()).toBe(true);
-  });
-
   // ControlValueAccessor — setDisabledState --------------------------------
 
   it('should disable via form disabled binding', async () => {

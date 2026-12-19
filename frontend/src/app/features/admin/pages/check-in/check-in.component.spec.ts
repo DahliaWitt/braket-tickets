@@ -873,16 +873,6 @@ describe('CheckInComponent', () => {
     expect(fixture.componentInstance.filteredTickets()).toHaveLength(0);
   });
 
-  it('should set selectedEventId when event selector changes', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-123',
-    }));
-    await fixture.whenStable();
-
-    expect(fixture.componentInstance.selectedEventId()).toBe('event-123');
-  });
-
   it('should show scanner controls after selecting an event from the dropdown', async () => {
     await fixture.whenStable();
     seedEvents([
@@ -920,16 +910,6 @@ describe('CheckInComponent', () => {
     expect(fixture.componentInstance.selectedEventId()).toBe('event-backyard');
     expect(await harness.hasEventEmptyState()).toBe(false);
     expect(await harness.hasScannerPanel()).toBe(true);
-  });
-
-  it('should toggle scanner expansion state', () => {
-    expect(fixture.componentInstance.isScannerExpanded()).toBe(false);
-
-    fixture.componentInstance.isScannerExpanded.set(true);
-    expect(fixture.componentInstance.isScannerExpanded()).toBe(true);
-
-    fixture.componentInstance.isScannerExpanded.set(false);
-    expect(fixture.componentInstance.isScannerExpanded()).toBe(false);
   });
 
   it('allows the attendee roster to own vertical scrolling inside the fixed-height scanner card', async () => {

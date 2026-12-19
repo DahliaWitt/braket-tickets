@@ -76,9 +76,9 @@ describe('PasswordService', () => {
       expect(convexClientMock.action).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the current-password error mapping for action failures', async () => {
+    it('maps raw invalid-password action failures to the user-facing current-password error', async () => {
       convexClientMock.action.mockRejectedValue(
-        new Error('Current password is incorrect'),
+        new Error('Invalid password provided'),
       );
 
       await expect(
@@ -128,24 +128,6 @@ describe('PasswordService', () => {
         newPassword: 'newpass',
         token: 'token123',
       });
-    });
-
-    it('maps a compromised-password rejection to the shared message', async () => {
-      vi.mocked(authClient.resetPassword).mockResolvedValue({
-        error: {
-          status: 400,
-          message: 'The password you entered has been compromised.',
-          code: 'PASSWORD_COMPROMISED',
-        },
-      });
-
-      await expect(
-        service.confirmPasswordReset(
-          'token123',
-          'breached-pass',
-          'breached-pass',
-        ),
-      ).rejects.toThrow(COMPROMISED_PASSWORD_MESSAGE);
     });
 
     it('does not treat compromised-password errors as expired links', async () => {

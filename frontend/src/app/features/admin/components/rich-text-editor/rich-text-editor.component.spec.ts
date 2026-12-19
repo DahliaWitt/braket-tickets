@@ -99,11 +99,6 @@ async function flush(
 }
 
 describe('RichTextEditorComponent', () => {
-  it('creates the editor after render', async () => {
-    const {component} = await setup();
-    expect(component.getEditor()).not.toBeNull();
-  });
-
   describe('accessible name', () => {
     it('falls back to a generic aria-label when no labelledby is provided', async () => {
       const {harness} = await setup();

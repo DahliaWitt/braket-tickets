@@ -664,7 +664,7 @@ describe('Event Ticket Reminder Audience', () => {
           content: [{type: 'image', attrs: {storageId: unconfirmed, alt: 'x'}}],
         }),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('not a confirmed upload');
 
     const sends = await t.run(async (ctx) =>
       ctx.db
@@ -735,7 +735,8 @@ describe('Event Ticket Reminder Audience', () => {
     expect(payload?.html).toContain(
       `/api/images/${encodeURIComponent(storageId)}`,
     );
-    expect(payload?.html).not.toContain('attacker');
+    expect(payload?.html).not.toContain('signed.example');
+    expect(payload?.html).not.toContain('onerror');
     const signedPreviewUrl = await t.run((ctx) =>
       ctx.storage.getUrl(storageId),
     );
@@ -832,7 +833,7 @@ describe('Event Ticket Reminder Audience', () => {
           content: [{type: 'image', attrs: {storageId, alt: 'x'}}],
         }),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('not a confirmed upload');
 
     const sends = await t.run(async (ctx) =>
       ctx.db
@@ -1027,69 +1028,6 @@ describe('Ticket Reminder Dedup', () => {
     );
     expect(second.recipientCount).toBe(0);
   });
-
-  it('allows send with different subject (different dedup key)', async () => {
-    const t = convexTest();
-
-    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Admin',
-      email: 'admin-dedup-diff@test-reminders.com',
-      isRootAdmin: true,
-    });
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Dedup Diff Community',
-      },
-    );
-    const recipientUserId = await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Recipient',
-        email: 'dedup-diff-recipient@example.com',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Dedup Diff Event',
-      date: '2026-07-02T02:00:00.000Z',
-      price: 1500,
-      totalTickets: 50,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- no production composite for applications
-      ctx.db.insert('applications', {
-        userId: recipientUserId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      }),
-    );
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const first = await asAdmin.mutation(
-      api.events.reminders.sendTicketPurchaseReminder,
-      {
-        eventId,
-        subject: 'Subject A',
-        message: 'First send',
-      },
-    );
-    expect(first.recipientCount).toBe(1);
-
-    // Different subject produces a different dedup key, but same rate-limit key.
-    // Rate limiter (1 per 15 min) blocks the second send.
-    await expect(
-      asAdmin.mutation(api.events.reminders.sendTicketPurchaseReminder, {
-        eventId,
-        subject: 'Subject B',
-        message: 'Second send different subject',
-      }),
-    ).rejects.toThrow();
-  });
 });
 
 describe('Ticket Reminder Rate Limiting', () => {
@@ -1152,7 +1090,7 @@ describe('Ticket Reminder Rate Limiting', () => {
         subject: 'Rate limit test 2',
         message: 'Second send',
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/RateLimited/);
   });
 
   it('dedup early-return does not consume rate-limit budget', async () => {

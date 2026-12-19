@@ -357,33 +357,6 @@ describe('auth_sync', () => {
       }
     });
 
-    it('preserves an existing verification timestamp when verified sync omits one', async () => {
-      const t = convexTest();
-
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailVerificationTime not settable via createUserDirectly; needed to test sync preserves existing timestamp
-      const userId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
-          email: 'linked@example.com',
-          betterAuthUserId: 'ba-user-linked',
-          authEmailVerified: true,
-          emailVerificationTime: 12345,
-        }),
-      );
-
-      await t.mutation(internal.auth.sync.syncUser, {
-        betterAuthUserId: 'ba-user-linked',
-        email: 'linked@example.com',
-        authEmailVerified: true,
-      });
-
-      await t.run(async (ctx) => {
-        const user = await ctx.db.get(userId);
-        expect(user?.authEmailVerified).toBe(true);
-        expect(user?.emailVerificationTime).toBe(12345);
-      });
-    });
-
     it('preserves emailVerificationTime for an already verified Better Auth-linked user', async () => {
       const t = convexTest();
 

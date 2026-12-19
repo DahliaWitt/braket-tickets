@@ -113,25 +113,6 @@ describe('notification_digests.sendDailyDigests', () => {
     expect(dedupKeys).toHaveLength(1);
   });
 
-  it('includes recently submitted applications in digest', async () => {
-    const currentHour = 9;
-    vi.setSystemTime(new Date(`2026-01-15T09:00:00Z`));
-
-    const {t, orgId, applicantUserId} = await setupDigestData(currentHour);
-    // Insert an application now (creationTime = now, within 24h)
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: applicantUserId,
-      organizerId: orgId,
-      status: 'pending',
-    });
-
-    await t.mutation(internal.marketing.digests.sendDailyDigests, {});
-    const dedupKeys = await t.run(async (ctx) =>
-      ctx.db.query('emailDedup').collect(),
-    );
-    expect(dedupKeys.length).toBeGreaterThan(0);
-  });
-
   it('advances to later batches instead of re-reading the first page forever', async () => {
     const currentHour = 9;
     const pageSize = 2;

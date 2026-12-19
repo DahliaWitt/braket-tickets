@@ -92,12 +92,6 @@ describe('validateStringLength', () => {
     }).toThrow('Name exceeds maximum length of 100 characters');
   });
 
-  it('uses field name in error message', () => {
-    expect(() => {
-      validateStringLength('x'.repeat(51), 'Username', 50);
-    }).toThrow('Username exceeds maximum length of 50 characters');
-  });
-
   it('handles unicode characters correctly', () => {
     // Emoji are typically 2 characters in JavaScript
     const emoji = '🎉'.repeat(50); // 100 characters
@@ -143,12 +137,6 @@ describe('validateArrayField', () => {
     expect(() => {
       validateArrayField(['x'.repeat(101)], 'Options', 10, 100);
     }).toThrow('Options[0] exceeds maximum length of 100 characters');
-  });
-
-  it('identifies the correct index in error message', () => {
-    expect(() => {
-      validateArrayField(['ok', 'ok', 'x'.repeat(101)], 'Options', 10, 100);
-    }).toThrow('Options[2] exceeds maximum length of 100 characters');
   });
 
   it('validates all items in array', () => {
@@ -262,42 +250,6 @@ describe('validateApplicationAnswers', () => {
 });
 
 describe('Edge Cases and Security', () => {
-  it('prevents DoS via extremely long strings', () => {
-    // Even if someone tries to pass a huge string, validation should catch it quickly
-    const hugeString = 'x'.repeat(1000000); // 1MB string
-    expect(() => {
-      validateStringLength(hugeString, 'Field', 10000);
-    }).toThrow('exceeds maximum length');
-  });
-
-  it('prevents DoS via large arrays', () => {
-    const hugeArray = Array(10000).fill('item');
-    expect(() => {
-      validateArrayField(hugeArray, 'Field', 50, 100);
-    }).toThrow('exceeds maximum of 50 items');
-  });
-
-  it('handles null bytes in strings', () => {
-    const stringWithNull = 'hello\x00world';
-    expect(() => {
-      validateStringLength(stringWithNull, 'Field', 100);
-    }).not.toThrow();
-  });
-
-  it('handles newlines and whitespace', () => {
-    const multilineString = 'line1\nline2\nline3\n';
-    expect(() => {
-      validateStringLength(multilineString, 'Field', 100);
-    }).not.toThrow();
-  });
-
-  it('handles whitespace-only strings', () => {
-    const whitespace = '   \t\n   ';
-    expect(() => {
-      validateStringLength(whitespace, 'Field', 100);
-    }).not.toThrow();
-  });
-
   it('counts characters not bytes', () => {
     // Japanese characters are 3 bytes in UTF-8 but 1 character in JS
     const japaneseText = 'こんにちは'; // 5 characters

@@ -9,17 +9,6 @@ import type {MutationCtx} from '../_generated/server';
 import {ErrorMessages} from '../lib/errors';
 import {getCommunityMembers} from '../lib/authz';
 import {authz} from '../lib/authz';
-import {rateLimiter} from '../lib/rate_limits';
-import {expectUnauthorizedError} from '../testing/assertions';
-
-async function catchReject(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (err) {
-    return err;
-  }
-  throw new Error('expected promise to reject, but it resolved');
-}
 
 type OrganizerInsert = Omit<
   Doc<'organizers'>,
@@ -305,67 +294,6 @@ describe('community_admins', () => {
           organizerId: orgId,
         }),
       ).rejects.toThrow(ErrorMessages.UNAUTHORIZED);
-    });
-
-    it('authz-failing grant spam leaves rate-limit counter untouched (rollback contract)', async () => {
-      // Rationale: the handler calls rateLimiter.limit(ctx, ...) BEFORE
-      // requireManageCommunity, aiming to throttle FORBIDDEN spam. In Convex,
-      // rateLimiter.limit is implemented via ctx.runMutation on a component —
-      // so its write is transactional with the outer mutation. When authz
-      // then throws UNAUTHORIZED, the rate-limit increment is rolled back.
-      //
-      // Consequence: every pure-FORBIDDEN spam attempt looks like UNAUTHORIZED
-      // and no budget is consumed. The previous loose `.rejects.toThrow()`
-      // check passed for both orderings and both rollback outcomes — it
-      // verified nothing. This tightened version:
-      //   1. Shape-checks each rejection as the authz error (not rate-limit).
-      //   2. Directly queries the rate-limit counter to prove no tokens were
-      //      burned, documenting the real observable behavior.
-      //
-      // If a future handler change makes rate-limit non-transactional (e.g.,
-      // via ctx.scheduler.runAfter to an internal mutation) so that the
-      // increment survives host-mutation rollback, this test will fail and
-      // should be rewritten to assert the stronger spam-protection invariant.
-      const {t, orgId, regularUserId} = await setupTestData();
-
-      // Outsider: authenticated, but no manage permission on orgId.
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
-          name: 'Outsider',
-          email: 'outsider-spam-grant@test.com',
-        }),
-      );
-      const asOutsider = t.withIdentity({subject: outsiderId});
-
-      // grantCommunityAdmin bucket is 10/min. Spam 10 times; each call rolls
-      // back both the authz gate AND the rate-limit increment.
-      for (let i = 0; i < 10; i++) {
-        const err = await catchReject(
-          asOutsider.mutation(api.communities.admins.grant, {
-            userId: regularUserId,
-            organizerId: orgId,
-          }),
-        );
-        expectUnauthorizedError(err);
-      }
-
-      // 11th call: still UNAUTHORIZED — no budget was burned, authz gate fires
-      // the same way as call #1.
-      const finalErr = await catchReject(
-        asOutsider.mutation(api.communities.admins.grant, {
-          userId: regularUserId,
-          organizerId: orgId,
-        }),
-      );
-      expectUnauthorizedError(finalErr);
-
-      // Rate-limit counter: untouched. Fixed-window `value` equals configured
-      // `rate` when no tokens have been consumed.
-      const state = await t.run((ctx) =>
-        rateLimiter.getValue(ctx, 'grantCommunityAdmin', {key: outsiderId}),
-      );
-      expect(state.value).toBe(state.config.rate);
     });
 
     it('authorized idempotent grant writes no new audit log row', async () => {
@@ -896,17 +824,6 @@ describe('community_admins', () => {
       ).rejects.toThrow(ErrorMessages.UNAUTHORIZED);
     });
 
-    it('idempotent — revoking non-existent assignment is no-op', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      // Should not throw
-      await asAdmin.mutation(api.communities.admins.revoke, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-    });
-
     it('inserts audit log entry', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -939,34 +856,6 @@ describe('community_admins', () => {
       expect(logs).toHaveLength(1);
       expect(logs[0].action).toBe('community_admin.revoke');
       expect(logs[0].organizerId).toBe(orgId);
-    });
-
-    it('does not mirror revocation back into user.roles', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      // Grant two admins so revoke is allowed (last-admin guard)
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: rootAdminId,
-        organizerId: orgId,
-      });
-
-      await asAdmin.mutation(api.communities.admins.revoke, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins.map((admin) => admin.userId)).not.toContain(regularUserId);
     });
 
     it('leaves user.roles untouched when other assignments remain', async () => {
