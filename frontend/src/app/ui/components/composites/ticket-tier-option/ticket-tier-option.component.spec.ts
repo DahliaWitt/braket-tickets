@@ -40,6 +40,7 @@ const BOUNDED_RANGE: TicketTierInput = {
       [salesStopped]="salesStopped()"
       [disabled]="disabled()"
       [activatableWhenUnavailable]="activatable()"
+      [priceOverride]="priceOverride()"
       testIdPrefix="checkout-tier"
       (selectTier)="picked.set($event.id ?? null)"
     >
@@ -56,6 +57,7 @@ class TestHostComponent {
   readonly salesStopped = signal(false);
   readonly disabled = signal(false);
   readonly activatable = signal(false);
+  readonly priceOverride = signal<string | undefined>(undefined);
   readonly project = signal(true);
   readonly picked = signal<string | null>(null);
 }
@@ -87,6 +89,15 @@ describe('BraTicketTierOptionComponent', () => {
     it('shows a fixed price with cents and no label', async () => {
       expect(await harness.getName()).toBe('Regular');
       expect(await harness.getPriceText()).toBe('$25.00');
+      expect(await harness.getPriceLabel()).toBeNull();
+    });
+
+    it('shows the override text instead of the price, with no label', async () => {
+      await set((h) => {
+        h.tier.set(BOUNDED_RANGE);
+        h.priceOverride.set('fix price');
+      });
+      expect(await harness.getPriceText()).toBe('fix price');
       expect(await harness.getPriceLabel()).toBeNull();
     });
 
