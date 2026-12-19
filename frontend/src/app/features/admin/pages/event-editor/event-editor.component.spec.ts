@@ -2,9 +2,19 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal, type WritableSignal} from '@angular/core';
 import {By} from '@angular/platform-browser';
-import {Router, ActivatedRoute, convertToParamMap} from '@angular/router';
+import {
+  Router,
+  ActivatedRoute,
+  convertToParamMap,
+  provideRouter,
+} from '@angular/router';
+import {getFunctionName} from 'convex/server';
+import {api} from '@convex/_generated/api';
 
-import {EventEditorComponent} from './event-editor.component';
+import {
+  COMMUNITY_DRAFT_PUBLISH_MESSAGE,
+  EventEditorComponent,
+} from './event-editor.component';
 import {EventEditorHarness} from './event-editor.component.harness';
 import {EventPublishDialogComponent} from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {BraDatePickerComponent} from '@/ui/components/composites/date-picker/date-picker.component';
@@ -1816,5 +1826,123 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
     expect(component.submitError()).toContain('no longer available');
+  });
+});
+
+describe('EventEditorComponent - draft community', () => {
+  const draftEvent = {
+    _id: 'evt123',
+    _creationTime: Date.now(),
+    title: 'Test Event',
+    date: '2026-06-05T06:30:00.000Z',
+    price: 2000,
+    slidingScaleEnabled: false,
+    totalTickets: 100,
+    organizerId: 'org1',
+    status: 'draft',
+  } as EditableEvent;
+
+  async function setup(communityStatus: 'draft' | 'published') {
+    await TestBed.resetTestingModule();
+
+    const eventsServiceMock: MockEventsService = {
+      getOne: vi.fn().mockResolvedValue(draftEvent),
+      getOneForEdit: vi.fn().mockResolvedValue(draftEvent),
+      updateWithPoster: vi.fn().mockResolvedValue(draftEvent),
+      createWithPoster: vi.fn(),
+      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
+    };
+    const convexMock = makeConvexClientMock((queryFn, args, onData) => {
+      if (
+        getFunctionName(queryFn as typeof api.communities.public.get) ===
+        getFunctionName(api.communities.public.get)
+      ) {
+        onData({_id: (args as {id: string}).id, status: communityStatus});
+      } else {
+        onData({count: 0, cappedAt500: false});
+      }
+      return () => undefined;
+    });
+
+    await TestBed.configureTestingModule({
+      imports: [EventEditorComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {currentUser: signal(null), userRole: signal('user')},
+        },
+        {provide: EventsService, useValue: eventsServiceMock},
+        {
+          provide: CommunitiesService,
+          useValue: {list: vi.fn(), getAdminBySlugOrId: vi.fn()},
+        },
+        {provide: CONVEX, useValue: convexMock},
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(EventEditorComponent);
+    fixture.componentRef.setInput('id', 'evt123');
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      EventEditorHarness,
+    );
+    await fixture.whenStable();
+    fixture.componentInstance.eventModel.update((m) => ({
+      ...m,
+      date: getFutureDate(31),
+    }));
+    await fixture.whenStable();
+
+    return {fixture, harness, eventsServiceMock};
+  }
+
+  it('tells the organizer the community is a draft and links to its settings', async () => {
+    const {harness} = await setup('draft');
+
+    expect(await harness.getCommunityDraftNoticeText()).toContain(
+      'this community is still a draft',
+    );
+    expect(await harness.getCommunityDraftSettingsHref()).toBe(
+      '/community-admin/settings?community=org1',
+    );
+  });
+
+  it('explains the draft community instead of opening the publish dialog', async () => {
+    const {fixture, harness, eventsServiceMock} = await setup('draft');
+
+    await harness.openPublishDialog();
+    await fixture.whenStable();
+
+    expect(await harness.isPublishDialogVisible()).toBe(false);
+    expect(await harness.getSubmitErrorText()).toBe(
+      COMMUNITY_DRAFT_PUBLISH_MESSAGE,
+    );
+    expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
+  });
+
+  it('still saves a draft event while the community is a draft', async () => {
+    const {fixture, harness, eventsServiceMock} = await setup('draft');
+
+    await harness.clickSaveDraft();
+    await fixture.whenStable();
+
+    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
+      expect.objectContaining({status: 'draft'}),
+      undefined,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('shows no draft notice and opens the publish dialog for a published community', async () => {
+    const {fixture, harness} = await setup('published');
+
+    expect(await harness.getCommunityDraftNoticeText()).toBeNull();
+
+    await harness.openPublishDialog();
+    await fixture.whenStable();
+
+    expect(await harness.isPublishDialogVisible()).toBe(true);
   });
 });

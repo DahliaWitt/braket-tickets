@@ -164,6 +164,8 @@ Event visibility is enforced centrally by `backend/convex/lib/access.ts`. Do not
 
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
 
+Events in a draft community cannot be published: `assertCommunityNotDraft` in `backend/convex/lib/events/community_guards.ts` rejects the save with `INVALID_STATE`. The event editor reads the community status through `api.communities.public.get`; while the community is a draft it shows a notice linking to `/community-admin/settings` and answers `[ publish ]` with an inline message instead of opening the publish dialog. Saving as a draft still works. To unblock an organizer, have them set community visibility to published in settings, which requires at least one vetting question and Stripe Connect or platform payment setup (`backend/convex/lib/communities/writes.ts`).
+
 ## Explain why a user still cannot access a trusted community
 
 `trust_links.checkUserTrust` returns one of three sources:

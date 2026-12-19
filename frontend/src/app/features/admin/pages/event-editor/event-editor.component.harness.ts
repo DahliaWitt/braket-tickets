@@ -79,6 +79,9 @@ export class EventEditorHarness extends ComponentHarness {
   private getLocationInput = this.locatorFor('input#location');
   private getDescriptionTextArea = this.locatorFor('textarea#description');
   private getSaveButton = this.locatorFor('button[zType="default"]');
+  private getSaveDraftButton = this.locatorFor(
+    '[data-testid="save-draft-btn"]',
+  );
   private getCancelButton = this.locatorFor('button[z-button][zType="ghost"]');
   private getFileNameText = this.locatorFor('span.truncate');
   private getClearFileButton = this.locatorFor(
@@ -120,6 +123,14 @@ export class EventEditorHarness extends ComponentHarness {
   );
   private getSubmitError = this.locatorForOptional(
     '[data-testid="event-save-error"]',
+  );
+
+  private getCommunityDraftNotice = this.locatorForOptional(
+    '[data-testid="community-draft-notice"]',
+  );
+
+  private getCommunityDraftSettingsLink = this.locatorForOptional(
+    '[data-testid="community-draft-settings-link"]',
   );
 
   async setTitle(value: string) {
@@ -179,6 +190,11 @@ export class EventEditorHarness extends ComponentHarness {
 
   async clickSave() {
     const button = await this.getSaveButton();
+    await button.click();
+  }
+
+  async clickSaveDraft() {
+    const button = await this.getSaveDraftButton();
     await button.click();
   }
 
@@ -394,5 +410,15 @@ export class EventEditorHarness extends ComponentHarness {
   async getSubmitErrorText() {
     const error = await this.getSubmitError();
     return error ? (await error.text()).trim() : null;
+  }
+
+  async getCommunityDraftNoticeText(): Promise<string | null> {
+    const notice = await this.getCommunityDraftNotice();
+    return notice ? (await notice.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
+  async getCommunityDraftSettingsHref(): Promise<string | null> {
+    const link = await this.getCommunityDraftSettingsLink();
+    return link ? link.getAttribute('href') : null;
   }
 }

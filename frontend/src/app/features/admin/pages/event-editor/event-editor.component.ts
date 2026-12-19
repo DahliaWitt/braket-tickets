@@ -53,6 +53,8 @@ import {
 } from '@shared/constants';
 import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
 import {toast} from 'ngx-sonner';
+import {api} from '@convex/_generated/api';
+import {injectQuery, skipToken} from 'convex-angular';
 import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {
@@ -77,6 +79,9 @@ import {
   resolveFormModelFromSource,
   humanizeSaveError,
 } from './event-editor.form-model';
+
+export const COMMUNITY_DRAFT_PUBLISH_MESSAGE =
+  'this community is still a draft, so its events cannot be published yet. save this event as a draft, then publish the community in settings.';
 
 interface ResolvedCreateCommunityScope {
   id: Id<'organizers'>;
@@ -514,6 +519,33 @@ export class EventEditorComponent implements HasUnsavedChanges {
   // ── Publish dialog state ────────────────────────────────────────────
   readonly showPublishDialog = signal(false);
 
+  /**
+   * The event's community. The backend refuses to publish events while the
+   * community is a draft (lib/events/community_guards.ts), so the editor
+   * checks first and points the organizer at community settings.
+   */
+  // Own computed so form edits that leave organizerId alone do not re-run the
+  // query args.
+  private readonly eventOrganizerId = computed(
+    () => this.eventModel().organizerId,
+  );
+
+  private readonly communityQuery = injectQuery(
+    api.communities.public.get,
+    () => {
+      const organizerId = this.eventOrganizerId();
+      return organizerId ? {id: organizerId as Id<'organizers'>} : skipToken;
+    },
+  );
+
+  readonly isCommunityDraft = computed(
+    () => this.communityQuery.data()?.status === 'draft',
+  );
+
+  readonly communitySettingsQueryParams = computed(() => ({
+    community: this.eventOrganizerId(),
+  }));
+
   // ── Poster state ────────────────────────────────────────────────────
   readonly posterFile = signal<File | null>(null);
   readonly hasPosterChange = signal(false);
@@ -672,6 +704,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.createCommunityScopeMessage() ??
           'Resolve the community scope before saving.',
       );
+      return;
+    }
+
+    if (status === 'published' && this.isCommunityDraft()) {
+      this.submitError.set(COMMUNITY_DRAFT_PUBLISH_MESSAGE);
       return;
     }
 
