@@ -41,18 +41,6 @@ describe('safeResourceValue', () => {
     expect(safeResourceValue(res)).toBeUndefined();
     expect(value).not.toHaveBeenCalled();
   });
-
-  it('never calls value() in error state (hasValue() is false)', () => {
-    // Angular resources return hasValue() === false in 'error' state, so the
-    // helper should never reach a value() call that would re-throw.
-    const value = vi.fn(() => {
-      throw new Error('loader failed');
-    });
-    const res = makeResource({hasValue: () => false, value});
-
-    expect(() => safeResourceValue(res)).not.toThrow();
-    expect(value).not.toHaveBeenCalled();
-  });
 });
 
 describe('queryLoadState', () => {

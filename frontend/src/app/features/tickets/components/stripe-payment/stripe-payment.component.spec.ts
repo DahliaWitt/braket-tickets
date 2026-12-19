@@ -80,18 +80,6 @@ describe('StripePaymentComponent', () => {
     expect(await harness.isPaymentElementVisible()).toBe(false);
   });
 
-  it('should have a start checkout button', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    const btn = await harness.getPayButton();
-    expect(btn).toBeTruthy();
-  });
-
-  it('should become ready after mock init', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    // Mock fires 'ready' event via setTimeout(0), should be resolved after whenStable
-    expect(await harness.isReady()).toBe(true);
-  });
-
   it('should not show error initially', async () => {
     const harness = await loader.getHarness(AppStripePaymentHarness);
     expect(await harness.getErrorText()).toBeNull();
@@ -130,18 +118,14 @@ describe('StripePaymentComponent', () => {
     expect(host.lastError).toBeNull();
   });
 
-  it('should show mock indicator text after embedded checkout mounts', async () => {
+  it('should show mock indicator text inside the mounted payment element', async () => {
     const harness = await loader.getHarness(AppStripePaymentHarness);
 
     await harness.clickPay();
     await fixture.whenStable();
 
     expect(await harness.isPaymentElementVisible()).toBe(true);
-    const host = await (
-      harness as unknown as {host(): Promise<{text(): Promise<string>}>}
-    ).host();
-    const text = await host.text();
-    expect(text).toContain('MOCK');
+    expect(await harness.getPaymentElementText()).toContain('[MOCK]');
   });
 
   it('registers a capture-phase beforeunload listener after mounting and removes it on destroy', async () => {

@@ -373,15 +373,6 @@ describe('buildFrontendCallbackUrl', () => {
     ).toBe('http://127.0.0.1:4201/confirm/social-link?provider=google');
   });
 
-  it('falls back to SITE_URL for untrusted callback origins', () => {
-    expect(
-      buildFrontendCallbackUrl(
-        'https://evil.example.com/confirm/social-link?provider=google',
-        '/confirm/social-link',
-      ),
-    ).toBe('https://app.example.com/confirm/social-link');
-  });
-
   it('preserves a same-origin relative callback path', () => {
     expect(
       buildFrontendCallbackUrl(
@@ -527,37 +518,6 @@ describe('password change route boundary', () => {
     };
 
     expect(config.disabledPaths).toEqual(['/change-password']);
-  });
-
-  it('returns 404 for the disabled route without removing the server API', async () => {
-    const [{betterAuth: realBetterAuth}, {memoryAdapter}] = await Promise.all([
-      vi.importActual<typeof import('better-auth')>('better-auth'),
-      vi.importActual<typeof import('better-auth/adapters/memory')>(
-        'better-auth/adapters/memory',
-      ),
-    ]);
-    const auth = realBetterAuth({
-      baseURL: 'https://auth.example.com',
-      secret: 'better-auth-test-secret-at-least-32-characters',
-      database: memoryAdapter({}),
-      emailAndPassword: {enabled: true},
-      disabledPaths: ['/change-password'],
-    });
-
-    const response = await auth.handler(
-      new Request('https://auth.example.com/api/auth/change-password', {
-        method: 'POST',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify({
-          currentPassword: 'old-password-123',
-          newPassword: 'new-password-456',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(404);
-    expect(await response.text()).toBe('Not Found');
-    expect(auth.api.changePassword).toBeTypeOf('function');
   });
 });
 

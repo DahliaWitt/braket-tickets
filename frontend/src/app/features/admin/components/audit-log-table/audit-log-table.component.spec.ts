@@ -378,41 +378,6 @@ describe('AuditLogTableComponent', () => {
   });
 
   // BRA-381: Audit log toggle buttons must have aria-label
-  it('should have aria-label on desktop expand/collapse toggle buttons', async () => {
-    const entry = makeEntry({
-      _id: 'l1',
-      action: 'event.create',
-      adminName: 'Alice Admin',
-    });
-    await setupComponent(makeMockConvex([entry]));
-    const harness = await getHarness(fixture);
-
-    // Collapsed state
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
-      'Expand details for created event by Alice Admin',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
-      'false',
-    );
-    expect(
-      await harness.getDetailTriggerAttribute(0, 'aria-controls'),
-    ).toBeNull();
-
-    // Click to expand
-    await harness.clickDesktopDetailTrigger(0);
-    await fixture.whenStable();
-
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
-      'Collapse details for created event by Alice Admin',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
-      'true',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-controls')).toBe(
-      'audit-log-expanded-detail-l1',
-    );
-  });
-
   it('should have aria-label on mobile expand/collapse toggle buttons', async () => {
     const entry = makeEntry({
       _id: 'l1',

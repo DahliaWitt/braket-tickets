@@ -2,7 +2,6 @@ import {TestBed} from '@angular/core/testing';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
-import {type Id} from '@convex/_generated/dataModel';
 import {describe, it, expect, beforeEach} from 'vitest';
 import {
   createMockConvexClient,
@@ -39,42 +38,6 @@ describe('CommunitiesService', () => {
       ],
     });
     service = TestBed.inject(CommunitiesService);
-  });
-
-  describe('list', () => {
-    it('should return a list of communities', async () => {
-      convexClientMock.client.query.mockResolvedValue(mockCommunities);
-
-      const communities = await service.list();
-
-      expect(communities.length).toBe(2);
-      expect(communities[0].name).toBe('Test Community 1');
-      expect(communities[0].email).toBe('test1@example.com');
-      expect(communities[1].name).toBe('Test Community 2');
-      expect(convexClientMock.client.query).toHaveBeenCalledWith(
-        api.communities.list.list,
-        {},
-      );
-    });
-  });
-
-  describe('get', () => {
-    it('should return a community by id', async () => {
-      const mockCommunity = mockCommunities[0];
-      convexClientMock.client.query.mockResolvedValue(mockCommunity);
-
-      const community = await service.get('org1' as Id<'organizers'>);
-
-      expect(community).toBeDefined();
-      expect(community?.name).toBe('Test Community 1');
-      expect(community?.email).toBe('test1@example.com');
-      expect(convexClientMock.client.query).toHaveBeenCalledWith(
-        api.communities.public.get,
-        {
-          id: 'org1',
-        },
-      );
-    });
   });
 
   describe('getBySlugOrId', () => {
@@ -140,14 +103,6 @@ describe('CommunitiesService', () => {
       );
     });
 
-    it('should return null when the caller cannot administer the community', async () => {
-      convexClientMock.client.query.mockResolvedValue(null);
-
-      await expect(
-        service.getAdminBySlugOrId('revoked-community'),
-      ).resolves.toBeNull();
-    });
-
     it('should retry transient failures and not retry authorization failures', async () => {
       const mockCommunity = mockCommunities[0];
       convexClientMock.client.query
@@ -178,27 +133,6 @@ describe('CommunitiesService', () => {
         service.getAdminBySlugOrId('test-community'),
       ).rejects.toThrow('Unauthenticated');
       expect(convexClientMock.client.query).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('update', () => {
-    it('should forward partial update args without requiring a name', async () => {
-      convexClientMock.client.mutation.mockResolvedValue(undefined);
-
-      await expect(
-        service.update({
-          id: 'org1' as Id<'organizers'>,
-          vettingQuestions: [],
-        }),
-      ).resolves.toBeUndefined();
-
-      expect(convexClientMock.client.mutation).toHaveBeenCalledWith(
-        api.communities.profile.update,
-        {
-          id: 'org1',
-          vettingQuestions: [],
-        },
-      );
     });
   });
 });

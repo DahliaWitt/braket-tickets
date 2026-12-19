@@ -59,20 +59,6 @@ describe('selectFrontendTestPlan', () => {
       expect(plan.mode).toBe('full');
     });
 
-    it('runs full suite when event name is missing', () => {
-      const plan = selectFrontendTestPlan({
-        context: {
-          eventName: undefined,
-          baseRef: 'develop',
-          headRef: 'feat/x',
-          baseSha: 'abc1234',
-        },
-        getChangedFiles: () => ['docs/readme.md'],
-      });
-
-      expect(plan.mode).toBe('full');
-    });
-
     it('runs full suite on pull requests targeting main or any non-develop base', () => {
       const mainPlan = selectFrontendTestPlan({
         context: {

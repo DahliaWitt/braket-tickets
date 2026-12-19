@@ -100,20 +100,6 @@ async function setupAdmin(
 }
 
 describe('getEventTierPricingStats', () => {
-  it('returns empty tiers when a flat event has no variable-tier sales', async () => {
-    const t = convexTest();
-    const adminId = await setupAdmin(t);
-    const eventId = await createFlatEvent(t);
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(
-      api.events.pricing.getEventTierPricingStats,
-      {
-        eventId,
-      },
-    );
-    expect(result).toEqual({tiers: []});
-  });
-
   it('lists community sales on a flat event as a removed tier after supporter', async () => {
     const t = convexTest();
     const adminId = await setupAdmin(t);

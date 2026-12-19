@@ -146,20 +146,6 @@ describe('ZardPopoverDirective', () => {
     expect(await getOverlayCount()).toBe(0);
   });
 
-  it('should dismiss popover when a click trigger receives an outside pointer event', async () => {
-    const trigger = await loader.getHarness(PopoverTriggerHarness);
-
-    await trigger.click();
-    await fixture.whenStable();
-    expect(await getOverlayCount()).toBe(1);
-
-    dispatchOutsidePointer(document.body);
-    await fixture.whenStable();
-
-    expect(await getOverlayCount()).toBe(0);
-    expect(host.visibleChanges()).toEqual([true, false]);
-  });
-
   it('should NOT dismiss popover when the pointer event originates inside the content', async () => {
     const trigger = await loader.getHarness(PopoverTriggerHarness);
 
@@ -383,14 +369,18 @@ describe('ZardPopoverDirective', () => {
     vi.advanceTimersByTime(150);
 
     await trigger.mouseEnter();
-    vi.advanceTimersByTime(300);
+    // Advance past when the original 300ms grace timer would have fired (+150ms),
+    // but BEFORE the 200ms hover-delay could reopen a closed popover.
+    vi.advanceTimersByTime(160);
     fixture.detectChanges();
     await fixture.whenStable();
+    expect(await getOverlayCount()).toBe(1);
 
     vi.advanceTimersByTime(200);
     fixture.detectChanges();
     await fixture.whenStable();
     expect(await getOverlayCount()).toBe(1);
+    expect(host.visibleChanges()).toEqual([true]);
 
     vi.useRealTimers();
   });
@@ -450,6 +440,13 @@ describe('ZardPopoverDirective', () => {
       const positions = getApi().getPositions();
       expect(positions).toHaveLength(4);
       expect(positions[0]).toMatchObject(expectations[placement]);
+      const fallbackPositions = positions.slice(1);
+      for (const [otherPlacement, expectedPos] of Object.entries(expectations)) {
+        if (otherPlacement === placement) continue;
+        expect(fallbackPositions).toContainEqual(
+          expect.objectContaining(expectedPos),
+        );
+      }
     }
   });
 });

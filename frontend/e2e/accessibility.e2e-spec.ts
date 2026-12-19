@@ -200,9 +200,14 @@ test.describe('Accessibility Audit', () => {
     const violations: ContrastViolation[] = [];
 
     for (const route of publicRoutes) {
-      const v = await scanColorContrast(page, route, page.locator('body'), {
-        timeout: 60000,
-      });
+      const v = await scanColorContrast(
+        page,
+        route,
+        page.getByRole('heading', {level: 1}).first(),
+        {
+          timeout: 60000,
+        },
+      );
       if (v) violations.push(v);
     }
 

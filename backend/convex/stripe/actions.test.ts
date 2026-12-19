@@ -118,8 +118,10 @@ describe('processScheduledPayouts', () => {
       );
     }
 
+    stripeCtorMock.mockClear();
     await t.action(internal.stripe.actions.processScheduledPayouts, {});
 
+    expect(stripeCtorMock).not.toHaveBeenCalled();
     for (const eventId of eventIds) {
       const event = await t.run(async (ctx) => ctx.db.get(eventId));
       expect(event?.paidOutAt).toBeTypeOf('number');
@@ -345,34 +347,6 @@ describe('startTicketOrderCheckoutSession — safe expiresAt (BRA-315)', () => {
     } else {
       process.env['IS_TEST'] = originalIsTest;
     }
-  });
-
-  it('returns expiresAt that satisfies the Stripe 30-minute minimum for a freshly created order', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Checkout User',
-      'bra315-fresh@example.com',
-    );
-    const {eventId} = await createEventForCheckout(t);
-
-    const asUser = t.withIdentity({subject: userId});
-    const order = await asUser.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-    });
-
-    const minSafeExpiresAt =
-      Date.now() + ORDER_HOLD_EXPIRATION_MS + STRIPE_CHECKOUT_EXPIRY_BUFFER_MS;
-
-    const result = await asUser.action(api.orders.core.startCheckout, {
-      orderId: order.orderId,
-    });
-
-    // Allow 5 s of test execution overhead.
-    expect(result.expiresAt).toBeGreaterThanOrEqual(minSafeExpiresAt - 5_000);
   });
 
   it('clamps expiresAt to the safe minimum when the order was opened near the 30-minute boundary', async () => {

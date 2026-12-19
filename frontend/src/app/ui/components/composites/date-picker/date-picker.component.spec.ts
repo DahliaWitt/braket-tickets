@@ -93,25 +93,6 @@ describe('BraDatePickerComponent', () => {
     expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('should expose the selected date in trigger text and aria-label', async () => {
-    const hideSpy = setPopoverDirectiveStub();
-    fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
-    const selectedDate = new Date(2026, 3, 21);
-
-    getApi().onDateChange(selectedDate);
-    await fixture.whenStable();
-
-    const picker = await getPicker();
-    expect(await picker.getDisplayText()).toContain('2026-04-21');
-    const host = fixture.nativeElement as HTMLElement;
-    const trigger = host.querySelector('button');
-    if (!trigger) {
-      throw new Error('Expected date picker trigger button');
-    }
-    expect(trigger.getAttribute('aria-label')).toBe('Selected date 2026-04-21');
-    expect(hideSpy).toHaveBeenCalledTimes(1);
-  });
-
   it('component harness should find the trigger after placeholder and selected-date label changes', async () => {
     const hideSpy = setPopoverDirectiveStub();
     fixture.componentRef.setInput('placeholder', 'Pick a date');

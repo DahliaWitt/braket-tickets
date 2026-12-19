@@ -73,16 +73,13 @@ describe('ZardSkeletonComponent', () => {
     expect(await harness.getHeightStyle()).toBe('40px');
   });
 
-  it('defaults to pulse animation', async () => {
-    const animation = await harness.getAnimation();
-    expect(animation).toBe('pulse');
-  });
+  it('defaults to animate-pulse and switches to shimmer', async () => {
+    expect(await harness.hasClass('animate-pulse')).toBe(true);
+    expect(await harness.getAnimation()).toBe('pulse');
 
-  it('reports shimmer via harness getAnimation()', async () => {
     fixture.componentInstance.animation.set('shimmer');
     await fixture.whenStable();
-    const animation = await harness.getAnimation();
-    expect(animation).toBe('shimmer');
+    expect(await harness.getAnimation()).toBe('shimmer');
   });
 
   async function staticSkeleton(): Promise<ZardSkeletonComponentHarness> {
