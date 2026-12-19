@@ -1432,6 +1432,116 @@ describe('EventEditorComponent', () => {
     });
   });
 
+  describe('when the post-save refresh fails', () => {
+    const lastUpdateArgs = (): Record<string, unknown> =>
+      eventsServiceMock.updateWithPoster.mock.calls.at(-1)?.[0] as Record<
+        string,
+        unknown
+      >;
+
+    /** Fails the first post-save read and holds the retry until resolved. */
+    function failFirstRefreshThenHoldRetry(): (event: EditableEvent) => void {
+      let resolveRetry: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockReturnValueOnce(
+          new Promise<EditableEvent>((resolve) => {
+            resolveRetry = resolve;
+          }),
+        );
+      return (event) => resolveRetry?.(event);
+    }
+
+    it('keeps save off until the retried refresh lands', async () => {
+      const resolveRetry = failFirstRefreshThenHoldRetry();
+      await harness.setTitle('Saved Title');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(3);
+      });
+      await fixture.whenStable();
+      expect(await harness.isSaveButtonDisabled()).toBe(true);
+
+      resolveRetry({...mockEvent, title: 'Saved Title'});
+      await submitPromise;
+      await fixture.whenStable();
+      expect(await harness.isSaveButtonDisabled()).toBe(false);
+    });
+
+    it('keeps edits made before a retried refresh lands and installs new tier ids', async () => {
+      const resolveRetry = failFirstRefreshThenHoldRetry();
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      await (await tiersEditor.getTier(2)).setName('Door');
+      await (await tiersEditor.getTier(2)).setPrice('15');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(3);
+      });
+      await (await tiersEditor.getTier(2)).setName('Door Sales');
+      await harness.setTitle('Late Title');
+
+      resolveRetry({
+        ...mockEvent,
+        ticketTiers: [
+          ...mockEvent.ticketTiers,
+          {
+            id: 'tier_door',
+            name: 'Door',
+            pricing: {kind: 'fixed', priceCents: 1500},
+          },
+        ],
+        ticketTierStats: {
+          ...mockEvent.ticketTierStats,
+          tier_door: {soldCount: 0, canRemove: true},
+        },
+      });
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(await tiersEditor.getTierNames()).toEqual([
+        'Regular',
+        'Supporter',
+        'Door Sales',
+      ]);
+      expect(component.eventModel().title).toBe('Late Title');
+      expect(component.isDirty()).toBe(true);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+      expect(lastUpdateArgs()['title']).toBe('Late Title');
+      expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(2)).toEqual({
+        id: 'tier_door',
+        name: 'Door Sales',
+        pricing: {kind: 'fixed', priceCents: 1500},
+      });
+    });
+
+    it('keeps save off and asks for a reload when the retry fails too', async () => {
+      eventsServiceMock.getOneForEdit
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(new Error('offline'));
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      await (await tiersEditor.getTier(2)).setName('Door');
+      await (await tiersEditor.getTier(2)).setPrice('15');
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(await harness.isSaveButtonDisabled()).toBe(true);
+      expect(await harness.getSubmitErrorText()).toContain(
+        'Reload the page before saving again.',
+      );
+
+      await (await tiersEditor.getTier(2)).setName('Door Sales');
+      await component.onSubmit('draft');
+      expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('sections', () => {
     it('arrives on details in edit mode, with the rest closed', async () => {
       expect(await harness.getOpenSection()).toBe('details');

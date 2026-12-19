@@ -71,6 +71,7 @@ import {
   firstFlaggedSection,
   ticketsSummary,
   needsEndDateField,
+  revealTierRow,
   whenHelpText,
   withImpliedEndDate,
 } from './event-editor.sections';
@@ -93,6 +94,9 @@ import {
   eventSaveArgs,
 } from './event-editor.form-model';
 import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
+
+const RELOAD_NEEDED_MESSAGE =
+  'Saved, but the editor could not load the event back. Reload the page before saving again.';
 
 interface ResolvedCreateCommunityScope {
   id: Id<'organizers'>;
@@ -462,12 +466,25 @@ export class EventEditorComponent implements HasUnsavedChanges {
   });
 
   /**
-   * Save buttons are unavailable only while a save runs or the community scope
-   * is still resolving. An invalid form keeps them enabled so pressing one
-   * shows what is wrong and opens it.
+   * A save went through but the event could not be read back, so the editor
+   * lacks the ids of tiers that save created. Saving again would create them
+   * twice; it stays off until the page loads the event again.
+   */
+  private readonly reloadNeeded = linkedSignal({
+    source: this.editorSourceState,
+    computation: () => false,
+  });
+
+  /**
+   * Save buttons are unavailable while a save runs, the community scope is
+   * still resolving, or the page must reload. An invalid form keeps them
+   * enabled so pressing one shows what is wrong and opens it.
    */
   readonly saveUnavailable = computed(
-    () => this.isSubmitting() || this.isCommunityScopeResolving(),
+    () =>
+      this.isSubmitting() ||
+      this.isCommunityScopeResolving() ||
+      this.reloadNeeded(),
   );
 
   isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
@@ -709,27 +726,8 @@ export class EventEditorComponent implements HasUnsavedChanges {
     this.openTierKey.set(key);
   }
 
-  /**
-   * Scrolls a tier's row into view and focuses its first invalid field, or
-   * its header when nothing in it is invalid. False when the row is missing.
-   */
   private revealTierRow(key: string): boolean {
-    const row = Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLElement>('[data-tier-key]'),
-    ).find((element) => element.dataset['tierKey'] === key);
-    if (!row) return false;
-    const reduceMotion =
-      this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)')
-        .matches ?? true;
-    row.scrollIntoView({
-      block: 'nearest',
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
-    const target =
-      row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-      row.querySelector<HTMLElement>('[data-slot="accordion-trigger"]');
-    target?.focus({preventScroll: true});
-    return true;
+    return revealTierRow(this.host.nativeElement, key);
   }
 
   openBuyerSheet(): void {
@@ -801,6 +799,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
    * says why and opens the first section with a problem.
    */
   private readyToSave(): boolean {
+    if (this.reloadNeeded()) return false;
     this.submitted.set(true);
     this.submitError.set(null);
 
@@ -945,17 +944,23 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.pristineTicketTiers.set(tierDrafts);
         // Wait for the refreshed event (including server-minted tier ids and
         // updated tier stats) before unlocking submit, so a rapid second save
-        // cannot re-submit new tiers without ids. Skipped once the page is
-        // destroyed or shows another event.
+        // cannot re-submit new tiers without ids. A failed read is tried once
+        // more; if that fails too, saving stays off until the page reloads.
+        // Nothing applies once the page is destroyed or shows another event.
         const stillShown = () =>
           !abortController.signal.aborted && this.id() === savedId;
         try {
-          const refreshed = await this.loadEditableEvent(savedId);
+          const refreshed = await this.loadEditableEvent(savedId).catch(() =>
+            this.loadEditableEvent(savedId),
+          );
           if (stillShown())
             this.adoptSavedEvent(refreshed, formValue, tierDrafts);
         } catch (reloadErr) {
           logger.error('Error reloading event after save', reloadErr);
-          if (stillShown()) this.editEventResource.reload();
+          if (stillShown()) {
+            this.reloadNeeded.set(true);
+            this.submitError.set(RELOAD_NEEDED_MESSAGE);
+          }
         }
       }
     } catch (err) {
