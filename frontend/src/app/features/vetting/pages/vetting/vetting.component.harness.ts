@@ -238,6 +238,20 @@ export class VettingComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
+  async getQuestionRequiredErrorText(questionId: string) {
+    const el = await this.locatorForOptional(
+      `[id="${questionId}-required-error"]`,
+    )();
+    return el ? el.text() : null;
+  }
+
+  async getQuestionServerErrorText(questionId: string) {
+    const el = await this.locatorForOptional(
+      `[id="${questionId}-server-error"]`,
+    )();
+    return el ? el.text() : null;
+  }
+
   async isPendingStateVisible(): Promise<boolean> {
     const el = await this.getPendingState();
     return el !== null;
