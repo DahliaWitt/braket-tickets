@@ -165,26 +165,35 @@ export function startingThumbPercent(tier: TicketTierInput): number {
           </p>
         }
       </div>
-      <div
-        class="mt-4 flex items-baseline justify-between gap-3 rounded-sm bg-muted/50 p-4"
-      >
-        <span class="mono-label text-2xs text-muted-foreground">total due</span>
-        @if (total(); as amount) {
-          <span
-            class="font-mono text-xl font-bold tracking-tight text-secondary-text"
-            data-testid="buyer-preview-total"
-            >{{ amount }}</span
+      <div class="mt-4 rounded-sm bg-muted/50 p-4">
+        <div class="flex items-baseline justify-between gap-3">
+          <span class="mono-label text-2xs text-muted-foreground"
+            >total due</span
           >
-        } @else {
-          <!-- Nothing this audience could pay for: a dash, not a misleading $0.00. -->
-          <span
-            class="font-mono text-xl font-bold tracking-tight text-muted-foreground"
-            data-testid="buyer-preview-total"
-            aria-hidden="true"
-            >—</span
-          ><span class="sr-only" data-testid="buyer-preview-total-reason">{{
-            noTotalReason()
-          }}</span>
+          @if (total(); as amount) {
+            <span
+              class="font-mono text-xl font-bold tracking-tight text-secondary-text"
+              data-testid="buyer-preview-total"
+              >{{ amount }}</span
+            >
+          } @else {
+            <!-- Nothing this audience could pay for: a dash, not a misleading $0.00. -->
+            <span
+              class="font-mono text-xl font-bold tracking-tight text-muted-foreground"
+              data-testid="buyer-preview-total"
+              aria-hidden="true"
+              >—</span
+            >
+          }
+        </div>
+        @if (!total()) {
+          <!-- Shown and read: the dash alone does not say why. -->
+          <p
+            class="mt-1.5 text-right font-mono text-2xs text-muted-foreground"
+            data-testid="buyer-preview-total-reason"
+          >
+            {{ noTotalReason() }}
+          </p>
         }
       </div>
     </div>
@@ -331,12 +340,21 @@ export class EventBuyerPreviewComponent {
       : null;
   });
 
-  /** Read in place of the dash when there is no total. */
-  protected readonly noTotalReason = computed(() =>
-    this.options().some((option) => option.selected)
-      ? 'no total: they cannot buy this tier.'
-      : 'no total: nothing they can buy.',
-  );
+  /** Shown under the dash when there is no total: why this audience pays nothing. */
+  protected readonly noTotalReason = computed(() => {
+    const options = this.options();
+    if (!this.canBuyEvent() && options.length > 0) {
+      return 'no total: they need to be vetted to buy.';
+    }
+    const selected = options.find((option) => option.selected);
+    if (!selected) return 'no total: nothing they can buy.';
+    if (selected.vettedAccess === 'locked') {
+      return 'no total: this tier is vetted only.';
+    }
+    if (selected.salesStopped) return 'no total: sales ended for this tier.';
+    if (selected.soldOut) return 'no total: this tier is sold out.';
+    return 'no total: they cannot buy this tier.';
+  });
 
   protected readonly emptyText = computed(() => {
     if (this.eventHidden()) {

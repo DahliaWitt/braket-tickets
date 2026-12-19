@@ -98,6 +98,7 @@ import {
 } from './event-editor.form-model';
 import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
 import {TicketTierVisibilityWarningsComponent} from './ticket-tiers-editor/ticket-tier-visibility-warnings.component';
+import {purchaseVettingScope} from './ticket-tiers-editor/ticket-tier-visibility';
 
 /** Who the buyer view stands in for, as the preview names it. */
 type PreviewAudience = ReturnType<EventBuyerPreviewComponent['audience']>;
@@ -359,6 +360,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   private readonly resolvedTicketTiers = computed(() =>
     resolveTicketTierDrafts(this.ticketTiers()),
+  );
+
+  /** How much buying the tiers keep for vetted users, for the who-can-buy banner. */
+  protected readonly purchaseVettingScope = computed(() =>
+    purchaseVettingScope(this.eventModel().visibility, this.ticketTiers()),
   );
 
   /** First tier problem; blocks save, and a blocked save opens its tier. */

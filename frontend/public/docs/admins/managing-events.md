@@ -51,8 +51,10 @@ Signed-out visitors to a publicly viewable event see "sign in for pricing" inste
 The editor helps you check before you save:
 
 - Closed tier rows say "vetted only" or "vetted only, hidden", with "(no effect now)" when the event's visibility makes the setting moot.
-- The **what buyers see** preview has a **preview as** switch. Pick **not vetted** to see what someone outside your community gets: which tiers are locked or gone, and whether they can buy at all. The total shows "—" when they can't buy the tier you have open.
+- The **what buyers see** preview has a **preview as** switch. Pick **not vetted** to see what someone outside your community gets: which tiers are locked or gone, and whether they can buy at all. When they can't buy the tier you have open, the total shows "—" with a short reason under it.
 - You get a warning (it doesn't block saving) when every tier is vetted only, hidden on an event others can see, or when a public event has nothing on sale that people who aren't vetted can buy. Each warning has a **go to who can buy** button that takes you to the event's visibility. If the second case is what you want, a publicly viewable event says so up front.
+
+To people who aren't vetted, a **vetted only, hidden** tier doesn't exist. Once every tier they can see is gone, the event shows as sold out for them, even while the hidden tier still has tickets. On an event with resale on, they can then buy resale tickets in tiers they're allowed to buy and get resale notifications, as on any sold-out event. Vetted members still see the hidden tier on sale, so resale stays closed for them until it sells out too.
 
 Tickets already sold in a tier stay valid when you change its visibility, and ticket holders always see their own tier's name. You and your team see every tier in the editor, analytics, check-in, and exports.
 
