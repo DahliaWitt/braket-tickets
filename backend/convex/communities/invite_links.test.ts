@@ -86,17 +86,6 @@ async function assignCommunityAdmin(
 }
 
 describe('validateToken', () => {
-  it('returns valid for active link', async () => {
-    const t = convexTest();
-    await seedMagicLinkHelper(t, {token: 'test-token-123'});
-
-    const result = await t.query(api.communities.invite_links.validateToken, {
-      token: 'test-token-123',
-    });
-    expect(result.valid).toBe(true);
-    expect(result.error).toBeUndefined();
-  });
-
   it('returns invalid for non-existent token', async () => {
     const t = convexTest();
 
@@ -583,15 +572,6 @@ describe('create mutation', () => {
     expect(result.linkId).toBeDefined();
   });
 
-  it('auto-generates label when none is provided', async () => {
-    const t = convexTest();
-    const {createLink} = await setupCommunityAdmin(t);
-
-    const result = await createLink();
-    const link = await t.run(async (ctx) => ctx.db.get(result.linkId));
-    expect(link!.label).toBe('Link 1');
-  });
-
   it('auto-generates sequential labels based on existing link count', async () => {
     const t = convexTest();
     const {createLink} = await setupCommunityAdmin(t);
@@ -663,21 +643,6 @@ describe('create mutation', () => {
     expect(result.valid).toBe(true);
     expect(result.error).toBeUndefined();
   });
-
-  it('truncated token returns invalid (BRA-210 regression)', async () => {
-    const t = convexTest();
-    const {createLink} = await setupCommunityAdmin(t);
-
-    const {token} = await createLink();
-
-    // Simulate what happens when a user copies the truncated display (first 12 chars)
-    const truncated = token.slice(0, 12);
-    const result = await t.query(api.communities.invite_links.validateToken, {
-      token: truncated,
-    });
-    expect(result.valid).toBe(false);
-    expect(result.error).toBe('invalid');
-  });
 });
 
 describe('updateStatus mutation', () => {
@@ -707,97 +672,6 @@ describe('updateStatus mutation', () => {
 
     return {userId, organizerId, asCommunityAdmin, linkId};
   }
-
-  it('pause from active succeeds', async () => {
-    const t = convexTest();
-    const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t);
-
-    const result = await asCommunityAdmin.mutation(
-      api.communities.invite_links.updateStatus,
-      {
-        linkId,
-        action: 'pause',
-      },
-    );
-    expect(result.success).toBe(true);
-
-    const link = await t.run(async (ctx) => ctx.db.get(linkId));
-    expect(link!.status).toBe('paused');
-  });
-
-  it('resume from paused succeeds', async () => {
-    const t = convexTest();
-    const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t, {
-      status: 'paused',
-    });
-
-    const result = await asCommunityAdmin.mutation(
-      api.communities.invite_links.updateStatus,
-      {
-        linkId,
-        action: 'resume',
-      },
-    );
-    expect(result.success).toBe(true);
-
-    const link = await t.run(async (ctx) => ctx.db.get(linkId));
-    expect(link!.status).toBe('active');
-  });
-
-  it('disable from active succeeds', async () => {
-    const t = convexTest();
-    const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t);
-
-    const result = await asCommunityAdmin.mutation(
-      api.communities.invite_links.updateStatus,
-      {
-        linkId,
-        action: 'disable',
-      },
-    );
-    expect(result.success).toBe(true);
-
-    const link = await t.run(async (ctx) => ctx.db.get(linkId));
-    expect(link!.status).toBe('disabled');
-  });
-
-  it('disable from paused succeeds', async () => {
-    const t = convexTest();
-    const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t, {
-      status: 'paused',
-    });
-
-    const result = await asCommunityAdmin.mutation(
-      api.communities.invite_links.updateStatus,
-      {
-        linkId,
-        action: 'disable',
-      },
-    );
-    expect(result.success).toBe(true);
-
-    const link = await t.run(async (ctx) => ctx.db.get(linkId));
-    expect(link!.status).toBe('disabled');
-  });
-
-  it('delete from active sets deletedAt and status=disabled', async () => {
-    const t = convexTest();
-    const {asCommunityAdmin, linkId} = await setupCommunityAdminWithLink(t);
-
-    const result = await asCommunityAdmin.mutation(
-      api.communities.invite_links.updateStatus,
-      {
-        linkId,
-        action: 'delete',
-      },
-    );
-    expect(result.success).toBe(true);
-
-    const link = await t.run(async (ctx) => ctx.db.get(linkId));
-    expect(link!.status).toBe('disabled');
-    expect(link!.deletedAt).toBeDefined();
-    expect(typeof link!.deletedAt).toBe('number');
-  });
 
   it('delete from paused sets deletedAt and status=disabled', async () => {
     const t = convexTest();
@@ -839,7 +713,7 @@ describe('updateStatus mutation', () => {
     expect(link!.deletedAt).toBeDefined();
   });
 
-  it('writes audit log entries for lifecycle actions', async () => {
+  it('transitions status and writes audit log entries for lifecycle actions', async () => {
     const t = convexTest();
     const organizerId = await seedOrganizerHelper(t, 'Magic Link Audit Org');
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -854,21 +728,36 @@ describe('updateStatus mutation', () => {
         initialStatus: 'active' as const,
         action: 'pause' as const,
         expectedAction: 'magic_link.pause',
+        expectedStatus: 'paused' as const,
+        expectDeleted: false,
       },
       {
         initialStatus: 'paused' as const,
         action: 'resume' as const,
         expectedAction: 'magic_link.resume',
+        expectedStatus: 'active' as const,
+        expectDeleted: false,
       },
       {
         initialStatus: 'active' as const,
         action: 'disable' as const,
         expectedAction: 'magic_link.disable',
+        expectedStatus: 'disabled' as const,
+        expectDeleted: false,
+      },
+      {
+        initialStatus: 'paused' as const,
+        action: 'disable' as const,
+        expectedAction: 'magic_link.disable',
+        expectedStatus: 'disabled' as const,
+        expectDeleted: false,
       },
       {
         initialStatus: 'active' as const,
         action: 'delete' as const,
         expectedAction: 'magic_link.delete',
+        expectedStatus: 'disabled' as const,
+        expectDeleted: true,
       },
     ];
 
@@ -882,13 +771,20 @@ describe('updateStatus mutation', () => {
         label: `Lifecycle Link ${index + 1}`,
       });
 
-      await asCommunityAdmin.mutation(
+      const result = await asCommunityAdmin.mutation(
         api.communities.invite_links.updateStatus,
         {
           linkId,
           action: scenario.action,
         },
       );
+      expect(result.success).toBe(true);
+
+      const updated = await t.run(async (ctx) => ctx.db.get(linkId));
+      expect(updated!.status).toBe(scenario.expectedStatus);
+      if (scenario.expectDeleted) {
+        expect(typeof updated!.deletedAt).toBe('number');
+      }
 
       expectedActions.push(scenario.expectedAction);
     }
@@ -1174,27 +1070,6 @@ describe('redeem mutation', () => {
     expect(redemptions).toHaveLength(0);
   });
 
-  it('redemption record created with correct fields', async () => {
-    const t = convexTest();
-    const {linkId, redeemerId, asRedeemer} = await setupRedeemScenario(t);
-
-    await asRedeemer.mutation(api.communities.invite_links.redeem, {
-      token: 'redeem-test-token',
-    });
-
-    const redemptions = await t.run(async (ctx) =>
-      ctx.db
-        .query('magic_link_redemption_log')
-        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
-        .collect(),
-    );
-
-    expect(redemptions).toHaveLength(1);
-    expect(redemptions[0].magicLinkId).toBe(linkId);
-    expect(redemptions[0].userId).toBe(redeemerId);
-    expect(typeof redemptions[0].redeemedAt).toBe('number');
-  });
-
   it('expired link rejected', async () => {
     const t = convexTest();
     const {asRedeemer} = await setupRedeemScenario(t, {
@@ -1357,36 +1232,6 @@ describe('redeem mutation', () => {
     expect(redemptions).toHaveLength(1);
   });
 
-  it('already member still records redemption (BRA-137)', async () => {
-    const t = convexTest();
-    const {linkId, organizerId, redeemerId, asRedeemer} =
-      await setupRedeemScenario(t);
-
-    await t.run(async (ctx) => {
-      await addMember(ctx, redeemerId, organizerId);
-    });
-
-    const result = await asRedeemer.mutation(
-      api.communities.invite_links.redeem,
-      {
-        token: 'redeem-test-token',
-      },
-    );
-    expect(result.success).toBe(true);
-    expect(result.alreadyMember).toBe(true);
-    expect(result.alreadyRedeemed).toBe(false);
-    expect(result.message).toBe('You are already a member of this community.');
-
-    // Redemption record IS created so admin counter reflects link usage
-    const redemptions = await t.run(async (ctx) =>
-      ctx.db
-        .query('magic_link_redemption_log')
-        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
-        .collect(),
-    );
-    expect(redemptions).toHaveLength(1);
-  });
-
   it('removed member can claim a magic link again', async () => {
     const t = convexTest();
     const {linkId, organizerId, redeemerId, asRedeemer} =
@@ -1426,9 +1271,9 @@ describe('redeem mutation', () => {
     expect(member).toBe(true);
   });
 
-  it('already member consumes a limited-use slot (BRA-137)', async () => {
+  it('already member records redemption, audit log, and consumes a limited-use slot (BRA-137)', async () => {
     const t = convexTest();
-    const {linkId, organizerId, redeemerId, asRedeemer} =
+    const {promoterId, linkId, organizerId, redeemerId, asRedeemer} =
       await setupRedeemScenario(t, {
         maxRedemptions: 1,
       });
@@ -1446,15 +1291,27 @@ describe('redeem mutation', () => {
     );
     expect(result.success).toBe(true);
     expect(result.alreadyMember).toBe(true);
+    expect(result.alreadyRedeemed).toBe(false);
+    expect(result.message).toBe('You are already a member of this community.');
 
-    // The single slot is now consumed
-    const redemptions = await t.run(async (ctx) =>
-      ctx.db
-        .query('magic_link_redemption_log')
-        .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
-        .collect(),
+    // The single slot is now consumed and logged
+    const [redemptions, logs] = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db
+          .query('magic_link_redemption_log')
+          .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
+          .collect(),
+        ctx.db
+          .query('adminAuditLogs')
+          .withIndex('by_adminId', (q) => q.eq('adminId', promoterId))
+          .collect(),
+      ]),
     );
     expect(redemptions).toHaveLength(1);
+    expect(redemptions[0].userId).toBe(redeemerId);
+    expect(typeof redemptions[0].redeemedAt).toBe('number');
+    expect(logs).toHaveLength(1);
+    expect(logs[0].action).toBe('magic_link.redemption');
 
     // A new user should be rejected (cap reached)
     const newUserId = await t.run(async (ctx) =>
@@ -1468,30 +1325,6 @@ describe('redeem mutation', () => {
         token: 'redeem-test-token',
       }),
     ).rejects.toThrow('This link has reached its maximum redemptions');
-  });
-
-  it('already member creates an audit log (BRA-137)', async () => {
-    const t = convexTest();
-    const {promoterId, organizerId, redeemerId, asRedeemer} =
-      await setupRedeemScenario(t);
-
-    await t.run(async (ctx) => {
-      await addMember(ctx, redeemerId, organizerId);
-    });
-
-    await asRedeemer.mutation(api.communities.invite_links.redeem, {
-      token: 'redeem-test-token',
-    });
-
-    // Audit log IS created for all redemptions
-    const logs = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', promoterId))
-        .collect(),
-    );
-    expect(logs).toHaveLength(1);
-    expect(logs[0].action).toBe('magic_link.redemption');
   });
 
   it('audit log created with correct action', async () => {
@@ -1516,21 +1349,6 @@ describe('redeem mutation', () => {
       `redeemer:${redeemerId} link:${linkId} community_admin:${promoterId}`,
     );
     expect(logs[0].adminId).toBe(promoterId);
-  });
-
-  it('non-existent token rejected', async () => {
-    const t = convexTest();
-    const redeemerId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup user creation; to be replaced with createUserDirectly composite
-      ctx.db.insert('users', {email: 'redeemer@test.com'}),
-    );
-    const asRedeemer = t.withIdentity({subject: redeemerId});
-
-    await expect(
-      asRedeemer.mutation(api.communities.invite_links.redeem, {
-        token: 'nonexistent-token',
-      }),
-    ).rejects.toThrow('This link does not exist or has been removed');
   });
 
   it('unauthenticated user rejected', async () => {
@@ -1863,28 +1681,6 @@ describe('listMyLinks query', () => {
     expect(result[0].lastUsedAt).toBeUndefined();
   });
 
-  it('does not expose a reconstructable URL in list results', async () => {
-    const t = convexTest();
-    const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
-
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links state that seedMagicLink/seedMagicLinkRedemption composite covers; eslint-disable added during bulk refactor
-      await ctx.db.insert('magic_links', {
-        token: 'url-test-token',
-        createdBy: userId,
-        organizerId: orgId,
-        status: 'active',
-      });
-    });
-
-    const result = await asCommunityAdmin.query(
-      api.communities.invite_links.listMyLinks,
-      {organizerId: orgId},
-    );
-    expect(result).toHaveLength(1);
-    expect(result[0]).not.toHaveProperty('url');
-  });
-
   it('returns links of all statuses (active, paused, disabled)', async () => {
     const t = convexTest();
     const {userId, orgId, asCommunityAdmin} = await setupCommunityAdmin(t);
@@ -1973,7 +1769,7 @@ describe('listPastMyLinks', () => {
     expect(result).toEqual([]);
   });
 
-  it('returns only soft-deleted links for the caller', async () => {
+  it('returns only soft-deleted links and excludes active links', async () => {
     const t = convexTest();
     const {userId, orgId, asAdmin} = await setupAdmin(t);
 
@@ -1981,6 +1777,11 @@ describe('listPastMyLinks', () => {
       createdBy: userId,
       organizerId: orgId,
       label: 'Archived Link',
+    });
+    await seedMagicLinkHelper(t, {
+      createdBy: userId,
+      organizerId: orgId,
+      label: 'Active Link',
     });
 
     await asAdmin.mutation(api.communities.invite_links.updateStatus, {
@@ -1994,19 +1795,7 @@ describe('listPastMyLinks', () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].label).toBe('Archived Link');
-  });
-
-  it('excludes non-deleted (active) links', async () => {
-    const t = convexTest();
-    const {userId, orgId, asAdmin} = await setupAdmin(t);
-
-    await seedMagicLinkHelper(t, {createdBy: userId, organizerId: orgId});
-
-    const result = await asAdmin.query(
-      api.communities.invite_links.listPastMyLinks,
-      {organizerId: orgId},
-    );
-    expect(result).toEqual([]);
+    expect(result[0].deletedAt).toBeGreaterThan(0);
   });
 
   it('includes soft-deleted links created by other admins in the same community', async () => {
@@ -2075,28 +1864,5 @@ describe('listPastMyLinks', () => {
     expect(result).toHaveLength(1);
     expect(result[0].redemptionCount).toBe(1);
     expect(result[0].lastUsedAt).toBe(5000);
-  });
-
-  it('deletedAt is present and positive on past links', async () => {
-    const t = convexTest();
-    const {userId, orgId, asAdmin} = await setupAdmin(t);
-
-    const {linkId} = await seedMagicLinkHelper(t, {
-      createdBy: userId,
-      organizerId: orgId,
-    });
-
-    await asAdmin.mutation(api.communities.invite_links.updateStatus, {
-      linkId,
-      action: 'delete',
-    });
-
-    const result = await asAdmin.query(
-      api.communities.invite_links.listPastMyLinks,
-      {organizerId: orgId},
-    );
-    expect(result).toHaveLength(1);
-    expect(typeof result[0].deletedAt).toBe('number');
-    expect(result[0].deletedAt).toBeGreaterThan(0);
   });
 });

@@ -237,7 +237,8 @@ describe('dispatchStripeEvent — payment_intent.succeeded log-only behavior', (
   afterEach(() => vi.restoreAllMocks());
 
   it('does not settle the order on payment_intent.succeeded', async () => {
-    const {ctx, runAction} = makeClaimingCtx();
+    const {ctx, runAction, runQuery} = makeClaimingCtx();
+    runQuery.mockResolvedValueOnce('order_pi_log');
 
     await dispatchStripeEvent(
       ctx,
@@ -246,8 +247,10 @@ describe('dispatchStripeEvent — payment_intent.succeeded log-only behavior', (
       'acct_connect',
     );
 
-    // Post-V2 design: checkout.session.completed is canonical. No
-    // settle action should be dispatched from payment_intent.succeeded.
+    // Post-V2 design: checkout.session.completed is canonical. Even with a
+    // resolved orderId, no settle action should be dispatched from
+    // payment_intent.succeeded.
+    expect(runQuery).toHaveBeenCalledTimes(1);
     expect(runAction).not.toHaveBeenCalled();
   });
 });

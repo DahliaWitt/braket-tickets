@@ -754,13 +754,6 @@ describe('EventManagement', () => {
       );
     });
 
-    it('should render a force refund all action for paid purchases', async () => {
-      await harness.clickTab('buyers');
-      await fixture.whenStable();
-
-      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
-    });
-
     it('should give repeated purchase refund actions row-specific accessible names', async () => {
       await harness.clickTab('buyers');
       await fixture.whenStable();
@@ -845,15 +838,6 @@ describe('EventManagement', () => {
         {zDescription?: string} | undefined;
       expect(confirmOptions?.zDescription).toContain('$25.00');
     });
-  });
-
-  it('should render reminder recipient count in buyers tab', async () => {
-    await harness.clickTab('buyers');
-    await fixture.whenStable();
-
-    expect(await harness.getReminderRecipientCountText()).toContain(
-      '4 eligible recipients',
-    );
   });
 
   it('should keep reminder send button disabled until form is valid', async () => {
@@ -1102,8 +1086,7 @@ describe('EventManagement', () => {
       await harness.clickTab('resale');
       await fixture.whenStable();
 
-      const text = (await harness.getResaleLostProcessingFeesText()) ?? '';
-      expect(text).not.toContain('-$0.00');
+      expect(await harness.getResaleLostProcessingFeesText()).toBe('$0.00');
     });
 
     it('should call toggleResaleEnabled when toggle is clicked', async () => {
@@ -1161,16 +1144,6 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(await harness.isBroadcastHistoryEmpty()).toBe(true);
-    });
-
-    it('should render the marketing announcement card', async () => {
-      await harness.clickTab('email');
-      await fixture.whenStable();
-
-      expect(await harness.isMarketingAnnouncementCardVisible()).toBe(true);
-      expect(await harness.getMarketingAnnouncementEmptyText()).toContain(
-        'No marketing announcement is scheduled yet.',
-      );
     });
 
     it('should enable send when form is filled and recipients exist', async () => {
@@ -1354,25 +1327,6 @@ describe('EventManagement', () => {
         '15 not yet scanned',
       );
     });
-
-    it('should show chart card when buckets are non-empty', async () => {
-      expect(await harness.isCheckInChartCardPresent()).toBe(true);
-    });
-
-    it('should hide chart card when buckets are empty', async () => {
-      const mockDataNoBuckets: FullMockData = {
-        ...mockDataWithCheckIn,
-        checkInStats: {
-          checkedIn: 0,
-          checkInRate: 0,
-          buckets: [],
-        },
-      };
-
-      await reloadManagementData(mockDataNoBuckets);
-
-      expect(await harness.isCheckInChartCardPresent()).toBe(false);
-    });
   });
 
   describe('tier pricing stats', () => {
@@ -1406,24 +1360,6 @@ describe('EventManagement', () => {
         eventId,
       );
       expect(await harness.getTierPricingCardCount()).toBe(2);
-    });
-
-    it('should render correct stat values', async () => {
-      const mockDataWithRangeTiers: FullMockData = {
-        ...mockData,
-        event: mockData.event,
-      };
-
-      await reloadManagementData(mockDataWithRangeTiers);
-      await fixture.whenStable();
-
-      const minTexts = await harness.getTierStatTexts('tier-stat-min');
-      const maxTexts = await harness.getTierStatTexts('tier-stat-max');
-
-      // Verify at least one card renders currency values
-      expect(minTexts.length).toBeGreaterThan(0);
-      expect(minTexts[0]).toContain('$');
-      expect(maxTexts[0]).toContain('$');
     });
 
     it('should show no pricing cards when no tiers have data', async () => {

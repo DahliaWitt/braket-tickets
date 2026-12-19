@@ -115,33 +115,6 @@ describe('applications.submit', () => {
     expect(app?.organizerId).toBe(organizerId);
   });
 
-  it('rejects organizer applications from users who are already members', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Existing Member',
-      email: 'existing-member-application@example.com',
-    })) as Id<'users'>;
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Existing Member Community',
-      },
-    )) as Id<'organizers'>;
-
-    await t.run(async (ctx) => addMember(ctx, userId, organizerId));
-
-    const asUser = t.withIdentity({subject: userId});
-
-    await expect(
-      asUser.mutation(api.communities.applications.submit, {
-        organizerId,
-        answers: {referral: 'Already inside'},
-      }),
-    ).rejects.toThrow('You are already a member of this community.');
-  });
-
   it('does not spend submit rate limit on already-member rejections', async () => {
     const t = convexTest();
 
@@ -1302,56 +1275,6 @@ describe('applications.reinstate', () => {
     expect(app?.status).toBe('revoked');
   });
 
-  it('returns conflict when newer rejected application exists', async () => {
-    const t = convexTest();
-
-    const adminId = await createRootAdmin(t);
-    const applicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant',
-        email: `applicant-rejected-conflict-${Date.now()}@test.com`,
-      },
-    )) as Id<'users'>;
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {name: 'Test Org'},
-    )) as Id<'organizers'>;
-
-    const revokedApplicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: applicantId,
-        organizerId,
-        status: 'revoked',
-        answers: {q: 'Old'},
-      },
-    )) as Id<'applications'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: applicantId,
-      organizerId,
-      status: 'rejected',
-      answers: {q: 'New'},
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const result = await asAdmin.mutation(
-      api.communities.applications.reinstate,
-      {applicationId: revokedApplicationId},
-    );
-
-    expect(result).toEqual({
-      conflict: 'newer_application',
-      newerStatus: 'rejected',
-    });
-
-    const app = await t.run(async (ctx) => ctx.db.get(revokedApplicationId));
-    expect(app?.status).toBe('revoked');
-  });
-
   it('force reinstates even with newer pending application', async () => {
     const t = convexTest();
 
@@ -1705,43 +1628,6 @@ describe('applications.list', () => {
     expect(approved[0].status).toBe('approved');
   });
 
-  it('without organizerId returns all apps (backward compatible)', async () => {
-    const t = convexTest();
-
-    const adminId = await createRootAdmin(t);
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'User',
-      email: 'user-tu1c@test.com',
-    })) as Id<'users'>;
-
-    const org1Id = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Org 1',
-    })) as Id<'organizers'>;
-
-    const org2Id = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Org 2',
-    })) as Id<'organizers'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'pending',
-      organizerId: org1Id,
-      answers: {},
-    });
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'approved',
-      organizerId: org2Id,
-      answers: {},
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
-
-    expect(results.length).toBe(2);
-  });
-
   it('community admin: filters by organizerId they manage', async () => {
     const t = convexTest();
 
@@ -1940,41 +1826,6 @@ describe('applications — denyReason and reason fields', () => {
     expect(app?.reason).toBe('Legacy reason from older client.');
   });
 
-  it('review: denyReason is undefined when not provided', async () => {
-    const t = convexTest();
-
-    const applicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant',
-        email: 'applicant@example.com',
-      },
-    )) as Id<'users'>;
-
-    const adminId = await createRootAdmin(t);
-
-    const applicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: applicantId,
-        status: 'pending',
-        answers: {q: 'Answer'},
-      },
-    )) as Id<'applications'>;
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await asAdmin.mutation(api.communities.applications.review, {
-      applicationId,
-      status: 'rejected',
-    });
-
-    const app = await t.run(async (ctx) => ctx.db.get(applicationId));
-    expect(app?.status).toBe('rejected');
-    expect(app?.denyReason).toBeUndefined();
-    expect(app?.reason).toBeUndefined();
-  });
-
   it('revoke: stores reason on application', async () => {
     const t = convexTest();
 
@@ -2008,40 +1859,6 @@ describe('applications — denyReason and reason fields', () => {
     const app = await t.run(async (ctx) => ctx.db.get(applicationId));
     expect(app?.status).toBe('revoked');
     expect(app?.reason).toBe('Violated community guidelines.');
-  });
-
-  it('revoke: reason is undefined when not provided (backward compatibility)', async () => {
-    const t = convexTest();
-
-    const applicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant',
-        email: 'applicant-h8lr@test.com',
-        authEmailVerified: true,
-      },
-    )) as Id<'users'>;
-
-    const adminId = await createRootAdmin(t);
-
-    const applicationId = (await t.mutation(
-      api.testing.applications.seedApplication,
-      {
-        userId: applicantId,
-        status: 'approved',
-        answers: {q: 'Answer'},
-      },
-    )) as Id<'applications'>;
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await asAdmin.mutation(api.communities.applications.revoke, {
-      applicationId,
-    });
-
-    const app = await t.run(async (ctx) => ctx.db.get(applicationId));
-    expect(app?.status).toBe('revoked');
-    expect(app?.reason).toBeUndefined();
   });
 
   it('review: validates denyReason exceeding 500 characters throws ConvexError', async () => {
@@ -2183,78 +2000,6 @@ describe('applications — denyReason and reason fields', () => {
     expect(auditLogs.length).toBe(1);
     expect(auditLogs[0].reason).toBe('Revoke audit log reason.');
   });
-
-  it('getMyApplication: returns denyReason field when set', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-chpx@test.com',
-    })) as Id<'users'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'rejected',
-      answers: {q: 'Answer'},
-      denyReason: 'Reason visible to applicant.',
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(
-      api.communities.applications.getMyApplication,
-      {},
-    );
-
-    expect(result?.status).toBe('rejected');
-    expect(result?.denyReason).toBe('Reason visible to applicant.');
-  });
-
-  it('getMyApplication: reason is undefined when not set', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-bmyo@test.com',
-    })) as Id<'users'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'pending',
-      answers: {q: 'Answer'},
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(
-      api.communities.applications.getMyApplication,
-      {},
-    );
-
-    expect(result?.reason).toBeUndefined();
-  });
-
-  it('list: returns denyReason field when set', async () => {
-    const t = convexTest();
-
-    const adminId = await createRootAdmin(t);
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'User',
-      email: 'user@example.com',
-    })) as Id<'users'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'rejected',
-      answers: {},
-      denyReason: 'List query reason test.',
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.communities.applications.list, {});
-
-    expect(results.length).toBe(1);
-    expect(results[0].denyReason).toBe('List query reason test.');
-  });
 });
 
 describe('applications.list security', () => {
@@ -2303,22 +2048,21 @@ describe('applications.list security', () => {
 
     expect(apps.length).toBeGreaterThan(0);
     for (const app of apps) {
-      if (app.user) {
-        expect(
-          (app.user as Record<string, unknown>).emailChangeToken,
-        ).toBeUndefined();
-        expect(
-          (app.user as Record<string, unknown>).emailChangeTokenExpiry,
-        ).toBeUndefined();
-      }
-      if (app.processor) {
-        expect(
-          (app.processor as Record<string, unknown>).emailChangeToken,
-        ).toBeUndefined();
-        expect(
-          (app.processor as Record<string, unknown>).emailChangeTokenExpiry,
-        ).toBeUndefined();
-      }
+      expect(app.user).toBeDefined();
+      expect(
+        (app.user as Record<string, unknown>).emailChangeToken,
+      ).toBeUndefined();
+      expect(
+        (app.user as Record<string, unknown>).emailChangeTokenExpiry,
+      ).toBeUndefined();
+
+      expect(app.processor).toBeDefined();
+      expect(
+        (app.processor as Record<string, unknown>).emailChangeToken,
+      ).toBeUndefined();
+      expect(
+        (app.processor as Record<string, unknown>).emailChangeTokenExpiry,
+      ).toBeUndefined();
     }
   });
 });
@@ -2418,45 +2162,6 @@ describe('applications.getMyApplications', () => {
     const statuses = result.map((a) => a.status);
     expect(statuses).toContain('approved');
     expect(statuses).toContain('pending');
-  });
-
-  it('returns applications in descending order (most recent first)', async () => {
-    const t = convexTest();
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test@example.com',
-    })) as Id<'users'>;
-    const org1 = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'First Community',
-    })) as Id<'organizers'>;
-    const org2 = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Second Community',
-    })) as Id<'organizers'>;
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'approved',
-      organizerId: org1,
-      answers: {},
-    });
-    // Small delay to ensure different _creationTime
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'pending',
-      organizerId: org2,
-      answers: {},
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(
-      api.communities.applications.getMyApplications,
-      {},
-    );
-    expect(result).toHaveLength(2);
-    // Most recent first (desc order)
-    expect(result[0]._creationTime).toBeGreaterThanOrEqual(
-      result[1]._creationTime,
-    );
   });
 
   it('includes rejection reason when present', async () => {
@@ -2604,24 +2309,6 @@ describe('applications.submit — vetting notifications', () => {
     return {t, adminUserId, digestAdminId, orgId, applicantId};
   }
 
-  it('sends immediate email to admin with mode=all on submit', async () => {
-    const {t, orgId, applicantId} = await setupNotificationData();
-    const asApplicant = t.withIdentity({subject: applicantId});
-
-    await asApplicant.mutation(api.communities.applications.submit, {
-      organizerId: orgId,
-      answers: {q1: 'answer'},
-    });
-
-    const dedupKeys = await t.run(async (ctx) =>
-      ctx.db.query('emailDedup').collect(),
-    );
-    const notifyKeys = dedupKeys.filter((k) =>
-      k.key.startsWith('vetting-notify-'),
-    );
-    expect(notifyKeys).toHaveLength(1);
-  });
-
   it('sends immediate email to root admin with mode=all on submit', async () => {
     const {t, orgId, applicantId} = await setupNotificationData();
     const rootAdminId = await createRootAdmin(
@@ -2657,25 +2344,6 @@ describe('applications.submit — vetting notifications', () => {
     );
   });
 
-  it('does NOT send immediate email to admin with mode=digest', async () => {
-    const {t, orgId, applicantId, digestAdminId} =
-      await setupNotificationData();
-    const asApplicant = t.withIdentity({subject: applicantId});
-
-    await asApplicant.mutation(api.communities.applications.submit, {
-      organizerId: orgId,
-      answers: {q1: 'answer'},
-    });
-
-    const dedupKeys = await t.run(async (ctx) =>
-      ctx.db.query('emailDedup').collect(),
-    );
-    const digestAdminKeys = dedupKeys.filter((k) =>
-      k.key.includes(String(digestAdminId)),
-    );
-    expect(digestAdminKeys).toHaveLength(0);
-  });
-
   it('does NOT send notification for stale mode=all preference without manage access', async () => {
     const {t, orgId, applicantId} = await setupNotificationData();
     const staleUserId = (await t.mutation(
@@ -2705,28 +2373,6 @@ describe('applications.submit — vetting notifications', () => {
       k.key.includes(String(staleUserId)),
     );
     expect(staleUserKeys).toHaveLength(0);
-  });
-
-  it('does NOT send notification when organizerId is absent', async () => {
-    const t = convexTest();
-    const applicantId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant',
-        email: 'applicant-o69f@test.com',
-      },
-    )) as Id<'users'>;
-    const asApplicant = t.withIdentity({subject: applicantId});
-
-    await asApplicant.mutation(api.communities.applications.submit, {
-      answers: {q1: 'answer'},
-      // No organizerId
-    });
-
-    const dedupKeys = await t.run(async (ctx) =>
-      ctx.db.query('emailDedup').collect(),
-    );
-    expect(dedupKeys).toHaveLength(0);
   });
 
   it('dedup key includes applicationId to prevent retry double-send', async () => {

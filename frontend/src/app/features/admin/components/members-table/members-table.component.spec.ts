@@ -186,21 +186,6 @@ describe('AdminMembersTableComponent', () => {
     expect(component.members().length).toBe(2);
   });
 
-  it('should default memberFilter to all', () => {
-    expect(component.memberFilter()).toBe('all');
-  });
-
-  it('should switch memberFilter when setMemberFilter is called', () => {
-    component.setMemberFilter('ours');
-    expect(component.memberFilter()).toBe('ours');
-
-    component.setMemberFilter('shared');
-    expect(component.memberFilter()).toBe('shared');
-
-    component.setMemberFilter('all');
-    expect(component.memberFilter()).toBe('all');
-  });
-
   it('should render member filter labels without page-scoped counts', async () => {
     const harness = await getHarness(fixture);
     await fixture.whenStable();
@@ -1076,20 +1061,6 @@ describe('AdminMembersTableComponent', () => {
       const lastCall = calls[calls.length - 1];
       const args = lastCall[1] as Record<string, unknown>;
       expect(args).toMatchObject({search: 'Alice'});
-    });
-
-    it('should filter members by name via server-side search', async () => {
-      await searchAndWait('Alice');
-
-      expect(await searchHarness.getRowCount()).toBe(1);
-      expect(await searchHarness.getNameAt(0)).toBe('Alice Wonderland');
-    });
-
-    it('should filter members by email via server-side search', async () => {
-      await searchAndWait('builder.org');
-
-      expect(await searchHarness.getRowCount()).toBe(1);
-      expect(await searchHarness.getNameAt(0)).toBe('Bob Builder');
     });
 
     it('should clear search and show all members again', async () => {

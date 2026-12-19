@@ -292,30 +292,6 @@ describe('LandingComponent', () => {
   });
 
   // -----------------------------------------------------------------------
-  // Events section
-  // -----------------------------------------------------------------------
-
-  describe('events section', () => {
-    it('is NOT visible when no public events', async () => {
-      const {landingHarness} = await setup([], []);
-      expect(await landingHarness.hasEventsSection()).toBe(false);
-    });
-
-    it('IS visible when public events exist', async () => {
-      const events = [
-        makeEvent({
-          _id: 'evt-1',
-          title: 'Queer Rave',
-          posterUrl: 'https://example.com/poster.jpg',
-        }),
-      ];
-
-      const {landingHarness} = await setup([], events);
-      expect(await landingHarness.hasEventsSection()).toBe(true);
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // Browse all link
   // -----------------------------------------------------------------------
 

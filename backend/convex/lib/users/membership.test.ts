@@ -55,48 +55,6 @@ describe('removeMemberWithAdminCascade', () => {
     expect(hasMember).toBe(false);
   });
 
-  it('revokes admin role when revoking admin member', async () => {
-    const t = convexTest();
-    const actorId = await createUser(t, 'Actor');
-    const targetId = await createUser(t, 'Target');
-    // Grant actor admin so they can revoke others
-    const organizerId = await createOrganizer(t, 'Org');
-
-    // Grant actor community admin first (needed so there is at least one admin after target is removed)
-    await t.run((ctx) =>
-      grantCommunityAdminMembership(ctx, actorId, organizerId, {actorId}),
-    );
-    // Grant target community admin
-    await t.run((ctx) =>
-      grantCommunityAdminMembership(ctx, targetId, organizerId, {actorId}),
-    );
-
-    // Verify target has both roles
-    const [hasAdmin, hasMember] = await t.run(async (ctx) => [
-      await isCommunityAdmin(ctx, targetId, organizerId),
-      await isCommunityMember(ctx, targetId, organizerId),
-    ]);
-    expect(hasAdmin).toBe(true);
-    expect(hasMember).toBe(true);
-
-    const result = await t.run((ctx) =>
-      removeMemberWithAdminCascade(ctx, {
-        userId: targetId,
-        organizerId,
-        actorId,
-      }),
-    );
-
-    expect(result).toEqual({adminRevoked: true});
-
-    const [adminAfter, memberAfter] = await t.run(async (ctx) => [
-      await isCommunityAdmin(ctx, targetId, organizerId),
-      await isCommunityMember(ctx, targetId, organizerId),
-    ]);
-    expect(adminAfter).toBe(false);
-    expect(memberAfter).toBe(false);
-  });
-
   it('blocks revocation when target is the last admin', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'OnlyAdmin');

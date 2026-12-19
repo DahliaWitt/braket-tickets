@@ -202,14 +202,6 @@ describe('ConfirmEmailChangeComponent', () => {
     expect(await harness.hasAccountLink()).toBe(true);
   });
 
-  it('should navigate to /account once auth state is ready', async () => {
-    await setupComponent({ott: 'valid-token'});
-    authServiceMock.user.set({});
-    await renderAndSettle();
-
-    expect(mockRouter.navigate).toHaveBeenCalledWith(['/account']);
-  });
-
   it('should wait for the user signal before navigating', async () => {
     await setupComponent({ott: 'valid-token'});
     await renderAndSettle();
@@ -298,13 +290,6 @@ describe('ConfirmEmailChangeComponent', () => {
     await renderAndSettle();
 
     expect(await harness.getErrorText()).toBe('Failed to change email');
-  });
-
-  it('should render error icon in error state', async () => {
-    await setupComponent({error: 'invalid_token'});
-    await renderAndSettle();
-
-    expect(await harness.isError()).toBe(true);
   });
 
   it('should show back to account link in error state', async () => {

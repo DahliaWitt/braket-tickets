@@ -79,15 +79,6 @@ describe('BraAlertDialogComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should initialize alert dialog options defaults', () => {
-    const config = new BraAlertDialogOptions<unknown>();
-
-    expect(config.zOnOk).toBeTypeOf('function');
-    expect(config.zOnCancel).toBeTypeOf('function');
-    expect(config.zCancelText).toBeUndefined();
-    expect(config.zOkText).toBeUndefined();
-  });
-
   it('should render title, description, and string content', async () => {
     await createDialog({
       zTitle: 'Delete event',

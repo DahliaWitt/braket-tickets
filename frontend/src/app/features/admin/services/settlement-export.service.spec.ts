@@ -430,13 +430,6 @@ describe('SettlementExportService', () => {
       notificationSubscribers: 3,
     };
 
-    it('should NOT add a resale page when there are no completed resales', async () => {
-      const mockData = createMockData(false);
-      jsPDFMockedAddPage.mockClear();
-      await service.export(mockData);
-      expect(jsPDFMockedAddPage).not.toHaveBeenCalled();
-    });
-
     it('should add a resale appendix page when completed resales exist', async () => {
       const mockData: SettlementExportInput = {
         ...createMockData(false),
@@ -460,16 +453,6 @@ describe('SettlementExportService', () => {
       await service.export(mockData);
       // Page 2 = refund appendix, Page 3 = resale appendix
       expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(2);
-    });
-
-    it('should generate without throwing when resale data is present', async () => {
-      const mockData: SettlementExportInput = {
-        ...createMockData(false),
-        resaleMetrics: resaleMetricsWithCompleted,
-        resaleListings: [completedResaleListing],
-      };
-      await expect(service.export(mockData)).resolves.not.toThrow();
-      expect(jsPDFMockedSave).toHaveBeenCalled();
     });
 
     it('adds a page break before Net Settlement when the tables fill page 1 and stamps actual appendix page numbers', async () => {

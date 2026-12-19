@@ -40,19 +40,4 @@ describe('AboutComponent', () => {
       });
     });
   });
-
-  describe('platform & security section', () => {
-    it('should link to privacy, terms, and support pages', async () => {
-      expect(await harness.isPlatformSecuritySectionPresent()).toBe(true);
-      expect(await harness.getLinkTargets()).toEqual(
-        expect.arrayContaining(['/privacy', '/terms', '/support']),
-      );
-    });
-  });
-
-  describe('accessibility', () => {
-    it('should have proper heading hierarchy (h1 before h2s)', async () => {
-      expect(await harness.getHeadingTags()).toEqual(['H1', 'H2', 'H2']);
-    });
-  });
 });

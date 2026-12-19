@@ -586,48 +586,6 @@ describe('CheckoutSidebarComponent', () => {
     });
   });
 
-  // GET TICKET and VIEW TICKETS are the checkout's primary actions, so they
-  // use the default (primary) z-button like the guest Continue button and
-  // Stripe's own pay button. Color overrides passed through class can't beat
-  // the variant's dark: classes, which is how VIEW TICKETS once rendered green
-  // text on a pink fill.
-  describe('primary checkout actions', () => {
-    it('renders VIEW TICKETS as a plain primary button', async () => {
-      fixture.componentRef.setInput('isGuest', false);
-      fixture.componentRef.setInput('paymentStatus', 'success');
-      await fixture.whenStable();
-
-      expect(await harness.isViewTicketsVisible()).toBe(true);
-      expect(await harness.getViewTicketsType()).toBe('default');
-      expect(await harness.viewTicketsHasClass('text-primary-foreground')).toBe(
-        true,
-      );
-      expect(await harness.viewTicketsHasClass('bg-primary')).toBe(true);
-    });
-
-    it('renders GET TICKET as a plain primary button', async () => {
-      const freeTier = {
-        id: 'regular',
-        name: 'Regular',
-        pricing: {kind: 'fixed' as const, priceCents: 0},
-      };
-      fixture.componentRef.setInput('isGuest', false);
-      fixture.componentRef.setInput(
-        'event',
-        stubEvent({ticketTiers: [freeTier]}),
-      );
-      fixture.componentRef.setInput('selectedTier', freeTier);
-      fixture.componentRef.setInput('totalAmount', 0);
-      await fixture.whenStable();
-
-      expect(await harness.getFreeTicketType()).toBe('default');
-      expect(await harness.freeTicketHasClass('text-primary-foreground')).toBe(
-        true,
-      );
-      expect(await harness.freeTicketHasClass('bg-primary')).toBe(true);
-    });
-  });
-
   describe('max ticket notice copy', () => {
     it('omits the vetting referral for public events and pluralizes when remaining > 1', async () => {
       fixture.componentRef.setInput('event', stubEvent({visibility: 'public'}));

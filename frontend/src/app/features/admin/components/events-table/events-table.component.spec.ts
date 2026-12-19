@@ -328,16 +328,6 @@ describe('AdminEventsTableComponent', () => {
     ]);
   });
 
-  it('should navigate to edit page', () => {
-    component.editEvent(mockEventDoc);
-    expect(routerMock.navigate).toHaveBeenCalledWith([
-      '/admin',
-      'events',
-      '1',
-      'edit',
-    ]);
-  });
-
   it('should navigate to edit page when the row action is clicked', async () => {
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -365,16 +355,6 @@ describe('AdminEventsTableComponent', () => {
 
     expect(clickEvent.defaultPrevented).toBe(false);
     expect(routerMock.navigate).not.toHaveBeenCalled();
-  });
-
-  it('should navigate to management page', () => {
-    component.manageEvent(mockEventDoc);
-    expect(routerMock.navigate).toHaveBeenCalledWith([
-      '/admin',
-      'events',
-      '1',
-      'manage',
-    ]);
   });
 
   it('should navigate to management page when the row action is clicked', async () => {

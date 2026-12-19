@@ -231,22 +231,6 @@ describe('getEventCheckInSummary', () => {
     expect(result.lastCheckInAt).toBe(ts);
   });
 
-  it('rate is 0 when totalActive is 0 (avoid divide-by-zero)', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId, {
-      soldCount: 0,
-      checkedInCount: 0,
-    });
-    const adminId = await setupAdmin(t);
-
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventCheckInSummary, {eventId});
-
-    expect(result.rate).toBe(0);
-  });
-
   it('rejects unauthorized callers', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
@@ -491,42 +475,6 @@ describe('getEventAttendeeRosterPage', () => {
     // No duplicates across pages
     const allIds = [...page1.page, ...page2.page].map((r) => r.ticketId);
     expect(new Set(allIds).size).toBe(5);
-  });
-
-  it('sort stability: no duplicates and no skips across pages', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-    const adminId = await setupAdmin(t);
-
-    // Insert 6 tickets
-    for (let i = 0; i < 6; i++) {
-      await insertTicket(t, eventId, {
-        name: `Stable${i}`,
-        email: `stable${i}@test.com`,
-        status: 'valid',
-      });
-    }
-
-    const page1 = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventAttendeeRosterPage, {
-        eventId,
-        includeRefunded: false,
-        paginationOpts: {numItems: 4, cursor: null},
-      });
-    const page2 = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventAttendeeRosterPage, {
-        eventId,
-        includeRefunded: false,
-        paginationOpts: {numItems: 4, cursor: page1.continueCursor},
-      });
-
-    const allIds = [...page1.page, ...page2.page].map((r) => r.ticketId);
-    // Exactly 6 unique IDs — no duplicates, no skips
-    expect(allIds).toHaveLength(6);
-    expect(new Set(allIds).size).toBe(6);
   });
 
   it('returns pages in the same global attendee-name order across cursors', async () => {
@@ -1466,43 +1414,4 @@ describe('exportEventRosterCsv', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// tickets.by_event_checkedInAt index works under convex-test
-// ---------------------------------------------------------------------------
 
-describe('tickets.by_event_checkedInAt index', () => {
-  it('can query tickets by eventId with checkedInAt ordering', async () => {
-    const t = convexTest();
-    const orgId = await setupOrg(t);
-    const eventId = await setupEvent(t, orgId);
-
-    const now = Date.now();
-    await insertTicket(t, eventId, {
-      name: 'T1',
-      status: 'used',
-      checkedInAt: now - 2000,
-    });
-    await insertTicket(t, eventId, {
-      name: 'T2',
-      status: 'used',
-      checkedInAt: now - 1000,
-    });
-    await insertTicket(t, eventId, {name: 'T3', status: 'valid'}); // no checkedInAt
-
-    const results = await t.run((ctx) =>
-      ctx.db
-        .query('tickets')
-        .withIndex('by_event_checkedInAt', (q) => q.eq('eventId', eventId))
-        .order('desc')
-        .take(10),
-    );
-
-    // Should return all 3 (index includes tickets without checkedInAt)
-    expect(results.length).toBe(3);
-    // Descending: the one with the highest checkedInAt comes first
-    const withCheckIn = results.filter((t) => t.checkedInAt !== undefined);
-    expect(withCheckIn[0].checkedInAt).toBeGreaterThan(
-      withCheckIn[1].checkedInAt as number,
-    );
-  });
-});

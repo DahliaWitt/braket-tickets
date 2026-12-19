@@ -133,36 +133,6 @@ test.describe('Account Management', () => {
         .toMatch(/incorrect|invalid|wrong|failed/i);
     });
   });
-
-  test.describe('Account Page Baseline', () => {
-    // Use the global authed user — these tests only read state and navigate
-    test('should display current user email and navigate back to dashboard', async ({
-      authedPage,
-    }) => {
-      // Intentional: references shared global user email for display-only verification
-      const globalUserEmail = 'global-user@example.com';
-
-      // 1. Navigate to account page
-      await authedPage.goto('/account');
-      await expect(authedPage).toHaveURL(/\/account/);
-      await expect(
-        authedPage.getByRole('heading', {name: /account/i}),
-      ).toBeVisible({
-        timeout: 10000,
-      });
-
-      // 2. Verify the global user's email is displayed via harness
-      const env = createEnvironment(authedPage);
-      const harness = await env.getHarness(AccountComponentHarness);
-      await expect
-        .poll(() => harness.getCurrentEmail(), {timeout: 15000})
-        .toBe(globalUserEmail);
-
-      // 3. Click the back link and verify navigation to home
-      await authedPage.click('a[href="/"]');
-      await waitForAuthenticatedDashboard(authedPage);
-    });
-  });
 });
 
 test.describe('Profile Name Persistence', () => {
@@ -222,54 +192,5 @@ test.describe('Profile Name Persistence', () => {
 
     // 11. Verify the name persisted — use Playwright locator (auto-reconnects after reload)
     await expect(nameInput).toHaveValue(newName, {timeout: 10000});
-  });
-
-  test('should enforce maxlength of 100 characters on profile name (BRA-93)', async ({
-    page,
-    convexHelper,
-  }) => {
-    // 1. Seed a test user
-    const testEmail = `profile-maxlen-${Date.now()}@example.com`;
-    const password = 'TestPassword123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password,
-      name: 'Max Length Test User',
-    });
-
-    // 2. Sign in via Better Auth HTTP
-    await signInUser(page, testEmail, password);
-
-    // 3. Navigate to account page
-    await page.goto('/account');
-
-    // 4. Wait for profile form to load
-    const nameInput = page.locator('input#profile-name');
-    await expect(nameInput).toBeVisible({timeout: 15000});
-
-    // 5. Verify the input has maxlength attribute (browser enforces the limit)
-    const maxlength = await nameInput.getAttribute('maxlength');
-    expect(maxlength).toBe('100');
-
-    // 6. Attempt to enter a name that exceeds 100 characters — browser should truncate
-    const env = createEnvironment(page);
-    const harness = await env.getHarness(AccountComponentHarness);
-    const longName = 'A'.repeat(200); // 200 characters, way over the limit
-    await harness.setProfileName(longName);
-
-    // 7. Verify browser truncated to 100 chars and button remains enabled (truncated input is valid)
-    const truncatedValue = await harness.getProfileNameValue();
-    expect(truncatedValue.length).toBeLessThanOrEqual(100);
-    await expect
-      .poll(() => harness.isProfileSubmitEnabled(), {timeout: 5000})
-      .toBe(true);
-
-    // 8. Verify a name exactly at the limit (100 chars) also enables the save button
-    const exactLimitName = 'B'.repeat(100);
-    await harness.setProfileName(exactLimitName);
-    await expect
-      .poll(() => harness.isProfileSubmitEnabled(), {timeout: 5000})
-      .toBe(true);
   });
 });

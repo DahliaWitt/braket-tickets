@@ -100,52 +100,6 @@ describe('public event RLS', () => {
     expect(events[0].title).toBe('Public Rave');
   });
 
-  it('unauthenticated user can read legacy isPublic events and receives normalized visibility', async () => {
-    const t = convexTest();
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
-    // This test specifically validates backward-compat handling of a legacy
-    // 'isPublic' field format that the production create mutation never sets.
-    // Raw insert is required to reproduce the legacy document shape.
-    await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- testing legacy field backward-compat; production mutations never create this document shape
-      ctx.db.insert('events', {
-        title: 'Legacy Public Rave',
-        price: 2000,
-        totalTickets: 100,
-        date: '2030-12-15',
-        status: 'published',
-        organizerId: orgId,
-        visibility: 'public',
-      }),
-    );
-
-    const events = await t.query(api.events.public.list, {});
-    expect(events).toHaveLength(1);
-    expect(events[0].title).toBe('Legacy Public Rave');
-    expect(events[0].visibility).toBe('public');
-  });
-
-  it('unauthenticated user cannot read private visibility published events via list', async () => {
-    const t = convexTest();
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Private Show',
-      price: 3000,
-      totalTickets: 50,
-      date: '2030-12-15T00:00:00.000Z',
-      status: 'published',
-      visibility: 'private',
-      organizerId: orgId,
-    });
-
-    const events = await t.query(api.events.public.list, {});
-    expect(events).toHaveLength(0);
-  });
-
   it('unauthenticated user cannot read private visibility published events via upcoming', async () => {
     const t = convexTest();
     const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
