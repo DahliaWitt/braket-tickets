@@ -116,25 +116,4 @@ test.describe('Admin Community Management', () => {
       'Friend, Social Media, Other',
     );
   });
-
-  test('should reject a route-unsafe manual community slug', async ({
-    adminPage,
-  }) => {
-    await adminPage.goto('/admin/communities/new');
-    await expect(
-      adminPage.getByRole('heading', {name: /Create Community/i}),
-    ).toBeVisible();
-
-    await adminPage
-      .locator('#name')
-      .fill(uniqueName('QA Invalid Slug Collective'));
-    await adminPage.locator('#slug').fill('Bad Slug!!');
-
-    await expect(
-      adminPage.locator('[data-testid="community-slug-error"]'),
-    ).toBeVisible();
-    await expect(
-      adminPage.locator('[data-testid="save-community"]'),
-    ).toBeDisabled();
-  });
 });

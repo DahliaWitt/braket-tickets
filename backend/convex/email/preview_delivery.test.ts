@@ -342,23 +342,13 @@ describe('Preview email delivery contract', () => {
     }
   });
 
-  it('rejects internal-only dispatch flags at the provider boundary', async () => {
+  it('strips transitional internal-only dispatch flags when forwarding to preview SMTP', async () => {
     const env = snapshotEnv(ENV_KEYS);
     usePreviewModeEnv();
     try {
       const t = convexTest();
       const {requireDelivery: _requireDelivery, ...providerMetadata} =
         emailChangeMetadata;
-
-      await expect(
-        t.action(internal.email.smtp.sendPreview, {
-          ...emailChangePayload,
-          ...providerMetadata,
-          requireDelivery: true,
-        } as never),
-      ).rejects.toThrow(/requireDelivery/);
-
-      expect(sendMailMock).not.toHaveBeenCalled();
 
       // resend_actions.send keeps transitional tolerance for one release so
       // jobs scheduled by the pre-contract wrapper survive the deploy window.

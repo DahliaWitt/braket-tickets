@@ -407,12 +407,6 @@ describe('CommunityDirectoryComponent', () => {
     TestBed.resetTestingModule();
   });
 
-  it('should display heading', async () => {
-    const {harness} = await setup();
-    const heading = await harness.getHeading();
-    expect(await heading.text()).toContain('community directory');
-  });
-
   // -------------------------------------------------------------------------
   // Empty state
   // -------------------------------------------------------------------------
@@ -726,33 +720,6 @@ describe('CommunityDirectoryComponent', () => {
         expect(classes).toContain('bg-destructive/10');
         expect(classes).toContain('text-destructive-text');
       }
-    });
-
-    it('should handle mixed statuses across communities', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [
-          {
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            source: 'direct',
-          },
-        ],
-        applications: [
-          {
-            _id: 'app-1',
-            _creationTime: 100,
-            organizerId: 'c2',
-            organizerName: 'Another Community',
-            status: 'pending',
-          },
-        ],
-      });
-      const accessBadge = await harness.getStatusBadge('status-access');
-      const pendingBadge = await harness.getStatusBadge('status-pending');
-      expect(accessBadge).toBeTruthy();
-      expect(pendingBadge).toBeTruthy();
     });
 
     it('should show "Apply" for community with no relationship even when other communities have status', async () => {

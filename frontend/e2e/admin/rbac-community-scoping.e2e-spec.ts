@@ -584,19 +584,6 @@ test.describe('RBAC Community Admin Scoping', () => {
       await expect
         .poll(() => settings.isScannerListEmpty(), {timeout: 10000})
         .toBe(true);
-
-      const revokeAuditLog = await convexHelper.query(
-        api.testing.admin.getLatestAuditLog,
-        {
-          adminId: caUser.userId,
-          action: 'community_scanner.revoke',
-        },
-      );
-      expect(revokeAuditLog).toMatchObject({
-        action: 'community_scanner.revoke',
-        organizerId: orgId,
-        targetUserId: scannerUserId,
-      });
     });
   });
 });

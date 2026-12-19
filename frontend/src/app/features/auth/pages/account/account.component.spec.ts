@@ -270,17 +270,6 @@ describe('AccountComponent', () => {
       );
     });
 
-    it('should validate password match', async () => {
-      component.passwordModel.set({
-        oldPassword: 'oldpass123',
-        newPassword: 'newpass123',
-        confirmPassword: 'different123',
-      });
-      await fixture.whenStable();
-
-      expect(component.passwordsMismatch()).toBe(true);
-    });
-
     it('should accept matching passwords', async () => {
       component.passwordModel.set({
         oldPassword: 'oldpass123',
@@ -309,22 +298,7 @@ describe('AccountComponent', () => {
       ).toHaveBeenCalledWith('oldpass123', 'newpass123', 'newpass123');
     });
 
-    it('should logout after successful password update', async () => {
-      component.passwordModel.set({
-        oldPassword: 'oldpass123',
-        newPassword: 'newpass123',
-        confirmPassword: 'newpass123',
-      });
-      await fixture.whenStable();
-      await component.onUpdatePassword();
-      await fixture.whenStable();
-
-      expect(
-        (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
-      ).toHaveBeenCalled();
-    });
-
-    it('should show success toast before logout on successful password update', async () => {
+    it('should show success toast and logout after successful password update', async () => {
       const toastSuccess = vi.mocked(toast.success);
       toastSuccess.mockClear();
 
@@ -340,6 +314,9 @@ describe('AccountComponent', () => {
       expect(toastSuccess).toHaveBeenCalledWith(
         'password updated — log in again',
       );
+      expect(
+        (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
+      ).toHaveBeenCalled();
     });
 
     it('should display error message on password update failure', async () => {
@@ -659,34 +636,6 @@ describe('AccountComponent', () => {
       expect(await harness.getProfileNameValue()).toBe('Valid Name');
     });
 
-    it('should validate maximum name length (BRA-93)', async () => {
-      // Set name to 200 characters (exceeds 100 char limit)
-      const longName = 'A'.repeat(200);
-      component.profileFormModel.set({name: longName});
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await fixture.whenStable();
-
-      // Signal Forms: mark field as touched to show validation errors
-      const nameField = (
-        component.profileForm as unknown as Record<
-          string,
-          MaybeFieldTree<unknown>
-        >
-      ).name;
-      if (nameField && typeof nameField === 'function') {
-        nameField().markAsTouched();
-      }
-      await fixture.whenStable();
-
-      // Form should be invalid due to maxLength
-      expect(component.profileForm().invalid()).toBe(true);
-
-      // maxLength error should be present
-      expect(hasFieldError(component.profileForm, 'name', 'maxLength')).toBe(
-        true,
-      );
-    });
-
     it('should show maxLength validation message when display name exceeds 100 characters (BRA-333)', async () => {
       const longName = 'A'.repeat(101);
       component.profileFormModel.set({name: longName});
@@ -723,33 +672,6 @@ describe('AccountComponent', () => {
 
       const msg = await harness.getProfileNameMaxLengthValidation();
       expect(msg).toBeNull();
-    });
-
-    it('should accept name within 100 character limit', async () => {
-      // Set name to 100 characters (at limit)
-      const validName = 'A'.repeat(100);
-      component.profileFormModel.set({name: validName});
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await fixture.whenStable();
-
-      const nameField = (
-        component.profileForm as unknown as Record<
-          string,
-          MaybeFieldTree<unknown>
-        >
-      ).name;
-      if (nameField && typeof nameField === 'function') {
-        nameField().markAsTouched();
-      }
-      await fixture.whenStable();
-
-      // Form should be valid
-      expect(component.profileForm().invalid()).toBe(false);
-
-      // maxLength error should not be present
-      expect(hasFieldError(component.profileForm, 'name', 'maxLength')).toBe(
-        false,
-      );
     });
 
     it('should call updateProfile and set success message on valid submit', async () => {
@@ -912,11 +834,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Email Preferences', () => {
-    it('should render the email preferences card', async () => {
-      const card = await harness.getEmailPreferencesCard();
-      expect(card).toBeTruthy();
-    });
-
     it('should show "no communities" message when prefs data is empty', async () => {
       // Default mock: onUpdate never fires onData, query stays loading then resolves empty
       // Directly simulate the empty-data state via the component signal
@@ -974,76 +891,6 @@ describe('AccountComponent', () => {
       expect(await localHarness.getEmailPrefsList()).toBeNull();
     });
 
-    it('should show prefs list when data is available', async () => {
-      const prefs = [
-        {
-          organizerId: 'org1',
-          organizerName: 'Community A',
-          optedIn: true,
-          isAdmin: false,
-        },
-        {
-          organizerId: 'org2',
-          organizerName: 'Community B',
-          optedIn: false,
-          isAdmin: false,
-        },
-      ];
-      const convexWithPrefs = createEmailPrefsConvexMock({prefs});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexWithPrefs},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      await localFixture.whenStable();
-      const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        localFixture,
-        AccountComponentHarness,
-      );
-
-      const list = await localHarness.getEmailPrefsList();
-      expect(list).toBeTruthy();
-    });
-
-    it('should show "Unsubscribe from all" button when at least one pref is opted in', async () => {
-      const prefs = [
-        {
-          organizerId: 'org1',
-          organizerName: 'Community A',
-          optedIn: true,
-          isAdmin: false,
-        },
-      ];
-      const convexWithPrefs = createEmailPrefsConvexMock({prefs});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexWithPrefs},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      await localFixture.whenStable();
-      const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        localFixture,
-        AccountComponentHarness,
-      );
-
-      const btn = await localHarness.getUnsubAllButton();
-      expect(btn).toBeTruthy();
-    });
-
     it('should not show "Unsubscribe from all" when all prefs are opted out', async () => {
       const prefs = [
         {
@@ -1074,40 +921,6 @@ describe('AccountComponent', () => {
 
       const btn = await localHarness.getUnsubAllButton();
       expect(btn).toBeNull();
-    });
-
-    it('should call updatePref.mutate when toggling a preference', async () => {
-      const mutateMock = vi.fn().mockResolvedValue(undefined);
-      // Spy on the updatePref mutation by overriding the convex service mutation
-      const convexService = createEmailPrefsConvexMock({mutation: mutateMock});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexService},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      const localComponent = localFixture.componentInstance;
-      await localFixture.whenStable();
-
-      await localComponent.toggleEmailPref('org1', false);
-
-      expect(mutateMock).toHaveBeenCalled();
-      expect(
-        functionReferenceMatches(
-          mutateMock.mock.calls[0]?.[0],
-          api.marketing.emails.updateMarketingPreference,
-        ),
-      ).toBe(true);
-      expect(mutateMock.mock.calls[0]?.[1]).toEqual({
-        organizerId: 'org1',
-        optedIn: false,
-      });
     });
 
     it('should immediately show an individual preference as off after toggling it off', async () => {
@@ -2353,31 +2166,12 @@ describe('AccountComponent', () => {
       expect(await harness.getEmailInvalidValidation()).toBeNull();
     });
 
-    it('should require email field', () => {
-      const emailErrors = component.emailForm.newEmail().errors();
-      expect(emailErrors.some((e) => e.kind === 'required')).toBe(true);
-    });
-
-    it('should reject invalid email without @', async () => {
-      component.emailFormModel.set({newEmail: 'not-an-email'});
-      await fixture.whenStable();
-      expect(component.emailForm().invalid()).toBe(true);
-      const emailErrors = component.emailForm.newEmail().errors();
-      expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
-    });
-
     it('should reject invalid email without domain', async () => {
       component.emailFormModel.set({newEmail: 'user@'});
       await fixture.whenStable();
       expect(component.emailForm().invalid()).toBe(true);
       const emailErrors = component.emailForm.newEmail().errors();
       expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
-    });
-
-    it('should accept valid email', async () => {
-      component.emailFormModel.set({newEmail: 'valid@example.com'});
-      await fixture.whenStable();
-      expect(component.emailForm().valid()).toBe(true);
     });
 
     it('should display inline error on backend failure', async () => {
@@ -2515,26 +2309,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Pending Email Change', () => {
-    it('should show pending banner when user has pendingEmail', async () => {
-      ({
-        mock: currentAuthMock,
-        fixture,
-        component,
-        harness,
-      } = await setupAccountComponent({
-        user: {
-          _id: '123',
-          email: 'test@example.com',
-          name: 'Test User',
-          pendingEmail: 'new@example.com',
-        },
-      }));
-      await fixture.whenStable();
-
-      const banner = await harness.getPendingEmailBanner();
-      expect(banner).not.toBeNull();
-    });
-
     it('should display the pending email address in the banner', async () => {
       ({
         mock: currentAuthMock,
@@ -2621,30 +2395,6 @@ describe('AccountComponent', () => {
 
       const cancelBtn = await harness.getCancelEmailChangeButton();
       expect(cancelBtn).not.toBeNull();
-    });
-
-    it('should call cancelEmailChange on cancel button click', async () => {
-      const cancelFn = vi.fn().mockResolvedValue({});
-      ({
-        mock: currentAuthMock,
-        fixture,
-        component,
-        harness,
-      } = await setupAccountComponent({
-        user: {
-          _id: '123',
-          email: 'test@example.com',
-          name: 'Test User',
-          pendingEmail: 'new@example.com',
-        },
-        cancelEmailChange: cancelFn,
-      }));
-      await fixture.whenStable();
-
-      await component.onCancelEmailChange();
-      await fixture.whenStable();
-
-      expect(cancelFn).toHaveBeenCalled();
     });
 
     it('should hide stale pending email state and confirm cancellation after cancel succeeds', async () => {

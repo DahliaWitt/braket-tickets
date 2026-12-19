@@ -170,26 +170,6 @@ describe('SectionLandingComponent (late manifest load - BRA-147)', () => {
     httpController.verify();
   });
 
-  it('renders articles after manifest loads', async () => {
-    // No articles visible yet
-    let cards = fixture.debugElement.queryAll(
-      By.css('[data-testid="help-article-card"]'),
-    );
-    expect(cards.length).toBe(0);
-
-    // Now the manifest loads (simulating the shell resource() resolving)
-    const loadPromise = manifestService.loadManifest();
-    httpController.expectOne('/docs/manifest.json').flush(MOCK_ARTICLES);
-    await loadPromise;
-
-    // Signal update should propagate — articles appear without re-navigation
-    await fixture.whenStable();
-    cards = fixture.debugElement.queryAll(
-      By.css('[data-testid="help-article-card"]'),
-    );
-    expect(cards.length).toBe(2);
-  });
-
   it('shows a loading skeleton (not the empty state) while the manifest loads', async () => {
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

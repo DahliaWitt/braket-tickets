@@ -479,10 +479,6 @@ describe('AdminApplicationsTableComponent', () => {
       await fixture.whenStable();
     });
 
-    it('should render the search input', async () => {
-      expect(await harness.hasSearchInput()).toBe(true);
-    });
-
     it('should filter applications by name', async () => {
       expect(await harness.getRowCount()).toBe(3);
 

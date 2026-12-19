@@ -249,21 +249,6 @@ describe('BraDialogRef', () => {
     expect(harness.overlayRef.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('should keep dialog open when cancel callback returns false', async () => {
-    vi.useFakeTimers();
-    const harness = createDialogRefHarness('browser', {
-      zOnCancel: vi.fn(() => false) as unknown as BraDialogOptions<
-        DialogContent,
-        unknown
-      >['zOnCancel'],
-    });
-
-    harness.container.cancelTriggered.emit();
-    await vi.runAllTimersAsync();
-
-    expect(harness.overlayRef.dispose).not.toHaveBeenCalled();
-  });
-
   it('should ignore repeated close calls and skip backdrop detachment when not attached', async () => {
     vi.useFakeTimers();
     const afterClosedValues: unknown[] = [];

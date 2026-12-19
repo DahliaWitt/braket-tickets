@@ -117,7 +117,7 @@ describe('admin_invites', () => {
           email: 'invitee@test.com',
           communityName: 'Some Community',
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/root admin|unauthorized|permission/i);
     });
 
     it('rejects empty community name', async () => {
@@ -130,7 +130,7 @@ describe('admin_invites', () => {
           email: 'invitee@test.com',
           communityName: '   ',
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Community name cannot be empty/i);
     });
 
     it('rejects invalid email (no @)', async () => {
@@ -143,7 +143,7 @@ describe('admin_invites', () => {
           email: 'notanemail',
           communityName: 'Some Community',
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Email is invalid/i);
     });
 
     it('rejects unauthenticated callers', async () => {
@@ -154,7 +154,7 @@ describe('admin_invites', () => {
           email: 'invitee@test.com',
           communityName: 'Some Community',
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/unauthenticated|sign in|logged in/i);
     });
   });
 
@@ -231,13 +231,19 @@ describe('admin_invites', () => {
 
       expect(result.organizerId).toBe(organizerId);
 
-      // Verify the invite is redeemed by attempting a second redemption,
-      // which must reject. (Direct DB assertions via t.run() are unreliable
-      // here because workpool-scheduled actions from createWithCommunity
-      // tests above can poison convex-test's global component context.)
+      // Verify community_admin role was actually granted
+      const isAdmin = await t.run((ctx) =>
+        authz.hasRole(ctx, redeemerId as string, 'community_admin', {
+          type: 'organizer',
+          id: organizerId as string,
+        }),
+      );
+      expect(isAdmin).toBe(true);
+
+      // Verify the invite is redeemed by attempting a second redemption
       await expect(
         asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/already been redeemed/i);
     });
 
     it('rejects a pending invite when the inviter no longer manages the community at redemption time', async () => {
@@ -353,7 +359,7 @@ describe('admin_invites', () => {
         asRedeemer.mutation(api.communities.management.invites.redeem, {
           token: 'nonexistenttoken1234567890abcdef',
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/does not exist|already been used/i);
     });
 
     it('rejects already redeemed invite', async () => {
@@ -373,7 +379,7 @@ describe('admin_invites', () => {
       const asRedeemer = t.withIdentity({subject: redeemerId});
       await expect(
         asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/already been redeemed/i);
     });
 
     it('rejects expired invite', async () => {
@@ -393,7 +399,7 @@ describe('admin_invites', () => {
       const asRedeemer = t.withIdentity({subject: redeemerId});
       await expect(
         asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/expired/i);
     });
 
     it('rejects email mismatch', async () => {
@@ -410,7 +416,7 @@ describe('admin_invites', () => {
       const asRedeemer = t.withIdentity({subject: redeemerId});
       await expect(
         asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/different email/i);
     });
 
     it('rejects unauthenticated callers', async () => {
@@ -419,7 +425,7 @@ describe('admin_invites', () => {
 
       await expect(
         t.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/unauthenticated|sign in|logged in/i);
     });
 
     it('rejects cancelled invite', async () => {
@@ -450,7 +456,7 @@ describe('admin_invites', () => {
 
       await expect(
         asRedeemer.mutation(api.communities.management.invites.redeem, {token}),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/cancelled/i);
     });
   });
 
@@ -522,7 +528,7 @@ describe('admin_invites', () => {
         asUser.mutation(api.root_admin.invites.cancel, {
           inviteId: result.inviteId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/root admin/i);
     });
   });
 
@@ -604,7 +610,7 @@ describe('admin_invites', () => {
           email: 'someone@test.com',
           organizerId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/unauthenticated|sign in|logged in/i);
     });
 
     it('rejects non-admin caller', async () => {
@@ -618,7 +624,7 @@ describe('admin_invites', () => {
           email: 'someone@test.com',
           organizerId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/unauthorized|permission|not authorized/i);
     });
 
     it('rejects invalid email', async () => {
@@ -632,7 +638,7 @@ describe('admin_invites', () => {
           email: 'notanemail',
           organizerId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Email is invalid/i);
     });
 
     it('rejects duplicate pending invite for same email+community', async () => {
@@ -656,7 +662,7 @@ describe('admin_invites', () => {
           email: 'dup@test.com',
           organizerId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/pending invite already exists/i);
     });
 
     it('rejects community admin inviting to a different community (confused deputy)', async () => {
@@ -680,7 +686,7 @@ describe('admin_invites', () => {
           email: 'victim@test.com',
           organizerId: orgB,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/unauthorized|permission|not authorized/i);
     });
 
     it('rejects if organizer does not exist', async () => {
@@ -699,7 +705,7 @@ describe('admin_invites', () => {
           email: 'ghost@test.com',
           organizerId: realOrganizerId,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(/Community not found/i);
     });
   });
 });

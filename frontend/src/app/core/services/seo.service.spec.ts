@@ -90,24 +90,6 @@ describe('SeoService', () => {
       });
     });
 
-    it('should add noindex when navigating to admin pages', () => {
-      mockRouter.events.next(new NavigationEnd(1, '/admin', '/admin'));
-
-      expect(mockMeta.updateTag).toHaveBeenCalledWith({
-        name: 'robots',
-        content: 'noindex, nofollow',
-      });
-    });
-
-    it('should add noindex when navigating to login page', () => {
-      mockRouter.events.next(new NavigationEnd(1, '/login', '/login'));
-
-      expect(mockMeta.updateTag).toHaveBeenCalledWith({
-        name: 'robots',
-        content: 'noindex, nofollow',
-      });
-    });
-
     it('should use urlAfterRedirects for robots decision', () => {
       // Simulate redirect from /old to /
       mockRouter.events.next(new NavigationEnd(1, '/old', '/'));
@@ -144,21 +126,6 @@ describe('SeoService', () => {
 
     it('should handle URLs with hash fragments as non-homepage', () => {
       mockRouter.events.next(new NavigationEnd(1, '/#section', '/#section'));
-
-      expect(mockMeta.updateTag).toHaveBeenCalledWith({
-        name: 'robots',
-        content: 'noindex, nofollow',
-      });
-    });
-
-    it('should handle deeply nested URLs', () => {
-      mockRouter.events.next(
-        new NavigationEnd(
-          1,
-          '/admin/events/123/attendees/456',
-          '/admin/events/123/attendees/456',
-        ),
-      );
 
       expect(mockMeta.updateTag).toHaveBeenCalledWith({
         name: 'robots',

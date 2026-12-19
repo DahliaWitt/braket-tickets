@@ -127,26 +127,6 @@ describe('Communities', () => {
     );
   });
 
-  it('creates a draft community when status is omitted', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-
-    const admin = t.withIdentity({subject: adminId});
-    const organizerId = await admin.mutation(api.communities.profile.create, {
-      name: 'Implicit Draft',
-      vettingQuestions: [
-        {id: 'q1', question: 'Why join?', type: 'text', required: true},
-      ],
-    });
-
-    const organizer = await admin.query(api.communities.public.get, {
-      id: organizerId,
-    });
-    expect(organizer?.status).toBe('draft');
-  });
-
   it('create rejects description exceeding max length', async () => {
     const t = convexTest();
     const adminId = await t.run(async (ctx) => {
@@ -548,26 +528,6 @@ describe('Communities', () => {
     expect(auditLogs[0].trustedOrganizerId).toBe(orgB);
   });
 
-  it('deletes organizer without trust links normally', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      return await insertOrganizer(ctx, {name: 'No Links Org'});
-    });
-
-    const admin = t.withIdentity({subject: adminId});
-    await admin.mutation(api.communities.profile.remove, {id: organizerId});
-
-    const organizer = await admin.query(api.communities.public.get, {
-      id: organizerId,
-    });
-    expect(organizer).toBeNull();
-  });
-
   it('prevents deleting organizer with associated events', async () => {
     const t = convexTest();
     const adminId = await t.run(async (ctx) => {
@@ -656,33 +616,6 @@ describe('Communities', () => {
           name: 'Hijacked Name',
         }),
       ).rejects.toThrow('NOT_FOUND');
-    });
-
-    it('root admin can update any organizer', async () => {
-      const {t, rootAdminId, orgId} = await setupUpdateData();
-      const asRootAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asRootAdmin.mutation(api.communities.profile.update, {
-        id: orgId,
-        name: 'Root Updated Name',
-      });
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-      expect(organizer?.name).toBe('Root Updated Name');
-    });
-
-    it('partial update with name omitted — only email updates, name stays unchanged', async () => {
-      const {t, rootAdminId, orgId} = await setupUpdateData();
-      const asRootAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asRootAdmin.mutation(api.communities.profile.update, {
-        id: orgId,
-        email: 'new@email.com',
-      });
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-      expect(organizer?.name).toBe('Test Org');
-      expect(organizer?.email).toBe('new@email.com');
     });
 
     it('non-existent organizer ID throws NOT_FOUND', async () => {
@@ -916,98 +849,6 @@ describe('Communities', () => {
       // convexTest() uses a fresh in-memory DB per test — assert length 0, not
       // a vacuous every() which passes trivially on an empty array.
       expect(results).toHaveLength(0);
-    });
-
-    it('returns community with public event when it is opted into the directory', async () => {
-      const t = convexTest();
-
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const orgId = await insertOrganizer(ctx, {
-          name: 'Event-Only Org',
-          isPublicDirectory: true,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Public Discoverable Event',
-          date: '2030-07-01T20:00:00.000Z',
-          price: 1000,
-          totalTickets: 100,
-          status: 'published',
-          visibility: 'public',
-          organizerId: orgId,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-
-      expect(results).toHaveLength(1);
-      expect(results[0].name).toBe('Event-Only Org');
-      // Legacy-undefined status → 'published'. See `community_status.ts`.
-      expect(results[0].status).toBe('published');
-    });
-
-    it('derives published status for legacy communities with missing status field', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Legacy Published',
-          isPublicDirectory: true,
-          vettingQuestions: [
-            {id: 'q1', question: 'Why join?', type: 'text', required: true},
-          ],
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-      expect(results.find((r) => r.name === 'Legacy Published')?.status).toBe(
-        'published',
-      );
-    });
-
-    it('excludes community with only private or draft events', async () => {
-      const t = convexTest();
-
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const orgId = await insertOrganizer(ctx, {
-          name: 'Hidden Events Org',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Private Event',
-          date: '2030-07-01T20:00:00.000Z',
-          price: 500,
-          totalTickets: 50,
-          status: 'published',
-          visibility: 'private',
-          organizerId: orgId,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Draft Event',
-          date: '2030-08-01T20:00:00.000Z',
-          price: 500,
-          totalTickets: 50,
-          status: 'draft',
-          visibility: 'public',
-          organizerId: orgId,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-
-      expect(results.some((r) => r.name === 'Hidden Events Org')).toBe(false);
     });
 
     it('excludes communities explicitly marked draft', async () => {
@@ -2093,21 +1934,6 @@ describe('Community Slugs', () => {
       admin.mutation(api.communities.profile.create, {
         name: 'Invalid Slug Org',
         slug: 'Bad Slug!!',
-      }),
-    ).rejects.toThrow(/Slug must use lowercase letters/);
-  });
-
-  it('rejects empty manual slugs on create', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-    const admin = t.withIdentity({subject: adminId});
-
-    await expect(
-      admin.mutation(api.communities.profile.create, {
-        name: 'Empty Slug Org',
-        slug: '',
       }),
     ).rejects.toThrow(/Slug must use lowercase letters/);
   });

@@ -126,51 +126,6 @@ describe('InviteAdminDialogComponent', () => {
   });
 });
 
-describe('InviteAdminDialogHarness', () => {
-  let fixture: ComponentFixture<InviteAdminDialogComponent>;
-  let harness: InviteAdminDialogHarness;
-  let invitesMock: {createWithCommunity: ReturnType<typeof vi.fn>};
-
-  beforeEach(async () => {
-    invitesMock = {
-      createWithCommunity: vi.fn().mockResolvedValue({
-        inviteId: 'invite-1' as Id<'admin_invites'>,
-        organizerId: 'org-1' as Id<'organizers'>,
-        inviteUrl: 'http://localhost:4200/admin-invite/abc123',
-      }),
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [InviteAdminDialogComponent],
-      providers: [{provide: AdminInvitesService, useValue: invitesMock}],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    await fixture.whenStable();
-
-    harness = await TestbedHarnessEnvironment.harnessForFixture(
-      fixture,
-      InviteAdminDialogHarness,
-    );
-  });
-
-  it('should set and get communityName via harness', async () => {
-    await harness.setCommunityName('Rave Collective');
-    await fixture.whenStable();
-    expect(await harness.getCommunityNameValue()).toBe('Rave Collective');
-  });
-
-  it('should set and get email via harness', async () => {
-    await harness.setEmail('organizer@rave.com');
-    await fixture.whenStable();
-    expect(await harness.getEmailValue()).toBe('organizer@rave.com');
-  });
-
-  it('should report success state as false initially', async () => {
-    expect(await harness.isSuccessStateVisible()).toBe(false);
-  });
-});
-
 describe('InviteAdminDialogComponent in shared dialog mode', () => {
   it('should close the shared dialog when cancel is clicked', async () => {
     const dialogRefMock = {

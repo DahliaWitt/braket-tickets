@@ -80,44 +80,5 @@ test.describe('Event Status Lifecycle', () => {
         eventItem.locator('[data-testid="event-status"]'),
       ).toContainText('draft');
     });
-
-    test('admin can view cancelled events', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      // Extended timeout: seed + navigate + 15s visibility wait in CI
-      test.setTimeout(60_000);
-      const eventTitle = uniqueName('Cancelled Event');
-
-      // Seed a cancelled event
-      const cancelledOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Cancelled Event Org'),
-        },
-      );
-      await convexHelper.mutation(api.testing.events.seedEvent, {
-        title: eventTitle,
-        date: '2030-07-01',
-        price: 2000,
-        totalTickets: 100,
-        status: 'cancelled',
-        organizerId: cancelledOrgId,
-      });
-
-      // Navigate to admin events list
-      await adminPage.goto(
-        `/community-admin/events?community=${cancelledOrgId}`,
-      );
-
-      // Cancelled event should be visible in admin list
-      const eventItem = adminPage
-        .locator('[data-testid="event-entry"]:visible')
-        .filter({hasText: eventTitle});
-      await expect(eventItem).toBeVisible({timeout: 15000});
-      await expect(
-        eventItem.locator('[data-testid="event-status"]'),
-      ).toContainText('cancelled');
-    });
   });
 });

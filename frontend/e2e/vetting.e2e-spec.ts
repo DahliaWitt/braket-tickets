@@ -66,51 +66,7 @@ async function getVettingHarness(page: Page): Promise<VettingComponentHarness> {
  * Uses VettingComponentHarness for stable, maintainable selectors.
  */
 test.describe('Vetting Application Flow', () => {
-  test('should prevent duplicate application submission', async ({
-    page,
-    convexHelper,
-  }) => {
-    const orgId = await seedCommunityWithVettingQuestions(convexHelper);
-    const testEmail = `vetting-duplicate-${Date.now()}@example.com`;
-    const testPassword = 'VettingDuplicatePassword123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password: testPassword,
-      name: 'Vetting Duplicate Test User',
-    });
-
-    await signInUser(page, testEmail, testPassword);
-    await page.goto('/vetting/' + orgId);
-
-    // Get harness - helper waits for component to be visible
-    const harness = await getVettingHarness(page);
-    // Vetting questions are loaded from Convex — wait for the first input to be rendered
-    await expect(page.locator('input[id="referral"]')).toBeVisible({
-      timeout: 15000,
-    });
-
-    // Fill and submit FIRST application using harness methods
-    await harness.setReferral('First Referral');
-    await harness.setWhyJoin('First Why Join (20+ chars) Reason here.');
-    await harness.toggleConduct();
-    await harness.submit();
-
-    // After submission, user is redirected to home
-    await waitForAuthenticatedDashboard(page);
-
-    // Try to access vetting page again — should show pending state, not the form
-    await page.goto('/vetting/' + orgId);
-    const harness2 = await getVettingHarness(page);
-
-    // The vetting page shows pending state with data-testid="vetting-pending-state"
-    await expect
-      .poll(() => harness2.isPendingStateVisible(), {timeout: 15000})
-      .toBe(true);
-    await expect(page).toHaveURL(/\/vetting/, {timeout: 5000});
-  });
-
-  test('should show pending status immediately after submitting vetting form', async ({
+  test('should show pending status immediately after submitting vetting form and prevent duplicate submission', async ({
     page,
     convexHelper,
   }) => {
@@ -169,5 +125,13 @@ test.describe('Vetting Application Flow', () => {
         timeout: 10000,
       })
       .toBe(true);
+
+    // Revisiting the vetting page shows pending state instead of the form
+    await page.goto('/vetting/' + orgId);
+    const harness2 = await getVettingHarness(page);
+    await expect
+      .poll(() => harness2.isPendingStateVisible(), {timeout: 15000})
+      .toBe(true);
+    await expect(page).toHaveURL(/\/vetting/, {timeout: 5000});
   });
 });

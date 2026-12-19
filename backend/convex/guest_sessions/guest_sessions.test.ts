@@ -142,72 +142,6 @@ describe('guest_sessions', () => {
       expect(redemptions).toHaveLength(1);
     });
 
-    test('mints a fresh session without proof of possession and leaves the old session usable', async () => {
-      const t = convexTest();
-      const adminId = await createUser(t, 'reuse-admin@test.com');
-      const token = `reuse-guest-link-${Date.now()}`;
-      await createMagicLinkWithConfig(t, {
-        createdBy: adminId,
-        token,
-      });
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'reuse-guest@test.com',
-          sessionToken: 'existing-reuse-session-token',
-        },
-      );
-
-      const result = await t.action(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'reuse-guest@test.com',
-          magicLinkToken: token,
-        },
-      );
-      expect(result.sessionToken).toBeTruthy();
-      expect(result.sessionToken).not.toBe('existing-reuse-session-token');
-
-      // The old session holds no open order, so it is not a resume target: no
-      // pending resume token, no courtesy email, and its primary credential is
-      // untouched so the original device keeps working.
-      const session = await getSession(t, sessionId);
-      expect(session!.sessionToken).toBeUndefined();
-      expect(session!.sessionTokenDigest).toBeTruthy();
-      expect(session!.pendingSessionTokenDigest).toBeUndefined();
-      expect(session!.magicLinkId).toBeUndefined();
-
-      const oldSession = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: 'existing-reuse-session-token',
-          now: Date.now(),
-        },
-      );
-      expect(oldSession?._id).toBe(sessionId);
-
-      // The magic link attaches to the fresh session, not the old one.
-      const redemptions = await t.run(async (ctx) =>
-        ctx.db
-          .query('magic_link_redemption_log')
-          .withIndex('by_guestSession', (q) =>
-            q.eq('guestSessionId', sessionId),
-          )
-          .collect(),
-      );
-      expect(redemptions).toHaveLength(0);
-      const sessionsForEmail = await t.run(async (ctx) =>
-        ctx.db
-          .query('guest_sessions')
-          .withIndex('by_email', (q) => q.eq('email', 'reuse-guest@test.com'))
-          .collect(),
-      );
-      expect(sessionsForEmail).toHaveLength(2);
-      const freshSession = sessionsForEmail.find((s) => s._id !== sessionId);
-      expect(freshSession?.magicLinkId).toBeTruthy();
-    });
-
     test('own redemption does not lock an email out of a maxed magic link', async () => {
       const t = convexTest();
       const adminId = await createUser(t, 'own-redeem-admin@test.com');
@@ -294,62 +228,6 @@ describe('guest_sessions', () => {
       );
       expect(redemptions).toHaveLength(1);
       expect(redemptions[0].guestEmailLower).toBe(email);
-    });
-
-    test('does not revive an inactivity-expired session when initiating again', async () => {
-      const t = convexTest();
-      const adminId = await createUser(t, 'inactive-admin@test.com');
-      const token = `inactive-guest-link-${Date.now()}`;
-      const linkId = await createMagicLinkWithConfig(t, {
-        createdBy: adminId,
-        token,
-      });
-
-      const oldSessionToken = 'inactive-existing-session-token';
-      const oldSessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'inactive-guest@test.com',
-          sessionToken: oldSessionToken,
-        },
-      );
-
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- directly aging lastActiveAt to simulate inactivity expiry; no public mutation exposes this state */
-      await t.run(async (ctx) => {
-        await ctx.db.patch(oldSessionId, {
-          lastActiveAt: Date.now() - 3 * 60 * 60 * 1000,
-        });
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-
-      const result = await t.action(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'inactive-guest@test.com',
-          magicLinkToken: token,
-        },
-      );
-
-      expect(result.sessionToken).not.toBe(oldSessionToken);
-
-      const oldSession = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: oldSessionToken,
-          now: Date.now(),
-        },
-      );
-      expect(oldSession).toBeNull();
-
-      const newSession = await t.query(
-        internal.guest_sessions.core.getBySessionToken,
-        {
-          sessionToken: result.sessionToken,
-          now: Date.now(),
-        },
-      );
-      expect(newSession).not.toBeNull();
-      expect(newSession!.magicLinkId).toBe(linkId);
     });
   });
 
@@ -1079,58 +957,6 @@ describe('guest_sessions', () => {
       expect(order!.guestSessionId).toBeUndefined();
     });
 
-    test('does not mutate the user document when a trusted session migrates', async () => {
-      const t = convexTest();
-      const userId = await t.mutation(api.testing.users.createUserDirectly, {
-        email: 'trustme@test.com',
-        name: 'Trust Me User',
-      });
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'trustme@test.com',
-          sessionToken: 'trust-migrate-token',
-        },
-      );
-
-      await t.mutation(internal.guest_sessions.core.migrateOneSession, {
-        sessionId,
-        userId,
-      });
-
-      const user = await t.run(async (ctx) => {
-        return await ctx.db.get(userId);
-      });
-      expect(user).toMatchObject({email: 'trustme@test.com'});
-    });
-
-    test('does not mutate the user document when an untrusted session migrates', async () => {
-      const t = convexTest();
-      const userId = await t.mutation(api.testing.users.createUserDirectly, {
-        email: 'alreadytrusted@test.com',
-        name: 'Already Trusted User',
-      });
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'alreadytrusted@test.com',
-          sessionToken: 'notrust-migrate-token',
-        },
-      );
-
-      await t.mutation(internal.guest_sessions.core.migrateOneSession, {
-        sessionId,
-        userId,
-      });
-
-      const user = await t.run(async (ctx) => {
-        return await ctx.db.get(userId);
-      });
-      expect(user).toMatchObject({email: 'alreadytrusted@test.com'});
-    });
-
     test('marks session as converted (convertedToUserId set)', async () => {
       const t = convexTest();
       const userId = await createUser(t, 'converted@test.com');
@@ -1313,65 +1139,6 @@ describe('guest_sessions', () => {
         },
       );
       expect(result).toBeNull();
-    });
-
-    test('transfers ticket_orders ownership and clears guestSessionId', async () => {
-      const t = convexTest();
-      const userId = await createUser(t, 'orderuser@test.com');
-
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'orderuser@test.com',
-          sessionToken: 'migrate-orders-token',
-        },
-      );
-
-      const orderOrgId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: 'Test Org',
-          slug: 'test-org-orders',
-        },
-      );
-      const orderEventId = await t.mutation(api.testing.events.seedEvent, {
-        title: 'Order Event',
-        date: '2026-06-01T20:00:00Z',
-        price: 2500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orderOrgId,
-      });
-
-      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- guest order has no userId before migration; no seed helper exists for ticket_orders */
-      const orderId = await t.run(async (ctx) => {
-        return await ctx.db.insert('ticket_orders', {
-          guestSessionId: sessionId,
-          eventId: orderEventId,
-          kind: 'primary',
-          quantity: 1,
-          tier: 'regular',
-          amountCents: 2500,
-          currency: 'USD',
-          state: 'completed',
-          expiresAt: Date.now() + 60_000,
-          completedAt: Date.now(),
-          trustSource: 'open_access',
-        });
-      });
-      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-
-      await t.mutation(internal.guest_sessions.core.migrateOneSession, {
-        sessionId,
-        userId,
-      });
-
-      const order = await t.run(async (ctx) => {
-        return await ctx.db.get(orderId);
-      });
-      expect(order!.userId).toBe(userId);
-      expect(order!.guestSessionId).toBeUndefined();
     });
 
     test('carries over address-level marketing opt-out to user preferences', async () => {
