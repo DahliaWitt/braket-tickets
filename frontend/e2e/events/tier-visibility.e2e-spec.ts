@@ -22,6 +22,16 @@ import {CheckoutSidebarHarness} from '../../src/app/features/tickets/components/
  * convexHelper only seeds; every assertion is on the page.
  */
 test.describe('Ticket tier visibility', () => {
+  /**
+   * Tier names render with a CSS text-transform, and Playwright reads the
+   * rendered text, so compare case-insensitively.
+   */
+  async function tierNamesLowercase(
+    checkout: CheckoutSidebarHarness,
+  ): Promise<string[]> {
+    return (await checkout.getTierNames()).map((name) => name.toLowerCase());
+  }
+
   async function seedTieredEvent(convexHelper: ConvexHelper): Promise<{
     eventId: Id<'events'>;
     eventTitle: string;
@@ -96,8 +106,8 @@ test.describe('Ticket tier visibility', () => {
     await checkout.submitGuestEmail();
 
     await expect
-      .poll(() => checkout.getTierNames(), {timeout: 15000})
-      .toEqual(['Open', 'Members']);
+      .poll(() => tierNamesLowercase(checkout), {timeout: 15000})
+      .toEqual(['open', 'members']);
     expect(await checkout.isTierVisible('backroom')).toBe(false);
 
     expect(await checkout.isTierSelected('open')).toBe(true);
@@ -117,9 +127,9 @@ test.describe('Ticket tier visibility', () => {
     );
     expect(returnUrl).toContain(`/events/${eventId}`);
 
-    // A click on the locked tier leaves the open tier selected.
-    await checkout.selectTier('members');
-    await expect.poll(() => checkout.isTierSelected('open')).toBe(true);
+    // The locked tier is a disabled button, so it cannot take the selection
+    // away from the open tier. Playwright refuses to click a disabled button,
+    // so the disabled state above is the check; selection stays put.
     expect(await checkout.isTierSelected('members')).toBe(false);
   });
 
@@ -157,8 +167,8 @@ test.describe('Ticket tier visibility', () => {
       'attached',
     );
     await expect
-      .poll(() => checkout.getTierNames(), {timeout: 15000})
-      .toEqual(['Open', 'Members', 'Backroom']);
+      .poll(() => tierNamesLowercase(checkout), {timeout: 15000})
+      .toEqual(['open', 'members', 'backroom']);
 
     expect(await checkout.isTierVettedGranted('open')).toBe(false);
     expect(await checkout.isTierVettedGranted('members')).toBe(true);
