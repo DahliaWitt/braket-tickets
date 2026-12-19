@@ -67,6 +67,12 @@ export declare const api: {
         { newPassword: string },
         null
       >;
+      setPasswordV2: FunctionReference<
+        "action",
+        "public",
+        { newPassword: string },
+        null
+      >;
       syncCurrentUser: FunctionReference<
         "mutation",
         "public",
@@ -3708,6 +3714,18 @@ export declare const internal: {
   auth: {
     public: {
       applyChangePasswordRateLimit: FunctionReference<
+        "mutation",
+        "internal",
+        { userId: Id<"users"> },
+        null
+      >;
+      prepareSetPassword: FunctionReference<
+        "mutation",
+        "internal",
+        {},
+        Id<"users">
+      >;
+      recordPasswordCreated: FunctionReference<
         "mutation",
         "internal",
         { userId: Id<"users"> },
