@@ -8,6 +8,7 @@ import {
   deriveLegacyTicketTiers,
   findEventTicketTier,
   formatTicketTierLineDescription,
+  isUnsetLegacySupporterPricing,
   resolveEventTicketTiers,
 } from './ticket_tiers';
 import {
@@ -75,6 +76,25 @@ describe('deriveLegacyTicketTiers', () => {
       defaultCents: 2100,
     });
     expect(getTicketTierAmountError(supporter.pricing, 2049)).toBe('below_min');
+  });
+
+  it('recognizes only the supporter pricing derived from an unset default', () => {
+    const unset = deriveLegacyTicketTiers({price: 2000})[1].pricing;
+    const configured = deriveLegacyTicketTiers({
+      price: 2000,
+      supporterDefaultPrice: 2050,
+    })[1].pricing;
+    expect(isUnsetLegacySupporterPricing(2000, unset)).toBe(true);
+    expect(isUnsetLegacySupporterPricing(2500, unset)).toBe(false);
+    expect(isUnsetLegacySupporterPricing(2000, configured)).toBe(false);
+    expect(
+      isUnsetLegacySupporterPricing(2000, {
+        kind: 'range',
+        minCents: 2001,
+        maxCents: 9000,
+        defaultCents: 2100,
+      }),
+    ).toBe(false);
   });
 
   it('treats a missing price as free and floors supporter one cent above it', () => {
@@ -965,6 +985,44 @@ describe('ticketTierStats on getForEdit', () => {
     expect(areEventTicketTiersEqual(a, [{...b[0], salesStopped: true}])).toBe(
       false,
     );
+  });
+
+  it('projects a supporter tier derived from no default as unset, so the legacy editor can raise the regular price', async () => {
+    const t = convexTest();
+    const {organizerId, asAdmin} = await setupOrganizerAdmin(t);
+    const eventId = await asAdmin.mutation(api.events.management.create, {
+      title: 'Unset Supporter Event',
+      date: '2030-11-10T20:00:00.000Z',
+      price: 3000,
+      totalTickets: 50,
+      status: 'draft',
+      organizerId,
+      visibility: 'private',
+    });
+
+    // The stored supporter floor is regular + 1 cent, but no default was ever
+    // configured, so the edit form must see a blank field, not 30.01.
+    const editBefore = await asAdmin.query(api.events.management.getForEdit, {
+      id: eventId,
+    });
+    expect(editBefore?.price).toBe(3000);
+    expect(editBefore).not.toHaveProperty('supporterDefaultPrice');
+
+    // The legacy editor sends a blank supporter field as null.
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      price: 3500,
+      supporterDefaultPrice: null,
+    });
+    expect(
+      (await storedTiers(t, eventId)).find((tier) => tier.id === 'supporter')
+        ?.pricing,
+    ).toEqual({kind: 'range', minCents: 3501, defaultCents: 3600});
+    const editAfter = await asAdmin.query(api.events.management.getForEdit, {
+      id: eventId,
+    });
+    expect(editAfter?.price).toBe(3500);
+    expect(editAfter).not.toHaveProperty('supporterDefaultPrice');
   });
 
   it('supports legacy create/update pricing adapters without breaking ids, defaults, or tier controls', async () => {

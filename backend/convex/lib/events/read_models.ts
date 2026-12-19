@@ -4,7 +4,10 @@ import {
   type StorageUrlContext,
 } from '../../lib/storage_urls';
 import {isOrganizerChargeReady} from '../../lib/stripe_connect_state';
-import {resolveEventTicketTiers} from './ticket_tiers';
+import {
+  isUnsetLegacySupporterPricing,
+  resolveEventTicketTiers,
+} from './ticket_tiers';
 import {
   getTicketTierStartingCents,
   type EventTicketTier,
@@ -23,10 +26,20 @@ export function projectLegacyPricingFields(
     event.price ??
     (regularTier ? getTicketTierStartingCents(regularTier.pricing) : 0);
   // Project the supporter range minimum (not defaultCents) so round-tripping
-  // through the legacy edit form preserves the stored supporter minimum.
+  // through the legacy edit form preserves the stored supporter minimum. A
+  // supporter tier derived from "no default" projects as unset: its floor is
+  // regular + 1 cent, and showing that floor as a configured default would
+  // pin it in the form, which then rejects any regular-price increase.
+  const supporterIsUnsetDefault =
+    supporterTier !== undefined &&
+    regularTier?.pricing.kind === 'fixed' &&
+    isUnsetLegacySupporterPricing(
+      regularTier.pricing.priceCents,
+      supporterTier.pricing,
+    );
   const supporterDefaultPrice =
     event.supporterDefaultPrice ??
-    (supporterTier
+    (supporterTier && !supporterIsUnsetDefault
       ? supporterTier.pricing.kind === 'fixed'
         ? supporterTier.pricing.priceCents
         : supporterTier.pricing.minCents
