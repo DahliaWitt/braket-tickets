@@ -184,4 +184,25 @@ crons.interval(
   {},
 );
 
+/**
+ * Ops Health Sweep
+ *
+ * Runs every 15 minutes to check business invariants whose breach is
+ * persisted but throws nothing: failed or stuck Stripe webhook claims, open
+ * orders past their hold expiry, refund confirmations that exhausted their
+ * retries, and a spike in email delivery failures. Logs one
+ * `invariant breach: <name>` error per broken invariant, which the log
+ * forwarder sends to Sentry. Keep the interval in step with
+ * OPS_HEALTH_SWEEP_INTERVAL_MINUTES, which sizes the lookback windows.
+ *
+ * @see convex/monitoring/ops_health.ts - runOpsHealthSweep
+ * @see convex/monitoring/_impl/invariants.ts - thresholds per invariant
+ */
+crons.interval(
+  'ops health sweep',
+  {minutes: 15},
+  internal.monitoring.ops_health.runOpsHealthSweep,
+  {},
+);
+
 export default crons;

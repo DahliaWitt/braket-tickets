@@ -22,6 +22,7 @@ Jump to:
 - [Restore the log forwarder](#restore-the-log-forwarder)
 - [Restore backups](#restore-backups)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
+- [Respond to an ops health alert](#respond-to-an-ops-health-alert)
 - [Replay QA checklist](#replay-qa-checklist)
 
 ## Restore the log forwarder
@@ -147,6 +148,33 @@ unzip -t /mnt/user/appdata/braket-tickets/convex-backups/convex-prod-TIMESTAMP.z
 | Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                        |
 
 The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code controls (`cf-connecting-ip`, `cf-connecting-ipv6`, `true-client-ip`, `x-forwarded-for`, and `x-real-ip`). Cloudflare may still attach network-level client IP metadata on Worker subrequests to non-Cloudflare origins, so a strict no-forwarding guarantee requires either provider-side IP discard or a non-Worker intermediary that you control.
+
+---
+
+## Respond to an ops health alert
+
+**Symptom:** Sentry opens an issue whose title starts with `[ERROR][ops-health] invariant breach: <name>`.
+
+Some of the costliest failures throw no error: a webhook that never finishes, an order that never releases, a refund email that gives up. The `ops health sweep` cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes) runs `monitoring/ops_health:runOpsHealthSweep`, which checks the rows those failures leave behind. For each broken invariant it logs one error line under the `ops-health` scope. The forwarder sends it to Sentry like any other backend error. A healthy run logs nothing.
+
+The message names only the invariant. The rest of the line carries `count` (matching rows, capped at the check's scan limit), `capped` (`true` when the limit was hit, so `count` is a lower bound), and `runbook` (the runbook section that resolves it). Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
+
+| Invariant                       | Fires when                                                                                                           | Resolve with                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `stripe_webhook_failed`         | A `stripe_webhook_events` row reached `status = failed` in the last 30 minutes (terminal failure or the 96h reaper)  | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `stripe_webhook_stuck_pending`  | A `stripe_webhook_events` row has been `pending` with `claimedAt` more than 1 hour old                               | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `order_stuck_open`              | A `ticket_orders` row is `open` more than 15 minutes past `expiresAt` (the scheduled expiry runs 2 minutes after it) | [Release a stuck open order](./payments.md#release-a-stuck-open-order)                           |
+| `refund_confirmation_exhausted` | A `refundConfirmationRetries` row has `attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS`                                 | [Buyer refund confirmation email](./payments.md#buyer-refund-confirmation-email)                 |
+| `email_delivery_failures`       | 10 or more `emailDeliveryFailures` rows in the last hour, not counting `broadcast` and `announcement` sends          | [Restore transactional email delivery](./email-delivery.md#restore-transactional-email-delivery) |
+
+Two kinds of check:
+
+- `stripe_webhook_failed` and `email_delivery_failures` look at a recent window, so they stop on their own once new failures stop. Failed webhook rows stay in the table for inspection, so a standing check would never clear.
+- The other three report standing state and repeat every 15 minutes until the rows are fixed. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
+
+Resolving the Sentry issue while the rows are still broken makes the next sweep reopen it as a regression.
+
+The sweep does not check for a paid order with no ticket. Order completion writes the order state, the tickets, and the `payment_captured` ledger row in one transaction ([lib/orders/complete.ts](../../backend/convex/lib/orders/complete.ts)), so `completed` without tickets takes a code bug. An order that Stripe charged but Convex never completed shows up as `stripe_webhook_stuck_pending`, `stripe_webhook_failed`, or `order_stuck_open` first. Use [Resolve a paid order with no ticket](./payments.md#resolve-a-paid-order-with-no-ticket) for buyer reports.
 
 ---
 

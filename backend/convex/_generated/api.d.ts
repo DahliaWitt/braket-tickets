@@ -5168,6 +5168,16 @@ export declare const internal: {
       any
     >;
   };
+  monitoring: {
+    ops_health: {
+      runOpsHealthSweep: FunctionReference<
+        "mutation",
+        "internal",
+        {},
+        { breached: Array<string> }
+      >;
+    };
+  };
   orders: {
     core: {
       applyExternalRefund: FunctionReference<
