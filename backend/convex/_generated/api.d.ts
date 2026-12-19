@@ -5174,7 +5174,15 @@ export declare const internal: {
         "mutation",
         "internal",
         {},
-        { breached: Array<string> }
+        {
+          breached: Array<
+            | "stripe_webhook_failed"
+            | "stripe_webhook_stuck_pending"
+            | "order_stuck_open"
+            | "refund_confirmation_exhausted"
+            | "email_delivery_failures"
+          >;
+        }
       >;
     };
   };
