@@ -16,6 +16,7 @@ import {
   type TicketTierPreset,
   type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
+import {type EventVisibility} from '@shared/domain/event-visibility';
 import {
   createTicketTierDrafts,
   type TicketTierDraft,
@@ -59,6 +60,7 @@ const PRESETS: TicketTierPreset[] = [
       [presets]="presets()"
       [totalTickets]="totalTickets()"
       [saveAttempted]="saveAttempted()"
+      [eventVisibility]="eventVisibility()"
       inputClasses="input"
       errorClasses="input-error"
     />
@@ -91,6 +93,7 @@ class HostComponent {
   readonly presets = signal<readonly TicketTierPreset[]>(PRESETS);
   readonly totalTickets = signal<string | number | null>('100');
   readonly saveAttempted = signal(false);
+  readonly eventVisibility = signal<EventVisibility>('public');
   readonly editor = viewChild.required(EventTicketTiersEditorComponent);
 }
 
@@ -181,6 +184,173 @@ describe('EventTicketTiersEditorComponent', () => {
       await regular.setPrice('12.50');
       await regular.close();
       expect(await regular.getRowPrice()).toBe('$12.50');
+    });
+  });
+
+  describe('visibility', () => {
+    it('shows no marker on rows that follow the event', async () => {
+      for (const row of await harness.getTiers()) {
+        expect(await row.getVisibilityMarker()).toBeNull();
+      }
+      expect(await harness.getVisibilityWarnings()).toEqual([]);
+    });
+
+    it('marks a collapsed row as vetted-to-buy or hidden, apart from sales stopped', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'public_viewable'},
+        {...community, visibility: 'private', salesStopped: true},
+      ]);
+      await fixture.whenStable();
+      const [regular, community] = await harness.getTiers();
+      expect(await regular.getVisibilityMarker()).toEqual({
+        text: 'only vetted can buy',
+        spoken: 'visibility: only vetted can buy',
+        active: true,
+      });
+      expect(await community.getVisibilityMarker()).toEqual({
+        text: 'only vetted can see',
+        spoken: 'visibility: only vetted can see',
+        active: true,
+      });
+      expect(await community.getRowSoldText()).toBe(
+        'sales stopped, 20 of 20 sold',
+      );
+    });
+
+    it('keeps a stored marker on a private event but says it has no effect', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'private'},
+        community,
+      ]);
+      host.eventVisibility.set('private');
+      await fixture.whenStable();
+      expect(await (await harness.getTier(0)).getVisibilityMarker()).toEqual({
+        text: 'only vetted can see (no effect now)',
+        spoken: 'visibility: only vetted can see (no effect now)',
+        active: false,
+      });
+    });
+
+    it('writes a picked visibility to the bound draft, and passes the event visibility to the form', async () => {
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      const regular = await harness.getTier(0);
+      expect(await regular.getVisibility()).toBe('public');
+      const form = await regular.form();
+      expect((await form.getVisibilityChoices())[1].inactiveNote).toBe(
+        'no effect: the event is already publicly viewable.',
+      );
+      await regular.setVisibility('private');
+      expect(host.tiers()[0].visibility).toBe('private');
+    });
+
+    it('adds new tiers following the event', async () => {
+      await harness.addTier();
+      expect(host.tiers()[2].visibility).toBe('public');
+      expect(await (await harness.getTier(2)).getVisibility()).toBe('public');
+    });
+
+    it('keeps visibility through delete and undo', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'private'},
+        community,
+      ]);
+      await fixture.whenStable();
+      await (await harness.getTier(0)).remove();
+      await harness.undoRemove();
+      await fixture.whenStable();
+      expect(host.tiers()[0].visibility).toBe('private');
+    });
+
+    it('keeps visibility on a saved tier the server refused to drop', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'public_viewable'},
+        community,
+      ]);
+      await fixture.whenStable();
+      await (await harness.getTier(0)).remove();
+      host.editor().restoreRemovedTiers(['regular']);
+      await fixture.whenStable();
+      expect(host.tiers()[0]).toMatchObject({
+        id: 'regular',
+        visibility: 'public_viewable',
+      });
+    });
+
+    it('carries visibility from a preset and keeps it on tiers a preset keeps', async () => {
+      host.tiers.update(([regular, community]) => [
+        regular,
+        {...community, visibility: 'private'},
+      ]);
+      host.presets.set([
+        {
+          id: 'members',
+          name: 'Members + Door',
+          description: 'A vetted-only tier and a door price.',
+          tiers: [
+            {
+              name: 'Members',
+              pricing: {kind: 'fixed', priceCents: 1000},
+              visibility: 'public_viewable',
+            },
+            {name: 'Door', pricing: {kind: 'fixed', priceCents: 1500}},
+          ],
+        },
+      ]);
+      await fixture.whenStable();
+      await harness.applyPreset('Members + Door');
+      const config = alertDialogMock.confirm.mock.calls[0][0] as {
+        zOnOk: () => void;
+      };
+      config.zOnOk();
+      await fixture.whenStable();
+      expect(host.tiers().map((tier) => [tier.name, tier.visibility])).toEqual([
+        ['Community', 'private'],
+        ['Members', 'public_viewable'],
+        ['Door', 'public'],
+      ]);
+    });
+
+    it('warns when a public event leaves nothing for people who are not vetted to buy', async () => {
+      host.tiers.update(([regular, community]) => [
+        {...regular, visibility: 'public_viewable'},
+        community,
+      ]);
+      await fixture.whenStable();
+      expect(await harness.getVisibilityWarnings()).toEqual([]);
+
+      host.tiers.update(([regular, community]) => [
+        regular,
+        {...community, salesStopped: true},
+      ]);
+      await fixture.whenStable();
+      const [warning] = await harness.getVisibilityWarnings();
+      expect(warning.id).toBe('none-buyable');
+      expect(warning.text).toContain('make the event publicly viewable');
+
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      expect(await harness.getVisibilityWarnings()).toEqual([]);
+    });
+
+    it('warns when every tier is hidden, and never on a private event', async () => {
+      host.tiers.update((tiers) =>
+        tiers.map((tier) => ({...tier, visibility: 'private' as const})),
+      );
+      await fixture.whenStable();
+      expect(
+        (await harness.getVisibilityWarnings()).map((warning) => warning.id),
+      ).toEqual(['all-hidden']);
+
+      host.eventVisibility.set('public_viewable');
+      await fixture.whenStable();
+      expect(
+        (await harness.getVisibilityWarnings()).map((warning) => warning.id),
+      ).toEqual(['all-hidden']);
+
+      host.eventVisibility.set('private');
+      await fixture.whenStable();
+      expect(await harness.getVisibilityWarnings()).toEqual([]);
     });
   });
 

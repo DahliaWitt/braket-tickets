@@ -1324,6 +1324,121 @@ describe('EventEditorComponent', () => {
       ).toBeNull();
     });
 
+    describe('tier visibility', () => {
+      it('round-trips a tier visibility through save and reload', async () => {
+        const tiersEditor = await harness.getTicketTiersEditor();
+        await (await tiersEditor.getTier(1)).setVisibility('private');
+        expect(component.isDirty()).toBe(true);
+
+        const [regular, supporter] = mockEvent.ticketTiers;
+        eventsServiceMock.updateWithPoster.mockResolvedValueOnce({
+          ...mockEvent,
+          ticketTiers: [regular, {...supporter, visibility: 'private'}],
+        });
+        await component.onSubmit('draft');
+        await fixture.whenStable();
+
+        expect(lastUpdateArgs()['ticketTiers']).toEqual([
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 2000},
+          },
+          {
+            id: 'supporter',
+            name: 'Supporter',
+            description: 'Pay more to support the event.',
+            pricing: {kind: 'range', minCents: 2500},
+            visibility: 'private',
+          },
+        ]);
+        expect(component.isDirty()).toBe(false);
+        const reloaded = await harness.getTicketTiersEditor();
+        expect(await (await reloaded.getTier(1)).getVisibility()).toBe(
+          'private',
+        );
+        expect(await (await reloaded.getTier(0)).getVisibility()).toBe(
+          'public',
+        );
+      });
+
+      it('is dirty on a visibility change and clean again when reverted', async () => {
+        const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+        await regular.setVisibility('public_viewable');
+        expect(component.isDirty()).toBe(true);
+        await regular.setVisibility('public');
+        expect(component.isDirty()).toBe(false);
+      });
+
+      it("follows the event's unsaved visibility in the tier copy and row marker", async () => {
+        const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+        await regular.setVisibility('public_viewable');
+        expect(await (await regular.form()).getVisibilityContext()).toContain(
+          'this event is private',
+        );
+        await regular.close();
+        expect((await regular.getVisibilityMarker())?.active).toBe(false);
+
+        await harness.selectVisibility('public');
+        await fixture.whenStable();
+        const tiersEditor = await harness.getTicketTiersEditor();
+        const reopened = await tiersEditor.getTier(0);
+        expect(await reopened.getVisibilityMarker()).toMatchObject({
+          text: 'only vetted can buy',
+          active: true,
+        });
+        expect(await (await reopened.form()).getVisibilityContext()).toContain(
+          'this event is public',
+        );
+      });
+
+      it('counts vetted-only tiers in the closed tickets summary', async () => {
+        const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+        await regular.setVisibility('private');
+        expect(await harness.getSectionSummary('tickets')).toBe(
+          '2 tiers, 100 tickets total',
+        );
+        await harness.selectVisibility('public_viewable');
+        await fixture.whenStable();
+        expect(await harness.getSectionSummary('tickets')).toBe(
+          '2 tiers, 1 vetted-only, 100 tickets total',
+        );
+      });
+
+      it('repeats tier warnings under the event visibility, live', async () => {
+        const tiersEditor = await harness.getTicketTiersEditor();
+        await (await tiersEditor.getTier(0)).setVisibility('public_viewable');
+        await (await tiersEditor.getTier(1)).setVisibility('public_viewable');
+        expect(await harness.getAccessTierWarnings()).toEqual([]);
+
+        await harness.selectVisibility('public');
+        await fixture.whenStable();
+        expect(
+          (await harness.getAccessTierWarnings()).map((warning) => warning.id),
+        ).toEqual(['none-buyable']);
+
+        await harness.selectVisibility('public_viewable');
+        await fixture.whenStable();
+        expect(await harness.getAccessTierWarnings()).toEqual([]);
+      });
+
+      it('shows the buyer view for the picked audience, shared with the sheet', async () => {
+        const tiersEditor = await harness.getTicketTiersEditor();
+        await (await tiersEditor.getTier(1)).setVisibility('private');
+        await harness.selectVisibility('public');
+        await harness.openSection('tickets');
+
+        const preview = await harness.getBuyerView();
+        expect(await preview.getTierNames()).toEqual(['Regular', 'Supporter']);
+        await preview.setAudience('not vetted');
+        expect(await preview.getTierNames()).toEqual(['Regular']);
+
+        const sheet = await harness.openBuyerViewSheet();
+        expect(await sheet.getAudience()).toBe('not vetted');
+        expect(await sheet.getTierNames()).toEqual(['Regular']);
+      });
+    });
+
     it('opens only tickets when a save that sent no tiers names a tier by index', async () => {
       eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
         new ConvexError({

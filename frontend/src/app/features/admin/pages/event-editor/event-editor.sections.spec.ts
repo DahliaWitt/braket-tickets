@@ -62,8 +62,31 @@ describe('event editor sections', () => {
   });
 
   it('summarises tickets, access and description', () => {
-    expect(ticketsSummary(3, '150')).toBe('3 tiers, 150 tickets total');
-    expect(ticketsSummary(1, ' ')).toBe('1 tier');
+    const open = {};
+    const members = {visibility: 'public_viewable' as const};
+    const hidden = {visibility: 'private' as const};
+    const publicEvent = {totalTickets: '150', visibility: 'public' as const};
+    expect(ticketsSummary([open, open, open], publicEvent)).toBe(
+      '3 tiers, 150 tickets total',
+    );
+    expect(
+      ticketsSummary([open], {totalTickets: ' ', visibility: 'public'}),
+    ).toBe('1 tier');
+    expect(ticketsSummary([open, members, hidden], publicEvent)).toBe(
+      '3 tiers, 2 vetted-only, 150 tickets total',
+    );
+    expect(
+      ticketsSummary([members, hidden], {
+        totalTickets: '',
+        visibility: 'public_viewable',
+      }),
+    ).toBe('2 tiers, 1 vetted-only');
+    expect(
+      ticketsSummary([members, hidden], {
+        totalTickets: '',
+        visibility: 'private',
+      }),
+    ).toBe('2 tiers');
     expect(accessSummary('public_viewable')).toBe('publicly viewable');
     expect(descriptionSummary('  ')).toBe('not written yet');
     expect(descriptionSummary('hi')).toBe('written');

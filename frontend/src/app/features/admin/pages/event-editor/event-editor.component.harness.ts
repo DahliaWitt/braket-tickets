@@ -9,6 +9,7 @@ import {BraDatePickerComponentHarness} from '@/ui/components/composites/date-pic
 import {ZardAccordionItemHarness} from '@ui/components/composites/accordion/accordion.component.harness';
 import {EventTicketTiersEditorHarness} from './ticket-tiers-editor/ticket-tiers-editor.component.harness';
 import {EventBuyerPreviewHarness} from './buyer-preview/event-buyer-preview.component.harness';
+import {TicketTierVisibilityWarningsHarness} from './ticket-tiers-editor/ticket-tier-visibility-warnings.component.harness';
 import {EventPosterUploaderHarness} from '../../components/event-poster-uploader/event-poster-uploader.component.harness';
 
 /** Replaces an input's text; an empty value just clears it. */
@@ -444,6 +445,18 @@ export class EventEditorHarness extends ComponentHarness {
       .replace(/\s+/g, ' ')
       .replace(/\s*\/\s*/g, ' / ')
       .trim();
+  }
+
+  /** Tier visibility warnings under the event's visibility options, as `{id, text}`. */
+  async getAccessTierWarnings(): Promise<{id: string | null; text: string}[]> {
+    await this.openSection('access');
+    return (
+      await this.locatorFor(
+        new HarnessPredicate(TicketTierVisibilityWarningsHarness, {
+          ancestor: '[data-testid="editor-section-access"]',
+        }),
+      )()
+    ).getWarnings();
   }
 
   private getCommunitySelect = this.locatorFor(

@@ -45,6 +45,70 @@ const FIELD_TEST_IDS: Record<TicketTierFormHarnessField, string> = {
   details: 'ticket-tier-details',
 };
 
+/** A tier visibility value, as the radio carries it. */
+export type TicketTierVisibilityValue =
+  'public' | 'public_viewable' | 'private';
+
+/** One visibility choice as the organizer reads it. */
+export interface TicketTierVisibilityChoiceText {
+  value: TicketTierVisibilityValue;
+  label: string;
+  description: string;
+  /** "view: anyone buy: signed-in vetted users", lowercased, as read aloud. */
+  audience: string;
+  /** Why the choice changes nothing right now, or null. */
+  inactiveNote: string | null;
+  checked: boolean;
+}
+
+function isVisibilityValue(
+  value: string | null,
+): value is TicketTierVisibilityValue {
+  return (
+    value === 'public' || value === 'public_viewable' || value === 'private'
+  );
+}
+
+/** One radio card in the tier visibility group. */
+class TicketTierVisibilityChoiceHarness extends ComponentHarness {
+  static hostSelector = '[data-testid="ticket-tier-visibility-choice"]';
+
+  readonly radio = this.locatorFor(
+    '[data-testid="ticket-tier-visibility-option"]',
+  );
+  private readonly label = this.locatorFor(
+    '[data-testid="ticket-tier-visibility-label"]',
+  );
+  private readonly description = this.locatorFor(
+    '[data-testid="ticket-tier-visibility-description"]',
+  );
+  private readonly audience = this.locatorFor(
+    '[data-testid="ticket-tier-visibility-audience"]',
+  );
+  private readonly inactive = this.locatorForOptional(
+    '[data-testid="ticket-tier-visibility-inactive"]',
+  );
+
+  async read(): Promise<TicketTierVisibilityChoiceText> {
+    const value = await (await this.host()).getAttribute('data-value');
+    if (!isVisibilityValue(value)) {
+      throw new Error(`Unknown tier visibility "${value}"`);
+    }
+    return {
+      value,
+      label: (await textOf(await this.label())) ?? '',
+      description: (await textOf(await this.description())) ?? '',
+      // The "/" between view and buy is hidden from screen readers.
+      audience: ((await textOf(await this.audience())) ?? '')
+        .replace(/\s*\/\s*/, ' ')
+        .replace(/\s+/g, ' ')
+        .toLowerCase(),
+      inactiveNote: await textOf(await this.inactive()),
+      checked: await (await this.radio()).getProperty<boolean>('checked'),
+    };
+  }
+}
+
 /** The form inside an open tier row. */
 export class EventTicketTierFormHarness extends ComponentHarness {
   static hostSelector = 'app-event-ticket-tier-form';
@@ -132,6 +196,88 @@ export class EventTicketTierFormHarness extends ComponentHarness {
 
   async getName(): Promise<string> {
     return (await this.nameInput()).getProperty<string>('value');
+  }
+
+  /** The visibility choices in order, with their copy for this event. */
+  async getVisibilityChoices(): Promise<TicketTierVisibilityChoiceText[]> {
+    const choices = await this.locatorForAll(
+      TicketTierVisibilityChoiceHarness,
+    )();
+    return Promise.all(choices.map((choice) => choice.read()));
+  }
+
+  /** The checked visibility. */
+  async getVisibility(): Promise<TicketTierVisibilityValue | null> {
+    const choices = await this.getVisibilityChoices();
+    return choices.find((choice) => choice.checked)?.value ?? null;
+  }
+
+  /** Picks a visibility with its radio, as a click or arrow key would. */
+  async setVisibility(value: TicketTierVisibilityValue): Promise<void> {
+    for (const choice of await this.locatorForAll(
+      TicketTierVisibilityChoiceHarness,
+    )()) {
+      if ((await (await choice.host()).getAttribute('data-value')) === value) {
+        await (await choice.radio()).click();
+        await waitForHarnessCondition(
+          async () => (await this.getVisibility()) === value,
+          {description: `tier visibility to become ${value}`},
+        );
+        return;
+      }
+    }
+    throw new Error(`No tier visibility choice "${value}"`);
+  }
+
+  /** The line under the choices about what a setting does on this event. */
+  async getVisibilityContext(): Promise<string> {
+    return (
+      (await textOf(
+        await this.locatorFor(
+          '[data-testid="ticket-tier-visibility-context"]',
+        )(),
+      )) ?? ''
+    ).replace(/\s+/g, ' ');
+  }
+
+  /** The visibility group's accessible name and description. */
+  async getVisibilityGroupA11y(): Promise<{
+    name: string;
+    description: string | null;
+    radioNames: string[];
+    radiosDescribed: boolean;
+  }> {
+    const group = await this.locatorFor(
+      '[data-testid="ticket-tier-visibility"]',
+    )();
+    const legend = await this.locatorFor(
+      '[data-testid="ticket-tier-visibility"] > legend',
+    )();
+    const describedBy = await group.getAttribute('aria-describedby');
+    const description = describedBy
+      ? await textOf(await this.locatorForOptional(`[id="${describedBy}"]`)())
+      : null;
+    const radios = await this.locatorForAll(
+      '[data-testid="ticket-tier-visibility-option"]',
+    )();
+    const radioNames = await Promise.all(
+      radios.map((radio) => radio.getAttribute('name')),
+    );
+    const described = await Promise.all(
+      radios.map(async (radio) => {
+        const id = await radio.getAttribute('aria-describedby');
+        return (
+          id !== null &&
+          (await this.locatorForOptional(`[id="${id}"]`)()) !== null
+        );
+      }),
+    );
+    return {
+      name: (await textOf(legend)) ?? '',
+      description: description?.replace(/\s+/g, ' ') ?? null,
+      radioNames: radioNames.filter((name) => name !== null),
+      radiosDescribed: described.every(Boolean),
+    };
   }
 
   async setName(value: string): Promise<void> {

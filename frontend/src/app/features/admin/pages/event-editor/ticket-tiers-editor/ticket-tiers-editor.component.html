@@ -180,6 +180,21 @@
               [class.text-muted-foreground]="!row.soldOut"
               >{{ row.soldText }}</span
             >
+            @if (row.visibilityMarker; as marker) {
+              <span
+                data-testid="ticket-tier-row-visibility"
+                [attr.data-active]="marker.active"
+                class="flex items-center gap-1 text-2xs"
+                [class.text-foreground]="marker.active"
+                [class.text-muted-foreground]="!marker.active"
+                ><z-icon
+                  [zType]="marker.icon"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                /><span class="sr-only">visibility: </span
+                >{{ marker.text }}</span
+              >
+            }
           </span>
           <ng-template zAccordionContent>
             <app-event-ticket-tier-form
@@ -191,6 +206,7 @@
               [deleteBlockedReason]="row.deleteBlockedReason"
               [nameSuggestions]="nameSuggestions(row.tier.key)"
               [totalTickets]="capacity()"
+              [eventVisibility]="eventVisibility()"
               [touched]="row.touched"
               [revealErrors]="row.revealErrors"
               [inputClasses]="inputClasses()"
@@ -240,6 +256,11 @@
       {{ warning }}
     </p>
   }
+
+  <app-ticket-tier-visibility-warnings
+    [eventVisibility]="eventVisibility()"
+    [tiers]="tiers()"
+  />
 
   @if (listError(); as message) {
     <p

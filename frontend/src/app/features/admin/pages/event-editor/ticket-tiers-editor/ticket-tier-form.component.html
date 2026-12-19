@@ -282,6 +282,86 @@
   </p>
 }
 
+<!-- Visibility: the event's three options, applied to this one tier. -->
+<bra-rule-heading [level]="5" class="mt-6 mb-3">visibility</bra-rule-heading>
+<fieldset
+  data-testid="ticket-tier-visibility"
+  class="space-y-0.5"
+  [attr.aria-describedby]="ids().visibilityContext"
+>
+  <legend class="sr-only">{{ label() }} visibility</legend>
+  @for (choice of visibilityChoices(); track choice.value) {
+    <label
+      data-testid="ticket-tier-visibility-choice"
+      [attr.data-value]="choice.value"
+      class="flex cursor-pointer items-start gap-3 rounded-sm bg-muted/50 px-4 py-3 has-[:checked]:bg-muted"
+    >
+      <input
+        type="radio"
+        data-testid="ticket-tier-visibility-option"
+        [name]="ids().visibility"
+        [value]="choice.value"
+        [checked]="tier().visibility === choice.value"
+        (change)="setVisibility(choice.value)"
+        [attr.aria-describedby]="ids().visibility + '-' + choice.value"
+        class="mt-0.5 size-5 shrink-0 accent-primary"
+      />
+      <span class="min-w-0 space-y-1.5">
+        <span
+          data-testid="ticket-tier-visibility-label"
+          class="block text-sm font-medium text-foreground"
+          >{{ choice.label }}</span
+        >
+        <span
+          [id]="ids().visibility + '-' + choice.value"
+          class="block space-y-1 text-xs text-muted-foreground"
+        >
+          <span
+            data-testid="ticket-tier-visibility-description"
+            class="block"
+            >{{ choice.description }}</span
+          >
+          <span
+            data-testid="ticket-tier-visibility-audience"
+            class="block font-mono text-2xs tracking-wider uppercase"
+            ><span class="text-foreground/70">view</span>:
+            {{ choice.audience.view }}
+            <span class="mx-2 text-border" aria-hidden="true">/</span>
+            <span class="text-foreground/70">buy</span>:
+            {{ choice.audience.buy }}</span
+          >
+          @if (choice.inactiveNote; as note) {
+            <span
+              data-testid="ticket-tier-visibility-inactive"
+              class="block font-mono text-2xs text-foreground"
+              >{{ note }}</span
+            >
+          }
+        </span>
+      </span>
+    </label>
+  }
+</fieldset>
+<p
+  [id]="ids().visibilityContext"
+  data-testid="ticket-tier-visibility-context"
+  class="mt-2 font-mono text-2xs text-muted-foreground"
+>
+  {{ visibilityContext() }}
+  @if (visibilitySoldNote(); as note) {
+    {{ note }}
+  }
+</p>
+@if (fieldError('visibility'); as message) {
+  <p
+    [id]="ids().error"
+    data-testid="ticket-tier-error"
+    class="mt-2 text-xs text-destructive-text uppercase"
+  >
+    {{ message }}
+  </p>
+}
+
 <!-- At checkout -->
 <bra-rule-heading [level]="5" class="mt-6 mb-3">at checkout</bra-rule-heading>
 <div class="flex items-center justify-between gap-4">

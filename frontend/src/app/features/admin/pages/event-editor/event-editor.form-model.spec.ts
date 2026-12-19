@@ -146,6 +146,26 @@ describe('ticket tier drafts', () => {
     ).toBe(true);
   });
 
+  it('carries tier visibility from saved tiers and defaults to following the event', () => {
+    const [members, open] = createTicketTierDrafts([
+      {
+        id: 'members',
+        name: 'Members',
+        pricing: {kind: 'fixed', priceCents: 1000},
+        visibility: 'private',
+      },
+      {id: 'door', name: 'Door', pricing: {kind: 'fixed', priceCents: 1500}},
+    ]);
+    expect(members.visibility).toBe('private');
+    expect(open.visibility).toBe('public');
+    expect(createBlankTicketTierDraft().visibility).toBe('public');
+    expect(
+      createDefaultTicketTierDrafts().every(
+        (tier) => tier.visibility === 'public',
+      ),
+    ).toBe(true);
+  });
+
   it('gives template tiers unique keys and no id', () => {
     const [a, b] = [createBlankTicketTierDraft(), createBlankTicketTierDraft()];
     expect(a.key).not.toBe(b.key);
@@ -268,6 +288,14 @@ describe('ticket tier drafts', () => {
       ).toBe(false);
     });
 
+    it('sees a visibility change and its reversal', () => {
+      const vetted = {...base, visibility: 'public_viewable' as const};
+      expect(ticketTierDraftsEqual([base], [vetted])).toBe(false);
+      expect(
+        ticketTierDraftsEqual([base], [{...vetted, visibility: 'public'}]),
+      ).toBe(true);
+    });
+
     it('compares the subtext only while its toggle is on', () => {
       const hidden = {...base, showDescription: false, description: 'Typed'};
       expect(ticketTierDraftsEqual([base], [hidden])).toBe(true);
@@ -360,6 +388,32 @@ describe('ticket tier drafts', () => {
         },
         limit: 20,
         salesStopped: true,
+      } as const;
+      expect(resolveTicketTierDrafts(createTicketTierDrafts([saved]))).toEqual({
+        valid: true,
+        tiers: [saved],
+      });
+    });
+
+    it('sends visibility only when the tier narrows its event', () => {
+      const result = resolveTicketTierDrafts([
+        draft({name: 'Open', price: '10'}),
+        draft({name: 'Members', price: '10', visibility: 'public_viewable'}),
+        draft({name: 'Hidden', price: '10', visibility: 'private'}),
+      ]);
+      expect(result.valid).toBe(true);
+      if (!result.valid) return;
+      expect('visibility' in result.tiers[0]).toBe(false);
+      expect(result.tiers[1].visibility).toBe('public_viewable');
+      expect(result.tiers[2].visibility).toBe('private');
+    });
+
+    it('round-trips a restricted saved tier through a draft unchanged', () => {
+      const saved = {
+        id: 'members',
+        name: 'Members',
+        pricing: {kind: 'fixed', priceCents: 1000},
+        visibility: 'private',
       } as const;
       expect(resolveTicketTierDrafts(createTicketTierDrafts([saved]))).toEqual({
         valid: true,
@@ -777,6 +831,7 @@ describe('ticket tier drafts', () => {
           defaultPrice: '5',
           details: 'Pay what works.',
           salesStopped: true,
+          visibility: 'public_viewable',
         }),
       ];
       const resolved = resolveTicketTierDrafts(drafts);

@@ -94,6 +94,10 @@ import {
   eventSaveArgs,
 } from './event-editor.form-model';
 import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
+import {TicketTierVisibilityWarningsComponent} from './ticket-tiers-editor/ticket-tier-visibility-warnings.component';
+
+/** Who the buyer view stands in for, as the preview names it. */
+type PreviewAudience = ReturnType<EventBuyerPreviewComponent['audience']>;
 
 interface ResolvedCreateCommunityScope {
   id: Id<'organizers'>;
@@ -113,6 +117,7 @@ interface ResolvedCreateCommunityScope {
     EventPosterUploaderComponent,
     EventPublishDialogComponent,
     EventTicketTiersEditorComponent,
+    TicketTierVisibilityWarningsComponent,
     EventBuyerPreviewComponent,
     ZardAccordionComponent,
     ZardAccordionItemComponent,
@@ -564,7 +569,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
     const model = this.eventModel();
     return {
       details: detailsSummary(model),
-      tickets: ticketsSummary(this.ticketTiers().length, model.totalTickets),
+      tickets: ticketsSummary(this.ticketTiers(), model),
       access: accessSummary(model.visibility),
       description: descriptionSummary(model.description),
     };
@@ -689,6 +694,8 @@ export class EventEditorComponent implements HasUnsavedChanges {
     toPreviewTicketTiers(this.ticketTiers()),
   );
   readonly buyerViewShown = computed(() => this.openSection() === 'tickets');
+  /** Who the buyer view stands in for; shared by the side panel and the sheet. */
+  readonly previewAudience = signal<PreviewAudience>('vetted');
 
   private readonly tiersEditor = viewChild(EventTicketTiersEditorComponent);
 
