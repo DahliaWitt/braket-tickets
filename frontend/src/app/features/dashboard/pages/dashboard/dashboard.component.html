@@ -192,8 +192,10 @@
                     {{ event.date | eventDate: 'mediumDate' }},
                     {{ event.date | eventDate: 'shortTime'
                     }}{{ event.endDate | eventEndTime: event.date }}
-                    &middot;
-                    {{ priceSummary(event).primaryText }}
+                    <!-- Keeps the separator on the price's line when it wraps. -->
+                    <span class="whitespace-nowrap"
+                      >&middot; {{ priceSummary(event).primaryText }}</span
+                    >
                   </p>
                 </div>
               </a>
@@ -618,8 +620,9 @@
                     @if (event.location) {
                       <span> &middot; {{ event.location }}</span>
                     }
-                    &middot;
-                    {{ priceSummary(event).primaryText }}
+                    <span class="whitespace-nowrap"
+                      >&middot; {{ priceSummary(event).primaryText }}</span
+                    >
                     @if (
                       organizerNameById().get(event.organizerId);
                       as orgName

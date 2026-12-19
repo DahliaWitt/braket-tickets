@@ -19,7 +19,9 @@ import {CheckoutSidebarHarness} from '../../src/app/features/tickets/components/
  *   buy it. Free, so a member can get a ticket without a card.
  * - `backroom`: `private`, so only vetted members see it at all.
  *
- * convexHelper only seeds; every assertion is on the page.
+ * A third test seeds its own event to cover the dead end where nothing a
+ * visitor can see is left on sale. convexHelper only seeds; every assertion
+ * is on the page.
  */
 test.describe('Ticket tier visibility', () => {
   /**
@@ -117,7 +119,7 @@ test.describe('Ticket tier visibility', () => {
     expect(await checkout.isTierPriceStruckThrough('members')).toBe(false);
 
     expect(await checkout.getLockedTiersNoteText()).toBe(
-      'Members is for vetted community members',
+      'the Members rate is for vetted community members',
     );
     expect(await checkout.countVettingSignInLinks()).toBe(1);
     const signInHref = await checkout.getCheckoutVettingSignInHref();
@@ -126,11 +128,9 @@ test.describe('Ticket tier visibility', () => {
       'returnUrl',
     );
     expect(returnUrl).toContain(`/events/${eventId}`);
-
-    // The locked tier is a disabled button, so it cannot take the selection
-    // away from the open tier. Playwright refuses to click a disabled button,
-    // so the disabled state above is the check; selection stays put.
-    expect(await checkout.isTierSelected('members')).toBe(false);
+    // The locked card stays focusable but is `aria-disabled`, so it cannot
+    // take the selection from the open tier; `isTierDisabled` above checks
+    // that state, and the component spec covers that clicking it does nothing.
   });
 
   test('a vetted member sees every tier marked and gets a ticket in the vetted-only tier', async ({
@@ -191,5 +191,54 @@ test.describe('Ticket tier visibility', () => {
       })
       .toContain('ticket claimed');
     expect(await checkout.isViewTicketsVisible()).toBe(true);
+  });
+
+  test('a signed-out visitor whose only visible rate stopped selling sees sales ended and no buy button', async ({
+    page,
+    convexHelper,
+  }) => {
+    // The rate open to everyone has its sales stopped; a rate hidden from
+    // the visitor still has stock. The page must read as ended for them, not
+    // offer a checkout with nothing to pick.
+    const eventTitle = uniqueName('E2E Tier Visibility Ended');
+    const organizerId = await convexHelper.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: uniqueName('Tier Visibility Ended Org')},
+    );
+    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
+      title: eventTitle,
+      date: new Date(2030, 2, 14).toISOString(),
+      totalTickets: 50,
+      status: 'published',
+      visibility: 'public',
+      organizerId,
+      maxTicketsPerUser: 2,
+      ticketTiers: [
+        {
+          id: 'open',
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: 1500},
+          salesStopped: true,
+        },
+        {
+          id: 'backroom',
+          name: 'Backroom',
+          pricing: {kind: 'fixed', priceCents: 4000},
+          visibility: 'private',
+        },
+      ],
+    });
+
+    await page.goto(`/events/${eventId}`);
+    const eventDetails = await getHarnessWhenVisible(page, EventDetailsHarness);
+    await expect
+      .poll(() => eventDetails.getEventTitle(), {timeout: 20000})
+      .toBe(eventTitle);
+    await expect
+      .poll(() => eventDetails.isSalesEndedBannerVisible(), {timeout: 20000})
+      .toBe(true);
+    expect(await eventDetails.isGetTicketsButtonVisible()).toBe(false);
+    expect(await eventDetails.isVettedTiersGateVisible()).toBe(false);
+    expect(await eventDetails.isNoTicketsOnSaleVisible()).toBe(false);
   });
 });

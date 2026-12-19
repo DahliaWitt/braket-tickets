@@ -958,7 +958,8 @@ describe('CheckoutSidebarComponent', () => {
     async function showTiers(
       options: {
         tiers?: EventTicketTier[];
-        locked?: string[];
+        locked?: string[] | null;
+        visibility?: 'public' | 'public_viewable';
         isGuest?: boolean;
         guestEmail?: string | null;
         pending?: boolean;
@@ -968,13 +969,16 @@ describe('CheckoutSidebarComponent', () => {
       ref.setInput(
         'event',
         stubEvent({
-          visibility: 'public',
+          visibility: options.visibility ?? 'public',
           organizerId: 'org123' as Id<'organizers'>,
           organizer: {slug: 'void-collective'} as EventDetail['organizer'],
           ticketTiers: options.tiers ?? [REGULAR, MEMBERS],
         }),
       );
-      ref.setInput('lockedTierIds', new Set(options.locked ?? []));
+      ref.setInput(
+        'lockedTierIds',
+        options.locked === null ? null : new Set(options.locked ?? []),
+      );
       ref.setInput('isGuest', options.isGuest ?? false);
       ref.setInput('guestEmail', options.guestEmail ?? null);
       ref.setInput('vettingApplicationPending', options.pending ?? false);
@@ -1013,9 +1017,11 @@ describe('CheckoutSidebarComponent', () => {
       });
 
       expect(await harness.getLockedTiersNoteText()).toBe(
-        'Members is for vetted community members',
+        'the Members rate is for vetted community members',
       );
+      expect(await harness.hasLockedTiersNoteStrongEdge()).toBe(true);
       expect(await harness.countVettingSignInLinks()).toBe(1);
+      expect(await harness.areVettingStepsButtons()).toBe(true);
       expect(await harness.countApplyForVettingLinks()).toBe(0);
       const href = await harness.getCheckoutVettingSignInHref();
       const url = new URL(href!, 'http://localhost');
@@ -1043,6 +1049,7 @@ describe('CheckoutSidebarComponent', () => {
       );
       expect(await harness.countApplyForVettingLinks()).toBe(1);
       expect(await harness.countVettingSignInLinks()).toBe(0);
+      expect(await harness.areVettingStepsButtons()).toBe(true);
     });
 
     it('sends a signed-in buyer who is not vetted to apply with this community', async () => {
@@ -1074,6 +1081,32 @@ describe('CheckoutSidebarComponent', () => {
       expect(emitted).toEqual(['members']);
     });
 
+    it("never marks a tier as the buyer's before availability has loaded", async () => {
+      await showTiers({tiers: [REGULAR, MEMBERS, VIP], locked: null});
+
+      expect(await harness.isTierVettedGranted('members')).toBe(false);
+      expect(await harness.isTierVettedGranted('vip')).toBe(false);
+      expect(await harness.isTierVettedLocked('members')).toBe(false);
+    });
+
+    // A publicly viewable event already needs vetting to buy, so its tiers
+    // look exactly as they did before tier visibility existed.
+    it('does not mark a hidden tier on a publicly viewable event', async () => {
+      await showTiers({tiers: [REGULAR, VIP], visibility: 'public_viewable'});
+
+      expect(await harness.isTierVettedGranted('vip')).toBe(false);
+      expect(await harness.isTierVettedLocked('vip')).toBe(false);
+      expect(await harness.isLockedTiersNoteVisible()).toBe(false);
+    });
+
+    it('keeps the guest email step when the event itself needs vetting', async () => {
+      await showTiers({isGuest: true, visibility: 'public_viewable'});
+      fixture.componentRef.setInput('purchaseBlockedByVetting', true);
+      await fixture.whenStable();
+
+      expect(await harness.isGuestEmailStepVisible()).toBe(true);
+    });
+
     it('does not mark tiers on a vetted event, where every tier is the same', async () => {
       await showTiers({tiers: [REGULAR, VIP]});
       fixture.componentRef.setInput(
@@ -1089,7 +1122,21 @@ describe('CheckoutSidebarComponent', () => {
       await showTiers({locked: ['members'], isGuest: true});
 
       expect(await harness.isGuestEmailStepVisible()).toBe(true);
-      expect(await harness.isGuestVettedHintVisible()).toBe(true);
+      expect(await harness.getGuestVettedHintText()).toBe(
+        "the Members rate is for vetted community members. sign in first if you're vetted.",
+      );
+    });
+
+    it('hints at several vetted rates without naming them', async () => {
+      await showTiers({
+        tiers: [REGULAR, MEMBERS, {...MEMBERS, id: 'patron', name: 'Patron'}],
+        locked: ['members', 'patron'],
+        isGuest: true,
+      });
+
+      expect(await harness.getGuestVettedHintText()).toBe(
+        "some rates are for vetted community members. sign in first if you're vetted.",
+      );
     });
 
     it('leaves the guest email step alone when nothing is locked', async () => {
@@ -1103,7 +1150,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('purchaseBlockedByVetting', true);
       fixture.componentRef.setInput(
         'vettedOnlyMessage',
-        'open tickets are sold out — the ones left are for vetted community members',
+        'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
       );
       fixture.componentRef.setInput('selectedTier', null);
       fixture.componentRef.setInput('soldOutTierIds', new Set(['regular']));
@@ -1112,7 +1159,7 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isGuestEmailStepVisible()).toBe(false);
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.getVettingRequiredMessage()).toBe(
-        'open tickets are sold out — the ones left are for vetted community members',
+        'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
       );
       // The panel carries the one next step; the note under the list steps aside.
       expect(await harness.isLockedTiersNoteVisible()).toBe(false);

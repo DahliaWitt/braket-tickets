@@ -2628,13 +2628,14 @@ describe('EventDetailsComponent', () => {
     async function loadGatedEvent(
       ticketTiers: unknown[],
       availability: Partial<AvailabilityForEventDetails> = {},
+      visibility: 'public' | 'public_viewable' = 'public',
     ): Promise<void> {
       emitAvailability = null;
       emitEvent = [];
       const doc = {
         ...mockEvent,
         _id: gatedEventId,
-        visibility: 'public',
+        visibility,
         organizer: {
           _id: 'org1',
           name: 'Void Collective',
@@ -2732,7 +2733,7 @@ describe('EventDetailsComponent', () => {
         expect(await checkout.isTierVettedLocked('members')).toBe(true);
         expect(await checkout.getTierPriceText('members')).toBe('Free');
         expect(await checkout.getLockedTiersNoteText()).toBe(
-          'Members is for vetted community members',
+          'the Members rate is for vetted community members',
         );
         expect(await checkout.countVettingSignInLinks()).toBe(1);
 
@@ -2763,7 +2764,7 @@ describe('EventDetailsComponent', () => {
         expect(await page.isSoldOutBannerVisible()).toBe(false);
         expect(await page.isVettedTiersGateVisible()).toBe(true);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'tickets for this event are for vetted community members',
+          'the Members rate is for vetted community members',
         );
         expect(await page.getVettedTiersGateStep()).toBe('sign-in');
 
@@ -2817,7 +2818,7 @@ describe('EventDetailsComponent', () => {
         expect(await page.isSoldOutBannerVisible()).toBe(false);
         expect(await page.isGetTicketsButtonVisible()).toBe(false);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'open tickets are sold out — the ones left are for vetted community members',
+          'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
         );
         expect(await page.getVettedTiersGateStep()).toBe('apply');
       });
@@ -2830,7 +2831,7 @@ describe('EventDetailsComponent', () => {
 
         expect(await page.isSalesEndedBannerVisible()).toBe(false);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'open ticket sales have ended — the ones left are for vetted community members',
+          'the Regular rate is no longer on sale; the Members rate is still on sale for vetted community members',
         );
       });
 
@@ -2872,7 +2873,7 @@ describe('EventDetailsComponent', () => {
         expect(component.selectedTier()).toBeNull();
         expect(await checkout.isVettingRequiredVisible()).toBe(true);
         expect(await checkout.getVettingRequiredMessage()).toBe(
-          'open tickets are sold out — the ones left are for vetted community members',
+          'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
         );
         expect(await checkout.isFreeTicketVisible()).toBe(false);
         expect(await checkout.isStripePaymentVisible()).toBe(false);
@@ -2888,7 +2889,7 @@ describe('EventDetailsComponent', () => {
         await fixture.whenStable();
 
         const message =
-          'That tier is for vetted community members. Choose another tier.';
+          'That rate is for vetted community members. Choose another rate.';
         mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
           new Error(message),
         );
@@ -2925,7 +2926,7 @@ describe('EventDetailsComponent', () => {
 
         expect(component.paymentStatus()).toBe('error');
         expect(component.paymentErrorMessage()).toBe(
-          'That tier is for vetted community members. Choose another tier.',
+          'That rate is for vetted community members. Choose another rate.',
         );
       });
 
@@ -2997,6 +2998,119 @@ describe('EventDetailsComponent', () => {
 
       const page = await pageHarness();
       expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
+    });
+
+    // The confirmed dead end: the rate open to everyone is stopped or sold
+    // out, a hidden rate still has stock, and the viewer cannot see it. Even
+    // before the server reports the event sold out for this viewer, the page
+    // must say so and never offer a checkout with nothing to pick.
+    describe('every visible rate gone, a hidden one still on sale', () => {
+      beforeEach(() => asSignedOut());
+
+      it('says sales ended and offers no buy button when the visible rate is stopped', async () => {
+        await loadGatedEvent([{...OPEN, salesStopped: true}], {
+          resaleEnabled: true,
+          resaleAvailable: 2,
+        });
+        const page = await pageHarness();
+
+        expect(component.canBuyTickets()).toBe(false);
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSalesEndedBannerVisible()).toBe(true);
+        expect(await page.isSoldOutBannerVisible()).toBe(false);
+        expect(await page.isVettedTiersGateVisible()).toBe(false);
+        expect(await page.isNoTicketsOnSaleVisible()).toBe(false);
+        // Resale opens only when the server says the whole event is sold
+        // out, so the page's own finding offers neither resale nor alerts.
+        expect(await page.isResaleAvailableBannerVisible()).toBe(false);
+        expect(await page.isResaleNotifyButtonVisible()).toBe(false);
+        expect(component.isResalePurchase()).toBe(false);
+      });
+
+      it('says sold out and offers no buy button when the visible rate is sold out', async () => {
+        await loadGatedEvent([OPEN], {soldOutTierIds: ['regular']});
+        const page = await pageHarness();
+
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSoldOutBannerVisible()).toBe(true);
+        expect(await page.isSalesEndedBannerVisible()).toBe(false);
+      });
+
+      it('does not open checkout from buy=true', async () => {
+        fixture.componentRef.setInput('buy', 'true');
+        await loadGatedEvent([{...OPEN, salesStopped: true}]);
+
+        expect(component.isPaymentSidebarOpen()).toBe(false);
+        component.openPaymentSidebar(false);
+        expect(component.isPaymentSidebarOpen()).toBe(false);
+      });
+
+      it('reads the same once the server reports it sold out for this viewer', async () => {
+        await loadGatedEvent([{...OPEN, salesStopped: true}], {
+          isSoldOut: true,
+          remainingTickets: 0,
+          resaleEnabled: true,
+          resaleAvailable: 0,
+          resaleTierIds: [],
+        });
+        const page = await pageHarness();
+
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSalesEndedBannerVisible()).toBe(true);
+        expect(await page.isResaleAvailableBannerVisible()).toBe(false);
+        expect(component.isResalePurchase()).toBe(false);
+      });
+
+      it('says sales ended for a signed-in buyer who is not vetted', async () => {
+        await loadGatedEvent([{...OPEN, salesStopped: true}]);
+        const page = await pageHarness();
+
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSalesEndedBannerVisible()).toBe(true);
+      });
+    });
+
+    it('gives the gate a full-size next step, as prominent as the contact button', async () => {
+      asSignedOut();
+      await loadGatedEvent([MEMBERS], {lockedTierIds: ['members']});
+      const page = await pageHarness();
+
+      expect(await page.isVettedTiersGateStepFullSizeButton()).toBe(true);
+      expect(await page.isContactCommunityButtonVisible()).toBe(true);
+    });
+
+    // A publicly viewable event needs vetting to buy at the event level. The
+    // server locks no tier there, so the page looks as it did before tier
+    // visibility: tiers drawn normally and the event-level vetting notice.
+    describe('publicly viewable event', () => {
+      it('shows the event-level vetting notice and no tier locks to a signed-in buyer who is not vetted', async () => {
+        await loadGatedEvent(
+          [OPEN, {...MEMBERS, visibility: 'private'}],
+          {purchaseAccess: {allowed: false}},
+          'public_viewable',
+        );
+        const page = await pageHarness();
+
+        expect(await page.isVettingNoticeVisible()).toBe(true);
+        expect(await page.isVettedTiersGateVisible()).toBe(false);
+        expect(await page.isNoTicketsOnSaleVisible()).toBe(false);
+        expect(await page.isGetTicketsButtonVisible()).toBe(false);
+        expect(await page.isSoldOutBannerVisible()).toBe(false);
+      });
+
+      it('marks no tier as vetted only for a vetted member', async () => {
+        await loadGatedEvent(
+          [OPEN, {...MEMBERS, visibility: 'private'}],
+          {purchaseAccess: {allowed: true, source: 'direct'}},
+          'public_viewable',
+        );
+        const checkout = await openCheckout();
+
+        expect(await checkout.getTierNames()).toEqual(['Regular', 'Members']);
+        expect(await checkout.isTierVettedGranted('members')).toBe(false);
+        expect(await checkout.isTierVettedLocked('members')).toBe(false);
+        expect(await checkout.isLockedTiersNoteVisible()).toBe(false);
+      });
     });
   });
 });

@@ -14,7 +14,7 @@ describe('getTicketTierVettedAccess', () => {
     ).toBe('locked');
   });
 
-  it('marks a narrowing tier the viewer can buy as granted', () => {
+  it('marks a vetted-only tier on a public event the viewer can buy as granted', () => {
     expect(
       getTicketTierVettedAccess(
         'public',
@@ -24,11 +24,33 @@ describe('getTicketTierVettedAccess', () => {
     ).toBe('granted');
     expect(
       getTicketTierVettedAccess(
-        'public_viewable',
+        'public',
         {id: 'secret', visibility: 'private'},
         new Set(),
       ),
     ).toBe('granted');
+  });
+
+  it('never grants before availability has loaded', () => {
+    expect(
+      getTicketTierVettedAccess(
+        'public',
+        {id: 'members', visibility: 'public_viewable'},
+        null,
+      ),
+    ).toBe('none');
+  });
+
+  // A publicly viewable event already needs vetting to buy, so it renders
+  // exactly as it did before tier visibility: no tier is singled out.
+  it('does not mark a hidden tier on a public_viewable event', () => {
+    expect(
+      getTicketTierVettedAccess(
+        'public_viewable',
+        {id: 'secret', visibility: 'private'},
+        new Set(),
+      ),
+    ).toBe('none');
   });
 
   it('leaves a tier that follows its event unmarked', () => {

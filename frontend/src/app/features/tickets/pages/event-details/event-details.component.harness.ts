@@ -165,6 +165,21 @@ export class EventDetailsHarness extends ComponentHarness {
     return el ? el.getAttribute('href') : null;
   }
 
+  /**
+   * Whether the gate's next step is a full-size outline button (44px tall,
+   * well over the 24px minimum target), not a small text link.
+   */
+  async isVettedTiersGateStepFullSizeButton(): Promise<boolean> {
+    const step =
+      (await this._vettedTiersGateSignIn()) ??
+      (await this._vettedTiersGateApply());
+    if (!step) return false;
+    return (
+      (await step.matchesSelector('z-button, a[z-button]')) &&
+      (await step.hasClass('h-11'))
+    );
+  }
+
   async clickVettedTiersGateSignIn(): Promise<void> {
     const btn = await this._vettedTiersGateSignIn();
     if (!btn) throw new Error('Vetted tiers gate sign-in button not found');

@@ -315,17 +315,21 @@ describe('BraTicketTierOptionComponent', () => {
       expect(await harness.isVettedLocked()).toBe(false);
       expect(await harness.isVettedGranted()).toBe(false);
       expect(await harness.hasDashedBorder()).toBe(false);
+      expect(await harness.hasStrongEdge()).toBe(false);
     });
 
     it('shows a locked tier with its plain price and a reason, and blocks it', async () => {
       await set((h) => h.vettedAccess.set('locked'));
       expect(await harness.isVettedLocked()).toBe(true);
-      expect(await harness.getUnavailableText()).toBe('Vetted only');
+      expect(await harness.getUnavailableText()).toBe('vetted only');
       expect(await harness.getPriceText()).toBe('$25.00');
       expect(await harness.isPriceStruckThrough()).toBe(false);
       expect(await harness.isDimmed()).toBe(true);
       expect(await harness.usesOpacity()).toBe(false);
       expect(await harness.hasDashedBorder()).toBe(true);
+      // Dashed plus a stronger edge, so the state survives dark mode and
+      // does not rest on color alone.
+      expect(await harness.hasStrongEdge()).toBe(true);
       expect(await harness.isDisabled()).toBe(true);
       expect(await harness.hasHoverState()).toBe(false);
       await harness.click();
@@ -340,7 +344,18 @@ describe('BraTicketTierOptionComponent', () => {
       const label = await harness.getButtonText();
       expect(label).toContain('Regular');
       expect(label).toContain('$25.00');
-      expect(label).toContain('Vetted only');
+      expect(label).toContain('vetted only');
+      expect(await harness.getVettedLockedScreenReaderText()).toBe(
+        ', not available to you: this rate is for vetted community members',
+      );
+    });
+
+    it('keeps the selected edge on a selected locked tier', async () => {
+      await set((h) => {
+        h.vettedAccess.set('locked');
+        h.selected.set(true);
+      });
+      expect(await harness.hasStrongEdge()).toBe(false);
     });
 
     it('takes a locked tier out of the tab order while checkout is disabled', async () => {
@@ -368,7 +383,12 @@ describe('BraTicketTierOptionComponent', () => {
     it('marks a granted tier for vetted members and lets it be picked', async () => {
       await set((h) => h.vettedAccess.set('granted'));
       expect(await harness.isVettedGranted()).toBe(true);
-      expect(await harness.getVettedGrantedText()).toBe('Vetted members');
+      // Same words as the locked marker (one vocabulary); the icon and the
+      // card's state tell the two apart, and screen readers hear which.
+      expect(await harness.getVettedGrantedText()).toBe('vetted only');
+      expect(await harness.getVettedGrantedScreenReaderText()).toBe(
+        ', you qualify for this rate',
+      );
       expect(await harness.isVettedLocked()).toBe(false);
       expect(await harness.isDimmed()).toBe(false);
       expect(await harness.isDisabled()).toBe(false);

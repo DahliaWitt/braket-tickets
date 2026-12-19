@@ -5,6 +5,7 @@ import {
   getBuyerPricingSummary,
   getTicketTierPriceColumn,
   getVettedOnlyTicketTierIds,
+  NOTHING_TO_BUY_PRICING_KINDS,
 } from './pricing-summary';
 import type {EventTicketTier} from '../domain/ticket-tier';
 
@@ -391,7 +392,7 @@ describe('vetted-only tiers', () => {
     ).toEqual({
       kind: 'vetted_only',
       primaryText: 'Vetted only',
-      ariaLabel: 'Tickets for vetted members only',
+      ariaLabel: 'Tickets for vetted community members only',
       unitAmountCents: null,
       totalAmountCents: null,
     });
@@ -416,26 +417,66 @@ describe('vetted-only tiers', () => {
     ).toBe('vetted_only');
   });
 
-  it('keeps the open price when the locked tier is gone too', () => {
+  // With no locked tier on sale, the unlocked tiers alone follow the rules
+  // from before tier visibility: the first on-sale tier stays the headline.
+  it('keeps the first unlocked on-sale tier when the locked tier is sold out too', () => {
     expect(
       getBuyerPricingSummary({
         ticketTiers: [open, members],
         soldOutTierIds: ['open', 'members'],
         lockedTierIds: ['members'],
       }),
-    ).toMatchObject({kind: 'fixed', primaryText: '$25'});
+    ).toMatchObject({
+      kind: 'fixed',
+      primaryText: '$25',
+      secondaryText: undefined,
+      unitAmountCents: 2500,
+    });
   });
 
-  it('says sales ended on the open price when every tier is stopped', () => {
+  it('keeps the unlocked price with sales ended when every tier is stopped', () => {
     expect(
       getBuyerPricingSummary({
         ticketTiers: [
-          {...open, salesStopped: true},
           {...members, salesStopped: true},
+          {...open, salesStopped: true},
         ],
         lockedTierIds: ['members'],
       }),
-    ).toMatchObject({primaryText: '$25', secondaryText: 'sales ended'});
+    ).toMatchObject({
+      kind: 'fixed',
+      primaryText: '$25',
+      secondaryText: 'sales ended',
+      ariaLabel: '$25 ticket price, sales ended',
+      unitAmountCents: 2500,
+    });
+  });
+
+  it('says vetted only when every tier is locked and none is on sale', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members],
+        soldOutTierIds: ['members'],
+        lockedTierIds: ['members'],
+      }).kind,
+    ).toBe('vetted_only');
+  });
+
+  it('marks only the kinds with nothing to buy', () => {
+    expect([...NOTHING_TO_BUY_PRICING_KINDS].sort()).toEqual([
+      'none_on_sale',
+      'vetted_only',
+    ]);
+  });
+
+  it('says vetted only on resale when every tier is locked', () => {
+    expect(
+      getBuyerPricingSummary({
+        ticketTiers: [members],
+        lockedTierIds: ['members'],
+        isResale: true,
+      }).kind,
+    ).toBe('vetted_only');
   });
 
   it('prices resale from a tier the viewer can buy', () => {
@@ -473,10 +514,10 @@ describe('getVettedOnlyTicketTierIds', () => {
     ]);
   });
 
-  it('lists only private tiers on a public_viewable event', () => {
-    expect(getVettedOnlyTicketTierIds('public_viewable', tiers)).toEqual([
-      'secret',
-    ]);
+  // The event itself gates buying, so its cards look as they did before
+  // tier visibility existed: no tier is singled out as locked.
+  it('lists nothing on a public_viewable event', () => {
+    expect(getVettedOnlyTicketTierIds('public_viewable', tiers)).toEqual([]);
   });
 
   it('lists nothing on a private event', () => {
