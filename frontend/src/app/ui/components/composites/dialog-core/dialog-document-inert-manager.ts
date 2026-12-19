@@ -22,6 +22,14 @@ export class BraDialogDocumentInertManager {
       return noopFn;
     }
 
+    // Capture the trigger before setting `inert` on `<app-root>`, which blurs
+    // any focused descendant and would otherwise make CdkTrapFocus remember `body`.
+    const previousActiveElement =
+      this.document.activeElement instanceof HTMLElement &&
+      this.document.activeElement !== this.document.body
+        ? this.document.activeElement
+        : null;
+
     this.activeModalCount += 1;
 
     if (this.activeModalCount === 1) {
@@ -39,6 +47,17 @@ export class BraDialogDocumentInertManager {
 
       if (this.activeModalCount === 0) {
         this.restoreInert();
+      }
+
+      const currentActive = this.document.activeElement;
+      if (
+        previousActiveElement &&
+        previousActiveElement.isConnected &&
+        (currentActive === null ||
+          currentActive === this.document.body ||
+          !currentActive.isConnected)
+      ) {
+        previousActiveElement.focus();
       }
     };
   }
