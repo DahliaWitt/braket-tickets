@@ -76,13 +76,17 @@ export {
 } from './access/purchase';
 export {
   canPurchaseTicketTier,
+  getResaleOpenByVettedStatus,
   getTicketTierAccess,
+  isEventSoldOutForCaller,
+  isResaleOpenForCaller,
   listLockedTicketTierIds,
   listTicketTiersForHolder,
   listTicketTiersVisibleToAnonymous,
   listTicketTiersVisibleToUser,
   resolveEventTicketTierAccess,
   type EventTicketTierAccess,
+  type RemainingInTiers,
   type TicketTierAccess,
   type TicketTierPurchaseDecision,
 } from './access/ticket_tiers';

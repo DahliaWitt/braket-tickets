@@ -2,6 +2,7 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {
   canViewEvent,
+  isEventSoldOutForCaller,
   listTicketTiersVisibleToAnonymous,
 } from '../../lib/access';
 import {calculateEventInventory} from '../../lib/inventory';
@@ -60,7 +61,10 @@ export async function loadCanonicalListAvailability(
         event._id,
         {
           soldCount: inventory.soldCount,
-          isSoldOut: inventory.remainingInTiers(isVisible) === 0,
+          isSoldOut: isEventSoldOutForCaller(
+            {isVisible},
+            inventory.remainingInTiers,
+          ),
           soldOutTierIds: inventory.soldOutTierIds.filter(isVisible),
         },
       ] as const;

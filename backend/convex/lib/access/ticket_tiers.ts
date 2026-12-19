@@ -153,8 +153,8 @@ export interface EventTicketTierAccess {
 function buildEventTicketTierAccess(
   event: Doc<'events'>,
   vettedAccess: PurchaseAccess | null,
+  vetted: boolean = vettedAccess?.allowed === true,
 ): EventTicketTierAccess {
-  const vetted = vettedAccess?.allowed === true;
   const tiers = resolveEventTicketTiers(event).map((tier) => ({
     tier,
     access: getTicketTierAccess(event, tier, vetted),
@@ -304,4 +304,65 @@ export async function canPurchaseTicketTier(
   return getTicketTierAccess(event, tier, false) === 'hidden'
     ? {kind: 'unavailable'}
     : {kind: 'locked'};
+}
+
+/**
+ * Primary stock left in the tiers `includeTier` accepts, under the rules of
+ * `getRemainingPrimaryInventory` (see `EventInventory.remainingInTiers`).
+ */
+export type RemainingInTiers = (
+  includeTier: (tierId: TicketTierId) => boolean,
+) => number;
+
+/**
+ * Whether the event is sold out for this caller: no primary stock is left in
+ * any tier they can see, buyable or locked. Hidden tiers do not count, so a
+ * caller who cannot see a tier gets the answer they would get if it did not
+ * exist. A caller who sees every tier gets the event-wide answer.
+ */
+export function isEventSoldOutForCaller(
+  tierAccess: Pick<EventTicketTierAccess, 'isVisible'>,
+  remainingInTiers: RemainingInTiers,
+): boolean {
+  return remainingInTiers((tierId) => tierAccess.isVisible(tierId)) === 0;
+}
+
+/**
+ * Whether resale is open to this caller for a listed ticket: the event is sold
+ * out for them and they may buy the ticket's tier. Without a tier (an alert
+ * job scheduled before listings passed one), they must be able to buy every
+ * tier. The event gate (`canPurchaseEvent`) is checked separately.
+ */
+export function isResaleOpenForCaller(
+  tierAccess: EventTicketTierAccess,
+  remainingInTiers: RemainingInTiers,
+  tierId: TicketTierId | undefined,
+): boolean {
+  const canBuyListedTier =
+    tierId === undefined
+      ? tierAccess.tiers.every((entry) => entry.access === 'buyable')
+      : tierAccess.isBuyable(tierId);
+  return (
+    canBuyListedTier && isEventSoldOutForCaller(tierAccess, remainingInTiers)
+  );
+}
+
+/**
+ * `isResaleOpenForCaller` for a vetted and for an unvetted buyer, from the
+ * event alone, with no lookups. When the two agree, every buyer past the event
+ * gate gets the same answer and nobody's vetted status needs resolving; only
+ * when they differ does the answer depend on who the buyer is.
+ */
+export function getResaleOpenByVettedStatus(
+  event: Doc<'events'>,
+  remainingInTiers: RemainingInTiers,
+  tierId: TicketTierId | undefined,
+): {vetted: boolean; unvetted: boolean} {
+  const openFor = (vetted: boolean) =>
+    isResaleOpenForCaller(
+      buildEventTicketTierAccess(event, null, vetted),
+      remainingInTiers,
+      tierId,
+    );
+  return {vetted: openFor(true), unvetted: openFor(false)};
 }

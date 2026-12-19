@@ -1,10 +1,11 @@
-import type {Doc, Id} from '../../_generated/dataModel';
+import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {resaleAvailableTemplate} from '../../email/templates';
 import {
   canPurchaseEventForUser,
+  getResaleOpenByVettedStatus,
+  isResaleOpenForCaller,
   resolveEventTicketTierAccess,
-  type PurchaseAccess,
 } from '../../lib/access';
 import type {TicketTierId} from '../validators/ticketing';
 import {calculateEventInventory} from '../../lib/inventory';
@@ -27,26 +28,15 @@ type ResaleNotificationMutationCtx = MutationCtx;
 const NOTIFICATION_COOLDOWN_MS = 60 * 60 * 1000;
 
 /**
- * Whether a subscriber may buy the listed ticket's tier. Without a tier (a job
- * scheduled before listings passed one), only callers who may buy every tier
- * qualify, so nobody hears about a ticket they cannot buy.
+ * Alerts a subscriber only when resale checkout would open for them: the
+ * event is sold out for them (no primary stock in any tier they can see) and
+ * they may buy the listed ticket's tier (every tier, for a job scheduled
+ * without one). Both depend only on whether the subscriber is vetted, so the
+ * answer is first worked out for a vetted and an unvetted subscriber with no
+ * lookups. A subscriber's vetted status is resolved only when those two
+ * answers differ; ordinary events, and listings in a tier anyone can buy on an
+ * event sold out for everyone, cost no lookup beyond the event gate.
  */
-async function canSubscriberBuyListedTier(
-  ctx: ResaleNotificationMutationCtx,
-  userId: Id<'users'>,
-  event: Doc<'events'>,
-  eventAccess: PurchaseAccess,
-  tier: TicketTierId | undefined,
-): Promise<boolean> {
-  const tierAccess = await resolveEventTicketTierAccess(ctx, userId, event, {
-    eventPurchaseAccess: eventAccess,
-  });
-  if (tier !== undefined) {
-    return tierAccess.isBuyable(tier);
-  }
-  return tierAccess.tiers.every((entry) => entry.access === 'buyable');
-}
-
 export async function notifySubscribersForListedTicketState(
   ctx: ResaleNotificationMutationCtx,
   args: {
@@ -61,11 +51,18 @@ export async function notifySubscribersForListedTicketState(
   const salesStatus = event.ticketSalesStatus ?? 'active';
   if (salesStatus !== 'active' || hasEventEnded(event)) return 0;
 
-  const {remaining: remainingTickets} = await calculateEventInventory(
+  const {remainingInTiers} = await calculateEventInventory(
     ctx.db,
     args.eventId,
   );
-  if (remainingTickets > 0) return 0;
+  const openByVettedStatus = getResaleOpenByVettedStatus(
+    event,
+    remainingInTiers,
+    args.tier,
+  );
+  if (!openByVettedStatus.vetted && !openByVettedStatus.unvetted) return 0;
+  const dependsOnVettedStatus =
+    openByVettedStatus.vetted !== openByVettedStatus.unvetted;
 
   const hasListedTickets = await ctx.db
     .query('resale_listings')
@@ -111,15 +108,17 @@ export async function notifySubscribersForListedTicketState(
         await ctx.db.delete('resale_notifications', subscription._id);
         return 0;
       }
-      // Keep the subscription: a later listing may be in a tier they can buy.
+      // Keep the subscription when resale is not open to them for this
+      // listing: a later listing, or a later sell-out, may change that.
       if (
-        !(await canSubscriberBuyListedTier(
-          ctx,
-          subscription.userId,
-          event,
-          access,
+        dependsOnVettedStatus &&
+        !isResaleOpenForCaller(
+          await resolveEventTicketTierAccess(ctx, subscription.userId, event, {
+            eventPurchaseAccess: access,
+          }),
+          remainingInTiers,
           args.tier,
-        ))
+        )
       ) {
         return 0;
       }
