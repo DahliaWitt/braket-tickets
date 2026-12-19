@@ -121,6 +121,7 @@ describe('throwNotFound', () => {
   it('throws structured NOT_FOUND data with the resource name', () => {
     try {
       throwNotFound('Ticket');
+      throw new Error('Expected throwNotFound to throw');
     } catch (e) {
       expect((e as Error).message).toContain('Ticket not found');
       expect(

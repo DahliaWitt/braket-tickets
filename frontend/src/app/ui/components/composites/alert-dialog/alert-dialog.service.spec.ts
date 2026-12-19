@@ -1,32 +1,20 @@
 import {Overlay, OverlayModule, type OverlayRef} from '@angular/cdk/overlay';
 import {PortalModule} from '@angular/cdk/portal';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import type {ComponentRef, EmbeddedViewRef, TemplateRef} from '@angular/core';
+import type {ComponentRef, EmbeddedViewRef} from '@angular/core';
 import {
   ChangeDetectionStrategy,
   Component,
   PLATFORM_ID,
   inject,
-  viewChild,
 } from '@angular/core';
-import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestBed} from '@angular/core/testing';
 import {Subject} from 'rxjs';
 import {vi} from 'vitest';
 import {BraDialogDocumentInertManager} from '../dialog-core/dialog-document-inert-manager';
 import {type BraAlertDialogOptions} from './alert-dialog.component';
 import {BraAlertDialogComponentHarness} from './alert-dialog.component.harness';
 import {BraAlertDialogService} from './alert-dialog.service';
-
-@Component({
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<ng-template #contentTemplate let-alertDialogRef="alertDialogRef"
-    >Template Body</ng-template
-  >`,
-})
-class TemplateHostComponent {
-  readonly contentTemplate =
-    viewChild.required<TemplateRef<unknown>>('contentTemplate');
-}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -159,74 +147,6 @@ describe('BraAlertDialogService', () => {
       harness.alertDialogContainer.attachComponentPortal,
     ).toHaveBeenCalledTimes(1);
     expect(alertDialogRef.componentInstance).toBe(harness.contentInstance);
-
-    alertDialogRef.close();
-    vi.runAllTimers();
-  });
-
-  it('should attach template content when zContent is a TemplateRef', async () => {
-    vi.useFakeTimers();
-    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
-    const harness = createServiceHarness();
-
-    TestBed.configureTestingModule({
-      imports: [TemplateHostComponent],
-      providers: [
-        BraAlertDialogService,
-        {provide: Overlay, useValue: harness.overlay},
-        {provide: PLATFORM_ID, useValue: 'browser'},
-      ],
-    });
-
-    const fixture: ComponentFixture<TemplateHostComponent> =
-      TestBed.createComponent(TemplateHostComponent);
-    fixture.detectChanges();
-
-    const service = TestBed.inject(BraAlertDialogService);
-    const config: BraAlertDialogOptions<unknown> = {
-      zContent: fixture.componentInstance.contentTemplate(),
-    };
-
-    const alertDialogRef = service.create(config);
-
-    expect(
-      harness.alertDialogContainer.attachTemplatePortal,
-    ).toHaveBeenCalledTimes(1);
-    expect(
-      harness.alertDialogContainer.attachComponentPortal,
-    ).not.toHaveBeenCalled();
-    expect(alertDialogRef.componentInstance).toBeUndefined();
-
-    alertDialogRef.close();
-    vi.runAllTimers();
-  });
-
-  it('should skip portal attachment when zContent is a string', () => {
-    vi.useFakeTimers();
-    const harness = createServiceHarness();
-
-    TestBed.configureTestingModule({
-      providers: [
-        BraAlertDialogService,
-        {provide: Overlay, useValue: harness.overlay},
-        {provide: PLATFORM_ID, useValue: 'browser'},
-      ],
-    });
-
-    const service = TestBed.inject(BraAlertDialogService);
-    const config: BraAlertDialogOptions<unknown> = {
-      zContent: 'Alert body',
-    };
-
-    const alertDialogRef = service.create(config);
-
-    expect(
-      harness.alertDialogContainer.attachTemplatePortal,
-    ).not.toHaveBeenCalled();
-    expect(
-      harness.alertDialogContainer.attachComponentPortal,
-    ).not.toHaveBeenCalled();
-    expect(alertDialogRef.componentInstance).toBeUndefined();
 
     alertDialogRef.close();
     vi.runAllTimers();

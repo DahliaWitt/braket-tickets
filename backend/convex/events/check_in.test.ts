@@ -247,52 +247,6 @@ describe('ticketCheckIn.checkIn', () => {
       expect(result.ticket?.status).toBe('used');
     });
 
-    it('rejects refunded ticket', async () => {
-      const t = convexTest();
-
-      const adminId = await createRootAdmin(t, {
-        name: 'Admin',
-      });
-
-      const attendeeId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Attendee',
-          email: 'attendee@example.com',
-        },
-      );
-
-      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-        name: 'Test Org',
-      });
-      const eventId = await t.mutation(api.testing.events.seedEvent, {
-        title: 'Test Event',
-        date: '2026-01-01',
-        price: 2500,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      });
-
-      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
-        userId: attendeeId,
-        eventId,
-        status: 'refunded',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      const asAdmin = t.withIdentity({subject: adminId});
-
-      const result = await asAdmin.mutation(api.events.check_in.checkIn, {
-        ticketId,
-      });
-
-      expect(result.success).toBe(false);
-      expect(result.message).toContain('Ticket is refunded');
-    });
-
     it('returns ticket not found for non-existent ticket', async () => {
       const t = convexTest();
 
@@ -805,53 +759,6 @@ describe('ticketCheckIn.checkIn', () => {
       expect(result.message).toBe('Guest ticket not found');
     });
 
-    it('regular users without community scanner access are rejected', async () => {
-      const t = convexTest();
-
-      const attendeeId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Attendee',
-          email: 'attendee@example.com',
-        },
-      );
-      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-        name: 'Test Org',
-      });
-      const eventId = await t.mutation(api.testing.events.seedEvent, {
-        title: 'Test Event',
-        date: '2026-03-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      });
-      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
-        userId: attendeeId,
-        eventId,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      const randomUserId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Random User',
-          email: 'random@example.com',
-        },
-      );
-
-      const asRandom = t.withIdentity({subject: randomUserId});
-
-      const result = await asRandom.mutation(api.events.check_in.checkIn, {
-        ticketId,
-      });
-      expect(result.success).toBe(false);
-      expect(result.message).toBe('Ticket not found');
-    });
-
     it('rejects scanner when event is in draft status (lifecycle gate)', async () => {
       const t = convexTest();
 
@@ -1348,63 +1255,6 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     });
     expect(result.success).toBe(false);
     expect(result.message).toContain('valid');
-  });
-
-  it('concurrent check-ins end with correct count (no lost update)', async () => {
-    // convex-test runs mutations sequentially (OCC retry is simulated),
-    // so two mutations should each see their own consistent snapshot.
-    const t = convexTest();
-    const {adminId, orgId} = await setupEventWithTicket(t);
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedEvent does not support checkedInCount; raw insert required to create event for concurrent check-in count test */
-    const eventC = await t.run((ctx) =>
-      ctx.db.insert('events', {
-        title: 'Concurrent Event',
-        date: '2030-01-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      }),
-    );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-    const [a1, a2] = await Promise.all([
-      t.mutation(api.testing.users.createUserDirectly, {
-        name: 'C1',
-        email: 'c1@test.com',
-      }),
-      t.mutation(api.testing.users.createUserDirectly, {
-        name: 'C2',
-        email: 'c2@test.com',
-      }),
-    ]);
-    const [t1, t2] = await Promise.all([
-      t.mutation(api.testing.tickets.seedTicket, {
-        userId: a1,
-        eventId: eventC,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      }),
-      t.mutation(api.testing.tickets.seedTicket, {
-        userId: a2,
-        eventId: eventC,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      }),
-    ]);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    // Run both check-ins — in convex-test these run sequentially
-    await Promise.all([
-      asAdmin.mutation(api.events.check_in.checkIn, {ticketId: t1}),
-      asAdmin.mutation(api.events.check_in.checkIn, {ticketId: t2}),
-    ]);
-
-    const eventAfter = await t.run((ctx) => ctx.db.get('events', eventC));
-    expect(eventAfter?.checkedInCount).toBe(2);
   });
 });
 

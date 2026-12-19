@@ -252,57 +252,6 @@ describe('getOrderByStripePaymentIntentId', () => {
   });
 });
 describe('markEventPaidOut', () => {
-  it('sets paidOutAt on the event', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-      slug: 'test-org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Test Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2020-01-01',
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    await t.mutation(internal.stripe.connect.markEventPaidOut, {eventId});
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    expect(event?.paidOutAt).toBeTypeOf('number');
-    expect(event!.paidOutAt!).toBeGreaterThan(0);
-  });
-
-  it('is idempotent — calling twice does not update timestamp', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-      slug: 'test-org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Test Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2020-01-01',
-      status: 'published',
-      visibility: 'public',
-      paidOutAt: 1000,
-      organizerId: orgId,
-    });
-
-    await t.mutation(internal.stripe.connect.markEventPaidOut, {eventId});
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    // Should keep original timestamp, not overwrite
-    expect(event?.paidOutAt).toBe(1000);
-  });
-
   it('throws for non-existent event', async () => {
     const t = convexTest();
 

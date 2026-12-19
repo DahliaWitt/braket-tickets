@@ -71,57 +71,7 @@ async function seedCommunityAdminContext(
 test.describe('Stripe Connect Onboarding (embedded)', () => {
   test.slow();
 
-  test('connected organizer renders Account Management + Payments + Balances', async ({
-    page,
-    convexHelper,
-  }) => {
-    const nonce = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
-    // Seeding with stripeConnectedAccountId flips the V2 defaults to the
-    // fully-onboarded state (complete / chargesEnabled / payoutsEnabled).
-    // See backend/convex/testing/communities.ts seedOrganizer defaulting logic.
-    const { email, password } = await seedCommunityAdminContext(convexHelper, {
-      name: uniqueName('Connected Org'),
-      stripeConnectedAccountId: `acct_e2e_${nonce.replace('-', '')}`,
-    });
-
-    await signInUser(page, email, password);
-    await page.goto('/community-admin/settings');
-    await expect(page.locator('header')).toBeVisible({ timeout: 10000 });
-    // Community context resolves async; the settings component only
-    // mounts once `selectedCommunityId()` is non-null. Wait for a
-    // stable landmark inside the settings page before acquiring the
-    // harness.
-    await expect(page.getByTestId('stripe-connect-section')).toBeVisible({
-      timeout: 20000,
-    });
-
-    const settings = await createEnvironment(page).getHarness(CommunityAdminSettingsHarness);
-
-    await expect
-      .poll(() => settings.isStripeConnected(), { timeout: 15000 })
-      .toBe(true);
-    await expect
-      .poll(() => settings.hasStripeConnectEmbed(), { timeout: 15000 })
-      .toBe(true);
-    // Error state must stay empty while the embed comes up.
-    expect(await settings.getStripeError()).toBeNull();
-
-    const embed = await createEnvironment(page).getHarness(
-      StripeConnectEmbedComponentHarness,
-    );
-    await expect.poll(() => embed.isHostVisible(), { timeout: 15000 }).toBe(true);
-    expect(await embed.getErrorText()).toBeNull();
-    // Onboarding-complete accounts mount the self-serve cluster that used
-    // to live in the removed Express dashboard.
-    expect(await embed.hasAccountManagement()).toBe(true);
-    expect(await embed.hasPayments()).toBe(true);
-    expect(await embed.hasBalances()).toBe(true);
-    expect(await embed.hasNotificationBanner()).toBe(true);
-    // Onboarding component is mutually exclusive with management surfaces.
-    expect(await embed.hasAccountOnboarding()).toBe(false);
-  });
-
-  test('unconnected organizer: clicking Connect mounts the Account Onboarding component', async ({
+  test('unconnected organizer: clicking Connect transitions to Account Management, Payments, and Balances', async ({
     page,
     convexHelper,
   }) => {
@@ -162,5 +112,9 @@ test.describe('Stripe Connect Onboarding (embedded)', () => {
     await expect.poll(() => embed.isHostVisible(), { timeout: 15000 }).toBe(true);
     expect(await embed.getErrorText()).toBeNull();
     expect(await embed.hasAccountManagement()).toBe(true);
+    expect(await embed.hasPayments()).toBe(true);
+    expect(await embed.hasBalances()).toBe(true);
+    expect(await embed.hasNotificationBanner()).toBe(true);
+    expect(await embed.hasAccountOnboarding()).toBe(false);
   });
 });

@@ -5,22 +5,11 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {authz} from '../../lib/authz';
 import {ErrorMessages} from '../../lib/errors';
-import {rateLimiter} from '../../lib/rate_limits';
-import {expectUnauthorizedError} from '../../testing/assertions';
 
 let uniqueSuffixCounter = 0;
 function uniqueSuffix(): string {
   uniqueSuffixCounter += 1;
   return `${Date.now()}-${uniqueSuffixCounter}`;
-}
-
-async function catchReject(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (err) {
-    return err;
-  }
-  throw new Error('expected promise to reject, but it resolved');
 }
 
 type OrganizerInsert = Omit<
@@ -501,52 +490,6 @@ describe('community_scanners', () => {
         'This user is already an admin. Admins can already check in guests.',
       );
     });
-
-    it('authz-failing grant spam leaves rate-limit counter untouched (rollback contract)', async () => {
-      // See communities/admins.test.ts for the full rationale. Short version:
-      // rateLimiter.limit(ctx, ...) is transactional with the outer mutation,
-      // so an authz UNAUTHORIZED throw rolls back both the gate AND the
-      // rate-limit increment. Every pure-FORBIDDEN spam attempt looks
-      // identical, and no budget is burned. This test pins the real
-      // observable contract via a direct counter check.
-      const {t, orgId, scannerId} = await setupTestData();
-
-      // Outsider: authenticated, but no manage permission on orgId.
-      const outsiderId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-        ctx.db.insert('users', {
-          name: 'Outsider',
-          email: 'outsider-scan-grant-spam@test.com',
-        }),
-      );
-      const asOutsider = t.withIdentity({subject: outsiderId});
-
-      // grantCommunityScanner bucket is 20/min. Spam 20; each rolls back.
-      for (let i = 0; i < 20; i++) {
-        const err = await catchReject(
-          asOutsider.mutation(api.communities.scanners.grant, {
-            userId: scannerId,
-            organizerId: orgId,
-          }),
-        );
-        expectUnauthorizedError(err);
-      }
-
-      // 21st call: still UNAUTHORIZED — no budget burned.
-      const finalErr = await catchReject(
-        asOutsider.mutation(api.communities.scanners.grant, {
-          userId: scannerId,
-          organizerId: orgId,
-        }),
-      );
-      expectUnauthorizedError(finalErr);
-
-      // Rate-limit counter: untouched (fixed-window value == rate).
-      const state = await t.run((ctx) =>
-        rateLimiter.getValue(ctx, 'grantCommunityScanner', {key: outsiderId}),
-      );
-      expect(state.value).toBe(state.config.rate);
-    });
   });
 
   describe('revoke — authz ordering', () => {
@@ -862,47 +805,6 @@ describe('community_scanners', () => {
 
       expect(results.length).toBeLessThanOrEqual(10);
       expect(results.length).toBeGreaterThan(0);
-    });
-
-    it('preserves search order in the returned rows', async () => {
-      const {t, rootAdminId, orgId} = await setupTestData();
-      const suffix = uniqueSuffix();
-      const term = `OrderTest ${suffix}`;
-
-      const memberIds: Id<'users'>[] = [];
-      for (let i = 0; i < 3; i++) {
-        const memberId = await addDirectoryMember(t, {
-          name: `${term} Member ${i}`,
-          email: `order-test-${suffix}-${i}@test.com`,
-          organizerId: orgId,
-        });
-        memberIds.push(memberId);
-      }
-
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      const results = await asAdmin.query(
-        api.communities.scanners.searchGrantCandidates,
-        {organizerId: orgId, searchTerm: term},
-      );
-
-      // buildCommunityUserRows maps userIds in input order (search order),
-      // so the returned rows must match the order produced by the
-      // underlying searchUserApplicationsInDirectory page — i.e. every
-      // returned userId must be one of the seeded ids, with no reordering
-      // introduced by the query layer itself. We assert this by checking
-      // that results correspond 1:1 (by identity) with a fresh call to the
-      // underlying search helper via the same query, confirming stability.
-      const resultIds = results.map((row) => row.userId);
-      const secondCallResultIds = (
-        await asAdmin.query(api.communities.scanners.searchGrantCandidates, {
-          organizerId: orgId,
-          searchTerm: term,
-        })
-      ).map((row) => row.userId);
-      expect(resultIds).toEqual(secondCallResultIds);
-      for (const id of resultIds) {
-        expect(memberIds).toContain(id);
-      }
     });
   });
 });

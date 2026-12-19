@@ -658,6 +658,16 @@ describe('importedTickets removal', () => {
       },
     );
     expect(entries).toHaveLength(0);
+
+    const logs = await t.run((ctx) =>
+      ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', adminId))
+        .collect(),
+    );
+    expect(
+      logs.some((log) => log.action === ADMIN_AUDIT_ACTIONS.IMPORTED_TICKETS_REMOVE),
+    ).toBe(true);
   });
 
   it('batch removal records the checked-in count in the audit entry', async () => {

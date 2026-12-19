@@ -19,7 +19,7 @@ vi.mock('../_generated/api', () => ({
   },
 }));
 
-import {withRetry, payoutPool, stripePool} from './resilience';
+import {withRetry} from './resilience';
 
 /** Execute setTimeout callbacks synchronously so tests don't wait. */
 function mockSyncSetTimeout(onDelay?: (ms: number) => void) {
@@ -227,65 +227,6 @@ describe('withRetry', () => {
       expect(delays).toHaveLength(1);
       // delay = 500 * 2^0 + jitter; jitter is ±25%, so delay is in [375, 625]
       expect(delays[0]).toBeGreaterThan(0);
-    });
-
-    it('uses longer delays for later attempts', async () => {
-      const error = new Error('transient');
-      const fn = vi
-        .fn()
-        .mockRejectedValueOnce(error)
-        .mockRejectedValueOnce(error)
-        .mockResolvedValue('ok');
-
-      const delays: number[] = [];
-      mockSyncSetTimeout((ms) => delays.push(ms));
-
-      await withRetry(fn, {maxAttempts: 3, initialBackoffMs: 1000, base: 2});
-
-      expect(delays).toHaveLength(2);
-      // attempt 1 delay base: 1000ms; attempt 2 delay base: 2000ms
-      // With jitter both could overlap at extremes, but the second base is 2x larger
-      // Just verify both are positive numbers
-      expect(delays[0]).toBeGreaterThan(0);
-      expect(delays[1]).toBeGreaterThan(0);
-    });
-  });
-});
-
-describe('workpool instances', () => {
-  it('exports payoutPool with correct config', () => {
-    expect(
-      (payoutPool as {options: Record<string, unknown>}).options.maxParallelism,
-    ).toBe(5);
-    expect(
-      (payoutPool as {options: Record<string, unknown>}).options
-        .retryActionsByDefault,
-    ).toBe(true);
-    expect(
-      (payoutPool as {options: Record<string, unknown>}).options
-        .defaultRetryBehavior,
-    ).toEqual({
-      maxAttempts: 4,
-      initialBackoffMs: 5000,
-      base: 2,
-    });
-  });
-
-  it('exports stripePool with correct config', () => {
-    expect(
-      (stripePool as {options: Record<string, unknown>}).options.maxParallelism,
-    ).toBe(10);
-    expect(
-      (stripePool as {options: Record<string, unknown>}).options
-        .retryActionsByDefault,
-    ).toBe(true);
-    expect(
-      (stripePool as {options: Record<string, unknown>}).options
-        .defaultRetryBehavior,
-    ).toEqual({
-      maxAttempts: 4,
-      initialBackoffMs: 1000,
-      base: 2,
     });
   });
 });

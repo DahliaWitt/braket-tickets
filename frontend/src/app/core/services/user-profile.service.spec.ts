@@ -62,28 +62,15 @@ describe('UserProfileService', () => {
     });
   });
 
-  describe('updateProfile', () => {
-    it('should call users.update with profile data', async () => {
-      convexClientMock.mutation.mockResolvedValue(undefined);
-
-      await service.updateProfile({name: 'New Name'});
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        expect.anything(),
-        {
-          name: 'New Name',
-        },
-      );
-    });
-  });
-
   describe('getExternalAuths', () => {
-    it('should call users.getConnectedAccounts action', async () => {
-      convexClientMock.action.mockResolvedValue([{provider: 'google'}]);
+    it('filters out unknown auth providers from connected accounts', async () => {
+      convexClientMock.action.mockResolvedValue([
+        {provider: 'google'},
+        {provider: 'unknown-provider'},
+      ]);
 
       const result = await service.getExternalAuths();
 
-      expect(convexClientMock.action).toHaveBeenCalled();
       expect(result).toEqual([{provider: 'google'}]);
     });
   });

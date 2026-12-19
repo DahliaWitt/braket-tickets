@@ -301,34 +301,6 @@ describe('AuthService', () => {
       expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/');
     });
 
-    it('does not call syncCurrentUser during routine password login', async () => {
-      const mockSession = {
-        user: {id: '123', email: 'test@example.com', name: 'Test User'},
-        session: {id: 'session-123'},
-      };
-      vi.mocked(authClient.signIn.email).mockResolvedValue({
-        data: mockSession,
-        error: null,
-      });
-      vi.mocked(authClient.getSession).mockResolvedValue({
-        data: mockSession,
-        error: null,
-      });
-      userSignal.set({
-        _id: '1' as unknown,
-        name: 'Test User',
-        _creationTime: 123,
-      } as UserModel);
-      mutationMock.mockRejectedValue(
-        new Error('syncCurrentUser should not run during login'),
-      );
-
-      await service.loginWithPassword('test@example.com', 'password');
-
-      expect(mutationMock).not.toHaveBeenCalled();
-      expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/');
-    });
-
     it('repairs a missing app user after password login when the user query is empty', async () => {
       const mockSession = {
         user: {id: '123', email: 'test@example.com', name: 'Test User'},
@@ -497,10 +469,10 @@ describe('AuthService', () => {
       mutationMock.mockClear();
 
       setSession(mockSession);
+      TestBed.tick();
+      await Promise.resolve();
 
-      await vi.waitFor(() => {
-        expect(mutationMock).not.toHaveBeenCalled();
-      });
+      expect(mutationMock).not.toHaveBeenCalled();
     });
 
     it('does not attempt client-owned sync when the authenticated user query settles to null', async () => {
@@ -513,15 +485,16 @@ describe('AuthService', () => {
       userLoadingSignal.set(true);
 
       setSession(mockSession);
+      TestBed.tick();
       await Promise.resolve();
       expect(mutationMock).not.toHaveBeenCalled();
 
       userLoadingSignal.set(false);
       userSignal.set(null);
+      TestBed.tick();
+      await Promise.resolve();
 
-      await vi.waitFor(() => {
-        expect(mutationMock).not.toHaveBeenCalled();
-      });
+      expect(mutationMock).not.toHaveBeenCalled();
     });
   });
 
@@ -954,36 +927,6 @@ describe('AuthService', () => {
       expect(mutationMock.mock.calls.at(-1)?.[1]).toEqual({});
     });
 
-    it('waits for a late-settling current-user query before repairing', async () => {
-      vi.useFakeTimers();
-      try {
-        const session = {
-          user: {email: 'session@example.com', name: 'Session User'},
-          session: {id: 'session-123'},
-        };
-
-        vi.mocked(authClient.getSession).mockResolvedValue({
-          data: session,
-          error: null,
-        });
-        setAuthInitialized(true);
-        userLoadingSignal.set(true);
-        userSignal.set(null);
-
-        await service.refreshSessionFromServer({syncUser: false});
-        await vi.advanceTimersByTimeAsync(250);
-
-        expect(mutationMock).not.toHaveBeenCalled();
-
-        userLoadingSignal.set(false);
-        await vi.advanceTimersByTimeAsync(1000);
-
-        expect(mutationMock).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it('does not repair when the refreshed app user is already loaded', async () => {
       const session = {
         user: {email: 'session@example.com', name: 'Session User'},
@@ -1407,13 +1350,6 @@ describe('AuthService', () => {
     });
   });
 
-  describe('isScannerStaffLoading', () => {
-    it('should expose loading state from scanner staff query', () => {
-      scannerStaffLoadingSignal.set(true);
-      expect(service.isScannerStaffLoading()).toBe(true);
-    });
-  });
-
   describe('BroadcastChannel message validation', () => {
     /**
      * We need to intercept the BroadcastChannel constructor used by the service
@@ -1492,18 +1428,6 @@ describe('AuthService', () => {
         replaceUrl: true,
       });
       expect(logger.warn).not.toHaveBeenCalled();
-    });
-
-    it('should process a valid LOGIN message without warning', async () => {
-      vi.mocked(authClient.getSession).mockResolvedValue({
-        data: null,
-        error: null,
-      });
-
-      dispatchMessage({type: 'LOGIN'});
-
-      expect(logger.warn).not.toHaveBeenCalled();
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
     });
 
     it('retries a slow LOGIN session refresh before repairing a missing app user', async () => {

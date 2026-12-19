@@ -98,19 +98,6 @@ describe('tracedHttpAction — X-Request-ID header', () => {
     expect(response.headers.get('X-Request-ID')).toBe(incomingId);
   });
 
-  it('propagates incoming X-Request-ID via lowercase x-request-id', async () => {
-    const incomingId = 'lower-case-id-999';
-    const handler = tracedHttpAction(
-      async () => new Response('ok', {status: 200}),
-    );
-    const response = await invoke(
-      handler,
-      makeRequest('https://example.com/api/test', {'x-request-id': incomingId}),
-    );
-
-    expect(response.headers.get('X-Request-ID')).toBe(incomingId);
-  });
-
   it('passes requestId to the inner handler via trace context', async () => {
     const incomingId = 'handler-sees-this';
     let capturedRequestId: string | undefined;
@@ -277,7 +264,7 @@ describe('tracedHttpAction — logging', () => {
     );
   });
 
-  it('logs unhandled errors with ✗ prefix and re-throws', async () => {
+  it('logs unhandled errors with ✗ prefix and duration, skips end log, and re-throws', async () => {
     const boom = new Error('something exploded');
     const handler = tracedHttpAction(async () => {
       throw boom;
@@ -292,30 +279,8 @@ describe('tracedHttpAction — logging', () => {
       expect.stringContaining('✗ GET /api/explode'),
       boom,
     );
-  });
-
-  it('includes duration in unhandled error log', async () => {
-    const handler = tracedHttpAction(async () => {
-      throw new Error('boom');
-    });
-
-    await expect(
-      invoke(handler, makeRequest('https://example.com/api/explode')),
-    ).rejects.toThrow();
-
     const [, errorMsg] = mockLog.error.mock.calls[0] as [string, string];
     expect(errorMsg).toMatch(/\d+ms/);
-  });
-
-  it('does not log end when handler throws', async () => {
-    const handler = tracedHttpAction(async () => {
-      throw new Error('fail');
-    });
-
-    await expect(
-      invoke(handler, makeRequest('https://example.com/api/explode')),
-    ).rejects.toThrow();
-
     const endLogCall = mockLog.info.mock.calls.find(
       (args: unknown[]) =>
         typeof args[1] === 'string' && args[1].startsWith('←'),

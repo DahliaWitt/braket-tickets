@@ -707,6 +707,7 @@ describe('social auth public flows', () => {
       name: 'Social User',
       betterAuthUserId: 'ba-user-social',
       authEmailVerified: true,
+      socialSignupCompletionRequired: true,
     })) as Id<'users'>;
 
     const asUser = t.withIdentity({
@@ -715,13 +716,20 @@ describe('social auth public flows', () => {
       name: 'Social User',
     });
 
-    await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
-
     const setPasswordMock = vi.fn().mockResolvedValue({status: true});
     vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
       auth: {api: {setPassword: setPasswordMock}} as never,
       headers: new Headers(),
     });
+
+    await expect(
+      asUser.mutation(api.auth.public.setPassword, {
+        newPassword: 'sufficiently-long-password',
+      }),
+    ).rejects.toThrow();
+    expect(setPasswordMock).not.toHaveBeenCalled();
+
+    await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
 
     await asUser.mutation(api.auth.public.setPassword, {
       newPassword: 'sufficiently-long-password',

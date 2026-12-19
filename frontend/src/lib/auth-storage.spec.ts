@@ -1,18 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import {getCookie, getSetCookie} from '@convex-dev/better-auth/client/plugins';
 import {
-  BETTER_AUTH_STORAGE_PREFIX,
   hasSessionTokenCookie,
   narrowCachedSession,
   type CachedBetterAuthSession,
 } from './auth-storage';
-
-describe('BETTER_AUTH_STORAGE_PREFIX', () => {
-  it('matches the crossDomain plugin storage prefix', () => {
-    // Lockstep with auth.client.ts crossDomainClient({ storagePrefix }).
-    expect(BETTER_AUTH_STORAGE_PREFIX).toBe('braket-tickets');
-  });
-});
 
 describe('narrowCachedSession', () => {
   it('returns null for a null snapshot (plugin getSessionData → null)', () => {

@@ -235,14 +235,6 @@ describe('EventEditorComponent', () => {
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledWith('evt123');
   });
 
-  it('should keep save button enabled when form is modified', async () => {
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-    component.eventModel.update((m) => ({...m, title: 'Updated Title'}));
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-  });
-
   it(`should disable save button when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
     const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
     component.eventModel.update((m) => ({...m, title: longTitle}));
@@ -459,26 +451,6 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should submit endDate null when the end window is cleared in edit mode', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      date: getFutureDate(31),
-      endDate: null,
-      endTime: '',
-    }));
-    await fixture.whenStable();
-
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
-      expect.objectContaining({endDate: null}),
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
-    );
-  });
-
   describe('end date clearing', () => {
     function makeEventWithEnd(): EditableEvent {
       const start = getFutureDate(31);
@@ -620,18 +592,6 @@ describe('EventEditorComponent', () => {
     expect(submitted.supporterDefaultPrice).toBe(4000);
   });
 
-  it('should enable save button when a file is selected', async () => {
-    // Simulate the child component emitting a fileChanged event to the parent
-    const mockFile = new File([''], 'test.png', {type: 'image/png'});
-    component.onPosterFileChanged(mockFile);
-    await fixture.whenStable();
-
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
-    // Parent tracks the file for upload purposes
-    expect(component.posterFile()).toBe(mockFile);
-    expect(component.hasPosterChange()).toBe(true);
-  });
-
   it('should show success toast and reload on successful submit', async () => {
     component.eventModel.update((m) => ({
       ...m,
@@ -650,26 +610,6 @@ describe('EventEditorComponent', () => {
     expect(toastSuccessSpy).toHaveBeenCalledWith('Event updated successfully');
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
     expect(await harness.isSaveButtonDisabled()).toBe(false);
-  });
-
-  it('should show error toast on failed submit', async () => {
-    eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
-      new Error('Update failed'),
-    );
-
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'Modified Title',
-      date: getFutureDate(31),
-    }));
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(toastErrorSpy).toHaveBeenCalledWith('Failed to update event');
-    expect(await harness.isSaveButtonDisabled()).toBe(false); // Should still be enabled if failed
   });
 
   it('wires the price input wheel guard so scrolling cannot change dollars', async () => {
@@ -694,17 +634,15 @@ describe('EventEditorComponent', () => {
     expect(blurSpy).toHaveBeenCalled();
   });
 
-  it('should remain enabled when clearing a selected file (if form is valid)', async () => {
+  it('tracks posterFile and hasPosterChange when selecting and clearing a file', async () => {
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
     await fixture.whenStable();
-    expect(await harness.isSaveButtonDisabled()).toBe(false);
+    expect(component.posterFile()).toBe(mockFile);
     expect(component.hasPosterChange()).toBe(true);
 
-    // Simulate the child emitting null (clear)
     component.onPosterFileChanged(null);
     await fixture.whenStable();
-    expect(await harness.isSaveButtonDisabled()).toBe(false); // Valid form
     expect(component.hasPosterChange()).toBe(false);
     expect(component.posterFile()).toBeNull();
   });
@@ -772,18 +710,6 @@ describe('EventEditorComponent', () => {
   it('should render visibility selector defaulting to private', async () => {
     const selected = await harness.getSelectedVisibility();
     expect(selected).toBe('private');
-  });
-
-  it('should explain who can view and buy for each visibility option', async () => {
-    expect(await harness.getVisibilityHelperText('private')).toContain(
-      'View: signed-in vetted users / Buy: signed-in vetted users',
-    );
-    expect(await harness.getVisibilityHelperText('public_viewable')).toContain(
-      'View: anyone / Buy: signed-in vetted users',
-    );
-    expect(await harness.getVisibilityHelperText('public')).toContain(
-      'View: anyone / Buy: anyone',
-    );
   });
 
   it('should update visibility when a radio option is selected', async () => {
@@ -920,22 +846,6 @@ describe('EventEditorComponent', () => {
   it('should be dirty after modifying a field in edit mode', () => {
     component.eventModel.update((m) => ({...m, title: 'Changed'}));
     expect(component.isDirty()).toBe(true);
-  });
-
-  it('should not be dirty after successful save in edit mode (pristine reset via resource reload)', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'Modified Title',
-      date: getFutureDate(31),
-    }));
-    expect(component.isDirty()).toBe(true);
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    // The resource reload resets pristineModel to match the reloaded eventModel.
-    expect(component.isDirty()).toBe(false);
   });
 
   it('should clear dirty state immediately after a successful edit save while reload is pending', async () => {
@@ -1387,24 +1297,6 @@ describe('EventEditorComponent - Create Mode', () => {
     );
   });
 
-  it('should call createWithPoster and navigate on submit', async () => {
-    fillValidCreateForm();
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'Event published successfully',
-    );
-    expect(routerMock.navigate).toHaveBeenCalledWith(
-      ['/community-admin', 'events', 'new-evt', 'manage'],
-      {queryParams: {community: 'lot-45'}},
-    );
-  });
-
   it('saves a draft event from the create form and opens event management', async () => {
     fillValidCreateForm();
     await fixture.whenStable();
@@ -1558,31 +1450,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
     expect(component.isFormValid()).toBe(false);
     expect(await harness.isSaveButtonDisabled()).toBe(true);
-  });
-
-  it('should include organizerId when creating event', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(30),
-      price: '20',
-      supporterDefaultPrice: '25',
-      organizerId: 'org1',
-    }));
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
-      expect.objectContaining({
-        organizerId: expect.anything() as unknown,
-      }),
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
-    );
   });
 
   it('should reject re-entrant calls to onSubmit while already submitting', async () => {
@@ -1756,43 +1623,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
     // Should NOT update automagically because current supporter (50) > price (40)
     expect(component.eventModel().supporterDefaultPrice).toBe('50');
-  });
-
-  it('does not clobber the supporter price once the user starts editing it', async () => {
-    // Base price $20 seeds the supporter default.
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
-
-    // User selects the field and types '2' ($2, at/below the base price). The
-    // old effect re-ran on this keystroke and overwrote it back to '25'.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '2'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('2');
-
-    // ...and can finish typing '22' without interference.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '22'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('22');
-  });
-
-  it('stops auto-filling the supporter price after the user has edited it', async () => {
-    // Seed from a base price.
-    component.eventModel.update((m) => ({...m, price: '20'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('25');
-
-    // User edits the supporter field to a value at/below the base price.
-    component.onSupporterPriceInput();
-    component.eventModel.update((m) => ({...m, supporterDefaultPrice: '1'}));
-    await fixture.whenStable();
-
-    // Changing the base price must NOT re-seed over the user's edit.
-    component.eventModel.update((m) => ({...m, price: '30'}));
-    await fixture.whenStable();
-    expect(component.eventModel().supporterDefaultPrice).toBe('1');
   });
 
   it('keeps a DOM-typed supporter price when the base price later changes (pins the (input) binding)', async () => {

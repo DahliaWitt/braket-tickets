@@ -1184,33 +1184,7 @@ describe('guests.listByEvent', () => {
       ).rejects.toThrow('Unauthorized');
     });
 
-    it('allows root admin to list guests for a draft event (legacy root_admin flag)', async () => {
-      const t = convexTest();
-
-      const adminId = await setupAdmin(t);
-
-      const draftEventId = await seedEvent(t, {
-        title: 'Draft Event',
-        date: '2026-03-01',
-        price: 1000,
-        status: 'draft',
-      });
-
-      const asAdmin = t.withIdentity({subject: adminId});
-      await asAdmin.mutation(api.events.guests.add, {
-        eventId: draftEventId,
-        name: 'Admin Visible Guest',
-        type: 'guest',
-      });
-      const guests = await asAdmin.query(api.events.guests.listByEvent, {
-        eventId: draftEventId,
-      });
-
-      expect(guests.length).toBe(1);
-      expect(guests[0].name).toBe('Admin Visible Guest');
-    });
-
-    it('allows root admin to list guests for a draft event (modern RBAC roles)', async () => {
+    it('allows root admin to list guests for a draft event', async () => {
       const t = convexTest();
 
       const adminId = await setupAdmin(t);

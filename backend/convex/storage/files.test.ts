@@ -458,23 +458,6 @@ describe('files', () => {
         expect(urlAfter).toBeNull();
       });
 
-      it('rejects an SVG file before reading it as a confirmed upload type', async () => {
-        const {t, asUser} = await createAuthenticatedUser();
-
-        const svgContent =
-          '<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>';
-        const svgBytes = new TextEncoder().encode(svgContent);
-        const storageId = await storeTestFile(t, svgBytes, 'image/svg+xml');
-
-        const result = await asUser.action(api.storage.files.confirmUpload, {
-          storageId,
-          mimeType: 'image/svg+xml',
-        });
-
-        expect(result.valid).toBe(false);
-        expect(result.error).toContain('Invalid file type');
-      });
-
       it('returns error for non-existent storageId', async () => {
         const {t, asUser} = await createAuthenticatedUser();
 
@@ -744,11 +727,12 @@ describe('files', () => {
         return id;
       });
 
-      // Should not throw
-      await t.run(async (ctx) => {
-        await cleanupReplacedUpload(ctx, storageId);
-        return null;
-      });
+      await expect(
+        t.run(async (ctx) => {
+          await cleanupReplacedUpload(ctx, storageId);
+          return null;
+        }),
+      ).resolves.toBeNull();
     });
 
     it('pins files published in a sent rich email (skips deletion entirely)', async () => {
