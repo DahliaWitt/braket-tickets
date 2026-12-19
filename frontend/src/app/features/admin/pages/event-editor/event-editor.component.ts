@@ -45,6 +45,7 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {type BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {isDateDirty} from '@/features/admin/utils/event-date.utils';
 import {type Id} from '@convex/_generated/dataModel';
+import {type EditableEvent} from '@/core/models/event.types';
 import {
   EVENT_VISIBILITY,
   type EventVisibility,
@@ -89,14 +90,10 @@ import {
   resolveTicketTierDrafts,
   ticketTierDraftsEqual,
   toPreviewTicketTiers,
-  withSavedTicketTierIds,
   humanizeSaveError,
   eventSaveArgs,
 } from './event-editor.form-model';
 import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
-
-const RELOAD_NEEDED_MESSAGE =
-  'Saved, but the editor could not load the event back. Reload the page before saving again.';
 
 interface ResolvedCreateCommunityScope {
   id: Id<'organizers'>;
@@ -189,8 +186,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   readonly isCreateMode = computed(() => !this.id());
 
-  private async loadEditableEvent(id: string): Promise<LoadedEventState> {
-    const event = await this.eventsService.getOneForEdit(id);
+  private toLoadedState(event: EditableEvent): LoadedEventState {
     return {
       event,
       currentPosterUrl: event.poster
@@ -210,7 +206,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
     },
     loader: async ({params}): Promise<LoadedEventState> => {
       try {
-        return await this.loadEditableEvent(params.id);
+        return this.toLoadedState(
+          await this.eventsService.getOneForEdit(params.id),
+        );
       } catch (error) {
         logger.error('Error loading event', error);
         throw error;
@@ -466,25 +464,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
   });
 
   /**
-   * A save went through but the event could not be read back, so the editor
-   * lacks the ids of tiers that save created. Saving again would create them
-   * twice; it stays off until the page loads the event again.
-   */
-  private readonly reloadNeeded = linkedSignal({
-    source: this.editorSourceState,
-    computation: () => false,
-  });
-
-  /**
-   * Save buttons are unavailable while a save runs, the community scope is
-   * still resolving, or the page must reload. An invalid form keeps them
-   * enabled so pressing one shows what is wrong and opens it.
+   * Save buttons are unavailable while a save runs or the community scope is
+   * still resolving. An invalid form keeps them enabled so pressing one shows
+   * what is wrong and opens it.
    */
   readonly saveUnavailable = computed(
-    () =>
-      this.isSubmitting() ||
-      this.isCommunityScopeResolving() ||
-      this.reloadNeeded(),
+    () => this.isSubmitting() || this.isCommunityScopeResolving(),
   );
 
   isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
@@ -799,7 +784,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
    * says why and opens the first section with a problem.
    */
   private readyToSave(): boolean {
-    if (this.reloadNeeded()) return false;
     this.submitted.set(true);
     this.submitError.set(null);
 
@@ -843,6 +827,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
     void this.onSubmit('published', announcement);
   }
 
+  /**
+   * Saves the form. Editing stays locked (`isSubmitting`) from the snapshot
+   * below until the saved event is installed, so the save result can replace
+   * the form wholesale: it holds the ids this write gave new tiers.
+   */
   async onSubmit(
     targetStatus: 'draft' | 'published' = 'published',
     announcement?: PublishedEvent,
@@ -858,6 +847,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
     }
 
     this.isSubmitting.set(true);
+    const submittedId = this.id();
 
     // Create AbortController for upload cancellation on destroy or file change
     const abortController = new AbortController();
@@ -866,6 +856,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
       abortController.abort(),
     );
 
+    // The tier list as sent, for matching a tier the server names by index.
+    // Null when the save leaves the stored list (and its order) alone.
+    let sentTiers: TicketTierDraft[] | null = null;
     try {
       const formValue = this.eventModel();
       const date = formValue.date;
@@ -889,6 +882,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
       );
 
       if (this.isCreateMode()) {
+        sentTiers = tierDrafts;
         this.uploadProgress.set(0);
         const createdEventId = await this.eventsService.createWithPoster(
           {
@@ -908,19 +902,17 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.justSaved.set(true);
         await this.navigateToEventManagementAfterCreate(createdEventId);
       } else {
-        const savedId = this.event()!._id;
+        // The tier list is a full replacement keyed by tier id, so send it
+        // only when the organizer changed it. Resending an untouched list
+        // could undo tier edits saved elsewhere since this page loaded.
+        sentTiers = this.ticketTiersChanged() ? tierDrafts : null;
         this.uploadProgress.set(0);
-        await this.eventsService.updateWithPoster(
+        const saved = await this.eventsService.updateWithPoster(
           {
-            id: savedId,
+            id: this.event()!._id,
             ...baseArgs,
             ...clears,
-            // The tier list is a full replacement keyed by tier id, so send it
-            // only when the organizer changed it. Resending an untouched list
-            // could undo tier edits saved elsewhere since this page loaded.
-            ...(this.ticketTiersChanged()
-              ? {ticketTiers: resolvedTiers.tiers}
-              : {}),
+            ...(sentTiers ? {ticketTiers: resolvedTiers.tiers} : {}),
             organizerId: (formValue.organizerId || undefined) as
               Id<'organizers'> | undefined,
           },
@@ -928,9 +920,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
           (pct) => this.uploadProgress.set(pct),
           abortController.signal,
         );
-        // The update has committed. Cancelling the poster from here on must
-        // not abort the refresh below, which brings back the new tier ids.
-        this.uploadAbortController.set(null);
         toast.success(
           targetStatus === 'draft'
             ? 'Draft saved successfully'
@@ -938,29 +927,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
         );
         this.posterFile.set(null);
         this.hasPosterChange.set(false);
-        // The page may show another event by now; leave its state alone.
-        if (this.id() !== savedId) return;
-        this.pristineModel.set(formValue);
-        this.pristineTicketTiers.set(tierDrafts);
-        // Wait for the refreshed event (including server-minted tier ids and
-        // updated tier stats) before unlocking submit, so a rapid second save
-        // cannot re-submit new tiers without ids. A failed read is tried once
-        // more; if that fails too, saving stays off until the page reloads.
-        // Nothing applies once the page is destroyed or shows another event.
-        const stillShown = () =>
-          !abortController.signal.aborted && this.id() === savedId;
-        try {
-          const refreshed = await this.loadEditableEvent(savedId).catch(() =>
-            this.loadEditableEvent(savedId),
-          );
-          if (stillShown())
-            this.adoptSavedEvent(refreshed, formValue, tierDrafts);
-        } catch (reloadErr) {
-          logger.error('Error reloading event after save', reloadErr);
-          if (stillShown()) {
-            this.reloadNeeded.set(true);
-            this.submitError.set(RELOAD_NEEDED_MESSAGE);
-          }
+        // The page may be gone or show another event by now; leave it alone.
+        if (!this.destroyRef.destroyed && this.id() === submittedId) {
+          this.editEventResource.set(this.toLoadedState(saved));
         }
       }
     } catch (err) {
@@ -971,51 +940,27 @@ export class EventEditorComponent implements HasUnsavedChanges {
         return;
       }
       logger.error('Error saving event', err);
-      let message = this.isCreateMode()
-        ? 'Failed to create event'
-        : 'Failed to update event';
-      if (err instanceof ConvexError) {
-        const convexMessage = extractConvexErrorMessage(err);
-        if (convexMessage)
-          message = humanizeSaveError(convexMessage) ?? convexMessage;
-        this.restoreRefusedTierRemovals(err.data);
-        this.revealTierSaveError(err.data);
-      }
-      this.submitError.set(message);
+      const convexMessage =
+        err instanceof ConvexError ? extractConvexErrorMessage(err) : null;
+      const message = convexMessage
+        ? (humanizeSaveError(convexMessage) ?? convexMessage)
+        : submittedId === undefined
+          ? 'Failed to create event'
+          : 'Failed to update event';
       toast.error(message);
+      // The page may show another event by now; the error is not about it.
+      if (this.id() !== submittedId) return;
+      this.submitError.set(message);
+      if (err instanceof ConvexError) {
+        this.restoreRefusedTierRemovals(err.data);
+        this.revealTierSaveError(err.data, sentTiers);
+      }
     } finally {
       abortOnDestroy();
       this.uploadAbortController.set(null);
       this.isSubmitting.set(false);
       this.uploadProgress.set(null);
     }
-  }
-
-  /**
-   * Adopts the refreshed snapshot, keeping any edit made while the save ran:
-   * the details as typed, and the tier list with the ids the save minted.
-   * Tier edits are dropped only when the saved list no longer lines up with
-   * the submitted one (another session changed it), since new tiers sent
-   * again without ids would be created twice.
-   */
-  private adoptSavedEvent(
-    saved: LoadedEventState,
-    sentModel: EventFormModel,
-    sentTiers: TicketTierDraft[],
-  ): void {
-    const liveModel = this.eventModel();
-    const liveTiers = this.ticketTiers();
-    const endDayShown = this.endDayShown();
-    const keptTiers =
-      liveTiers === sentTiers
-        ? null
-        : withSavedTicketTierIds(liveTiers, sentTiers, saved.ticketTiers);
-    this.editEventResource.set(saved);
-    if (liveModel !== sentModel) {
-      this.eventModel.set(liveModel);
-      if (endDayShown) this.endDayRevealed.set(true);
-    }
-    if (keptTiers) this.ticketTiers.set(keptTiers);
   }
 
   /**
@@ -1036,16 +981,23 @@ export class EventEditorComponent implements HasUnsavedChanges {
   }
 
   /**
-   * A save error about the tier list opens tickets. When it names a tier,
-   * that tier's row opens, scrolls into view, and takes focus.
+   * A save error about the tier list opens tickets. When it names a tier by
+   * its index in the list the save sent, that tier's row opens, scrolls into
+   * view, and takes focus. A save that sent no tiers was checked against the
+   * stored list, whose order this page may not know, so only tickets opens.
    */
-  private revealTierSaveError(data: unknown): void {
+  private revealTierSaveError(
+    data: unknown,
+    sentTiers: readonly TicketTierDraft[] | null,
+  ): void {
     if (!isRecord(data) || data['field'] !== 'ticketTiers') return;
     this.openSection.set('tickets');
     const index = data['tierIndex'];
-    if (typeof index !== 'number' || index < 0) return;
-    const tier = this.ticketTiers().at(index);
-    if (tier) this.openTier(tier.key);
+    if (typeof index !== 'number' || index < 0 || !sentTiers) return;
+    const key = sentTiers.at(index)?.key;
+    if (key !== undefined && this.ticketTiers().some((t) => t.key === key)) {
+      this.openTier(key);
+    }
   }
 
   private async navigateToEventManagementAfterCreate(

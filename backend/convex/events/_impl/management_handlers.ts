@@ -32,6 +32,7 @@ import {
 } from '../../lib/access';
 import {
   throwInvalidState,
+  throwNotFound,
   throwUnauthenticated,
   throwUnauthorized,
 } from '../../lib/errors';
@@ -282,7 +283,14 @@ export async function getForEdit(
   args: {id: Id<'events'>},
 ): Promise<EventEditDetail> {
   const {event} = await resolveEditableEventForCaller(ctx, ctx.db, args.id);
+  return await loadEditableEventDetail(ctx, event);
+}
 
+/** The editor's view of an event: what `getForEdit` serves and `update` returns. */
+async function loadEditableEventDetail(
+  ctx: QueryCtx | MutationCtx,
+  event: Doc<'events'>,
+): Promise<EventEditDetail> {
   const [posterUrl, organizer, ticketTierStats] = await Promise.all([
     getPosterUrl(ctx, event.poster),
     ctx.db.get('organizers', event.organizerId),
@@ -403,10 +411,15 @@ export async function create(
   return eventId;
 }
 
+/**
+ * Applies an event update and returns the event as the editor sees it after
+ * the write, so the editor gets the ids this write gave new tiers from the
+ * write itself rather than from a later read another edit may have changed.
+ */
 export async function update(
   ctx: MutationCtx,
   args: UpdateEventInput & {id: Id<'events'>},
-): Promise<null> {
+): Promise<EventEditDetail> {
   const {userId, event} = await resolveEditableEventForCaller(
     ctx,
     ctx.db,
@@ -493,7 +506,7 @@ export async function update(
   }
   const hasPatch = Object.keys(patch).length > 0;
   if (!hasPatch && announcement === undefined) {
-    return null;
+    return await loadEditableEventDetail(ctx, event);
   }
   if (hasPatch) {
     await ctx.db.patch('events', id, patch);
@@ -576,7 +589,9 @@ export async function update(
       ...auditFields,
     },
   );
-  return null;
+  const updated = await ctx.db.get('events', id);
+  if (!updated) throwNotFound('Event');
+  return await loadEditableEventDetail(ctx, updated);
 }
 
 export async function remove(

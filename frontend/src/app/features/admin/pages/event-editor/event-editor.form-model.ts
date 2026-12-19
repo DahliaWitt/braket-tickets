@@ -422,32 +422,6 @@ export function ticketTierDraftsEqual(
   );
 }
 
-/**
- * The live tier list with the server ids a save minted for its new tiers,
- * for a list edited while that save ran. `saved` is what the server stored
- * for `submitted`, which keeps its order. Null when a new tier's id cannot be
- * matched because the two lists do not line up.
- */
-export function withSavedTicketTierIds(
-  live: readonly TicketTierDraft[],
-  submitted: readonly TicketTierDraft[],
-  saved: readonly TicketTierDraft[],
-): TicketTierDraft[] | null {
-  if (submitted.every((draft) => draft.id !== undefined)) return [...live];
-  if (saved.length !== submitted.length) return null;
-  const mintedIds = new Map<string, TicketTierId>();
-  for (const [index, draft] of submitted.entries()) {
-    const savedId = saved[index].id;
-    if (savedId === undefined) return null;
-    if (draft.id === undefined) mintedIds.set(draft.key, savedId);
-    else if (draft.id !== savedId) return null;
-  }
-  return live.map((draft) => {
-    const id = draft.id ?? mintedIds.get(draft.key);
-    return id === draft.id ? draft : {...draft, id};
-  });
-}
-
 /** The price input a pricing problem belongs to. */
 export type TicketTierPriceField = 'price' | 'min' | 'default' | 'max';
 

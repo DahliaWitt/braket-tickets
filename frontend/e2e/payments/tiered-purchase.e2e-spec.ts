@@ -304,7 +304,7 @@ test.describe('Tiered Purchase Flow', () => {
       page,
       convexHelper,
     }) => {
-      const testEmail = `custom-tier-${Date.now()}@example.com`;
+      const testEmail = `${uniqueName('custom-tier').toLowerCase().replace(/\s+/g, '-')}@example.com`;
       const eventTitle = uniqueName('E2E Custom Tiers');
 
       const {checkout: customCheckout} = await setupTierTest(
@@ -412,7 +412,7 @@ test.describe('Tiered Purchase Flow', () => {
       test.slow(); // organizer edits twice, buyer checks out twice, one purchase
       const eventTitle = uniqueName('E2E Stop Tier');
       const {eventId} = await setupTierTest(convexHelper, page, {
-        testEmail: `stop-tier-${Date.now()}@example.com`,
+        testEmail: `${uniqueName('stop-tier').toLowerCase().replace(/\s+/g, '-')}@example.com`,
         userName: 'Stop Tier User',
         eventTitle,
         ticketTiers: twoTiers,
@@ -481,7 +481,7 @@ test.describe('Tiered Purchase Flow', () => {
     }) => {
       const eventTitle = uniqueName('E2E Reorder Tiers');
       const {eventId, checkout} = await setupTierTest(convexHelper, page, {
-        testEmail: `reorder-tier-${Date.now()}@example.com`,
+        testEmail: `${uniqueName('reorder-tier').toLowerCase().replace(/\s+/g, '-')}@example.com`,
         userName: 'Reorder Tier User',
         eventTitle,
         ticketTiers: [

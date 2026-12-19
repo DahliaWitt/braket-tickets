@@ -111,6 +111,22 @@ describe('BraDatePickerComponent', () => {
     expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the trigger name with the field label, with or without a date', async () => {
+    setPopoverDirectiveStub();
+    fixture.componentRef.setInput('label', 'end date');
+    fixture.componentRef.setInput('placeholder', 'Pick a date');
+    fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
+    await fixture.whenStable();
+
+    const picker = await getPicker();
+    expect(await picker.getAriaLabel()).toBe('end date, Pick a date');
+
+    getApi().onDateChange(new Date(2026, 3, 21));
+    await fixture.whenStable();
+
+    expect(await picker.getAriaLabel()).toBe('end date, 2026-04-21');
+  });
+
   it('should map empty date arrays to null and still notify consumers', () => {
     const hideSpy = setPopoverDirectiveStub();
     const onChange = vi.fn();

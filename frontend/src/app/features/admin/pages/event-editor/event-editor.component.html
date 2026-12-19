@@ -114,7 +114,8 @@
                 (fileChanged)="onPosterFileChanged($event)"
               />
 
-              <div class="min-w-0 flex-1">
+              <!-- Locked while a save runs; the poster's cancel stays usable. -->
+              <fieldset class="min-w-0 flex-1" [disabled]="isSubmitting()">
                 <!-- Title -->
                 <div class="space-y-2">
                   <label
@@ -188,6 +189,7 @@
                     <bra-date-picker
                       [formField]="eventForm.date"
                       [minDate]="minimumEventDate()"
+                      label="date"
                       placeholder="Pick a date"
                       zFormat="yyyy-MM-dd"
                       zSize="sm"
@@ -284,6 +286,7 @@
                       #endPicker
                       [formField]="eventForm.endDate"
                       [minDate]="eventModel().date ?? minimumEventDate()"
+                      label="end date"
                       placeholder="Pick a date"
                       zFormat="yyyy-MM-dd"
                       zSize="sm"
@@ -352,7 +355,7 @@
                     [class]="inputClasses"
                   />
                 </div>
-              </div>
+              </fieldset>
             </div>
           </z-accordion-item>
 
@@ -377,7 +380,7 @@
                 >needs attention</span
               >
             }
-            <div>
+            <fieldset class="min-w-0" [disabled]="isSubmitting()">
               <div class="flex flex-wrap gap-4">
                 <div class="w-full max-w-[150px] space-y-2">
                   <label
@@ -480,7 +483,7 @@
                   [errorClasses]="errorClasses"
                 />
               </div>
-            </div>
+            </fieldset>
           </z-accordion-item>
 
           <!-- ═══ Who can buy ═══ -->
@@ -518,7 +521,11 @@
                   </div>
                 }
 
-                <fieldset data-testid="visibility-selector" class="space-y-0.5">
+                <fieldset
+                  data-testid="visibility-selector"
+                  class="space-y-0.5"
+                  [disabled]="isSubmitting()"
+                >
                   <legend
                     class="mb-2 font-mono text-xs tracking-wider text-muted-foreground uppercase"
                   >
@@ -673,7 +680,7 @@
               sectionSummaries().description
             }}</span>
             <ng-template zAccordionContent>
-              <div class="space-y-2">
+              <fieldset class="min-w-0 space-y-2" [disabled]="isSubmitting()">
                 <label
                   for="description"
                   class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
@@ -686,7 +693,7 @@
                   placeholder="what should people know before they buy?"
                   [class]="inputClasses + ' field-sizing-content min-h-[150px]'"
                 ></textarea>
-              </div>
+              </fieldset>
             </ng-template>
           </z-accordion-item>
         </z-accordion>

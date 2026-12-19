@@ -366,6 +366,33 @@ export class EventEditorHarness extends ComponentHarness {
     return this.getPosterUploaderEl();
   }
 
+  /** Whether the details fields refuse input, as they do while a save runs. */
+  async areDetailsLocked(): Promise<boolean> {
+    await this.openSection('details');
+    return (await this.getTitleInput()).matchesSelector(':disabled');
+  }
+
+  /** Whether the tickets fields and tier list refuse input during a save. */
+  async areTicketsLocked(): Promise<boolean> {
+    await this.openSection('tickets');
+    const [totalTickets, addTier] = await Promise.all([
+      this.getTotalTicketsInput(),
+      this.locatorFor('[data-testid="ticket-tier-add"]')(),
+    ]);
+    const locked = await Promise.all([
+      totalTickets.matchesSelector(':disabled'),
+      addTier.matchesSelector(':disabled'),
+    ]);
+    return locked.every(Boolean);
+  }
+
+  /** Whether the picked poster's "[ cancel ]" can be pressed. */
+  async isPosterCancelEnabled(): Promise<boolean> {
+    await this.openSection('details');
+    const btn = await this.getClearFileButton();
+    return !(await btn.matchesSelector(':disabled'));
+  }
+
   async hasClearFileButton() {
     await this.openSection('details');
     const btn = await this.locatorForOptional(

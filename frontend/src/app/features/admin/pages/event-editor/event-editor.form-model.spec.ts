@@ -15,7 +15,6 @@ import {
   ticketTierPricingProblem,
   toPreviewTicketTiers,
   unsellableTicketCount,
-  withSavedTicketTierIds,
   type EventEditorSourceState,
   type EventFormModel,
   type TicketTierDraft,
@@ -157,51 +156,6 @@ describe('ticket tier drafts', () => {
       DEFAULT_TICKET_TIERS.map((tier) => tier.name),
     );
     expect(defaults[0].id).toBeUndefined();
-  });
-
-  describe('withSavedTicketTierIds', () => {
-    const regular = draft({key: 'regular', id: 'regular', name: 'Regular'});
-    const door = draft({key: 'new-door', name: 'Door', price: '15'});
-    const saved = [
-      draft({key: 'regular', id: 'regular', name: 'Regular'}),
-      draft({key: 'tier_door', id: 'tier_door', name: 'Door', price: '15'}),
-    ];
-
-    it('fills in the id minted for a new tier, keeping its later edits and key', () => {
-      const live = [regular, {...door, name: 'Door Sales'}];
-
-      expect(withSavedTicketTierIds(live, [regular, door], saved)).toEqual([
-        regular,
-        {...door, name: 'Door Sales', id: 'tier_door'},
-      ]);
-    });
-
-    it('leaves a tier added after the save without an id', () => {
-      const late = draft({key: 'new-late', name: 'Late'});
-
-      expect(
-        withSavedTicketTierIds([regular, door, late], [regular, door], saved),
-      ).toEqual([regular, {...door, id: 'tier_door'}, late]);
-    });
-
-    it('keeps the live list as is when the save created no tiers', () => {
-      const live = [{...regular, name: 'General'}];
-
-      expect(withSavedTicketTierIds(live, [regular], [])).toEqual(live);
-    });
-
-    it('is null when the saved list does not line up with the submitted one', () => {
-      expect(
-        withSavedTicketTierIds([regular, door], [regular, door], [saved[1]]),
-      ).toBeNull();
-      expect(
-        withSavedTicketTierIds(
-          [regular, door],
-          [regular, door],
-          [draft({key: 'other', id: 'other'}), saved[1]],
-        ),
-      ).toBeNull();
-    });
   });
 
   describe('ticketTierDraftsEqual', () => {

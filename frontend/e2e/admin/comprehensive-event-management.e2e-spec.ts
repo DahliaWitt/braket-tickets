@@ -573,7 +573,7 @@ test.describe('Comprehensive Admin Event Management', () => {
       await regularTier.setPrice(updatedPrice.toString());
       await editHarness.setMaxTicketsPerUser(updatedMaxTickets.toString());
 
-      // Save changes (in edit mode, save stays on the edit page and reloads the event)
+      // Save changes (in edit mode, save stays on the edit page)
       const saveDraftBtn = adminPage.locator('[data-testid="save-draft-btn"]');
       await expect(saveDraftBtn).toBeEnabled();
       await saveDraftBtn.click();
@@ -583,24 +583,23 @@ test.describe('Comprehensive Admin Event Management', () => {
         {timeout: 15000},
       );
 
-      // Verify all fields show updated values
+      // Open the event again so the checks read what was stored, not the
+      // form just edited. openEventEditor waits for the updated title.
+      const reopened = await openEventEditor(adminPage, eventId, updatedTitle);
       await expect
-        .poll(() => editHarness.getTitle(), {timeout: 10000})
-        .toBe(updatedTitle);
-      await expect
-        .poll(() => editHarness.getLocation(), {timeout: 10000})
+        .poll(() => reopened.getLocation(), {timeout: 10000})
         .toBe(updatedLocation);
       await expect
         .poll(
           async () =>
             (
-              await (await editHarness.getTicketTiersEditor()).getTier(0)
+              await (await reopened.getTicketTiersEditor()).getTier(0)
             ).getPrice(),
           {timeout: 10000},
         )
         .toBe(updatedPrice.toString());
       await expect
-        .poll(() => editHarness.getMaxTicketsPerUser(), {timeout: 10000})
+        .poll(() => reopened.getMaxTicketsPerUser(), {timeout: 10000})
         .toBe(updatedMaxTickets.toString());
     });
 
@@ -650,11 +649,7 @@ test.describe('Comprehensive Admin Event Management', () => {
 
       await sheet.clickTier('Door');
 
-      await expect
-        .poll(async () => (await editor.getBuyerViewSheet()) === null, {
-          timeout: 10000,
-        })
-        .toBe(true);
+      await editor.waitForBuyerViewSheetGone();
       await expect.poll(() => editor.getOpenSection()).toBe('tickets');
       const tiers = await editor.getTicketTiersEditor();
       await expect.poll(() => tiers.getOpenTierIndex()).toBe(1);

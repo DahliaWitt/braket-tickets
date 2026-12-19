@@ -376,6 +376,72 @@ describe('event ticket tier writes', () => {
     expect(tiers.map((tier) => tier.id)).not.toContain(next[1].id);
   });
 
+  it('returns the stored tiers with the ids it minted, in the submitted order', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin, tiers} = await createTieredEvent(t);
+    const [earlyBird, general] = tiers;
+
+    const saved = await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      ticketTiers: [
+        {name: 'Door', pricing: {kind: 'fixed', priceCents: 3000}},
+        {
+          id: general.id,
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2500},
+        },
+        {
+          id: earlyBird.id,
+          name: 'Early Bird',
+          pricing: {kind: 'fixed', priceCents: 1500},
+        },
+      ],
+    });
+
+    const stored = await storedTiers(t, eventId);
+    expect(saved._id).toBe(eventId);
+    expect(saved.ticketTiers).toEqual(stored);
+    expect(saved.ticketTiers?.map((tier) => tier.name)).toEqual([
+      'Door',
+      'General',
+      'Early Bird',
+    ]);
+    const doorId = saved.ticketTiers?.[0]?.id;
+    expect(doorId).toMatch(/^tier_[0-9a-f]{12}$/);
+    expect(tiers.map((tier) => tier.id)).not.toContain(doorId);
+    // The write also returns the tier stats the editor shows, new tier included.
+    expect(saved.ticketTierStats).toEqual(
+      await asAdmin
+        .query(api.events.management.getForEdit, {id: eventId})
+        .then((editable) => editable.ticketTierStats),
+    );
+    expect(doorId && saved.ticketTierStats[doorId]).toEqual({
+      soldCount: 0,
+      canRemove: true,
+    });
+  });
+
+  it('returns the event as getForEdit serves it after a save that leaves the tiers alone', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await createTieredEvent(t);
+
+    const saved = await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      title: 'Renamed Event',
+    });
+    const unchanged = await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      title: 'Renamed Event',
+    });
+
+    const editable = await asAdmin.query(api.events.management.getForEdit, {
+      id: eventId,
+    });
+    expect(saved).toEqual(editable);
+    expect(saved.title).toBe('Renamed Event');
+    expect(unchanged).toEqual(editable);
+  });
+
   it('rejects an id that is not on the event, and the same id twice', async () => {
     const t = convexTest();
     const {eventId, asAdmin, tiers} = await createTieredEvent(t);

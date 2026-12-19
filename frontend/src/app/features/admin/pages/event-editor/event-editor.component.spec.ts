@@ -6,8 +6,8 @@ import {Router, ActivatedRoute, convertToParamMap} from '@angular/router';
 
 import {EventEditorComponent} from './event-editor.component';
 import {EventEditorHarness} from './event-editor.component.harness';
-import {EventPublishDialogComponent} from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {BraDatePickerComponent} from '@/ui/components/composites/date-picker/date-picker.component';
+import {EventPosterUploaderComponent} from '@/features/admin/components/event-poster-uploader/event-poster-uploader.component';
 import {AuthService} from '@/core/services/auth.service';
 import {EventsService} from '@/features/admin/services/events.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
@@ -102,25 +102,25 @@ function getFutureDate(daysAhead = 30): Date {
   return future;
 }
 
-function getFutureDateYmd(daysAhead = 30): string {
-  const future = getFutureDate(daysAhead);
-  const year = future.getFullYear();
-  const month = String(future.getMonth() + 1).padStart(2, '0');
-  const day = String(future.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 /**
  * An invalid form keeps its save buttons enabled: pressing one saves nothing
  * and says what is wrong.
  */
 async function expectSaveBlocked(
   harness: EventEditorHarness,
+  events: Pick<MockEventsService, 'createWithPoster' | 'updateWithPoster'>,
   message = 'Fix the highlighted fields before saving.',
 ): Promise<void> {
+  const writesBefore =
+    events.createWithPoster.mock.calls.length +
+    events.updateWithPoster.mock.calls.length;
   expect(await harness.isSaveButtonDisabled()).toBe(false);
   await harness.clickSaveDraft();
   expect(await harness.getSubmitErrorText()).toBe(message);
+  expect(
+    events.createWithPoster.mock.calls.length +
+      events.updateWithPoster.mock.calls.length,
+  ).toBe(writesBefore);
 }
 
 // jsdom has no scrollIntoView; the editor scrolls a tier row into view when
@@ -305,7 +305,7 @@ describe('EventEditorComponent', () => {
         .some((e) => e.kind === 'maxLength'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it(`should keep the form valid when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
@@ -354,7 +354,7 @@ describe('EventEditorComponent', () => {
         .some((e) => e.kind === 'required'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should show blank title error message when title is whitespace-only', async () => {
@@ -394,7 +394,7 @@ describe('EventEditorComponent', () => {
       ]),
     );
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
     expect(await harness.getTimeErrorText()).toContain(
       'Choose a valid time for this date',
     );
@@ -414,7 +414,7 @@ describe('EventEditorComponent', () => {
         expect.objectContaining({kind: 'endDateTimePair'}),
       ]),
     );
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
     expect(await harness.getEndWindowErrorText()).toContain(
       'Set both end date and time',
     );
@@ -454,7 +454,7 @@ describe('EventEditorComponent', () => {
         expect.objectContaining({kind: 'endBeforeStart'}),
       ]),
     );
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
     expect(await harness.getEndWindowErrorText()).toContain(
       'End date must be after the event start',
     );
@@ -474,7 +474,7 @@ describe('EventEditorComponent', () => {
     expect(component.eventForm.endTime().errors()).toEqual(
       expect.arrayContaining([expect.objectContaining({kind: 'endTooFar'})]),
     );
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
     expect(await harness.getEndWindowErrorText()).toContain(
       'within 30 days of the event start',
     );
@@ -580,8 +580,8 @@ describe('EventEditorComponent', () => {
       await harness.clearEndDate();
       await fixture.whenStable();
 
-      // After the save, the backend serves the event without an end date.
-      eventsServiceMock.getOneForEdit.mockResolvedValue({
+      // The update returns the event without an end date.
+      eventsServiceMock.updateWithPoster.mockResolvedValueOnce({
         ...seeded,
         endDate: undefined,
       });
@@ -644,7 +644,7 @@ describe('EventEditorComponent', () => {
     expect(submitted.location).toBe('New Venue');
   });
 
-  it('should show success toast and reload on successful submit', async () => {
+  it('shows a success toast and installs the saved event without reading it again', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: 'Modified Title',
@@ -658,7 +658,7 @@ describe('EventEditorComponent', () => {
 
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
     expect(toastSuccessSpy).toHaveBeenCalledWith('Event updated successfully');
-    expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+    expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(1);
     expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
@@ -716,11 +716,11 @@ describe('EventEditorComponent', () => {
       expect(component.isSubmitting()).toBe(false);
     });
 
-    it('still installs the refreshed event when the poster is cleared after the update committed', async () => {
-      let resolveReload: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+    it('installs the saved event when the poster is cleared after its upload', async () => {
+      let resolveUpdate: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.updateWithPoster.mockReturnValueOnce(
         new Promise<EditableEvent>((resolve) => {
-          resolveReload = resolve;
+          resolveUpdate = resolve;
         }),
       );
       component.onPosterFileChanged(
@@ -730,17 +730,17 @@ describe('EventEditorComponent', () => {
 
       const submitPromise = component.onSubmit('draft');
       await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+        expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
       });
       component.onPosterFileChanged(null);
 
-      resolveReload?.({...mockEvent, title: 'Refreshed Title'});
+      resolveUpdate?.({...mockEvent, title: 'Saved Title'});
       await submitPromise;
       await fixture.whenStable();
 
-      expect(component.event()?.title).toBe('Refreshed Title');
-      expect(component.eventModel().title).toBe('Refreshed Title');
-      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      expect(component.event()?.title).toBe('Saved Title');
+      expect(component.eventModel().title).toBe('Saved Title');
+      expect(component.isDirty()).toBe(false);
     });
 
     it('should show error toast for non-abort errors', async () => {
@@ -879,7 +879,7 @@ describe('EventEditorComponent', () => {
     }));
     await fixture.whenStable();
 
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should not be dirty after loading event data (edit mode)', () => {
@@ -914,37 +914,38 @@ describe('EventEditorComponent', () => {
     expect(component.isDirty()).toBe(true);
   });
 
-  it('should clear dirty state immediately after a successful edit save while reload is pending', async () => {
-    let resolveReload: ((event: EditableEvent) => void) | undefined;
-    const pendingReload = new Promise<EditableEvent>((resolve) => {
-      resolveReload = resolve;
-    });
-    eventsServiceMock.getOneForEdit.mockReturnValueOnce(pendingReload);
+  it('locks editing while a save runs, keeping the poster cancel usable', async () => {
+    let resolveUpdate: ((event: EditableEvent) => void) | undefined;
+    eventsServiceMock.updateWithPoster.mockReturnValueOnce(
+      new Promise<EditableEvent>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:poster');
+    const uploader = fixture.debugElement.query(
+      By.directive(EventPosterUploaderComponent),
+    ).componentInstance as EventPosterUploaderComponent;
+    uploader.onFileChange({
+      target: {
+        files: [new File(['content'], 'poster.jpg', {type: 'image/jpeg'})],
+      },
+    } as unknown as Event);
+    await harness.setTitle('Saved Title');
 
-    component.eventModel.update((model) => ({
-      ...model,
-      title: 'Modified Title',
-      date: getFutureDate(31),
-    }));
+    const submitPromise = component.onSubmit('draft');
     await fixture.whenStable();
 
-    expect(component.isDirty()).toBe(true);
+    expect(await harness.areDetailsLocked()).toBe(true);
+    expect(await harness.areTicketsLocked()).toBe(true);
+    expect(await harness.isPosterCancelEnabled()).toBe(true);
 
-    const submitPromise = component.onSubmit('published');
-    await vi.waitFor(() => {
-      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
-    });
-
-    expect(component.isDirty()).toBe(false);
-    expect(component.isSubmitting()).toBe(true);
-
-    resolveReload?.({
-      ...mockEvent,
-      title: 'Modified Title',
-      date: getFutureDateYmd(31),
-    });
+    resolveUpdate?.({...mockEvent, title: 'Saved Title'});
     await submitPromise;
-    expect(component.isSubmitting()).toBe(false);
+    await fixture.whenStable();
+
+    expect(await harness.areDetailsLocked()).toBe(false);
+    expect(await harness.areTicketsLocked()).toBe(false);
+    expect(component.isDirty()).toBe(false);
   });
 
   describe('when the editor moves to another event mid-save', () => {
@@ -954,35 +955,7 @@ describe('EventEditorComponent', () => {
       title: 'Other Event',
     };
 
-    it('ignores a late post-save refresh of the previous event', async () => {
-      let resolveReload: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
-        new Promise<EditableEvent>((resolve) => {
-          resolveReload = resolve;
-        }),
-      );
-      await harness.setTitle('Saved Title');
-
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
-      });
-
-      eventsServiceMock.getOneForEdit.mockResolvedValue(otherEvent);
-      fixture.componentRef.setInput('id', 'evt456');
-      await fixture.whenStable();
-      expect(component.eventModel().title).toBe('Other Event');
-
-      resolveReload?.({...mockEvent, title: 'Saved Title'});
-      await submitPromise;
-      await fixture.whenStable();
-
-      expect(component.event()?._id).toBe('evt456');
-      expect(component.eventModel().title).toBe('Other Event');
-      expect(component.isDirty()).toBe(false);
-    });
-
-    it('skips the refresh when the move happens before the update returns', async () => {
+    it('leaves the new event alone when the update returns', async () => {
       let resolveUpdate: ((event: EditableEvent) => void) | undefined;
       eventsServiceMock.updateWithPoster.mockReturnValueOnce(
         new Promise<EditableEvent>((resolve) => {
@@ -1008,7 +981,47 @@ describe('EventEditorComponent', () => {
         'evt456',
       );
       expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      expect(component.event()?._id).toBe('evt456');
       expect(component.eventModel().title).toBe('Other Event');
+      expect(component.isDirty()).toBe(false);
+    });
+
+    it('does not apply a save error to the event now shown', async () => {
+      let rejectUpdate: ((error: unknown) => void) | undefined;
+      eventsServiceMock.updateWithPoster.mockReturnValueOnce(
+        new Promise<EditableEvent>((_, reject) => {
+          rejectUpdate = reject;
+        }),
+      );
+      await (await (await harness.getTicketTiersEditor()).getTier(1)).remove();
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
+      });
+
+      eventsServiceMock.getOneForEdit.mockResolvedValue(otherEvent);
+      fixture.componentRef.setInput('id', 'evt456');
+      await fixture.whenStable();
+      await harness.openSection('details');
+
+      const message = 'The "Supporter" tier cannot be removed.';
+      rejectUpdate?.(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message,
+          field: 'ticketTiers',
+          tierIndex: 0,
+          reason: 'tier_in_use',
+          tierIds: ['supporter'],
+        }),
+      );
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(toastErrorSpy).toHaveBeenCalledWith(message);
+      expect(await harness.getSubmitErrorText()).toBeNull();
+      expect(await harness.getOpenSection()).toBe('details');
       expect(component.isDirty()).toBe(false);
     });
   });
@@ -1311,117 +1324,54 @@ describe('EventEditorComponent', () => {
       ).toBeNull();
     });
 
-    it('is clean right after a save that changed tiers, before the reload lands', async () => {
-      let resolveReload: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
-        new Promise<EditableEvent>((resolve) => {
-          resolveReload = resolve;
+    it('opens only tickets when a save that sent no tiers names a tier by index', async () => {
+      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
+        new ConvexError({
+          code: 'INVALID_INPUT',
+          message: 'No tier can reach the minimum checkout amount.',
+          field: 'ticketTiers',
+          tierIndex: 1,
         }),
       );
-      const regular = await (await harness.getTicketTiersEditor()).getTier(0);
-      await regular.setPrice('30');
-      expect(component.isDirty()).toBe(true);
+      await harness.setTitle('Renamed Event');
 
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      await harness.clickSaveDraft();
+      await fixture.whenStable();
+
+      expect(lastUpdateArgs()).not.toHaveProperty('ticketTiers');
+      expect(await harness.getOpenSection()).toBe('tickets');
+      expect(
+        await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
+      ).toBeNull();
+    });
+
+    it('gives new tiers the ids the save returned', async () => {
+      eventsServiceMock.updateWithPoster.mockResolvedValueOnce({
+        ...mockEvent,
+        ticketTiers: [
+          ...mockEvent.ticketTiers,
+          {
+            id: 'tier_door',
+            name: 'Door',
+            pricing: {kind: 'fixed', priceCents: 1500},
+          },
+        ],
+        ticketTierStats: {
+          ...mockEvent.ticketTierStats,
+          tier_door: {soldCount: 0, canRemove: true},
+        },
       });
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      await (await tiersEditor.getTier(2)).setName('Door');
+      await (await tiersEditor.getTier(2)).setPrice('15');
 
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(1);
       expect(component.isDirty()).toBe(false);
-      expect(component.isSubmitting()).toBe(true);
-
-      resolveReload?.(mockEvent);
-      await submitPromise;
-      expect(component.isSubmitting()).toBe(false);
-    });
-
-    it('keeps edits made while the post-save refresh is pending', async () => {
-      let resolveReload: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
-        new Promise<EditableEvent>((resolve) => {
-          resolveReload = resolve;
-        }),
-      );
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await (await tiersEditor.getTier(0)).setPrice('25');
-
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
-      });
-      await (await tiersEditor.getTier(0)).setPrice('30');
-      await harness.setTitle('Late Title');
-
-      resolveReload?.({
-        ...mockEvent,
-        ticketTiers: [
-          {
-            id: 'regular',
-            name: 'Regular',
-            pricing: {kind: 'fixed', priceCents: 2500},
-          },
-          mockEvent.ticketTiers[1],
-        ],
-      });
-      await submitPromise;
-      await fixture.whenStable();
-
-      expect(await (await tiersEditor.getTier(0)).getPrice()).toBe('30');
-      expect(component.eventModel().title).toBe('Late Title');
-      expect(component.isDirty()).toBe(true);
-
-      await component.onSubmit('draft');
-      await fixture.whenStable();
-      expect(lastUpdateArgs()['title']).toBe('Late Title');
-      expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(0)).toEqual({
-        id: 'regular',
-        name: 'Regular',
-        pricing: {kind: 'fixed', priceCents: 3000},
-      });
-    });
-
-    it('gives a new tier edited during the refresh the id its save minted', async () => {
-      let resolveReload: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
-        new Promise<EditableEvent>((resolve) => {
-          resolveReload = resolve;
-        }),
-      );
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await tiersEditor.addTier();
-      await (await tiersEditor.getTier(2)).setName('Door');
-      await (await tiersEditor.getTier(2)).setPrice('15');
-
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
-      });
       await (await tiersEditor.getTier(2)).setName('Door Sales');
-
-      resolveReload?.({
-        ...mockEvent,
-        ticketTiers: [
-          ...mockEvent.ticketTiers,
-          {
-            id: 'tier_door',
-            name: 'Door',
-            pricing: {kind: 'fixed', priceCents: 1500},
-          },
-        ],
-        ticketTierStats: {
-          ...mockEvent.ticketTierStats,
-          tier_door: {soldCount: 0, canRemove: true},
-        },
-      });
-      await submitPromise;
-      await fixture.whenStable();
-
-      expect(await tiersEditor.getTierNames()).toEqual([
-        'Regular',
-        'Supporter',
-        'Door Sales',
-      ]);
-
       await component.onSubmit('draft');
       await fixture.whenStable();
       expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(2)).toEqual({
@@ -1429,116 +1379,6 @@ describe('EventEditorComponent', () => {
         name: 'Door Sales',
         pricing: {kind: 'fixed', priceCents: 1500},
       });
-    });
-  });
-
-  describe('when the post-save refresh fails', () => {
-    const lastUpdateArgs = (): Record<string, unknown> =>
-      eventsServiceMock.updateWithPoster.mock.calls.at(-1)?.[0] as Record<
-        string,
-        unknown
-      >;
-
-    /** Fails the first post-save read and holds the retry until resolved. */
-    function failFirstRefreshThenHoldRetry(): (event: EditableEvent) => void {
-      let resolveRetry: ((event: EditableEvent) => void) | undefined;
-      eventsServiceMock.getOneForEdit
-        .mockRejectedValueOnce(new Error('offline'))
-        .mockReturnValueOnce(
-          new Promise<EditableEvent>((resolve) => {
-            resolveRetry = resolve;
-          }),
-        );
-      return (event) => resolveRetry?.(event);
-    }
-
-    it('keeps save off until the retried refresh lands', async () => {
-      const resolveRetry = failFirstRefreshThenHoldRetry();
-      await harness.setTitle('Saved Title');
-
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(3);
-      });
-      await fixture.whenStable();
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-
-      resolveRetry({...mockEvent, title: 'Saved Title'});
-      await submitPromise;
-      await fixture.whenStable();
-      expect(await harness.isSaveButtonDisabled()).toBe(false);
-    });
-
-    it('keeps edits made before a retried refresh lands and installs new tier ids', async () => {
-      const resolveRetry = failFirstRefreshThenHoldRetry();
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await tiersEditor.addTier();
-      await (await tiersEditor.getTier(2)).setName('Door');
-      await (await tiersEditor.getTier(2)).setPrice('15');
-
-      const submitPromise = component.onSubmit('draft');
-      await vi.waitFor(() => {
-        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(3);
-      });
-      await (await tiersEditor.getTier(2)).setName('Door Sales');
-      await harness.setTitle('Late Title');
-
-      resolveRetry({
-        ...mockEvent,
-        ticketTiers: [
-          ...mockEvent.ticketTiers,
-          {
-            id: 'tier_door',
-            name: 'Door',
-            pricing: {kind: 'fixed', priceCents: 1500},
-          },
-        ],
-        ticketTierStats: {
-          ...mockEvent.ticketTierStats,
-          tier_door: {soldCount: 0, canRemove: true},
-        },
-      });
-      await submitPromise;
-      await fixture.whenStable();
-
-      expect(await tiersEditor.getTierNames()).toEqual([
-        'Regular',
-        'Supporter',
-        'Door Sales',
-      ]);
-      expect(component.eventModel().title).toBe('Late Title');
-      expect(component.isDirty()).toBe(true);
-
-      await component.onSubmit('draft');
-      await fixture.whenStable();
-      expect(lastUpdateArgs()['title']).toBe('Late Title');
-      expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(2)).toEqual({
-        id: 'tier_door',
-        name: 'Door Sales',
-        pricing: {kind: 'fixed', priceCents: 1500},
-      });
-    });
-
-    it('keeps save off and asks for a reload when the retry fails too', async () => {
-      eventsServiceMock.getOneForEdit
-        .mockRejectedValueOnce(new Error('offline'))
-        .mockRejectedValueOnce(new Error('offline'));
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await tiersEditor.addTier();
-      await (await tiersEditor.getTier(2)).setName('Door');
-      await (await tiersEditor.getTier(2)).setPrice('15');
-
-      await component.onSubmit('draft');
-      await fixture.whenStable();
-
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-      expect(await harness.getSubmitErrorText()).toContain(
-        'Reload the page before saving again.',
-      );
-
-      await (await tiersEditor.getTier(2)).setName('Door Sales');
-      await component.onSubmit('draft');
-      expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1990,14 +1830,10 @@ describe('EventEditorComponent', () => {
   it('calls onSubmit("published") with skip announcement when confirmPublish is called with "skip"', async () => {
     const onSubmitSpy = vi.spyOn(component, 'onSubmit');
 
-    // Open dialog and switch to 'skip' — use harness methods
     await harness.openPublishDialog();
     await fixture.whenStable();
 
-    const dialogInstance = fixture.debugElement.query(
-      By.directive(EventPublishDialogComponent),
-    ).componentInstance as EventPublishDialogComponent;
-    dialogInstance.announcementChoice.set('skip');
+    await harness.setAnnouncementChoice('skip');
     await fixture.whenStable();
 
     await harness.confirmPublish();
@@ -2204,7 +2040,7 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(await harness.getTotalTicketsErrorText()).toBe(
       'Must have at least 1 ticket',
     );
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should block save and show an inline error when the create mode date is in the past', async () => {
@@ -2226,7 +2062,7 @@ describe('EventEditorComponent - Create Mode', () => {
         .some((e) => e.kind === 'pastDate'),
     ).toBe(true);
     expect(await harness.getDateErrorText()).toBe('Date cannot be in the past');
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should set today as the minimum selectable date in create mode', async () => {
@@ -2255,7 +2091,7 @@ describe('EventEditorComponent - Create Mode', () => {
       selectedDate.toDateString(),
     );
     expect(trigger.textContent).toContain('2026-04-21');
-    expect(trigger.getAttribute('aria-label')).toBe('Selected date 2026-04-21');
+    expect(trigger.getAttribute('aria-label')).toBe('date, 2026-04-21');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -2370,6 +2206,7 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(component.isFormValid()).toBe(false);
     await expectSaveBlocked(
       harness,
+      eventsServiceMock,
       'Choose a community for this event before saving. Go back to events and pick one.',
     );
   });
@@ -2414,7 +2251,7 @@ describe('EventEditorComponent - Create Mode', () => {
     }));
     await fixture.whenStable();
 
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should block save when maxTicketsPerUser is a decimal', async () => {
@@ -2426,7 +2263,7 @@ describe('EventEditorComponent - Create Mode', () => {
     }));
     await fixture.whenStable();
 
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   it('should not be dirty when form is untouched (create mode)', () => {
@@ -2507,7 +2344,7 @@ describe('EventEditorComponent - Create Mode', () => {
         .some((e) => e.kind === 'required'),
     ).toBe(true);
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(harness);
+    await expectSaveBlocked(harness, eventsServiceMock);
   });
 
   describe('sections', () => {
@@ -2631,7 +2468,7 @@ describe('EventEditorComponent - Create Mode', () => {
       await tier.setPrice('-10');
 
       expect(await tier.getErrorText()).toBe('Price cannot be negative');
-      await expectSaveBlocked(harness);
+      await expectSaveBlocked(harness, eventsServiceMock);
       expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
     });
 
@@ -2642,7 +2479,7 @@ describe('EventEditorComponent - Create Mode', () => {
       const second = await tiersEditor.getTier(1);
       // A new tier stays quiet until it is touched or a save is tried.
       expect(await second.getErrorText()).toBeNull();
-      await expectSaveBlocked(harness);
+      await expectSaveBlocked(harness, eventsServiceMock);
       expect(await second.getErrorText()).toBe('Tier name is required');
 
       await second.setName('regular');
@@ -2657,7 +2494,7 @@ describe('EventEditorComponent - Create Mode', () => {
         'Maximum must be greater than the minimum',
       );
       expect(await (await tiersEditor.getTier(0)).getErrorText()).toBeNull();
-      await expectSaveBlocked(harness);
+      await expectSaveBlocked(harness, eventsServiceMock);
 
       await second.setMaxPrice('');
       await second.setLimit('0');

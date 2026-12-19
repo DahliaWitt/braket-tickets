@@ -1684,7 +1684,51 @@ export declare const api: {
           totalTickets?: number;
           visibility?: "private" | "public_viewable" | "public";
         },
-        null
+        {
+          _creationTime: number;
+          _id: Id<"events">;
+          checkedInCount?: number;
+          date: string;
+          description?: string;
+          endDate?: string;
+          inventoryId?: Id<"event_inventory">;
+          isPlatformOrganizer: boolean;
+          lastCheckInAt?: number | null;
+          location?: string;
+          maxTicketsPerUser?: number;
+          organizerId: Id<"organizers">;
+          organizerPaymentReady: boolean;
+          paidOutAt?: number;
+          poster?: string;
+          posterUrl: string | null;
+          resaleEnabled?: boolean;
+          resaleFeePct?: number;
+          status: "draft" | "published" | "cancelled";
+          ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTierStats: Record<
+            string,
+            { canRemove: boolean; soldCount: number | null }
+          >;
+          ticketTiers: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
+          title: string;
+          totalTickets: number;
+          visibility: "private" | "public_viewable" | "public";
+        }
       >;
     };
     pricing: {
