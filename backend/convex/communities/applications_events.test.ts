@@ -1,4 +1,3 @@
-import {fixedPriceTiers} from '../testing/tier_fixtures';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
 import {api} from '../_generated/api';
