@@ -126,6 +126,17 @@ describe('sentry-loader', () => {
     expect(browserTracingIntegrationMock).toHaveBeenCalledOnce();
   });
 
+  it('passes the injected-script error list to Sentry.init', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    const {INJECTED_SCRIPT_ERRORS} = await import('./sentry-ignore-errors');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({ignoreErrors: [...INJECTED_SCRIPT_ERRORS]}),
+    );
+  });
+
   it('starts Angular route tracing through TraceService injection', async () => {
     const {initializeSentryAngularTracing} = await import('./sentry-loader');
     const router = {};
