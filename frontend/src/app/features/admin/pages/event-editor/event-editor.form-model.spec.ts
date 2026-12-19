@@ -5,6 +5,7 @@ import {
   createDefaultTicketTierDrafts,
   createTicketTierDrafts,
   describeTicketTierDraftPricing,
+  eventSaveArgs,
   parseTicketTierDraftLimit,
   parseTotalTickets,
   resolveTicketTierDrafts,
@@ -14,13 +15,76 @@ import {
   ticketTierPricingProblem,
   toPreviewTicketTiers,
   unsellableTicketCount,
+  withSavedTicketTierIds,
   type EventEditorSourceState,
+  type EventFormModel,
   type TicketTierDraft,
 } from './event-editor.form-model';
 
 function draft(overrides: Partial<TicketTierDraft>): TicketTierDraft {
   return {...createBlankTicketTierDraft(), ...overrides};
 }
+
+describe('eventSaveArgs', () => {
+  const date = new Date(2030, 5, 1);
+  const model: EventFormModel = {
+    title: 'Show',
+    date,
+    time: '20:00',
+    endDate: null,
+    endTime: '',
+    location: '  ',
+    description: ' Loud ',
+    totalTickets: '100',
+    maxTicketsPerUser: '',
+    organizerId: 'org1',
+    visibility: 'private',
+  };
+
+  it('sends present values only, and clears for emptied optional fields', () => {
+    const {base, clears} = eventSaveArgs(model, date, 'draft', {mode: 'now'});
+
+    expect(base).toMatchObject({
+      title: 'Show',
+      description: 'Loud',
+      totalTickets: 100,
+      status: 'draft',
+      visibility: 'private',
+      announcement: undefined,
+    });
+    expect(base).not.toHaveProperty('location');
+    expect(base).not.toHaveProperty('endDate');
+    expect(base).not.toHaveProperty('maxTicketsPerUser');
+    expect(clears).toEqual({
+      endDate: null,
+      location: null,
+      maxTicketsPerUser: null,
+    });
+  });
+
+  it('sends the end date and cap when set, and the announcement on publish', () => {
+    const {base, clears} = eventSaveArgs(
+      {
+        ...model,
+        endDate: new Date(2030, 5, 2),
+        endTime: '02:00',
+        location: 'Hall',
+        maxTicketsPerUser: '4',
+      },
+      date,
+      'published',
+      {mode: 'now'},
+    );
+
+    expect(base).toMatchObject({
+      location: 'Hall',
+      maxTicketsPerUser: 4,
+      announcement: {mode: 'now'},
+    });
+    expect(base.endDate).toEqual(expect.any(String));
+    expect(clears).toEqual({});
+  });
+});
 
 describe('ticket tier drafts', () => {
   it('maps saved tiers to drafts keyed by their id', () => {
@@ -93,6 +157,51 @@ describe('ticket tier drafts', () => {
       DEFAULT_TICKET_TIERS.map((tier) => tier.name),
     );
     expect(defaults[0].id).toBeUndefined();
+  });
+
+  describe('withSavedTicketTierIds', () => {
+    const regular = draft({key: 'regular', id: 'regular', name: 'Regular'});
+    const door = draft({key: 'new-door', name: 'Door', price: '15'});
+    const saved = [
+      draft({key: 'regular', id: 'regular', name: 'Regular'}),
+      draft({key: 'tier_door', id: 'tier_door', name: 'Door', price: '15'}),
+    ];
+
+    it('fills in the id minted for a new tier, keeping its later edits and key', () => {
+      const live = [regular, {...door, name: 'Door Sales'}];
+
+      expect(withSavedTicketTierIds(live, [regular, door], saved)).toEqual([
+        regular,
+        {...door, name: 'Door Sales', id: 'tier_door'},
+      ]);
+    });
+
+    it('leaves a tier added after the save without an id', () => {
+      const late = draft({key: 'new-late', name: 'Late'});
+
+      expect(
+        withSavedTicketTierIds([regular, door, late], [regular, door], saved),
+      ).toEqual([regular, {...door, id: 'tier_door'}, late]);
+    });
+
+    it('keeps the live list as is when the save created no tiers', () => {
+      const live = [{...regular, name: 'General'}];
+
+      expect(withSavedTicketTierIds(live, [regular], [])).toEqual(live);
+    });
+
+    it('is null when the saved list does not line up with the submitted one', () => {
+      expect(
+        withSavedTicketTierIds([regular, door], [regular, door], [saved[1]]),
+      ).toBeNull();
+      expect(
+        withSavedTicketTierIds(
+          [regular, door],
+          [regular, door],
+          [draft({key: 'other', id: 'other'}), saved[1]],
+        ),
+      ).toBeNull();
+    });
   });
 
   describe('ticketTierDraftsEqual', () => {

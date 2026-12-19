@@ -43,11 +43,7 @@ import {
 import {BraRuleHeadingComponent} from '@ui/components/primitives/rule-heading/rule-heading.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {type BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
-import {
-  formatDateYmd,
-  isDateDirty,
-  combineLocalEventDateTime,
-} from '@/features/admin/utils/event-date.utils';
+import {isDateDirty} from '@/features/admin/utils/event-date.utils';
 import {type Id} from '@convex/_generated/dataModel';
 import {
   EVENT_VISIBILITY,
@@ -85,7 +81,6 @@ import {
   type EventEditorSourceState,
   type TicketTierDraft,
   startOfToday,
-  parseOptionalWholeNumber,
   buildEventFormModel,
   createTicketTierDrafts,
   resolveFormModelFromSource,
@@ -93,7 +88,9 @@ import {
   resolveTicketTierDrafts,
   ticketTierDraftsEqual,
   toPreviewTicketTiers,
+  withSavedTicketTierIds,
   humanizeSaveError,
+  eventSaveArgs,
 } from './event-editor.form-model';
 import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
 
@@ -651,8 +648,17 @@ export class EventEditorComponent implements HasUnsavedChanges {
     whenHelpText(this.eventModel(), this.endDayShown()),
   );
 
+  private readonly endPicker = viewChild<BraDatePickerComponent>('endPicker');
+
+  /**
+   * Shows the end-date field and focuses it: the reveal button leaves the
+   * DOM, so keyboard focus would otherwise drop to the page.
+   */
   revealEndDay(): void {
     this.endDayRevealed.set(true);
+    afterNextRender(() => this.endPicker()?.focus(), {
+      injector: this.injector,
+    });
   }
 
   onStartDateChange(date: Date | null): void {
@@ -876,34 +882,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.submitError.set('Fix the highlighted fields before saving.');
         return;
       }
-      const maxTicketsPerUser = parseOptionalWholeNumber(
-        formValue.maxTicketsPerUser,
+      const {base: baseArgs, clears} = eventSaveArgs(
+        formValue,
+        date,
+        targetStatus,
+        announcement,
       );
-
-      const endDateArg =
-        formValue.endDate && formValue.endTime
-          ? formatDateYmd(
-              combineLocalEventDateTime(formValue.endDate, formValue.endTime),
-            )
-          : undefined;
-
-      const trimmedLocation = formValue.location.trim();
-      const trimmedDescription = formValue.description.trim();
-
-      const baseArgs = {
-        title: formValue.title,
-        date: formatDateYmd(combineLocalEventDateTime(date, formValue.time)),
-        ...(endDateArg !== undefined ? {endDate: endDateArg} : {}),
-        // Present values only; the edit path re-adds an explicit `null` clear
-        // for emptied fields (create omits them entirely).
-        ...(trimmedLocation ? {location: trimmedLocation} : {}),
-        ...(trimmedDescription ? {description: trimmedDescription} : {}),
-        totalTickets: Math.trunc(Number(formValue.totalTickets)),
-        ...(maxTicketsPerUser !== undefined ? {maxTicketsPerUser} : {}),
-        status: targetStatus,
-        visibility: formValue.visibility,
-        announcement: targetStatus === 'published' ? announcement : undefined,
-      };
 
       if (this.isCreateMode()) {
         this.uploadProgress.set(0);
@@ -925,24 +909,18 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.justSaved.set(true);
         await this.navigateToEventManagementAfterCreate(createdEventId);
       } else {
+        const savedId = this.event()!._id;
         this.uploadProgress.set(0);
         await this.eventsService.updateWithPoster(
           {
-            id: this.event()!._id,
+            id: savedId,
             ...baseArgs,
-            // Explicit null clears a previously stored value; baseArgs omits
-            // emptied optional fields, so the update path re-adds the clear.
-            ...(endDateArg === undefined ? {endDate: null} : {}),
-            ...(trimmedLocation ? {} : {location: null}),
-            ...(trimmedDescription ? {} : {description: null}),
+            ...clears,
             // The tier list is a full replacement keyed by tier id, so send it
             // only when the organizer changed it. Resending an untouched list
             // could undo tier edits saved elsewhere since this page loaded.
             ...(this.ticketTiersChanged()
               ? {ticketTiers: resolvedTiers.tiers}
-              : {}),
-            ...(maxTicketsPerUser === undefined
-              ? {maxTicketsPerUser: null}
               : {}),
             organizerId: (formValue.organizerId || undefined) as
               Id<'organizers'> | undefined,
@@ -951,6 +929,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
           (pct) => this.uploadProgress.set(pct),
           abortController.signal,
         );
+        // The update has committed. Cancelling the poster from here on must
+        // not abort the refresh below, which brings back the new tier ids.
+        this.uploadAbortController.set(null);
         toast.success(
           targetStatus === 'draft'
             ? 'Draft saved successfully'
@@ -958,18 +939,23 @@ export class EventEditorComponent implements HasUnsavedChanges {
         );
         this.posterFile.set(null);
         this.hasPosterChange.set(false);
+        // The page may show another event by now; leave its state alone.
+        if (this.id() !== savedId) return;
         this.pristineModel.set(formValue);
         this.pristineTicketTiers.set(tierDrafts);
         // Wait for the refreshed event (including server-minted tier ids and
         // updated tier stats) before unlocking submit, so a rapid second save
-        // cannot re-submit new tiers without ids or be clobbered mid-edit.
+        // cannot re-submit new tiers without ids. Skipped once the page is
+        // destroyed or shows another event.
+        const stillShown = () =>
+          !abortController.signal.aborted && this.id() === savedId;
         try {
-          const refreshed = await this.loadEditableEvent(this.event()!._id);
-          if (!abortController.signal.aborted)
-            this.editEventResource.set(refreshed);
+          const refreshed = await this.loadEditableEvent(savedId);
+          if (stillShown())
+            this.adoptSavedEvent(refreshed, formValue, tierDrafts);
         } catch (reloadErr) {
           logger.error('Error reloading event after save', reloadErr);
-          if (!abortController.signal.aborted) this.editEventResource.reload();
+          if (stillShown()) this.editEventResource.reload();
         }
       }
     } catch (err) {
@@ -998,6 +984,33 @@ export class EventEditorComponent implements HasUnsavedChanges {
       this.isSubmitting.set(false);
       this.uploadProgress.set(null);
     }
+  }
+
+  /**
+   * Adopts the refreshed snapshot, keeping any edit made while the save ran:
+   * the details as typed, and the tier list with the ids the save minted.
+   * Tier edits are dropped only when the saved list no longer lines up with
+   * the submitted one (another session changed it), since new tiers sent
+   * again without ids would be created twice.
+   */
+  private adoptSavedEvent(
+    saved: LoadedEventState,
+    sentModel: EventFormModel,
+    sentTiers: TicketTierDraft[],
+  ): void {
+    const liveModel = this.eventModel();
+    const liveTiers = this.ticketTiers();
+    const endDayShown = this.endDayShown();
+    const keptTiers =
+      liveTiers === sentTiers
+        ? null
+        : withSavedTicketTierIds(liveTiers, sentTiers, saved.ticketTiers);
+    this.editEventResource.set(saved);
+    if (liveModel !== sentModel) {
+      this.eventModel.set(liveModel);
+      if (endDayShown) this.endDayRevealed.set(true);
+    }
+    if (keptTiers) this.ticketTiers.set(keptTiers);
   }
 
   /**

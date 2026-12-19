@@ -137,7 +137,7 @@ describe('event editor sections', () => {
       'no end time. buyers see the start time only.',
     );
     expect(whenHelpText({...model, endTime: '23:30'}, false)).toBe(
-      'runs 8:00 PM to 11:30 PM. an end time before the start counts as the next morning.',
+      'runs 8:00 PM to 11:30 PM. an end time at or before the start uses the next day.',
     );
     expect(whenHelpText({...model, endTime: '04:00'}, false)).toBe(
       'runs 8:00 PM to 4:00 AM the next morning.',

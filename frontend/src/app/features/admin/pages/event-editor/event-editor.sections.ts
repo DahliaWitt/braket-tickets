@@ -159,5 +159,5 @@ export function whenHelpText(
     const morning = (minutesOfDay(model.endTime) ?? 0) < 12 * 60;
     return `${window} ${morning ? 'the next morning' : 'the next day'}.`;
   }
-  return `${window}. an end time before the start counts as the next morning.`;
+  return `${window}. an end time at or before the start uses the next day.`;
 }

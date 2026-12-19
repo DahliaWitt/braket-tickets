@@ -716,6 +716,33 @@ describe('EventEditorComponent', () => {
       expect(component.isSubmitting()).toBe(false);
     });
 
+    it('still installs the refreshed event when the poster is cleared after the update committed', async () => {
+      let resolveReload: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveReload = resolve;
+        }),
+      );
+      component.onPosterFileChanged(
+        new File(['content'], 'poster.jpg', {type: 'image/jpeg'}),
+      );
+      await fixture.whenStable();
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      });
+      component.onPosterFileChanged(null);
+
+      resolveReload?.({...mockEvent, title: 'Refreshed Title'});
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(component.event()?.title).toBe('Refreshed Title');
+      expect(component.eventModel().title).toBe('Refreshed Title');
+      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+    });
+
     it('should show error toast for non-abort errors', async () => {
       eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
         new Error('Network error'),
@@ -918,6 +945,72 @@ describe('EventEditorComponent', () => {
     });
     await submitPromise;
     expect(component.isSubmitting()).toBe(false);
+  });
+
+  describe('when the editor moves to another event mid-save', () => {
+    const otherEvent: EditableEvent = {
+      ...mockEvent,
+      _id: 'evt456' as Id<'events'>,
+      title: 'Other Event',
+    };
+
+    it('ignores a late post-save refresh of the previous event', async () => {
+      let resolveReload: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveReload = resolve;
+        }),
+      );
+      await harness.setTitle('Saved Title');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      });
+
+      eventsServiceMock.getOneForEdit.mockResolvedValue(otherEvent);
+      fixture.componentRef.setInput('id', 'evt456');
+      await fixture.whenStable();
+      expect(component.eventModel().title).toBe('Other Event');
+
+      resolveReload?.({...mockEvent, title: 'Saved Title'});
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(component.event()?._id).toBe('evt456');
+      expect(component.eventModel().title).toBe('Other Event');
+      expect(component.isDirty()).toBe(false);
+    });
+
+    it('skips the refresh when the move happens before the update returns', async () => {
+      let resolveUpdate: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.updateWithPoster.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveUpdate = resolve;
+        }),
+      );
+      await harness.setTitle('Saved Title');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledTimes(1);
+      });
+
+      eventsServiceMock.getOneForEdit.mockResolvedValue(otherEvent);
+      fixture.componentRef.setInput('id', 'evt456');
+      await fixture.whenStable();
+
+      resolveUpdate?.(mockEvent);
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(eventsServiceMock.getOneForEdit).toHaveBeenLastCalledWith(
+        'evt456',
+      );
+      expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      expect(component.eventModel().title).toBe('Other Event');
+      expect(component.isDirty()).toBe(false);
+    });
   });
 
   it('should detect date changes as dirty', () => {
@@ -1241,6 +1334,102 @@ describe('EventEditorComponent', () => {
       await submitPromise;
       expect(component.isSubmitting()).toBe(false);
     });
+
+    it('keeps edits made while the post-save refresh is pending', async () => {
+      let resolveReload: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveReload = resolve;
+        }),
+      );
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await (await tiersEditor.getTier(0)).setPrice('25');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      });
+      await (await tiersEditor.getTier(0)).setPrice('30');
+      await harness.setTitle('Late Title');
+
+      resolveReload?.({
+        ...mockEvent,
+        ticketTiers: [
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 2500},
+          },
+          mockEvent.ticketTiers[1],
+        ],
+      });
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(await (await tiersEditor.getTier(0)).getPrice()).toBe('30');
+      expect(component.eventModel().title).toBe('Late Title');
+      expect(component.isDirty()).toBe(true);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+      expect(lastUpdateArgs()['title']).toBe('Late Title');
+      expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(0)).toEqual({
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 3000},
+      });
+    });
+
+    it('gives a new tier edited during the refresh the id its save minted', async () => {
+      let resolveReload: ((event: EditableEvent) => void) | undefined;
+      eventsServiceMock.getOneForEdit.mockReturnValueOnce(
+        new Promise<EditableEvent>((resolve) => {
+          resolveReload = resolve;
+        }),
+      );
+      const tiersEditor = await harness.getTicketTiersEditor();
+      await tiersEditor.addTier();
+      await (await tiersEditor.getTier(2)).setName('Door');
+      await (await tiersEditor.getTier(2)).setPrice('15');
+
+      const submitPromise = component.onSubmit('draft');
+      await vi.waitFor(() => {
+        expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(2);
+      });
+      await (await tiersEditor.getTier(2)).setName('Door Sales');
+
+      resolveReload?.({
+        ...mockEvent,
+        ticketTiers: [
+          ...mockEvent.ticketTiers,
+          {
+            id: 'tier_door',
+            name: 'Door',
+            pricing: {kind: 'fixed', priceCents: 1500},
+          },
+        ],
+        ticketTierStats: {
+          ...mockEvent.ticketTierStats,
+          tier_door: {soldCount: 0, canRemove: true},
+        },
+      });
+      await submitPromise;
+      await fixture.whenStable();
+
+      expect(await tiersEditor.getTierNames()).toEqual([
+        'Regular',
+        'Supporter',
+        'Door Sales',
+      ]);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+      expect((lastUpdateArgs()['ticketTiers'] as unknown[]).at(2)).toEqual({
+        id: 'tier_door',
+        name: 'Door Sales',
+        pricing: {kind: 'fixed', priceCents: 1500},
+      });
+    });
   });
 
   describe('sections', () => {
@@ -1455,7 +1644,7 @@ describe('EventEditorComponent', () => {
       expect(model.endTime).toBe('23:45');
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
       expect(await harness.getWhenHelpText()).toMatch(
-        /^runs .* to 11:45 PM\. an end time before the start counts as the next morning\.$/,
+        /^runs .* to 11:45 PM\. an end time at or before the start uses the next day\.$/,
       );
       expect(await harness.getEndWindowErrorText()).toBeNull();
 
@@ -1463,10 +1652,13 @@ describe('EventEditorComponent', () => {
       expect(component.eventModel().endDate).toBeNull();
     });
 
-    it('shows the end date after "+ ends on a different day"', async () => {
+    it('shows the end date after "+ ends on a different day" and focuses it', async () => {
       await harness.revealEndDay();
       expect(await harness.isEndDayShown()).toBe(true);
-      expect(await harness.getEndDatePicker()).toBeTruthy();
+      const picker = await harness.getEndDatePicker();
+      await waitForHarnessCondition(() => picker.isTriggerFocused(), {
+        description: 'focus on the revealed end-date picker',
+      });
     });
 
     it('reads an end time before the start as the next morning while the end date is hidden', async () => {
@@ -1497,7 +1689,7 @@ describe('EventEditorComponent', () => {
       await harness.setStartTime('01:00');
 
       expect(await harness.getWhenHelpText()).toBe(
-        'runs 1:00 AM to 2:00 AM. an end time before the start counts as the next morning.',
+        'runs 1:00 AM to 2:00 AM. an end time at or before the start uses the next day.',
       );
       const model = component.eventModel();
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
@@ -1553,6 +1745,10 @@ describe('EventEditorComponent', () => {
 
       expect(await harness.isEndDayShown()).toBe(true);
       expect(await harness.getWhenHelpText()).toMatch(/, ending \w{3} \d+\.$/);
+      // Only the reveal button moves focus; arriving with the field shown does not.
+      expect(await (await harness.getEndDatePicker()).isTriggerFocused()).toBe(
+        false,
+      );
     });
   });
 
@@ -1627,9 +1823,8 @@ describe('EventEditorComponent', () => {
       expect(await sheet.getTierNames()).toEqual(['Regular', 'Supporter']);
 
       await sheet.clickTier('Supporter');
-      await fixture.whenStable();
+      await harness.waitForBuyerViewSheetGone();
 
-      expect(await harness.getBuyerViewSheet()).toBeNull();
       expect(await harness.getOpenSection()).toBe('tickets');
       expect(
         await (await harness.getTicketTiersEditor()).getOpenTierIndex(),
@@ -1652,8 +1847,7 @@ describe('EventEditorComponent', () => {
     it('closes the sheet from "[ back to editing ]"', async () => {
       await harness.openBuyerViewSheet();
       await harness.closeBuyerViewSheet();
-      await fixture.whenStable();
-      expect(await harness.getBuyerViewSheet()).toBeNull();
+      await harness.waitForBuyerViewSheetGone();
     });
   });
 

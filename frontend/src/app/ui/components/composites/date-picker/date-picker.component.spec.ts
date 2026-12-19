@@ -285,6 +285,15 @@ describe('BraDatePickerComponent', () => {
     });
   });
 
+  it('focus() moves focus to the trigger', async () => {
+    const picker = await getPicker();
+    expect(await picker.isTriggerFocused()).toBe(false);
+
+    component.focus();
+
+    expect(await picker.isTriggerFocused()).toBe(true);
+  });
+
   it('puts aria-invalid and aria-describedby on the focusable trigger', async () => {
     fixture.componentRef.setInput('ariaInvalid', true);
     fixture.componentRef.setInput('ariaDescribedBy', 'some-error');

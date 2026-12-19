@@ -148,6 +148,19 @@ export class EventEditorHarness extends ComponentHarness {
     )();
   }
 
+  /**
+   * Waits until the buyer sheet has left the DOM. A sheet playing its close
+   * transition still counts as present, unlike {@link getBuyerViewSheet}.
+   */
+  async waitForBuyerViewSheetGone(): Promise<void> {
+    const findSheet = this.documentRootLocatorFactory().locatorForOptional(
+      '[data-testid="buyer-view-sheet"]',
+    );
+    await waitForHarnessCondition(async () => (await findSheet()) === null, {
+      description: 'buyer view sheet to leave the DOM',
+    });
+  }
+
   /** Whether the side panel is capped to the viewport and scrolls inside. */
   async isBuyerViewPanelScrollable(): Promise<boolean> {
     const panel = await this.locatorFor('[data-testid="buyer-view-panel"]')();

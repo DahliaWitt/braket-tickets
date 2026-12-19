@@ -1,7 +1,10 @@
 import {
+  combineLocalEventDateTime,
+  formatDateYmd,
   formatEventTimeInput,
   parseEventDateInEventTimeZone,
 } from '@/features/admin/utils/event-date.utils';
+import {type PublishedEvent} from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {type EditableEvent} from '@/core/models/event.types';
 import {type EventVisibility} from '@shared/domain/event-visibility';
 import {logger} from '@/utils/logger';
@@ -185,6 +188,46 @@ export function humanizeSaveError(message: string | null): string | null {
   };
 
   return message ? (knownMessages[message] ?? message) : null;
+}
+
+/**
+ * The event fields a save sends, built from the form. `base` holds present
+ * values only, which is all a create sends. `clears` holds the explicit
+ * `null`s an update adds so emptied optional fields clear their stored value.
+ */
+export function eventSaveArgs(
+  model: EventFormModel,
+  date: Date,
+  status: 'draft' | 'published',
+  announcement: PublishedEvent | undefined,
+) {
+  const maxTicketsPerUser = parseOptionalWholeNumber(model.maxTicketsPerUser);
+  const endDate =
+    model.endDate && model.endTime
+      ? formatDateYmd(combineLocalEventDateTime(model.endDate, model.endTime))
+      : undefined;
+  const location = model.location.trim();
+  const description = model.description.trim();
+  return {
+    base: {
+      title: model.title,
+      date: formatDateYmd(combineLocalEventDateTime(date, model.time)),
+      ...(endDate !== undefined ? {endDate} : {}),
+      ...(location ? {location} : {}),
+      ...(description ? {description} : {}),
+      totalTickets: Math.trunc(Number(model.totalTickets)),
+      ...(maxTicketsPerUser !== undefined ? {maxTicketsPerUser} : {}),
+      status,
+      visibility: model.visibility,
+      announcement: status === 'published' ? announcement : undefined,
+    },
+    clears: {
+      ...(endDate === undefined ? {endDate: null} : {}),
+      ...(location ? {} : {location: null}),
+      ...(description ? {} : {description: null}),
+      ...(maxTicketsPerUser === undefined ? {maxTicketsPerUser: null} : {}),
+    },
+  };
 }
 
 // ── Ticket tiers ──────────────────────────────────────────────────────
@@ -377,6 +420,32 @@ export function ticketTierDraftsEqual(
         ticketTierDraftSignature(draft) === ticketTierDraftSignature(b[index]),
     )
   );
+}
+
+/**
+ * The live tier list with the server ids a save minted for its new tiers,
+ * for a list edited while that save ran. `saved` is what the server stored
+ * for `submitted`, which keeps its order. Null when a new tier's id cannot be
+ * matched because the two lists do not line up.
+ */
+export function withSavedTicketTierIds(
+  live: readonly TicketTierDraft[],
+  submitted: readonly TicketTierDraft[],
+  saved: readonly TicketTierDraft[],
+): TicketTierDraft[] | null {
+  if (submitted.every((draft) => draft.id !== undefined)) return [...live];
+  if (saved.length !== submitted.length) return null;
+  const mintedIds = new Map<string, TicketTierId>();
+  for (const [index, draft] of submitted.entries()) {
+    const savedId = saved[index].id;
+    if (savedId === undefined) return null;
+    if (draft.id === undefined) mintedIds.set(draft.key, savedId);
+    else if (draft.id !== savedId) return null;
+  }
+  return live.map((draft) => {
+    const id = draft.id ?? mintedIds.get(draft.key);
+    return id === draft.id ? draft : {...draft, id};
+  });
 }
 
 /** The price input a pricing problem belongs to. */

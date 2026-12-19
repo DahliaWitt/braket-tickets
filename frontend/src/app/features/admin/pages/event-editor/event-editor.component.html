@@ -281,6 +281,7 @@
                       >end date</span
                     >
                     <bra-date-picker
+                      #endPicker
                       [formField]="eventForm.endDate"
                       [minDate]="eventModel().date ?? minimumEventDate()"
                       placeholder="Pick a date"

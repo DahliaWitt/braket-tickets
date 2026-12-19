@@ -248,6 +248,11 @@ export class BraDatePickerComponent
     return `Selected date ${this.formatDate(date, this.zFormat())}`;
   });
 
+  /** Focuses the trigger, the picker's only focusable part while closed. */
+  focus(options?: FocusOptions): void {
+    this.triggerButton().nativeElement.focus(options);
+  }
+
   protected onDateChange(date: Date | Date[]): void {
     // Date picker always uses single mode, so we can safely cast
     const singleDate = Array.isArray(date) ? (date[0] ?? null) : date;
