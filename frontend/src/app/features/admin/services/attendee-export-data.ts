@@ -76,7 +76,7 @@ function purchaseFieldValue(
     case 'userEmail':
       return purchase.userEmail ?? '—';
     case 'tier':
-      return purchase.tier.toUpperCase();
+      return purchase.tierName.toUpperCase();
     case 'source':
       return NATIVE_SOURCE_LABEL;
     case 'id':

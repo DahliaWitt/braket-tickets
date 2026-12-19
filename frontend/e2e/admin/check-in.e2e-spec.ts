@@ -124,7 +124,23 @@ test.describe('Check-In Flow', () => {
         {
           title: eventTitle,
           date: '2030-11-01',
-          price: 2000,
+          ticketTiers: [
+            {
+              id: 'early',
+              name: 'Early bird',
+              pricing: {kind: 'fixed', priceCents: 2000},
+            },
+            {
+              id: 'patron',
+              name: 'Patron',
+              pricing: {kind: 'range', minCents: 3000},
+            },
+            {
+              id: 'sliding',
+              name: 'Pay what you can',
+              pricing: {kind: 'range', minCents: 0, maxCents: 1000},
+            },
+          ],
           totalTickets: 100,
           status: 'published',
           organizerId: tierDisplayOrgId,
@@ -132,51 +148,51 @@ test.describe('Check-In Flow', () => {
       );
 
       // Create users for each tier
-      const regularUser = await convexHelper.mutation(
+      const earlyUser = await convexHelper.mutation(
         api.testing.users.createUserDirectly,
         {
-          email: `regular-tier-${Date.now()}@test.com`,
-          name: 'Regular Tier User',
+          email: `early-tier-${Date.now()}@test.com`,
+          name: 'Early Tier User',
         },
       );
 
-      const supporterUser = await convexHelper.mutation(
+      const patronUser = await convexHelper.mutation(
         api.testing.users.createUserDirectly,
         {
-          email: `supporter-tier-${Date.now()}@test.com`,
-          name: 'Supporter Tier User',
+          email: `patron-tier-${Date.now()}@test.com`,
+          name: 'Patron Tier User',
         },
       );
 
-      const notaflofUser = await convexHelper.mutation(
+      const slidingUser = await convexHelper.mutation(
         api.testing.users.createUserDirectly,
         {
-          email: `notaflof-tier-${Date.now()}@test.com`,
-          name: 'Notaflof Tier User',
+          email: `sliding-tier-${Date.now()}@test.com`,
+          name: 'Sliding Tier User',
         },
       );
 
       await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: regularUser as Id<'users'>,
+        userId: earlyUser as Id<'users'>,
         eventId: eventId as Id<'events'>,
         status: 'valid',
-        tier: 'regular',
+        tier: 'early',
         trustSource: 'open_access',
       });
 
       await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: supporterUser as Id<'users'>,
+        userId: patronUser as Id<'users'>,
         eventId: eventId as Id<'events'>,
         status: 'valid',
-        tier: 'supporter',
+        tier: 'patron',
         trustSource: 'open_access',
       });
 
       await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: notaflofUser as Id<'users'>,
+        userId: slidingUser as Id<'users'>,
         eventId: eventId as Id<'events'>,
         status: 'valid',
-        tier: 'notaflof',
+        tier: 'sliding',
         trustSource: 'open_access',
       });
 
@@ -195,18 +211,19 @@ test.describe('Check-In Flow', () => {
       ).toBeAttached({timeout: 10000});
       await tierDisplayHarness.selectEventByLabel(eventTitle);
 
-      // Verify tier badges are displayed (filter to exact matches)
-      await expect(
-        adminPage.locator('span').filter({hasText: /^regular$/}),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(
-        adminPage.locator('span').filter({hasText: /^supporter$/}),
-      ).toBeVisible();
-      await expect(
-        adminPage.locator('span').filter({hasText: /^notaflof$/}),
-      ).toBeVisible();
+      // Tier badges show the tier names, not raw tier ids. The badges are
+      // uppercased with CSS, so compare without regard to case.
+      await expect
+        .poll(
+          async () =>
+            (await tierDisplayHarness.getTicketTierNames())
+              .map((name) => name.toLowerCase())
+              .sort(),
+          {
+            timeout: 15000,
+          },
+        )
+        .toEqual(['early bird', 'patron', 'pay what you can']);
     });
   });
 
@@ -278,12 +295,15 @@ test.describe('Check-In Flow', () => {
         15000,
         'attached',
       );
-      expect((await confirmation.getTitleText())?.toLowerCase()).toContain(
-        'undo check-in?',
-      );
-      expect((await confirmation.getOkText())?.toLowerCase()).toBe(
-        'undo check-in',
-      );
+      // The dialog host attaches before its content renders, so poll.
+      await expect
+        .poll(
+          async () => (await confirmation.getTitleText())?.toLowerCase() ?? '',
+        )
+        .toContain('undo check-in?');
+      await expect
+        .poll(async () => (await confirmation.getOkText())?.toLowerCase() ?? '')
+        .toBe('undo check-in');
       await confirmation.clickOk();
 
       await expect

@@ -4,13 +4,16 @@ type SettlementPurchase = SettlementExportInput['purchases'][number];
 type SettlementResaleListing = SettlementExportInput['resaleListings'][number];
 
 export interface RefundTierStats {
+  tierId: SettlementPurchase['tier'];
+  tierName: string;
   quantity: number;
   amountCents: number;
 }
 
 export interface SettlementRefundSummary {
   refundedPurchases: SettlementPurchase[];
-  refundsByTier: Record<string, RefundTierStats>;
+  /** One row per tier that has refunds, in the order tiers first appear. */
+  refundsByTier: RefundTierStats[];
   totalRefundedTickets: number;
   hasRefunds: boolean;
 }
@@ -58,15 +61,25 @@ export function summarizeSettlementRefunds(
   purchases: SettlementPurchase[],
 ): SettlementRefundSummary {
   const refundedPurchases = purchases.filter(hasPurchaseRefund);
-  const refundsByTier = refundedPurchases.reduce<
-    Record<string, RefundTierStats>
-  >((acc, purchase) => {
-    const tier = purchase.tier;
-    acc[tier] ??= {quantity: 0, amountCents: 0};
-    acc[tier].quantity += getPurchaseRefundedTicketCount(purchase);
-    acc[tier].amountCents += getPurchaseRefundAmountCents(purchase);
-    return acc;
-  }, {});
+  const refundsByTierId = new Map<
+    SettlementPurchase['tier'],
+    RefundTierStats
+  >();
+  for (const purchase of refundedPurchases) {
+    let stats = refundsByTierId.get(purchase.tier);
+    if (!stats) {
+      stats = {
+        tierId: purchase.tier,
+        tierName: purchase.tierName,
+        quantity: 0,
+        amountCents: 0,
+      };
+      refundsByTierId.set(purchase.tier, stats);
+    }
+    stats.quantity += getPurchaseRefundedTicketCount(purchase);
+    stats.amountCents += getPurchaseRefundAmountCents(purchase);
+  }
+  const refundsByTier = [...refundsByTierId.values()];
   const totalRefundedTickets = refundedPurchases.reduce(
     (sum, purchase) => sum + getPurchaseRefundedTicketCount(purchase),
     0,

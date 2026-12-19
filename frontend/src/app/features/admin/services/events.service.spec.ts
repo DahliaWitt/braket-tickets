@@ -19,7 +19,13 @@ describe('EventsService', () => {
       _id: '1',
       title: 'Event 1',
       date: '2023-01-01',
-      price: 100,
+      ticketTiers: [
+        {
+          id: 'regular',
+          name: 'Regular',
+          pricing: {kind: 'fixed', priceCents: 100},
+        },
+      ],
       totalTickets: 100,
       status: 'published',
       _creationTime: 123,
@@ -121,7 +127,12 @@ describe('EventsService', () => {
       const eventData = {
         title: 'Test Event',
         date: '2024-01-01',
-        price: 1000,
+        ticketTiers: [
+          {
+            name: 'Regular',
+            pricing: {kind: 'fixed' as const, priceCents: 1000},
+          },
+        ],
         totalTickets: 50,
         status: 'published' as const,
         visibility: 'public' as const,
@@ -174,7 +185,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,
@@ -288,7 +301,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,

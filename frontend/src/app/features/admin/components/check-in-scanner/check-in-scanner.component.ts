@@ -359,14 +359,16 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                     <div
                       class="grid grid-cols-2 gap-4 border-t border-border/80 pt-3"
                     >
-                      <div class="flex flex-col">
+                      <div class="flex min-w-0 flex-col">
                         <span
                           class="mono-label mb-1 text-2xs text-muted-foreground"
                           >Tier</span
                         >
                         <span
-                          class="font-mono text-xs font-bold text-primary uppercase"
-                          >{{ t.tier }}</span
+                          class="truncate font-mono text-xs font-bold text-primary uppercase"
+                          data-testid="scan-result-tier"
+                          [attr.title]="t.tierName"
+                          >{{ t.tierName }}</span
                         >
                       </div>
                       <div class="flex flex-col items-end">

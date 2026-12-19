@@ -73,8 +73,18 @@ export const get = query({
   handler: async (ctx, args) => await getEventById(ctx, args),
 });
 
+/**
+ * Availability as the caller sees it: their own unexpired open orders on the
+ * event count as released, since their next checkout releases them. Guests
+ * pass their guest session token so their holds count too; it is verified
+ * server-side and ignored for signed-in callers.
+ */
 export const getAvailability = query({
-  args: {eventId: v.id('events'), now: v.number()},
+  args: {
+    eventId: v.id('events'),
+    now: v.number(),
+    guestSessionToken: v.optional(v.string()),
+  },
   returns: eventAvailabilityValidator,
   handler: async (ctx, args) => await getEventAvailability(ctx, args),
 });

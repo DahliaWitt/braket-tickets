@@ -164,7 +164,7 @@ export async function getEventById(ctx: QueryCtx, args: {id: Id<'events'>}) {
 
 export async function getEventAvailability(
   ctx: QueryCtx,
-  args: {eventId: Id<'events'>; now: number},
+  args: {eventId: Id<'events'>; now: number; guestSessionToken?: string},
 ) {
   return await loadEventAvailability(ctx, args);
 }
