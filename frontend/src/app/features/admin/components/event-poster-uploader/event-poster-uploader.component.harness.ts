@@ -28,6 +28,24 @@ export class EventPosterUploaderHarness extends ComponentHarness {
     '[data-testid="drag-over-overlay"]',
   );
 
+  private getFileNameEl = this.locatorForOptional(
+    '[data-testid="poster-file-name"]',
+  );
+  private getCompactControls = this.locatorForOptional(
+    '[data-testid="poster-compact-controls"]',
+  );
+
+  /** Picked file name; the default layout reads "no file selected" when none. Null when not shown. */
+  async getFileName(): Promise<string | null> {
+    const el = await this.getFileNameEl();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** True when the uploader renders its compact (side column) layout. */
+  async isCompact(): Promise<boolean> {
+    return (await this.getCompactControls()) !== null;
+  }
+
   async hasPreviewImage(): Promise<boolean> {
     return (await this.getPreviewImage()) !== null;
   }
