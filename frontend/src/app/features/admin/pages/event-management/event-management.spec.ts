@@ -592,6 +592,21 @@ describe('EventManagement', () => {
     expect(errorAlertText).not.toContain("couldn't load event data");
   });
 
+  it('should tell a signed-in user without manage access that they lack access', async () => {
+    adminEventsServiceMock.getManagementSummary.mockRejectedValue(
+      new ConvexError({code: 'FORBIDDEN', message: 'Unauthorized'}),
+    );
+
+    fixture.componentInstance.summaryResource.reload();
+    await fixture.whenStable();
+
+    const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
+    expect(errorAlertText).toContain(
+      "you don't have access to manage this event",
+    );
+    expect(errorAlertText).not.toContain('try refreshing');
+  });
+
   it('should default to analytics tab', async () => {
     expect(await harness.getActiveTabAttribute('analytics')).toBe('true');
     expect(await harness.getActiveTabAttribute('buyers')).toBe('false');

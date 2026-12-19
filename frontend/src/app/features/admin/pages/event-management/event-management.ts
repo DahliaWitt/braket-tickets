@@ -22,7 +22,10 @@ import {
   type TicketSalesStatus,
 } from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
-import {getManagementDataTooLargeMessage} from '@/features/admin/utils/management-data-errors';
+import {
+  getManagementAccessDeniedMessage,
+  getManagementDataTooLargeMessage,
+} from '@/features/admin/utils/management-data-errors';
 import {
   type EventManagementPurchases,
   type EventManagementResale,
@@ -110,7 +113,10 @@ function getManagementLoadErrorMessage(error: unknown): string | null {
     return null;
   }
 
-  return getManagementDataTooLargeMessage(error);
+  return (
+    getManagementDataTooLargeMessage(error) ??
+    getManagementAccessDeniedMessage(error)
+  );
 }
 
 @Component({
@@ -373,8 +379,8 @@ export class EventManagement {
   /**
    * Combined error state: action errors + load errors from any of the four
    * management resources. The first structured `MANAGEMENT_DATA_TOO_LARGE`
-   * message wins because the backend exposes a dataset-specific message
-   * that is more actionable than the generic fallback. Load errors are
+   * or `FORBIDDEN` message wins because it is more actionable than the
+   * generic "try refreshing" fallback. Load errors are
    * logged once each by the constructor effect, not here.
    */
   readonly errorMessage = computed(() => {

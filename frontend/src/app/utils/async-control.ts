@@ -1,8 +1,31 @@
+import {ConvexError} from 'convex/values';
+import {isRecord} from '@shared/type-guards';
+
 async function sleep(ms: number): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
+// Structured ConvexError codes (backend/convex/lib/errors.ts) that mean a
+// retry would fail the same way. UNAUTHENTICATED is not listed: production has
+// always retried it, and a read sent before the auth token lands can recover.
+const NON_RETRYABLE_CONVEX_ERROR_CODES: ReadonlySet<string> = new Set([
+  'FORBIDDEN',
+  'NOT_FOUND',
+]);
+
 export function isNonRetryableReadError(error: unknown): boolean {
+  // Production Convex redacts every function error message to "Server Error",
+  // so the message checks below only work against dev deployments. The
+  // structured payload on `error.data` survives redaction.
+  if (
+    error instanceof ConvexError &&
+    isRecord(error.data) &&
+    typeof error.data['code'] === 'string' &&
+    NON_RETRYABLE_CONVEX_ERROR_CODES.has(error.data['code'])
+  ) {
+    return true;
+  }
+
   const message = error instanceof Error ? error.message : String(error);
   const normalizedMessage = message.toLowerCase();
   return (
