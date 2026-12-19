@@ -13,8 +13,11 @@
  */
 export const INJECTED_SCRIPT_ERRORS: readonly string[] = [
   // Brave on iOS (Firefox iOS code): reader mode, YouTube quality and other
-  // scripts that expect `window.__firefox__` to exist.
-  '__firefox__',
+  // scripts that expect `window.__firefox__` to exist. Matched as the two
+  // engine-generated messages, not the bare name, so an app error that only
+  // mentions the identifier is still reported.
+  "evaluating 'window.__firefox__.",
+  "Can't find variable: __firefox__",
   // Brave on iOS: wallet shim.
   "evaluating 'window.ethereum.selectedAddress = undefined'",
   // Brave on iOS: night mode, built on Dark Reader.

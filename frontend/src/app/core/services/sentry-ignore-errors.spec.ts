@@ -115,6 +115,9 @@ describe('INJECTED_SCRIPT_ERRORS', () => {
     ['ReferenceError', "Can't find variable: Stripe"],
     ['ReferenceError', "Can't find variable: __braket_runtime__"],
     ['Error', 'Error invoking postMessage: DataCloneError'],
+    // Mentions an injected global without being the engine's own message.
+    ['Error', 'reader mode bridge __firefox__ is unavailable'],
+    ['TypeError', "undefined is not an object (evaluating 'e.__firefox__')"],
   ])('still reports %s: %s', async (type, value) => {
     await expect(isReported(pageEvent(type, value))).resolves.toBe(true);
   });
