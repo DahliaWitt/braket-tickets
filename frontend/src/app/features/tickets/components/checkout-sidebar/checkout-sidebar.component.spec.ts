@@ -486,6 +486,10 @@ describe('CheckoutSidebarComponent', () => {
 
       const href = await harness.getCheckoutVettingSignInHref();
       expect(href).not.toBeNull();
+      // The event-level gate keeps its wording.
+      expect(await harness.getCheckoutVettingSignInText()).toBe(
+        'sign in to get started',
+      );
 
       const url = new URL(href!, 'http://localhost');
       expect(url.pathname).toBe('/login');
@@ -1021,6 +1025,9 @@ describe('CheckoutSidebarComponent', () => {
       );
       expect(await harness.hasLockedTiersNoteStrongEdge()).toBe(true);
       expect(await harness.countVettingSignInLinks()).toBe(1);
+      // The guest is already buying another rate and may well be vetted, so
+      // the step is plain "sign in", not "get started".
+      expect(await harness.getCheckoutVettingSignInText()).toBe('sign in');
       expect(await harness.areVettingStepsButtons()).toBe(true);
       expect(await harness.countApplyForVettingLinks()).toBe(0);
       const href = await harness.getCheckoutVettingSignInHref();

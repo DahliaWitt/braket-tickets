@@ -59,7 +59,8 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
             [attr.data-testid]="testIdPrefix() + '-price'"
             class="font-mono text-sm"
             [class.text-foreground]="!dimmed()"
-            [class.text-muted-foreground]="dimmed()"
+            [class.text-muted-foreground]="dimmed() && !isLocked()"
+            [class.text-muted-foreground/80]="isLocked()"
             [class.line-through]="isGone()"
             >{{ price().text }}</span
           >
@@ -232,8 +233,11 @@ export class BraTicketTierOptionComponent {
   );
 
   /**
-   * Sold out or stopped: the price is struck through. A locked tier keeps a
-   * plain price, since it is still on sale to the people it is for.
+   * Sold out or stopped: the price is struck through. A locked tier keeps the
+   * price unstruck, since it is still on sale to the people it is for, but
+   * drawn lighter than the tier name (`text-muted-foreground/80`, 5.6:1 light
+   * and 5.0:1 dark on the dimmed card) so a free locked rate never reads as
+   * one the buyer can take.
    */
   protected readonly isGone = computed(
     () => this.isUnavailable() && !this.isLocked(),

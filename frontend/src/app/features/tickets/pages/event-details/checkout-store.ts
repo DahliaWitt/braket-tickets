@@ -98,6 +98,8 @@ export interface SessionCreation {
 export interface CheckoutCommitment {
   /** The tier as it was when checkout started. */
   readonly tier: EventTicketTier;
+  /** Where the tier sat in the tier list then. */
+  readonly tierIndex: number;
   readonly unitAmount: number;
   readonly quantity: number;
   readonly isResale: boolean;
@@ -247,6 +249,7 @@ export class CheckoutStore {
 
   private readonly liveIsResalePurchase = computed(() => {
     if (
+      this.ticketTiers().length === 0 ||
       !this.isSoldOut() ||
       !(this.sources()?.resaleEnabled() ?? false) ||
       this.resaleAvailable() <= 0
@@ -280,8 +283,28 @@ export class CheckoutStore {
       this.activeCheckoutSessionId() !== null || this.sessionCreationInFlight(),
   );
 
-  /** The event's tiers in display order. */
-  readonly ticketTiers = computed(() => this.event()?.ticketTiers ?? NO_TIERS);
+  /** The live event's tiers, as the server sends them to this buyer. */
+  private readonly liveTicketTiers = computed(
+    () => this.event()?.ticketTiers ?? NO_TIERS,
+  );
+
+  /**
+   * The event's tiers in display order. The tier of an open checkout stays
+   * listed even after the live event stops carrying it (the organizer hid it,
+   * or the buyer lost access to it): its order is already open and the server
+   * still completes the payment, so the buyer's card must not vanish. It is
+   * shown as it was when checkout started, in the place it had then, until
+   * the checkout completes or is released.
+   */
+  readonly ticketTiers = computed<readonly EventTicketTier[]>(() => {
+    const live = this.liveTicketTiers();
+    const committed = this.commitment();
+    if (!committed || live.some(({id}) => id === committed.tier.id)) {
+      return live;
+    }
+    const at = Math.min(committed.tierIndex, live.length);
+    return [...live.slice(0, at), committed.tier, ...live.slice(at)];
+  });
 
   /**
    * Tiers the buyer cannot pick because they reached their own limit. A resale
@@ -848,6 +871,10 @@ export class CheckoutStore {
     if (!tier) return null;
     return {
       tier,
+      tierIndex: Math.max(
+        0,
+        this.ticketTiers().findIndex(({id}) => id === tier.id),
+      ),
       unitAmount: this.unitAmount(),
       quantity: this.checkoutQuantity(),
       isResale: this.isResalePurchase(),

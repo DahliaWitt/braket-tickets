@@ -496,6 +496,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     await button.click();
   }
 
+  /** Wording of the vetting sign-in link, or `null` when none shows. */
+  async getCheckoutVettingSignInText(): Promise<string | null> {
+    const link = await this._checkoutVettingSignIn();
+    return link ? (await link.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
   async getCheckoutVettingSignInHref(): Promise<string | null> {
     const link = await this._checkoutVettingSignIn();
     return link ? link.getAttribute('href') : null;

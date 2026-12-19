@@ -706,6 +706,7 @@ describe('CheckoutStore', () => {
 
       expect(commitment).toEqual({
         tier: COMMUNITY,
+        tierIndex: 2,
         unitAmount: 600,
         quantity: 2,
         isResale: false,
@@ -939,6 +940,101 @@ describe('CheckoutStore', () => {
       });
     });
   });
+  describe('the tier of an open checkout leaves the live event', () => {
+    // The organizer hides the tier (or the buyer loses access to it) while
+    // the buyer pays: the live event stops carrying it, but the order is open
+    // and the server still completes it.
+    function dropSupporter(): void {
+      event.set(stubEvent({ticketTiers: [REGULAR, COMMUNITY]}));
+    }
+
+    beforeEach(() => {
+      store.selectTier('supporter');
+      store.updateCustomAmountFromInput('30');
+    });
+
+    it('keeps the tier listed, selected, and priced in its old place', () => {
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+
+      dropSupporter();
+
+      expect(store.ticketTiers().map(({id}) => id)).toEqual([
+        'regular',
+        'supporter',
+        'notaflof',
+      ]);
+      expect(store.selectedTier()).toEqual(SUPPORTER);
+      expect(store.totalAmount()).toBe(3000);
+      expect(store.noTiersVisible()).toBe(false);
+      expect(store.soldOutTierIds().has('supporter')).toBe(false);
+      expect(store.amountError()).toBeNull();
+    });
+
+    it('keeps it while the session is still being created', () => {
+      store.beginSessionCreation();
+      dropSupporter();
+      expect(store.ticketTiers().some(({id}) => id === 'supporter')).toBe(true);
+      expect(store.selectedTier()?.id).toBe('supporter');
+    });
+
+    it('keeps it once the payment completed, until checkout closes', () => {
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+      dropSupporter();
+      store.paymentStatus.set('success');
+      store.clearOwnHold();
+
+      expect(store.selectedTier()?.id).toBe('supporter');
+
+      store.closeCheckout();
+
+      expect(store.ticketTiers().map(({id}) => id)).toEqual([
+        'regular',
+        'notaflof',
+      ]);
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('drops it once the order is released and the buyer retries', () => {
+      const creation = store.beginSessionCreation();
+      store.setActiveCheckoutSession(creation, session());
+      store.endSessionCreation(creation);
+      dropSupporter();
+      store.setPaymentError('Your reservation expired');
+
+      expect(store.selectedTier()?.id).toBe('supporter');
+
+      store.retryPayment();
+
+      expect(store.ticketTiers().some(({id}) => id === 'supporter')).toBe(
+        false,
+      );
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+
+    it('keeps the only tier, so the page never reads as nothing on sale', () => {
+      event.set(stubEvent({ticketTiers: [SUPPORTER]}));
+      store.selectTier('supporter');
+      store.beginSessionCreation();
+
+      event.set(stubEvent({ticketTiers: []}));
+
+      expect(store.ticketTiers()).toEqual([SUPPORTER]);
+      expect(store.noTiersVisible()).toBe(false);
+    });
+
+    it('does not keep a tier the buyer only picked, before checkout started', () => {
+      dropSupporter();
+      expect(store.ticketTiers().some(({id}) => id === 'supporter')).toBe(
+        false,
+      );
+      expect(store.selectedTier()?.id).toBe('regular');
+    });
+  });
+
   describe("the buyer's own hold after checkout closes", () => {
     afterEach(() => {
       vi.useRealTimers();

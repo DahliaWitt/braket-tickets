@@ -2948,6 +2948,42 @@ describe('EventDetailsComponent', () => {
       });
     });
 
+    describe('open checkout for a tier that leaves the live event', () => {
+      it('keeps the selected card until the checkout ends', async () => {
+        await loadGatedEvent([OPEN, VIP, MEMBERS], {
+          purchaseAccess: {allowed: true, source: 'direct'},
+        });
+        const checkout = await openCheckout();
+        await checkout.selectTier('vip');
+        await fixture.whenStable();
+        await component.createCheckoutSession();
+        await fixture.whenStable();
+
+        // The organizer hides VIP (or the buyer loses access): the live
+        // event stops carrying it while the buyer is paying.
+        await pushGatedTiers([OPEN, MEMBERS]);
+
+        expect(await checkout.getTierNames()).toEqual([
+          'Regular',
+          'VIP',
+          'Members',
+        ]);
+        expect(await checkout.isTierSelected('vip')).toBe(true);
+        expect(await checkout.getTierPriceText('vip')).toBe('$50.00');
+        expect(component.totalAmount()).toBe(5000);
+        expect(await (await pageHarness()).isNoTicketsOnSaleVisible()).toBe(
+          false,
+        );
+
+        component.closePaymentSidebar();
+        await fixture.whenStable();
+        const reopened = await openCheckout();
+
+        expect(await reopened.getTierNames()).toEqual(['Regular', 'Members']);
+        expect(component.selectedTier()?.id).toBe('regular');
+      });
+    });
+
     describe('vetted member', () => {
       it('sees every tier, marks the vetted ones, and gets a ticket in one', async () => {
         await loadGatedEvent([OPEN, MEMBERS, VIP], {
@@ -2978,9 +3014,22 @@ describe('EventDetailsComponent', () => {
       });
     });
 
+    // What the server reports to a viewer who can see no tier: sold out for
+    // them (no stock in any tier they see), with no per-tier entries and no
+    // resale they could buy.
+    const NO_VISIBLE_TIER_AVAILABILITY: Partial<AvailabilityForEventDetails> = {
+      isSoldOut: true,
+      soldOutTierIds: [],
+      tierRemaining: {},
+      lockedTierIds: [],
+      resaleEnabled: true,
+      resaleAvailable: 0,
+      resaleTierIds: [],
+    };
+
     it('says no tickets are on sale, without hinting at hidden tiers, when no tier is visible', async () => {
       asSignedOut();
-      await loadGatedEvent([]);
+      await loadGatedEvent([], NO_VISIBLE_TIER_AVAILABILITY);
       const page = await pageHarness();
 
       expect(component.canBuyTickets()).toBe(false);
@@ -2988,6 +3037,33 @@ describe('EventDetailsComponent', () => {
       expect(await page.isGetTicketsButtonVisible()).toBe(false);
       expect(await page.isVettedTiersGateVisible()).toBe(false);
       expect(await page.isSoldOutBannerVisible()).toBe(false);
+      expect(await page.isSalesEndedBannerVisible()).toBe(false);
+      expect(await page.isResaleAvailableBannerVisible()).toBe(false);
+      expect(await page.isResaleNotifyButtonVisible()).toBe(false);
+    });
+
+    it('says no tickets are on sale to a signed-in buyer, with no resale alerts', async () => {
+      await loadGatedEvent([], NO_VISIBLE_TIER_AVAILABILITY);
+      const page = await pageHarness();
+
+      expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
+      expect(await page.isSoldOutBannerVisible()).toBe(false);
+      expect(await page.isResaleNotifyButtonVisible()).toBe(false);
+      expect(component.isResalePurchase()).toBe(false);
+      expect(await page.isGetTicketsButtonVisible()).toBe(false);
+    });
+
+    it('offers no resale even if listings are reported while no tier is visible', async () => {
+      await loadGatedEvent([], {
+        ...NO_VISIBLE_TIER_AVAILABILITY,
+        resaleAvailable: 2,
+      });
+      const page = await pageHarness();
+
+      expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
+      expect(await page.isResaleAvailableBannerVisible()).toBe(false);
+      expect(component.isResalePurchase()).toBe(false);
+      expect(await page.isGetTicketsButtonVisible()).toBe(false);
     });
 
     it('moves to no tickets on sale when the organizer hides the last visible tier', async () => {
@@ -2995,9 +3071,12 @@ describe('EventDetailsComponent', () => {
       expect(component.canBuyTickets()).toBe(true);
 
       await pushGatedTiers([]);
+      await pushGatedAvailability(NO_VISIBLE_TIER_AVAILABILITY);
 
       const page = await pageHarness();
       expect(await page.isNoTicketsOnSaleVisible()).toBe(true);
+      expect(await page.isSoldOutBannerVisible()).toBe(false);
+      expect(await page.isResaleNotifyButtonVisible()).toBe(false);
     });
 
     // The confirmed dead end: the rate open to everyone is stopped or sold

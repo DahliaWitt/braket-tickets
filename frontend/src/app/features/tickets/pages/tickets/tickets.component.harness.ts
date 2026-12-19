@@ -135,6 +135,22 @@ class TicketCardHarness extends ComponentHarness {
     return banner !== null;
   }
 
+  /** Text of the queued banner's message, or `null` when it is not shown. */
+  async getQueuedBannerText(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="queued-banner-text"]',
+    )();
+    return el ? (await el.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
+  /** The "N listings in queue" line, or `null` when it is not shown. */
+  async getResaleQueueCountText(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="resale-queue-count"]',
+    )();
+    return el ? (await el.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
   async hasPendingBanner(): Promise<boolean> {
     const banner = await this.locatorForOptional('.border-accent/20')();
     return banner !== null;
