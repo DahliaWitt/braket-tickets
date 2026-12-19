@@ -201,6 +201,12 @@ payloads pick their tiers explicitly: `toEventDocShape` takes the tier list as
 an argument (`backend/convex/lib/events/read_models.ts`), so a new read path
 must choose between every tier (organizer surfaces) and the caller's tiers
 (`listTicketTiersVisibleToUser` / `listTicketTiersForHolder` in `lib/access.ts`).
+Buyer-facing sold-out flags follow the same choice:
+`loadCanonicalListAvailability` (`backend/convex/events/_impl/listing.ts`)
+takes the payload's tier picker and counts only those tiers, and availability
+does the same through `toCallerInventory`; omit the picker only for organizer
+lists. Resale code must keep using the event-wide
+`getRemainingPrimaryInventory` without a tier filter.
 Once any event stores a tier `visibility`, a release whose schema or tier
 validators lack the field fails to deploy (schema) or to return those events
 (return validators); clear the field from those tiers before rolling back past

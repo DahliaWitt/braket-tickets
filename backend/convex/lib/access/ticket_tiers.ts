@@ -139,7 +139,10 @@ export interface EventTicketTierAccess {
   accessFor(tierId: TicketTierId): TicketTierAccess | undefined;
   /** Tiers the caller may see, in event order. */
   visibleTiers(): EventTicketTier[];
-  /** Visible tiers the caller may not buy. */
+  /**
+   * Visible tiers the caller may not buy, whatever the event gate says. For
+   * the buyer-facing list use `listLockedTicketTierIds`.
+   */
   lockedTierIds(): TicketTierId[];
   /** Whether the caller may see the tier (unknown ids are not visible). */
   isVisible(tierId: TicketTierId): boolean;
@@ -199,6 +202,19 @@ export async function resolveEventTicketTierAccess(
     ? await resolveVettedAccess(ctx, userId, event, options.eventPurchaseAccess)
     : null;
   return buildEventTicketTierAccess(event, vettedAccess);
+}
+
+/**
+ * Tiers to show the caller as locked: visible, not buyable, and the tier
+ * itself is why. Only a caller who may buy from the event gets any; when the
+ * event gate already stops them (a `public_viewable` event, unvetted) the list
+ * is empty and the event-level gate explains it. Hidden tiers are never here.
+ */
+export function listLockedTicketTierIds(
+  tierAccess: EventTicketTierAccess,
+  eventPurchaseAccess: PurchaseAccess,
+): TicketTierId[] {
+  return eventPurchaseAccess.allowed ? tierAccess.lockedTierIds() : [];
 }
 
 /**

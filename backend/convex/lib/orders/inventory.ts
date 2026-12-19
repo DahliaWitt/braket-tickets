@@ -219,10 +219,15 @@ export function getRemainingEventCapacity(
  * cannot reach Stripe's minimum charge) counts as nothing left. `remaining === 0`
  * is exact for `isSoldOut`, which is what lets resale open when every tier is
  * exhausted, stopped, or unable to reach the minimum charge.
+ *
+ * `includeTier` limits the count to some tiers (the ones a buyer can see),
+ * with the same rules; event capacity stays shared with every tier. Omitted,
+ * every tier counts, which is the event-wide answer resale relies on.
  */
 export function getRemainingPrimaryInventory(
   event: CapacityEvent,
   inventory: InventoryCounts,
+  includeTier?: (tierId: TicketTierId) => boolean,
 ): number {
   const capacityRemaining = getRemainingEventCapacity(event, inventory);
   const maxPerUser = event.maxTicketsPerUser ?? DEFAULT_MAX_TICKETS_PER_USER;
@@ -230,6 +235,9 @@ export function getRemainingPrimaryInventory(
   let tierRemaining = 0;
   for (const tier of resolveEventTicketTiers(event)) {
     if (tier.salesStopped) {
+      continue;
+    }
+    if (includeTier !== undefined && !includeTier(tier.id)) {
       continue;
     }
     const remaining = getRemainingForTicketTier(tier, inventory);

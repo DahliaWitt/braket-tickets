@@ -77,6 +77,7 @@ export {
 export {
   canPurchaseTicketTier,
   getTicketTierAccess,
+  listLockedTicketTierIds,
   listTicketTiersForHolder,
   listTicketTiersVisibleToAnonymous,
   listTicketTiersVisibleToUser,

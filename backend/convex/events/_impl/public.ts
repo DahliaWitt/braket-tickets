@@ -133,14 +133,17 @@ export async function listEventsByOrganizer(
     organizerId,
   );
   const events = await filterViewableEvents(ctx, userId, publishedEvents);
+  const ticketTiersFor = await loadVisibleTicketTiersFor(ctx, userId, events);
+  // Sold out per viewer: stock in tiers hidden from them does not count.
   const availabilityByEventId = await loadCanonicalListAvailability(
     ctx.db,
     events,
+    ticketTiersFor,
   );
   const eventsWithAvailability = await mapEventsWithPosterUrls(
     ctx,
     events,
-    await loadVisibleTicketTiersFor(ctx, userId, events),
+    ticketTiersFor,
     availabilityByEventId,
   );
 
