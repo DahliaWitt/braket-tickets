@@ -691,7 +691,10 @@ const schemaTables = {
     // guest sessions so concurrent checkouts cannot exceed maxTicketsPerUser.
     .index('by_guestEmail_event_state', ['guestEmailLower', 'eventId', 'state'])
     .index('by_stripeCheckoutSessionId', ['stripeCheckoutSessionId'])
-    .index('by_stripePaymentIntentId', ['stripePaymentIntentId']),
+    .index('by_stripePaymentIntentId', ['stripePaymentIntentId'])
+    // Ops health sweep: open orders whose hold expired long ago
+    // (convex/monitoring/_impl/invariants.ts).
+    .index('by_state_and_expiresAt', ['state', 'expiresAt']),
 
   /**
    * Append-first money ledger for orders.
@@ -837,7 +840,10 @@ const schemaTables = {
     // `stale_timeout` vs `order_not_found` to distinguish stuck handlers
     // from dispatcher bugs). Without this index those queries would
     // scan-and-filter the whole table.
-    .index('by_status_and_failureReason', ['status', 'failureReason']),
+    .index('by_status_and_failureReason', ['status', 'failureReason'])
+    // Ops health sweep: claims that failed since the previous sweep
+    // (convex/monitoring/_impl/invariants.ts).
+    .index('by_status_and_failedAt', ['status', 'failedAt']),
 
   /**
    * Durable intent row for one Stripe `payouts.create` attempt.
