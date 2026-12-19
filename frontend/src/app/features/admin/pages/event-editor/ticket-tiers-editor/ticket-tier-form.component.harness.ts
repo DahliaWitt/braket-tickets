@@ -228,9 +228,10 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     throw new Error(`No suggested tier name "${name}"`);
   }
 
-  async getPricingKind(): Promise<'fixed' | 'range'> {
+  /** The checked pricing option, or null when neither is checked. */
+  async getPricingKind(): Promise<'fixed' | 'range' | null> {
     const value = await (await this.pricingControl()).getSelectedValue();
-    return value === 'range' ? 'range' : 'fixed';
+    return value === 'fixed' || value === 'range' ? value : null;
   }
 
   async setPricingKind(kind: 'fixed' | 'range'): Promise<void> {
@@ -309,7 +310,7 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     return (await (await this.salesLabel()).text()).trim();
   }
 
-  /** The sales switch's accessible name: the text of its `<label for>`. */
+  /** The sales switch's accessible name: the `<label>` whose `for` names its button. */
   async getSalesSwitchName(): Promise<string> {
     return (await (await this.salesToggle()).getLabel()).trim();
   }
@@ -349,7 +350,7 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     return (await (await this.descriptionLabel()).text()).trim();
   }
 
-  /** The subtext switch's accessible name: the text of its `<label for>`. */
+  /** The subtext switch's accessible name: the `<label>` whose `for` names its button. */
   async getSubtextSwitchName(): Promise<string> {
     return (await (await this.descriptionToggle()).getLabel()).trim();
   }

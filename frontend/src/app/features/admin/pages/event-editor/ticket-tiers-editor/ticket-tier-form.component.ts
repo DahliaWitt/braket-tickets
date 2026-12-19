@@ -298,6 +298,14 @@ export class EventTicketTierFormComponent {
     );
   }
 
+  /**
+   * Once the organizer is in the details field, clearing it keeps it open, so
+   * they can type a replacement without pressing "+ add details" again.
+   */
+  protected keepDetailsOpen(): void {
+    this.detailsRevealed.set(true);
+  }
+
   protected revealDetails(): void {
     this.detailsRevealed.set(true);
     afterNextRender(() => this.detailsInput()?.nativeElement.focus(), {
