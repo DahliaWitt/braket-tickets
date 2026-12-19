@@ -364,20 +364,14 @@
                       class="resize-none border-border bg-input text-foreground placeholder:text-muted-foreground"
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       [attr.maxlength]="MAX_ANSWER_STRING_LENGTH"
                     ></textarea>
                   } @else if (q.type === 'boolean') {
                     <fieldset
                       role="group"
                       [attr.aria-required]="q.required"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(field, false)
-                          ? q.id +
-                            '-required-error ' +
-                            q.id +
-                            '-minlength-error'
-                          : null
-                      "
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       class="m-0 border-none p-0"
                     >
                       <legend class="sr-only">{{ q.label }}</legend>
@@ -438,14 +432,7 @@
                       "
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(field, false)
-                          ? q.id +
-                            '-required-error ' +
-                            q.id +
-                            '-minlength-error'
-                          : null
-                      "
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                     >
                       <option value="">Select an option</option>
                       @for (opt of q.options; track opt) {
@@ -467,12 +454,7 @@
                             (change)="onCheckboxChange(q.id, opt, $event)"
                             class="h-5 w-5 rounded border-border bg-input text-primary focus:ring-primary/50"
                             [attr.aria-describedby]="
-                              isFieldInvalid(field, false)
-                                ? q.id +
-                                  '-required-error ' +
-                                  q.id +
-                                  '-minlength-error'
-                                : null
+                              describedByIds(q.id, field)
                             "
                           />
                           <span
@@ -496,6 +478,7 @@
                       [placeholder]="q.placeholder || ''"
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       [attr.maxlength]="MAX_ANSWER_STRING_LENGTH"
                     />
                   }
