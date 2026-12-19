@@ -1384,7 +1384,7 @@ describe('EventEditorComponent', () => {
         const tiersEditor = await harness.getTicketTiersEditor();
         const reopened = await tiersEditor.getTier(0);
         expect(await reopened.getVisibilityMarker()).toMatchObject({
-          text: 'only vetted can buy',
+          text: 'vetted only',
           active: true,
         });
         expect(await (await reopened.form()).getVisibilityContext()).toContain(
@@ -1401,7 +1401,7 @@ describe('EventEditorComponent', () => {
         await harness.selectVisibility('public_viewable');
         await fixture.whenStable();
         expect(await harness.getSectionSummary('tickets')).toBe(
-          '2 tiers, 1 vetted-only, 100 tickets total',
+          '2 tiers, 1 vetted only, 100 tickets total',
         );
       });
 
@@ -1420,6 +1420,38 @@ describe('EventEditorComponent', () => {
         await harness.selectVisibility('public_viewable');
         await fixture.whenStable();
         expect(await harness.getAccessTierWarnings()).toEqual([]);
+      });
+
+      it('takes the organizer from a tier warning to the picked event visibility', async () => {
+        await harness.selectVisibility('public');
+        await harness.openSection('tickets');
+        const tiersEditor = await harness.getTicketTiersEditor();
+        for (const index of [0, 1]) {
+          await (await tiersEditor.getTier(index)).setVisibility('private');
+        }
+        await (await tiersEditor.getTier(1)).close();
+
+        const warnings = await tiersEditor.getVisibilityWarningsHarness();
+        expect(await warnings.getAccessLinkLabels()).toEqual([
+          '[ go to who can buy ]',
+        ]);
+        await warnings.goToAccess();
+        await fixture.whenStable();
+
+        expect(await harness.getOpenSection()).toBe('access');
+        await waitForHarnessCondition(
+          async () => (await harness.getFocusedVisibility()) === 'public',
+          {description: 'the picked event visibility to take focus'},
+        );
+        // Already beside the options there, so no button to them.
+        expect(
+          await (
+            await harness.getAccessTierWarningsHarness()
+          ).getAccessLinkLabels(),
+        ).toEqual([]);
+        expect(
+          (await harness.getAccessTierWarnings()).map((warning) => warning.id),
+        ).toEqual(['all-hidden']);
       });
 
       it('shows the buyer view for the picked audience, shared with the sheet', async () => {

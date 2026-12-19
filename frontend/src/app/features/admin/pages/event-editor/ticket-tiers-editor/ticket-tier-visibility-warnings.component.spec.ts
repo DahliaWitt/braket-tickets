@@ -32,6 +32,7 @@ describe('TicketTierVisibilityWarningsComponent', () => {
 
   it('renders nothing while nothing is wrong', async () => {
     expect(await harness.getWarnings()).toEqual([]);
+    expect(await harness.getAccessLinkLabels()).toEqual([]);
   });
 
   it('shows each warning in words as the inputs change', async () => {
@@ -54,5 +55,39 @@ describe('TicketTierVisibilityWarningsComponent', () => {
     fixture.componentRef.setInput('eventVisibility', 'private');
     await fixture.whenStable();
     expect(await harness.getWarnings()).toEqual([]);
+  });
+
+  it('announces itself as a warning, politely', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {visibility: 'private', salesStopped: false},
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getRole()).toBe('status');
+    expect(await harness.getSpokenWarnings()).toEqual([
+      `warning: ${ALL_TIERS_HIDDEN_WARNING}`,
+    ]);
+  });
+
+  it('offers no way to the visibility options unless asked to', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {visibility: 'public_viewable', salesStopped: false},
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getAccessLinkLabels()).toEqual([]);
+  });
+
+  it('offers "go to who can buy" when asked, and emits on click', async () => {
+    let requests = 0;
+    fixture.componentInstance.goToAccess.subscribe(() => requests++);
+    fixture.componentRef.setInput('offerAccessLink', true);
+    fixture.componentRef.setInput('tiers', [
+      {visibility: 'public_viewable', salesStopped: false},
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getAccessLinkLabels()).toEqual([
+      '[ go to who can buy ]',
+    ]);
+    await harness.goToAccess();
+    expect(requests).toBe(1);
   });
 });

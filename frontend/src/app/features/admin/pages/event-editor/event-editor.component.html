@@ -482,6 +482,7 @@
                   [eventVisibility]="eventModel().visibility"
                   [inputClasses]="inputClasses"
                   [errorClasses]="errorClasses"
+                  (goToAccess)="showAccessSection()"
                 />
               </div>
             </fieldset>
@@ -557,14 +558,21 @@
                         class="space-y-1 text-xs text-muted-foreground"
                       >
                         <p>Hidden from public listings and detail pages.</p>
-                        <p class="font-mono text-2xs tracking-wider uppercase">
-                          <span class="text-foreground/70">View</span>:
-                          signed-in vetted users
-                          <span class="mx-2 text-border" aria-hidden="true"
+                        <p
+                          class="flex flex-col font-mono text-2xs tracking-wider uppercase sm:flex-row sm:flex-wrap sm:gap-x-2"
+                        >
+                          <span
+                            ><span class="text-foreground">View</span>:
+                            signed-in vetted users</span
+                          ><span class="sr-only">, </span
+                          ><span
+                            class="hidden text-muted-foreground sm:inline"
+                            aria-hidden="true"
                             >/</span
+                          ><span
+                            ><span class="text-foreground">Buy</span>: signed-in
+                            vetted users</span
                           >
-                          <span class="text-foreground/70">Buy</span>: signed-in
-                          vetted users
                         </p>
                       </div>
                     </div>
@@ -598,13 +606,21 @@
                           Shown publicly, including to people who are not logged
                           in.
                         </p>
-                        <p class="font-mono text-2xs tracking-wider uppercase">
-                          <span class="text-foreground/70">View</span>: anyone
-                          <span class="mx-2 text-border" aria-hidden="true"
+                        <p
+                          class="flex flex-col font-mono text-2xs tracking-wider uppercase sm:flex-row sm:flex-wrap sm:gap-x-2"
+                        >
+                          <span
+                            ><span class="text-foreground">View</span>:
+                            anyone</span
+                          ><span class="sr-only">, </span
+                          ><span
+                            class="hidden text-muted-foreground sm:inline"
+                            aria-hidden="true"
                             >/</span
+                          ><span
+                            ><span class="text-foreground">Buy</span>: signed-in
+                            vetted users</span
                           >
-                          <span class="text-foreground/70">Buy</span>: signed-in
-                          vetted users
                         </p>
                       </div>
                     </div>
@@ -634,12 +650,21 @@
                         class="space-y-1 text-xs text-muted-foreground"
                       >
                         <p>Open listing and checkout for the widest reach.</p>
-                        <p class="font-mono text-2xs tracking-wider uppercase">
-                          <span class="text-foreground/70">View</span>: anyone
-                          <span class="mx-2 text-border" aria-hidden="true"
+                        <p
+                          class="flex flex-col font-mono text-2xs tracking-wider uppercase sm:flex-row sm:flex-wrap sm:gap-x-2"
+                        >
+                          <span
+                            ><span class="text-foreground">View</span>:
+                            anyone</span
+                          ><span class="sr-only">, </span
+                          ><span
+                            class="hidden text-muted-foreground sm:inline"
+                            aria-hidden="true"
                             >/</span
+                          ><span
+                            ><span class="text-foreground">Buy</span>:
+                            anyone</span
                           >
-                          <span class="text-foreground/70">Buy</span>: anyone
                         </p>
                       </div>
                     </div>
@@ -667,8 +692,8 @@
                       } @else {
                         This event will be visible to everyone, including users
                         who are not logged in. Community vetting will not be
-                        required to purchase tickets, except in tiers you limit
-                        to vetted users.
+                        required to purchase tickets, except for tiers set to
+                        vetted only.
                       }
                     </p>
                   </div>

@@ -41,6 +41,7 @@ import {
   type TicketTierPriceField,
 } from '../event-editor.form-model';
 import {
+  NO_EFFECT_NOW,
   ticketTierVisibilityChoices,
   ticketTierVisibilityContext,
 } from './ticket-tier-visibility';
@@ -127,6 +128,7 @@ export class EventTicketTierFormComponent {
   protected readonly maxNameLength = MAX_TICKET_TIER_NAME_LENGTH;
   protected readonly maxDescriptionLength = MAX_TICKET_TIER_DESCRIPTION_LENGTH;
   protected readonly maxDetailsLength = MAX_TICKET_TIER_DETAILS_LENGTH;
+  protected readonly noEffectNow = NO_EFFECT_NOW;
 
   private readonly injector = inject(Injector);
   private readonly nameInput =

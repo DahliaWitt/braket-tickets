@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   ALL_TIERS_HIDDEN_WARNING,
+  canAudienceBuyEvent,
   countNarrowingTicketTiers,
   NO_TIER_BUYABLE_WARNING,
   ticketTierAccessFor,
@@ -23,7 +24,7 @@ describe('ticket tier visibility copy', () => {
   it('offers the three choices with follows-the-event first', () => {
     expect(
       ticketTierVisibilityChoices('public').map((choice) => choice.label),
-    ).toEqual(['follows the event', 'publicly viewable', 'private']);
+    ).toEqual(['follows the event', 'vetted only', 'vetted only, hidden']);
   });
 
   it('says who views and buys each choice on a public event, all in effect', () => {
@@ -33,48 +34,36 @@ describe('ticket tier visibility copy', () => {
       {view: 'anyone', buy: VETTED},
       {view: VETTED, buy: VETTED},
     ]);
-    expect(choices.map((choice) => choice.inactiveNote)).toEqual([
-      null,
-      null,
-      null,
-    ]);
+    expect(choices.map((choice) => choice.moot)).toEqual([false, false, false]);
   });
 
-  it('marks publicly viewable as no effect on a publicly viewable event', () => {
+  it('marks vetted only as moot on a publicly viewable event', () => {
     const choices = ticketTierVisibilityChoices('public_viewable');
     expect(choices.map((choice) => choice.audience)).toEqual([
       {view: 'anyone', buy: VETTED},
       {view: 'anyone', buy: VETTED},
       {view: VETTED, buy: VETTED},
     ]);
-    expect(choices.map((choice) => choice.inactiveNote)).toEqual([
-      null,
-      'no effect: the event is already publicly viewable.',
-      null,
-    ]);
+    expect(choices.map((choice) => choice.moot)).toEqual([false, true, false]);
   });
 
-  it('marks both restrictions as no effect on a private event, without hiding them', () => {
+  it('marks both restrictions as moot on a private event, without hiding them', () => {
     const choices = ticketTierVisibilityChoices('private');
     expect(choices.every((choice) => choice.audience.view === VETTED)).toBe(
       true,
     );
-    expect(choices.map((choice) => choice.inactiveNote)).toEqual([
-      null,
-      'no effect while the event is private. it applies if you open the event up.',
-      'no effect while the event is private. it applies if you open the event up.',
-    ]);
+    expect(choices.map((choice) => choice.moot)).toEqual([false, true, true]);
   });
 
   it('explains what a tier setting can do on each event visibility', () => {
-    expect(ticketTierVisibilityContext('private')).toContain(
-      'a setting here changes nothing for now; it is saved and applies',
+    expect(ticketTierVisibilityContext('private')).toBe(
+      'this event is private, so only vetted users see it or buy from it, and a tier setting changes nothing for now. what you pick is saved and starts to apply if you make the event publicly viewable or public under who can buy.',
     );
-    expect(ticketTierVisibilityContext('public_viewable')).toContain(
-      'publicly viewable changes nothing for this tier; private hides it',
+    expect(ticketTierVisibilityContext('public_viewable')).toBe(
+      'this event is publicly viewable: anyone sees it, but only vetted users can buy. "vetted only" adds nothing here; "vetted only, hidden" keeps this tier out of sight for everyone else.',
     );
-    expect(ticketTierVisibilityContext('public')).toContain(
-      'publicly viewable lets only vetted users buy this tier',
+    expect(ticketTierVisibilityContext('public')).toBe(
+      'this event is public: anyone sees it and anyone can buy, guests included.',
     );
     for (const visibility of [
       'private',
@@ -82,6 +71,20 @@ describe('ticket tier visibility copy', () => {
       'public',
     ] as const) {
       expect(ticketTierVisibilityContext(visibility)).not.toContain('_');
+    }
+  });
+
+  it('keeps "publicly viewable" and "private" for the event, never a tier choice', () => {
+    for (const visibility of [
+      'private',
+      'public_viewable',
+      'public',
+    ] as const) {
+      for (const choice of ticketTierVisibilityChoices(visibility)) {
+        expect(`${choice.label} ${choice.description}`).not.toMatch(
+          /publicly viewable|private/,
+        );
+      }
     }
   });
 });
@@ -94,24 +97,24 @@ describe('ticketTierVisibilityMarker', () => {
     ).toBeNull();
   });
 
-  it('names what an active restriction does', () => {
+  it('names an active restriction by its choice label', () => {
     expect(
       ticketTierVisibilityMarker('public', {visibility: 'public_viewable'}),
     ).toEqual({
-      text: 'only vetted can buy',
+      text: 'vetted only',
       icon: 'shield-check',
       active: true,
     });
     expect(
       ticketTierVisibilityMarker('public_viewable', {visibility: 'private'}),
-    ).toEqual({text: 'only vetted can see', icon: 'eye-off', active: true});
+    ).toEqual({text: 'vetted only, hidden', icon: 'eye-off', active: true});
   });
 
-  it('keeps a stored restriction visible but says it does nothing now', () => {
+  it('keeps a stored restriction visible but flags that it does nothing now', () => {
     expect(
       ticketTierVisibilityMarker('private', {visibility: 'private'}),
     ).toEqual({
-      text: 'only vetted can see (no effect now)',
+      text: 'vetted only, hidden',
       icon: 'eye-off',
       active: false,
     });
@@ -202,10 +205,12 @@ describe('ticketTierVisibilityWarnings', () => {
   });
 
   it('suggests the event-level fix in plain words, no underscores', () => {
-    expect(NO_TIER_BUYABLE_WARNING).toContain(
-      'make the event publicly viewable',
+    expect(NO_TIER_BUYABLE_WARNING).toBe(
+      'every tier on sale is "vetted only", so people who are not vetted can see this event but cannot buy a ticket. if that is the plan, make the event publicly viewable, which tells them so up front. otherwise, let at least one tier follow the event.',
     );
-    expect(ALL_TIERS_HIDDEN_WARNING).toContain('make the event private');
+    expect(ALL_TIERS_HIDDEN_WARNING).toBe(
+      'every tier is "vetted only, hidden", so people who are not vetted find this event with no tickets on it. if only vetted users should see the event at all, make the event private. otherwise, let at least one tier follow the event.',
+    );
     expect(`${NO_TIER_BUYABLE_WARNING}${ALL_TIERS_HIDDEN_WARNING}`).not.toMatch(
       /_/,
     );
@@ -213,17 +218,45 @@ describe('ticketTierVisibilityWarnings', () => {
 });
 
 describe('ticketTierAccessFor', () => {
-  it('shows vetted users every tier, marking the ones that narrow', () => {
+  it('shows vetted users every tier, marking only the ones that narrow who can buy', () => {
     expect(ticketTierAccessFor('vetted', 'public', {})).toBe('none');
     expect(
       ticketTierAccessFor('vetted', 'public', {visibility: 'private'}),
     ).toBe('granted');
     expect(
+      ticketTierAccessFor('vetted', 'public', {visibility: 'public_viewable'}),
+    ).toBe('granted');
+    expect(
       ticketTierAccessFor('vetted', 'private', {visibility: 'private'}),
+    ).toBe('none');
+    // On a publicly viewable event only vetted users buy anyway: no mark.
+    expect(
+      ticketTierAccessFor('vetted', 'public_viewable', {visibility: 'private'}),
     ).toBe('none');
   });
 
-  it('hides private tiers from everyone else and locks vetted-to-buy ones', () => {
+  it('on a publicly viewable event, draws tiers plainly for people who are not vetted', () => {
+    expect(ticketTierAccessFor('unvetted', 'public_viewable', {})).toBe('none');
+    expect(
+      ticketTierAccessFor('unvetted', 'public_viewable', {
+        visibility: 'public_viewable',
+      }),
+    ).toBe('none');
+    expect(
+      ticketTierAccessFor('unvetted', 'public_viewable', {
+        visibility: 'private',
+      }),
+    ).toBe('hidden');
+  });
+
+  it('says only vetted users and public-event guests can buy at all', () => {
+    expect(canAudienceBuyEvent('vetted', 'private')).toBe(true);
+    expect(canAudienceBuyEvent('unvetted', 'public')).toBe(true);
+    expect(canAudienceBuyEvent('unvetted', 'public_viewable')).toBe(false);
+    expect(canAudienceBuyEvent('unvetted', 'private')).toBe(false);
+  });
+
+  it('on a public event, hides hidden tiers and locks vetted-only ones', () => {
     expect(
       ticketTierAccessFor('unvetted', 'public', {visibility: 'private'}),
     ).toBe('hidden');
@@ -233,8 +266,5 @@ describe('ticketTierAccessFor', () => {
       }),
     ).toBe('locked');
     expect(ticketTierAccessFor('unvetted', 'public', {})).toBe('none');
-    expect(ticketTierAccessFor('unvetted', 'public_viewable', {})).toBe(
-      'locked',
-    );
   });
 });

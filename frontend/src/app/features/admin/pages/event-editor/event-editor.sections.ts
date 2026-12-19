@@ -57,7 +57,8 @@ export function detailsSummary(
 
 /**
  * "3 tiers, 150 tickets total". When tiers keep people who are not vetted
- * out beyond what the event already does, "1 vetted-only" follows the count.
+ * out beyond what the event already does ("vetted only" or "vetted only,
+ * hidden" in effect), "1 vetted only" follows the count.
  */
 export function ticketsSummary(
   tiers: Parameters<typeof countNarrowingTicketTiers>[1],
@@ -68,7 +69,7 @@ export function ticketsSummary(
   const total = model.totalTickets.trim();
   const parts = [
     count,
-    vettedOnly > 0 ? `${vettedOnly} vetted-only` : '',
+    vettedOnly > 0 ? `${vettedOnly} vetted only` : '',
     total === '' ? '' : `${total} tickets total`,
   ];
   return parts.filter((part) => part !== '').join(', ');
@@ -173,6 +174,14 @@ export function whenHelpText(
   return `${window}. an end time at or before the start uses the next day.`;
 }
 
+function scrollBehavior(host: HTMLElement): ScrollBehavior {
+  const reduceMotion =
+    host.ownerDocument.defaultView?.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches ?? true;
+  return reduceMotion ? 'auto' : 'smooth';
+}
+
 /**
  * Scrolls a tier's row into view and focuses its first invalid field, or its
  * header when nothing in it is invalid. False when the row is missing.
@@ -182,17 +191,27 @@ export function revealTierRow(host: HTMLElement, key: string): boolean {
     host.querySelectorAll<HTMLElement>('[data-tier-key]'),
   ).find((element) => element.dataset['tierKey'] === key);
   if (!row) return false;
-  const reduceMotion =
-    host.ownerDocument.defaultView?.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches ?? true;
-  row.scrollIntoView({
-    block: 'nearest',
-    behavior: reduceMotion ? 'auto' : 'smooth',
-  });
+  row.scrollIntoView({block: 'nearest', behavior: scrollBehavior(host)});
   const target =
     row.querySelector<HTMLElement>('[aria-invalid="true"]') ??
     row.querySelector<HTMLElement>('[data-slot="accordion-trigger"]');
   target?.focus({preventScroll: true});
+  return true;
+}
+
+/**
+ * Scrolls the event's visibility options into view and focuses the picked
+ * one, so arrow keys change it straight away. False when they are not shown.
+ */
+export function revealVisibilityOptions(host: HTMLElement): boolean {
+  const group = host.querySelector<HTMLElement>(
+    '[data-testid="visibility-selector"]',
+  );
+  if (!group) return false;
+  group.scrollIntoView({block: 'nearest', behavior: scrollBehavior(host)});
+  const radio =
+    group.querySelector<HTMLInputElement>('input[type="radio"]:checked') ??
+    group.querySelector<HTMLInputElement>('input[type="radio"]');
+  radio?.focus({preventScroll: true});
   return true;
 }

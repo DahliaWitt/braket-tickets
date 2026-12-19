@@ -73,6 +73,7 @@ import {
   ticketsSummary,
   needsEndDateField,
   revealTierRow,
+  revealVisibilityOptions,
   whenHelpText,
   withImpliedEndDate,
 } from './event-editor.sections';
@@ -720,6 +721,14 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   private revealTierRow(key: string): boolean {
     return revealTierRow(this.host.nativeElement, key);
+  }
+
+  /** Opens "who can buy" from a tier warning and focuses the picked visibility. */
+  showAccessSection(): void {
+    this.openSection.set('access');
+    afterNextRender(() => revealVisibilityOptions(this.host.nativeElement), {
+      injector: this.injector,
+    });
   }
 
   openBuyerSheet(): void {

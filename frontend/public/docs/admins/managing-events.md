@@ -32,27 +32,27 @@ Who can see and buy tickets depends on the visibility you set:
 
 ## Tier visibility
 
-Each ticket tier has its own visibility setting, under **visibility** in the tier's form. It uses the same three options as the event, applied to that one tier, and a tier can only narrow its event, never open it up further:
+Each ticket tier has its own visibility setting, under **visibility** in the tier's form. A tier can only narrow its event, never open it up further. New tiers follow the event.
 
-| Tier setting          | Who sees the tier              | Who can buy it          |
-| --------------------- | ------------------------------ | ----------------------- |
-| **Follows the event** | Everyone who can see the event | Everyone who can buy it |
-| **Publicly viewable** | Everyone who can see the event | Vetted members only     |
-| **Private**           | Vetted members only            | Vetted members only     |
+| Tier setting            | Who sees the tier              | Who can buy it                 |
+| ----------------------- | ------------------------------ | ------------------------------ |
+| **Follows the event**   | Everyone who can see the event | Everyone who can buy the event |
+| **Vetted only**         | Everyone who can see the event | Vetted members only            |
+| **Vetted only, hidden** | Vetted members only            | Vetted members only            |
 
-People who aren't vetted see a publicly viewable tier marked as vetted only and can't pick it. A private tier doesn't show up for them at all. New tiers follow the event.
+What a tier setting changes depends on the event's own visibility:
 
-What a tier setting changes depends on the event's visibility:
+- **Public event**: both settings matter. Use **vetted only** for a members' price everyone can see: people who aren't vetted see it locked and can't pick it. Use **vetted only, hidden** to keep a tier out of sight for anyone who isn't vetted.
+- **Publicly viewable event**: only vetted members can buy anything already, so **vetted only** changes nothing. People who aren't vetted see the tiers as usual, and the event page tells them they need to get vetted first. **Vetted only, hidden** still keeps a tier out of sight for them.
+- **Private event**: only vetted members see the event, so tier settings change nothing. They're saved anyway and apply if you later make the event publicly viewable or public.
 
-- **Public event**: both settings matter. Use publicly viewable for a members' price everyone can see, or private to keep a tier to members entirely.
-- **Publicly viewable event**: only vetted members can buy anything already, so publicly viewable changes nothing. Private hides the tier from everyone else.
-- **Private event**: only vetted members see the event, so tier settings change nothing. They're saved anyway and apply if you later open the event up.
+Signed-out visitors to a publicly viewable event see "sign in for pricing" instead of prices, whatever the tier settings.
 
 The editor helps you check before you save:
 
-- Closed tier rows say "only vetted can buy" or "only vetted can see", with "(no effect now)" when the event's visibility makes the setting moot.
-- The **what buyers see** preview has a **preview as** switch. Pick **not vetted** to see exactly what someone outside your community gets: locked tiers, hidden tiers gone, and what they'd pay.
-- You get a warning (it doesn't block saving) when every tier is private on an event others can see, or when a public event has nothing on sale that people who aren't vetted can buy. If that second one is what you want, a publicly viewable event says so up front.
+- Closed tier rows say "vetted only" or "vetted only, hidden", with "(no effect now)" when the event's visibility makes the setting moot.
+- The **what buyers see** preview has a **preview as** switch. Pick **not vetted** to see what someone outside your community gets: which tiers are locked or gone, and whether they can buy at all. The total shows "—" when they can't buy the tier you have open.
+- You get a warning (it doesn't block saving) when every tier is vetted only, hidden on an event others can see, or when a public event has nothing on sale that people who aren't vetted can buy. Each warning has a **go to who can buy** button that takes you to the event's visibility. If the second case is what you want, a publicly viewable event says so up front.
 
 Tickets already sold in a tier stay valid when you change its visibility, and ticket holders always see their own tier's name. You and your team see every tier in the editor, analytics, check-in, and exports.
 

@@ -426,8 +426,8 @@ describe('EventTicketTierFormComponent', () => {
       const choices = await form.getVisibilityChoices();
       expect(choices.map((choice) => choice.label)).toEqual([
         'follows the event',
-        'publicly viewable',
-        'private',
+        'vetted only',
+        'vetted only, hidden',
       ]);
       expect(await form.getVisibility()).toBe('public');
       expect(host.tier().visibility).toBe('public');
@@ -448,45 +448,59 @@ describe('EventTicketTierFormComponent', () => {
         `view: anyone buy: ${VETTED}`,
         `view: ${VETTED} buy: ${VETTED}`,
       ]);
-      expect(choices.every((choice) => choice.inactiveNote === null)).toBe(
-        true,
-      );
+      expect(choices.map((choice) => choice.moot)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      expect(choices.map((choice) => choice.description)).toEqual([
+        'no extra limit. whoever can see and buy the event can see and buy this tier.',
+        'everyone who sees the event sees this tier, but only vetted users can buy it. everyone else sees it locked.',
+        'only vetted users see this tier or buy it. it does not show up for anyone else.',
+      ]);
       expect(await form.getVisibilityContext()).toBe(
-        'this event is public: anyone sees it and anyone can buy, guests included. publicly viewable lets only vetted users buy this tier; private also hides it from everyone else.',
+        'this event is public: anyone sees it and anyone can buy, guests included.',
       );
     });
 
-    it('on a publicly viewable event, says publicly viewable changes nothing', async () => {
+    it('on a publicly viewable event, marks vetted only as having no effect', async () => {
       host.eventVisibility.set('public_viewable');
       await fixture.whenStable();
       const choices = await form.getVisibilityChoices();
-      expect(choices.map((choice) => choice.inactiveNote)).toEqual([
-        null,
-        'no effect: the event is already publicly viewable.',
-        null,
+      expect(choices.map((choice) => choice.moot)).toEqual([
+        false,
+        true,
+        false,
       ]);
       expect(choices[0].audience).toBe(`view: anyone buy: ${VETTED}`);
       expect(await form.getVisibilityContext()).toBe(
-        'this event is publicly viewable: anyone sees it, only signed-in vetted users buy. publicly viewable changes nothing for this tier; private hides it from everyone who is not vetted.',
+        'this event is publicly viewable: anyone sees it, but only vetted users can buy. "vetted only" adds nothing here; "vetted only, hidden" keeps this tier out of sight for everyone else.',
       );
+    });
+
+    it('explains a moot choice once, in the context, not again under each choice', async () => {
+      host.eventVisibility.set('private');
+      await fixture.whenStable();
+      const context = await form.getVisibilityContext();
+      for (const choice of await form.getVisibilityChoices()) {
+        expect(choice.description).not.toContain('no effect');
+        expect(context).not.toContain(choice.description);
+      }
+      expect(context.match(/changes nothing/g)).toHaveLength(1);
     });
 
     it('on a private event, says the setting changes nothing yet but still takes it', async () => {
       host.eventVisibility.set('private');
       await fixture.whenStable();
       const choices = await form.getVisibilityChoices();
-      expect(choices.map((choice) => choice.inactiveNote !== null)).toEqual([
-        false,
-        true,
-        true,
-      ]);
+      expect(choices.map((choice) => choice.moot)).toEqual([false, true, true]);
       expect(
         choices.every(
           (choice) => choice.audience === `view: ${VETTED} buy: ${VETTED}`,
         ),
       ).toBe(true);
-      expect(await form.getVisibilityContext()).toContain(
-        'a setting here changes nothing for now; it is saved and applies if you make the event publicly viewable or public under who can buy.',
+      expect(await form.getVisibilityContext()).toBe(
+        'this event is private, so only vetted users see it or buy from it, and a tier setting changes nothing for now. what you pick is saved and starts to apply if you make the event publicly viewable or public under who can buy.',
       );
 
       await form.setVisibility('private');
@@ -497,12 +511,10 @@ describe('EventTicketTierFormComponent', () => {
       await form.setVisibility('public_viewable');
       host.eventVisibility.set('public_viewable');
       await fixture.whenStable();
-      expect(
-        (await form.getVisibilityChoices())[1].inactiveNote,
-      ).not.toBeNull();
+      expect((await form.getVisibilityChoices())[1].moot).toBe(true);
       host.eventVisibility.set('public');
       await fixture.whenStable();
-      expect((await form.getVisibilityChoices())[1].inactiveNote).toBeNull();
+      expect((await form.getVisibilityChoices())[1].moot).toBe(false);
       expect(await form.getVisibility()).toBe('public_viewable');
     });
 

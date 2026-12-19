@@ -10,6 +10,7 @@ import {
   Injector,
   input,
   model,
+  output,
   signal,
   untracked,
   viewChild,
@@ -48,6 +49,7 @@ import {
   type TicketTierFormField,
 } from './ticket-tier-form.component';
 import {
+  NO_EFFECT_NOW,
   ticketTierVisibilityMarker,
   type TicketTierVisibilityMarker,
 } from './ticket-tier-visibility';
@@ -86,7 +88,10 @@ interface TierRow {
   priceState: 'complete' | 'incomplete' | 'invalid';
   /** Null while the event's per-tier counts are not built yet. */
   soldCount: number | null;
+  /** "sales stopped, 12 sold" or "12 sold". */
   soldText: string;
+  /** The count alone ("12 sold"), for layouts that put "sales stopped" apart. */
+  soldCountText: string;
   soldOut: boolean;
   canDelete: boolean;
   deleteBlockedReason: string | null;
@@ -156,7 +161,11 @@ export class EventTicketTiersEditorComponent {
   readonly inputClasses = input.required<string>();
   readonly errorClasses = input.required<string>();
 
+  /** The organizer asked to change the event's visibility from a warning. */
+  readonly goToAccess = output();
+
   readonly maxTiers = MAX_TICKET_TIERS_PER_EVENT;
+  protected readonly noEffectNow = NO_EFFECT_NOW;
   protected readonly presetsOpen = signal(false);
   // The toggle is a z-button host, so read its element, not the component.
   private readonly presetsToggle = viewChild<unknown, ElementRef<HTMLElement>>(
@@ -280,6 +289,7 @@ export class EventTicketTiersEditorComponent {
             : 'invalid',
         soldCount,
         soldText: tier.salesStopped ? `sales stopped, ${sold}` : sold,
+        soldCountText: sold,
         soldOut,
         canDelete,
         deleteBlockedReason: canDelete
