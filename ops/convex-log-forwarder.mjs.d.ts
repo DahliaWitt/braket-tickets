@@ -31,6 +31,7 @@ declare module './convex-log-forwarder.mjs' {
     reconnectDelayMs: number;
     maxInMemoryDedup: number;
     sink: 'sentry' | 'none';
+    heartbeatMonitorSlug: string;
   }
 
   interface SentryConfig extends BaseConfig {
@@ -62,4 +63,61 @@ declare module './convex-log-forwarder.mjs' {
     event: NormalizedEvent,
     config: RuntimeConfig,
   ): Promise<void>;
+
+  // ── Heartbeat ─────────────────────────────────────────────────────
+
+  type CheckInStatus = 'ok' | 'error' | 'in_progress';
+
+  interface StreamHealth {
+    markRunning(): void;
+    markStopped(): void;
+    observeStderr(line: string): void;
+    takeWindow(): boolean;
+  }
+
+  interface HeartbeatTarget {
+    dsn: string;
+    endpoint: string;
+    monitorSlug: string;
+  }
+
+  type HeartbeatFetch = (
+    input: string,
+    init: RequestInit,
+  ) => Promise<Pick<Response, 'ok' | 'status'>>;
+
+  interface HeartbeatLogger {
+    log(...args: unknown[]): void;
+    warn(...args: unknown[]): void;
+  }
+
+  export function createStreamHealth(): StreamHealth;
+
+  export function resolveHeartbeatTarget(
+    config: RuntimeConfig,
+  ): HeartbeatTarget | null;
+
+  export function buildCheckInEnvelope(args: {
+    dsn: string;
+    monitorSlug: string;
+    status: CheckInStatus;
+    checkInId: string;
+    sentAt: string;
+  }): string;
+
+  export function sendCheckIn(
+    target: HeartbeatTarget,
+    status: CheckInStatus,
+    deps?: {fetchImpl?: HeartbeatFetch; logger?: HeartbeatLogger},
+  ): Promise<boolean>;
+
+  export function startHeartbeat(
+    config: RuntimeConfig,
+    health: StreamHealth,
+    deps?: {
+      fetchImpl?: HeartbeatFetch;
+      logger?: HeartbeatLogger;
+      intervalMs?: number;
+    },
+  ): (() => void) | null;
 }

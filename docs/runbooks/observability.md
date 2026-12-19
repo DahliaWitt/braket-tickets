@@ -20,6 +20,7 @@ Source of truth:
 Jump to:
 
 - [Restore the log forwarder](#restore-the-log-forwarder)
+- [Forwarder heartbeat](#forwarder-heartbeat)
 - [Restore backups](#restore-backups)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
 - [Replay QA checklist](#replay-qa-checklist)
@@ -75,11 +76,38 @@ docker logs convex-log-forwarder --since 1h
 
 The forwarder keeps a 5000-entry in-memory dedup cache. A restart clears that cache, so the configured sink can receive a short spike of repeated errors after the service comes back.
 
+### Forwarder heartbeat
+
+**Symptom:** Sentry emails a missed check-in for the `convex-log-forwarder` cron monitor.
+
+Backend alerts only exist while the forwarder runs, so the production forwarder checks in to a Sentry Crons monitor. A missed check-in means backend errors are no longer reaching Sentry.
+
+- Monitor: slug `convex-log-forwarder` in Sentry project `community`. It expects a check-in every 10 minutes with a 10-minute margin and emails on a missed check-in.
+- Env var: `CONVEX_LOG_HEARTBEAT_MONITOR_SLUG`. `ops/docker-compose.yml` sets it on the `convex-log-forwarder` service only. When it is unset, the heartbeat is off. The `convex-log-forwarder-dev` service leaves it unset so preview logs never check in to the production monitor.
+- The heartbeat runs only when `CONVEX_LOG_SINK=sentry` and `SENTRY_DSN` is set. It sends a `check_in` envelope item to the same DSN endpoint as forwarded events, so it needs no extra secret. Setting the production sink to `none` stops the heartbeat, and the monitor alerts.
+
+Every 5 minutes the forwarder sends `ok` only if the `convex logs` child process ran for the whole 5 minutes and never printed `Failed to fetch logs`. `convex logs` keeps running and retries when Convex is unreachable, so the forwarder treats that stderr warning as a disconnect. It skips the check-in after a reconnect or failed poll instead of sending `error`, so a short blip does not page anyone, while a stream that stays down for about 20 minutes misses its check-ins. A failed check-in to Sentry is logged and never stops log forwarding.
+
+A missed check-in covers any of these: the NAS or Docker is down, the container stopped, the sink is not `sentry`, the deploy key stopped working, the stream keeps reconnecting, or the NAS cannot reach Convex or Sentry. One case it does not cover: a poll that hangs without failing keeps the child alive and quiet, so the heartbeat still reports `ok`.
+
+Verify the heartbeat:
+
+```bash
+# Startup line, then one "heartbeat ok" every 5 minutes
+docker logs convex-log-forwarder 2>&1 | grep heartbeat
+```
+
+Expect `heartbeat enabled: monitor=convex-log-forwarder every 300s` after each start and `heartbeat ok` lines after that. `heartbeat disabled` means the sink is not `sentry` or the slug is unset. `heartbeat skipped` lines mean the stream was not connected. Check the `convex stderr` lines around them, then use the table in [Match the failure to the cause](#match-the-failure-to-the-cause).
+
+**Gap:** the `convex-backup` container has no heartbeat. The free Sentry plan includes one cron monitor, and the forwarder uses it. Check backups by hand with [Restore backups](#restore-backups).
+
 ---
 
 ## Restore backups
 
 **Symptom:** No recent backups in `/mnt/user/appdata/braket-tickets/convex-backups/`, or the backup container is not running.
+
+Nothing alerts when backups stop: the backup container has no Sentry cron monitor (see [Forwarder heartbeat](#forwarder-heartbeat)). Check the newest backup timestamp after NAS maintenance or a failed observability deploy.
 
 ### Check the backup service
 

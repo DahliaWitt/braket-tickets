@@ -14,9 +14,9 @@ const DEFAULT_SINK = 'none';
 
 const recentlyForwarded = new Map();
 
-async function runForever(config) {
+async function runForever(config, health) {
   try {
-    await streamConvexLogs(config);
+    await streamConvexLogs(config, health);
     console.warn(
       '[convex-log-forwarder] convex logs stream ended, reconnecting...',
     );
@@ -24,10 +24,10 @@ async function runForever(config) {
     console.error('[convex-log-forwarder] stream failed:', error);
   }
   await sleep(config.reconnectDelayMs);
-  return runForever(config);
+  return runForever(config, health);
 }
 
-async function streamConvexLogs(config) {
+async function streamConvexLogs(config, health) {
   const args = ['logs', '--jsonl'];
   if (config.includeSuccess) {
     args.push('--success');
@@ -50,6 +50,7 @@ async function streamConvexLogs(config) {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: process.env,
   });
+  child.on('spawn', () => health.markRunning());
 
   let stdoutBuffer = '';
   let stderrBuffer = '';
@@ -78,14 +79,19 @@ async function streamConvexLogs(config) {
     for (const line of lines) {
       const trimmed = line.trim();
       if (trimmed) {
+        health.observeStderr(trimmed);
         console.warn(`[convex-log-forwarder] convex stderr: ${trimmed}`);
       }
     }
   });
 
   await new Promise((resolve, reject) => {
-    child.on('error', reject);
+    child.on('error', (error) => {
+      health.markStopped();
+      reject(error);
+    });
     child.on('close', (code, signal) => {
+      health.markStopped();
       if (code === 0 || signal === 'SIGTERM' || signal === 'SIGINT') {
         resolve();
         return;
@@ -449,6 +455,176 @@ function normalizeSink(value) {
   throw new Error(`Unsupported CONVEX_LOG_SINK: ${value}`);
 }
 
+// ── Heartbeat ────────────────────────────────────────────────────────
+// Sends a Sentry Crons check-in so a missed check-in alerts when the
+// forwarder, its container, or its Convex log stream goes down.
+
+const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+const HEARTBEAT_TIMEOUT_MS = 10_000;
+// `convex logs` does not exit when a poll fails: it retries forever with
+// backoff and prints this on stderr after five failures in a row.
+const CONVEX_LOGS_FETCH_FAILURE_RE = /Failed to fetch logs/i;
+
+/**
+ * @typedef {{log: (...args: unknown[]) => void, warn: (...args: unknown[]) => void}} HeartbeatLogger
+ * @typedef {(input: string, init: RequestInit) => Promise<{ok: boolean, status: number}>} HeartbeatFetch
+ */
+
+/**
+ * Tracks whether the `convex logs` child stayed connected since the last
+ * heartbeat window. A restart or a fetch failure anywhere in the window makes
+ * the window unhealthy, so a flapping stream never reports `ok`.
+ */
+export function createStreamHealth() {
+  let running = false;
+  let interrupted = false;
+  return {
+    markRunning() {
+      running = true;
+    },
+    markStopped() {
+      running = false;
+      interrupted = true;
+    },
+    observeStderr(line) {
+      if (CONVEX_LOGS_FETCH_FAILURE_RE.test(line)) {
+        interrupted = true;
+      }
+    },
+    takeWindow() {
+      const healthy = running && !interrupted;
+      interrupted = false;
+      return healthy;
+    },
+  };
+}
+
+export function resolveHeartbeatTarget(config) {
+  if (
+    config.sink !== 'sentry' ||
+    !config.sentryDsn ||
+    !config.heartbeatMonitorSlug
+  ) {
+    return null;
+  }
+  return {
+    dsn: config.sentryDsn,
+    endpoint: config.sentryEnvelopeEndpoint,
+    monitorSlug: config.heartbeatMonitorSlug,
+  };
+}
+
+export function buildCheckInEnvelope({
+  dsn,
+  monitorSlug,
+  status,
+  checkInId,
+  sentAt,
+}) {
+  const envelopeHeader = {dsn, sent_at: sentAt};
+  const itemHeader = {type: 'check_in'};
+  const payload = {
+    check_in_id: checkInId,
+    monitor_slug: monitorSlug,
+    status,
+    environment: 'production',
+  };
+  return `${JSON.stringify(envelopeHeader)}\n${JSON.stringify(itemHeader)}\n${JSON.stringify(payload)}`;
+}
+
+/**
+ * Sends one check-in. Never throws: a failed heartbeat must not stop forwarding.
+ * @param {{dsn: string, endpoint: string, monitorSlug: string}} target
+ * @param {'ok' | 'error' | 'in_progress'} status
+ * @param {{fetchImpl?: HeartbeatFetch, logger?: HeartbeatLogger}} [deps]
+ */
+export async function sendCheckIn(
+  target,
+  status,
+  {fetchImpl = fetch, logger = console} = {},
+) {
+  const body = buildCheckInEnvelope({
+    dsn: target.dsn,
+    monitorSlug: target.monitorSlug,
+    status,
+    checkInId: randomUUID().replace(/-/g, ''),
+    sentAt: new Date().toISOString(),
+  });
+  try {
+    const response = await fetchImpl(target.endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-sentry-envelope'},
+      body,
+      signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      logger.warn(
+        `[convex-log-forwarder] heartbeat rejected by Sentry (${response.status})`,
+      );
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logger.warn('[convex-log-forwarder] heartbeat failed:', error);
+    return false;
+  }
+}
+
+/**
+ * Checks in every `intervalMs` while the log stream is healthy. Skips (rather
+ * than sending `error`) when it is not, so a short reconnect does not alert but
+ * a stream that stays down misses check-ins. Returns a stop function, or null
+ * when no monitor is configured.
+ * @param {ReturnType<typeof buildRuntimeConfig>} config
+ * @param {ReturnType<typeof createStreamHealth>} health
+ * @param {{fetchImpl?: HeartbeatFetch, logger?: HeartbeatLogger, intervalMs?: number}} [deps]
+ */
+export function startHeartbeat(
+  config,
+  health,
+  {
+    fetchImpl = fetch,
+    logger = console,
+    intervalMs = HEARTBEAT_INTERVAL_MS,
+  } = {},
+) {
+  const target = resolveHeartbeatTarget(config);
+  if (!target) {
+    logger.log('[convex-log-forwarder] heartbeat disabled');
+    return null;
+  }
+  logger.log(
+    `[convex-log-forwarder] heartbeat enabled: monitor=${target.monitorSlug} every ${Math.round(intervalMs / 1000)}s`,
+  );
+
+  let inFlight = false;
+  const tick = async () => {
+    if (inFlight) {
+      return;
+    }
+    if (!health.takeWindow()) {
+      logger.warn(
+        '[convex-log-forwarder] heartbeat skipped: convex logs stream was not connected for the whole interval',
+      );
+      return;
+    }
+    inFlight = true;
+    try {
+      if (await sendCheckIn(target, 'ok', {fetchImpl, logger})) {
+        logger.log('[convex-log-forwarder] heartbeat ok');
+      }
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  const timer = setInterval(() => {
+    void tick();
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 export function buildRuntimeConfig(env = process.env) {
   const source = env ?? {};
   const sink = normalizeSink(source.CONVEX_LOG_SINK);
@@ -465,6 +641,8 @@ export function buildRuntimeConfig(env = process.env) {
       5000,
     ),
     sink,
+    heartbeatMonitorSlug:
+      source.CONVEX_LOG_HEARTBEAT_MONITOR_SLUG?.trim() ?? '',
   };
 
   if (sink === 'sentry') {
@@ -497,5 +675,8 @@ const isMainModule = (() => {
 export {normalizeEvent, sendNormalizedEvent};
 
 if (isMainModule) {
-  await runForever(buildRuntimeConfig());
+  const config = buildRuntimeConfig();
+  const health = createStreamHealth();
+  startHeartbeat(config, health);
+  await runForever(config, health);
 }
