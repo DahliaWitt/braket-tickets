@@ -90,8 +90,11 @@ export function getRemainingForTicketTier(
 
 /**
  * Ids of on-sale tiers that cannot currently be purchased: either exhausted
- * under their own limit or unable to reach the paid-order minimum with the
- * remaining quantity. Stopped tiers are left out (`salesStopped`).
+ * under their own limit or, while event seats remain, unable to reach the
+ * paid-order minimum with the remaining quantity. When the entire event is
+ * sold out (`capacityRemaining === 0`), only tiers that hit their own limit
+ * are included so the UI keeps the distinction between an event-wide sold-out
+ * banner and per-tier sell-outs. Stopped tiers are left out (`salesStopped`).
  */
 export function getSoldOutTicketTierIds(
   event: EventTicketTierSource &
@@ -119,6 +122,9 @@ export function getSoldOutTicketTierIds(
       if (remaining === 0) {
         return true;
       }
+      if (capacityRemaining === 0) {
+        return false;
+      }
       let maxOrderQty = maxPerUser;
       if (remaining !== null) {
         maxOrderQty = Math.min(maxOrderQty, remaining);
@@ -133,16 +139,25 @@ export function getSoldOutTicketTierIds(
 
 /**
  * Tickets left in each limited, on-sale tier, by tier id, as the hold path
- * counts them (`getRemainingForTicketTier`), capped at `cap`. Tiers with no
- * limit, and stopped tiers, have no entry. Buyers see this, so callers pass
- * the per-person maximum as `cap`: checkout never needs a larger number, and
- * a larger one would show how fast the tier is selling.
+ * counts them (`getRemainingForTicketTier`), capped at `cap` and (when
+ * available) the remaining event capacity so it matches `getSoldOutTicketTierIds`.
+ * Tiers with no limit, and stopped tiers, have no entry.
  */
 export function getCappedTicketTierRemaining(
-  event: EventTicketTierSource,
-  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'>,
+  event: EventTicketTierSource & Partial<Pick<Doc<'events'>, 'totalTickets'>>,
+  inventory: Pick<Doc<'event_inventory'>, 'tierCounts'> &
+    Partial<Pick<Doc<'event_inventory'>, 'soldCount' | 'heldCount'>>,
   cap: number,
 ): Record<TicketTierId, number> {
+  const capacityRemaining =
+    event.totalTickets !== undefined &&
+    inventory.soldCount !== undefined &&
+    inventory.heldCount !== undefined
+      ? getRemainingEventCapacity(
+          {totalTickets: event.totalTickets},
+          {soldCount: inventory.soldCount, heldCount: inventory.heldCount},
+        )
+      : null;
   const remainingByTier: Record<TicketTierId, number> = {};
   for (const tier of resolveEventTicketTiers(event)) {
     if (tier.salesStopped) {
@@ -150,7 +165,9 @@ export function getCappedTicketTierRemaining(
     }
     const remaining = getRemainingForTicketTier(tier, inventory);
     if (remaining !== null) {
-      const capped = Math.min(remaining, cap);
+      const effectiveCap =
+        capacityRemaining !== null ? Math.min(cap, capacityRemaining) : cap;
+      const capped = Math.min(remaining, effectiveCap);
       remainingByTier[tier.id] = canTierReachMinPaidOrder(tier, capped)
         ? capped
         : 0;
@@ -171,12 +188,12 @@ export function getRemainingEventCapacity(
 }
 
 /**
- * Primary tickets that can still be sold: event capacity, further capped by
- * what the on-sale tiers can still sell when every one of them has a limit. A
- * stopped tier (or a paid tier whose remaining quantity cannot reach Stripe's
- * minimum charge) counts as nothing left. An event whose tiers are all
- * exhausted or stopped is sold out even with capacity left, which is what lets
- * resale open for it.
+ * Upper bound on primary tickets that can still be sold: event capacity,
+ * further capped by what the on-sale tiers can still sell when every one of
+ * them has a limit. A stopped tier (or a paid tier whose remaining quantity
+ * cannot reach Stripe's minimum charge) counts as nothing left. `remaining === 0`
+ * is exact for `isSoldOut`, which is what lets resale open when every tier is
+ * exhausted, stopped, or unable to reach the minimum charge.
  */
 export function getRemainingPrimaryInventory(
   event: CapacityEvent,

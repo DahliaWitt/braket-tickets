@@ -194,11 +194,20 @@ any event document still has one.
 
 **Rollback constraint:** Once `backfillEventTicketTiers` clears legacy `price`
 on any event, or new `ticketTiers` events/orders are written, do not redeploy a
-pre-widened schema (Convex will reject a schema that requires `events.price` or
-restricts `tier` to the old 3-value union). To roll back application behavior
-after deployment, ship a rollback release that keeps the widened schema
-(`events.price` optional, `ticketTiers` optional, `tier: v.string()`) and the
-`resolveEventTicketTiers` fallback.
+pre-widened release (Convex rejects a schema requiring `events.price` or the old
+3-value `tier` union, pre-tier `validateTierPricing` rejects events without
+`price`, and pre-tier release handlers decrement `heldCount` without updating
+`tierCounts`). To roll back application behavior after deployment, ship a
+rollback release that retains:
+
+1. the widened schema (`events.price` optional, `ticketTiers` optional,
+   `tier: v.string()`),
+2. `resolveEventTicketTiers` and tier-aware pricing (`validateTierPricing` and
+   its checkout callers), and
+3. per-tier inventory count updates (`withTicketTierCountDelta` across holds,
+   releases, and refunds) — or pause ticket writes and run
+   `pnpm convex run --prod migrations:backfillInventoryTierCounts '{"reset":true}'`
+   before re-enabling tier-aware checkout.
 
 ### Bearer token digest migration
 

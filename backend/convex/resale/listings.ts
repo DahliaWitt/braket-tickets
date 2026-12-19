@@ -33,6 +33,7 @@ import {
 import {
   handleSellerRefundCompletionState,
   processSellerRefundState,
+  reconcileCompletedSellerRefundState,
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {
@@ -298,6 +299,26 @@ export const retryFailedSellerRefund = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) =>
     await retryFailedSellerRefundState(ctx, {listingId: args.listingId}),
+});
+
+/**
+ * Operator reconciliation mutation: records an already-issued Stripe refund
+ * against the seller's order ledger and marks a `failed` resale listing's
+ * `sellerRefundState` as `completed` without calling Stripe.
+ *
+ * @internal - Run by operators when Stripe confirms the refund already settled
+ */
+export const reconcileCompletedSellerRefund = internalMutation({
+  args: {
+    listingId: v.id('resale_listings'),
+    stripeRefundId: v.string(),
+    processorFeeCents: v.optional(v.number()),
+    platformFeeCents: v.optional(v.number()),
+    connectedAccountNetCents: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) =>
+    await reconcileCompletedSellerRefundState(ctx, args),
 });
 
 /**

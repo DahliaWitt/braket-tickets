@@ -215,6 +215,9 @@ describe('assertPaidOrderMinAmount', () => {
 describe('paid order & resale minimum eligibility helpers', () => {
   it('checks whether a tier can reach the paid checkout minimum within maxQuantity', () => {
     expect(
+      canTierReachMinPaidOrder({pricing: {kind: 'fixed', priceCents: 0}}, 0),
+    ).toBe(false);
+    expect(
       canTierReachMinPaidOrder({pricing: {kind: 'fixed', priceCents: 0}}, 1),
     ).toBe(true);
     expect(

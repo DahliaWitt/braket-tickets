@@ -113,17 +113,20 @@ export function deriveLegacyTicketTiers(
       Number.isFinite(event.slidingScaleMax)
         ? sanitizeLegacyCents(event.slidingScaleMax)
         : undefined;
+    const invertedBounds = maxCents !== undefined && maxCents < minCents;
     tiers.push({
       id: LEGACY_TICKET_TIER_IDS.community,
       name: LEGACY_TICKET_TIER_NAMES.community,
       description: COMMUNITY_TIER_DESCRIPTION,
-      // A max at or below the min left exactly one payable amount.
+      // Equal bounds left one payable amount (fixed). Inverted bounds had no
+      // valid legacy amount, so keep the tier stopped for organizer correction.
       pricing:
         maxCents === undefined
           ? {kind: 'range', minCents}
           : maxCents <= minCents
             ? {kind: 'fixed', priceCents: minCents}
             : {kind: 'range', minCents, maxCents},
+      ...(invertedBounds ? {salesStopped: true} : {}),
     });
   }
 

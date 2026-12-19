@@ -111,21 +111,23 @@ export async function calculateTicketTierCounts(
     }
 
     if (refundedWithOrder.length > 0) {
-      const uniqueOrderIds = [
-        ...new Set(refundedWithOrder.map((ticket) => ticket.orderId)),
-      ];
-      const orders = await Promise.all(
-        uniqueOrderIds.map((orderId) => ctx.db.get('ticket_orders', orderId)),
-      );
-      const orderKindById = new Map(
-        uniqueOrderIds.map((orderId, index) => [
-          orderId,
-          orders[index]?.kind ?? null,
-        ]),
-      );
+      // Single index-range scan of completed event orders instead of one
+      // `db.get` per refunded order, keeping transaction index-range reads
+      // O(1) regardless of how many refunded orders an event has.
+      const resaleOrderIds = new Set<Id<'ticket_orders'>>();
+      const completedOrders = ctx.db
+        .query('ticket_orders')
+        .withIndex('by_event_and_state', (q) =>
+          q.eq('eventId', eventId).eq('state', 'completed'),
+        );
+      for await (const order of completedOrders) {
+        if (order.kind === 'resale') {
+          resaleOrderIds.add(order._id);
+        }
+      }
 
-      const refundedResaleTickets = refundedWithOrder.filter(
-        (ticket) => orderKindById.get(ticket.orderId) === 'resale',
+      const refundedResaleTickets = refundedWithOrder.filter((ticket) =>
+        resaleOrderIds.has(ticket.orderId),
       );
       if (refundedResaleTickets.length > 0) {
         const completedResaleTicketIds = new Set<Id<'tickets'>>();

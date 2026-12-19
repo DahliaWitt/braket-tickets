@@ -6091,6 +6091,18 @@ export declare const internal: {
           stripeRefundId: string;
         }
       >;
+      reconcileCompletedSellerRefund: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          connectedAccountNetCents?: number;
+          listingId: Id<"resale_listings">;
+          platformFeeCents?: number;
+          processorFeeCents?: number;
+          stripeRefundId: string;
+        },
+        null
+      >;
       retryFailedSellerRefund: FunctionReference<
         "mutation",
         "internal",

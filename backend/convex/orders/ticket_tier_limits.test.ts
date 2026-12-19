@@ -1511,6 +1511,42 @@ describe('resale holds when the organizer resumes primary sales', () => {
     expect(availability?.soldOutTierIds).toContain(EARLY);
     expect(availability?.tierRemaining[EARLY]).toBe(0);
     expect(availability?.resaleTierIds).not.toContain(EARLY);
+
+    // When 1 event seat remains and a 25c tier still has 2 of its own limit left,
+    // both soldOutTierIds and tierRemaining agree it is unpurchasable (0 left).
+    await t.run(async (ctx) => {
+      const ev = await ctx.db.get('events', eventId);
+      if (ev?.inventoryId) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: 1 event seat remaining overall while Quarter tier has 2 left.
+        await ctx.db.patch('event_inventory', ev.inventoryId, {
+          soldCount: 1,
+          tierCounts: {[GENERAL]: {soldCount: 1, heldCount: 0}},
+        });
+      }
+    });
+    const oneEventSeatLeft = await t
+      .withIdentity({subject: buyerId})
+      .query(api.events.public.getAvailability, {eventId, now: Date.now()});
+    expect(oneEventSeatLeft?.soldOutTierIds).toContain(EARLY);
+    expect(oneEventSeatLeft?.tierRemaining[EARLY]).toBe(0);
+
+    // When the entire event is sold out (capacityRemaining === 0), unlimited
+    // tiers (GENERAL) are NOT marked in per-tier soldOutTierIds.
+    await t.run(async (ctx) => {
+      const ev = await ctx.db.get('events', eventId);
+      if (ev?.inventoryId) {
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: exhaust event capacity via GENERAL tier.
+        await ctx.db.patch('event_inventory', ev.inventoryId, {
+          soldCount: 2,
+          tierCounts: {[GENERAL]: {soldCount: 2, heldCount: 0}},
+        });
+      }
+    });
+    const fullEvent = await t
+      .withIdentity({subject: buyerId})
+      .query(api.events.public.getAvailability, {eventId, now: Date.now()});
+    expect(fullEvent?.isSoldOut).toBe(true);
+    expect(fullEvent?.soldOutTierIds).not.toContain(GENERAL);
   });
 
   it('atomically cancels listed listings before Stripe refund and releases concurrent pending buyer orders on applyExternalRefund', async () => {

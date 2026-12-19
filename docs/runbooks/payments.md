@@ -264,9 +264,16 @@ To reconcile and resume a failed seller payout:
    `ticket_orders` row and `order_financial_events`.
 2. In Stripe Dashboard (on the order's connected account, if any), verify
    whether a refund already exists for the seller's PaymentIntent/Charge.
-   - If Stripe already refunded the amount and `order_financial_events` is
-     missing `payment_refunded`, replay the `charge.refunded` webhook from
-     Stripe Dashboard instead of issuing another refund.
+   - If Stripe already refunded the amount, reconcile both the order ledger
+     and the listing's `sellerRefundState` without issuing another refund
+     (pass `connectedAccountNetCents` from the Stripe BalanceTransaction when
+     reconciling a Connect order, or also replay the `charge.refunded` webhook
+     so `applyExternalRefund` enriches the ledger row):
+
+```bash
+pnpm convex run --prod resale/listings:reconcileCompletedSellerRefund '{"listingId":"<resale_listing_id>","stripeRefundId":"<re_...>"}'
+```
+
 3. If Stripe has not issued the refund and the underlying error is resolved,
    resume the payout through the internal recovery mutation (it reuses the
    original deterministic Stripe idempotency key so Stripe cannot

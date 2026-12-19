@@ -1050,6 +1050,83 @@ describe('ticketTierStats on getForEdit', () => {
         price: 1500,
       }),
     ).rejects.toThrow('custom ticket tiers');
+
+    // Editing only Community pricing preserves custom Supporter maxCents/defaultCents.
+    const tiersBeforeSupporterCustomize = await storedTiers(t, eventId);
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      ticketTiers: tiersBeforeSupporterCustomize.map((tier) =>
+        tier.id === 'supporter'
+          ? {
+              ...tier,
+              pricing: {
+                kind: 'range' as const,
+                minCents: 2400,
+                maxCents: 3500,
+                defaultCents: 3000,
+              },
+            }
+          : tier,
+      ),
+    });
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 500,
+      slidingScaleMax: 1500,
+    });
+    const afterCommunityOnly = await storedTiers(t, eventId);
+    expect(
+      afterCommunityOnly.find((tier) => tier.id === 'supporter')?.pricing,
+    ).toEqual({
+      kind: 'range',
+      minCents: 2400,
+      maxCents: 3500,
+      defaultCents: 3000,
+    });
+
+    // Disabling then re-enabling sliding scale without explicit min is rejected
+    // (cannot silently reset to free); explicit 0 succeeds.
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      slidingScaleEnabled: false,
+    });
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        slidingScaleEnabled: true,
+      }),
+    ).rejects.toThrow('Sliding scale minimum is required');
+    await asAdmin.mutation(api.events.management.update, {
+      id: eventId,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 0,
+    });
+    expect(
+      (await storedTiers(t, eventId)).find((tier) => tier.id === 'notaflof')
+        ?.pricing,
+    ).toEqual({kind: 'range', minCents: 0});
+
+    // Inverted legacy Community bounds keep sales stopped; equal bounds stay active.
+    const inverted = deriveLegacyTicketTiers({
+      price: 2000,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 1500,
+      slidingScaleMax: 1000,
+    });
+    expect(inverted.find((tier) => tier.id === 'notaflof')).toMatchObject({
+      pricing: {kind: 'fixed', priceCents: 1500},
+      salesStopped: true,
+    });
+    const equalBounds = deriveLegacyTicketTiers({
+      price: 2000,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 1000,
+      slidingScaleMax: 1000,
+    });
+    expect(
+      equalBounds.find((tier) => tier.id === 'notaflof')?.salesStopped,
+    ).toBeUndefined();
   });
 
   it('reconciles counts before legacy update removes sliding scale and rejects unreachable paid tiers', async () => {

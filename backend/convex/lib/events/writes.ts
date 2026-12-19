@@ -466,33 +466,51 @@ export async function prepareEventUpdateFields(
       );
     }
     const currentLegacy = projectLegacyPricingFields(event, existingTiers);
+    const existingById = new Map(existingTiers.map((tier) => [tier.id, tier]));
+    const nextSlidingScaleEnabled =
+      args.sliderConfig?.enabled ??
+      args.slidingScaleEnabled ??
+      currentLegacy.slidingScaleEnabled;
+    const suppliedCommunityMin = args.sliderConfig?.min ?? args.slidingScaleMin;
+    const suppliedCommunityMax = args.sliderConfig?.max ?? args.slidingScaleMax;
+    if (
+      nextSlidingScaleEnabled === true &&
+      !existingById.has('notaflof') &&
+      suppliedCommunityMin === undefined
+    ) {
+      throwInvalidInput(
+        'Sliding scale minimum is required when enabling Community pricing',
+        {field: 'slidingScaleMin'},
+      );
+    }
     const derivedTiers = deriveLegacyTicketTiers({
       price: args.price ?? currentLegacy.price,
       supporterDefaultPrice:
         args.supporterDefaultPrice === null
           ? undefined
           : (args.supporterDefaultPrice ?? currentLegacy.supporterDefaultPrice),
-      slidingScaleEnabled:
-        args.sliderConfig?.enabled ??
-        args.slidingScaleEnabled ??
-        currentLegacy.slidingScaleEnabled,
-      slidingScaleMin:
-        args.sliderConfig?.min ??
-        args.slidingScaleMin ??
-        currentLegacy.slidingScaleMin,
-      slidingScaleMax:
-        args.sliderConfig?.max ??
-        args.slidingScaleMax ??
-        currentLegacy.slidingScaleMax,
+      slidingScaleEnabled: nextSlidingScaleEnabled,
+      slidingScaleMin: suppliedCommunityMin ?? currentLegacy.slidingScaleMin,
+      slidingScaleMax: suppliedCommunityMax ?? currentLegacy.slidingScaleMax,
     });
-    const existingById = new Map(existingTiers.map((tier) => [tier.id, tier]));
+    const editedRegular = args.price !== undefined;
+    const editedSupporter =
+      args.price !== undefined || args.supporterDefaultPrice !== undefined;
+    const editedCommunityPricing =
+      suppliedCommunityMin !== undefined || suppliedCommunityMax !== undefined;
     // Preserve per-tier controls the legacy editor payload cannot express
-    // (limit, salesStopped, custom labels/copy) on matching tier ids.
+    // (limit, salesStopped, custom labels/copy) AND preserve untouched tiers'
+    // canonical pricing (e.g. custom supporter maxCents/defaultCents).
     effectiveTierInputs = derivedTiers.map((tier) => {
       const existing = existingById.get(tier.id);
       if (!existing) return tier;
+      const keepExistingPricing =
+        (tier.id === 'regular' && !editedRegular) ||
+        (tier.id === 'supporter' && !editedSupporter) ||
+        (tier.id === 'notaflof' && !editedCommunityPricing);
       return {
         ...tier,
+        ...(keepExistingPricing ? {pricing: existing.pricing} : {}),
         name: existing.name,
         ...(existing.description !== undefined
           ? {description: existing.description}

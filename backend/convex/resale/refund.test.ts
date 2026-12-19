@@ -5,6 +5,7 @@ import {convexTest} from '../setup.testing';
 import {
   handleSellerRefundCompletionState,
   markSellerOrderRefundedState,
+  reconcileCompletedSellerRefundState,
   retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
@@ -339,5 +340,37 @@ describe('resale seller refunds', () => {
     await expect(
       t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId})),
     ).rejects.toThrow('not in failed state');
+
+    // Reconcile-only recovery completes both the ledger and listing state
+    // when Stripe already issued the refund.
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: move listing back to failed state to test reconciliation.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundState: 'failed',
+      });
+    });
+    await t.run(async (ctx) =>
+      reconcileCompletedSellerRefundState(ctx, {
+        listingId,
+        stripeRefundId: 're_reconcile_1',
+      }),
+    );
+    const reconciled = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(reconciled?.sellerRefundState).toBe('completed');
+    const ledgerRows = await t.run(async (ctx) =>
+      ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', sellerOrderId))
+        .collect(),
+    );
+    expect(
+      ledgerRows.some(
+        (row) =>
+          row.kind === 'payment_refunded' &&
+          row.stripeRefundId === 're_reconcile_1',
+      ),
+    ).toBe(true);
   });
 });

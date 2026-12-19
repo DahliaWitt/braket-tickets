@@ -28,11 +28,11 @@ export function canTierReachMinPaidOrder(
   tier: Pick<EventTicketTier, 'pricing'>,
   maxQuantity: number,
 ): boolean {
-  if (getTicketTierMinCents(tier.pricing) === 0) {
-    return true;
-  }
   if (maxQuantity <= 0) {
     return false;
+  }
+  if (getTicketTierMinCents(tier.pricing) === 0) {
+    return true;
   }
   return (
     maxQuantity * getTicketTierMaxCents(tier.pricing) >= MIN_STRIPE_CHARGE_CENTS

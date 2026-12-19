@@ -408,6 +408,74 @@ export async function retryFailedSellerRefundState(
   return null;
 }
 
+/**
+ * Operator reconciliation path for a completed resale listing whose Stripe
+ * refund was already issued outside the worker (or landed before the worker
+ * stopped in `failed`). Records the `payment_refunded` ledger row (idempotent
+ * on `(orderId, stripeRefundId)`) and marks the listing's `sellerRefundState`
+ * completed without issuing a new Stripe refund.
+ */
+export async function reconcileCompletedSellerRefundState(
+  ctx: ResaleSettlementMutationCtx,
+  args: {
+    listingId: Id<'resale_listings'>;
+    stripeRefundId: string;
+    processorFeeCents?: number;
+    platformFeeCents?: number;
+    connectedAccountNetCents?: number;
+  },
+): Promise<null> {
+  const listing = await ctx.db.get('resale_listings', args.listingId);
+  if (!listing) {
+    throwNotFound('Resale listing');
+  }
+  if (listing.status !== 'completed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing is not completed'),
+    );
+  }
+  if (listing.sellerRefundState === 'completed') {
+    return null;
+  }
+  if (listing.sellerRefundState !== 'failed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller refund is not in failed state'),
+    );
+  }
+  const refundAmountCents = listing.sellerRefundAmountCents ?? 0;
+  if (refundAmountCents <= 0) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing has no seller refund amount'),
+    );
+  }
+
+  const sellerTicket = await ctx.db.get('tickets', listing.ticketId);
+  if (!sellerTicket?.orderId) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller ticket order could not be resolved'),
+    );
+  }
+
+  await markSellerOrderRefundedState(ctx, {
+    orderId: sellerTicket.orderId,
+    refundedAmountCents: refundAmountCents,
+    lostProcessingFeeCents: listing.lostProcessingFeeCents ?? 0,
+    stripeRefundId: args.stripeRefundId,
+    processorFeeCents: args.processorFeeCents,
+    platformFeeCents: args.platformFeeCents,
+    connectedAccountNetCents: args.connectedAccountNetCents,
+  });
+
+  await ctx.db.patch('resale_listings', listing._id, {
+    sellerRefundState: 'completed',
+    sellerRefundCompletedAt: Date.now(),
+    sellerRefundFailedAt: null,
+    sellerRefundNextRetryAt: null,
+    sellerRefundLastError: null,
+  });
+  return null;
+}
+
 async function enqueueTicketDeliveryEmail(
   ctx: ResaleSettlementMutationCtx,
   order: Doc<'ticket_orders'>,
