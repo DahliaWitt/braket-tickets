@@ -44,9 +44,6 @@ type CommunityListItem = FunctionReturnType<
           >
             community directory
           </h1>
-          <p class="max-w-2xl text-muted-foreground">
-            the communities on braket — get vetted, get in.
-          </p>
         </div>
 
         @if (isLoading()) {
@@ -96,7 +93,7 @@ type CommunityListItem = FunctionReturnType<
                 directory unavailable
               </h2>
               <p class="max-w-md text-sm leading-relaxed text-muted-foreground">
-                couldn&apos;t load communities right now — give it another shot
+                couldn&apos;t load communities right now. give it another shot.
               </p>
             </div>
             <button
@@ -166,8 +163,29 @@ type CommunityListItem = FunctionReturnType<
                     </p>
                   }
                 </div>
-                @if (community.website) {
-                  <p class="mono-label truncate text-xs text-muted-foreground">
+                @let website = toWebsiteLink(community.website);
+                @if (website) {
+                  <a
+                    data-testid="community-website-link"
+                    [href]="website.href"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [attr.aria-label]="
+                      community.name + ' website (opens in a new tab)'
+                    "
+                    class="group mono-label flex min-h-6 max-w-full items-center gap-1 self-start text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <span
+                      class="min-w-0 truncate py-0.5 underline-offset-2 group-hover:underline"
+                      >{{ website.label }}</span
+                    >
+                    <span aria-hidden="true" class="shrink-0">&nearr;</span>
+                  </a>
+                } @else if (community.website) {
+                  <p
+                    data-testid="community-website-text"
+                    class="mono-label truncate text-xs text-muted-foreground"
+                  >
                     {{ community.website }}
                   </p>
                 }
@@ -272,7 +290,7 @@ type CommunityListItem = FunctionReturnType<
             data-testid="empty-state"
             class="block py-16"
             title="no communities listed yet"
-            description="new communities land here first — check back soon."
+            description="new communities land here first. check back soon."
           >
             <a
               routerLink="/"
@@ -398,6 +416,28 @@ export class CommunityDirectoryComponent {
       return map;
     },
   );
+
+  /**
+   * Returns a link only when the website parses as an http(s) URL. Writes
+   * enforce this, but rows saved before that validation existed may hold
+   * bare domains or other schemes, which the template shows as plain text.
+   * The label drops the scheme and a bare trailing slash so the domain fits
+   * on the card.
+   */
+  protected toWebsiteLink(
+    website: string | null | undefined,
+  ): {href: string; label: string} | null {
+    if (!website) return null;
+    let url: URL;
+    try {
+      url = new URL(website);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    const path = url.pathname === '/' ? '' : url.pathname;
+    return {href: website, label: `${url.host}${path}${url.search}`};
+  }
 
   protected retryDirectoryLoad(): void {
     if (this.auth.isAuthenticated()) {
