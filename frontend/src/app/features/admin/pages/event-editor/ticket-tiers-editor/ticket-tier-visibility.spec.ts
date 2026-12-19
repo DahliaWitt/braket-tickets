@@ -4,6 +4,7 @@ import {
   canAudienceBuyEvent,
   countNarrowingTicketTiers,
   NO_TIER_BUYABLE_WARNING,
+  purchaseVettingScope,
   ticketTierAccessFor,
   ticketTierVisibilityChoices,
   ticketTierVisibilityContext,
@@ -71,6 +72,35 @@ describe('ticket tier visibility copy', () => {
       'public',
     ] as const) {
       expect(ticketTierVisibilityContext(visibility)).not.toContain('_');
+    }
+  });
+
+  it('says a vetted only tier shows locked only where the event lets everyone buy', () => {
+    const vettedOnly = (visibility: 'private' | 'public_viewable' | 'public') =>
+      ticketTierVisibilityChoices(visibility)[1].description;
+    expect(vettedOnly('public')).toBe(
+      'everyone who sees the event sees this tier, but only vetted users can buy it. everyone else sees it locked.',
+    );
+    for (const visibility of ['public_viewable', 'private'] as const) {
+      expect(vettedOnly(visibility)).toBe(
+        'everyone who sees the event sees this tier, but only vetted users can buy it.',
+      );
+    }
+  });
+
+  it('keeps the other choices worded the same on every event', () => {
+    for (const visibility of [
+      'private',
+      'public_viewable',
+      'public',
+    ] as const) {
+      const [follows, , hidden] = ticketTierVisibilityChoices(visibility);
+      expect(follows.description).toBe(
+        'no extra limit. whoever can see and buy the event can see and buy this tier.',
+      );
+      expect(hidden.description).toBe(
+        'only vetted users see this tier or buy it. it does not show up for anyone else.',
+      );
     }
   });
 
@@ -214,6 +244,40 @@ describe('ticketTierVisibilityWarnings', () => {
     expect(`${NO_TIER_BUYABLE_WARNING}${ALL_TIERS_HIDDEN_WARNING}`).not.toMatch(
       /_/,
     );
+  });
+});
+
+describe('purchaseVettingScope', () => {
+  it('is none on a public event when no tier narrows who can buy', () => {
+    expect(purchaseVettingScope('public', [tier('public')])).toBe('none');
+    expect(purchaseVettingScope('public', [])).toBe('none');
+  });
+
+  it('is some when people who are not vetted can still buy a tier', () => {
+    expect(
+      purchaseVettingScope('public', [tier('public'), tier('public_viewable')]),
+    ).toBe('some');
+    expect(
+      purchaseVettingScope('public', [tier('public'), tier('private')]),
+    ).toBe('some');
+  });
+
+  it('is all exactly when the tier warnings say they cannot buy', () => {
+    const cases = [
+      [tier('private'), tier('private', true)],
+      [tier('public_viewable'), tier('private')],
+      [tier('public', true), tier('public_viewable')],
+    ];
+    for (const tiers of cases) {
+      expect(ticketTierVisibilityWarnings('public', tiers)).not.toEqual([]);
+      expect(purchaseVettingScope('public', tiers)).toBe('all');
+    }
+  });
+
+  it('is all on events that already require vetting to buy', () => {
+    for (const visibility of ['public_viewable', 'private'] as const) {
+      expect(purchaseVettingScope(visibility, [tier('public')])).toBe('all');
+    }
   });
 });
 

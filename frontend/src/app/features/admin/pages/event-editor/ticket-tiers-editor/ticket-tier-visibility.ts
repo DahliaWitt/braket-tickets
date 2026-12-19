@@ -63,42 +63,53 @@ export interface TicketTierVisibilityChoice {
   moot: boolean;
 }
 
-const CHOICES: readonly {
-  value: TicketTierVisibility;
-  description: string;
-}[] = [
-  {
-    value: EVENT_VISIBILITY.PUBLIC,
-    description:
-      'no extra limit. whoever can see and buy the event can see and buy this tier.',
-  },
-  {
-    value: EVENT_VISIBILITY.PUBLIC_VIEWABLE,
-    description:
-      'everyone who sees the event sees this tier, but only vetted users can buy it. everyone else sees it locked.',
-  },
-  {
-    value: EVENT_VISIBILITY.PRIVATE,
-    description:
-      'only vetted users see this tier or buy it. it does not show up for anyone else.',
-  },
+const VETTED_ONLY_DESCRIPTION =
+  'everyone who sees the event sees this tier, but only vetted users can buy it.';
+
+/**
+ * What each choice does, worded for this event. Only a public event lets
+ * people who are not vetted buy, so only there does "vetted only" leave
+ * anyone looking at a locked tier; elsewhere the event's own vetting gate
+ * (or the event being private) already covers them.
+ */
+function choiceDescription(
+  value: TicketTierVisibility,
+  eventVisibility: EventVisibility,
+): string {
+  switch (value) {
+    case EVENT_VISIBILITY.PUBLIC:
+      return 'no extra limit. whoever can see and buy the event can see and buy this tier.';
+    case EVENT_VISIBILITY.PUBLIC_VIEWABLE:
+      return eventVisibility === EVENT_VISIBILITY.PUBLIC
+        ? `${VETTED_ONLY_DESCRIPTION} everyone else sees it locked.`
+        : VETTED_ONLY_DESCRIPTION;
+    case EVENT_VISIBILITY.PRIVATE:
+      return 'only vetted users see this tier or buy it. it does not show up for anyone else.';
+  }
+}
+
+const CHOICE_ORDER: readonly TicketTierVisibility[] = [
+  EVENT_VISIBILITY.PUBLIC,
+  EVENT_VISIBILITY.PUBLIC_VIEWABLE,
+  EVENT_VISIBILITY.PRIVATE,
 ];
 
 /** The three choices, each with its audience on this event. */
 export function ticketTierVisibilityChoices(
   eventVisibility: EventVisibility,
 ): TicketTierVisibilityChoice[] {
-  return CHOICES.map((choice) => ({
-    ...choice,
-    label: TIER_VISIBILITY_LABELS[choice.value],
+  return CHOICE_ORDER.map((value) => ({
+    value,
+    description: choiceDescription(value, eventVisibility),
+    label: TIER_VISIBILITY_LABELS[value],
     audience: describeVisibilityAudience(
       getEffectiveTicketTierVisibility(eventVisibility, {
-        visibility: choice.value,
+        visibility: value,
       }),
     ),
     moot:
-      choice.value !== EVENT_VISIBILITY.PUBLIC &&
-      !doesTicketTierNarrowEvent(eventVisibility, {visibility: choice.value}),
+      value !== EVENT_VISIBILITY.PUBLIC &&
+      !doesTicketTierNarrowEvent(eventVisibility, {visibility: value}),
   }));
 }
 
@@ -203,6 +214,35 @@ export function ticketTierVisibilityWarnings(
     return [{id: 'none-buyable', message: NO_TIER_BUYABLE_WARNING}];
   }
   return [];
+}
+
+/**
+ * How much of a public event's buying the tiers keep for vetted users:
+ *
+ * - `none`: no tier narrows who can buy, so vetting is never needed.
+ * - `some`: at least one tier is vetted only (hidden or not), but people who
+ *   are not vetted can still buy something.
+ * - `all`: people who are not vetted cannot buy anything; this is exactly
+ *   when {@link ticketTierVisibilityWarnings} warns, so the two always agree.
+ *
+ * Events that are not public already require vetting to buy, so they are
+ * always `all`.
+ */
+export type PurchaseVettingScope = 'none' | 'some' | 'all';
+
+export function purchaseVettingScope(
+  eventVisibility: EventVisibility,
+  tiers: readonly (TierVisibilityInput & {salesStopped: boolean})[],
+): PurchaseVettingScope {
+  if (eventVisibility !== EVENT_VISIBILITY.PUBLIC) return 'all';
+  if (ticketTierVisibilityWarnings(eventVisibility, tiers).length > 0) {
+    return 'all';
+  }
+  return tiers.some((tier) =>
+    doesTicketTierNarrowPurchase(eventVisibility, tier),
+  )
+    ? 'some'
+    : 'none';
 }
 
 /** Who the buyer preview stands in for. */

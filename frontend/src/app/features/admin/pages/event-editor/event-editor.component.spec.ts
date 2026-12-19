@@ -1422,6 +1422,49 @@ describe('EventEditorComponent', () => {
         expect(await harness.getAccessTierWarnings()).toEqual([]);
       });
 
+      it('words the who-can-buy banner for the current tier mix, never against the warnings', async () => {
+        const visibleTo =
+          'This event will be visible to everyone, including users who are not logged in.';
+        expect(await harness.getVisibilityInfoBannerText()).toBeNull();
+
+        await harness.selectVisibility('public');
+        await fixture.whenStable();
+        expect(await harness.getVisibilityInfoBannerText()).toBe(
+          `${visibleTo} Community vetting will not be required to purchase tickets.`,
+        );
+
+        const tiersEditor = await harness.getTicketTiersEditor();
+        await (await tiersEditor.getTier(1)).setVisibility('public_viewable');
+        expect(await harness.getVisibilityInfoBannerText()).toBe(
+          `${visibleTo} Community vetting will not be required to purchase tickets, except for tiers limited to vetted users.`,
+        );
+        expect(await harness.getAccessTierWarnings()).toEqual([]);
+
+        for (const index of [0, 1]) {
+          await (await tiersEditor.getTier(index)).setVisibility('private');
+        }
+        expect(
+          (await harness.getAccessTierWarnings()).map((warning) => warning.id),
+        ).toEqual(['all-hidden']);
+        expect(await harness.getVisibilityInfoBannerText()).toBe(
+          `${visibleTo} Every tier on sale is limited to vetted users, so community vetting will be required to purchase tickets.`,
+        );
+
+        await (await tiersEditor.getTier(0)).setVisibility('public_viewable');
+        expect(
+          (await harness.getAccessTierWarnings()).map((warning) => warning.id),
+        ).toEqual(['none-buyable']);
+        expect(await harness.getVisibilityInfoBannerText()).toContain(
+          'Every tier on sale is limited to vetted users',
+        );
+
+        await harness.selectVisibility('public_viewable');
+        await fixture.whenStable();
+        expect(await harness.getVisibilityInfoBannerText()).toBe(
+          `${visibleTo} Community vetting will still be required to purchase tickets.`,
+        );
+      });
+
       it('takes the organizer from a tier warning to the picked event visibility', async () => {
         await harness.selectVisibility('public');
         await harness.openSection('tickets');

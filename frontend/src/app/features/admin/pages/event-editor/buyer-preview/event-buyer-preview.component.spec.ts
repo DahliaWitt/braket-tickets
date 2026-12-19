@@ -340,8 +340,16 @@ describe('EventBuyerPreviewComponent', () => {
     expect(await regular.isSoldOut()).toBe(true);
     expect(await harness.getSelectedTierName()).toBeNull();
     expect(await harness.getTotal()).toBe('—');
-    expect(await harness.getTotalScreenReaderText()).toBe(
+    expect(await harness.getTotalReason()).toBe(
       'no total: nothing they can buy.',
+    );
+
+    fixture.componentRef.setInput('selectedKey', 'regular');
+    await fixture.whenStable();
+    expect(await harness.getSelectedTierName()).toBe('Regular');
+    expect(await harness.getTotal()).toBe('—');
+    expect(await harness.getTotalReason()).toBe(
+      'no total: this tier is sold out.',
     );
   });
 
@@ -353,14 +361,14 @@ describe('EventBuyerPreviewComponent', () => {
     fixture.componentRef.setInput('selectedKey', 'regular');
     await fixture.whenStable();
     expect(await harness.getTotal()).toBe('—');
-    expect(await harness.getTotalScreenReaderText()).toBe(
-      'no total: they cannot buy this tier.',
+    expect(await harness.getTotalReason()).toBe(
+      'no total: sales ended for this tier.',
     );
 
     fixture.componentRef.setInput('selectedKey', 'supporter');
     await fixture.whenStable();
     expect(await harness.getTotal()).toBe('$60.00');
-    expect(await harness.getTotalScreenReaderText()).toBeNull();
+    expect(await harness.getTotalReason()).toBeNull();
   });
 
   it('says nothing about signed-out visitors unless the event is publicly viewable', async () => {
@@ -448,8 +456,8 @@ describe('EventBuyerPreviewComponent', () => {
       await fixture.whenStable();
       expect(await harness.getSelectedTierName()).toBe('Supporter');
       expect(await harness.getTotal()).toBe('—');
-      expect(await harness.getTotalScreenReaderText()).toBe(
-        'no total: they cannot buy this tier.',
+      expect(await harness.getTotalReason()).toBe(
+        'no total: this tier is vetted only.',
       );
     });
 
@@ -489,11 +497,17 @@ describe('EventBuyerPreviewComponent', () => {
       // Nothing preselected and no total: they cannot buy from this event.
       expect(await harness.getSelectedTierName()).toBeNull();
       expect(await harness.getTotal()).toBe('—');
+      expect(await harness.getTotalReason()).toBe(
+        'no total: they need to be vetted to buy.',
+      );
 
       fixture.componentRef.setInput('selectedKey', 'regular');
       await fixture.whenStable();
       expect(await harness.getSelectedTierName()).toBe('Regular');
       expect(await harness.getTotal()).toBe('—');
+      expect(await harness.getTotalReason()).toBe(
+        'no total: they need to be vetted to buy.',
+      );
 
       // Vetted users buy anyway here, so no tier carries the vetted only mark.
       await harness.setAudience('vetted user');

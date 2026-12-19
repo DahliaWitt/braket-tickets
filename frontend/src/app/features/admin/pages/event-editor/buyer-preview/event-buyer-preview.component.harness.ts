@@ -117,14 +117,19 @@ export class EventBuyerPreviewHarness extends ComponentHarness {
     return (await (await this.totalEl()).text()).trim();
   }
 
-  /** What screen readers get in place of the dash, or null when a total shows. */
-  async getTotalScreenReaderText(): Promise<string | null> {
+  /**
+   * Why there is no total, as shown under the dash and read in its place, or
+   * null when a total shows. Null too if the reason is only for screen
+   * readers, so a sighted organizer would see a bare dash.
+   */
+  async getTotalReason(): Promise<string | null> {
     const total = await this.totalEl();
     if ((await total.getAttribute('aria-hidden')) !== 'true') return null;
     const reason = await this.locatorForOptional(
       '[data-testid="buyer-preview-total-reason"]',
     )();
-    return reason ? (await reason.text()).trim() : null;
+    if (!reason || (await reason.hasClass('sr-only'))) return null;
+    return (await reason.text()).trim();
   }
 
   /** Note that signed-out visitors see no prices, or null. */

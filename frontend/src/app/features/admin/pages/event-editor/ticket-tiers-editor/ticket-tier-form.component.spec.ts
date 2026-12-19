@@ -473,6 +473,10 @@ describe('EventTicketTierFormComponent', () => {
         false,
       ]);
       expect(choices[0].audience).toBe(`view: anyone buy: ${VETTED}`);
+      // Nobody sees a lock here: the event's own vetting gate applies.
+      expect(choices[1].description).toBe(
+        'everyone who sees the event sees this tier, but only vetted users can buy it.',
+      );
       expect(await form.getVisibilityContext()).toBe(
         'this event is publicly viewable: anyone sees it, but only vetted users can buy. "vetted only" adds nothing here; "vetted only, hidden" keeps this tier out of sight for everyone else.',
       );
@@ -494,6 +498,10 @@ describe('EventTicketTierFormComponent', () => {
       await fixture.whenStable();
       const choices = await form.getVisibilityChoices();
       expect(choices.map((choice) => choice.moot)).toEqual([false, true, true]);
+      // Nobody else sees a private event, so nobody sees a lock either.
+      expect(choices[1].description).toBe(
+        'everyone who sees the event sees this tier, but only vetted users can buy it.',
+      );
       expect(
         choices.every(
           (choice) => choice.audience === `view: ${VETTED} buy: ${VETTED}`,
@@ -515,6 +523,9 @@ describe('EventTicketTierFormComponent', () => {
       host.eventVisibility.set('public');
       await fixture.whenStable();
       expect((await form.getVisibilityChoices())[1].moot).toBe(false);
+      expect((await form.getVisibilityChoices())[1].description).toContain(
+        'everyone else sees it locked.',
+      );
       expect(await form.getVisibility()).toBe('public_viewable');
     });
 

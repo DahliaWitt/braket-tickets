@@ -450,6 +450,15 @@ export class EventEditorHarness extends ComponentHarness {
     );
   }
 
+  /** The who-can-buy banner under the event's visibility options, or null. */
+  async getVisibilityInfoBannerText(): Promise<string | null> {
+    await this.openSection('access');
+    const banner = await this.locatorForOptional(
+      '[data-testid="visibility-info-banner"]',
+    )();
+    return banner ? (await banner.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
   /** Tier visibility warnings under the event's visibility options, as `{id, text}`. */
   async getAccessTierWarnings(): Promise<{id: string | null; text: string}[]> {
     return (await this.getAccessTierWarningsHarness()).getWarnings();
