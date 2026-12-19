@@ -9,7 +9,15 @@ import {
   canPurchaseEventForUser,
   type PurchaseAccess,
 } from '../../lib/access/purchase';
-import {isListedResaleListingStatus} from '../../lib/resale_listing_transitions';
+import {
+  isListedResaleListingStatus,
+  isPendingResaleListingStatus,
+} from '../../lib/resale_listing_transitions';
+import {getActiveGuestSession} from '../../lib/guest_sessions/lifecycle';
+import {
+  listOpenOrdersForOwnerAndEvent,
+  type OrderOwnerKey,
+} from '../../lib/orders/release';
 import {
   isSellableResaleTicket,
   RESALE_LISTING_SCAN_LIMIT,
@@ -209,8 +217,14 @@ async function resolveEventInventory(args: {
   db: QueryCtx['db'];
   event: Doc<'events'>;
   eventId: Id<'events'>;
+  /** The caller's own open orders, counted as released. */
+  ownOpenOrders?: ReadonlyArray<Doc<'ticket_orders'>>;
 }): Promise<EventInventorySummary> {
-  const inventory = await calculateEventInventory(args.db, args.eventId);
+  const inventory = await calculateEventInventory(
+    args.db,
+    args.eventId,
+    args.ownOpenOrders,
+  );
 
   return {
     soldCount: inventory.soldCount,
@@ -255,6 +269,81 @@ async function countUserTicketsForEvents(args: {
   );
 }
 
+/**
+ * Whose open orders count as the caller's own: the signed-in user, else the
+ * guest session behind `guestSessionToken` when it is still active. The token
+ * only ever selects the session it proves; a missing, unknown, or lapsed token
+ * leaves the caller anonymous. Signed-in callers ignore it, as checkout does
+ * (`resolveCallerIdentity`).
+ */
+async function resolveAvailabilityOwner(
+  ctx: EventAvailabilityCtx,
+  args: {
+    userId: Id<'users'> | null;
+    guestSessionToken?: string;
+    now: number;
+  },
+): Promise<OrderOwnerKey | null> {
+  if (args.userId) {
+    return {type: 'user', userId: args.userId};
+  }
+  if (!args.guestSessionToken) {
+    return null;
+  }
+  const session = await getActiveGuestSession(
+    ctx,
+    args.guestSessionToken,
+    args.now,
+  );
+  return session ? {type: 'guest', guestSessionId: session._id} : null;
+}
+
+/**
+ * The caller's unexpired open orders on this event. Opening a new checkout
+ * releases every one of them before it reserves (`openPrimaryOrderState`,
+ * `openResaleOrderState`), so the tickets they hold are the caller's to buy
+ * and availability counts them as released. An order past its own
+ * `expiresAt` no longer belongs to the caller, even before the scheduled
+ * expire releases it.
+ */
+async function listOwnUnexpiredOpenOrders(
+  db: QueryCtx['db'],
+  owner: OrderOwnerKey | null,
+  eventId: Id<'events'>,
+  now: number,
+): Promise<Array<Doc<'ticket_orders'>>> {
+  if (!owner) {
+    return [];
+  }
+  const orders = await listOpenOrdersForOwnerAndEvent(db, owner, eventId);
+  return orders.filter((order) => order.expiresAt > now);
+}
+
+/**
+ * Tiers of the resale listings the caller's own open resale orders hold in
+ * `pending`, one entry per listing. Those listings reopen when the caller
+ * starts a new checkout, so they stay available to the caller.
+ */
+async function listOwnPendingResaleTierIds(
+  db: Pick<QueryCtx['db'], 'get'>,
+  ownOpenOrders: ReadonlyArray<Doc<'ticket_orders'>>,
+): Promise<TicketTierId[]> {
+  const pendingTiers = await Promise.all(
+    ownOpenOrders.map(async (order) => {
+      if (order.kind !== 'resale' || order.resaleListingId === undefined) {
+        return null;
+      }
+      const listing = await db.get('resale_listings', order.resaleListingId);
+      return listing !== null &&
+        isPendingResaleListingStatus(listing.status) &&
+        listing.pendingOrderId === order._id
+        ? order.tier
+        : null;
+    }),
+  );
+  return pendingTiers.filter((tier): tier is TicketTierId => tier !== null);
+}
+
 export const LISTED_RESALE_COUNT_LIMIT = 1_000;
 
 type ListedResaleCount = {count: number; capped: boolean};
@@ -279,16 +368,18 @@ async function countListedResaleTicketsForEvent(
 
 /**
  * Tiers the buyer can get on resale: distinct tiers of sellable tickets behind
- * `listed` listings, leaving out the buyer's own, any tier no longer on the
- * event, and any tier whose single-ticket price cannot reach the paid checkout
- * minimum. Reads the same oldest-first window resale checkout reads, so it
- * lists exactly the tiers checkout can match, at a bounded cost of one listing
- * page plus parallel ticket reads.
+ * `listed` listings, leaving out the buyer's own, plus the tiers of listings
+ * the buyer's own open resale orders hold (`ownPendingTierIds`). Leaves out
+ * any tier no longer on the event and any tier whose single-ticket price
+ * cannot reach the paid checkout minimum. Reads the same oldest-first window
+ * resale checkout reads, so it lists exactly the tiers checkout can match, at
+ * a bounded cost of one listing page plus parallel ticket reads.
  */
 async function listResaleTierIdsForBuyer(
   db: Pick<QueryCtx['db'], 'query' | 'get'>,
   event: Doc<'events'>,
   buyerId: Id<'users'>,
+  ownPendingTierIds: readonly TicketTierId[],
 ): Promise<TicketTierId[]> {
   if (!event.resaleEnabled) {
     return [];
@@ -302,7 +393,7 @@ async function listResaleTierIdsForBuyer(
   const candidateListings = listings.filter(
     (listing) => listing.sellerId !== buyerId,
   );
-  if (candidateListings.length === 0) {
+  if (candidateListings.length === 0 && ownPendingTierIds.length === 0) {
     return [];
   }
   const validTierIds = new Set(
@@ -324,7 +415,23 @@ async function listResaleTierIdsForBuyer(
       tierIds.add(sellerTicket.tier);
     }
   }
+  for (const tierId of ownPendingTierIds) {
+    if (validTierIds.has(tierId)) {
+      tierIds.add(tierId);
+    }
+  }
   return [...tierIds];
+}
+
+/** Adds the caller's own pending listings to the listed count, keeping the cap. */
+function withOwnPendingResale(
+  listed: ListedResaleCount,
+  ownPendingCount: number,
+): ListedResaleCount {
+  const total = listed.count + ownPendingCount;
+  return total > LISTED_RESALE_COUNT_LIMIT
+    ? {count: LISTED_RESALE_COUNT_LIMIT, capped: true}
+    : {count: total, capped: listed.capped};
 }
 
 async function hasResaleNotificationSubscription(
@@ -451,9 +558,15 @@ function buildBatchAvailabilityMap(args: {
   return results;
 }
 
+/**
+ * Availability of one event for the caller. Counts are computed as if the
+ * caller's own unexpired open orders on the event were released, because
+ * opening a new checkout releases them: a hold the caller left behind never
+ * blocks the caller. Guests identify their session with `guestSessionToken`.
+ */
 export async function loadEventAvailability(
   ctx: EventAvailabilityCtx,
-  args: {eventId: Id<'events'>; now: number},
+  args: {eventId: Id<'events'>; now: number; guestSessionToken?: string},
 ): Promise<EventAvailabilityResult> {
   const event = await ctx.db.get('events', args.eventId);
   if (!event) return null;
@@ -463,11 +576,23 @@ export async function loadEventAvailability(
     return null;
   }
 
+  const owner = await resolveAvailabilityOwner(ctx, {
+    userId,
+    guestSessionToken: args.guestSessionToken,
+    now: args.now,
+  });
+  const ownOpenOrders = await listOwnUnexpiredOpenOrders(
+    ctx.db,
+    owner,
+    args.eventId,
+    args.now,
+  );
   const isRootAdminUser = userId ? await isPlatformAdmin(ctx, userId) : false;
   const inventory = await resolveEventInventory({
     db: ctx.db,
     event,
     eventId: args.eventId,
+    ownOpenOrders,
   });
   const ticketSalesStatus = event.ticketSalesStatus ?? 'active';
   const purchaseAccess = await canPurchaseEventForUser(ctx, userId, event);
@@ -487,9 +612,12 @@ export async function loadEventAvailability(
   }
 
   const resaleEnabled = event.resaleEnabled ?? false;
+  const ownPendingResaleTierIds = resaleEnabled
+    ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
+    : [];
   const [
     userTicketCount,
-    resaleCount,
+    listedResaleCount,
     resaleTierIds,
     isSubscribedToResaleNotifications,
   ] = await Promise.all([
@@ -498,10 +626,19 @@ export async function loadEventAvailability(
       ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
       : Promise.resolve({count: 0, capped: false}),
     resaleEnabled
-      ? listResaleTierIdsForBuyer(ctx.db, event, userId)
+      ? listResaleTierIdsForBuyer(
+          ctx.db,
+          event,
+          userId,
+          ownPendingResaleTierIds,
+        )
       : Promise.resolve([]),
     hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
   ]);
+  const resaleCount = withOwnPendingResale(
+    listedResaleCount,
+    ownPendingResaleTierIds.length,
+  );
 
   return buildEventAvailabilityResult({
     event,

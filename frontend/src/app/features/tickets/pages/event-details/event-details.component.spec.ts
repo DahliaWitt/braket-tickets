@@ -33,6 +33,7 @@ import {
 } from '@/testing/mock-types';
 import {EventDetailsHarness} from './event-details.component.harness';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
+import {createDeferred} from '@/testing/deferred';
 import {CheckoutSidebarHarness} from '../../components/checkout-sidebar/checkout-sidebar.component.harness';
 import {
   ContactCommunityDialogComponent,
@@ -158,6 +159,7 @@ interface MockRouterForEventDetails {
   url: string;
   navigate: Mock;
   createUrlTree: Mock<() => UrlTree>;
+  parseUrl: Mock<() => {queryParams: Record<string, string>}>;
   serializeUrl: Mock<() => string>;
   events: Observable<object>;
 }
@@ -354,6 +356,8 @@ describe('EventDetailsComponent', () => {
       url: '/events/1?buy=true&source=sidebar#details',
       navigate: vi.fn(),
       createUrlTree: vi.fn().mockReturnValue({}),
+      // The guest checkout's sign-in link builds its return URL from this.
+      parseUrl: vi.fn().mockReturnValue({queryParams: {}}),
       serializeUrl: vi.fn().mockReturnValue('mock-url'),
       events: of({}),
     };
@@ -1665,8 +1669,6 @@ describe('EventDetailsComponent', () => {
     });
 
     describe('after the buyer closes checkout', () => {
-      const thirtyMinutesFromNow = (): number => Date.now() + 30 * 60 * 1000;
-
       async function openSidebar(): Promise<CheckoutSidebarHarness> {
         component.openPaymentSidebar(false);
         await fixture.whenStable();
@@ -1676,40 +1678,94 @@ describe('EventDetailsComponent', () => {
         );
       }
 
-      it('does not let their own hold sell their tier out to them', async () => {
+      it('shows what the server reports, with no client-side credit for their hold', async () => {
         await loadTierEvent({tierRemaining: {regular: 2}});
-        mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
-          orderId: 'order_123',
-          stripeCheckoutSessionId: 'cs_123',
-          clientSecret: 'secret_123',
-          connectedAccountId: null,
-          expiresAt: thirtyMinutesFromNow(),
-        } as Awaited<
-          ReturnType<typeof mockPaymentService.startPrimaryCheckoutSession>
-        >);
-        let checkout = await openSidebar();
+        const checkout = await openSidebar();
         await checkout.increaseQuantity();
         await component.createCheckoutSession();
         component.closePaymentSidebar();
 
-        // Their two-ticket hold is what used up the tier and the event.
+        // The server already counts the buyer's own hold as theirs, so a
+        // sold-out answer means sold out for them too.
         await pushAvailability({
           isSoldOut: true,
           soldOutTierIds: ['regular'],
           tierRemaining: {regular: 0},
         });
 
-        expect(component.isSoldOut()).toBe(false);
-        expect(component.canBuyTickets()).toBe(true);
+        expect(component.isSoldOut()).toBe(true);
         const page = await TestbedHarnessEnvironment.harnessForFixture(
           fixture,
           EventDetailsHarness,
         );
-        expect(await page.isSoldOutBannerVisible()).toBe(false);
+        expect(await page.isSoldOutBannerVisible()).toBe(true);
+      });
 
-        checkout = await openSidebar();
-        expect(await checkout.isTierSoldOut('regular')).toBe(false);
-        expect(await checkout.isTierSelected('regular')).toBe(true);
+      it('does not send a guest session for a signed-in buyer', async () => {
+        await loadTierEvent();
+        const availabilityCalls = (
+          mockConvexClient.onUpdate.mock.calls as unknown[][]
+        )
+          .map((call) => call[1] as Record<string, unknown>)
+          .filter((args) => 'eventId' in args);
+
+        expect(availabilityCalls.length).toBeGreaterThan(0);
+        for (const args of availabilityCalls) {
+          expect(args).not.toHaveProperty('guestSessionToken');
+        }
+      });
+
+      describe('a free claim that finishes after checkout closed', () => {
+        const doors = {
+          id: 'tier_doors',
+          name: 'Doors',
+          pricing: {kind: 'fixed', priceCents: 0},
+        } as const;
+
+        /**
+         * Starts a free claim, closes checkout, reopens it, and picks the
+         * paid tier, leaving the first claim in flight.
+         */
+        async function claimThenReopenPaid(claim: Promise<{success: boolean}>) {
+          await loadTierEvent({}, [doors, mockEvent.ticketTiers[0]]);
+          mockPaymentService.claimFreeTicket.mockReturnValueOnce(claim);
+          let checkout = await openSidebar();
+          await checkout.claimFreeTicket();
+          component.closePaymentSidebar();
+          await fixture.whenStable();
+          checkout = await openSidebar();
+          await checkout.selectTier('regular');
+          return checkout;
+        }
+
+        it('refreshes tickets but does not replace the new checkout with its success', async () => {
+          const claim = createDeferred<{success: boolean}>();
+          const checkout = await claimThenReopenPaid(claim.promise);
+
+          claim.resolve({success: true});
+          await fixture.whenStable();
+
+          expect(mockPaymentService.triggerRefresh).toHaveBeenCalled();
+          expect(component.paymentStatus()).toBe('idle');
+          expect(await checkout.isTierSelected('regular')).toBe(true);
+          expect(await checkout.isStripePayButtonVisible()).toBe(true);
+          const text = await checkout.getHostText();
+          expect(text).not.toContain('Ticket claimed.');
+          expect(text).not.toContain('Payment successful.');
+        });
+
+        it('does not show its failure in the new checkout', async () => {
+          const claim = createDeferred<{success: boolean}>();
+          const checkout = await claimThenReopenPaid(claim.promise);
+
+          claim.reject(new Error('claim failed'));
+          await fixture.whenStable();
+
+          expect(component.paymentStatus()).toBe('idle');
+          expect(component.paymentErrorMessage()).toBeNull();
+          expect(await checkout.isRetryVisible()).toBe(false);
+          expect(await checkout.isStripePayButtonVisible()).toBe(true);
+        });
       });
 
       it('ignores a session that finishes being created after checkout closed', async () => {
@@ -1742,6 +1798,82 @@ describe('EventDetailsComponent', () => {
         expect(component.checkoutLocked()).toBe(false);
         expect(component.activeCheckoutSessionId()).toBeNull();
         expect(await checkout.isTierDisabled('regular')).toBe(false);
+      });
+    });
+
+    describe('minimum card payment', () => {
+      const quarter = {
+        id: 'tier_quarter',
+        name: 'Quarter',
+        pricing: {kind: 'fixed', priceCents: 25},
+      } as const;
+
+      async function openSidebar(): Promise<CheckoutSidebarHarness> {
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        return TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          CheckoutSidebarHarness,
+        );
+      }
+
+      it('asks for more tickets instead of opening a $0.25 order', async () => {
+        await loadTierEvent({}, [quarter]);
+        const checkout = await openSidebar();
+
+        expect(await checkout.isStripePaymentVisible()).toBe(false);
+        expect(await checkout.getAmountInvalidMessage()).toBe(
+          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        );
+        await expect(component.createCheckoutSession()).rejects.toThrow(
+          'Minimum card payment is $0.50',
+        );
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('checks out two $0.25 tickets', async () => {
+        await loadTierEvent({}, [quarter]);
+        const checkout = await openSidebar();
+        await checkout.increaseQuantity();
+
+        expect(await checkout.isAmountInvalidVisible()).toBe(false);
+        await component.createCheckoutSession();
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).toHaveBeenLastCalledWith(tierEventId, 2, 'tier_quarter', 50, 'light');
+      });
+
+      it('asks for a higher amount on a $0.25 resale ticket', async () => {
+        const pwyw = {
+          id: 'tier_pwyw',
+          name: 'Pay What You Want',
+          pricing: {kind: 'range', minCents: 0, maxCents: 500},
+        } as const;
+        await loadTierEvent(
+          {
+            isSoldOut: true,
+            resaleEnabled: true,
+            resaleAvailable: 1,
+            resaleTierIds: ['tier_pwyw'],
+          },
+          [pwyw],
+        );
+        const checkout = await openSidebar();
+        await checkout.setCustomAmount('0.25');
+        await fixture.whenStable();
+
+        expect(component.isResalePurchase()).toBe(true);
+        expect(await checkout.getAmountInvalidMessage()).toBe(
+          'Minimum card payment is $0.50. Choose a higher amount',
+        );
+        await expect(component.createCheckoutSession()).rejects.toThrow(
+          'Minimum card payment is $0.50',
+        );
+        expect(
+          mockPaymentService.startResaleCheckoutSession,
+        ).not.toHaveBeenCalled();
       });
     });
 
@@ -2202,6 +2334,185 @@ describe('EventDetailsComponent', () => {
 
       // canBuyTickets should be true for public events even without auth
       expect(component.canBuyTickets()).toBe(true);
+    });
+
+    describe('as a guest', () => {
+      beforeEach(() => {
+        userSubject.next(null);
+        mockAuthService.user = () => null;
+        mockAuthService.email = () => null;
+        mockAuthService.isAuthenticated = () => false;
+      });
+
+      async function openAsGuest(): Promise<CheckoutSidebarHarness> {
+        fixture.componentRef.setInput('id', 'public-event-1');
+        await fixture.whenStable();
+        return reopen();
+      }
+
+      async function reopen(): Promise<CheckoutSidebarHarness> {
+        component.openPaymentSidebar(false);
+        await fixture.whenStable();
+        return TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          CheckoutSidebarHarness,
+        );
+      }
+
+      async function close(): Promise<void> {
+        component.closePaymentSidebar();
+        await fixture.whenStable();
+      }
+
+      async function submitEmail(
+        checkout: CheckoutSidebarHarness,
+        email: string,
+      ): Promise<void> {
+        await checkout.setGuestEmail(email);
+        await checkout.submitGuestEmail();
+      }
+
+      function lastAvailabilityArgs(): Record<string, unknown> | undefined {
+        return (mockConvexClient.onUpdate.mock.calls as unknown[][])
+          .map((call) => call[1] as Record<string, unknown>)
+          .filter((args) => 'eventId' in args)
+          .at(-1);
+      }
+
+      it('sends its guest session to availability and keeps it after checkout closes', async () => {
+        const checkout = await openAsGuest();
+        expect(lastAvailabilityArgs()).not.toHaveProperty('guestSessionToken');
+
+        await submitEmail(checkout, 'buyer@example.com');
+        await fixture.whenStable();
+        expect(lastAvailabilityArgs()).toMatchObject({
+          eventId: 'public-event-1',
+          guestSessionToken: 'guest_session_123',
+        });
+
+        await close();
+        expect(lastAvailabilityArgs()).toMatchObject({
+          guestSessionToken: 'guest_session_123',
+        });
+      });
+
+      it('keeps the page up while availability reloads for the guest session', async () => {
+        type OnUpdate = (
+          queryRef: unknown,
+          args: Record<string, unknown>,
+          onData: (data: unknown) => void,
+        ) => () => void;
+        const answer =
+          mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
+        // The availability query for the guest session never answers.
+        mockConvexClient.onUpdate.mockImplementation(
+          (queryRef: unknown, args: Record<string, unknown>, onData) =>
+            'guestSessionToken' in args
+              ? () => void 0
+              : answer(queryRef, args, onData as (data: unknown) => void),
+        );
+        const checkout = await openAsGuest();
+
+        await submitEmail(checkout, 'buyer@example.com');
+        await fixture.whenStable();
+
+        const page = await TestbedHarnessEnvironment.harnessForFixture(
+          fixture,
+          EventDetailsHarness,
+        );
+        expect(lastAvailabilityArgs()).toHaveProperty('guestSessionToken');
+        expect(await page.isEventTitleVisible()).toBe(true);
+        expect(await checkout.isGuestEmailFormVisible()).toBe(false);
+      });
+
+      it('blocks a second submit while the first is pending', async () => {
+        const pending = createDeferred<{sessionToken: string}>();
+        mockPaymentService.initiateGuestSession.mockReturnValueOnce(
+          pending.promise,
+        );
+        const checkout = await openAsGuest();
+
+        await submitEmail(checkout, 'buyer@example.com');
+        expect(await checkout.isGuestEmailContinueDisabled()).toBe(true);
+        await checkout.submitGuestEmail();
+
+        expect(mockPaymentService.initiateGuestSession).toHaveBeenCalledTimes(
+          1,
+        );
+        pending.resolve({sessionToken: 'token_1'});
+        await fixture.whenStable();
+      });
+
+      it('lets a reopened checkout submit and ignores the answer to the old request', async () => {
+        const stale = createDeferred<{sessionToken: string}>();
+        mockPaymentService.initiateGuestSession
+          .mockReturnValueOnce(stale.promise)
+          .mockResolvedValueOnce({sessionToken: 'token_new'});
+        let checkout = await openAsGuest();
+        await submitEmail(checkout, 'old@example.com');
+        await close();
+
+        checkout = await reopen();
+        await checkout.setGuestEmail('new@example.com');
+        expect(await checkout.isGuestEmailContinueDisabled()).toBe(false);
+        await checkout.submitGuestEmail();
+        await fixture.whenStable();
+        expect(component.guestEmail()).toBe('new@example.com');
+
+        stale.resolve({sessionToken: 'token_old'});
+        await fixture.whenStable();
+
+        expect(component.guestEmail()).toBe('new@example.com');
+        expect(component.guestSessionToken()).toBe('token_new');
+        expect(lastAvailabilityArgs()).toMatchObject({
+          guestSessionToken: 'token_new',
+        });
+      });
+
+      it('does not show the error of a request from a closed checkout', async () => {
+        const stale = createDeferred<{sessionToken: string}>();
+        mockPaymentService.initiateGuestSession.mockReturnValueOnce(
+          stale.promise,
+        );
+        const checkout = await openAsGuest();
+        await submitEmail(checkout, 'old@example.com');
+        await close();
+        await reopen();
+
+        stale.reject(new Error('network down'));
+        await fixture.whenStable();
+
+        expect(component.paymentStatus()).toBe('idle');
+        expect(component.paymentErrorMessage()).toBeNull();
+        expect(await checkout.isGuestEmailFormVisible()).toBe(true);
+        expect(await checkout.isGuestEmailContinueDisabled()).toBe(false);
+      });
+
+      it('asks for more tickets instead of opening a $0.25 guest order', async () => {
+        eventDocsById.set('public-event-1', {
+          ...publicEvent,
+          ticketTiers: [
+            {
+              id: 'tier_quarter',
+              name: 'Quarter',
+              pricing: {kind: 'fixed', priceCents: 25},
+            },
+          ],
+        } as unknown as EventDetail);
+        const checkout = await openAsGuest();
+        await submitEmail(checkout, 'buyer@example.com');
+        await fixture.whenStable();
+
+        expect(await checkout.getAmountInvalidMessage()).toBe(
+          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        );
+        await expect(component.createCheckoutSession()).rejects.toThrow(
+          'Minimum card payment is $0.50',
+        );
+        expect(
+          mockPaymentService.startGuestCheckoutSession,
+        ).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -18,6 +18,7 @@ import {
 import {throwInvalidInput} from '../../lib/errors';
 import {
   MAX_TICKET_PRICE_CENTS,
+  MIN_STRIPE_CHARGE_CENTS,
   type EventTicketTier,
   type TicketTierInput,
 } from '@shared/domain/ticket-tier';
@@ -28,10 +29,7 @@ import {
   resolveEventTicketTiers,
 } from './ticket_tiers';
 import {projectLegacyPricingFields} from './read_models';
-import {
-  MIN_STRIPE_CHARGE_CENTS,
-  canTierReachMinPaidOrder,
-} from '../payments/pricing';
+import {canTierReachMinPaidOrder} from '../payments/pricing';
 import {eventStartInstantMs, parseUtcInstant} from '@shared/event-time';
 import {
   MAX_EVENT_DURATION_DAYS,

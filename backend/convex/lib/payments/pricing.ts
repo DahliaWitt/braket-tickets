@@ -2,6 +2,7 @@ import {
   LEGACY_TICKET_TIER_IDS,
   MAX_ORDER_TOTAL_CENTS,
   MAX_TICKET_PRICE_CENTS,
+  MIN_STRIPE_CHARGE_CENTS,
   getTicketTierAmountError,
   getTicketTierMaxCents,
   getTicketTierMinCents,
@@ -15,9 +16,6 @@ import {
 } from '../events/ticket_tiers';
 import {throwAppError, throwInvalidInput} from '../../lib/errors';
 import {throwPaymentAppError} from '../payment_errors';
-
-/** Stripe's minimum USD charge amount in cents ($0.50). */
-export const MIN_STRIPE_CHARGE_CENTS = 50;
 
 /**
  * Whether a tier can be purchased in a primary order of up to `maxQuantity`

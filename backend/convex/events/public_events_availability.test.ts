@@ -262,3 +262,229 @@ describe('events.getAvailability resaleTierIds', () => {
     expect(card?.soldOutTierIds).toEqual(['early']);
   });
 });
+
+describe("events.getAvailability counts the caller's own open orders as released", () => {
+  const TIER_A = 'tier_a';
+  const TIER_B = 'tier_b';
+  const ORDER_HOLD_MS = 30 * 60 * 1000;
+
+  /** Capacity 1 shared by two tiers that each allow 10. */
+  async function seedCappedEvent(
+    t: ReturnType<typeof convexTest>,
+    overrides: {resaleEnabled?: boolean} = {},
+  ) {
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Own Hold Org', isPlatformOrganizer: true},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Own Hold Event',
+      ticketTiers: [
+        {
+          id: TIER_A,
+          name: 'Tier A',
+          pricing: {kind: 'fixed', priceCents: 1500},
+          limit: 10,
+        },
+        {
+          id: TIER_B,
+          name: 'Tier B',
+          pricing: {kind: 'fixed', priceCents: 2500},
+          limit: 10,
+        },
+      ],
+      totalTickets: 1,
+      maxTicketsPerUser: 4,
+      date: '2030-12-15',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+      resaleEnabled: overrides.resaleEnabled,
+      organizerId,
+    });
+    return eventId;
+  }
+
+  const createUser = (t: ReturnType<typeof convexTest>, name: string) =>
+    t.mutation(api.testing.users.createUserDirectly, {
+      name,
+      email: `${name.toLowerCase().replaceAll(' ', '-')}@example.com`,
+    });
+
+  async function seedGuest(t: ReturnType<typeof convexTest>, email: string) {
+    const now = Date.now();
+    const sessionToken = `guest-${email}-${Math.random()}`;
+    await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+      email,
+      sessionToken,
+      expiresAt: now + 24 * 60 * 60 * 1000,
+      lastActiveAt: now,
+    });
+    return sessionToken;
+  }
+
+  function availabilityAs(
+    t: ReturnType<typeof convexTest>,
+    eventId: Id<'events'>,
+    caller: {userId?: Id<'users'>; guestSessionToken?: string},
+    now = Date.now(),
+  ) {
+    const client = caller.userId ? t.withIdentity({subject: caller.userId}) : t;
+    return client.query(api.events.public.getAvailability, {
+      eventId,
+      now,
+      ...(caller.guestSessionToken
+        ? {guestSessionToken: caller.guestSessionToken}
+        : {}),
+    });
+  }
+
+  it('gives a signed-in buyer back the capacity their own hold takes, in every tier', async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t);
+    const buyer = await createUser(t, 'Holding Buyer');
+    const other = await createUser(t, 'Other Buyer');
+    await t.withIdentity({subject: buyer}).mutation(api.orders.core.open, {
+      eventId,
+      tier: TIER_A,
+      quantity: 1,
+      totalAmount: 1500,
+    });
+
+    const own = await availabilityAs(t, eventId, {userId: buyer});
+    expect(own?.isSoldOut).toBe(false);
+    expect(own?.soldOutTierIds).toEqual([]);
+    expect(own?.tierRemaining).toEqual({[TIER_A]: 1, [TIER_B]: 1});
+
+    const others = await availabilityAs(t, eventId, {userId: other});
+    expect(others?.isSoldOut).toBe(true);
+    expect(others?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
+
+    // The server agrees: a new checkout in the other tier releases the hold.
+    await expect(
+      t.withIdentity({subject: buyer}).mutation(api.orders.core.open, {
+        eventId,
+        tier: TIER_B,
+        quantity: 1,
+        totalAmount: 2500,
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it('gives a guest back their own hold only for the session token that opened it', async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t);
+    const holderToken = await seedGuest(t, 'holder@example.com');
+    const otherToken = await seedGuest(t, 'other@example.com');
+    await t.mutation(api.orders.core.openForGuest, {
+      sessionToken: holderToken,
+      eventId,
+      tier: TIER_A,
+      quantity: 1,
+      totalAmount: 1500,
+      termsAccepted: true,
+    });
+
+    const own = await availabilityAs(t, eventId, {
+      guestSessionToken: holderToken,
+    });
+    expect(own?.isSoldOut).toBe(false);
+    expect(own?.tierRemaining).toEqual({[TIER_A]: 1, [TIER_B]: 1});
+
+    for (const caller of [
+      {guestSessionToken: otherToken},
+      {guestSessionToken: 'not-a-real-token'},
+      {},
+    ]) {
+      const result = await availabilityAs(t, eventId, caller);
+      expect(result?.isSoldOut).toBe(true);
+      expect(result?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
+    }
+  });
+
+  it('ignores a guest token when the caller is signed in', async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t);
+    const guestToken = await seedGuest(t, 'guest-holder@example.com');
+    const user = await createUser(t, 'Signed In Viewer');
+    await t.mutation(api.orders.core.openForGuest, {
+      sessionToken: guestToken,
+      eventId,
+      tier: TIER_A,
+      quantity: 1,
+      totalAmount: 1500,
+      termsAccepted: true,
+    });
+
+    const result = await availabilityAs(t, eventId, {
+      userId: user,
+      guestSessionToken: guestToken,
+    });
+    expect(result?.isSoldOut).toBe(true);
+  });
+
+  it('does not give back an own order past its expiry', async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t);
+    const buyer = await createUser(t, 'Expired Holder');
+    await t.withIdentity({subject: buyer}).mutation(api.orders.core.open, {
+      eventId,
+      tier: TIER_A,
+      quantity: 1,
+      totalAmount: 1500,
+    });
+
+    const afterExpiry = await availabilityAs(
+      t,
+      eventId,
+      {userId: buyer},
+      Date.now() + ORDER_HOLD_MS + 1,
+    );
+    expect(afterExpiry?.isSoldOut).toBe(true);
+    expect(afterExpiry?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
+  });
+
+  it("counts the listing the buyer's own resale order holds as available to them", async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t, {resaleEnabled: true});
+    const seller = await createUser(t, 'Resale Seller');
+    const buyer = await createUser(t, 'Resale Buyer');
+    const other = await createUser(t, 'Resale Onlooker');
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: seller,
+      eventId,
+      status: 'valid',
+      tier: TIER_A,
+      trustSource: 'open_access',
+    });
+    await t.run(async (ctx) => {
+      const event = await ctx.db.get('events', eventId);
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: count the seller's ticket as sold so primary is sold out and resale opens.
+      await ctx.db.patch('event_inventory', event!.inventoryId!, {
+        soldCount: 1,
+        tierCounts: {[TIER_A]: {soldCount: 1, heldCount: 0}},
+      });
+    });
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId: seller,
+      status: 'listed',
+    });
+    await t
+      .withIdentity({subject: buyer})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: TIER_A,
+        totalAmount: 1500,
+      });
+
+    const own = await availabilityAs(t, eventId, {userId: buyer});
+    expect(own?.isSoldOut).toBe(true);
+    expect(own?.resaleAvailable).toBe(1);
+    expect(own?.resaleTierIds).toEqual([TIER_A]);
+
+    const others = await availabilityAs(t, eventId, {userId: other});
+    expect(others?.resaleAvailable).toBe(0);
+    expect(others?.resaleTierIds).toEqual([]);
+  });
+});
