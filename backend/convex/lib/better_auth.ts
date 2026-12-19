@@ -623,6 +623,15 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     // disabledPaths affects only Better Auth's HTTP router; the V2 action can
     // still invoke auth.api.changePassword directly on the server.
     disabledPaths: ['/change-password'],
+    // Where a failed OAuth callback lands when the flow carries no
+    // errorCallbackURL: every social sign-in, and any callback whose `state`
+    // row is gone (already used, or expired and swept). The default,
+    // `${AUTH_BASE_URL}/error`, is a generic page on the Convex site domain
+    // whose only link, to that domain's root, returns 404. The frontend page
+    // already shows a retry message for any `?error=` code.
+    onAPIError: {
+      errorURL: `${FRONTEND_URL}/confirm/social-signin`,
+    },
     advanced: {
       useSecureCookies: !isLocalDevelopment,
     },

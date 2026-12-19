@@ -30,6 +30,7 @@ Jump to:
 - [Handle breached-password rejections or an HIBP outage](#handle-breached-password-rejections-or-an-hibp-outage)
 - [Repair email-change requests or confirmation](#repair-email-change-requests-or-confirmation)
 - [Handle blocked social sign-in](#handle-blocked-social-sign-in)
+- [Triage failed social sign-in callbacks](#triage-failed-social-sign-in-callbacks)
 - [Repair auth sync after sign-in](#repair-auth-sync-after-sign-in)
 - [Complete social signup onboarding](#complete-social-signup-onboarding)
 - [Repair verification email links](#repair-verification-email-links)
@@ -206,6 +207,19 @@ The frontend maps those reasons to these user-facing outcomes:
 - unverified email: verify the provider email first, or sign in with the existing account and link the provider manually
 
 This state is not a generic outage. The provider did not supply a usable verified email, and `backend/convex/auth/sync.ts` refuses to create or link the app user without one.
+
+## Triage failed social sign-in callbacks
+
+Better Auth stores each OAuth `state` as a row in its `verification` table. The `crossDomain` plugin from `@convex-dev/better-auth` forces this database strategy and skips the state cookie check, so browser cookie policy (in-app browsers, third-party cookie blocking) plays no part. The row lasts 10 minutes and is deleted by the first callback that uses it.
+
+Log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
+
+- `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Isolated events need no action.
+- `No session found`: logged by the `crossDomain` plugin for every callback that does not create a session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
+
+Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account-link failures with a readable `state` return to `/confirm/social-link` instead.
+
+If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/social` is not failing to write `verification` rows (`Unable to create verification`) before suspecting the providers.
 
 ## Repair auth sync after sign-in
 
