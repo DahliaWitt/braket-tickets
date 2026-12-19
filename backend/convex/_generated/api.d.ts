@@ -4843,6 +4843,11 @@ export declare const internal: {
       >;
     };
   };
+  health: {
+    probe: {
+      probeDatabase: FunctionReference<"query", "internal", {}, null>;
+    };
+  };
   init: {
     registerCleanupCrons: FunctionReference<"mutation", "internal", {}, null>;
   };
