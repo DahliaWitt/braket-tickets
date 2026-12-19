@@ -1,12 +1,16 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
-import {canViewEvent} from '../../lib/access';
+import {
+  canViewEvent,
+  listTicketTiersVisibleToAnonymous,
+} from '../../lib/access';
 import {calculateEventInventory} from '../../lib/inventory';
 import {hasEventEnded, ongoingEventStartLowerBound} from '../../lib/timezone';
 import {isEligibleForPublicDirectory} from '../../lib/communities/public';
 import {logger} from '../../lib/logger';
 import {
   mapPublicEventCards,
+  type PayloadTicketTiersFor,
   type PublicEventAvailabilitySummary,
 } from '../../lib/events/read_models';
 
@@ -23,19 +27,41 @@ const PUBLIC_UPCOMING_SCAN_PAGE_SIZE = 60;
  */
 const PUBLIC_UPCOMING_MAX_SCAN_ROWS = 2_000;
 
+/**
+ * Sold count and sold-out state per event. With `ticketTiersFor` (the tiers
+ * each event's payload carries for this caller), `isSoldOut` and
+ * `soldOutTierIds` cover only those tiers, so stock in tiers hidden from the
+ * caller never shows; tiers they see but may not buy still count. Without it
+ * the answer is event-wide, for organizer lists.
+ */
 export async function loadCanonicalListAvailability(
   db: QueryCtx['db'],
   events: ReadonlyArray<Doc<'events'>>,
+  ticketTiersFor?: PayloadTicketTiersFor,
 ): Promise<Map<Id<'events'>, PublicEventAvailabilitySummary>> {
   const results = await Promise.all(
     events.map(async (event) => {
       const inventory = await calculateEventInventory(db, event._id);
+      if (ticketTiersFor === undefined) {
+        return [
+          event._id,
+          {
+            soldCount: inventory.soldCount,
+            isSoldOut: inventory.remaining === 0,
+            soldOutTierIds: inventory.soldOutTierIds,
+          },
+        ] as const;
+      }
+      const visibleTierIds = new Set(
+        ticketTiersFor(event).map((tier) => tier.id),
+      );
+      const isVisible = (tierId: string) => visibleTierIds.has(tierId);
       return [
         event._id,
         {
           soldCount: inventory.soldCount,
-          isSoldOut: inventory.remaining === 0,
-          soldOutTierIds: inventory.soldOutTierIds,
+          isSoldOut: inventory.remainingInTiers(isVisible) === 0,
+          soldOutTierIds: inventory.soldOutTierIds.filter(isVisible),
         },
       ] as const;
     }),
@@ -138,9 +164,11 @@ export async function listPublicUpcomingCards(ctx: QueryCtx) {
     await flushPendingBatch();
   }
 
+  // Cards are anonymous: sold out means no stock in the tiers they show.
   const availabilityByEventId = await loadCanonicalListAvailability(
     ctx.db,
     publicEvents,
+    listTicketTiersVisibleToAnonymous,
   );
 
   return await mapPublicEventCards(ctx, publicEvents, availabilityByEventId);

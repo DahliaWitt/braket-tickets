@@ -30,12 +30,14 @@ describe('calculateEventInventory', () => {
 
     await t.run(async (ctx) => {
       const result = await calculateEventInventory(ctx.db, eventId);
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         soldCount: 3,
         remaining: 5,
         soldOutTierIds: [],
         tierRemaining: {},
       });
+      expect(result.remainingInTiers(() => true)).toBe(5);
+      expect(result.remainingInTiers(() => false)).toBe(0);
     });
   });
 

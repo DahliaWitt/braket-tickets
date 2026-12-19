@@ -14,6 +14,12 @@ import {
   listTicketTiersVisibleToUser,
   resolveEventTicketTierAccess,
 } from './access';
+import {
+  BATCH_RESALE_LISTING_READ_BUDGET,
+  getBatchResaleCountLimits,
+  LISTED_RESALE_COUNT_LIMIT,
+} from '../events/_impl/availability';
+import {RESALE_LISTING_SCAN_LIMIT} from './resale/helpers';
 
 type T = ReturnType<typeof convexTest>;
 
@@ -257,8 +263,10 @@ describe('tier visibility matrix: see and locked', () => {
           expect(availability?.lockedTierIds, kind).toEqual([]);
         } else {
           expect(tierIds, kind).toEqual([OPEN, MEMBERS]);
+          // A lock only shows where the tier is the blocker: on a
+          // `public_viewable` event the event gate already stops them.
           expect(availability?.lockedTierIds, kind).toEqual(
-            visibility === 'public' ? [MEMBERS] : [OPEN, MEMBERS],
+            visibility === 'public' ? [MEMBERS] : [],
           );
         }
         // Tier `visibility` travels with the tier so the UI can mark
@@ -909,5 +917,393 @@ describe('tier visibility: lookup cost', () => {
     for (const eventId of eventIds) {
       expect(batch[eventId]?.lockedTierIds).toEqual([MEMBERS]);
     }
+  });
+});
+
+describe('tier visibility: per-viewer sold out and locks', () => {
+  type ViewerKind = 'anonymous' | 'unvetted' | 'direct' | 'admin';
+  const VIEWERS: ViewerKind[] = ['anonymous', 'unvetted', 'direct', 'admin'];
+
+  function clientFor(
+    world: Awaited<ReturnType<typeof setupWorld>>,
+    kind: ViewerKind,
+  ) {
+    return kind === 'anonymous'
+      ? world.t
+      : world.t.withIdentity({subject: world.users[kind]});
+  }
+
+  /**
+   * What one caller is told about one event: single availability, batch
+   * availability (signed-in callers only; anonymous batch is empty), the
+   * community event list, and the anonymous landing card.
+   */
+  async function viewFor(
+    world: Awaited<ReturnType<typeof setupWorld>>,
+    kind: ViewerKind,
+    eventId: Id<'events'>,
+  ) {
+    const client = clientFor(world, kind);
+    const single = await client.query(api.events.public.getAvailability, {
+      eventId,
+      now: Date.now(),
+    });
+    const batch =
+      kind === 'anonymous'
+        ? null
+        : (
+            await client.query(api.events.public.getBatchAvailability, {
+              eventIds: [eventId],
+              now: Date.now(),
+            })
+          )[eventId];
+    const listed = (
+      await client.query(api.events.public.listByOrganizer, {
+        organizerId: world.organizerId,
+      })
+    )?.events.find((event) => event._id === eventId);
+    return {single, batch, listed};
+  }
+
+  async function publicCard(
+    world: Awaited<ReturnType<typeof setupWorld>>,
+    eventId: Id<'events'>,
+  ) {
+    const cards = await world.t.query(
+      internal.events.public.listPublicUpcomingInternal,
+      {},
+    );
+    return cards.find((card) => card._id === eventId);
+  }
+
+  async function sell(
+    world: Awaited<ReturnType<typeof setupWorld>>,
+    eventId: Id<'events'>,
+    tier: string,
+    userId: Id<'users'> = world.users.direct,
+  ): Promise<Id<'tickets'>> {
+    return world.t.mutation(api.testing.tickets.seedTicket, {
+      userId,
+      eventId,
+      status: 'valid',
+      tier,
+      trustSource: 'direct',
+    });
+  }
+
+  it('hides resale and calls it sold out when only hidden stock is left', async () => {
+    const world = await setupWorld();
+    const {t, organizerId, users} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      resaleEnabled: true,
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 1,
+        },
+        {
+          id: SECRET,
+          name: 'Secret',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'private',
+          limit: 5,
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Seller');
+    const ticketId = await sell(world, eventId, OPEN, sellerId);
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+
+    for (const kind of ['anonymous', 'unvetted'] as const) {
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      expect(single, kind).toMatchObject({
+        isSoldOut: true,
+        soldOutTierIds: [OPEN],
+        lockedTierIds: [],
+        resaleAvailable: 0,
+        resaleTierIds: [],
+      });
+      expect(single?.resaleAvailableCapped, kind).toBeUndefined();
+      expect(listed?.isSoldOut, kind).toBe(true);
+      if (batch !== null) {
+        expect(batch, kind).toMatchObject({
+          isSoldOut: true,
+          lockedTierIds: [],
+          resaleAvailable: 0,
+        });
+      }
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(true);
+
+    // Vetted callers and organizers keep the event-wide answer, and the
+    // listing still counts as queued for them, as before.
+    for (const kind of ['direct', 'admin'] as const) {
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      expect(single, kind).toMatchObject({
+        isSoldOut: false,
+        soldOutTierIds: [OPEN],
+        lockedTierIds: [],
+        resaleAvailable: 1,
+        resaleTierIds: [OPEN],
+      });
+      expect(batch, kind).toMatchObject({
+        isSoldOut: false,
+        resaleAvailable: 1,
+      });
+      expect(listed?.isSoldOut, kind).toBe(false);
+    }
+
+    // Resale checkout keeps its event-wide rule.
+    const resale = await outcome(() =>
+      t
+        .withIdentity({subject: users.unvetted})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: OPEN,
+          totalAmount: PRICE,
+        }),
+    );
+    expect(codeOf(resale)).toBe('LISTING_UNAVAILABLE');
+  });
+
+  it('is not sold out while a locked tier is still on sale', async () => {
+    const world = await setupWorld();
+    const eventId = await seedTierEvent(world.t, world.organizerId, 'public', {
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 1,
+        },
+        {
+          id: MEMBERS,
+          name: 'Members',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'public_viewable',
+          limit: 5,
+        },
+      ],
+    });
+    await sell(world, eventId, OPEN);
+
+    for (const kind of VIEWERS) {
+      const vetted = kind === 'direct' || kind === 'admin';
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      const expected = {
+        isSoldOut: false,
+        soldOutTierIds: [OPEN],
+        lockedTierIds: vetted ? [] : [MEMBERS],
+      };
+      expect(single, kind).toMatchObject(expected);
+      if (batch !== null) expect(batch, kind).toMatchObject(expected);
+      expect(listed?.isSoldOut, kind).toBe(false);
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(false);
+
+    // Once the locked tier is gone too, everyone sees it sold out.
+    for (let i = 0; i < 5; i += 1) {
+      await sell(world, eventId, MEMBERS);
+    }
+    for (const kind of VIEWERS) {
+      const {single, listed} = await viewFor(world, kind, eventId);
+      expect(single?.isSoldOut, kind).toBe(true);
+      expect(listed?.isSoldOut, kind).toBe(true);
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(true);
+  });
+
+  it('shows no locks on a public_viewable event and keeps its sold-out answer', async () => {
+    const world = await setupWorld();
+    const eventId = await seedTierEvent(
+      world.t,
+      world.organizerId,
+      'public_viewable',
+      {
+        ticketTiers: [
+          {
+            id: OPEN,
+            name: 'Open',
+            pricing: {kind: 'fixed', priceCents: PRICE},
+            limit: 1,
+          },
+          {
+            id: MEMBERS,
+            name: 'Members',
+            pricing: {kind: 'fixed', priceCents: PRICE},
+            visibility: 'public_viewable',
+            limit: 1,
+          },
+        ],
+      },
+    );
+    await sell(world, eventId, OPEN);
+
+    for (const kind of VIEWERS) {
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      const expected = {
+        isSoldOut: false,
+        soldOutTierIds: [OPEN],
+        lockedTierIds: [],
+      };
+      expect(single, kind).toMatchObject(expected);
+      if (batch !== null) expect(batch, kind).toMatchObject(expected);
+      expect(listed?.isSoldOut, kind).toBe(false);
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(false);
+
+    await sell(world, eventId, MEMBERS);
+    for (const kind of VIEWERS) {
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      expect(single, kind).toMatchObject({isSoldOut: true, lockedTierIds: []});
+      if (batch !== null) expect(batch?.isSoldOut, kind).toBe(true);
+      expect(listed?.isSoldOut, kind).toBe(true);
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(true);
+  });
+
+  it('leaves events without narrowing tiers unchanged and skips vetted lookups', async () => {
+    const world = await setupWorld();
+    const {t, organizerId} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 2,
+        },
+        {
+          id: 't_late',
+          name: 'Late',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 1,
+        },
+      ],
+    });
+    await sell(world, eventId, OPEN);
+    await sell(world, eventId, OPEN);
+
+    const canSpy = vi.spyOn(authz, 'can');
+    const views = new Map<ViewerKind, Awaited<ReturnType<typeof viewFor>>>();
+    for (const kind of ['anonymous', 'unvetted'] as const) {
+      views.set(kind, await viewFor(world, kind, eventId));
+    }
+    const card = await publicCard(world, eventId);
+    const purchaseLookups = canSpy.mock.calls.filter((call) =>
+      call.includes('event:purchase'),
+    );
+    expect(purchaseLookups).toEqual([]);
+
+    for (const kind of VIEWERS) {
+      const view = views.get(kind) ?? (await viewFor(world, kind, eventId));
+      expect(view.single, kind).toMatchObject({
+        isSoldOut: false,
+        soldOutTierIds: [OPEN],
+        lockedTierIds: [],
+      });
+      expect(view.listed?.isSoldOut, kind).toBe(false);
+    }
+    expect(card?.isSoldOut).toBe(false);
+
+    await sell(world, eventId, 't_late');
+    for (const kind of VIEWERS) {
+      const {single, batch, listed} = await viewFor(world, kind, eventId);
+      expect(single?.isSoldOut, kind).toBe(true);
+      if (batch !== null) expect(batch?.isSoldOut, kind).toBe(true);
+      expect(listed?.isSoldOut, kind).toBe(true);
+    }
+    expect((await publicCard(world, eventId))?.isSoldOut).toBe(true);
+  });
+
+  it('still looks up vetted status when an event has a narrowing tier', async () => {
+    const world = await setupWorld();
+    const eventId = await seedTierEvent(world.t, world.organizerId, 'public');
+    const canSpy = vi.spyOn(authz, 'can');
+    await viewFor(world, 'unvetted', eventId);
+    expect(
+      canSpy.mock.calls.some((call) => call.includes('event:purchase')),
+    ).toBe(true);
+  });
+});
+
+describe('batch availability read budget', () => {
+  it('keeps the single-event caps for small batches', () => {
+    expect(getBatchResaleCountLimits(1)).toEqual({
+      listingLimit: LISTED_RESALE_COUNT_LIMIT,
+      ticketReadLimit: RESALE_LISTING_SCAN_LIMIT,
+    });
+  });
+
+  it('splits the listing budget across a full batch', () => {
+    const {listingLimit, ticketReadLimit} = getBatchResaleCountLimits(50);
+    expect(listingLimit * 50).toBeLessThanOrEqual(
+      BATCH_RESALE_LISTING_READ_BUDGET,
+    );
+    expect(ticketReadLimit).toBeLessThanOrEqual(RESALE_LISTING_SCAN_LIMIT);
+    // Convex: 32,000 documents scanned and 4,096 get/query calls per query.
+    // Each event reads at most `listingLimit + 1` listings, or
+    // `ticketReadLimit + 1` listings plus one ticket each.
+    expect(50 * (listingLimit + 1)).toBeLessThan(32_000 / 2);
+    expect(50 * (ticketReadLimit + 1)).toBeLessThan(4_096 * 0.75);
+  });
+
+  it('reports a capped lower bound when an event has more listings than its share', async () => {
+    const world = await setupWorld();
+    const {t, organizerId, users} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      totalTickets: RESALE_LISTING_SCAN_LIMIT + 1,
+      resaleEnabled: true,
+      ticketTiers: tiers(),
+    });
+    const sellerId = await createUser(t, 'Seller');
+    for (let i = 0; i <= RESALE_LISTING_SCAN_LIMIT; i += 1) {
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        status: 'valid',
+        tier: OPEN,
+        trustSource: 'direct',
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+    }
+
+    // Unvetted: some tiers are not buyable, so each listing's ticket is read,
+    // within the resale checkout window.
+    const batch = await t
+      .withIdentity({subject: users.unvetted})
+      .query(api.events.public.getBatchAvailability, {
+        eventIds: [eventId],
+        now: Date.now(),
+      });
+    expect(batch[eventId]).toMatchObject({
+      isSoldOut: true,
+      resaleAvailable: RESALE_LISTING_SCAN_LIMIT,
+      resaleAvailableCapped: true,
+    });
+
+    // Vetted: every tier is buyable, so the plain count runs to its cap.
+    const directBatch = await t
+      .withIdentity({subject: users.direct})
+      .query(api.events.public.getBatchAvailability, {
+        eventIds: [eventId],
+        now: Date.now(),
+      });
+    expect(directBatch[eventId]?.resaleAvailable).toBe(
+      RESALE_LISTING_SCAN_LIMIT + 1,
+    );
+    expect(directBatch[eventId]?.resaleAvailableCapped).toBeUndefined();
   });
 });

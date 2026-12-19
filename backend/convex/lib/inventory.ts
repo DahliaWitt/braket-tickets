@@ -32,6 +32,11 @@ export interface EventInventory {
    * per-person maximum (see `getCappedTicketTierRemaining`).
    */
   tierRemaining: Record<TicketTierId, number>;
+  /**
+   * `remaining` counting only the tiers `includeTier` accepts, under the same
+   * rules (see `getRemainingPrimaryInventory`). Reads nothing.
+   */
+  remainingInTiers(includeTier: (tierId: TicketTierId) => boolean): number;
 }
 
 /**
@@ -64,5 +69,7 @@ export async function calculateEventInventory(
       inventory,
       event.maxTicketsPerUser ?? 4,
     ),
+    remainingInTiers: (includeTier) =>
+      getRemainingPrimaryInventory(event, inventory, includeTier),
   };
 }

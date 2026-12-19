@@ -7,6 +7,7 @@ import {
 import {
   areAllTicketTierSalesStopped,
   doesTicketTierNarrowEvent,
+  doesTicketTierNarrowPurchase,
   getEffectiveTicketTierVisibility,
   CLASSIC_TICKET_TIER_PRESET,
   DEFAULT_TICKET_TIERS,
@@ -669,6 +670,31 @@ describe('tier visibility', () => {
       });
     }
   }
+
+  it('singles out a tier for purchase only on a public event it narrows', () => {
+    const cases: Array<[EventVisibility, EventVisibility | 'absent', boolean]> =
+      [
+        ['public', 'absent', false],
+        ['public', 'public', false],
+        ['public', 'public_viewable', true],
+        ['public', 'private', true],
+        // Buying already needs vetting on these events, so no tier adds to it.
+        ['public_viewable', 'absent', false],
+        ['public_viewable', 'public_viewable', false],
+        ['public_viewable', 'private', false],
+        ['private', 'absent', false],
+        ['private', 'public', false],
+        ['private', 'private', false],
+      ];
+    for (const [eventVisibility, tierVisibility, narrows] of cases) {
+      const tier =
+        tierVisibility === 'absent' ? {} : {visibility: tierVisibility};
+      expect(
+        doesTicketTierNarrowPurchase(eventVisibility, tier),
+        `${eventVisibility} + ${tierVisibility}`,
+      ).toBe(narrows);
+    }
+  });
 
   it('accepts every known visibility and rejects anything else', () => {
     for (const visibility of EVENT_VISIBILITIES) {

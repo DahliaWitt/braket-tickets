@@ -169,22 +169,27 @@ Each ticket tier may carry its own `visibility` (stored only when it is `public_
 | Effective tier visibility | Who sees the tier              | Who can buy it                                  |
 | ------------------------- | ------------------------------ | ----------------------------------------------- |
 | `public`                  | everyone who can see the event | everyone who can buy the event                  |
-| `public_viewable`         | everyone who can see the event | vetted only; others see it in `lockedTierIds`   |
+| `public_viewable`         | everyone who can see the event | vetted only; others see it locked               |
 | `private`                 | vetted only                    | vetted only; for others the tier does not exist |
 
-On a `public_viewable` event every tier is at least `public_viewable`, so an unvetted viewer gets every visible tier in `lockedTierIds`.
+What availability (`events.public.getAvailability`, `getBatchAvailability`, implemented in [backend/convex/events/_impl/availability.ts](../../backend/convex/events/_impl/availability.ts)) reports per caller:
+
+- `lockedTierIds` lists a tier only where the tier itself is the blocker: the caller may buy from the event (`purchaseAccess.allowed`) but not that tier (`listLockedTicketTierIds`). In practice that is an unvetted or anonymous viewer of a `public` event looking at a `public_viewable` tier. When the event gate stops the caller (unvetted on a `public_viewable` event), the list is empty and the event-level vetting gate explains it. Purchase enforcement is unchanged: the event gate still answers first (`FORBIDDEN`).
+- `isSoldOut` means no primary stock left in any tier the caller can see (buyable or locked), under the same per-tier rules as `getRemainingPrimaryInventory` (stopped tiers, tier limits, event capacity, minimum-charge reachability). Stock in tiers hidden from the caller does not count, so an unvetted viewer whose only remaining stock is hidden sees the event sold out. Vetted callers and organizers get the event-wide answer. The landing cards (`GET /api/events/upcoming`) use the anonymous view, and `events.public.listByOrganizer` uses the caller's view; `events.management.adminList` stays event-wide.
+- `resaleAvailable` counts listed resale tickets in tiers the caller may buy, and `resaleTierIds` lists those tiers (single-event query only). Both are `0` / empty for anonymous callers, and also when the caller sees the event sold out while hidden tiers still have primary stock: resale checkout (`openResaleOrderState`) and resale alerts open only once the whole event has no primary stock, so advertising those listings would lead to `LISTING_UNAVAILABLE`. Otherwise the count is reported while primary stock remains too (the my-tickets "listings in queue" line reads it).
+- Batch availability caps resale counting so 50 events stay inside Convex's per-query read limits: each event gets `BATCH_RESALE_LISTING_READ_BUDGET / eventCount` listings (at most 1,000), and when the count needs one ticket read per listing (some tiers not buyable for the caller) at most `RESALE_LISTING_SCAN_LIMIT` (50). A capped count sets `resaleAvailableCapped`.
 
 Where it is enforced ([backend/convex/lib/access/ticket_tiers.ts](../../backend/convex/lib/access/ticket_tiers.ts), re-exported from `lib/access.ts`):
 
 - Buying: `canPurchaseTicketTier`, called from `openPrimaryOrderState` and `openResaleOrderState` in [backend/convex/lib/orders/open.ts](../../backend/convex/lib/orders/open.ts) for paid, guest, free-claim, and resale opens, and before an existing open hold is reused or resumed. A locked tier fails with `TIER_VETTED_ONLY` (`error.data.tierId` names it). A hidden tier fails with exactly the unknown-tier error (`PRICE_MISMATCH`, "This ticket tier is not available for this event").
-- Buyer payloads: `events.public.get`, `list`, `upcoming`, `listByOrganizer`, the anonymous landing cards (`GET /api/events/upcoming`), and availability (`soldOutTierIds`, `tierRemaining`, `resaleTierIds`, `resaleAvailable`) leave hidden tiers out. Resale counts and `resaleTierIds` include only tiers the caller can buy.
+- Buyer payloads: `events.public.get`, `list`, `upcoming`, `listByOrganizer`, the anonymous landing cards (`GET /api/events/upcoming`), and availability (`soldOutTierIds`, `tierRemaining`, `resaleTierIds`, `resaleAvailable`, `isSoldOut`) leave hidden tiers out. Resale counts and `resaleTierIds` include only tiers the caller can buy.
 - Ticket holders (`tickets.public.getMyTickets`, `tickets.public.get`) get the tiers they may see plus the tiers of their own tickets.
 - Resale alerts (`notifySubscribersForListedTicket`) go only to subscribers who can buy the listed ticket's tier; others stay subscribed.
 - Organizer surfaces (editor, management, analytics, check-in, scanner lists, exports, emails, receipts) always show every tier.
 
 An order already open when the organizer narrows a tier, or when the buyer loses vetted status, is not reused on a new open, but a payment for it still completes (same as a tier whose sales were stopped). An order on a vetted-only tier of a public event records the vetted source (`direct` or `shared`) in `ticket_orders.trustSource`, not `open_access`.
 
-If a buyer reports "Vetted only" on a tier they expect to buy, troubleshoot their vetted status with the trust checklist below, not the tier.
+If an unvetted buyer reports an event as sold out while organizers see stock, check whether the remaining stock is in a `private` (hidden) tier: that is expected. If a buyer reports "vetted only" on a tier they expect to buy, troubleshoot their vetted status with the trust checklist below, not the tier.
 
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
 
