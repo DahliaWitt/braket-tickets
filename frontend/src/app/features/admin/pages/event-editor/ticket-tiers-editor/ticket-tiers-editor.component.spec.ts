@@ -811,6 +811,17 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(host.tiers()[2].id).toBeUndefined();
     });
 
+    it('returns focus to the presets toggle once a preset is applied', async () => {
+      useUnsavedTiers();
+      await fixture.whenStable();
+      await harness.applyPreset('Early + Door');
+      await fixture.whenStable();
+
+      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
+
+      expect(await harness.isPresetsToggleFocused()).toBe(true);
+    });
+
     it('matches kept tier names the way the validator does', async () => {
       host.tiers.set(
         createTicketTierDrafts([

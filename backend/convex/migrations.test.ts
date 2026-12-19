@@ -301,7 +301,7 @@ describe('ticket tier backfills', () => {
     const after = await t.query(api.testing.events.getEvent, {eventId});
 
     expect(after?.ticketTiers).toEqual(before?.ticketTiers);
-    expect(after?.ticketTiers?.map((tier) => tier.id)).toEqual([
+    expect(after?.ticketTiers.map((tier) => tier.id)).toEqual([
       'regular',
       'supporter',
     ]);

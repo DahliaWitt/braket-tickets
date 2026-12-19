@@ -789,15 +789,10 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           soldCount?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -1303,15 +1298,10 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           soldCount?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -1349,11 +1339,8 @@ export declare const api: {
           maxTicketsPerUser?: number;
           organizerId: Id<"organizers">;
           poster?: string;
-          price?: number;
-          sliderConfig?: { enabled: boolean; max?: number; min?: number };
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number | null;
-          ticketTiers?: Array<{
+          ticketTiers: Array<{
             description?: string;
             details?: string;
             id?: string;
@@ -1396,20 +1383,15 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTierStats: Record<
             string,
             { canRemove: boolean; soldCount: number | null }
           >;
-          ticketTiers?: Array<{
+          ticketTiers: Array<{
             description?: string;
             details?: string;
             id: string;
@@ -1449,14 +1431,9 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -1518,14 +1495,9 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -1608,14 +1580,9 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -1693,15 +1660,9 @@ export declare const api: {
           maxTicketsPerUser?: number | null;
           organizerId?: Id<"organizers">;
           poster?: string;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          sliderConfig?: { enabled: boolean; max?: number; min?: number };
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           status?: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number | null;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers?: Array<{
             description?: string;
@@ -1723,7 +1684,51 @@ export declare const api: {
           totalTickets?: number;
           visibility?: "private" | "public_viewable" | "public";
         },
-        null
+        {
+          _creationTime: number;
+          _id: Id<"events">;
+          checkedInCount?: number;
+          date: string;
+          description?: string;
+          endDate?: string;
+          inventoryId?: Id<"event_inventory">;
+          isPlatformOrganizer: boolean;
+          lastCheckInAt?: number | null;
+          location?: string;
+          maxTicketsPerUser?: number;
+          organizerId: Id<"organizers">;
+          organizerPaymentReady: boolean;
+          paidOutAt?: number;
+          poster?: string;
+          posterUrl: string | null;
+          resaleEnabled?: boolean;
+          resaleFeePct?: number;
+          status: "draft" | "published" | "cancelled";
+          ticketSalesStatus?: "active" | "paused" | "ended";
+          ticketTierStats: Record<
+            string,
+            { canRemove: boolean; soldCount: number | null }
+          >;
+          ticketTiers: Array<{
+            description?: string;
+            details?: string;
+            id: string;
+            limit?: number;
+            name: string;
+            pricing:
+              | { kind: "fixed"; priceCents: number }
+              | {
+                  defaultCents?: number;
+                  kind: "range";
+                  maxCents?: number;
+                  minCents: number;
+                };
+            salesStopped?: boolean;
+          }>;
+          title: string;
+          totalTickets: number;
+          visibility: "private" | "public_viewable" | "public";
+        }
       >;
     };
     pricing: {
@@ -1777,14 +1782,9 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -1938,15 +1938,10 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           soldCount?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -1994,15 +1989,10 @@ export declare const api: {
             paidOutAt?: number;
             poster?: string;
             posterUrl: string | null;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             soldCount?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -2050,15 +2040,10 @@ export declare const api: {
           paidOutAt?: number;
           poster?: string;
           posterUrl: string | null;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           soldCount?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -3053,14 +3038,9 @@ export declare const api: {
           organizerId: Id<"organizers">;
           paidOutAt?: number;
           poster?: string;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -3662,14 +3642,9 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -3739,14 +3714,9 @@ export declare const api: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -4767,14 +4737,9 @@ export declare const internal: {
           organizerId: Id<"organizers">;
           paidOutAt?: number;
           poster?: string;
-          price?: number;
           resaleEnabled?: boolean;
           resaleFeePct?: number;
-          slidingScaleEnabled?: boolean;
-          slidingScaleMax?: number;
-          slidingScaleMin?: number;
           status: "draft" | "published" | "cancelled";
-          supporterDefaultPrice?: number;
           ticketSalesStatus?: "active" | "paused" | "ended";
           ticketTiers: Array<{
             description?: string;
@@ -4816,14 +4781,9 @@ export declare const internal: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -4885,14 +4845,9 @@ export declare const internal: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;
@@ -4975,14 +4930,9 @@ export declare const internal: {
             organizerId: Id<"organizers">;
             paidOutAt?: number;
             poster?: string;
-            price?: number;
             resaleEnabled?: boolean;
             resaleFeePct?: number;
-            slidingScaleEnabled?: boolean;
-            slidingScaleMax?: number;
-            slidingScaleMin?: number;
             status: "draft" | "published" | "cancelled";
-            supporterDefaultPrice?: number;
             ticketSalesStatus?: "active" | "paused" | "ended";
             ticketTiers: Array<{
               description?: string;

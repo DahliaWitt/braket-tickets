@@ -190,10 +190,11 @@ export const create = mutation({
  * @param ticketSalesStatus - Optional sales status (active/paused/ended)
  * @param maxTicketsPerUser - Optional per-user ticket limit
  * @throws Error if not authenticated, unauthorized, or validation fails
+ * @returns The event as `getForEdit` serves it, read after the write
  */
 export const update = mutation({
   args: updateEventArgs,
-  returns: v.null(),
+  returns: eventEditDetailValidator,
   handler: updateImpl,
 });
 

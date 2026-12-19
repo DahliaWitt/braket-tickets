@@ -169,6 +169,12 @@ export class BraDatePickerComponent
   readonly zSize = input<BraDatePickerVariants['zSize']>('default');
   readonly value = model<Date | null>(null);
   readonly placeholder = input<string>('pick a date');
+  /**
+   * The field's name, such as "end date". The trigger's accessible name
+   * starts with it, so two pickers on a page never sound the same. Match the
+   * visible label text so the spoken name contains what sighted users read.
+   */
+  readonly label = input<string | null>(null);
   readonly zFormat = input<string>('MMMM d, yyyy');
   readonly minDate = input<Date | null>(null);
   readonly maxDate = input<Date | null>(null);
@@ -242,11 +248,18 @@ export class BraDatePickerComponent
 
   protected readonly ariaLabel = computed(() => {
     const date = this.value();
+    const label = this.label();
     if (!date) {
-      return this.placeholder();
+      return label ? `${label}, ${this.placeholder()}` : this.placeholder();
     }
-    return `Selected date ${this.formatDate(date, this.zFormat())}`;
+    const formatted = this.formatDate(date, this.zFormat());
+    return label ? `${label}, ${formatted}` : `Selected date ${formatted}`;
   });
+
+  /** Focuses the trigger, the picker's only focusable part while closed. */
+  focus(options?: FocusOptions): void {
+    this.triggerButton().nativeElement.focus(options);
+  }
 
   protected onDateChange(date: Date | Date[]): void {
     // Date picker always uses single mode, so we can safely cast
