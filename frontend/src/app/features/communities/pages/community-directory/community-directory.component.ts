@@ -166,20 +166,31 @@ type CommunityListItem = FunctionReturnType<
                     </p>
                   }
                 </div>
-                @let websiteHref = toWebsiteHref(community.website);
-                @if (websiteHref) {
+                @let website = toWebsiteLink(community.website);
+                @if (website) {
                   <a
                     data-testid="community-website-link"
-                    [href]="websiteHref"
+                    [href]="website.href"
                     target="_blank"
                     rel="noopener noreferrer"
                     [attr.aria-label]="
                       community.name + ' website (opens in a new tab)'
                     "
-                    class="mono-label block max-w-full self-start truncate py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    class="group mono-label flex min-h-6 max-w-full items-center gap-1 self-start text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <span
+                      class="min-w-0 truncate py-0.5 underline-offset-2 group-hover:underline"
+                      >{{ website.label }}</span
+                    >
+                    <span aria-hidden="true" class="shrink-0">&nearr;</span>
+                  </a>
+                } @else if (community.website) {
+                  <p
+                    data-testid="community-website-text"
+                    class="mono-label truncate text-xs text-muted-foreground"
                   >
                     {{ community.website }}
-                  </a>
+                  </p>
                 }
 
                 <div class="mt-auto flex items-center justify-between gap-2">
@@ -410,18 +421,25 @@ export class CommunityDirectoryComponent {
   );
 
   /**
-   * Returns the website as a link target only when it parses as an http(s)
-   * URL. Writes enforce this, but rows saved before that validation existed
-   * may hold bare domains or other schemes, which stay unlinked.
+   * Returns a link only when the website parses as an http(s) URL. Writes
+   * enforce this, but rows saved before that validation existed may hold
+   * bare domains or other schemes, which the template shows as plain text.
+   * The label drops the scheme and a bare trailing slash so the domain fits
+   * on the card.
    */
-  protected toWebsiteHref(website: string | null | undefined): string | null {
+  protected toWebsiteLink(
+    website: string | null | undefined,
+  ): {href: string; label: string} | null {
     if (!website) return null;
+    let url: URL;
     try {
-      const {protocol} = new URL(website);
-      return protocol === 'http:' || protocol === 'https:' ? website : null;
+      url = new URL(website);
     } catch {
       return null;
     }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    const path = url.pathname === '/' ? '' : url.pathname;
+    return {href: website, label: `${url.host}${path}${url.search}`};
   }
 
   protected retryDirectoryLoad(): void {

@@ -789,7 +789,28 @@ describe('CommunityDirectoryComponent', () => {
       expect(await links[0].getAttribute('href')).toBe('https://test.com');
       expect(await links[0].getAttribute('target')).toBe('_blank');
       expect(await links[0].getAttribute('rel')).toBe('noopener noreferrer');
-      expect(await links[0].text()).toContain('https://test.com');
+    });
+
+    it('labels the link with the bare domain and keeps any path', async () => {
+      const {harness} = await setup({
+        communities: [
+          {...mockCommunities[0], _id: 'c3', website: 'https://test.com/'},
+          {
+            ...mockCommunities[0],
+            _id: 'c4',
+            website: 'http://example.org/crew?ref=braket',
+          },
+        ],
+      });
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(2);
+      const first = await links[0].text();
+      expect(first).toContain('test.com');
+      expect(first).not.toContain('https://');
+      expect(first).not.toContain('test.com/');
+      const second = await links[1].text();
+      expect(second).toContain('example.org/crew?ref=braket');
+      expect(second).not.toContain('http://');
     });
 
     it('links the website for signed-in users too', async () => {
@@ -802,7 +823,7 @@ describe('CommunityDirectoryComponent', () => {
       expect(await links[0].getAttribute('href')).toBe('https://test.com');
     });
 
-    it('does not link websites that are not http(s) URLs', async () => {
+    it('shows websites that are not http(s) URLs as plain text', async () => {
       const {harness} = await setup({
         communities: [
           {...mockCommunities[0], _id: 'c3', website: 'test.com'},
@@ -810,6 +831,9 @@ describe('CommunityDirectoryComponent', () => {
         ],
       });
       expect((await harness.getCommunityWebsiteLinks()).length).toBe(0);
+      const texts = await harness.getCommunityWebsiteTexts();
+      expect(texts.length).toBe(2);
+      expect(await texts[0].text()).toBe('test.com');
     });
   });
 
