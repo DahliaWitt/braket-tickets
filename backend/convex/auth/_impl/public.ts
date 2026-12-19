@@ -1,5 +1,6 @@
 import type {ActionCtx, MutationCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
+import type {Id} from '../../_generated/dataModel';
 import {
   authComponent,
   buildFrontendCallbackUrl,
@@ -351,7 +352,27 @@ export async function setPasswordHandler(
   },
 ): Promise<null> {
   validateStringLength(args.newPassword, 'New password', MAX_PASSWORD_LENGTH);
+  await requireUser(ctx);
 
+  // Better Auth hashes the new password with scrypt. Queries and mutations
+  // bundle the pure-JS scrypt fallback and have a one-second execution
+  // budget, which the hash exceeds in production. Keep the legacy function
+  // path present for stale generated clients, but fail closed with a refresh
+  // instruction instead of a timeout; only setPasswordV2 sets passwords.
+  throwAppError(
+    'AUTH_SET_PASSWORD_CLIENT_UPDATE_REQUIRED',
+    'Refresh this page before adding a password',
+  );
+}
+
+/**
+ * Runs the transactional preconditions for setPasswordV2: resolves the
+ * caller, charges the per-user rate limit, and enforces the social-signup
+ * terms gate. Returns the app user id for the audit log.
+ */
+export async function prepareSetPasswordHandler(
+  ctx: MutationCtx,
+): Promise<Id<'users'>> {
   const {_id: userId, socialSignupCompletionRequired} = await requireUser(ctx);
   await rateLimiter.limit(ctx, 'setPassword', {key: userId, throws: true});
 
@@ -366,6 +387,37 @@ export async function setPasswordHandler(
     );
   }
 
+  return userId;
+}
+
+export async function recordPasswordCreatedHandler(
+  ctx: MutationCtx,
+  args: {userId: Id<'users'>},
+): Promise<null> {
+  await insertAuthAuditLog(
+    {db: ctx.db},
+    args.userId,
+    'account.password.created',
+    'account_settings',
+  );
+  return null;
+}
+
+export async function setPasswordV2Handler(
+  ctx: ActionCtx,
+  args: {
+    newPassword: string;
+  },
+): Promise<null> {
+  validateStringLength(args.newPassword, 'New password', MAX_PASSWORD_LENGTH);
+
+  // Commits before the hash runs, so a failed Better Auth call still counts
+  // against the limit. The limit exists to cap scrypt work per user.
+  const userId = await ctx.runMutation(
+    internal.auth.public.prepareSetPassword,
+    {},
+  );
+
   try {
     const {auth, headers} = await authComponent.getAuth(createAuth, ctx);
     const result = await auth.api.setPassword({
@@ -378,18 +430,12 @@ export async function setPasswordHandler(
     if (!result) {
       throw new Error('Failed to set password');
     }
-
-    await insertAuthAuditLog(
-      {db: ctx.db},
-      userId,
-      'account.password.created',
-      'account_settings',
-    );
-
-    return null;
   } catch (err: unknown) {
     mapAndThrowAuthError('AUTH_SET_PASSWORD_FAILED', mapSetPasswordError, err);
   }
+
+  await ctx.runMutation(internal.auth.public.recordPasswordCreated, {userId});
+  return null;
 }
 
 export async function cancelEmailChangeHandler(

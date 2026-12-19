@@ -91,19 +91,19 @@ If the user reports a generic reset failure after clicking the link, inspect the
 
 The current password operations are:
 
-- `auth.public.setPassword`
+- `auth.public.setPasswordV2` (action)
 - `auth.public.changePasswordV2` (action)
 
-Use `setPassword` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. The legacy `auth.public.changePassword` mutation remains addressable only for stale generated clients, but it fails closed with `Refresh this page before changing your password` and never verifies or changes a password. This avoids both Convex's one-second mutation budget and a transactional rate-limit rollback on wrong-current-password failures.
+Use `setPasswordV2` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. Both run as actions because Better Auth hashes passwords with scrypt, and in a query or mutation that hash exceeds Convex's one-second execution budget (`Function execution timed out (maximum duration: 1s)`). The legacy `auth.public.setPassword` and `auth.public.changePassword` mutations remain addressable only for stale generated clients. They fail closed with `Refresh this page before adding a password` and `Refresh this page before changing your password`, and never set, verify, or change a password. For `changePasswordV2`, the action also avoids a transactional rate-limit rollback on wrong-current-password failures.
 
 Use this checklist:
 
 1. Confirm that the user is authenticated before you troubleshoot either operation.
 2. Confirm that the client and server both treat mismatched new passwords as a local validation error.
 3. Check whether the UI mapped the backend failure to `Current password is incorrect`.
-4. Check Convex logs for `changePasswordV2` or `setPassword` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
+4. Check Convex logs for `changePasswordV2` or `setPasswordV2` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
 
-`changePasswordV2` charges the per-user rate limit in a committed internal mutation before calling Better Auth, so failed current-password attempts count toward the three-per-hour limit. It currently passes `revokeOtherSessions: true`, so session churn after a successful password change is expected.
+`changePasswordV2` and `setPasswordV2` charge their per-user rate limits in a committed internal mutation before calling Better Auth, so failed attempts count toward each three-per-hour limit. `setPasswordV2` writes the `account.password.created` audit entry in a second internal mutation after Better Auth succeeds. `changePasswordV2` currently passes `revokeOtherSessions: true`, so session churn after a successful password change is expected.
 
 The direct Better Auth HTTP endpoint `/api/auth/change-password` is disabled and returns 404. This is intentional: browser clients must use `auth.public.changePasswordV2`, while that server action continues to call Better Auth's `auth.api.changePassword` method internally.
 
@@ -119,8 +119,9 @@ Scope:
 
 - Checked: `/sign-up/email` and `/reset-password` (Better Auth HTTP routes,
   which run as Convex httpActions where outbound fetch is permitted).
-- Not checked: `auth.public.changePasswordV2`, its rollout-only legacy
-  `auth.public.changePassword` mutation, and `auth.public.setPassword`. These
+- Not checked: `auth.public.changePasswordV2`, `auth.public.setPasswordV2`,
+  and their rollout-only legacy `auth.public.changePassword` and
+  `auth.public.setPassword` mutations. These
   operations are deliberately excluded from `HIBP_CHECKED_PATHS`; only the
   Better Auth HTTP routes listed above invoke the external breach check.
 - Disabled entirely when `IS_TEST=true` (E2E and local test runs never call
@@ -246,7 +247,7 @@ The gate is enforced server-side, not just by the frontend redirect:
   `socialSignupCompletionRequired` for an existing user when `termsAcceptedAt`
   is already set. A credential account appearing on the Better Auth side (for
   example through a password reset) no longer ends the gate on its own.
-- `auth.public.setPassword` refuses with `AUTH_SET_PASSWORD_FAILED` while
+- `auth.public.setPasswordV2` refuses with `AUTH_SET_PASSWORD_FAILED` while
   `socialSignupCompletionRequired` is `true`, so a direct API call cannot
   create a credential account to skip terms acceptance.
 

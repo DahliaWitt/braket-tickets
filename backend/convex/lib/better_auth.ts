@@ -596,9 +596,9 @@ function getAuthConfig() {
  * httpActions (backend/convex/http.ts), so the plugin's outbound fetch to
  * the HIBP range API is permitted. The /change-password HTTP route is
  * disabled below; the V2 action invokes auth.api.changePassword directly and
- * intentionally keeps the existing no-HIBP policy. The mutation-context
- * /set-password flow must never appear here because Convex mutations cannot
- * fetch and the plugin fails closed.
+ * intentionally keeps the existing no-HIBP policy. /set-password is likewise
+ * left out: setPasswordV2 runs as an action that invokes auth.api.setPassword
+ * directly, and it keeps the existing no-HIBP policy.
  */
 export const HIBP_CHECKED_PATHS = [
   '/sign-up/email',
@@ -736,8 +736,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
               // HTTP route is disabled, and the rollout-only legacy mutation
               // rejects stale clients before reaching Better Auth. V2 runs as
               // an action but preserves the same screening policy.
-              // /set-password (also mutation context) was never a plugin
-              // default and remains out.
+              // /set-password was never a plugin default and remains out.
               paths: [...HIBP_CHECKED_PATHS],
               customPasswordCompromisedMessage: COMPROMISED_PASSWORD_MESSAGE,
             }),

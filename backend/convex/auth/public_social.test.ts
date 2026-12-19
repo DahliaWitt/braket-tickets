@@ -678,7 +678,7 @@ describe('social auth public flows', () => {
 
     let caught: unknown;
     try {
-      await asUser.mutation(api.auth.public.setPassword, {
+      await asUser.action(api.auth.public.setPasswordV2, {
         newPassword: 'sufficiently-long-password',
       });
     } catch (err) {
@@ -723,7 +723,7 @@ describe('social auth public flows', () => {
     });
 
     await expect(
-      asUser.mutation(api.auth.public.setPassword, {
+      asUser.action(api.auth.public.setPasswordV2, {
         newPassword: 'sufficiently-long-password',
       }),
     ).rejects.toThrow();
@@ -731,7 +731,7 @@ describe('social auth public flows', () => {
 
     await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
 
-    await asUser.mutation(api.auth.public.setPassword, {
+    await asUser.action(api.auth.public.setPasswordV2, {
       newPassword: 'sufficiently-long-password',
     });
 

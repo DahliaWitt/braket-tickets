@@ -14,7 +14,10 @@ import {
   completeSocialSignupOnboardingHandler,
   linkSocialAccountHandler,
   requestEmailChangeHandler,
+  prepareSetPasswordHandler,
+  recordPasswordCreatedHandler,
   setPasswordHandler,
+  setPasswordV2Handler,
   syncCurrentUserHandler,
   unlinkSocialAccountHandler,
 } from './_impl/public';
@@ -112,6 +115,32 @@ export const setPassword = mutation({
   },
   returns: v.null(),
   handler: setPasswordHandler,
+});
+
+/**
+ * Action-based password creation for social-only accounts. Better Auth hashes
+ * the new password with scrypt, which exceeds Convex's one-second mutation
+ * budget. The legacy mutation above stays addressable for stale generated
+ * clients but fails closed with a refresh instruction.
+ */
+export const setPasswordV2 = action({
+  args: {
+    newPassword: v.string(),
+  },
+  returns: v.null(),
+  handler: setPasswordV2Handler,
+});
+
+export const prepareSetPassword = internalMutation({
+  args: {},
+  returns: v.id('users'),
+  handler: prepareSetPasswordHandler,
+});
+
+export const recordPasswordCreated = internalMutation({
+  args: {userId: v.id('users')},
+  returns: v.null(),
+  handler: recordPasswordCreatedHandler,
 });
 
 export const cancelEmailChange = mutation({
