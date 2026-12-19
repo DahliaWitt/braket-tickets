@@ -34,7 +34,11 @@ import {type BatchAvailability} from '@/features/admin/services/events.service';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
-import {getTicketTierName} from '@shared/domain/ticket-tier';
+import {
+  doesTicketTierNarrowPurchase,
+  getTicketTierName,
+} from '@shared/domain/ticket-tier';
+import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 import {MAX_EVENT_IDS_PER_BATCH} from '@/core/models/event.types';
@@ -279,8 +283,8 @@ interface TicketResaleInfo {
                     @if (getResaleInfo(ticket._id); as resale) {
                       <!-- State C/D: Listed for resale -->
                       @if (resale.status === 'listed') {
-                        @if (isEventSoldOut(ticket.eventId)) {
-                          <!-- State D: Listed + Sold Out (active for buyers) -->
+                        @if (isListingPurchasable(ticket)) {
+                          <!-- State D: Listed, and buyers can pick it up now -->
                           <div
                             data-testid="available-banner"
                             class="mt-4 w-full space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3"
@@ -297,20 +301,17 @@ interface TicketResaleInfo {
                                 now purchase it.
                               </p>
                             </div>
-                            <p
-                              class="ml-6 font-mono text-2xs tracking-widest text-primary uppercase"
-                            >
-                              {{ getResaleQueueCount(ticket.eventId) }}
-                              listing{{
-                                getResaleQueueCount(ticket.eventId) !== 1
-                                  ? 's'
-                                  : ''
-                              }}
-                              in queue
-                            </p>
+                            @if (resaleQueueLabel(ticket); as queueLabel) {
+                              <p
+                                data-testid="resale-queue-count"
+                                class="ml-6 font-mono text-2xs tracking-widest text-primary uppercase"
+                              >
+                                {{ queueLabel }}
+                              </p>
+                            }
                           </div>
                         } @else {
-                          <!-- State C: Listed + Not Sold Out (queued) -->
+                          <!-- State C: Listed, not yet open to buyers (queued) -->
                           <div
                             data-testid="queued-banner"
                             class="mt-4 w-full space-y-2 rounded-lg border border-secondary/20 bg-secondary/5 p-3"
@@ -321,23 +322,21 @@ interface TicketResaleInfo {
                                 class="mt-0.5 shrink-0 text-info-text"
                               />
                               <p
+                                data-testid="queued-banner-text"
                                 class="font-mono text-xs leading-relaxed text-info-text"
                               >
-                                Your ticket is queued for resale. It becomes
-                                available for purchase when the event sells out.
+                                Your ticket is queued for resale. A buyer can
+                                pick it up once the event sells out for them.
                               </p>
                             </div>
-                            <p
-                              class="ml-6 font-mono text-2xs tracking-widest text-info-text uppercase"
-                            >
-                              {{ getResaleQueueCount(ticket.eventId) }}
-                              listing{{
-                                getResaleQueueCount(ticket.eventId) !== 1
-                                  ? 's'
-                                  : ''
-                              }}
-                              in queue
-                            </p>
+                            @if (resaleQueueLabel(ticket); as queueLabel) {
+                              <p
+                                data-testid="resale-queue-count"
+                                class="ml-6 font-mono text-2xs tracking-widest text-info-text uppercase"
+                              >
+                                {{ queueLabel }}
+                              </p>
+                            }
                           </div>
                         }
                         <!-- Cancel button -->
@@ -722,24 +721,60 @@ export class TicketsComponent {
     return false;
   }
 
-  /** Check if an event is sold out */
-  isEventSoldOut(eventId: string): boolean {
-    const avail = this.availabilityMap();
-    const eventAvail = avail[eventId];
-    if (eventAvail && 'isSoldOut' in eventAvail) {
-      return eventAvail.isSoldOut;
-    }
-    return false;
+  /**
+   * Whether the seller could buy a resale ticket in their own ticket's tier,
+   * judged from their own availability. Resale checkout serves a buyer only
+   * tiers they may buy, so when this holds, buyers in the seller's position
+   * can take the listing as soon as the event is sold out for them. `false`
+   * when it cannot be told from availability: the event's own vetting gate
+   * stops the seller, the tier is locked for them, or the tier is hidden from
+   * unvetted viewers and none of the per-tier lists shows the seller can see
+   * it. A vetted-only tier everyone can see is either in `lockedTierIds` or
+   * buyable, so that one is always known.
+   */
+  private sellerCanBuyOwnTier(ticket: Ticket): boolean {
+    const avail = this.availabilityMap()[ticket.eventId];
+    const event = ticket.resolvedEvent;
+    if (!avail || !event) return false;
+    if (!avail.purchaseAccess.allowed) return false;
+    if (avail.lockedTierIds.includes(ticket.tier)) return false;
+    const tier = event.ticketTiers.find(({id}) => id === ticket.tier);
+    if (!tier) return false;
+    if (!doesTicketTierNarrowPurchase(event.visibility, tier)) return true;
+    if (tier.visibility !== EVENT_VISIBILITY.PRIVATE) return true;
+    return (
+      avail.soldOutTierIds.includes(ticket.tier) ||
+      Object.hasOwn(avail.tierRemaining, ticket.tier)
+    );
   }
 
-  /** Get the number of resale listings in queue for an event */
-  getResaleQueueCount(eventId: string): number {
-    const avail = this.availabilityMap();
-    const eventAvail = avail[eventId];
-    if (eventAvail && 'resaleAvailable' in eventAvail) {
-      return eventAvail.resaleAvailable ?? 0;
-    }
-    return 0;
+  /**
+   * Buyers can pick up this listed ticket now. Resale opens for a buyer once
+   * the event is sold out for them (no stock left in any tier they can see),
+   * and only in tiers they may buy. The seller's own `isSoldOut` answers that
+   * for buyers in the seller's position, so this holds when the event is
+   * sold out for the seller and the seller could buy the ticket's tier. A
+   * vetted seller sees every tier, so for them it is the event-wide answer.
+   */
+  isListingPurchasable(ticket: Ticket): boolean {
+    const avail = this.availabilityMap()[ticket.eventId];
+    return (avail?.isSoldOut ?? false) && this.sellerCanBuyOwnTier(ticket);
+  }
+
+  /**
+   * "N listings in queue" for the ticket's event, or `null` when the count
+   * would mislead. The count covers listings in tiers the seller could buy,
+   * so it is shown only when that includes the seller's own tier; otherwise
+   * it could read "0 listings" next to their own listing. A capped count is
+   * a lower bound and reads "200+", as on the event page.
+   */
+  resaleQueueLabel(ticket: Ticket): string | null {
+    if (!this.sellerCanBuyOwnTier(ticket)) return null;
+    const avail = this.availabilityMap()[ticket.eventId];
+    const count = avail?.resaleAvailable ?? 0;
+    const capped = avail?.resaleAvailableCapped === true;
+    const plural = count !== 1 || capped ? 's' : '';
+    return `${count}${capped ? '+' : ''} listing${plural} in queue`;
   }
 
   resaleDisclosure(ticket: Ticket): {

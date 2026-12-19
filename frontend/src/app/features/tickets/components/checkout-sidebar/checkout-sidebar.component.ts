@@ -98,6 +98,12 @@ export class CheckoutSidebarComponent {
   >();
   readonly paymentErrorMessage = input.required<string | null>();
   readonly ticketQuantity = input.required<number>();
+  /**
+   * Tiers to list, in display order, or `null` to list the event's own. The
+   * page passes its checkout's list, which keeps the tier of an open checkout
+   * after the live event stops carrying it.
+   */
+  readonly ticketTiers = input<readonly EventTicketTier[] | null>(null);
   /** Tier being bought; `null` only when no tier can be chosen. */
   readonly selectedTier = input.required<EventTicketTier | null>();
   /** Tiers shown as sold out and not selectable. */
@@ -273,7 +279,8 @@ export class CheckoutSidebarComponent {
     const stopped = this.salesStoppedTierIds();
     const locked = this.lockedTierIds();
     const visibility = this.event().visibility;
-    return this.event().ticketTiers.map((liveTier) => {
+    const tiers = this.ticketTiers() ?? this.event().ticketTiers;
+    return tiers.map((liveTier) => {
       const selected = selectedTier !== null && liveTier.id === selectedTier.id;
       const tier = selected ? selectedTier : liveTier;
       return {

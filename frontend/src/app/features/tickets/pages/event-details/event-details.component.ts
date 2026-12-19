@@ -389,6 +389,8 @@ export class EventDetailsComponent {
   private readonly initializedEventId = signal<string | null>(null);
   readonly checkoutQuantity = this.checkoutStore.checkoutQuantity;
   readonly selectedTier = this.checkoutStore.selectedTier;
+  /** Tiers the checkout lists, keeping the tier of an open checkout. */
+  readonly ticketTiers = this.checkoutStore.ticketTiers;
   readonly soldOutTierIdSet = this.checkoutStore.soldOutTierIds;
   readonly salesStoppedTierIdSet = this.checkoutStore.salesStoppedTierIds;
   readonly customAmount = this.checkoutStore.customAmount;
@@ -430,19 +432,30 @@ export class EventDetailsComponent {
    * left. Drives the sold-out or sales-ended banner and hides the buy button.
    */
   readonly soldOutForViewer = computed(
-    () => this.isSoldOut() || this.nothingLeftReason() !== null,
+    () =>
+      !this.checkoutStore.noTiersVisible() &&
+      (this.isSoldOut() || this.nothingLeftReason() !== null),
+  );
+
+  /**
+   * The server reports the event sold out and this buyer sees a tier. With no
+   * tier visible the server also reports sold out, but the page says nothing
+   * is on sale instead (see {@link noTicketsOnSale}).
+   */
+  private readonly soldOutWithTiers = computed(
+    () => this.isSoldOut() && !this.checkoutStore.noTiersVisible(),
   );
 
   /**
    * Resale and its alerts open only when the server reports the event sold
-   * out. When only this page's own check found nothing left, the banner
-   * offers neither.
+   * out. When only this page's own check found nothing left, or the buyer
+   * sees no tier, the banner offers neither.
    */
   readonly bannerResaleEnabled = computed(
-    () => this.isSoldOut() && this.resaleEnabled(),
+    () => this.soldOutWithTiers() && this.resaleEnabled(),
   );
   readonly bannerResaleAvailable = computed(() =>
-    this.isSoldOut() ? this.resaleAvailable() : 0,
+    this.soldOutWithTiers() ? this.resaleAvailable() : 0,
   );
 
   private readonly hasPurchaseAccess = computed(
@@ -507,14 +520,16 @@ export class EventDetailsComponent {
   /**
    * The buyer can see no tier: every one is for vetted members only and
    * hidden. Says nothing is on sale, without hinting that hidden tiers exist.
+   * The server reports such an event sold out for this buyer (no stock in any
+   * tier they see), so `isSoldOut` is ignored here: no sold-out banner and no
+   * resale, as if the hidden tiers did not exist.
    */
   readonly noTicketsOnSale = computed(
     () =>
       this.availability() !== null &&
       this.checkoutStore.noTiersVisible() &&
       this.hasPurchaseAccess() &&
-      this.salesActive() &&
-      !this.isSoldOut(),
+      this.salesActive(),
   );
 
   /** The signed-in buyer has a vetting application waiting on review. */

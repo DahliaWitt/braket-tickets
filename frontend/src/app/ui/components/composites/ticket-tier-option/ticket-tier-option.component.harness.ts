@@ -219,6 +219,15 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     );
   }
 
+  /**
+   * Whether the price is drawn lighter than the tier name, as on a locked
+   * tier, so it does not read as a price the buyer can pay.
+   */
+  async isPriceLighterThanName(): Promise<boolean> {
+    const price = await this.locatorFor('[data-slot="tier-option-price"]')();
+    return price.hasClass('text-muted-foreground/80');
+  }
+
   async isPriceStruckThrough(): Promise<boolean> {
     const price = await this.locatorFor('[data-slot="tier-option-price"]')();
     return price.hasClass('line-through');

@@ -298,7 +298,14 @@
                     >
                       {{ note }}
                     </p>
-                    <ng-container [ngTemplateOutlet]="vettingNextStep" />
+                    <!--
+                      The buyer may already be vetted (they are buying another
+                      rate), so the sign-in step is just "sign in".
+                    -->
+                    <ng-container
+                      [ngTemplateOutlet]="vettingNextStep"
+                      [ngTemplateOutletContext]="{signInLabel: 'sign in'}"
+                    />
                   </div>
                 </div>
               }
@@ -636,9 +643,9 @@
 <!--
   The one next step toward vetting: sign in (returning here), or apply, or
   wait on an application already in review. Shared by the blocked panel and
-  the note under locked tiers.
+  the note under locked tiers. `signInLabel` replaces the sign-in wording.
 -->
-<ng-template #vettingNextStep>
+<ng-template #vettingNextStep let-signInLabel="signInLabel">
   @if (isGuest()) {
     <a
       z-button
@@ -649,7 +656,7 @@
       class="mt-3 border-secondary/50 font-display text-xs tracking-wider text-foreground uppercase hover:bg-secondary/10"
       data-testid="checkout-vetting-sign-in"
     >
-      sign in to get started
+      {{ signInLabel ?? 'sign in to get started' }}
       <z-icon zType="arrow-right" />
     </a>
   } @else if (vettingApplicationPending()) {

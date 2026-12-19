@@ -260,6 +260,8 @@ describe('BraTicketTierOptionComponent', () => {
         expect(await harness.isDimmed()).toBe(true);
         expect(await harness.usesOpacity()).toBe(false);
         expect(await harness.hasMutedText()).toBe(true);
+        // Only a locked tier lightens its price further.
+        expect(await harness.isPriceLighterThanName()).toBe(false);
       }
     });
 
@@ -335,6 +337,9 @@ describe('BraTicketTierOptionComponent', () => {
       expect(await harness.getUnavailableText()).toBe('vetted only');
       expect(await harness.getPriceText()).toBe('$25.00');
       expect(await harness.isPriceStruckThrough()).toBe(false);
+      // Lighter than the name, so a locked rate (a free one especially) does
+      // not read as one the buyer can take.
+      expect(await harness.isPriceLighterThanName()).toBe(true);
       expect(await harness.isDimmed()).toBe(true);
       expect(await harness.usesOpacity()).toBe(false);
       expect(await harness.hasDashedBorder()).toBe(true);
@@ -385,6 +390,7 @@ describe('BraTicketTierOptionComponent', () => {
       expect(await harness.getUnavailableText()).toBe('Sold Out');
       expect(await harness.isVettedLocked()).toBe(false);
       expect(await harness.isPriceStruckThrough()).toBe(true);
+      expect(await harness.isPriceLighterThanName()).toBe(false);
       expect(await harness.isNativelyDisabled()).toBe(true);
 
       await set((h) => h.salesStopped.set(true));
@@ -402,6 +408,7 @@ describe('BraTicketTierOptionComponent', () => {
       );
       expect(await harness.isVettedLocked()).toBe(false);
       expect(await harness.isDimmed()).toBe(false);
+      expect(await harness.isPriceLighterThanName()).toBe(false);
       expect(await harness.isDisabled()).toBe(false);
       expect(await harness.hasDashedBorder()).toBe(false);
       await harness.click();

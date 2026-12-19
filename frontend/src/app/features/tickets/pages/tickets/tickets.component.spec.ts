@@ -84,6 +84,22 @@ describe('TicketsComponent', () => {
     }),
   };
 
+  /** One event's batch availability, in the shape the server returns. */
+  function makeAvailability(
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      isSoldOut: false,
+      resaleAvailable: 0,
+      resaleEnabled: true,
+      purchaseAccess: {allowed: true},
+      lockedTierIds: [],
+      soldOutTierIds: [],
+      tierRemaining: {},
+      ...overrides,
+    };
+  }
+
   function makeTicket(overrides: Record<string, unknown> = {}) {
     return {
       _id: 'T1',
@@ -265,7 +281,7 @@ describe('TicketsComponent', () => {
     beforeEach(async () => {
       const key = 'E1';
       availabilityByKey[key] = {
-        E1: {isSoldOut: false, resaleAvailable: 0, resaleEnabled: true},
+        E1: makeAvailability(),
       };
       resaleListingsByKey[key] = {
         E1: [],
@@ -401,6 +417,184 @@ describe('TicketsComponent', () => {
 
       resolveListing('listing-1');
       await fixture.whenStable();
+    });
+  });
+
+  describe('resale - listed ticket banners', () => {
+    const OPEN = 'tier_open00000001';
+    const MEMBERS = 'tier_members00001';
+    const SECRET = 'tier_secret000001';
+
+    function listedTicket(
+      tier: string,
+      eventVisibility = 'public',
+    ): Record<string, unknown> {
+      return makeTicket({
+        tier,
+        resolvedEvent: {
+          _id: 'E1',
+          _creationTime: Date.now(),
+          title: 'Test Event',
+          date: '2026-06-01',
+          visibility: eventVisibility,
+          resaleEnabled: true,
+          resaleFeePct: 4.2,
+          ticketTiers: [
+            {
+              id: OPEN,
+              name: 'Open',
+              pricing: {kind: 'fixed', priceCents: 1500},
+            },
+            {
+              id: MEMBERS,
+              name: 'Members',
+              visibility: 'public_viewable',
+              pricing: {kind: 'fixed', priceCents: 1000},
+            },
+            {
+              id: SECRET,
+              name: 'Secret',
+              visibility: 'private',
+              pricing: {kind: 'fixed', priceCents: 1000},
+            },
+          ],
+        },
+      });
+    }
+
+    async function render(
+      ticket: Record<string, unknown>,
+      availability: Record<string, unknown>,
+    ): Promise<Awaited<ReturnType<typeof harness.getTicketCard>>> {
+      availabilityByKey['E1'] = {E1: makeAvailability(availability)};
+      resaleListingsByKey['E1'] = {
+        E1: [{_id: 'L1', ticketId: 'T1', status: 'listed'}],
+      };
+      ticketsValue.set([ticket]);
+      await fixture.whenStable();
+      await fixture.whenStable();
+      return harness.getTicketCard(0);
+    }
+
+    it('tells a seller who sees every tier their ticket is purchasable once the event sells out', async () => {
+      const card = await render(listedTicket(OPEN), {
+        isSoldOut: true,
+        resaleAvailable: 3,
+        soldOutTierIds: [OPEN, MEMBERS, SECRET],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(true);
+      expect(await card.hasQueuedBanner()).toBe(false);
+      expect(await card.getResaleQueueCountText()).toBe('3 listings in queue');
+    });
+
+    it('keeps the listing queued while the event is not sold out for the seller', async () => {
+      const card = await render(listedTicket(OPEN), {resaleAvailable: 1});
+
+      expect(await card.hasAvailableBanner()).toBe(false);
+      expect(await card.hasQueuedBanner()).toBe(true);
+      expect(await card.getQueuedBannerText()).toBe(
+        'Your ticket is queued for resale. A buyer can pick it up once the event sells out for them.',
+      );
+      expect(await card.getResaleQueueCountText()).toBe('1 listing in queue');
+    });
+
+    it('tells an unvetted seller their unrestricted ticket is purchasable when only a hidden tier has stock', async () => {
+      // D4: the event is sold out for buyers who cannot see the hidden tier,
+      // and they may buy the Open rate, so resale checkout serves them.
+      const card = await render(listedTicket(OPEN), {
+        isSoldOut: true,
+        resaleAvailable: 1,
+        soldOutTierIds: [OPEN],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBe('1 listing in queue');
+    });
+
+    it('does not promise buyers for a ticket in a tier locked for the seller', async () => {
+      // Only vetted buyers can take a Members ticket, and the event is sold
+      // out for them only once every tier is.
+      const card = await render(listedTicket(MEMBERS), {
+        isSoldOut: true,
+        lockedTierIds: [MEMBERS],
+        soldOutTierIds: [OPEN],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(false);
+      expect(await card.hasQueuedBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBeNull();
+    });
+
+    it('does not promise buyers for a ticket in a tier hidden from the seller', async () => {
+      const card = await render(listedTicket(SECRET), {
+        isSoldOut: true,
+        resaleAvailable: 2,
+        lockedTierIds: [MEMBERS],
+        soldOutTierIds: [OPEN, MEMBERS],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(false);
+      expect(await card.hasQueuedBanner()).toBe(true);
+      // The count leaves out tiers the seller cannot buy, their own included.
+      expect(await card.getResaleQueueCountText()).toBeNull();
+    });
+
+    it('tells a vetted seller their vetted-only ticket is purchasable when the event sells out', async () => {
+      const card = await render(listedTicket(SECRET), {
+        isSoldOut: true,
+        resaleAvailable: 1,
+        soldOutTierIds: [OPEN, MEMBERS, SECRET],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBe('1 listing in queue');
+    });
+
+    it('knows a seller can buy a vetted-only tier everyone sees, without per-tier counts', async () => {
+      // Members has no limit, so it is in neither per-tier list. A tier
+      // everyone sees is locked or buyable, and this one is not locked.
+      const card = await render(listedTicket(MEMBERS), {
+        isSoldOut: true,
+        resaleAvailable: 1,
+        soldOutTierIds: [OPEN],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBe('1 listing in queue');
+    });
+
+    it('does not promise buyers when the event gate stops the seller', async () => {
+      const card = await render(listedTicket(OPEN, 'public_viewable'), {
+        isSoldOut: true,
+        purchaseAccess: {allowed: false},
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(false);
+      expect(await card.hasQueuedBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBeNull();
+    });
+
+    it('shows a capped count as a lower bound', async () => {
+      const card = await render(listedTicket(OPEN), {
+        isSoldOut: true,
+        resaleAvailable: 200,
+        resaleAvailableCapped: true,
+        soldOutTierIds: [OPEN],
+      });
+
+      expect(await card.getResaleQueueCountText()).toBe(
+        '200+ listings in queue',
+      );
+    });
+
+    it('pluralizes a capped count of one', async () => {
+      const card = await render(listedTicket(OPEN), {
+        resaleAvailable: 1,
+        resaleAvailableCapped: true,
+      });
+
+      expect(await card.getResaleQueueCountText()).toBe('1+ listings in queue');
     });
   });
 
