@@ -42,6 +42,8 @@ import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import {ConvexError} from 'convex/values';
 import {logger} from '@/utils/logger';
+import {extractErrorMessage} from '@/core/utils/error-message.utils';
+import {isRecord} from '@shared/type-guards';
 import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -122,6 +124,19 @@ function hasRestorableVettingDraft(
   return Object.values(values).some(hasRestorableVettingValue);
 }
 
+/**
+ * The answer key a backend answer-validation error points at, if any.
+ * Production redacts the message, so only ConvexError `data` is readable.
+ * Only INVALID_INPUT counts: other codes can carry a `fieldName` that has
+ * nothing to do with the applicant's answers.
+ */
+function readRejectedFieldName(err: unknown): string | null {
+  if (!(err instanceof ConvexError) || !isRecord(err.data)) return null;
+  if (err.data['code'] !== 'INVALID_INPUT') return null;
+  const fieldName: unknown = err.data['fieldName'];
+  return typeof fieldName === 'string' ? fieldName : null;
+}
+
 function deriveCommunityStatus(community: {
   status?: CommunityPublicationStatus;
   vettingQuestions?: {id: string}[];
@@ -168,6 +183,8 @@ export class VettingComponent {
   private submitGuard = createSubmitGuard();
   isSubmitting = this.submitGuard.isSubmitting;
   readonly errorMsg = signal('');
+  /** Backend rejections keyed by question id, shown under that question. */
+  readonly serverFieldErrors = signal<Record<string, string>>({});
   /** Shows success state after submission before navigation */
   readonly submissionComplete = signal(false);
 
@@ -668,7 +685,9 @@ export class VettingComponent {
       }
       qs.forEach((q) => {
         if (q.required) {
-          if (q.type === 'checkbox' && q.options) {
+          // required() treats [] as answered, so checkbox lists need their
+          // own rule, with or without options, to match the backend.
+          if (q.type === 'checkbox') {
             validate(f[q.id], ({value}) => {
               const selected = value();
               return isStringArray(selected) && selected.length > 0
@@ -797,6 +816,24 @@ export class VettingComponent {
     return isSignalFormFieldInvalid(field, submitted);
   }
 
+  /**
+   * Ids of the error messages currently shown for a question, for the
+   * control's `aria-describedby`. Null when there is nothing to announce.
+   */
+  describedByIds(
+    questionId: string,
+    field: MaybeFieldTree<VettingFieldValue> | null,
+  ): string | null {
+    const ids: string[] = [];
+    if (this.isFieldInvalid(field, false)) {
+      ids.push(`${questionId}-required-error`, `${questionId}-minlength-error`);
+    }
+    if (this.serverFieldErrors()[questionId]) {
+      ids.push(`${questionId}-server-error`);
+    }
+    return ids.length > 0 ? ids.join(' ') : null;
+  }
+
   hasError(
     field: MaybeFieldTree<VettingFieldValue> | null,
     errorName: string,
@@ -917,6 +954,7 @@ export class VettingComponent {
       // Check form validity ourselves - submit() doesn't await async callbacks
       // so we can't rely on it for async submission logic
       const formState = formInstance();
+      this.serverFieldErrors.set({});
 
       // Mark all fields as touched to show validation errors
       // Angular Signal Forms doesn't have markAllAsTouched(), so iterate through fields
@@ -1003,12 +1041,21 @@ export class VettingComponent {
         await this.router.navigate(['/']);
       } catch (err: unknown) {
         logger.error('Operation failed', err);
-        const error =
-          err instanceof ConvexError && typeof err.data === 'string'
-            ? err.data
-            : err instanceof Error
-              ? err.message
-              : 'Something went wrong';
+        const rejectedFieldName = readRejectedFieldName(err);
+        let error: string;
+        if (rejectedFieldName === null) {
+          error = extractErrorMessage(err) || 'Something went wrong';
+        } else if (questions.some((q) => q.id === rejectedFieldName)) {
+          this.serverFieldErrors.set({
+            [rejectedFieldName]:
+              "this answer wasn't accepted. refresh the page to load the latest questions, then try again.",
+          });
+          error =
+            "one of your answers wasn't accepted. check the highlighted question.";
+        } else {
+          error =
+            'this community may have updated its questions. refresh the page to load them, then try again.';
+        }
         this.errorMsg.set(error);
 
         // Also show error toast for visibility
