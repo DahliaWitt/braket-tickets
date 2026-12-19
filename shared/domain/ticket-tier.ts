@@ -216,10 +216,8 @@ export function getEffectiveTicketTierVisibility(
 }
 
 /**
- * True when the tier itself keeps some of the event's audience out: its own
- * setting is stricter than the event's. Buyers who do qualify see such a tier
- * marked as vetted-only; a tier that merely inherits a vetted event is not
- * marked, since every tier there is the same.
+ * True when the tier itself keeps some of the event's audience out, from
+ * seeing it or from buying it: its own setting is stricter than the event's.
  */
 export function doesTicketTierNarrowEvent(
   eventVisibility: EventVisibility,
@@ -227,6 +225,23 @@ export function doesTicketTierNarrowEvent(
 ): boolean {
   return (
     getEffectiveTicketTierVisibility(eventVisibility, tier) !== eventVisibility
+  );
+}
+
+/**
+ * True when the tier is vetted-only on an event anyone can otherwise buy
+ * from: the event is `public` and the tier is not. Buyers who qualify see
+ * such a tier marked as vetted-only. On a `public_viewable` or `private`
+ * event every tier already needs vetting to buy, so none is singled out.
+ */
+export function doesTicketTierNarrowPurchase(
+  eventVisibility: EventVisibility,
+  tier: Pick<EventTicketTier, 'visibility'>,
+): boolean {
+  return (
+    eventVisibility === EVENT_VISIBILITY.PUBLIC &&
+    getEffectiveTicketTierVisibility(eventVisibility, tier) !==
+      EVENT_VISIBILITY.PUBLIC
   );
 }
 
