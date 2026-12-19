@@ -4845,7 +4845,12 @@ export declare const internal: {
   };
   health: {
     probe: {
-      probeDatabase: FunctionReference<"query", "internal", {}, null>;
+      probeDatabase: FunctionReference<
+        "query",
+        "internal",
+        { minuteBucket: number },
+        null
+      >;
     };
   };
   init: {

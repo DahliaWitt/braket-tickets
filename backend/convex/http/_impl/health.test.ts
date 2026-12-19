@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {ActionCtx} from '../../_generated/server';
 import {convexTest} from '../../setup.testing';
 import {internal} from '../../_generated/api';
@@ -8,7 +8,16 @@ function createCtx(runQuery: ReturnType<typeof vi.fn>): ActionCtx {
   return {runQuery} as unknown as ActionCtx;
 }
 
+function probeArgs(runQuery: ReturnType<typeof vi.fn>, call: number): unknown {
+  const args: unknown = runQuery.mock.calls[call]?.[1];
+  return args;
+}
+
 describe('handleHealthCheck', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('returns 200 with only status and timestamp when the probe succeeds', async () => {
     const runQuery = vi.fn().mockResolvedValue(null);
 
@@ -22,7 +31,7 @@ describe('handleHealthCheck', () => {
     expect(body.status).toBe('ok');
     expect(runQuery).toHaveBeenCalledWith(
       internal.health.probe.probeDatabase,
-      {},
+      expect.objectContaining({minuteBucket: expect.any(Number)}),
     );
   });
 
@@ -38,6 +47,24 @@ describe('handleHealthCheck', () => {
     expect(await res.json()).toEqual({status: 'error'});
     warn.mockRestore();
   });
+
+  // The bucket is the probe's query-cache key: it must hold within a minute so
+  // repeat polls hit the cache, and change across minutes so the read reruns.
+  it('passes the same probe args within a minute and new args the next minute', async () => {
+    vi.useFakeTimers();
+    const runQuery = vi.fn().mockResolvedValue(null);
+    const ctx = createCtx(runQuery);
+
+    vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+    await handleHealthCheck(ctx);
+    vi.setSystemTime(new Date('2030-01-01T00:00:59.999Z'));
+    await handleHealthCheck(ctx);
+    vi.setSystemTime(new Date('2030-01-01T00:01:00.000Z'));
+    await handleHealthCheck(ctx);
+
+    expect(probeArgs(runQuery, 0)).toEqual(probeArgs(runQuery, 1));
+    expect(probeArgs(runQuery, 2)).not.toEqual(probeArgs(runQuery, 1));
+  });
 });
 
 describe('health.probe.probeDatabase', () => {
@@ -45,7 +72,7 @@ describe('health.probe.probeDatabase', () => {
     const t = convexTest();
 
     await expect(
-      t.query(internal.health.probe.probeDatabase, {}),
+      t.query(internal.health.probe.probeDatabase, {minuteBucket: 1}),
     ).resolves.toBeNull();
   });
 
@@ -61,7 +88,7 @@ describe('health.probe.probeDatabase', () => {
     });
 
     await expect(
-      t.query(internal.health.probe.probeDatabase, {}),
+      t.query(internal.health.probe.probeDatabase, {minuteBucket: 1}),
     ).resolves.toBeNull();
 
     const rows = await t.run((ctx) =>

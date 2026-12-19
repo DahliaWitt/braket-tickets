@@ -160,7 +160,7 @@ If a deploy already failed due to a required field on existing data:
 
 ### Check the failing path
 
-1. Confirm the backend can serve data: `curl -s -i https://<deployment>.convex.site/api/health` (see [Check backend health](./observability.md#check-backend-health)).
+1. Confirm the backend can read the database: `curl -s -i https://<deployment>.convex.site/api/health`. A `200` means a read succeeded within the current minute, since the probe result is cached per minute (see [Check backend health](./observability.md#check-backend-health)).
 2. Search Sentry for the suspected `convex.function_name` or related error message.
 3. Open matching events and read the sanitized Convex context to trace the failing path.
 4. Check logs in Convex Dashboard if Sentry has no matching forwarded event.

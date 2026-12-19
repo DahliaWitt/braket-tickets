@@ -8,16 +8,22 @@ const healthHeaders = {
   'Access-Control-Allow-Origin': '*',
 };
 
+const PROBE_BUCKET_MS = 60_000;
+
 /**
  * `GET /api/health`: unauthenticated uptime probe.
  *
- * Returns 200 only when an internal query can read the database, so a monitor
- * pointed here notices a backend that is up but cannot serve data. The body
- * never carries data, counts, ids, or environment details.
+ * A 200 means an internal query read the database within the current minute.
+ * The probe's args carry the minute bucket, so Convex's query cache serves
+ * repeat calls within a minute and runs the read once the minute changes. That
+ * caps database work from this public route at about one read per minute, which
+ * is why the route has no rate limiter (one would cost a write per request).
+ * The body never carries data, counts, ids, or environment details.
  */
 export async function handleHealthCheck(ctx: ActionCtx): Promise<Response> {
+  const minuteBucket = Math.floor(Date.now() / PROBE_BUCKET_MS);
   try {
-    await ctx.runQuery(internal.health.probe.probeDatabase, {});
+    await ctx.runQuery(internal.health.probe.probeDatabase, {minuteBucket});
   } catch (error) {
     // warn, not error: the forwarder ships error-level lines to Sentry, and a
     // monitor polling a down backend would turn every poll into an event.

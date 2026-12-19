@@ -31,7 +31,14 @@ Jump to:
 
 **Symptom:** An uptime monitor alerts, or you need to confirm the Convex backend can serve data.
 
-`GET /api/health` on the HTTP-actions host (`.convex.site`, see [Runbooks index](./index.md) for the per-environment hosts) needs no auth. It runs one internal query that reads at most one row through an index, so a `200` proves the HTTP router, the function runtime, and the database read path all work. It does not prove Stripe, email, auth providers, or the frontend. It never writes, and the body carries no data, counts, ids, or environment details.
+`GET /api/health` on the HTTP-actions host (`.convex.site`, see [Runbooks index](./index.md) for the per-environment hosts) needs no auth. It runs an internal query that reads at most one row through an index. The Sentry uptime monitor polls this route every 60 seconds.
+
+A `200` proves the HTTP router and action runtime work, and that the database read succeeded at some point in the current UTC minute. It does not prove Stripe, email, auth providers, or the frontend. It never writes, and the body carries no data, counts, ids, or environment details.
+
+The query result is cached on purpose. Convex caches query results by function and args, so the handler passes the current minute as an arg: the first call in a minute runs the read, and later calls in that minute get the cached result. Two consequences:
+
+- A database failure that starts mid-minute can still return `200` until the minute rolls over, so allow up to one extra poll before trusting a green check.
+- Anonymous callers cannot drive more than about one database read per minute through this route, which is why it has no rate limiter.
 
 ```bash
 # Production
@@ -42,7 +49,7 @@ curl -s -i https://bright-swordfish-194.convex.site/api/health
 
 | Response                                   | Meaning                                                                   |
 | ------------------------------------------ | ------------------------------------------------------------------------- |
-| `200` `{"status":"ok","timestamp":<ms>}`   | The database read succeeded                                               |
+| `200` `{"status":"ok","timestamp":<ms>}`   | The database read succeeded this minute                                   |
 | `503` `{"status":"error"}`                 | The database probe threw; check Convex Dashboard status and function logs |
 | Timeout, `5xx` from Convex, or no response | The deployment or its HTTP host is down; check Convex status              |
 
