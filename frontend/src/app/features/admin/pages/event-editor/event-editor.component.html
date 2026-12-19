@@ -82,6 +82,25 @@
           </div>
         }
 
+        @if (isCommunityDraft()) {
+          <div
+            data-testid="community-draft-notice"
+            role="status"
+            class="mb-6 rounded-sm border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground/80"
+          >
+            this community is still a draft, so its events cannot be published
+            yet. save this event as a draft, then publish the community under
+            community visibility in
+            <a
+              routerLink="/community-admin/settings"
+              [queryParams]="communitySettingsQueryParams()"
+              data-testid="community-draft-settings-link"
+              class="border-b border-dashed border-primary text-foreground hover:border-solid"
+              >settings</a
+            >.
+          </div>
+        }
+
         <div class="space-y-10">
           <!-- ═══ Flyer ═══ -->
           <div class="space-y-3">
