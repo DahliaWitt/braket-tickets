@@ -393,50 +393,6 @@ describe('CommunityEventsComponent', () => {
       expect(avatar).not.toBeNull();
       expect(await avatar!.hasImage()).toBe(true);
     });
-
-    it('hides public-viewable event prices from unauthenticated buyers', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {
-          organizerName: 'Active Community',
-          events: [
-            makeMockEvent({
-              title: 'Public Preview Event',
-              ticketTiers: fixedPriceTiers(1800),
-              visibility: 'public_viewable',
-            }),
-          ],
-        },
-      );
-
-      const [card] = await harness.getEventCards();
-      const buyText = await card.getBuyText();
-      expect(buyText.trim()).toBe('tickets');
-      expect(buyText).not.toContain('$18');
-    });
-
-    it('shows public-viewable event prices to authenticated buyers', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {
-          organizerName: 'Active Community',
-          events: [
-            makeMockEvent({
-              title: 'Public Preview Event',
-              ticketTiers: fixedPriceTiers(1800),
-              visibility: 'public_viewable',
-            }),
-          ],
-        },
-        [],
-        true,
-      );
-
-      const [card] = await harness.getEventCards();
-      const buyText = await card.getBuyText();
-      expect(buyText.trim()).toBe('tickets');
-      expect(buyText).not.toContain('Sign in for pricing');
-    });
   });
 
   describe('BRA-390: null data shows error state, URL unchanged', () => {

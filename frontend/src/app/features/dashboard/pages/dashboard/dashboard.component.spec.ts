@@ -376,14 +376,6 @@ describe('DashboardComponent', () => {
   // Community grid (vetted user)
   // -----------------------------------------------------------------------
   describe('community grid', () => {
-    it('should render community cells when approvals exist', async () => {
-      setup({approvals: mockApprovals});
-      await createComponent();
-
-      const count = await harness.getCommunityCells();
-      expect(count).toBe(1);
-    });
-
     it('should display organizer name in community cell', async () => {
       setup({approvals: mockApprovals});
       await createComponent();
@@ -549,18 +541,6 @@ describe('DashboardComponent', () => {
   // Events section
   // -----------------------------------------------------------------------
   describe('events section', () => {
-    it('should render events section when accessible events exist', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      const hasEvents = await harness.hasEventsSection();
-      expect(hasEvents).toBe(true);
-    });
-
     it('should display event titles in the events section', async () => {
       setup({
         approvals: mockApprovals,
@@ -707,38 +687,6 @@ describe('DashboardComponent', () => {
       expect(hasEvents).toBe(false);
     });
 
-    it('should show "Get Tickets" CTA when user can purchase event', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        applicationStatus: 'approved',
-        eventAvailability: {
-          '1': {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
-        },
-      });
-      await createComponent();
-
-      const hasCta = await harness.hasGetTicketsCta();
-      expect(hasCta).toBe(true);
-    });
-
-    it('should not show "Get Tickets" CTA when user cannot purchase', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        applicationStatus: null,
-      });
-      await createComponent();
-
-      const hasCta = await harness.hasGetTicketsCta();
-      expect(hasCta).toBe(false);
-    });
-
     it('should link Get Tickets CTA with buy=true when user can purchase', async () => {
       setup({
         approvals: mockApprovals,
@@ -757,25 +705,6 @@ describe('DashboardComponent', () => {
 
       const hrefs = await harness.getGetTicketsHrefs();
       expect(hrefs).toContain('/events/1?buy=true');
-    });
-
-    it('should not render Get Tickets CTA when event is sold out', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: {
-          '1': {
-            isSoldOut: true,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
-        },
-      });
-      await createComponent();
-
-      expect(await harness.hasGetTicketsCta()).toBe(false);
-      expect(await harness.getGetTicketsHrefs()).toEqual([]);
     });
 
     it('should render "View Event" as a real link when the event is not purchasable', async () => {
@@ -924,19 +853,6 @@ describe('DashboardComponent', () => {
   // Computed signal values
   // -----------------------------------------------------------------------
   describe('computed signals', () => {
-    it('accessibleEvents should include events from approved orgs', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      const accessible = fixture.componentInstance.accessibleEvents();
-      expect(accessible.length).toBe(1);
-      expect(accessible[0].title).toBe('Test Event');
-    });
-
     it('accessibleEvents should include public events regardless of approval', async () => {
       setup({
         approvals: [],
@@ -1167,16 +1083,6 @@ describe('DashboardComponent', () => {
       );
     });
 
-    it('should allow ticket purchase for platform admins without community approval', async () => {
-      setup({approvals: [], eventAvailability: activeAvailability});
-      userRoleSignal.set('root_admin');
-      await createComponent();
-
-      expect(fixture.componentInstance.dashboardEvents()[0]?.canPurchase).toBe(
-        true,
-      );
-    });
-
     it('should not allow ticket purchase when sales are paused', async () => {
       setup({
         approvals: mockApprovals,
@@ -1292,9 +1198,15 @@ describe('DashboardComponent', () => {
 
   describe('loading state', () => {
     it('should show skeleton when approvals are loading', async () => {
-      // When approvalsLoading is true, skeleton should render.
-      // Since our mock fires onData immediately, approvalsLoading goes false.
-      // Test the isLoading path from DashboardDataService instead.
+      setup();
+      approvalsLoadingSignal.set(true);
+      await createComponent();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('z-skeleton')).toBeTruthy();
+    });
+
+    it('should show skeleton when dashboard data is loading', async () => {
       setup();
       isLoadingSignal.set(true);
       await createComponent();

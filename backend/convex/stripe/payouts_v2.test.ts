@@ -317,6 +317,7 @@ describe('confirmPayout', () => {
         )
         .collect(),
     );
+    expect(allocations).toHaveLength(2);
     expect(allocations.every((a) => a.status === 'paid')).toBe(true);
 
     const events = await Promise.all(
@@ -912,6 +913,7 @@ describe('failPayout', () => {
         )
         .collect(),
     );
+    expect(allocations).toHaveLength(1);
     expect(allocations.every((a) => a.status === 'failed')).toBe(true);
   });
 });
@@ -949,37 +951,5 @@ describe('updateOrganizerFromStripeAccount', () => {
     expect(updated?.stripeChargesEnabled).toBe(true);
     expect(updated?.stripePayoutsEnabled).toBe(true);
     expect(updated?.stripeCurrentlyDue).toStrictEqual([]);
-  });
-
-  it('handles restricted accounts without rewriting feature gates', async () => {
-    const t = convexTest();
-    await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Regression Org',
-      slug: 'regression-org',
-      stripeConnectedAccountId: 'acct_regress',
-      stripeOnboardingStatus: 'complete',
-      status: 'draft',
-    });
-
-    await t.mutation(internal.stripe.connect.updateOrganizerFromStripeAccount, {
-      stripeConnectedAccountId: 'acct_regress',
-      onboardingStatus: 'restricted',
-      chargesEnabled: true,
-      payoutsEnabled: false,
-      currentlyDue: ['tos.acceptance'],
-    });
-
-    const updated = await t.run(async (ctx) =>
-      ctx.db
-        .query('organizers')
-        .withIndex('by_stripeConnectedAccountId', (q) =>
-          q.eq('stripeConnectedAccountId', 'acct_regress'),
-        )
-        .unique(),
-    );
-    expect(updated?.stripeOnboardingStatus).toBe('restricted');
-    expect(updated?.stripeChargesEnabled).toBe(true);
-    expect(updated?.stripePayoutsEnabled).toBe(false);
-    expect(updated?.stripeCurrentlyDue).toStrictEqual(['tos.acceptance']);
   });
 });

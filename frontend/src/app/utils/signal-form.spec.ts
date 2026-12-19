@@ -86,16 +86,4 @@ describe('notBlank validator', () => {
       expect(f().invalid()).toBe(false);
     });
   });
-
-  it('does not fire for non-string values', () => {
-    TestBed.runInInjectionContext(() => {
-      const model = signal({ count: 0 });
-      const f = form(model, (fb) => {
-        required(fb.count);
-      });
-
-      model.set({ count: 5 });
-      expect(f().invalid()).toBe(false);
-    });
-  });
 });

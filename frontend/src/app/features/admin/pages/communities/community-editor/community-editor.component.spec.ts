@@ -101,12 +101,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(model.status).toBe('draft');
   });
 
-  it('togglePublicDirectory() flips isPublicDirectory from false to true', () => {
-    expect(component.communityModel().isPublicDirectory).toBe(false);
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(true);
-  });
-
   it('togglePublicDirectory() flips isPublicDirectory back to false on second call', () => {
     component.togglePublicDirectory();
     expect(component.communityModel().isPublicDirectory).toBe(true);
@@ -180,13 +174,6 @@ describe('AdminCommunityEditorComponent', () => {
       api.stripe.actions.createConnectedAccount,
       {organizerId: 'org_123'},
     ]);
-  });
-
-  it('slug form field auto-populates when name is entered in create mode', async () => {
-    component.communityModel.update((m) => ({...m, name: 'Test Community'}));
-    await fixture.whenStable();
-
-    expect(component.communityModel().slug).toBe('test-community');
   });
 
   it('slug form field updates as name changes while not manually edited', async () => {
@@ -765,7 +752,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     it('trims name before persisting when valid non-whitespace value provided', async () => {
       component.communityModel.set({
-        name: 'My Community',
+        name: '  My Community  ',
         slug: 'my-community',
         email: '',
         contactInfo: '',

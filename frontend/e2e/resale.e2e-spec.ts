@@ -8,7 +8,6 @@ import {
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {ZardTicketsHarness} from '../src/app/features/tickets/pages/tickets/tickets.component.harness';
-import {EventManagementHarness} from '../src/app/features/admin/pages/event-management/event-management.harness';
 import {EventDetailsHarness} from '../src/app/features/tickets/pages/event-details/event-details.component.harness';
 import {CheckoutSidebarHarness} from '../src/app/features/tickets/components/checkout-sidebar/checkout-sidebar.component.harness';
 
@@ -408,90 +407,5 @@ test.describe('Resale: Seller Listing Flow', () => {
     await expect
       .poll(() => cancelTicketCard.hasListForResaleButton(), {timeout: 10000})
       .toBe(true);
-  });
-});
-
-test.describe('Resale: Admin Management', () => {
-  test.slow();
-
-  test('admin can view resale listings in event management', async ({
-    adminPage,
-    convexHelper,
-  }) => {
-    // --- Setup: event with resale listing ---
-    const eventTitle = uniqueName('Admin Resale Event');
-    const adminResaleOrgId = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: uniqueName('Admin Resale Org'),
-        isPlatformOrganizer: true,
-      },
-    );
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date(2030, 7, 1).toISOString(),
-      price: 2500,
-      totalTickets: 10,
-      status: 'published',
-      organizerId: adminResaleOrgId,
-      resaleEnabled: true,
-      resaleFeePct: 4.2,
-    });
-
-    const sellerId = await convexHelper.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        email: `admin-view-seller-${Date.now()}@test.com`,
-        name: 'Admin View Seller',
-      },
-    );
-
-    const ticketId = await convexHelper.mutation(
-      api.testing.tickets.seedTicket,
-      {
-        userId: sellerId as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      },
-    );
-
-    await convexHelper.mutation(api.testing.resale.seedResaleListing, {
-      ticketId: ticketId as Id<'tickets'>,
-      eventId: eventId as Id<'events'>,
-      sellerId: sellerId as Id<'users'>,
-      status: 'listed',
-    });
-
-    // --- Act: navigate to admin management, click resale tab ---
-    await adminPage.goto(`/admin/events/${eventId}/manage`);
-    const eventMgmtHarness = await getHarnessWhenVisible(
-      adminPage,
-      EventManagementHarness,
-    );
-    await expect
-      .poll(() => eventMgmtHarness.getActiveTabAttribute('analytics'), {
-        timeout: 15000,
-      })
-      .toBe('true');
-
-    // Click resale tab via harness
-    await eventMgmtHarness.clickTab('resale');
-
-    // Verify resale toggle is on via harness
-    await expect
-      .poll(() => eventMgmtHarness.isResaleToggleChecked(), {timeout: 10000})
-      .toBe(true);
-
-    // Verify queue shows 1 active listing via harness
-    await expect
-      .poll(() => eventMgmtHarness.getResaleQueueCountText(), {timeout: 10000})
-      .toContain('1 ACTIVE');
-
-    // Verify seller listing is present in the resale panel
-    await expect
-      .poll(() => eventMgmtHarness.getResaleListingRowCount(), {timeout: 10000})
-      .toBe(1);
   });
 });

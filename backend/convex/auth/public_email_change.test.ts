@@ -414,33 +414,39 @@ describe('Email Change (Better Auth)', () => {
 
   it('rejects duplicate target email case-insensitively before calling Better Auth', async () => {
     const t = convexTest();
+    const getAuthSpy = vi.spyOn(authComponent, 'getAuth');
 
-    const requesterId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Requester',
+    try {
+      const requesterId = (await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
+          name: 'Requester',
+          email: 'requester@example.com',
+        },
+      )) as Id<'users'>;
+
+      await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Existing',
+        email: 'alreadyowned@example.com',
+      });
+
+      const asUser = t.withIdentity({
+        subject: requesterId,
         email: 'requester@example.com',
-      },
-    )) as Id<'users'>;
+        name: 'Requester',
+      });
 
-    await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Existing',
-      email: 'Taken@Example.com',
-    });
+      const result = await asUser.mutation(api.auth.public.requestEmailChange, {
+        newEmail: 'AlreadyOwned@Example.com',
+        callbackURL: 'http://localhost:4200/confirm/email-change',
+      });
 
-    const asUser = t.withIdentity({
-      subject: requesterId,
-      email: 'requester@example.com',
-      name: 'Requester',
-    });
-
-    const result = await asUser.mutation(api.auth.public.requestEmailChange, {
-      newEmail: 'taken@example.com',
-      callbackURL: 'http://localhost:4200/confirm/email-change',
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.message).toBe('Email address already in use');
+      expect(result.success).toBe(false);
+      expect(result.message).toBe('Email address already in use');
+      expect(getAuthSpy).not.toHaveBeenCalled();
+    } finally {
+      getAuthSpy.mockRestore();
+    }
   });
 
   it('rejects an email already owned by an unverified Better Auth user without sticking pendingEmail', async () => {

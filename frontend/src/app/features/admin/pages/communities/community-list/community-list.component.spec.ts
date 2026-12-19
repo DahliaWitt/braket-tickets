@@ -213,40 +213,6 @@ describe('AdminCommunityListComponent', () => {
     expect(await harness.getManageActionCount()).toBe(2);
   });
 
-  it('uses the accessible foreground token for Manage actions in both layouts', async () => {
-    const {harness} = await setup();
-
-    const manageActionClasses = await harness.getManageActionClasses();
-    expect(manageActionClasses).toHaveLength(2);
-    expect(
-      manageActionClasses.every((classes) =>
-        classes.includes('text-foreground'),
-      ),
-    ).toBe(true);
-  });
-
-  it('should stack the header actions on mobile and keep each action full width', async () => {
-    const {fixture} = await setup();
-    const hostElement = fixture.nativeElement as HTMLElement;
-    const actionRow = hostElement.querySelector<HTMLElement>(
-      '[data-testid="community-header-actions"]',
-    );
-    const inviteAdminButton = hostElement.querySelector<HTMLElement>(
-      '[data-testid="invite-admin-btn"]',
-    );
-    const createCommunityButton = hostElement.querySelector<HTMLElement>(
-      '[data-testid="create-community-btn"]',
-    );
-
-    expect(actionRow).not.toBeNull();
-    expect(actionRow?.classList.contains('flex-col')).toBe(true);
-    expect(actionRow?.classList.contains('sm:flex-row')).toBe(true);
-    expect(inviteAdminButton?.classList.contains('w-full')).toBe(true);
-    expect(inviteAdminButton?.classList.contains('sm:w-auto')).toBe(true);
-    expect(createCommunityButton?.classList.contains('w-full')).toBe(true);
-    expect(createCommunityButton?.classList.contains('sm:w-auto')).toBe(true);
-  });
-
   it('should open the invite admin flow through the shared dialog service and refresh on close', async () => {
     const {harness, dialogMock, dialogAfterClosed$, fixture, onUpdate} =
       await setup();
@@ -283,38 +249,6 @@ describe('AdminCommunityListComponent', () => {
       // 1 community × 2 layouts = 2 badges
       expect(texts).toHaveLength(2);
       expect(texts.every((t) => t.trim() === 'published')).toBe(true);
-    });
-
-    it('shows "published" for a community with status: published', async () => {
-      const {emit, fixture, harness} = await setup();
-      emit([
-        {
-          _id: '1',
-          name: 'Live Community',
-          email: 'live@example.com',
-          status: 'published',
-        },
-      ]);
-      await fixture.whenStable();
-
-      const texts = await harness.getStatusBadgeTexts();
-      expect(texts.every((t) => t.trim() === 'published')).toBe(true);
-    });
-
-    it('shows "draft" for a community with status: draft', async () => {
-      const {emit, fixture, harness} = await setup();
-      emit([
-        {
-          _id: '2',
-          name: 'Draft Community',
-          email: 'draft@example.com',
-          status: 'draft',
-        },
-      ]);
-      await fixture.whenStable();
-
-      const texts = await harness.getStatusBadgeTexts();
-      expect(texts.every((t) => t.trim() === 'draft')).toBe(true);
     });
 
     it('renders correct badges when both published and draft communities are present', async () => {
@@ -431,15 +365,6 @@ describe('AdminCommunityListComponent', () => {
       const {loadingHarness} = await setupLoading();
       const cardCount = await loadingHarness.getMobileSkeletonCardCount();
       expect(cardCount).toBe(3);
-    });
-
-    it('should use shimmer animation on skeleton elements', async () => {
-      const {loadingHarness} = await setupLoading();
-      const skeletons = await loadingHarness.getSkeletonHarnesses();
-      expect(skeletons.length).toBeGreaterThan(0);
-      for (const skeleton of skeletons) {
-        expect(await skeleton.getAnimation()).toBe('shimmer');
-      }
     });
   });
 

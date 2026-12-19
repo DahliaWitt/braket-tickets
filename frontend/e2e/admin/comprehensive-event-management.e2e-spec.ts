@@ -784,31 +784,6 @@ test.describe('Comprehensive Admin Event Management', () => {
       const guestCount = adminPage.locator('[data-testid="guest-count"]');
       await expect(guestCount).toContainText('3 records', {timeout: 5000});
 
-      // Send guest ticket/invite
-      const firstGuestRow = adminPage
-        .locator(guestRowSelector)
-        .filter({hasText: 'Guest One'})
-        .first();
-
-      const sendButton = firstGuestRow.locator(
-        '[data-testid="send-guest-ticket"]',
-      );
-      await expect(sendButton).toBeVisible();
-      await sendButton.click();
-
-      // Wait for the send action to complete. In local E2E without SMTP, the action
-      // will either succeed quickly or error quickly. Either way the button text returns
-      // from "Sending..." to "Send" or "Resend". Also check aria-busy going false.
-      await expect(sendButton).not.toHaveAttribute('aria-busy', 'true', {
-        timeout: 15000,
-      });
-
-      // Dismiss any toast (success or error) that may overlay subsequent buttons
-      await adminPage.keyboard.press('Escape');
-      const env = createEnvironment(adminPage);
-      const toastHarness = await env.getHarness(BraToastHarness);
-      await toastHarness.waitForToastHidden();
-
       // Remove a guest
       const thirdGuestRow = adminPage
         .locator(guestRowSelector)

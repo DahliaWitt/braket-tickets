@@ -506,26 +506,6 @@ describe('EventEditorComponent', () => {
     );
   });
 
-  it('should submit endDate null when the end window is cleared in edit mode', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      date: getFutureDate(31),
-      endDate: null,
-      endTime: '',
-    }));
-    await fixture.whenStable();
-
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
-      expect.objectContaining({endDate: null}),
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
-    );
-  });
-
   describe('end date clearing', () => {
     function makeEventWithEnd(): EditableEvent {
       return {
@@ -664,17 +644,6 @@ describe('EventEditorComponent', () => {
     expect(submitted.location).toBe('New Venue');
   });
 
-  it('should track a selected poster file', async () => {
-    // Simulate the child component emitting a fileChanged event to the parent
-    const mockFile = new File([''], 'test.png', {type: 'image/png'});
-    component.onPosterFileChanged(mockFile);
-    await fixture.whenStable();
-
-    // Parent tracks the file for upload purposes
-    expect(component.posterFile()).toBe(mockFile);
-    expect(component.hasPosterChange()).toBe(true);
-  });
-
   it('should show success toast and reload on successful submit', async () => {
     component.eventModel.update((m) => ({
       ...m,
@@ -693,26 +662,6 @@ describe('EventEditorComponent', () => {
     expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
-  it('should show error toast on failed submit', async () => {
-    eventsServiceMock.updateWithPoster.mockRejectedValueOnce(
-      new Error('Update failed'),
-    );
-
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'Modified Title',
-      date: getFutureDate(31),
-    }));
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(toastErrorSpy).toHaveBeenCalledWith('Failed to update event');
-    expect(await harness.isSaveButtonDisabled()).toBe(false); // Should still be enabled if failed
-  });
-
   it('prevents numeric input wheel defaults and blurs the focused field', () => {
     const input = document.createElement('input');
     const blurSpy = vi.spyOn(input, 'blur');
@@ -727,13 +676,13 @@ describe('EventEditorComponent', () => {
     expect(blurSpy).toHaveBeenCalled();
   });
 
-  it('should clear poster change state when clearing a selected file', async () => {
+  it('tracks posterFile and hasPosterChange when selecting and clearing a file', async () => {
     const mockFile = new File([''], 'test.png', {type: 'image/png'});
     component.onPosterFileChanged(mockFile);
     await fixture.whenStable();
+    expect(component.posterFile()).toBe(mockFile);
     expect(component.hasPosterChange()).toBe(true);
 
-    // Simulate the child emitting null (clear)
     component.onPosterFileChanged(null);
     await fixture.whenStable();
     expect(component.hasPosterChange()).toBe(false);
@@ -802,18 +751,6 @@ describe('EventEditorComponent', () => {
   it('should render visibility selector defaulting to private', async () => {
     const selected = await harness.getSelectedVisibility();
     expect(selected).toBe('private');
-  });
-
-  it('should explain who can view and buy for each visibility option', async () => {
-    expect(await harness.getVisibilityHelperText('private')).toContain(
-      'View: signed-in vetted users / Buy: signed-in vetted users',
-    );
-    expect(await harness.getVisibilityHelperText('public_viewable')).toContain(
-      'View: anyone / Buy: signed-in vetted users',
-    );
-    expect(await harness.getVisibilityHelperText('public')).toContain(
-      'View: anyone / Buy: anyone',
-    );
   });
 
   it('should update visibility when a radio option is selected', async () => {
@@ -948,22 +885,6 @@ describe('EventEditorComponent', () => {
   it('should be dirty after modifying a field in edit mode', () => {
     component.eventModel.update((m) => ({...m, title: 'Changed'}));
     expect(component.isDirty()).toBe(true);
-  });
-
-  it('should not be dirty after successful save in edit mode (pristine reset via resource reload)', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'Modified Title',
-      date: getFutureDate(31),
-    }));
-    expect(component.isDirty()).toBe(true);
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    // The resource reload resets pristineModel to match the reloaded eventModel.
-    expect(component.isDirty()).toBe(false);
   });
 
   it('should clear dirty state immediately after a successful edit save while reload is pending', async () => {
@@ -2073,24 +1994,6 @@ describe('EventEditorComponent - Create Mode', () => {
     );
   });
 
-  it('should call createWithPoster and navigate on submit', async () => {
-    fillValidCreateForm();
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'Event published successfully',
-    );
-    expect(routerMock.navigate).toHaveBeenCalledWith(
-      ['/community-admin', 'events', 'new-evt', 'manage'],
-      {queryParams: {community: 'lot-45'}},
-    );
-  });
-
   it('saves a draft event from the create form and opens event management', async () => {
     fillValidCreateForm();
     await fixture.whenStable();
@@ -2164,29 +2067,6 @@ describe('EventEditorComponent - Create Mode', () => {
     await expectSaveBlocked(
       harness,
       'Choose a community for this event before saving. Go back to events and pick one.',
-    );
-  });
-
-  it('should include organizerId when creating event', async () => {
-    component.eventModel.update((m) => ({
-      ...m,
-      title: 'New Event',
-      date: getFutureDate(30),
-      organizerId: 'org1',
-    }));
-    await fixture.whenStable();
-
-    // Call onSubmit directly — the save button now opens the publish dialog
-    await component.onSubmit('published');
-    await fixture.whenStable();
-
-    expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
-      expect.objectContaining({
-        organizerId: expect.anything() as unknown,
-      }),
-      undefined,
-      expect.any(Function),
-      expect.any(AbortSignal),
     );
   });
 

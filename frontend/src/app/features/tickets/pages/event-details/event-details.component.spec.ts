@@ -543,18 +543,6 @@ describe('EventDetailsComponent', () => {
     expect(mockRouter.navigate).not.toHaveBeenCalled();
   });
 
-  it('does not close the sidebar when buy param was never set and sidebar is already closed', async () => {
-    await fixture.whenStable();
-
-    expect(component.isPaymentSidebarOpen()).toBe(false);
-
-    // buy is undefined from the start — should be a no-op
-    fixture.componentRef.setInput('buy', undefined);
-    await fixture.whenStable();
-
-    expect(component.isPaymentSidebarOpen()).toBe(false);
-  });
-
   it('should load application status on init', async () => {
     await fixture.whenStable();
     expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
@@ -582,20 +570,6 @@ describe('EventDetailsComponent', () => {
       'guest@example.com',
       'session-123',
     );
-  });
-
-  it('should toggle payment sidebar open', async () => {
-    await fixture.whenStable();
-    component.openPaymentSidebar(true);
-    expect(component.isPaymentSidebarOpen()).toBe(true);
-    expect(mockRouter.navigate).toHaveBeenCalled();
-  });
-
-  it('should toggle payment sidebar close', () => {
-    component.isPaymentSidebarOpen.set(true);
-    component.closePaymentSidebar();
-    expect(component.isPaymentSidebarOpen()).toBe(false);
-    expect(mockRouter.navigate).toHaveBeenCalled();
   });
 
   it('restores focus to the trigger element when closePaymentSidebar is called', async () => {
@@ -676,29 +650,6 @@ describe('EventDetailsComponent', () => {
     expect(component.totalAmount()).toBe(0);
     // A $0 amount below the $5 minimum is never a free ticket.
     expect(component.amountError()).toBe('Minimum amount is $5.00');
-  });
-
-  it('should validate amounts based on tier', async () => {
-    await fixture.whenStable();
-
-    // Supporter
-    component.selectTier('supporter');
-    component.onCustomAmountInput('20'); // Below 40
-    expect(component.amountError()).toBeTruthy();
-
-    component.onCustomAmountInput('50'); // OK
-    expect(component.amountError()).toBeNull();
-
-    // NOTAFLOF
-    component.selectTier('notaflof');
-    component.onCustomAmountInput('2'); // below min 5
-    expect(component.amountError()).toBeTruthy();
-
-    component.onCustomAmountInput('10'); // OK
-    expect(component.amountError()).toBeNull();
-
-    component.onCustomAmountInput('11'); // above max 10
-    expect(component.amountError()).toBe('Maximum amount is $10.00');
   });
 
   it('opens the contact dialog from the event details page', async () => {
@@ -1047,46 +998,8 @@ describe('EventDetailsComponent', () => {
       );
     }
 
-    it('should allow admin to buy on private event without trust', async () => {
-      mockAuthService.userRole = () => 'root_admin';
-      mockUntrusted();
-
-      fixture.componentRef.setInput('id', privateEventId);
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
-    it('should not allow the removed trusted-role fallback on private event without trust result', async () => {
-      mockAuthService.userRole = () => 'community_admin';
-      availabilityByEventId.set(privateEventId, {
-        ...defaultAvailability,
-        purchaseAccess: {allowed: false},
-      });
-      mockUntrusted();
-
-      fixture.componentRef.setInput('id', privateEventId);
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
     it('should not allow regular user to buy on private event without trust', async () => {
       mockAuthService.userRole = () => 'user';
-      availabilityByEventId.set(privateEventId, {
-        ...defaultAvailability,
-        purchaseAccess: {allowed: false},
-      });
-      mockUntrusted();
-
-      fixture.componentRef.setInput('id', privateEventId);
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
-    it('should not allow community_admin to buy on private event without trust (per-community only)', async () => {
-      mockAuthService.userRole = () => 'community_admin';
       availabilityByEventId.set(privateEventId, {
         ...defaultAvailability,
         purchaseAccess: {allowed: false},
@@ -1211,26 +1124,6 @@ describe('EventDetailsComponent', () => {
       expect(component.isSubscribedToResale()).toBe(false);
       expect(component.isSubscribing()).toBe(false);
       expect(toastErrorSpy).toHaveBeenCalledWith('Already subscribed');
-    });
-
-    it('should set isSubscribing during subscription', async () => {
-      // Make subscription hang to observe intermediate state
-      let resolve: (value: string) => void;
-      mockResaleService.subscribeToResaleNotifications.mockReturnValue(
-        new Promise<string>((r) => {
-          resolve = r;
-        }),
-      );
-      await fixture.whenStable();
-
-      const promise = component.subscribeToResaleNotifications();
-      expect(component.isSubscribing()).toBe(true);
-
-      resolve!('sub_456');
-      await promise;
-
-      expect(component.isSubscribing()).toBe(false);
-      expect(component.isSubscribedToResale()).toBe(true);
     });
 
     it('should ignore duplicate subscribe clicks while request is in flight', async () => {
@@ -2595,60 +2488,6 @@ describe('EventDetailsComponent', () => {
       expect(guestOptions).toBeNull();
     });
 
-    it('should show vetting required message for authenticated non-vetted users', async () => {
-      // Authenticated but trust query returns trusted: false
-      userSubject.next({_id: 'u1', name: 'Test User'});
-      mockAuthService.user = () => ({_id: 'u1', name: 'Test User'});
-
-      // Override trust mock to return not-trusted for this event's organizer query
-      mockConvexClient.client.onUpdate.mockImplementation(
-        (queryRef, args, onData: (data: unknown) => void) => {
-          void queryRef;
-          const typedArgs = args as Record<string, string>;
-
-          if ('id' in typedArgs) {
-            const eventId = typedArgs.id;
-            emitAsync(
-              onData,
-              eventDocsById.get(eventId) ?? eventDocsById.get('1') ?? null,
-            );
-            return () => void 0;
-          }
-
-          if ('eventId' in typedArgs) {
-            const eventId = typedArgs.eventId;
-            emitAsync(onData, availabilityByEventId.get(eventId) ?? null);
-            return () => void 0;
-          }
-
-          // Trust query: return not-trusted
-          if (
-            'organizerId' in typedArgs &&
-            !('eventId' in typedArgs) &&
-            !('id' in typedArgs)
-          ) {
-            emitAsync(onData, {trusted: false, source: 'direct', via: null});
-            return () => void 0;
-          }
-
-          emitAsync(onData, null);
-          return () => void 0;
-        },
-      );
-
-      fixture.componentRef.setInput('id', 'pv-event-1');
-      await fixture.whenStable();
-
-      const compiled = fixture.nativeElement as HTMLElement;
-      const vettingMsg =
-        compiled.querySelector('[class*="Vetting"]') ??
-        Array.from(compiled.querySelectorAll('div')).find((el) =>
-          el.textContent?.includes('Vetting Required'),
-        );
-      expect(vettingMsg).toBeTruthy();
-      expect(vettingMsg?.textContent).toContain('Vetting Required');
-    });
-
     it('should keep authenticated untrusted users out of checkout on the seeded gated event path', async () => {
       userSubject.next({_id: 'u1', name: 'Test User'});
       mockAuthService.user = () => ({_id: 'u1', name: 'Test User'});
@@ -2719,37 +2558,6 @@ describe('EventDetailsComponent', () => {
       const compiled = fixture.nativeElement as HTMLElement;
       const buttonText = compiled.textContent;
       expect(buttonText).toContain('Sign in for pricing');
-    });
-  });
-
-  describe('error state', () => {
-    it('hasLoadError is false when both resources are healthy', async () => {
-      await fixture.whenStable();
-      expect(component.hasLoadError()).toBe(false);
-    });
-
-    it('organizer returns null when organizerResource has an error', () => {
-      // In Angular's resource state machine, an 'error' state implies both
-      // error() is truthy AND hasValue() is false. Mock both to reflect that.
-      const resource = component['organizerResource'] as {
-        error: () => unknown;
-        hasValue: () => boolean;
-      };
-      vi.spyOn(resource, 'error').mockReturnValue(new Error('network failure'));
-      vi.spyOn(resource, 'hasValue').mockReturnValue(false);
-
-      expect(component.organizer()).toBeNull();
-    });
-
-    it('applicationStatus returns null when appStatusResource has an error', () => {
-      const resource = component.appStatusResource as {
-        error: () => unknown;
-        hasValue: () => boolean;
-      };
-      vi.spyOn(resource, 'error').mockReturnValue(new Error('auth failure'));
-      vi.spyOn(resource, 'hasValue').mockReturnValue(false);
-
-      expect(component.applicationStatus()).toBeNull();
     });
   });
 

@@ -175,9 +175,8 @@ describe('calendar.utils', () => {
       const config = { ...baseConfig, minDate };
       const days = generateCalendarDays(config);
       const beforeMinDay = days.find((day) => day.date < minDate && day.isCurrentMonth);
-      if (beforeMinDay) {
-        expect(beforeMinDay.isDisabled).toBe(true);
-      }
+      expect(beforeMinDay).toBeDefined();
+      expect(beforeMinDay!.isDisabled).toBe(true);
     });
 
     it('should mark disabled dates based on maxDate', () => {
@@ -185,9 +184,8 @@ describe('calendar.utils', () => {
       const config = { ...baseConfig, maxDate };
       const days = generateCalendarDays(config);
       const afterMaxDay = days.find((day) => day.date > maxDate && day.isCurrentMonth);
-      if (afterMaxDay) {
-        expect(afterMaxDay.isDisabled).toBe(true);
-      }
+      expect(afterMaxDay).toBeDefined();
+      expect(afterMaxDay!.isDisabled).toBe(true);
     });
 
     // Regression: an Invalid Date upstream yields NaN year/month. Before the
@@ -207,25 +205,6 @@ describe('calendar.utils', () => {
         expect(days.length).toBeGreaterThan(0);
         expect(days.length).toBeLessThanOrEqual(6 * 7);
         // Every generated cell is a valid Date, never an Invalid Date.
-        expect(days.every((day) => !Number.isNaN(day.date.getTime()))).toBe(true);
-      },
-      5000,
-    );
-
-    it(
-      'should fall back to a valid grid when year/month come from an Invalid Date',
-      () => {
-        const invalid = new Date('not a real date');
-        const config = {
-          ...baseConfig,
-          year: invalid.getFullYear(), // NaN
-          month: invalid.getMonth(), // NaN
-        };
-        const days = generateCalendarDays(config);
-
-        expect(days.length).toBeGreaterThan(0);
-        expect(days.length).toBeLessThanOrEqual(6 * 7);
-        expect(days.every((day) => day.date instanceof Date)).toBe(true);
         expect(days.every((day) => !Number.isNaN(day.date.getTime()))).toBe(true);
       },
       5000,

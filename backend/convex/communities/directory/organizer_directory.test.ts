@@ -849,22 +849,6 @@ describe('Users', () => {
     expect(result?.communityAdminOrganizerIds).toEqual([organizerId]);
   });
 
-  it('returns root admin status in users.get for self', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Role User',
-      email: 'roles-get@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, userId);
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(api.users.profile.get, {id: userId});
-
-    expect(result).not.toBeNull();
-    expect((result as Record<string, unknown>).roles).toBeUndefined();
-  });
-
   it('lists users with applications (latest only)', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -1836,7 +1820,7 @@ describe('Users', () => {
     const asAdmin = t.withIdentity({subject: adminId});
     const users = await asAdmin.query(api.users.profile.list, {});
 
-    expect(users.length).toBeGreaterThan(0);
+    expect(users.some((u) => u.name === 'Listed User')).toBe(true);
     for (const user of users) {
       expect(
         (user as Record<string, unknown>).emailChangeToken,

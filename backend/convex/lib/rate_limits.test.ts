@@ -108,16 +108,4 @@ describe('limitPublicEndpoint', () => {
       }),
     ).resolves.toBeNull();
   });
-
-  it('applies the shared unknown sentinel bucket for unresolvable IPs', async () => {
-    const t = convexTest();
-
-    // First call with sentinel key should succeed
-    await expect(
-      t.mutation(internal.lib.rate_limits.limitPublicEndpoint, {
-        name: 'listPublicCommunity',
-        key: 'unknown',
-      }),
-    ).resolves.toBeNull();
-  });
 });

@@ -221,13 +221,13 @@ describe('BraCalendarGridComponent', () => {
     const gridHarness = await harnessLoader.getHarness(
       BraCalendarGridComponentHarness,
     );
-    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'Home'}));
-    await fixture.whenStable();
-    expect(await gridHarness.getTabbableDayIndex()).toBe(9);
-
     gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'End'}));
     await fixture.whenStable();
     expect(await gridHarness.getTabbableDayIndex()).toBe(12);
+
+    gridComponent.onKeyDown(new KeyboardEvent('keydown', {key: 'Home'}));
+    await fixture.whenStable();
+    expect(await gridHarness.getTabbableDayIndex()).toBe(9);
   });
 
   it('should emit year navigation on ctrl+PageUp/PageDown', () => {

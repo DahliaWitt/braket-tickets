@@ -500,26 +500,29 @@ describe('processScheduledPayouts — Connect account branch', () => {
       organizerId,
     });
 
+    const today = new Date().toISOString().slice(0, 10);
     await t.run(async (ctx) => {
+      // Two 2400¢ captures (4800¢ total): 2400¢ is already in-flight in today's
+      // submitted batch and 2400¢ remains available, so the trust gate passes
+      // (2400 + 2400 === 4800) AND buildPayoutPlan computes payableCents=2400
+      // and reaches createPayoutIntent -> batch.status !== 'pending'.
       await seedCapturedLedgerRow(ctx, eventId, 'acct_dedup');
-      // Already-submitted batch awaiting `payout.paid`.
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates the "submitted, awaiting confirmation" state.
+      await seedCapturedLedgerRow(ctx, eventId, 'acct_dedup');
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: simulates the "submitted, awaiting confirmation" state for today's idempotency key.
       await ctx.db.insert('payout_batches', {
-        idempotencyKey: 'braket-payout-acct_dedup-2019-12-31',
+        idempotencyKey: `braket-payout-acct_dedup-${today}`,
         connectedAccountId: 'acct_dedup',
         amountCents: 2400,
         currency: 'usd',
         status: 'submitted',
         stripePayoutId: 'po_already_submitted',
-        createdAt: Date.now() - 86_400_000,
-        submittedAt: Date.now() - 86_400_000,
+        createdAt: Date.now() - 60_000,
+        submittedAt: Date.now() - 60_000,
       });
     });
 
-    // The submitted payout already drained the balance; its 2400¢ ride as
-    // in-flight cents so the trust gate still balances.
     balanceRetrieveMock.mockResolvedValue({
-      available: [{amount: 0, currency: 'usd'}],
+      available: [{amount: 2400, currency: 'usd'}],
       pending: [],
     });
 

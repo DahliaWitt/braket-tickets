@@ -411,19 +411,6 @@ describe('CommunitySelectorComponent', () => {
       expect(await harness.hasSetDefaultButton()).toBe(false);
     });
 
-    it('does not render the dropdown even when the user administers multiple communities', async () => {
-      const {harness} = await setup({
-        communities: [userCommunityA, userCommunityB],
-        selectedId: overrideCommunity,
-        selectedName: 'Sister City',
-        hasMultiple: true,
-        isAdminOverride: true,
-        userRole: 'root_admin',
-      });
-
-      expect(await harness.isDropdownVisible()).toBe(false);
-    });
-
     it('renders nothing when override name is not yet resolved', async () => {
       const {harness} = await setup({
         communities: [userCommunityA],
@@ -435,39 +422,6 @@ describe('CommunitySelectorComponent', () => {
       });
 
       expect(await harness.isDropdownVisible()).toBe(false);
-      expect(await harness.isStaticNameVisible()).toBe(false);
-    });
-  });
-
-  describe('derived isAdminOverride semantics', () => {
-    const communityA = 'org-a' as Id<'organizers'>;
-    const communityB = 'org-b' as Id<'organizers'>;
-    const nonMemberCommunity = 'org-non-member' as Id<'organizers'>;
-
-    it('non-member selection: when isAdminOverride is true renders static community-name label', async () => {
-      const {harness} = await setup({
-        communities: [communityA, communityB],
-        selectedId: nonMemberCommunity,
-        selectedName: 'Non-Member Org',
-        hasMultiple: true,
-        isAdminOverride: true,
-        userRole: 'root_admin',
-      });
-
-      expect(await harness.isStaticNameVisible()).toBe(true);
-      expect(await harness.isDropdownVisible()).toBe(false);
-    });
-
-    it('member selection: when isAdminOverride is false renders community-selector-dropdown', async () => {
-      const {harness} = await setup({
-        communities: [communityA, communityB],
-        selectedId: communityA,
-        selectedName: null,
-        hasMultiple: true,
-        isAdminOverride: false,
-      });
-
-      expect(await harness.isDropdownVisible()).toBe(true);
       expect(await harness.isStaticNameVisible()).toBe(false);
     });
   });

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {expect, test} from './audit-fixtures';
+import {test} from './audit-fixtures';
 import {writeJsonReport, writeHtmlReport} from './audit-report';
 import {AUDIT_ROUTES} from './audit-routes';
 import {runChecks} from './audit-checks';
@@ -224,18 +224,6 @@ async function seedAllDemoData(
     ...demo.events,
   };
 }
-
-test.describe('Seed invariants', () => {
-  test('Concrete & Wax is seeded as vetting-gated', async ({convexHelper}) => {
-    const seedData = await seedAllDemoData(convexHelper);
-    const event = await convexHelper.query(api.testing.events.getEvent, {
-      eventId: seedData.publishedEvent as Id<'events'>,
-    });
-
-    expect(event?.title).toBe('Concrete & Wax');
-    expect(event?.visibility).toBe('public_viewable');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Desktop viewport

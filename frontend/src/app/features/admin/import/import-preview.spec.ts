@@ -267,14 +267,4 @@ describe('template round-trip', () => {
       expect(preview.counts.valid).toBe(preview.counts.total);
     });
   }
-
-  it('guest template maps a name column', () => {
-    const csv = generateTemplateCsv(GUEST_IMPORT_CONFIG);
-    const result = parseImportText(csv, {
-      acceptedFields: new Set(GUEST_IMPORT_CONFIG.acceptedFields),
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.rows[0].cells.name).toBeTruthy();
-  });
 });

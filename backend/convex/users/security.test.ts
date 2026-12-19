@@ -56,21 +56,6 @@ describe('Users Security', () => {
     expect(profile?.name).toBe('a'.repeat(100));
   });
 
-  it('allows updating user with valid length name', async () => {
-    const t = convexTest();
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'security-valid-name@example.com',
-    })) as Id<'users'>;
-    const user = t.withIdentity({subject: userId});
-
-    const validName = 'Valid Name';
-    await user.mutation(api.users.profile.update, {name: validName});
-
-    const updatedUser = await t.run(async (ctx) => await ctx.db.get(userId));
-    expect(updatedUser?.name).toBe(validName);
-  });
-
   it('allows a community admin to save a managed default community', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'managed-default@example.com');

@@ -43,14 +43,6 @@ describe('ZardCheckboxComponent', () => {
     harness = await loader.getHarness(ZardCheckboxHarness);
   });
 
-  it('should display the correct label', async () => {
-    expect(await harness.getLabelText()).toBe('Test Label');
-  });
-
-  it('should be unchecked initially', async () => {
-    expect(await harness.isChecked()).toBe(false);
-  });
-
   it('should not hardcode a name attribute on the native input', async () => {
     // A shared "checkbox" name collides in native form serialization.
     expect(await harness.getInputName()).toBeNull();

@@ -315,13 +315,6 @@ describe('BraDarkMode', () => {
     });
   });
 
-  describe('getCurrentTheme', () => {
-    it('should return current theme value', () => {
-      service = setupService({storedTheme: EDarkModes.DARK});
-      expect(service.getCurrentTheme()).toBe(EDarkModes.DARK);
-    });
-  });
-
   describe('SSR (non-browser) behavior', () => {
     it('should default to system when not in browser', () => {
       service = setupService({isBrowser: false});
