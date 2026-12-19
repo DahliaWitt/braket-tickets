@@ -1,3 +1,4 @@
+import {fixedPriceTiers} from '../../testing/tier_fixtures';
 import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api, internal} from '../../_generated/api';
@@ -121,7 +122,7 @@ describe('Admin Audit Logging', () => {
     const eventId = await admin.mutation(api.events.management.create, {
       title: 'Audit Test Event',
       date: '2025-01-01T00:00:00.000Z',
-      price: 1000,
+      ticketTiers: fixedPriceTiers(1000),
       totalTickets: 100,
       status: 'draft',
       visibility: 'private',
@@ -643,7 +644,7 @@ describe('admin_audit.listAuditLogs', () => {
     const eventId = await asAdmin.mutation(api.events.management.create, {
       title: 'Warehouse Party',
       date: '2030-06-15T00:00:00.000Z',
-      price: 0,
+      ticketTiers: fixedPriceTiers(0),
       totalTickets: 100,
       status: 'draft',
       visibility: 'private',

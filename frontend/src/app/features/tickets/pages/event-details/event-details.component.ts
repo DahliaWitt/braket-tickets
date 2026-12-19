@@ -272,6 +272,9 @@ export class EventDetailsComponent {
   readonly resaleAvailable = computed(
     () => this.availability()?.resaleAvailable ?? 0,
   );
+  readonly resaleAvailableCapped = computed(
+    () => this.availability()?.resaleAvailableCapped ?? false,
+  );
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );

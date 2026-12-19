@@ -4,12 +4,16 @@ export const PAYMENT_ERROR_CODES = [
   // frontend talking to a backend deployed before that change still maps it.
   'SESSION_RESUME_REQUIRED',
   'SOLD_OUT',
+  'TIER_SOLD_OUT',
+  'TIER_NOT_ON_SALE',
   'ORDER_NOT_OPEN',
   'RESERVATION_EXPIRED',
   'EVENT_UNAVAILABLE',
   'LISTING_UNAVAILABLE',
   'INVALID_STATE',
   'PRICE_MISMATCH',
+  /** The order total exceeds what one card charge can carry. */
+  'ORDER_TOTAL_TOO_HIGH',
   'RATE_LIMITED',
   'ORGANIZER_STRIPE_NOT_CONNECTED',
   'ORGANIZER_STRIPE_CHARGES_DISABLED',

@@ -19,6 +19,7 @@ export type TicketOrderForReporting = Pick<
   | 'kind'
   | 'quantity'
   | 'tier'
+  | 'tierPricingKind'
   | 'amountCents'
   | 'userId'
 >;
@@ -30,6 +31,8 @@ export type EventOrderFinancial = {
   guestSessionId?: Id<'guest_sessions'>;
   kind: Doc<'ticket_orders'>['kind'];
   tier: Doc<'ticket_orders'>['tier'];
+  /** See `ticket_orders.tierPricingKind`; absent on older orders. */
+  tierPricingKind?: Doc<'ticket_orders'>['tierPricingKind'];
   quantity: number;
   capturedAmountCents: number;
   refundedAmountCents: number;
@@ -83,11 +86,10 @@ export function summarizeOrderFinancials(
   const totalProcessorFeeCents = getProcessorFeeCents({
     amount: capturedAmountCents,
   });
-  const lostProcessingFeeCents =
-    calculateLostProcessingFeeCents({
-      refundedAmount: refundedAmountCents,
-      totalAmount: capturedAmountCents,
-    });
+  const lostProcessingFeeCents = calculateLostProcessingFeeCents({
+    refundedAmount: refundedAmountCents,
+    totalAmount: capturedAmountCents,
+  });
   const processorFeeCents =
     refundedAmountCents >= capturedAmountCents
       ? 0
@@ -96,7 +98,8 @@ export function summarizeOrderFinancials(
     0,
     capturedAmountCents - refundedAmountCents,
   );
-  const platformFeeCents = calculateRetainedPlatformFeeCents(retainedGrossCents);
+  const platformFeeCents =
+    calculateRetainedPlatformFeeCents(retainedGrossCents);
   const refundedTicketCount = calculateRefundedTicketCount(
     order.amountCents,
     order.quantity,
@@ -111,6 +114,9 @@ export function summarizeOrderFinancials(
     guestSessionId: order.guestSessionId,
     kind: order.kind,
     tier: order.tier,
+    ...(order.tierPricingKind !== undefined
+      ? {tierPricingKind: order.tierPricingKind}
+      : {}),
     quantity: order.quantity,
     capturedAmountCents,
     refundedAmountCents,

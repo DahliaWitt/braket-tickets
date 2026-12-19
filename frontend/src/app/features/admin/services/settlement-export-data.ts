@@ -10,7 +10,7 @@ export interface RefundTierStats {
 
 export interface SettlementRefundSummary {
   refundedPurchases: SettlementPurchase[];
-  refundsByTier: Partial<Record<SettlementPurchase['tier'], RefundTierStats>>;
+  refundsByTier: Record<string, RefundTierStats>;
   totalRefundedTickets: number;
   hasRefunds: boolean;
 }
@@ -59,7 +59,7 @@ export function summarizeSettlementRefunds(
 ): SettlementRefundSummary {
   const refundedPurchases = purchases.filter(hasPurchaseRefund);
   const refundsByTier = refundedPurchases.reduce<
-    Partial<Record<SettlementPurchase['tier'], RefundTierStats>>
+    Record<string, RefundTierStats>
   >((acc, purchase) => {
     const tier = purchase.tier;
     acc[tier] ??= {quantity: 0, amountCents: 0};
