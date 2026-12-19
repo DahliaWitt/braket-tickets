@@ -405,8 +405,45 @@ export class EventDetailsComponent {
   readonly totalAmount = this.checkoutStore.totalAmount;
 
   readonly lockedTierIdSet = this.checkoutStore.lockedTierIds;
+  /**
+   * The locked tiers once availability for this event and viewer has loaded,
+   * or `null` before then, so tier cards never mark a tier as the buyer's
+   * from missing or stale availability.
+   */
+  readonly loadedLockedTierIds = computed<ReadonlySet<TicketTierId> | null>(
+    () =>
+      this.queries.isLoading() || this.availability() === null
+        ? null
+        : this.lockedTierIdSet(),
+  );
   /** Why only vetted-only tickets are left for this buyer, or `null`. */
   readonly vettedOnlyReason = this.checkoutStore.vettedOnlyReason;
+  /**
+   * Every tier this buyer sees is sold out or stopped and no locked tier is on
+   * sale, even if the server has not reported the event sold out (see
+   * {@link CheckoutStore.nothingLeftReason}).
+   */
+  private readonly nothingLeftReason = this.checkoutStore.nothingLeftReason;
+
+  /**
+   * Sold out for this buyer: the server says so, or nothing they see is
+   * left. Drives the sold-out or sales-ended banner and hides the buy button.
+   */
+  readonly soldOutForViewer = computed(
+    () => this.isSoldOut() || this.nothingLeftReason() !== null,
+  );
+
+  /**
+   * Resale and its alerts open only when the server reports the event sold
+   * out. When only this page's own check found nothing left, the banner
+   * offers neither.
+   */
+  readonly bannerResaleEnabled = computed(
+    () => this.isSoldOut() && this.resaleEnabled(),
+  );
+  readonly bannerResaleAvailable = computed(() =>
+    this.isSoldOut() ? this.resaleAvailable() : 0,
+  );
 
   private readonly hasPurchaseAccess = computed(
     () => this.availability()?.purchaseAccess.allowed ?? false,
@@ -422,11 +459,13 @@ export class EventDetailsComponent {
     if (!evt) return false;
 
     const notSoldOut = !this.isSoldOut();
-    // Nothing the buyer could pick: the tiers left are vetted-only, or every
-    // tier is hidden from them. Resale offers only tiers they can buy.
+    // Nothing the buyer could pick: the tiers left are vetted-only, every
+    // tier is hidden from them, or every tier they see is sold out or
+    // stopped. Resale offers only tiers they can buy.
     const somethingToPick =
       this.isResalePurchase() ||
       (this.vettedOnlyReason() === null &&
+        this.nothingLeftReason() === null &&
         !this.checkoutStore.noTiersVisible());
     return (
       this.hasPurchaseAccess() &&
@@ -439,7 +478,12 @@ export class EventDetailsComponent {
   /** Copy for {@link vettedOnlyReason}, or `null`. */
   readonly vettedOnlyMessage = computed(() => {
     const reason = this.vettedOnlyReason();
-    return reason === null ? null : getVettedOnlyMessage(reason);
+    return reason === null
+      ? null
+      : getVettedOnlyMessage(
+          reason,
+          this.checkoutStore.vettedOnlyRates() ?? undefined,
+        );
   });
 
   /**

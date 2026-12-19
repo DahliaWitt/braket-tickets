@@ -89,11 +89,22 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
               >
             }
             @case ('vetted-only') {
+              <!--
+                Same words as the granted marker; the plain shield, the
+                dashed edge, and the muted card say this one is not theirs.
+                Screen readers get that in words.
+              -->
               <span
                 data-slot="tier-option-vetted-locked"
                 [attr.data-testid]="testIdPrefix() + '-vetted-locked'"
                 class="mt-0.5 flex items-center justify-end gap-1 font-mono text-2xs tracking-wider text-secondary-text uppercase"
-                ><z-icon zType="shield" zSize="sm" />Vetted only</span
+                ><z-icon zType="shield" zSize="sm" /><span
+                  data-slot="tier-option-vetted-label"
+                  >vetted only</span
+                ><span data-slot="tier-option-vetted-sr" class="sr-only"
+                  >, not available to you: this rate is for vetted community
+                  members</span
+                ></span
               >
             }
           }
@@ -101,14 +112,19 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
       </span>
       @if (vettedAccess() === 'granted') {
         <!--
-          A perk the buyer qualifies for. Drawn under the name, apart from the
-          price column, so it never reads as a reason the tier is unavailable.
+          A rate the buyer qualifies for. Drawn under the name, apart from the
+          price column, so it never reads as a reason the rate is unavailable.
         -->
         <span
           data-slot="tier-option-vetted-granted"
           [attr.data-testid]="testIdPrefix() + '-vetted-granted'"
           class="mt-1 flex w-fit items-center gap-1 font-mono text-2xs tracking-wider text-secondary-text uppercase"
-          ><z-icon zType="shield-check" zSize="sm" />Vetted members</span
+          ><z-icon zType="shield-check" zSize="sm" /><span
+            data-slot="tier-option-vetted-label"
+            >vetted only</span
+          ><span data-slot="tier-option-vetted-sr" class="sr-only"
+            >, you qualify for this rate</span
+          ></span
         >
       }
       @if (tier().description) {

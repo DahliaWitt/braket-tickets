@@ -42,6 +42,7 @@ import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {type EventDetail} from '@/core/models/event.types';
 import {getTicketTierVettedAccess} from '@/core/utils/ticket-tier-access';
+import {rateName} from '@/features/tickets/pages/event-details/event-details-copy';
 
 @Component({
   selector: 'app-checkout-sidebar',
@@ -103,8 +104,12 @@ export class CheckoutSidebarComponent {
   readonly soldOutTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   /** Tiers whose sales the organizer stopped, shown as ended and not selectable. */
   readonly salesStoppedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
-  /** Tiers shown as for vetted members only: priced, but not selectable. */
-  readonly lockedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
+  /**
+   * Tiers shown as for vetted members only: priced, but not selectable.
+   * `null` while availability for this event and viewer has not loaded: then
+   * no tier is marked as the buyer's own vetted-only rate.
+   */
+  readonly lockedTierIds = input<ReadonlySet<TicketTierId> | null>(null);
   readonly purchaseBlockedByVetting = input(false);
   /**
    * Set when the only tickets left are for vetted members: replaces the
@@ -304,8 +309,17 @@ export class CheckoutSidebarComponent {
     const tiers = this.lockedOnSaleTiers();
     if (tiers.length === 0) return null;
     return tiers.length === 1
-      ? `${tiers[0].name} is for vetted community members`
+      ? `${rateName(tiers[0].name)} is for vetted community members`
       : 'some rates are for vetted community members';
+  });
+
+  /** The guest email step's hint about locked rates, or `null`. */
+  readonly guestVettedHint = computed(() => {
+    const tiers = this.lockedOnSaleTiers();
+    if (tiers.length === 0) return null;
+    return tiers.length === 1
+      ? `${rateName(tiers[0].name)} is for vetted community members. sign in first if you're vetted.`
+      : "some rates are for vetted community members. sign in first if you're vetted.";
   });
 
   /**

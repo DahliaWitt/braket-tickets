@@ -352,9 +352,64 @@ export class CheckoutStore {
     return 'gone';
   });
 
+  /**
+   * Names for the copy that goes with {@link vettedOnlyReason}: the rates the
+   * buyer could have bought (now gone), and the locked rates still on sale.
+   * `null` whenever {@link vettedOnlyReason} is.
+   */
+  readonly vettedOnlyRates = computed<{
+    readonly goneRateNames: readonly string[];
+    readonly lockedRateNames: readonly string[];
+  } | null>(() => {
+    if (this.vettedOnlyReason() === null) return null;
+    const locked = this.lockedTierIds();
+    const soldOut = this.soldOutTierIds();
+    const stopped = this.salesStoppedTierIds();
+    const tiers = this.ticketTiers();
+    return {
+      goneRateNames: tiers
+        .filter((tier) => !locked.has(tier.id))
+        .map((tier) => tier.name),
+      lockedRateNames: tiers
+        .filter(
+          (tier) =>
+            locked.has(tier.id) &&
+            !soldOut.has(tier.id) &&
+            !stopped.has(tier.id),
+        )
+        .map((tier) => tier.name),
+    };
+  });
+
   /** The buyer can see no tier at all: every one is hidden from them. */
   readonly noTiersVisible = computed(
     () => this.event() !== null && this.ticketTiers().length === 0,
+  );
+
+  /**
+   * Set when the buyer sees tiers but none is left for them, and no locked
+   * tier is on sale either: `sales-ended` when every tier they see is
+   * stopped, else `sold-out`. Covers what the server's event-wide `isSoldOut`
+   * may not, such as the tier open to everyone being stopped while a tier
+   * hidden from this buyer still has stock, so the page never offers a
+   * checkout with nothing to pick. `null` otherwise, including when the
+   * server already reports the event sold out, during a resale purchase, and
+   * while a checkout is open.
+   */
+  readonly nothingLeftReason = computed<'sold-out' | 'sales-ended' | null>(
+    () => {
+      if (this.isResalePurchase() || this.commitment() || this.isSoldOut()) {
+        return null;
+      }
+      const tiers = this.ticketTiers();
+      if (tiers.length === 0 || this.vettedOnlyReason() !== null) return null;
+      const unavailable = this.unavailableTierIds();
+      if (tiers.some((tier) => !unavailable.has(tier.id))) return null;
+      const stopped = this.salesStoppedTierIds();
+      return tiers.every((tier) => stopped.has(tier.id))
+        ? 'sales-ended'
+        : 'sold-out';
+    },
   );
 
   /**
@@ -541,10 +596,10 @@ export class CheckoutStore {
     if (tiers.length === 0) return 'No tickets are on sale';
     const vettedOnly = this.vettedOnlyReason();
     if (vettedOnly === 'all-locked') {
-      return 'These tickets are for vetted members';
+      return 'These rates are for vetted community members';
     }
     if (vettedOnly !== null) {
-      return 'The tickets left are for vetted members';
+      return 'The rates left are for vetted community members';
     }
     const unavailable = this.unavailableTierIds();
     if (!tiers.every((tier) => unavailable.has(tier.id))) {

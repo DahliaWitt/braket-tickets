@@ -23,18 +23,12 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {
   getBuyerPricingSummary,
   getVettedOnlyTicketTierIds,
+  NOTHING_TO_BUY_PRICING_KINDS,
   type BuyerPricingInput,
-  type BuyerPricingKind,
 } from '@shared/pricing/pricing-summary';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 import {outlineMonoCta} from '@/features/shared/outline-cta';
-
-/** Price summaries that mean this viewer has no tier to buy. */
-const NOTHING_TO_BUY_KINDS: ReadonlySet<BuyerPricingKind> = new Set([
-  'vetted_only',
-  'none_on_sale',
-]);
 
 @Component({
   selector: 'app-dashboard',
@@ -318,7 +312,7 @@ export class DashboardComponent {
    * View Model for Dashboard Events.
    * Pre-calculates whether each event is purchasable: backend purchase access
    * granted, not sold out, sales active, per-user ticket limit not hit, and
-   * some tier this viewer can buy (not every one vetted-only or hidden).
+   * some tier this viewer may buy: not every tier is vetted-only or hidden.
    */
   readonly dashboardEvents = computed(() => {
     const events = this.rawEvents();
@@ -335,7 +329,7 @@ export class DashboardComponent {
         availability.ticketSalesStatus !== 'paused' &&
         availability.ticketSalesStatus !== 'ended' &&
         !isLimitReached &&
-        !NOTHING_TO_BUY_KINDS.has(this.priceSummary(event).kind);
+        !NOTHING_TO_BUY_PRICING_KINDS.has(this.priceSummary(event).kind);
 
       return {...event, canPurchase};
     });
@@ -351,9 +345,9 @@ export class DashboardComponent {
 
   /**
    * Price headline, skipping tiers the batch availability says are sold out
-   * or locked to this viewer. Until availability arrives, every tier narrower
-   * than its event counts as locked, so no card advertises a price the
-   * viewer might not be able to pay.
+   * or locked to this viewer. Until availability arrives, vetted-only tiers on
+   * a `public` event count as locked, so no card advertises a price the
+   * viewer might not be able to pay; publicly viewable events price as before.
    */
   priceSummary(
     event: BuyerPricingInput & {

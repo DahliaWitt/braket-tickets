@@ -221,12 +221,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     );
   }
 
-  /** Whether the tier shows "Vetted only": visible, priced, not buyable. */
+  /** Whether the tier shows the locked "vetted only": visible, priced, not buyable. */
   async isTierVettedLocked(tierId: string): Promise<boolean> {
     return (await this.tierPart(tierId, 'vetted-locked')) !== null;
   }
 
-  /** Whether the tier carries the vetted-members marker. */
+  /** Whether the tier carries the "vetted only" marker the buyer qualifies for. */
   async isTierVettedGranted(tierId: string): Promise<boolean> {
     return (await this.tierPart(tierId, 'vetted-granted')) !== null;
   }
@@ -286,6 +286,45 @@ export class CheckoutSidebarHarness extends ComponentHarness {
       (await this.locatorForOptional(
         '[data-testid="guest-sidebar-vetted-hint"]',
       )()) !== null
+    );
+  }
+
+  async getGuestVettedHintText(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="guest-sidebar-vetted-hint"]',
+    )();
+    return el ? (await el.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
+  /**
+   * Whether every vetting next step (sign in or apply) is an outline button
+   * at least 36px tall, over the 24px minimum target. False when none shows.
+   */
+  async areVettingStepsButtons(): Promise<boolean> {
+    const steps = await this.locatorForAll(
+      '[data-testid="checkout-vetting-sign-in"], [data-testid="checkout-apply-for-vetting"]',
+    )();
+    if (steps.length === 0) return false;
+    for (const step of steps) {
+      if (
+        !(await step.matchesSelector('a[z-button]')) ||
+        !(await step.hasClass('h-9'))
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether the locked-rates note has the dashed edge that reads in both themes. */
+  async hasLockedTiersNoteStrongEdge(): Promise<boolean> {
+    const el = await this.locatorForOptional(
+      '[data-testid="checkout-locked-tiers-note"]',
+    )();
+    return (
+      el !== null &&
+      (await el.hasClass('border-dashed')) &&
+      (await el.hasClass('border-muted-foreground/60'))
     );
   }
 

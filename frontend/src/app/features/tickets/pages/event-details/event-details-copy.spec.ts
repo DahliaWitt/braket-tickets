@@ -37,18 +37,57 @@ describe('getContactDialogDescription', () => {
 });
 
 describe('getVettedOnlyMessage', () => {
-  it('says why only vetted-only tickets are left, in lowercase brand voice', () => {
+  it('says why only vetted-only rates are left, in lowercase brand voice', () => {
     expect(getVettedOnlyMessage('all-locked')).toBe(
-      'tickets for this event are for vetted community members',
+      'the rates for this event are for vetted community members',
     );
     expect(getVettedOnlyMessage('sold-out')).toBe(
-      'open tickets are sold out — the ones left are for vetted community members',
+      'the other rates are sold out; the ones left are for vetted community members',
     );
     expect(getVettedOnlyMessage('sales-ended')).toBe(
-      'open ticket sales have ended — the ones left are for vetted community members',
+      'the other rates are no longer on sale; the ones left are for vetted community members',
     );
     expect(getVettedOnlyMessage('gone')).toBe(
-      'open tickets are gone — the ones left are for vetted community members',
+      'the other rates are sold out or no longer on sale; the ones left are for vetted community members',
     );
+  });
+
+  it('names a single rate as "the {Name} rate"', () => {
+    expect(
+      getVettedOnlyMessage('all-locked', {
+        goneRateNames: [],
+        lockedRateNames: ['Members'],
+      }),
+    ).toBe('the Members rate is for vetted community members');
+    expect(
+      getVettedOnlyMessage('sold-out', {
+        goneRateNames: ['Open'],
+        lockedRateNames: ['Members'],
+      }),
+    ).toBe(
+      'the Open rate is sold out; the Members rate is still on sale for vetted community members',
+    );
+    expect(
+      getVettedOnlyMessage('sales-ended', {
+        goneRateNames: ['Open', 'Door'],
+        lockedRateNames: ['Members'],
+      }),
+    ).toBe(
+      'the other rates are no longer on sale; the Members rate is still on sale for vetted community members',
+    );
+  });
+
+  it('never calls unrestricted tiers "open tickets"', () => {
+    for (const reason of [
+      'all-locked',
+      'sold-out',
+      'sales-ended',
+      'gone',
+    ] as const) {
+      expect(getVettedOnlyMessage(reason)).not.toMatch(/open tickets?/i);
+      expect(getVettedOnlyMessage(reason)).toBe(
+        getVettedOnlyMessage(reason).toLowerCase(),
+      );
+    }
   });
 });

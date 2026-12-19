@@ -294,6 +294,67 @@ describe('LandingComponent', () => {
       expect(eventsText).toContain('No tickets on sale');
       expect(eventsText).not.toContain('$0');
     });
+
+    // With no locked tier on sale, the card prices as before tier
+    // visibility: a stopped tier keeps its price headline.
+    it('keeps the price when the only tier a visitor sees is stopped', async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-stopped',
+          title: 'Stopped Night',
+          visibility: 'public',
+          ticketTiers: [
+            {
+              id: 'door',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 2500},
+              salesStopped: true,
+            },
+          ],
+        }),
+      ];
+
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('$25');
+      expect(eventsText).not.toContain('Sales ended');
+    });
+
+    // A publicly viewable event already needs vetting to buy, so its card
+    // prices exactly as before tier visibility: no tier is singled out.
+    it('prices a publicly viewable event as before for a signed-in visitor', async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-viewable-tiers',
+          title: 'Viewable Tiers Night',
+          visibility: 'public_viewable',
+          ticketTiers: [
+            {
+              id: 'members',
+              name: 'Members',
+              pricing: {kind: 'fixed', priceCents: 500},
+              visibility: 'private',
+            },
+            {
+              id: 'door',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 2500},
+            },
+          ],
+        }),
+      ];
+
+      const base = await configure([], events);
+      base.authServiceSpy.isAuthenticated.set(true);
+      await base.fixture.whenStable();
+      const landingHarness = await TestbedHarnessEnvironment.harnessForFixture(
+        base.fixture,
+        LandingComponentHarness,
+      );
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('$5');
+      expect(eventsText).not.toContain('Vetted only');
+    });
   });
 
   // -----------------------------------------------------------------------

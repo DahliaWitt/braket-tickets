@@ -1317,7 +1317,13 @@ describe('CheckoutStore', () => {
       lockedTierIds.set(['members']);
       expect(store.selectedTier()).toBeNull();
       expect(store.vettedOnlyReason()).toBe('all-locked');
-      expect(store.amountError()).toBe('These tickets are for vetted members');
+      expect(store.amountError()).toBe(
+        'These rates are for vetted community members',
+      );
+      expect(store.vettedOnlyRates()).toEqual({
+        goneRateNames: [],
+        lockedRateNames: ['Members'],
+      });
     });
 
     it('says the open tiers sold out when only locked ones are left', () => {
@@ -1326,8 +1332,13 @@ describe('CheckoutStore', () => {
       expect(store.selectedTier()).toBeNull();
       expect(store.vettedOnlyReason()).toBe('sold-out');
       expect(store.amountError()).toBe(
-        'The tickets left are for vetted members',
+        'The rates left are for vetted community members',
       );
+      expect(store.vettedOnlyRates()).toEqual({
+        goneRateNames: ['Regular', 'Supporter'],
+        lockedRateNames: ['Members'],
+      });
+      expect(store.nothingLeftReason()).toBeNull();
     });
 
     it('says open sales ended when the open tiers are stopped', () => {
@@ -1359,7 +1370,58 @@ describe('CheckoutStore', () => {
       lockedTierIds.set(['members']);
       soldOutTierIds.set(['regular', 'supporter', 'members']);
       expect(store.vettedOnlyReason()).toBeNull();
+      expect(store.vettedOnlyRates()).toBeNull();
       expect(store.amountError()).toBe('Every tier is sold out');
+      expect(store.nothingLeftReason()).toBe('sold-out');
+    });
+
+    // The server may still call the event on sale (a hidden tier has stock),
+    // but nothing this buyer sees is left: the page must not offer checkout.
+    it('finds nothing left when every visible tier is stopped and none is locked', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {...REGULAR, salesStopped: true},
+            {...SUPPORTER, salesStopped: true},
+          ],
+        }),
+      );
+      expect(store.isSoldOut()).toBe(false);
+      expect(store.nothingLeftReason()).toBe('sales-ended');
+      expect(store.vettedOnlyReason()).toBeNull();
+      expect(store.selectedTier()).toBeNull();
+    });
+
+    it('finds nothing left when visible tiers are sold out or stopped', () => {
+      soldOutTierIds.set(['regular', 'members']);
+      event.set(
+        stubEvent({
+          ticketTiers: [MEMBERS, REGULAR, {...SUPPORTER, salesStopped: true}],
+        }),
+      );
+      expect(store.nothingLeftReason()).toBe('sold-out');
+    });
+
+    it('finds something left while one visible tier can be bought', () => {
+      soldOutTierIds.set(['regular']);
+      expect(store.nothingLeftReason()).toBeNull();
+    });
+
+    it('leaves nothing-left to the server once it reports the event sold out', () => {
+      soldOutTierIds.set(['regular', 'supporter', 'members']);
+      isSoldOut.set(true);
+      expect(store.nothingLeftReason()).toBeNull();
+    });
+
+    it('does not report nothing left while a checkout is open', () => {
+      store.beginSessionCreation();
+      soldOutTierIds.set(['regular', 'supporter', 'members']);
+      expect(store.nothingLeftReason()).toBeNull();
+    });
+
+    it('does not report nothing left when no tier is visible', () => {
+      event.set(stubEvent({ticketTiers: []}));
+      expect(store.nothingLeftReason()).toBeNull();
     });
 
     it('offers no vetted path once the event is sold out', () => {

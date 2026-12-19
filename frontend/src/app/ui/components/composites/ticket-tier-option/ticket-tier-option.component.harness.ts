@@ -93,23 +93,73 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     );
   }
 
-  /** Shows the "Vetted only" lock: the viewer may see but not buy the tier. */
+  private async nestedText(
+    parent: string,
+    child: string,
+  ): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      `[data-slot="${parent}"] [data-slot="${child}"]`,
+    )();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Shows the locked marker: the viewer may see but not buy the tier. */
   async isVettedLocked(): Promise<boolean> {
     return (await this.optionalText('tier-option-vetted-locked')) !== null;
   }
 
-  /** Shows the vetted-members marker on a tier the viewer qualifies for. */
+  /** Visible words of the locked marker ("vetted only"), or null. */
+  async getVettedLockedText(): Promise<string | null> {
+    return this.nestedText(
+      'tier-option-vetted-locked',
+      'tier-option-vetted-label',
+    );
+  }
+
+  /** What a screen reader hears after the locked marker's visible words. */
+  async getVettedLockedScreenReaderText(): Promise<string | null> {
+    return this.nestedText(
+      'tier-option-vetted-locked',
+      'tier-option-vetted-sr',
+    );
+  }
+
+  /** Shows the marker on a vetted-only tier the viewer qualifies for. */
   async isVettedGranted(): Promise<boolean> {
     return (await this.optionalText('tier-option-vetted-granted')) !== null;
   }
 
+  /** Visible words of the granted marker ("vetted only"), or null. */
   async getVettedGrantedText(): Promise<string | null> {
-    return this.optionalText('tier-option-vetted-granted');
+    return this.nestedText(
+      'tier-option-vetted-granted',
+      'tier-option-vetted-label',
+    );
+  }
+
+  /** What a screen reader hears after the granted marker's visible words. */
+  async getVettedGrantedScreenReaderText(): Promise<string | null> {
+    return this.nestedText(
+      'tier-option-vetted-granted',
+      'tier-option-vetted-sr',
+    );
   }
 
   /** Whether the card edge is dashed (locked tiers). */
   async hasDashedBorder(): Promise<boolean> {
     return (await this.host()).hasClass('border-dashed');
+  }
+
+  /**
+   * Whether the card edge uses the stronger neutral that stays visible on the
+   * dark background (locked tiers), rather than the faint `border-border`.
+   */
+  async hasStrongEdge(): Promise<boolean> {
+    const host = await this.host();
+    return (
+      (await host.hasClass('border-muted-foreground/60')) &&
+      !(await host.hasClass('border-border'))
+    );
   }
 
   /** The button's accessible name as text content (name, price, and status). */
@@ -139,12 +189,12 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     return (await this.optionalText('tier-option-sales-stopped')) !== null;
   }
 
-  /** "Sold Out", "Sales ended", "Vetted only", or null when the tier can be picked. */
+  /** "Sold Out", "Sales ended", "vetted only", or null when the tier can be picked. */
   async getUnavailableText(): Promise<string | null> {
     return (
       (await this.optionalText('tier-option-sales-stopped')) ??
       (await this.optionalText('tier-option-sold-out')) ??
-      (await this.optionalText('tier-option-vetted-locked'))
+      (await this.getVettedLockedText())
     );
   }
 

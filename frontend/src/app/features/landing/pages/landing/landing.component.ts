@@ -176,10 +176,12 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
                       @if (event.location) {
                         <span> · {{ event.location }}</span>
                       }
-                      ·
-                      {{ priceSummary(event).primaryText }}
-                      ·
-                      <span class="text-primary">View Event →</span>
+                      <span class="whitespace-nowrap"
+                        >· {{ priceSummary(event).primaryText }}</span
+                      >
+                      <span class="whitespace-nowrap"
+                        >· <span class="text-primary">View Event →</span></span
+                      >
                     </p>
                     @if (event.description) {
                       <p
@@ -323,8 +325,9 @@ export class LandingComponent {
 
   /**
    * Price headline for a card. The public list carries no per-viewer
-   * availability, so every tier narrower than its event counts as locked:
-   * the card never advertises a price this viewer might not be able to pay.
+   * availability, so on a `public` event every vetted-only tier counts as
+   * locked: the card never advertises a price this viewer might not be able
+   * to pay. Publicly viewable events single out no tier and price as before.
    */
   priceSummary(event: PublicEventCard) {
     return getBuyerPricingSummary({

@@ -44,7 +44,7 @@ describe('extractPaymentErrorMessage', () => {
     });
 
     expect(extractPaymentErrorMessage(err)).toBe(
-      'That tier is for vetted community members. Choose another tier.',
+      'That rate is for vetted community members. Choose another rate.',
     );
   });
 

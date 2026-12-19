@@ -1309,6 +1309,77 @@ describe('DashboardComponent', () => {
       );
       expect(await harness.hasGetTicketsCta()).toBe(false);
     });
+
+    // With no locked tier on sale, the summary follows the rules from before
+    // tier visibility: a stopped tier keeps its price, marked sales ended.
+    it('keeps the price, marked sales ended, when the only visible tier is stopped', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: [{...membersTiers[1], salesStopped: true}],
+      } as never as UpcomingEvent;
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        applicationStatus: 'approved',
+        eventAvailability: purchaseAccessFor([event]),
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event)).toMatchObject({
+        primaryText: '$35',
+        secondaryText: 'sales ended',
+      });
+    });
+
+    // The card's sold-out state comes from the per-viewer `isSoldOut`, not
+    // from the price summary, which keeps the first on-sale tier's price.
+    it('offers no Get Tickets when availability says the visible tiers are sold out', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public',
+        ticketTiers: [membersTiers[1]],
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        applicationStatus: 'approved',
+        eventAvailability: {
+          [event._id]: {
+            ...availability[event._id],
+            isSoldOut: true,
+            soldOutTierIds: ['door'],
+          },
+        },
+      });
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        '$35',
+      );
+      expect(await harness.hasGetTicketsCta()).toBe(false);
+      expect(await harness.getViewEventHrefs()).toEqual(['/events/1']);
+    });
+
+    // A publicly viewable event already needs vetting to buy, so its card
+    // prices exactly as it did before tier visibility existed.
+    it('prices a publicly viewable event as before while availability is loading', async () => {
+      const event = {
+        ...mockEvent,
+        visibility: 'public_viewable',
+        ticketTiers: [
+          {...membersTiers[0], visibility: 'private' as const},
+          membersTiers[1],
+        ],
+      } as never as UpcomingEvent;
+      setup({approvals: mockApprovals, events: [event]});
+      await createComponent();
+
+      expect(fixture.componentInstance.priceSummary(event).primaryText).toBe(
+        '$10',
+      );
+    });
   });
 
   describe('loading state', () => {
