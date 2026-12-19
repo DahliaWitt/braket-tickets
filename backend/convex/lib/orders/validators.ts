@@ -6,7 +6,8 @@ import {
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
-  tierValidator,
+  ticketTierIdValidator,
+  ticketTierPricingKindValidator,
 } from '../../lib/validators/ticketing';
 
 export type CheckoutThemeMode = 'light' | 'dark';
@@ -27,7 +28,8 @@ export const ticketOrderDocFields = {
   kind: ticketOrderKindValidator,
   resaleListingId: v.optional(v.id('resale_listings')),
   quantity: v.number(),
-  tier: tierValidator,
+  tier: ticketTierIdValidator,
+  tierPricingKind: v.optional(ticketTierPricingKindValidator),
   amountCents: v.number(),
   currency: v.literal('USD'),
   state: ticketOrderStateValidator,
@@ -62,6 +64,15 @@ export const eventInventoryDocValidator = v.object({
   eventId: v.id('events'),
   soldCount: v.number(),
   heldCount: v.number(),
+  tierCounts: v.optional(
+    v.record(
+      v.string(),
+      v.object({
+        soldCount: v.number(),
+        heldCount: v.number(),
+      }),
+    ),
+  ),
 });
 
 export const orderFinancialEventDocValidator = v.object({
@@ -120,7 +131,7 @@ export const ticketOrderSummaryValidator = v.object({
   kind: ticketOrderKindValidator,
   state: ticketOrderStateValidator,
   quantity: v.number(),
-  tier: tierValidator,
+  tier: ticketTierIdValidator,
   amountCents: v.number(),
   expiresAt: v.number(),
   completedAt: v.optional(v.number()),

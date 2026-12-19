@@ -29,8 +29,9 @@ export type EventTicketSalesStatus = 'active' | 'paused' | 'ended' | null;
         <z-icon zType="repeat" />
         <div>
           <span class="font-display tracking-wide"
-            >{{ resaleAvailable() }} Resale Ticket{{
-              resaleAvailable() > 1 ? 's' : ''
+            >{{ resaleAvailable()
+            }}{{ resaleAvailableCapped() ? '+' : '' }} Resale Ticket{{
+              resaleAvailable() > 1 || resaleAvailableCapped() ? 's' : ''
             }}
             Available</span
           >
@@ -155,6 +156,7 @@ export class EventTicketStatusComponent {
   readonly isSoldOut = input.required<boolean>();
   readonly resaleEnabled = input.required<boolean>();
   readonly resaleAvailable = input.required<number>();
+  readonly resaleAvailableCapped = input(false);
   readonly canSeeResale = input.required<boolean>();
   readonly isSubscribedToResale = input.required<boolean>();
   readonly isSubscribing = input.required<boolean>();

@@ -37,7 +37,7 @@ We're a queer collective in San Francisco who built this because nothing else fi
 ## What it does
 
 - **Community vetting**: multi-step application flow with admin review, referral tracing, and trust networks between organizer communities
-- **Event management**: create events with ticket tiers (including sliding-scale and NOTAFLOF (no one turned away for lack of funds)), and capacity limits. Events can be public or members-only.
+- **Event management**: create events with organizer-defined ticket tiers (fixed price or a pay-what-you-choose range, such as sliding-scale and NOTAFLOF (no one turned away for lack of funds), each with an optional ticket limit), and capacity limits. Events can be public or members-only.
 - **Payments**: Stripe Connect handles processing. Each organizer connects their own Stripe account. The platform never touches card data.
 - **Digital tickets**: QR code tickets with real-time validation at the door
 - **Resale and transfers**: when an event sells out, ticket holders can resell or transfer. Buyers can subscribe to resale notifications.

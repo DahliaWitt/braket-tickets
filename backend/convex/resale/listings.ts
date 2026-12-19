@@ -10,14 +10,18 @@ import {internal} from '../_generated/api';
 import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {isPlatformAdmin, loadEventOrThrow} from '../lib/access';
 import {hasEventEnded} from '../lib/timezone';
+import {getTicketTierMaxCents} from '@shared/domain/ticket-tier';
 import {rateLimiter} from '../lib/rate_limits';
-import {findMatchingInQuery} from '../lib/query_scan';
+import {findEventTicketTier} from '../lib/events/ticket_tiers';
+import {
+  MIN_STRIPE_CHARGE_CENTS,
+  isTierResalePayable,
+} from '../lib/payments/pricing';
 import {getGroupedResaleListingsByEvent} from '../lib/resale/read_models';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
   buildNewListingStatusFields,
-  isActiveResaleListingStatus,
 } from '../lib/resale_listing_transitions';
 import {isValidTicketStatus} from '../lib/validators/ticketing';
 import {cleanupStaleResaleListingsState} from '../lib/resale/cleanup';
@@ -29,6 +33,8 @@ import {
 import {
   handleSellerRefundCompletionState,
   processSellerRefundState,
+  reconcileCompletedSellerRefundState,
+  retryFailedSellerRefundState,
 } from '../lib/resale/settlement';
 import {
   resaleListingListValidator,
@@ -65,6 +71,11 @@ export const listTicketForResale = mutation({
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
 
+    await rateLimiter.limit(ctx, 'resaleListTicket', {
+      key: userId,
+      throws: true,
+    });
+
     const ticket = await ctx.db.get('tickets', args.ticketId);
     if (!ticket) throwNotFound('Ticket');
     if (ticket.userId !== userId)
@@ -82,15 +93,34 @@ export const listTicketForResale = mutation({
     // Check the event hasn't ended (honors endDate for overnight events)
     if (hasEventEnded(event)) throwInvalidState('Event has already occurred');
 
-    // Check for existing active listing (listed or pending)
-    const existingListing = await findMatchingInQuery(
+    const tier = findEventTicketTier(event, ticket.tier);
+    if (!tier) {
+      throwInvalidState('This ticket tier is no longer available for resale');
+    }
+    if (!isTierResalePayable(tier)) {
+      throwInvalidState(
+        getTicketTierMaxCents(tier.pricing) === 0
+          ? 'Free tickets cannot be listed for resale'
+          : `Tickets below the $${(MIN_STRIPE_CHARGE_CENTS / 100).toFixed(2)} minimum cannot be listed for resale`,
+      );
+    }
+
+    // Check for existing active listing (listed or pending) in O(1) via index.
+    const [existingListed, existingPending] = await Promise.all([
       ctx.db
         .query('resale_listings')
-        .withIndex('by_ticket', (q) => q.eq('ticketId', args.ticketId)),
-      (listing) => isActiveResaleListingStatus(listing.status),
-      100,
-    );
-    if (existingListing)
+        .withIndex('by_ticket_status', (q) =>
+          q.eq('ticketId', args.ticketId).eq('status', 'listed'),
+        )
+        .first(),
+      ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket_status', (q) =>
+          q.eq('ticketId', args.ticketId).eq('status', 'pending'),
+        )
+        .first(),
+    ]);
+    if (existingListed || existingPending)
       throwConflict('This ticket is already listed for resale');
 
     const listingId = await ctx.db.insert('resale_listings', {
@@ -128,6 +158,11 @@ export const cancelResaleListing = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
+
+    await rateLimiter.limit(ctx, 'resaleCancelListing', {
+      key: userId,
+      throws: true,
+    });
 
     const listing = await ctx.db.get('resale_listings', args.listingId);
     if (!listing) throwNotFound('Listing');
@@ -250,6 +285,40 @@ export const onSellerRefundComplete = stripePool.defineOnComplete<
   handler: async (ctx, args) => {
     await handleSellerRefundCompletionState(ctx, args);
   },
+});
+
+/**
+ * Operator recovery mutation: re-enqueues a completed resale listing whose
+ * seller refund moved to `failed` after retries were exhausted. Reuses the
+ * original deterministic Stripe idempotency key so Stripe cannot double-refund.
+ *
+ * @internal - Run by operators after reconciling Stripe refund state
+ */
+export const retryFailedSellerRefund = internalMutation({
+  args: {listingId: v.id('resale_listings')},
+  returns: v.null(),
+  handler: async (ctx, args) =>
+    await retryFailedSellerRefundState(ctx, {listingId: args.listingId}),
+});
+
+/**
+ * Operator reconciliation mutation: records an already-issued Stripe refund
+ * against the seller's order ledger and marks a `failed` resale listing's
+ * `sellerRefundState` as `completed` without calling Stripe.
+ *
+ * @internal - Run by operators when Stripe confirms the refund already settled
+ */
+export const reconcileCompletedSellerRefund = internalMutation({
+  args: {
+    listingId: v.id('resale_listings'),
+    stripeRefundId: v.string(),
+    processorFeeCents: v.optional(v.number()),
+    platformFeeCents: v.optional(v.number()),
+    connectedAccountNetCents: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) =>
+    await reconcileCompletedSellerRefundState(ctx, args),
 });
 
 /**

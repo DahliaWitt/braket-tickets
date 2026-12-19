@@ -9,10 +9,36 @@ import {
   assertValidListingTransition,
   buildReopenPatch,
 } from '../../lib/resale_listing_transitions';
-import {isRefundedTicketStatus} from '../../lib/validators/ticketing';
+import {
+  isRefundedTicketStatus,
+  isValidTicketStatus,
+} from '../../lib/validators/ticketing';
 
 type QueryableDb = Pick<QueryCtx['db'], 'query'>;
 type ReopenableDb = Pick<MutationCtx['db'], 'patch' | 'get'>;
+
+/**
+ * How many `listed` listings, oldest first, a resale checkout looks through
+ * for one it can sell. Anything that reports which resale tickets a buyer can
+ * get reads the same window, so it never promises a ticket checkout misses.
+ */
+export const RESALE_LISTING_SCAN_LIMIT = 50;
+
+/**
+ * Whether a `listed` listing's ticket can still be sold on resale: it exists,
+ * belongs to the event and to the seller, and is still valid.
+ */
+export function isSellableResaleTicket(
+  listing: Pick<Doc<'resale_listings'>, 'eventId' | 'sellerId'>,
+  sellerTicket: Doc<'tickets'> | null,
+): sellerTicket is Doc<'tickets'> {
+  return (
+    sellerTicket !== null &&
+    sellerTicket.eventId === listing.eventId &&
+    sellerTicket.userId === listing.sellerId &&
+    isValidTicketStatus(sellerTicket.status)
+  );
+}
 
 export async function findFirstListedResaleForBuyer(
   db: QueryableDb,
@@ -69,6 +95,10 @@ export function calculateResaleSellerSettlement(
   > | null,
   sellerOriginalProcessorFeeCents: number | undefined,
   resaleFeePct: number | undefined,
+  caps?: {
+    remainingRefundableCents?: number;
+    buyerPaidAmountCents?: number;
+  },
 ): {
   sellerPaidAmount: number;
   resaleFeeCents: number;
@@ -85,9 +115,20 @@ export function calculateResaleSellerSettlement(
   }
 
   const sellerQuantity = Math.max(sellerOrder.quantity, 1);
-  const sellerPaidAmount = calculatePerTicketRefundAmount(
+  const rawSellerPaid = calculatePerTicketRefundAmount(
     sellerOrder.amountCents,
     sellerQuantity,
+  );
+  // Cap against both the remaining unrefunded balance on the seller's order
+  // (preventing multi-ticket rounding overflow) and what the resale buyer paid
+  // (preventing organizer drain on range or repriced tiers).
+  const sellerPaidAmount = Math.max(
+    0,
+    Math.min(
+      rawSellerPaid,
+      caps?.remainingRefundableCents ?? rawSellerPaid,
+      caps?.buyerPaidAmountCents ?? rawSellerPaid,
+    ),
   );
   const resaleFeeCents = Math.round(
     sellerPaidAmount * ((resaleFeePct ?? 0) / 100),
@@ -96,7 +137,7 @@ export function calculateResaleSellerSettlement(
   return {
     sellerPaidAmount,
     resaleFeeCents,
-    sellerRefundAmount: sellerPaidAmount - resaleFeeCents,
+    sellerRefundAmount: Math.max(0, sellerPaidAmount - resaleFeeCents),
     lostProcessingFeeCents: calculateLostProcessingFeeCents({
       refundedAmount: sellerPaidAmount,
       totalAmount: sellerOrder.amountCents,

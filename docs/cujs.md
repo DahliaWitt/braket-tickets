@@ -302,9 +302,9 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Path**
 
 1. The user lands on the dashboard at `/`. The dashboard is the canonical discovery surface for vetted members and shows the events visible to them across every community they belong to (and every community trusted by those communities). Alternative entry: `/events` (filtered by community) or a direct event link from email.
-2. User opens an event. The page shows the event's availability state. If sales are paused, ended, or sold out, the purchase action is disabled and the user sees a banner explaining why.
-3. User picks a tier. Tiers are Regular, NOTAFLOF (sliding scale at or above a minimum), and Supporter (priced higher to support the community).
-4. User clicks Buy. The system opens a ticket order, reserving inventory.
+2. User opens an event. The page shows the event's availability state. If sales are paused, ended, or sold out, the purchase action is disabled and the user sees a banner explaining why. When the organizer stopped every tier, the banner says sales ended rather than sold out.
+3. User picks a tier. Tiers are defined per event by the organizer. Each is either a fixed price or a range the user picks an amount in (for example a pay-what-you-can community tier, or a supporter tier with a minimum and no maximum). The amount starts at the organizer's default for that range, or at its minimum when the organizer set no default. No ticket costs more than $10,000, including in a range with no maximum. A range's slider reads out dollar amounts, lands on whole dollars even when the minimum has cents, and on a range with no maximum reaches far enough for the default and any amount the user typed. A tier that has reached its own ticket limit shows as sold out while the other tiers stay on sale. A tier whose sales the organizer stopped stays visible but cannot be picked; a checkout already open for it when sales stopped still completes.
+4. User clicks Buy. The system opens a ticket order at the price shown, reserving inventory. That price is the one charged. If the organizer edits the tier while the checkout is open, the checkout keeps showing and charging the price it started with, and the edit applies to checkouts started afterward. While the checkout is open, the user's tier does not switch to sold out or sales ended, even when the user's own reservation is what sold it out.
 5. Stripe Embedded Checkout mounts in the page. User pays without leaving.
 6. On completion, the order is finalized, the ticket is issued, and the user sees a confirmation. A confirmation email with a PDF ticket is sent.
 7. User can view the ticket and QR at `/tickets`.
@@ -312,8 +312,12 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 **Failure modes**
 
 - Inventory ran out between page load and order open: order returns sold-out, user sees the updated state.
+- Organizer stopped the tier's sales between page load and order open: order open fails with `TIER_NOT_ON_SALE`.
+- Order total above $999,999.99, the most one Stripe charge can carry: order open fails with `ORDER_TOTAL_TOO_HIGH`.
 - Payment declined: order is released, inventory is freed, user can retry.
 - User abandons mid-checkout: order expires on a timeout. Inventory is freed.
+- User closes checkout without paying: their reservation keeps holding tickets until it expires, but not against them. Their tier stays selectable, and opening checkout again reuses or replaces the reservation. Closing while the checkout is still being set up drops that setup, so it cannot reopen checkout locked.
+- Organizer has not finished payment setup: paid checkout is unavailable. If the selected tier is a range that starts at $0, the user can set the amount to $0 and claim a free ticket (see 3.4).
 - Stripe webhook is delayed: confirmation page polls; meanwhile the email and ticket appear once the webhook settles.
 
 **Code anchors**
@@ -379,7 +383,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 
 ### 3.4 Claim a free ticket
 
-**Who**: members or guests, on events that allow zero-priced tiers (a NOTAFLOF tier with a $0 minimum, or any other free configuration).
+**Who**: members or guests, on events with a tier that can cost nothing (a fixed price of $0, or a range tier with a $0 minimum).
 **Criticality**: revenue-adjacent. Free tickets do not produce revenue but they do consume inventory and produce attendance, both of which matter operationally.
 **Entry points**: `/events/:id`.
 **Successful outcome**: the user has a ticket without paying. Stripe is not involved.
@@ -395,6 +399,7 @@ This is the most critical journey on the platform. If buying a ticket breaks, th
 
 - User has already hit `maxTicketsPerUser` for this event: claim refused.
 - Tier price is non-zero: the free-claim path is not offered; the user goes through normal paid checkout instead.
+- Resale purchase at $0: not offered. The server has no free resale path, so checkout asks for an amount above $0 (or says a free tier is not sold on resale).
 - Guest terms are not accepted: the claim action stays disabled and the backend rejects a forged unaccepted request.
 
 **Code anchors**
@@ -494,7 +499,7 @@ Resale is how buyers get into sold-out events and how sellers recoup costs when 
 **Path**
 
 1. Buyer opens a sold-out event page with at least one queued listing.
-2. Buyer clicks "Buy resale ticket." The system assigns the oldest queued listing that is not the buyer's own. Listing transitions to pending.
+2. Buyer picks a tier and clicks "Buy resale ticket." Checkout preselects a tier that has a listed ticket from another seller and marks the rest unavailable. The system assigns the oldest queued listing of that tier that is not the buyer's own. Listing transitions to pending.
 3. Stripe Embedded Checkout mounts. Buyer completes payment.
 4. The new ticket is issued to the buyer. The seller's original ticket is marked transferred. The listing is marked completed. The seller's refund is processed.
 5. Buyer can view the new ticket on `/tickets`.
@@ -503,6 +508,7 @@ Resale is how buyers get into sold-out events and how sellers recoup costs when 
 
 - Buyer abandons checkout: a stale-listing cron reverts the listing to `listed` and it re-enters the queue.
 - Buyer attempts to buy their own listing: blocked at assignment.
+- Buyer is a guest: resale is for signed-in buyers only. Guests see the event as sold out and are never sent through guest checkout for a resale ticket.
 - Multiple buyers race for the same listing: the listing transitions to `pending` on assignment, which is what serializes access. The exact race semantics depend on Convex transaction isolation; verify in code if you need a strong guarantee.
 
 **Code anchors**
@@ -658,8 +664,8 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 
 1. Admin opens the event editor.
 2. Admin uploads a flyer (4:5 or 1:1).
-3. Admin fills in title, start date/time, an optional end date/time, location, base price, total inventory, and ticketing options (NOTAFLOF tier with min/max, supporter tier, max tickets per user, resale enabled or not, resale fee).
-4. Form validates required fields, the relationship between supporter and base prices, and that any complete end date/time falls after the start.
+3. Admin fills in title, start date/time, an optional end date/time, location, total inventory, ticket tiers, and ticketing options (max tickets per user, resale enabled or not, resale fee). Each tier has a name, a fixed price or a min/max range with an optional default amount where checkout starts, subtext under the name that the admin can edit or switch off, optional details buyers see after picking the tier, an optional tier limit on how many tickets it can sell, and a switch that stops or resumes its sales. Each tier shows how many tickets it has sold. The editor warns, without blocking the save, when a tier limit is above total tickets, below what the tier already sold, or when every on-sale tier has a limit and the limits add up to less than total tickets. The admin can start from a tier preset (regular + supporter + community, with the checkout copy those tiers have always had) and edit from there.
+4. Form validates required fields, the tier list (at least one tier, unique names ignoring case, spacing, and accent encoding, a range maximum above its minimum, a range default inside the range, and no price, bound, or default above $10,000), and that any complete end date/time falls after the start. Tier names also cannot end in "(removed)", which organizer lists use for tiers no longer on the event. A tier's errors show once the admin leaves the field or the tier, or tries to save; a blocked save marks every tier that has a problem. A tier that already has tickets or an open checkout can be renamed, repriced, capped, or have its sales stopped, but not deleted; the editor says so in place of the delete button. A deleted tier can be brought back with undo, and if the save is refused because a deleted tier gained a checkout in the meantime, the editor puts back the tiers the server refused and opens the first. The event always keeps at least one tier, so the only tier can be replaced by a new one but not left out. When every tier still on sale is stopped or at its limit, the event counts as sold out, which opens resale on events that allow it.
 5. Admin optionally composes an announcement to schedule alongside publish. If provided, the system queues a marketing announcement at the chosen send time. (This is the same flow as 9.1, just initiated from the event editor.)
 6. Admin publishes. The event appears on the community's public event list and on member dashboards.
 
@@ -672,6 +678,9 @@ Publishing an event requires the parent community to be published. Publishing th
 - Parent community is in draft: event publish is blocked.
 - Image fails upload: form retains state, admin can retry.
 - Only one end field is set, or the end is not after the start: save is blocked with a field-level error.
+- A tier has a problem: save is blocked, the tickets section and that tier's row open, and focus moves to the invalid field.
+- The server refuses to remove a tier that has tickets or open checkouts: it names the refused tiers in the error data (`reason: 'tier_in_use'`, `tierIds`), and those tiers come back in the list so the admin can stop their sales instead.
+- Reloading or closing the tab with unsaved edits: the browser asks to confirm first.
 
 **Code anchors**
 
@@ -714,8 +723,9 @@ Publishing an event requires the parent community to be published. Publishing th
 2. Status banner shows whether sales are active, paused, ended, or sold out.
 3. Admin sees ticket counts (sold, total, percent), tier mix, and a sales-per-day chart in California time.
 4. Revenue panel shows gross, net, Stripe fees, and platform fee, with revenue split by tier.
-5. Buyer list shows name, email, quantity, amount, tier, and purchase time.
-6. Admin can pause, resume, or end sales from this page. Changes are reflected immediately on user-facing pages.
+5. Buyer list shows name, email, quantity, amount, tier, and purchase time. A tier that has sales but is no longer on the event (for example the community tier on an older event that later turned sliding scale off) is listed as "Community (removed)" in the tier mix, buyer list, price-spread cards, and exports, so it never shares a name with a current tier.
+6. Price-spread cards show what buyers paid in tiers where they chose the amount. Each order is judged by the tier's pricing when it was placed, so switching a tier between fixed and range does not reclassify earlier sales.
+7. Admin can pause, resume, or end sales from this page. Changes are reflected immediately on user-facing pages.
 
 **Failure modes**
 

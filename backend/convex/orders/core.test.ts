@@ -432,7 +432,7 @@ describe('orders', () => {
         tier: 'supporter',
         totalAmount: 2600,
       }),
-    ).rejects.toThrow('Amount below supporter minimum');
+    ).rejects.toThrow('Amount below the Supporter tier minimum');
 
     const firstOrder = await t.run(async (ctx) =>
       ctx.db.get('ticket_orders', first.orderId),
@@ -2112,14 +2112,33 @@ describe('orders', () => {
       });
     });
 
-    await expect(
-      t.action(internal.orders.core.settlePaidOrderFromStripe, {
+    const result = await t.action(
+      internal.orders.core.settlePaidOrderFromStripe,
+      {
         orderId: order.orderId,
         stripePaymentIntentId: 'pi_resale_supporter_not_pending',
         stripeChargeId: 'ch_resale_supporter_not_pending',
         note: 'resale_test',
-      }),
-    ).rejects.toThrow('listing is not in the expected state');
+      },
+    );
+    expect(result.state).toBe('released');
+
+    const {buyerTickets, financialEvents} = await t.run(async (ctx) => ({
+      buyerTickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_user_event', (q) =>
+          q.eq('userId', buyerId).eq('eventId', eventId),
+        )
+        .collect(),
+      financialEvents: await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    expect(buyerTickets).toHaveLength(0);
+    expect(
+      financialEvents.some((event) => event.kind === 'payment_refunded'),
+    ).toBe(true);
   });
 
   describe('resale settlement after a primary hold frees up', () => {
