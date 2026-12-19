@@ -130,6 +130,58 @@ describe('ticket tier drafts', () => {
       ).toBe(true);
     });
 
+    it('compares what would save, so equivalent formatting is no change', () => {
+      const range = draft({
+        key: 'r',
+        name: 'Community',
+        pricingKind: 'range',
+        minPrice: '5',
+        maxPrice: '20',
+        defaultPrice: '10',
+      });
+      expect(
+        ticketTierDraftsEqual(
+          [base, range],
+          [
+            {...base, name: ' Regular ', price: '20.00', details: ' '},
+            {
+              ...range,
+              minPrice: '5.00',
+              maxPrice: '20.0',
+              defaultPrice: ' 10 ',
+            },
+          ],
+        ),
+      ).toBe(true);
+      expect(
+        ticketTierDraftsEqual(
+          [{...base, limit: '10'}],
+          [{...base, limit: ' 10 '}],
+        ),
+      ).toBe(true);
+    });
+
+    it('keeps invalid edits distinct from valid and blank values', () => {
+      expect(ticketTierDraftsEqual([base], [{...base, price: '20x'}])).toBe(
+        false,
+      );
+      expect(
+        ticketTierDraftsEqual(
+          [{...base, price: ''}],
+          [{...base, price: 'abc'}],
+        ),
+      ).toBe(false);
+      expect(
+        ticketTierDraftsEqual(
+          [{...base, limit: '100'}],
+          [{...base, limit: '1e2'}],
+        ),
+      ).toBe(false);
+      expect(ticketTierDraftsEqual([base], [{...base, limit: 'ten'}])).toBe(
+        false,
+      );
+    });
+
     it('compares the subtext only while its toggle is on', () => {
       const hidden = {...base, showDescription: false, description: 'Typed'};
       expect(ticketTierDraftsEqual([base], [hidden])).toBe(true);
@@ -332,7 +384,7 @@ describe('ticket tier drafts', () => {
 
     it('rejects non-numeric limits and defers numeric ones to the shared rules', () => {
       const message = 'Tier limit must be a whole number of at least 1';
-      for (const limit of ['ten', '2.5', '0']) {
+      for (const limit of ['ten', '2.5', '0', '1e2']) {
         expect(
           resolveTicketTierDrafts([draft({name: 'A', price: '1', limit})]),
         ).toEqual({
@@ -522,9 +574,10 @@ describe('ticket tier drafts', () => {
   describe('tier limits against capacity', () => {
     it('parses a limit only when it is a whole number of at least 1', () => {
       expect(parseTicketTierDraftLimit(' 20 ')).toBe(20);
-      for (const value of ['', '0', '2.5', 'ten', '-3']) {
+      for (const value of ['', '0', '2.5', 'ten', '-3', '1e2', '0x10', '+5']) {
         expect(parseTicketTierDraftLimit(value)).toBeNull();
       }
+      expect(parseTicketTierDraftLimit('20.0')).toBe(20);
       expect(parseTotalTickets(100)).toBe(100);
       expect(parseTotalTickets('100')).toBe(100);
       expect(parseTotalTickets('')).toBeNull();
@@ -592,6 +645,21 @@ describe('ticket tier drafts', () => {
           100,
         ),
       ).toEqual({sellable: 85, unsellable: 15});
+      // An unknown count could change the shortfall, so none is reported.
+      expect(
+        unsellableTicketCount(
+          [onSale(20), {limit: null, soldCount: null, salesStopped: true}],
+          100,
+        ),
+      ).toBeNull();
+      expect(unsellableTicketCount([onSale(20, null)], 100)).toBeNull();
+      // Known zeroes still count.
+      expect(
+        unsellableTicketCount(
+          [onSale(20, 0), {limit: null, soldCount: 0, salesStopped: true}],
+          100,
+        ),
+      ).toEqual({sellable: 20, unsellable: 80});
       // Nothing on sale: no shortfall to report.
       expect(
         unsellableTicketCount(

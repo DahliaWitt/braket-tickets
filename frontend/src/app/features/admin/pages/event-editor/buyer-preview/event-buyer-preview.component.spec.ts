@@ -169,6 +169,85 @@ describe('EventBuyerPreviewComponent', () => {
     ).toBe(0);
   });
 
+  it('draws the thumb where the starting amount sits', async () => {
+    fixture.componentRef.setInput('tiers', [
+      {
+        key: 'mid',
+        tier: {
+          name: 'Community',
+          pricing: {
+            kind: 'range',
+            minCents: 2000,
+            maxCents: 10000,
+            defaultCents: 6000,
+          },
+        },
+      },
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getAmountThumbLeft()).toContain(' 50%');
+
+    fixture.componentRef.setInput('tiers', [
+      {
+        key: 'low',
+        tier: {
+          name: 'Community',
+          pricing: {kind: 'range', minCents: 2000, maxCents: 10000},
+        },
+      },
+    ]);
+    await fixture.whenStable();
+    expect(await harness.getAmountThumbLeft()).toContain(' 0%');
+  });
+
+  it('does not show an open tier buyers cannot pick as payable', async () => {
+    fixture.componentRef.setInput('tiers', [
+      TIERS[0],
+      {...TIERS[2], tier: {...TIERS[2].tier, salesStopped: true}},
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'new-1');
+    await fixture.whenStable();
+    expect(await harness.getSelectedTierName()).toBe('Community');
+    expect(await harness.getAmountText()).toBeNull();
+    expect(await harness.getTotal()).toBe('not for sale');
+
+    fixture.componentRef.setInput('tiers', [
+      {...TIERS[0], tier: {...TIERS[0].tier, limit: 10}},
+    ]);
+    fixture.componentRef.setInput('tierStats', {
+      regular: {soldCount: 10, canRemove: false},
+    });
+    fixture.componentRef.setInput('selectedKey', 'regular');
+    await fixture.whenStable();
+    expect(await harness.getSelectedTierName()).toBe('Regular');
+    expect(await harness.getTotal()).toBe('not for sale');
+  });
+
+  it('asks for a price fix instead of showing a reversed range', async () => {
+    fixture.componentRef.setInput('tiers', [
+      TIERS[0],
+      {
+        key: 'reversed',
+        tier: {
+          name: 'Community',
+          pricing: {kind: 'range', minCents: 6000, maxCents: 4000},
+        },
+      },
+    ]);
+    fixture.componentRef.setInput('selectedKey', 'reversed');
+    await fixture.whenStable();
+
+    expect(await harness.getSelectedTierName()).toBe('Community');
+    expect(await harness.getAmountText()).toBeNull();
+    expect(await harness.getPriceNote()).toBe(
+      'this price needs fixing in the editor before buyers can pick it.',
+    );
+    expect(await harness.getTotal()).toBe('fix the price');
+
+    await harness.clickTier('Community');
+    expect(opened).toEqual(['reversed']);
+  });
+
   it('holds no form control, so nothing in it can submit or pay', async () => {
     fixture.componentRef.setInput('selectedKey', 'supporter');
     await fixture.whenStable();

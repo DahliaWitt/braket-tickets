@@ -9,6 +9,7 @@ import {
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {BraAlertDialogComponentHarness} from '@ui/components/composites/alert-dialog/alert-dialog.component.harness';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {
   CLASSIC_TICKET_TIER_PRESET,
@@ -310,15 +311,14 @@ describe('EventTicketTiersEditorComponent', () => {
     it('undoes only the latest delete, including an unsaved tier', async () => {
       await harness.addTier();
       await (await harness.getTier(2)).setName('Door');
-      await (await harness.getTier(2)).remove();
+      await (await harness.getTier(0)).remove();
+      await (await harness.getTier(1)).remove();
       expect(await harness.getUndoText()).toBe('Door deleted.');
 
       await harness.undoRemove();
-      expect(await harness.getTierNames()).toEqual([
-        'Regular',
-        'Community',
-        'Door',
-      ]);
+      await fixture.whenStable();
+      expect(await harness.getTierNames()).toEqual(['Community', 'Door']);
+      expect(await harness.getUndoText()).toBeNull();
     });
 
     it('drops undo once the page reloads stats after a save', async () => {
@@ -686,7 +686,9 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await harness.hasPresets()).toBe(false);
     });
 
-    it('asks before replacing unsaved changes, and keeps the tiers on cancel', async () => {
+    it('asks before replacing unsaved changes, and waits for the answer', async () => {
+      // No saved tiers, so the unsaved changes are the only reason to ask.
+      useUnsavedTiers();
       host.hasUnsavedChanges.set(true);
       await fixture.whenStable();
 
@@ -695,11 +697,68 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(alertDialogMock.confirm).toHaveBeenCalledWith(
         expect.objectContaining({
           zTitle: 'replace ticket tiers',
+          zDescription:
+            'apply "Pay what you can"? it replaces the tiers below, including your unsaved changes to them.',
           zOkText: 'replace tiers',
           zCancelText: 'keep my tiers',
         }),
       );
       expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
+    });
+
+    it('asks again when the tiers to replace change while it asks', async () => {
+      await harness.applyPreset('Early + Door');
+      const first = alertDialogMock.confirm.mock.calls[0][0] as {
+        zOnOk: () => void;
+      };
+
+      // Community's sales are freed while the dialog is open.
+      host.tierStats.set({
+        regular: {soldCount: 0, canRemove: true},
+        community: {soldCount: 0, canRemove: true},
+      });
+      await fixture.whenStable();
+      first.zOnOk();
+      await fixture.whenStable();
+
+      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(2);
+      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
+
+      const second = alertDialogMock.confirm.mock.calls[1][0] as {
+        zDescription: string;
+        zOnOk: () => void;
+      };
+      expect(second.zDescription).toBe(
+        'apply "Early + Door"? it replaces the saved tiers below.',
+      );
+      second.zOnOk();
+      await fixture.whenStable();
+      expect(await harness.getTierNames()).toEqual(['Early', 'Door']);
+    });
+
+    it('keeps a tier that became locked while it asked', async () => {
+      await harness.applyPreset('Early + Door');
+      const config = alertDialogMock.confirm.mock.calls[0][0] as {
+        zOnOk: () => void;
+      };
+
+      // Regular sells a ticket while the dialog is open.
+      host.tierStats.set({
+        regular: {soldCount: 1, canRemove: false},
+        community: {soldCount: 20, canRemove: false},
+      });
+      await fixture.whenStable();
+      config.zOnOk();
+      await fixture.whenStable();
+
+      // Nothing saved would be dropped now, so it applies without asking again.
+      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(1);
+      expect(host.tiers().map((tier) => tier.id)).toEqual([
+        'regular',
+        'community',
+        undefined,
+        undefined,
+      ]);
     });
 
     it('keeps tiers that cannot be removed and adds the preset after them', async () => {
@@ -852,6 +911,14 @@ describe('EventTicketTiersEditorComponent', () => {
     const restoredTier = await harness.getTier(1);
     await restoredTier.open();
     expect(await restoredTier.isDeleteOffered()).toBe(false);
+
+    // Fresh stats still saying it can go are authoritative again.
+    host.tierStats.set({
+      regular: {soldCount: 0, canRemove: true},
+      community: {soldCount: 0, canRemove: true},
+    });
+    await fixture.whenStable();
+    expect(await (await harness.getTier(1)).isDeleteOffered()).toBe(true);
   });
 
   it('surfaces duplicate-name errors on an untouched later tier when an earlier tier is edited to match it', async () => {
@@ -866,5 +933,39 @@ describe('EventTicketTiersEditorComponent', () => {
 
     const second = await harness.getTier(1);
     expect(await second.hasErrorMarker()).toBe(true);
+  });
+
+  describe('with the real confirmation dialog', () => {
+    beforeEach(async () => {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [HostComponent],
+        providers: [provideZonelessChangeDetection()],
+      }).compileComponents();
+      fixture = TestBed.createComponent(HostComponent);
+      host = fixture.componentInstance;
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        EventTicketTiersEditorHarness,
+      );
+      await fixture.whenStable();
+    });
+
+    it('keeps the tiers when the organizer picks "keep my tiers"', async () => {
+      await harness.applyPreset('Early + Door');
+      const dialog = await TestbedHarnessEnvironment.documentRootLoader(
+        fixture,
+      ).getHarness(BraAlertDialogComponentHarness);
+      expect(await dialog.getCancelText()).toBe('keep my tiers');
+
+      await dialog.clickCancel();
+      await fixture.whenStable();
+
+      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
+      expect(host.tiers().map((tier) => tier.id)).toEqual([
+        'regular',
+        'community',
+      ]);
+    });
   });
 });

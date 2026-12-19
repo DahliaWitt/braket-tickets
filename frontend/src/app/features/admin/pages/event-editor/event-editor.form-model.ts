@@ -322,18 +322,40 @@ export function resolveTicketTierDraftsFromSource(
   return previous?.value ?? createDefaultTicketTierDrafts();
 }
 
-/** What a draft would save as, ignoring the hidden inputs of the other pricing kind. */
+/**
+ * An amount as it would save: cents when it parses, null when blank, and the
+ * raw text otherwise, so an invalid edit never matches a valid amount.
+ */
+function amountSignature(value: string): number | string | null {
+  const parsed = parseStrictUsdCents(value);
+  if (parsed.valid) return parsed.cents;
+  return parsed.reason === 'blank' ? null : `invalid:${value}`;
+}
+
+/** A limit as it would save, by the same rules as {@link amountSignature}. */
+function limitSignature(value: string): number | string | null {
+  const parsed = parseTicketTierLimit(value);
+  return 'message' in parsed ? `invalid:${value}` : (parsed.limit ?? null);
+}
+
+/**
+ * What a draft would save as, ignoring the hidden inputs of the other pricing
+ * kind. Normalized like {@link resolveTicketTierDrafts}: "20" and "20.00" are
+ * the same price, and surrounding spaces do not count.
+ */
 function ticketTierDraftSignature(draft: TicketTierDraft): string {
   return JSON.stringify([
     draft.id ?? null,
-    draft.name,
-    draft.showDescription ? draft.description : '',
-    draft.details,
+    draft.name.trim(),
+    draft.showDescription ? draft.description.trim() : '',
+    draft.details.trim(),
     draft.pricingKind,
-    draft.pricingKind === 'fixed' ? draft.price : draft.minPrice,
-    draft.pricingKind === 'fixed' ? '' : draft.maxPrice,
-    draft.pricingKind === 'fixed' ? '' : draft.defaultPrice,
-    draft.limit,
+    amountSignature(
+      draft.pricingKind === 'fixed' ? draft.price : draft.minPrice,
+    ),
+    draft.pricingKind === 'fixed' ? null : amountSignature(draft.maxPrice),
+    draft.pricingKind === 'fixed' ? null : amountSignature(draft.defaultPrice),
+    limitSignature(draft.limit),
     draft.salesStopped,
   ]);
 }
@@ -455,13 +477,6 @@ export function ticketTierPricingProblem(
 }
 
 const TIER_LIMIT_MESSAGE = 'Tier limit must be a whole number of at least 1';
-
-/** A draft's tier limit as a usable count, or null when blank or not a whole number of at least 1. */
-export function parseTicketTierDraftLimit(value: string): number | null {
-  const trimmed = value.trim();
-  const limit = Number(trimmed);
-  return trimmed !== '' && Number.isInteger(limit) && limit >= 1 ? limit : null;
-}
 const NUMERIC_PATTERN = /^-?\d+(?:\.\d+)?$/;
 
 /** Blank → no limit; numeric → handed to shared validation; anything else fails here. */
@@ -473,6 +488,18 @@ function parseTicketTierLimit(
   return NUMERIC_PATTERN.test(trimmed)
     ? {limit: Number(trimmed)}
     : {message: TIER_LIMIT_MESSAGE};
+}
+
+/**
+ * A draft's tier limit as a usable count, or null when blank or not one the
+ * save accepts. Uses the save's parse, so "1e2" is no limit here either.
+ */
+export function parseTicketTierDraftLimit(value: string): number | null {
+  const parsed = parseTicketTierLimit(value);
+  if ('message' in parsed || parsed.limit === undefined) return null;
+  return Number.isInteger(parsed.limit) && parsed.limit >= 1
+    ? parsed.limit
+    : null;
 }
 
 const TIER_ERROR_FIELD_ORDER: Record<
@@ -625,7 +652,11 @@ export function parseTotalTickets(
   value: string | number | null | undefined,
 ): number | null {
   if (value === null || value === undefined) return null;
-  return parseTicketTierDraftLimit(String(value));
+  const trimmed = String(value).trim();
+  const capacity = Number(trimmed);
+  return trimmed !== '' && Number.isInteger(capacity) && capacity >= 1
+    ? capacity
+    : null;
 }
 
 /**
@@ -654,6 +685,8 @@ export function ticketTierLimitWarnings(
 /**
  * Tickets no tier can sell: only when every on-sale tier has a limit and
  * those limits, plus what stopped tiers already sold, fall short of capacity.
+ * Null while any sold count is unknown, since that count could change the
+ * shortfall.
  */
 export function unsellableTicketCount(
   tiers: readonly TicketTierCapacityInput[],
@@ -661,7 +694,11 @@ export function unsellableTicketCount(
 ): {sellable: number; unsellable: number} | null {
   if (capacity === null) return null;
   const onSale = tiers.filter((tier) => !tier.salesStopped);
-  if (onSale.length === 0 || onSale.some((tier) => tier.limit === null)) {
+  if (
+    onSale.length === 0 ||
+    onSale.some((tier) => tier.limit === null) ||
+    tiers.some((tier) => tier.soldCount === null)
+  ) {
     return null;
   }
   const sellable = tiers.reduce(

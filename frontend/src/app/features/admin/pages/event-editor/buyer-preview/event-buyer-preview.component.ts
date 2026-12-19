@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import {
   getTicketTierStartingCents,
+  validateTicketTierPricing,
   type TicketTierInput,
 } from '@shared/domain/ticket-tier';
 import {
@@ -85,7 +86,18 @@ export function startingThumbPercent(tier: TicketTierInput): number {
             [activatableWhenUnavailable]="true"
             (selectTier)="openTier.emit(option.key)"
           >
-            @if (option.selected && option.tier.pricing.kind === 'range') {
+            @if (option.selected && option.priceInvalid) {
+              <p
+                class="font-mono text-2xs text-destructive-text"
+                data-testid="buyer-preview-price-note"
+              >
+                this price needs fixing in the editor before buyers can pick it.
+              </p>
+            } @else if (
+              option.selected &&
+              option.available &&
+              option.tier.pricing.kind === 'range'
+            ) {
               <div class="space-y-3" data-testid="buyer-preview-amount">
                 <div aria-hidden="true" class="relative h-4">
                   <span
@@ -163,11 +175,16 @@ export class EventBuyerPreviewComponent {
   private readonly availability = computed(() =>
     this.tiers().map(({key, tier}) => {
       const sold = tier.id ? (this.tierStats()[tier.id]?.soldCount ?? 0) : 0;
+      const salesStopped = tier.salesStopped === true;
+      const soldOut = tier.limit !== undefined && sold >= tier.limit;
       return {
         key,
         tier,
-        salesStopped: tier.salesStopped === true,
-        soldOut: tier.limit !== undefined && sold >= tier.limit,
+        salesStopped,
+        soldOut,
+        available: !salesStopped && !soldOut,
+        /** A draft price checkout could not offer, such as a reversed range. */
+        priceInvalid: validateTicketTierPricing(tier.pricing) !== null,
       };
     }),
   );
@@ -180,10 +197,7 @@ export class EventBuyerPreviewComponent {
     const tiers = this.availability();
     const key = this.selectedKey();
     if (key !== null && tiers.some((option) => option.key === key)) return key;
-    return (
-      tiers.find((option) => !option.salesStopped && !option.soldOut)?.key ??
-      null
-    );
+    return tiers.find((option) => option.available)?.key ?? null;
   });
 
   protected readonly options = computed(() =>
@@ -198,11 +212,17 @@ export class EventBuyerPreviewComponent {
     this.availability().some((option) => option.salesStopped),
   );
 
+  /**
+   * What the buyer would pay for the selected tier. An open tier that buyers
+   * cannot pick, or whose price is not valid yet, shows why instead of an
+   * amount, so the preview never shows it as payable.
+   */
   protected readonly total = computed(() => {
     const selected = this.options().find((option) => option.selected);
-    return this.formatCents(
-      selected ? getTicketTierStartingCents(selected.tier.pricing) : 0,
-    );
+    if (!selected) return this.formatCents(0);
+    if (selected.priceInvalid) return 'fix the price';
+    if (!selected.available) return 'not for sale';
+    return this.formatCents(getTicketTierStartingCents(selected.tier.pricing));
   });
 
   protected formatCents(cents: number): string {

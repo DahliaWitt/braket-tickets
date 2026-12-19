@@ -69,11 +69,33 @@ export class EventBuyerPreviewHarness extends ComponentHarness {
     return note ? (await note.text()).trim() : null;
   }
 
-  /** The stand-in is display only: it holds no form control. */
-  async hasFormControls(): Promise<boolean> {
-    const controls = await this.locatorForAll(
-      'input, select, textarea, [type="submit"]',
+  /** Where the amount stand-in's thumb sits (its inline `left`), or null. */
+  async getAmountThumbLeft(): Promise<string | null> {
+    const thumb = await this.locatorForOptional(
+      '[data-testid="buyer-preview-amount-thumb"]',
     )();
-    return controls.length > 0;
+    return thumb ? thumb.getCssValue('left') : null;
+  }
+
+  /** Note shown under a selected tier whose price is not valid, or null. */
+  async getPriceNote(): Promise<string | null> {
+    const note = await this.locatorForOptional(
+      '[data-testid="buyer-preview-price-note"]',
+    )();
+    return note ? (await note.text()).trim() : null;
+  }
+
+  /**
+   * The stand-in is display only: no field, and no button that submits. A
+   * button with no `type` submits by default, so this reads the `type`
+   * property rather than the attribute.
+   */
+  async hasFormControls(): Promise<boolean> {
+    const fields = await this.locatorForAll('input, select, textarea')();
+    if (fields.length > 0) return true;
+    for (const button of await this.locatorForAll('button')()) {
+      if ((await button.getProperty<string>('type')) === 'submit') return true;
+    }
+    return false;
   }
 }
