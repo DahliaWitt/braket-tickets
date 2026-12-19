@@ -183,6 +183,7 @@ describe('canonical financial reporting', () => {
       tiers: [
         {
           tier: 'notaflof',
+          tierName: 'Community',
           count: 2,
           min: 1_000,
           max: 1_500,
@@ -220,7 +221,7 @@ describe('canonical financial reporting', () => {
       ticketStatuses: ['refunded'],
       completedAt: Date.UTC(2026, 0, 15, 19, 0, 0),
     });
-    await seedCanonicalOrder(t, {
+    const communityOrder = await seedCanonicalOrder(t, {
       eventId,
       userId: buyerId,
       amountCents: 1_500,
@@ -296,13 +297,17 @@ describe('canonical financial reporting', () => {
         (purchase) => purchase.id === projectionlessOrder.orderId,
       ),
     ).not.toHaveProperty('paymentId');
+    // The buyer list names the removed community tier the same way as the
+    // tier breakdown below.
+    const communityPurchase = purchasesData.purchases.find(
+      (purchase) => purchase.id === communityOrder.orderId,
+    );
+    expect(communityPurchase?.tierName).toBe('Community (removed)');
+    expect(communityPurchase?.tickets.map((ticket) => ticket.tierName)).toEqual(
+      ['Community (removed)'],
+    );
 
     expect(summary.soldCount).toBe(3);
-    expect(summary.tierCounts).toEqual({
-      regular: 2,
-      notaflof: 1,
-      supporter: 0,
-    });
     expect(summary.revenue).toEqual({
       grossCents: 11_500,
       processingFeeCents: 249,
@@ -311,11 +316,35 @@ describe('canonical financial reporting', () => {
       lostProcessingFeeCents: 205,
       netCents: 5_426,
     });
-    expect(summary.revenueByTier).toEqual({
-      regular: {grossCents: 7_000, netCents: 4_147, quantity: 2},
-      notaflof: {grossCents: 1_500, netCents: 1_396, quantity: 1},
-      supporter: {grossCents: 3_000, netCents: -117, quantity: 0},
-    });
+    // Tiers on the event come first in tier order. This event has no
+    // community tier, so the community-tier sale is appended under its
+    // legacy name, marked removed so it cannot pass for a current tier.
+    expect(summary.tierBreakdown).toEqual([
+      {
+        tierId: 'regular',
+        name: 'Regular',
+        ticketCount: 2,
+        grossCents: 7_000,
+        netCents: 4_147,
+        quantity: 2,
+      },
+      {
+        tierId: 'supporter',
+        name: 'Supporter',
+        ticketCount: 0,
+        grossCents: 3_000,
+        netCents: -117,
+        quantity: 0,
+      },
+      {
+        tierId: 'notaflof',
+        name: 'Community (removed)',
+        ticketCount: 1,
+        grossCents: 1_500,
+        netCents: 1_396,
+        quantity: 1,
+      },
+    ]);
   });
 
   it('keeps zero-dollar completed orders visible in management purchases', async () => {
@@ -354,10 +383,51 @@ describe('canonical financial reporting', () => {
       quantity: 1,
       status: 'completed',
     });
-    expect(summary.revenueByTier.regular).toEqual({
+    expect(
+      summary.tierBreakdown?.find((tier) => tier.tierId === 'regular'),
+    ).toMatchObject({
       grossCents: 0,
       netCents: 0,
       quantity: 1,
+    });
+  });
+
+  it('reports recognizedQuantity 0 when all tickets on a partially refunded order are refunded', async () => {
+    const t = convexTest();
+    const adminId = await seedAdmin(t);
+    const buyerId = await seedBuyer(
+      t,
+      'Resale Seller',
+      'resale-fee-seller@example.com',
+    );
+    const eventId = await seedEvent(t);
+
+    // Resale with fee retained: ticket is refunded, refundedAmountCents < amountCents.
+    await seedCanonicalOrder(t, {
+      eventId,
+      userId: buyerId,
+      amountCents: 2_500,
+      refundedAmountCents: 2_250,
+      quantity: 1,
+      tier: 'regular',
+      ticketStatuses: ['refunded'],
+      completedAt: Date.UTC(2026, 0, 17, 20, 0, 0),
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const summary = await asAdmin.query(
+      internal.events.management.getManagementSummaryInternal,
+      {
+        eventId,
+        requestUserId: adminId,
+      },
+    );
+
+    expect(
+      summary.tierBreakdown?.find((tier) => tier.tierId === 'regular'),
+    ).toMatchObject({
+      ticketCount: 0,
+      quantity: 0,
     });
   });
 });
@@ -408,7 +478,7 @@ describe('management summary — imported ticket-holder counts', () => {
     });
     const sellThroughBefore =
       summaryBefore.soldCount / summaryBefore.totalTickets;
-    const tierCountsBefore = summaryBefore.tierCounts;
+    const tierBreakdownBefore = summaryBefore.tierBreakdown;
 
     // Import 40 external entries across two sources.
     await asAdmin.mutation(api.events.imported_tickets.importBatch, {
@@ -439,7 +509,7 @@ describe('management summary — imported ticket-holder counts', () => {
 
     // Native sales figures are UNCHANGED by the import.
     expect(summaryAfter.soldCount).toBe(200);
-    expect(summaryAfter.tierCounts).toEqual(tierCountsBefore);
+    expect(summaryAfter.tierBreakdown).toEqual(tierBreakdownBefore);
     expect(summaryAfter.soldCount / summaryAfter.totalTickets).toBe(
       sellThroughBefore,
     );

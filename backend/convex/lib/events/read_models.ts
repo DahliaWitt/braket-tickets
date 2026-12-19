@@ -4,6 +4,71 @@ import {
   type StorageUrlContext,
 } from '../../lib/storage_urls';
 import {isOrganizerChargeReady} from '../../lib/stripe_connect_state';
+import {
+  isUnsetLegacySupporterPricing,
+  resolveEventTicketTiers,
+} from './ticket_tiers';
+import {
+  getTicketTierStartingCents,
+  type EventTicketTier,
+} from '@shared/domain/ticket-tier';
+import type {TicketTierStats} from './ticket_tier_stats';
+
+/** Temporary legacy pricing projection kept until frontend migrates (PR 4 / PR 6). */
+export function projectLegacyPricingFields(
+  event: EventDoc,
+  tiers: ReadonlyArray<EventTicketTier>,
+) {
+  const regularTier = tiers.find((t) => t.id === 'regular') ?? tiers[0];
+  const supporterTier = tiers.find((t) => t.id === 'supporter');
+  const communityTier = tiers.find((t) => t.id === 'notaflof');
+  const price =
+    event.price ??
+    (regularTier ? getTicketTierStartingCents(regularTier.pricing) : 0);
+  // Project the supporter range minimum (not defaultCents) so round-tripping
+  // through the legacy edit form preserves the stored supporter minimum. A
+  // supporter tier derived from "no default" projects as unset: its floor is
+  // regular + 1 cent, and showing that floor as a configured default would
+  // pin it in the form, which then rejects any regular-price increase.
+  const supporterIsUnsetDefault =
+    supporterTier !== undefined &&
+    regularTier?.pricing.kind === 'fixed' &&
+    isUnsetLegacySupporterPricing(
+      regularTier.pricing.priceCents,
+      supporterTier.pricing,
+    );
+  const supporterDefaultPrice =
+    event.supporterDefaultPrice ??
+    (supporterTier && !supporterIsUnsetDefault
+      ? supporterTier.pricing.kind === 'fixed'
+        ? supporterTier.pricing.priceCents
+        : supporterTier.pricing.minCents
+      : undefined);
+  const slidingScaleEnabled =
+    event.slidingScaleEnabled ??
+    (communityTier !== undefined ? true : undefined);
+  const slidingScaleMin =
+    event.slidingScaleMin ??
+    (communityTier
+      ? communityTier.pricing.kind === 'range'
+        ? communityTier.pricing.minCents
+        : communityTier.pricing.priceCents
+      : undefined);
+  const slidingScaleMax =
+    event.slidingScaleMax ??
+    (communityTier
+      ? communityTier.pricing.kind === 'range'
+        ? communityTier.pricing.maxCents
+        : communityTier.pricing.priceCents
+      : undefined);
+  return {
+    price,
+    ...(slidingScaleEnabled !== undefined ? {slidingScaleEnabled} : {}),
+    ...(slidingScaleMin !== undefined ? {slidingScaleMin} : {}),
+    ...(slidingScaleMax !== undefined ? {slidingScaleMax} : {}),
+    ...(supporterDefaultPrice !== undefined ? {supporterDefaultPrice} : {}),
+  };
+}
 
 type EventDoc = Doc<'events'>;
 type OrganizerDoc = Doc<'organizers'>;
@@ -11,9 +76,11 @@ type OrganizerDoc = Doc<'organizers'>;
 export interface PublicEventAvailabilitySummary {
   soldCount: number;
   isSoldOut: boolean;
+  soldOutTierIds?: string[];
 }
 
 export function toEventDocShape(event: EventDoc) {
+  const ticketTiers = resolveEventTicketTiers(event);
   return {
     _id: event._id,
     _creationTime: event._creationTime,
@@ -23,12 +90,9 @@ export function toEventDocShape(event: EventDoc) {
     endDate: event.endDate,
     location: event.location,
     poster: event.poster,
-    price: event.price,
-    slidingScaleEnabled: event.slidingScaleEnabled,
-    slidingScaleMin: event.slidingScaleMin,
-    slidingScaleMax: event.slidingScaleMax,
+    ...projectLegacyPricingFields(event, ticketTiers),
+    ticketTiers,
     totalTickets: event.totalTickets,
-    supporterDefaultPrice: event.supporterDefaultPrice,
     maxTicketsPerUser: event.maxTicketsPerUser,
     organizerId: event.organizerId,
     ticketSalesStatus: event.ticketSalesStatus,
@@ -81,6 +145,7 @@ export function toPublicEventCard(
   posterUrlMap: Map<string, string | null>,
   availability: PublicEventAvailabilitySummary,
 ) {
+  const ticketTiers = resolveEventTicketTiers(event);
   return {
     _id: event._id,
     title: event.title,
@@ -88,14 +153,14 @@ export function toPublicEventCard(
     date: event.date,
     endDate: event.endDate,
     location: event.location,
-    price: event.price,
-    slidingScaleEnabled: event.slidingScaleEnabled,
-    slidingScaleMin: event.slidingScaleMin,
-    slidingScaleMax: event.slidingScaleMax,
-    supporterDefaultPrice: event.supporterDefaultPrice,
+    ...projectLegacyPricingFields(event, ticketTiers),
+    ticketTiers,
     totalTickets: event.totalTickets,
     soldCount: availability.soldCount,
     isSoldOut: availability.isSoldOut,
+    ...(availability.soldOutTierIds !== undefined
+      ? {soldOutTierIds: availability.soldOutTierIds}
+      : {}),
     ticketSalesStatus: event.ticketSalesStatus,
     visibility: event.visibility,
     posterUrl: event.poster ? (posterUrlMap.get(event.poster) ?? null) : null,
@@ -189,6 +254,7 @@ export function toEditableEventDetail(
   args: {
     posterUrl: string | null;
     organizer: OrganizerDoc | null | undefined;
+    ticketTierStats: TicketTierStats;
   },
 ) {
   const eventData = toEventDocShape(event);
@@ -197,5 +263,6 @@ export function toEditableEventDetail(
     ...eventData,
     posterUrl: args.posterUrl,
     ...buildOrganizerPaymentState(args.organizer),
+    ticketTierStats: args.ticketTierStats,
   };
 }

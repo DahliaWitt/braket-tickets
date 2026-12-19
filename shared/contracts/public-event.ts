@@ -3,6 +3,29 @@ import {EVENT_VISIBILITIES} from '@shared/domain/event-visibility';
 import {TICKET_SALES_STATUSES} from '@shared/domain/ticket-sales-status';
 
 /**
+ * Mirrors `EventTicketTier` in shared/domain/ticket-tier.ts. Type equality is
+ * asserted in backend/convex/lib/validators/ticketing.ts, so a field added to
+ * `EventTicketTier` but not here fails `typecheck:convex`.
+ */
+export const publicTicketTierValidator = v.object({
+  id: v.string(),
+  name: v.string(),
+  description: v.optional(v.string()),
+  details: v.optional(v.string()),
+  pricing: v.union(
+    v.object({kind: v.literal('fixed'), priceCents: v.number()}),
+    v.object({
+      kind: v.literal('range'),
+      minCents: v.number(),
+      maxCents: v.optional(v.number()),
+      defaultCents: v.optional(v.number()),
+    }),
+  ),
+  limit: v.optional(v.number()),
+  salesStopped: v.optional(v.boolean()),
+});
+
+/**
  * Public-safe event shape shared between Convex HTTP handlers and the
  * frontend HTTP client. Returned by GET /api/events/upcoming.
  */
@@ -13,14 +36,18 @@ export const publicEventCardValidator = v.object({
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
+  // Temporary legacy pricing fields kept until frontend consumers migrate to `ticketTiers` (PR 4 / PR 6).
   price: v.number(),
   slidingScaleEnabled: v.optional(v.boolean()),
   slidingScaleMin: v.optional(v.number()),
   slidingScaleMax: v.optional(v.number()),
   supporterDefaultPrice: v.optional(v.number()),
+  // Temporary optional during PR 3 bridge so unmigrated frontend stories/specs compile.
+  ticketTiers: v.optional(v.array(publicTicketTierValidator)),
   totalTickets: v.number(),
   soldCount: v.number(),
   isSoldOut: v.boolean(),
+  soldOutTierIds: v.optional(v.array(v.string())),
   ticketSalesStatus: v.optional(
     v.union(
       v.literal(TICKET_SALES_STATUSES[0]),

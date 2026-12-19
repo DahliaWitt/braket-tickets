@@ -8,6 +8,11 @@ import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
 import {
+  getTicketTierListName,
+  resolveEventTicketTiers,
+} from '../../lib/events/ticket_tiers';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
+import {
   resolveEventAnalyticsAccess,
   type EventAnalyticsAccess,
 } from '../../lib/access';
@@ -40,7 +45,7 @@ type RosterRow = {
 async function requireAnalyticsAccess(
   ctx: QueryCtx,
   eventId: Id<'events'>,
-): Promise<EventAnalyticsAccess> {
+): Promise<EventAnalyticsAccess & {ticketTiers: EventTicketTier[]}> {
   const userId = await getAuthUserId(ctx);
   if (!userId) {
     throwAppError(
@@ -58,18 +63,18 @@ async function requireAnalyticsAccess(
     );
   }
 
-  return access;
+  // An authorized result implies the event exists.
+  return {
+    ...access,
+    ticketTiers: event ? resolveEventTicketTiers(event) : [],
+  };
 }
 
 async function getCanonicalSoldCount(
   db: QueryCtx['db'],
   event: Doc<'events'>,
 ): Promise<number> {
-  const inventory = await calculateEventInventory(
-    db,
-    event._id,
-    event.totalTickets,
-  );
+  const inventory = await calculateEventInventory(db, event._id);
   return inventory.soldCount;
 }
 
@@ -81,26 +86,16 @@ function sortRosterRows(rows: RosterRow[]): void {
   });
 }
 
-function tierDisplayName(tier: 'regular' | 'notaflof' | 'supporter'): string {
-  switch (tier) {
-    case 'regular':
-      return 'Regular';
-    case 'notaflof':
-      return 'NOTAFLOF';
-    case 'supporter':
-      return 'Supporter';
-  }
-}
-
 function rosterRowFromProjectedTicket(
   ticket: Doc<'tickets'>,
   isDoorStaff: boolean,
+  ticketTiers: ReadonlyArray<EventTicketTier>,
 ): RosterRow {
   return {
     ticketId: ticket._id,
     attendeeName: ticket.rosterAttendeeName ?? 'Unknown',
     email: isDoorStaff ? null : (ticket.rosterEmail ?? null),
-    tierName: tierDisplayName(ticket.tier),
+    tierName: getTicketTierListName(ticketTiers, ticket.tier),
     purchaseDate: ticket._creationTime,
     status: ticket.rosterStatus ?? toRosterStatus(ticket.status),
     checkedInAt: ticket.checkedInAt ?? null,
@@ -176,16 +171,14 @@ export async function getEventCheckInPostMortem(
 }> {
   await requireAnalyticsAccess(ctx, args.eventId);
 
-  // Full scan — one-shot only in post-event mode; never subscribed.
-  // eslint-disable-next-line -- full scan required for peak bucketing; bounded by event ticket count
-  const allTickets = await ctx.db
+  // Range-filtered to checked-in tickets only (undefined sorts before numbers).
+  // eslint-disable-next-line -- bounded by checked-in ticket count for one event
+  const checkedIn = await ctx.db
     .query('tickets')
-    .withIndex('by_event_checkedInAt', (q) => q.eq('eventId', args.eventId))
+    .withIndex('by_event_checkedInAt', (q) =>
+      q.eq('eventId', args.eventId).gt('checkedInAt', 0),
+    )
     .collect();
-
-  const checkedIn = allTickets.filter(
-    (ticket) => ticket.checkedInAt !== undefined,
-  );
   const totalCheckedIn = checkedIn.length;
 
   if (totalCheckedIn === 0) {
@@ -225,13 +218,16 @@ export async function getEventAttendeeRosterPage(
   splitCursor?: string | null;
   pageStatus?: 'SplitRecommended' | 'SplitRequired' | null;
 }> {
-  const {isDoorStaff} = await requireAnalyticsAccess(ctx, args.eventId);
+  const {isDoorStaff, ticketTiers} = await requireAnalyticsAccess(
+    ctx,
+    args.eventId,
+  );
 
   const result = await paginateRosterTickets(ctx, args);
   return {
     ...result,
     page: result.page.map((ticket) =>
-      rosterRowFromProjectedTicket(ticket, isDoorStaff),
+      rosterRowFromProjectedTicket(ticket, isDoorStaff, ticketTiers),
     ),
   };
 }
@@ -253,7 +249,10 @@ export async function searchEventAttendeesPage(
     throwAppError('INVALID_ARG', 'Search query must not be empty');
   }
 
-  const {isDoorStaff} = await requireAnalyticsAccess(ctx, args.eventId);
+  const {isDoorStaff, ticketTiers} = await requireAnalyticsAccess(
+    ctx,
+    args.eventId,
+  );
 
   const normalizedQuery = normalizeRosterText(args.query);
 
@@ -281,7 +280,7 @@ export async function searchEventAttendeesPage(
 
   return {
     page: result.page.map((ticket) =>
-      rosterRowFromProjectedTicket(ticket, isDoorStaff),
+      rosterRowFromProjectedTicket(ticket, isDoorStaff, ticketTiers),
     ),
     isDone: result.isDone,
     continueCursor: result.continueCursor,
@@ -300,7 +299,7 @@ export async function getRecentCheckIns(
     checkedInByName: string | null;
   }>
 > {
-  await requireAnalyticsAccess(ctx, args.eventId);
+  const {ticketTiers} = await requireAnalyticsAccess(ctx, args.eventId);
 
   const limit = Math.min(args.limit ?? 20, 100);
 
@@ -338,7 +337,7 @@ export async function getRecentCheckIns(
       return {
         ticketId: ticket._id,
         attendeeName,
-        tierName: tierDisplayName(ticket.tier),
+        tierName: getTicketTierListName(ticketTiers, ticket.tier),
         checkedInAt: ticket.checkedInAt as number,
         checkedInByName: checkedInByUser?.name ?? null,
       };
@@ -376,8 +375,10 @@ export async function _getEventAttendeeRosterInternal(
     );
   }
 
+  const event = await ctx.db.get('events', args.eventId);
+  const ticketTiers = event ? resolveEventTicketTiers(event) : [];
   const rows = tickets.map((ticket) =>
-    rosterRowFromProjectedTicket(ticket, false),
+    rosterRowFromProjectedTicket(ticket, false, ticketTiers),
   );
   sortRosterRows(rows);
 
