@@ -215,9 +215,9 @@ Better Auth stores each OAuth `state` as a row in its `verification` table. The 
 Log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
 
 - `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Isolated events need no action.
-- `No session found`: logged by the `crossDomain` plugin for every callback that does not create a session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
+- `No session found`: logged by the `crossDomain` plugin after any `/callback` or `/magic-link/verify` request that does not create a new session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
 
-Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account-link failures with a readable `state` return to `/confirm/social-link` instead.
+Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account linking passes its own `errorCallbackURL` (`backend/convex/auth/_impl/public.ts`), so a link failure with a readable `state` returns to `/confirm/social-link` instead. A link callback whose `state` row is gone also lands on `/confirm/social-signin`: without the row, Better Auth cannot tell which flow the callback belonged to.
 
 If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/social` is not failing to write `verification` rows (`Unable to create verification`) before suspecting the providers.
 
