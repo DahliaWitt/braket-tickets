@@ -686,13 +686,12 @@
                         who are not logged in.
                         @switch (purchaseVettingScope()) {
                           @case ('all') {
-                            Every tier on sale is limited to vetted users, so
-                            community vetting will be required to purchase
-                            tickets.
+                            Every tier on sale is vetted only, so community
+                            vetting will be required to purchase tickets.
                           }
                           @case ('some') {
                             Community vetting will not be required to purchase
-                            tickets, except for tiers limited to vetted users.
+                            tickets, except for tiers set to vetted only.
                           }
                           @default {
                             Community vetting will not be required to purchase

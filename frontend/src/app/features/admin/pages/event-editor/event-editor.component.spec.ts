@@ -1409,7 +1409,7 @@ describe('EventEditorComponent', () => {
         const tiersEditor = await harness.getTicketTiersEditor();
         await (await tiersEditor.getTier(1)).setVisibility('public_viewable');
         expect(await harness.getVisibilityInfoBannerText()).toBe(
-          `${visibleTo} Community vetting will not be required to purchase tickets, except for tiers limited to vetted users.`,
+          `${visibleTo} Community vetting will not be required to purchase tickets, except for tiers set to vetted only.`,
         );
         expect(await harness.getAccessTierWarnings()).toEqual([]);
 
@@ -1420,7 +1420,7 @@ describe('EventEditorComponent', () => {
           (await harness.getAccessTierWarnings()).map((warning) => warning.id),
         ).toEqual(['all-hidden']);
         expect(await harness.getVisibilityInfoBannerText()).toBe(
-          `${visibleTo} Every tier on sale is limited to vetted users, so community vetting will be required to purchase tickets.`,
+          `${visibleTo} Every tier on sale is vetted only, so community vetting will be required to purchase tickets.`,
         );
 
         await (await tiersEditor.getTier(0)).setVisibility('public_viewable');
@@ -1428,7 +1428,7 @@ describe('EventEditorComponent', () => {
           (await harness.getAccessTierWarnings()).map((warning) => warning.id),
         ).toEqual(['none-buyable']);
         expect(await harness.getVisibilityInfoBannerText()).toContain(
-          'Every tier on sale is limited to vetted users',
+          'Every tier on sale is vetted only',
         );
 
         await harness.selectVisibility('public_viewable');

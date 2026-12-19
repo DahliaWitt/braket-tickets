@@ -433,6 +433,7 @@ describe('TicketsComponent', () => {
     const OPEN = 'tier_open00000001';
     const MEMBERS = 'tier_members00001';
     const SECRET = 'tier_secret000001';
+    const GUEST_LIST = 'tier_guestlist001';
 
     function listedTicket(
       tier: string,
@@ -449,10 +450,14 @@ describe('TicketsComponent', () => {
           resaleEnabled: true,
           resaleFeePct: 4.2,
           ticketTiers: [
+            // Open and Secret have limits, so the server lists them in
+            // `soldOutTierIds` once they are gone. Members and Guest list
+            // have none and never appear in the per-tier lists.
             {
               id: OPEN,
               name: 'Open',
               pricing: {kind: 'fixed', priceCents: 1500},
+              limit: 50,
             },
             {
               id: MEMBERS,
@@ -465,6 +470,13 @@ describe('TicketsComponent', () => {
               name: 'Secret',
               visibility: 'private',
               pricing: {kind: 'fixed', priceCents: 1000},
+              limit: 10,
+            },
+            {
+              id: GUEST_LIST,
+              name: 'Guest list',
+              visibility: 'private',
+              pricing: {kind: 'fixed', priceCents: 0},
             },
           ],
         },
@@ -489,7 +501,7 @@ describe('TicketsComponent', () => {
       const card = await render(listedTicket(OPEN), {
         isSoldOut: true,
         resaleAvailable: 3,
-        soldOutTierIds: [OPEN, MEMBERS, SECRET],
+        soldOutTierIds: [OPEN, SECRET],
       });
 
       expect(await card.hasAvailableBanner()).toBe(true);
@@ -553,11 +565,25 @@ describe('TicketsComponent', () => {
       const card = await render(listedTicket(SECRET), {
         isSoldOut: true,
         resaleAvailable: 1,
-        soldOutTierIds: [OPEN, MEMBERS, SECRET],
+        soldOutTierIds: [OPEN, SECRET],
       });
 
       expect(await card.hasAvailableBanner()).toBe(true);
       expect(await card.getResaleQueueCountText()).toBe('1 listing in queue');
+    });
+
+    it('stays cautious about a hidden tier with no limit, which no per-tier list can confirm', async () => {
+      // Availability cannot show whether the seller sees an unlimited hidden
+      // tier, so the banner under-promises rather than claim buyers exist.
+      const card = await render(listedTicket(GUEST_LIST), {
+        isSoldOut: true,
+        resaleAvailable: 1,
+        soldOutTierIds: [OPEN, SECRET],
+      });
+
+      expect(await card.hasAvailableBanner()).toBe(false);
+      expect(await card.hasQueuedBanner()).toBe(true);
+      expect(await card.getResaleQueueCountText()).toBeNull();
     });
 
     it('knows a seller can buy a vetted-only tier everyone sees, without per-tier counts', async () => {
