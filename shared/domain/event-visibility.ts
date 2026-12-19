@@ -22,3 +22,17 @@ export const EVENT_VISIBILITY = {
   PUBLIC_VIEWABLE: 'public_viewable',
   PUBLIC: 'public',
 } as const satisfies Record<string, EventVisibility>;
+
+const VISIBILITY_RESTRICTIVENESS: Record<EventVisibility, number> = {
+  public: 0,
+  public_viewable: 1,
+  private: 2,
+};
+
+/** The visibility that lets fewer people in. */
+export function getMostRestrictiveVisibility(
+  a: EventVisibility,
+  b: EventVisibility,
+): EventVisibility {
+  return VISIBILITY_RESTRICTIVENESS[a] >= VISIBILITY_RESTRICTIVENESS[b] ? a : b;
+}

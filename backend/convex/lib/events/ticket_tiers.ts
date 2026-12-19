@@ -14,6 +14,7 @@ import {
   type TicketTierId,
   type TicketTierInput,
 } from '@shared/domain/ticket-tier';
+import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {throwInvalidInput} from '../errors';
 import type {TicketOrderKind} from '../validators/ticketing';
 
@@ -217,6 +218,10 @@ function normalizeTicketTier(
           },
     ...(tier.limit !== undefined ? {limit: tier.limit} : {}),
     ...(tier.salesStopped === true ? {salesStopped: true} : {}),
+    ...(tier.visibility !== undefined &&
+    tier.visibility !== EVENT_VISIBILITY.PUBLIC
+      ? {visibility: tier.visibility}
+      : {}),
   };
 }
 

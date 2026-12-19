@@ -14,6 +14,7 @@ import {
   type ResaleListingStatus as SharedResaleListingStatus,
 } from '@shared/domain/resale-listing-status';
 import type {AssertEqual} from '../type_utils';
+import {eventVisibilityValueValidator} from './events';
 
 export type {
   EventTicketTier,
@@ -74,6 +75,7 @@ const ticketTierDefinitionFields = {
   pricing: ticketTierPricingValidator,
   limit: v.optional(v.number()),
   salesStopped: v.optional(v.boolean()),
+  visibility: v.optional(eventVisibilityValueValidator),
 };
 
 /** A ticket tier as stored on the event. */
