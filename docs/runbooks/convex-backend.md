@@ -205,8 +205,11 @@ Buyer-facing sold-out flags follow the same choice:
 `loadCanonicalListAvailability` (`backend/convex/events/_impl/listing.ts`)
 takes the payload's tier picker and counts only those tiers, and availability
 does the same through `toCallerInventory`; omit the picker only for organizer
-lists. Resale code must keep using the event-wide
-`getRemainingPrimaryInventory` without a tier filter.
+lists. Resale checkout and resale alerts use the same per-caller answer
+(`isEventSoldOutForCaller` / `isResaleOpenForCaller` in
+`backend/convex/lib/access/ticket_tiers.ts`), so resale opens for a caller
+exactly when availability reports `isSoldOut` for them; callers who see every
+tier get the event-wide answer.
 Once any event stores a tier `visibility`, a release whose schema or tier
 validators lack the field fails to deploy (schema) or to return those events
 (return validators); clear the field from those tiers before rolling back past

@@ -1,11 +1,12 @@
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
 import {
   createAutoDrainConvexTest,
   finishAllScheduledFunctions,
 } from '../../setup.testing';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
-import {addMember} from '../authz';
+import {addMember, authz} from '../authz';
 
 const convexTest = createAutoDrainConvexTest();
 
@@ -363,5 +364,162 @@ describe('resale notifications and tier visibility', () => {
       expect.any(Number),
     );
     expect(await notifiedAt(t, subscriptions.outsider)).toBeNull();
+  });
+});
+
+describe('resale alerts follow the per-caller sold-out rule', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const open = (limit?: number): EventTicketTier => ({
+    id: 'open',
+    name: 'Open',
+    pricing: {kind: 'fixed', priceCents: 1000},
+    ...(limit !== undefined ? {limit} : {}),
+  });
+  const members = (limit: number): EventTicketTier => ({
+    id: 'members',
+    name: 'Members',
+    pricing: {kind: 'fixed', priceCents: 1000},
+    visibility: 'public_viewable',
+    limit,
+  });
+  const secret = (limit: number): EventTicketTier => ({
+    id: 'secret',
+    name: 'Secret',
+    pricing: {kind: 'fixed', priceCents: 1000},
+    visibility: 'private',
+    limit,
+  });
+
+  /**
+   * Public event with the given tiers. The seller holds one ticket per entry
+   * of `sold` (each sold ticket uses up tier stock), and the first one is
+   * listed. A vetted member and an unvetted outsider are subscribed.
+   */
+  async function setup(ticketTiers: EventTicketTier[], sold: string[]) {
+    const t = convexTest();
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Per Caller Community',
+    });
+    const sellerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Seller',
+      email: 'per-caller-seller@example.com',
+    });
+    const memberId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Member',
+      email: 'per-caller-member@example.com',
+    });
+    await t.mutation(api.testing.applications.seedApprovedApplication, {
+      userId: memberId,
+      organizerId: orgId,
+    });
+    const outsiderId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Outsider',
+      email: 'per-caller-outsider@example.com',
+    });
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Per Caller Event',
+      date: '2099-01-01T00:00:00.000Z',
+      organizerId: orgId,
+      totalTickets: 100,
+      visibility: 'public',
+      resaleEnabled: true,
+      ticketTiers,
+    });
+    const ticketIds: Id<'tickets'>[] = [];
+    for (const tier of sold) {
+      ticketIds.push(
+        await t.mutation(api.testing.tickets.seedTicket, {
+          userId: sellerId,
+          eventId,
+          status: 'valid',
+          tier,
+          trustSource: 'direct',
+        }),
+      );
+    }
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: ticketIds[0],
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    const subscribe = (userId: Id<'users'>) =>
+      t
+        .withIdentity({subject: userId})
+        .mutation(api.resale.listings.subscribeToResaleNotifications, {
+          eventId,
+        });
+    const subscriptions = {
+      member: await subscribe(memberId),
+      outsider: await subscribe(outsiderId),
+    };
+    const notify = (tier: string) =>
+      t.mutation(internal.resale.listings.notifySubscribersForListedTicket, {
+        eventId,
+        sellerId,
+        tier,
+      });
+    const notified = async () =>
+      t.run(async (ctx) => {
+        const read = async (id: Id<'resale_notifications'>) =>
+          (await ctx.db.get('resale_notifications', id))?.notifiedAt !==
+          undefined;
+        return {
+          member: await read(subscriptions.member),
+          outsider: await read(subscriptions.outsider),
+        };
+      });
+    return {t, notify, notified};
+  }
+
+  function purchaseLookups(canSpy: {mock: {calls: unknown[][]}}) {
+    return canSpy.mock.calls.filter((call) => call.includes('event:purchase'));
+  }
+
+  it('alerts only the subscriber for whom the event is sold out (D4 example 1)', async () => {
+    // Open sold out and listed; Secret (hidden) still on sale. Sold out for
+    // the outsider only, so only they hear about the Open listing.
+    const {notify, notified} = await setup([open(1), secret(5)], ['open']);
+    expect(await notify('open')).toBe(1);
+    expect(await notified()).toEqual({member: false, outsider: true});
+  });
+
+  it('alerts nobody while a locked tier is on sale (D4 example 2)', async () => {
+    const {notify, notified} = await setup([open(1), members(5)], ['open']);
+    expect(await notify('open')).toBe(0);
+    expect(await notified()).toEqual({member: false, outsider: false});
+  });
+
+  it('does no vetted lookups for an ordinary public event', async () => {
+    const {notify, notified} = await setup([open(1)], ['open']);
+    const canSpy = vi.spyOn(authz, 'can');
+    expect(await notify('open')).toBe(2);
+    expect(purchaseLookups(canSpy)).toEqual([]);
+    expect(await notified()).toEqual({member: true, outsider: true});
+  });
+
+  it('does no vetted lookups for an open-tier listing on an event sold out for everyone', async () => {
+    const {notify, notified} = await setup(
+      [open(1), members(1), secret(1)],
+      ['open', 'members', 'secret'],
+    );
+    const canSpy = vi.spyOn(authz, 'can');
+    expect(await notify('open')).toBe(2);
+    expect(purchaseLookups(canSpy)).toEqual([]);
+    expect(await notified()).toEqual({member: true, outsider: true});
+  });
+
+  it('looks up vetted status when the listed tier is restricted', async () => {
+    const {notify, notified} = await setup(
+      [members(1), open(1), secret(1)],
+      ['members', 'open', 'secret'],
+    );
+    const canSpy = vi.spyOn(authz, 'can');
+    expect(await notify('members')).toBe(1);
+    expect(purchaseLookups(canSpy).length).toBeGreaterThan(0);
+    expect(await notified()).toEqual({member: true, outsider: false});
   });
 });

@@ -991,7 +991,7 @@ describe('tier visibility: per-viewer sold out and locks', () => {
     });
   }
 
-  it('hides resale and calls it sold out when only hidden stock is left', async () => {
+  it('opens resale to a caller for whom only hidden stock is left (D4 example 1)', async () => {
     const world = await setupWorld();
     const {t, organizerId, users} = world;
     const eventId = await seedTierEvent(t, organizerId, 'public', {
@@ -1021,29 +1021,38 @@ describe('tier visibility: per-viewer sold out and locks', () => {
       status: 'listed',
     });
 
-    for (const kind of ['anonymous', 'unvetted'] as const) {
-      const {single, batch, listed} = await viewFor(world, kind, eventId);
-      expect(single, kind).toMatchObject({
-        isSoldOut: true,
-        soldOutTierIds: [OPEN],
-        lockedTierIds: [],
-        resaleAvailable: 0,
-        resaleTierIds: [],
-      });
-      expect(single?.resaleAvailableCapped, kind).toBeUndefined();
-      expect(listed?.isSoldOut, kind).toBe(true);
-      if (batch !== null) {
-        expect(batch, kind).toMatchObject({
-          isSoldOut: true,
-          lockedTierIds: [],
-          resaleAvailable: 0,
-        });
-      }
-    }
+    // Anonymous callers are told it is sold out but get no resale.
+    const anonymous = await viewFor(world, 'anonymous', eventId);
+    expect(anonymous.single).toMatchObject({
+      isSoldOut: true,
+      soldOutTierIds: [OPEN],
+      lockedTierIds: [],
+      resaleAvailable: 0,
+      resaleTierIds: [],
+    });
+    expect(anonymous.listed?.isSoldOut).toBe(true);
     expect((await publicCard(world, eventId))?.isSoldOut).toBe(true);
 
-    // Vetted callers and organizers keep the event-wide answer, and the
-    // listing still counts as queued for them, as before.
+    // Unvetted: sold out for them, and the Open listing is theirs to buy.
+    const unvetted = await viewFor(world, 'unvetted', eventId);
+    expect(unvetted.single).toMatchObject({
+      isSoldOut: true,
+      soldOutTierIds: [OPEN],
+      lockedTierIds: [],
+      resaleAvailable: 1,
+      resaleTierIds: [OPEN],
+    });
+    expect(unvetted.single?.resaleAvailableCapped).toBeUndefined();
+    expect(unvetted.batch).toMatchObject({
+      isSoldOut: true,
+      lockedTierIds: [],
+      resaleAvailable: 1,
+    });
+    expect(unvetted.listed?.isSoldOut).toBe(true);
+
+    // Vetted callers and organizers keep the event-wide answer: not sold
+    // out. The listing still counts, as before; clients offer resale only
+    // once `isSoldOut` is true.
     for (const kind of ['direct', 'admin'] as const) {
       const {single, batch, listed} = await viewFor(world, kind, eventId);
       expect(single, kind).toMatchObject({
@@ -1053,24 +1062,79 @@ describe('tier visibility: per-viewer sold out and locks', () => {
         resaleAvailable: 1,
         resaleTierIds: [OPEN],
       });
-      expect(batch, kind).toMatchObject({
-        isSoldOut: false,
-        resaleAvailable: 1,
-      });
+      expect(batch, kind).toMatchObject({isSoldOut: false, resaleAvailable: 1});
       expect(listed?.isSoldOut, kind).toBe(false);
     }
 
-    // Resale checkout keeps its event-wide rule.
-    const resale = await outcome(() =>
-      t
-        .withIdentity({subject: users.unvetted})
-        .mutation(api.orders.core.openResale, {
+    // Checkout agrees with availability for every caller.
+    const openResaleAs = (userId: Id<'users'>) =>
+      outcome(() =>
+        t.withIdentity({subject: userId}).mutation(api.orders.core.openResale, {
           eventId,
           tier: OPEN,
           totalAmount: PRICE,
         }),
-    );
-    expect(codeOf(resale)).toBe('LISTING_UNAVAILABLE');
+      );
+    for (const userId of [users.direct, users.shared, users.admin]) {
+      expect(await openResaleAs(userId)).toEqual({
+        code: 'LISTING_UNAVAILABLE',
+        message: 'Resale tickets are only available when the event is sold out',
+      });
+    }
+    expect(await openResaleAs(users.unvetted)).toBe('ok');
+  });
+
+  it('keeps resale closed while a locked tier is on sale (D4 example 2)', async () => {
+    const world = await setupWorld();
+    const {t, organizerId, users} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      resaleEnabled: true,
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 1,
+        },
+        {
+          id: MEMBERS,
+          name: 'Members',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'public_viewable',
+          limit: 5,
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Seller');
+    const ticketId = await sell(world, eventId, OPEN, sellerId);
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+
+    const unvetted = await viewFor(world, 'unvetted', eventId);
+    expect(unvetted.single).toMatchObject({
+      isSoldOut: false,
+      soldOutTierIds: [OPEN],
+      lockedTierIds: [MEMBERS],
+    });
+    expect(unvetted.batch).toMatchObject({
+      isSoldOut: false,
+      lockedTierIds: [MEMBERS],
+    });
+
+    for (const userId of [users.unvetted, users.direct]) {
+      const result = await outcome(() =>
+        t.withIdentity({subject: userId}).mutation(api.orders.core.openResale, {
+          eventId,
+          tier: OPEN,
+          totalAmount: PRICE,
+        }),
+      );
+      expect(codeOf(result)).toBe('LISTING_UNAVAILABLE');
+    }
   });
 
   it('is not sold out while a locked tier is still on sale', async () => {
@@ -1231,6 +1295,197 @@ describe('tier visibility: per-viewer sold out and locks', () => {
     expect(
       canSpy.mock.calls.some((call) => call.includes('event:purchase')),
     ).toBe(true);
+  });
+});
+
+describe('tier visibility: resale opens when sold out for the caller', () => {
+  /**
+   * Public event, resale on: Open (limit 1) and Members (vetted-only, limit 1)
+   * both sold out with one listing each, Secret (hidden, limit 5) with one
+   * listing and stock left. Sold out for unvetted callers only.
+   */
+  async function setupSoldOutForUnvetted() {
+    const world = await setupWorld();
+    const {t, organizerId} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      resaleEnabled: true,
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 1,
+        },
+        {
+          id: MEMBERS,
+          name: 'Members',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'public_viewable',
+          limit: 1,
+        },
+        {
+          id: SECRET,
+          name: 'Secret',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'private',
+          limit: 5,
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Seller');
+    for (const tier of [OPEN, MEMBERS, SECRET]) {
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        status: 'valid',
+        tier,
+        trustSource: 'direct',
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+    }
+    return {...world, eventId};
+  }
+
+  async function resaleState(t: T, eventId: Id<'events'>) {
+    return t.run(async (ctx) => ({
+      orders: (await ctx.db.query('ticket_orders').collect())
+        .filter((order) => order.eventId === eventId)
+        .map((order) => ({id: order._id, state: order.state})),
+      listings: (
+        await ctx.db
+          .query('resale_listings')
+          .withIndex('by_event_status', (q) => q.eq('eventId', eventId))
+          .collect()
+      ).map((listing) => ({id: listing._id, status: listing.status})),
+    }));
+  }
+
+  function openResaleAs(
+    t: T,
+    userId: Id<'users'> | null,
+    eventId: Id<'events'>,
+    tier: string,
+  ) {
+    const client = userId === null ? t : t.withIdentity({subject: userId});
+    return outcome(() =>
+      client.mutation(api.orders.core.openResale, {
+        eventId,
+        tier,
+        totalAmount: PRICE,
+      }),
+    );
+  }
+
+  it('lets an unvetted caller buy only tiers they may buy, and probes stay indistinguishable', async () => {
+    const {t, eventId, users} = await setupSoldOutForUnvetted();
+    const before = await resaleState(t, eventId);
+
+    expect(
+      codeOf(await openResaleAs(t, users.unvetted, eventId, MEMBERS)),
+    ).toBe('TIER_VETTED_ONLY');
+    const hidden = await openResaleAs(t, users.unvetted, eventId, SECRET);
+    const unknown = await openResaleAs(t, users.unvetted, eventId, BOGUS);
+    expect(codeOf(hidden)).toBe('PRICE_MISMATCH');
+    expect(hidden).toEqual(unknown);
+    const [hiddenError, unknownError] = await Promise.all(
+      [SECRET, BOGUS].map((tier) =>
+        t
+          .withIdentity({subject: users.unvetted})
+          .mutation(api.orders.core.openResale, {
+            eventId,
+            tier,
+            totalAmount: PRICE,
+          })
+          .catch(
+            (caught: unknown) =>
+              (caught as ConvexError<Record<string, string>>).data,
+          ),
+      ),
+    );
+    expect(hiddenError).toEqual(unknownError);
+    // No order opened and no listing touched by any refused request.
+    expect(await resaleState(t, eventId)).toEqual(before);
+
+    expect(await openResaleAs(t, users.unvetted, eventId, OPEN)).toBe('ok');
+  });
+
+  it('keeps vetted callers on the event-wide rule while hidden stock is left', async () => {
+    const {t, eventId, users} = await setupSoldOutForUnvetted();
+    for (const userId of [users.direct, users.shared, users.admin]) {
+      for (const tier of [OPEN, MEMBERS, SECRET]) {
+        expect(codeOf(await openResaleAs(t, userId, eventId, tier))).toBe(
+          'LISTING_UNAVAILABLE',
+        );
+      }
+    }
+  });
+
+  it('refuses anonymous callers as before', async () => {
+    // Guests have no resale entry point; anonymous callers stop at sign-in.
+    const {t, eventId} = await setupSoldOutForUnvetted();
+    expect(codeOf(await openResaleAs(t, null, eventId, OPEN))).toBe(
+      'UNAUTHENTICATED',
+    );
+  });
+
+  it('keeps resale closed to an unvetted caller while a buyable tier has stock', async () => {
+    const world = await setupWorld();
+    const {t, organizerId, users} = world;
+    const eventId = await seedTierEvent(t, organizerId, 'public', {
+      resaleEnabled: true,
+      ticketTiers: [
+        {
+          id: OPEN,
+          name: 'Open',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          limit: 2,
+        },
+        {
+          id: SECRET,
+          name: 'Secret',
+          pricing: {kind: 'fixed', priceCents: PRICE},
+          visibility: 'private',
+          limit: 1,
+        },
+      ],
+    });
+    const sellerId = await createUser(t, 'Seller');
+    for (const tier of [OPEN, SECRET]) {
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        status: 'valid',
+        tier,
+        trustSource: 'direct',
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+    }
+    const view = await t
+      .withIdentity({subject: users.unvetted})
+      .query(api.events.public.getAvailability, {eventId, now: Date.now()});
+    expect(view?.isSoldOut).toBe(false);
+    expect(codeOf(await openResaleAs(t, users.unvetted, eventId, OPEN))).toBe(
+      'LISTING_UNAVAILABLE',
+    );
+  });
+
+  it('resumes an open resale hold', async () => {
+    const {t, eventId, users} = await setupSoldOutForUnvetted();
+    const asUnvetted = t.withIdentity({subject: users.unvetted});
+    const args = {eventId, tier: OPEN, totalAmount: PRICE};
+    const first = await asUnvetted.mutation(api.orders.core.openResale, args);
+    const second = await asUnvetted.mutation(api.orders.core.openResale, args);
+    expect(second.orderId).toBe(first.orderId);
   });
 });
 

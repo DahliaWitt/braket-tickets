@@ -4,6 +4,8 @@ import type {MutationCtx} from '../../_generated/server';
 import {
   canPurchaseEvent,
   canPurchaseTicketTier,
+  isEventSoldOutForCaller,
+  resolveEventTicketTierAccess,
   type PurchaseAccessGranted,
 } from '../../lib/access';
 import {throwAppError} from '../../lib/errors';
@@ -681,8 +683,21 @@ export async function openResaleOrderState(
     return resumableOrder;
   }
   // Checked after the resume so a hold opened while sold out stays reachable
-  // after the organizer resumes primary sales.
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
+  // after the organizer resumes primary sales. "Sold out" is per caller: no
+  // primary stock in any tier they can see. It does not depend on the
+  // requested tier, so a hidden tier and an unknown tier id still reach the
+  // tier gate below together.
+  const tierAccess = await resolveEventTicketTierAccess(
+    ctx,
+    args.identity.userId,
+    event,
+    {eventPurchaseAccess: eventAccess},
+  );
+  if (
+    !isEventSoldOutForCaller(tierAccess, (includeTier) =>
+      getRemainingPrimaryInventory(event, inventory, includeTier),
+    )
+  ) {
     throwOrderError(
       'LISTING_UNAVAILABLE',
       'Resale tickets are only available when the event is sold out',

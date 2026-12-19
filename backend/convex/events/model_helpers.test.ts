@@ -18,6 +18,7 @@ import {
   validateUpdateEventInput,
 } from '../lib/events/writes';
 import {fixedPriceTiers} from '../testing/tier_fixtures';
+import {resolveEventTicketTiers} from '../lib/events/ticket_tiers';
 
 describe('events model helpers', () => {
   it('builds organizer payment state for platform organizers', () => {
@@ -36,40 +37,41 @@ describe('events model helpers', () => {
   });
 
   it('builds event detail without soldCount', () => {
-    const result = toEventDetail(
-      {
-        _id: 'event_1' as never,
-        _creationTime: 1,
-        title: 'Event',
-        date: '2030-01-01',
-        price: 2000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: 'org_1' as never,
+    const event = {
+      _id: 'event_1' as never,
+      _creationTime: 1,
+      title: 'Event',
+      date: '2030-01-01',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published' as const,
+      visibility: 'public' as const,
+      organizerId: 'org_1' as never,
+    };
+    const ticketTiers = resolveEventTicketTiers(event);
+    const result = toEventDetail(event, {
+      ticketTiers,
+      posterUrl: 'https://example.com/poster.png',
+      organizer: {
+        _id: 'org_1' as never,
+        _creationTime: 0,
+        name: 'Org',
+        isPublicDirectory: true,
+        stripeConnectedAccountId: 'acct_123',
+        stripeOnboardingStatus: 'complete',
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
       },
-      {
-        ticketTiers: [],
-        posterUrl: 'https://example.com/poster.png',
-        organizer: {
-          _id: 'org_1' as never,
-          _creationTime: 0,
-          name: 'Org',
-          isPublicDirectory: true,
-          stripeConnectedAccountId: 'acct_123',
-          stripeOnboardingStatus: 'complete',
-          stripeChargesEnabled: true,
-          stripePayoutsEnabled: true,
-        },
-        organizerLogoUrl: 'https://example.com/org.png',
-        guestCount: 7,
-      },
-    );
+      organizerLogoUrl: 'https://example.com/org.png',
+      guestCount: 7,
+    });
 
+    expect(ticketTiers.length).toBeGreaterThan(0);
     expect(result).toMatchObject({
       _id: 'event_1',
       title: 'Event',
       visibility: 'public',
+      ticketTiers,
       posterUrl: 'https://example.com/poster.png',
       organizer: {
         _id: 'org_1',
@@ -163,16 +165,19 @@ describe('events model helpers', () => {
       ['poster_1', 'https://example.com/poster.png'],
     ]);
 
-    expect(toEventWithPosterUrl(event, [], posterUrlMap)).not.toHaveProperty(
-      'soldCount',
-    );
+    const ticketTiers = resolveEventTicketTiers(event);
 
     expect(
-      toEventWithPosterUrl(event, [], posterUrlMap, {
+      toEventWithPosterUrl(event, ticketTiers, posterUrlMap),
+    ).not.toHaveProperty('soldCount');
+
+    expect(
+      toEventWithPosterUrl(event, ticketTiers, posterUrlMap, {
         soldCount: 4,
         isSoldOut: true,
       }),
     ).toMatchObject({
+      ticketTiers,
       soldCount: 4,
       isSoldOut: true,
       posterUrl: 'https://example.com/poster.png',
