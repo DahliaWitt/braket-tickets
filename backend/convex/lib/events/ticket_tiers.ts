@@ -77,6 +77,25 @@ function deriveLegacySupporterPricing(
     : {kind: 'range', minCents};
 }
 
+/** Structural equality of two tier pricings. */
+export function areTicketTierPricingsEqual(
+  a: EventTicketTier['pricing'],
+  b: EventTicketTier['pricing'],
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'fixed' && b.kind === 'fixed') {
+    return a.priceCents === b.priceCents;
+  }
+  if (a.kind === 'range' && b.kind === 'range') {
+    return (
+      a.minCents === b.minCents &&
+      a.maxCents === b.maxCents &&
+      a.defaultCents === b.defaultCents
+    );
+  }
+  return false;
+}
+
 /**
  * Builds the tier list an event had under the old hardcoded pricing fields:
  * regular at `price`, supporter (always sold) from its default price, and
