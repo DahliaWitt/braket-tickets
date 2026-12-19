@@ -19,6 +19,9 @@ services:
       CONVEX_LOG_FORWARD_ALL: ${CONVEX_LOG_FORWARD_ALL:-false}
       CONVEX_LOG_RECONNECT_MS: ${CONVEX_LOG_RECONNECT_MS:-3000}
       CONVEX_LOG_DEDUP_CACHE_SIZE: ${CONVEX_LOG_DEDUP_CACHE_SIZE:-5000}
+      # Sentry Crons monitor in project `community`. Prod only: the dev
+      # service must not check in, or it would mask a dead prod forwarder.
+      CONVEX_LOG_HEARTBEAT_MONITOR_SLUG: convex-log-forwarder
     command: ['node', '/app/scripts/convex-log-forwarder.mjs']
     logging:
       driver: 'json-file'

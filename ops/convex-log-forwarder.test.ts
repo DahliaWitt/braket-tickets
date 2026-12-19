@@ -1,9 +1,14 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
+  buildCheckInEnvelope,
   buildRuntimeConfig,
+  createStreamHealth,
   normalizeEvent,
+  resolveHeartbeatTarget,
+  sendCheckIn,
   sendNormalizedEvent,
+  startHeartbeat,
 } from './convex-log-forwarder.mjs';
 
 describe('convex-log-forwarder runtime config', () => {
@@ -333,5 +338,214 @@ describe('convex-log-forwarder sender routing', () => {
     expect(serialized).not.toContain('4242 4242 4242 4242');
     expect(serialized).not.toContain('session-secret');
     fetchSpy.mockRestore();
+  });
+});
+
+const HEARTBEAT_DSN = 'https://public@o1.ingest.sentry.io/42';
+
+function quietLogger() {
+  return {log: vi.fn(), warn: vi.fn()};
+}
+
+function sentryConfigWithMonitor(slug = 'convex-log-forwarder') {
+  return buildRuntimeConfig({
+    CONVEX_LOG_SINK: 'sentry',
+    SENTRY_DSN: HEARTBEAT_DSN,
+    CONVEX_LOG_HEARTBEAT_MONITOR_SLUG: slug,
+  });
+}
+
+describe('convex-log-forwarder heartbeat target', () => {
+  it('targets the DSN envelope endpoint when sink is sentry and a slug is set', () => {
+    expect(resolveHeartbeatTarget(sentryConfigWithMonitor(' fwd '))).toEqual({
+      dsn: HEARTBEAT_DSN,
+      endpoint: 'https://o1.ingest.sentry.io/api/42/envelope/',
+      monitorSlug: 'fwd',
+    });
+  });
+
+  it('is off when the monitor slug is unset, even with a DSN', () => {
+    const config = buildRuntimeConfig({
+      CONVEX_LOG_SINK: 'sentry',
+      SENTRY_DSN: HEARTBEAT_DSN,
+    });
+    expect(resolveHeartbeatTarget(config)).toBeNull();
+  });
+
+  it('is off when the sink is none, even with a slug', () => {
+    const config = buildRuntimeConfig({
+      CONVEX_LOG_SINK: 'none',
+      SENTRY_DSN: HEARTBEAT_DSN,
+      CONVEX_LOG_HEARTBEAT_MONITOR_SLUG: 'convex-log-forwarder',
+    });
+    expect(resolveHeartbeatTarget(config)).toBeNull();
+  });
+});
+
+describe('convex-log-forwarder check-in envelope', () => {
+  it('builds a check_in envelope item authenticated by the DSN', () => {
+    const body = buildCheckInEnvelope({
+      dsn: HEARTBEAT_DSN,
+      monitorSlug: 'convex-log-forwarder',
+      status: 'ok',
+      checkInId: 'abc123',
+      sentAt: '2026-12-18T00:00:00.000Z',
+    });
+
+    const lines = body.split('\n').map((line) => JSON.parse(line) as unknown);
+    expect(lines).toEqual([
+      {dsn: HEARTBEAT_DSN, sent_at: '2026-12-18T00:00:00.000Z'},
+      {type: 'check_in'},
+      {
+        check_in_id: 'abc123',
+        monitor_slug: 'convex-log-forwarder',
+        status: 'ok',
+        environment: 'production',
+      },
+    ]);
+  });
+
+  it('posts a fresh 32-hex check_in_id to the envelope endpoint', async () => {
+    const target = resolveHeartbeatTarget(sentryConfigWithMonitor());
+    if (!target) throw new Error('expected heartbeat target');
+    const fetchImpl = vi.fn().mockResolvedValue({ok: true, status: 200});
+
+    await expect(
+      sendCheckIn(target, 'ok', {fetchImpl, logger: quietLogger()}),
+    ).resolves.toBe(true);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://o1.ingest.sentry.io/api/42/envelope/',
+      expect.objectContaining({method: 'POST'}),
+    );
+    const init = fetchImpl.mock.calls[0]?.[1] as {body: string};
+    const payload = JSON.parse(init.body.split('\n')[2] ?? '') as {
+      check_in_id: string;
+    };
+    expect(payload.check_in_id).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('returns false instead of throwing when Sentry is unreachable or rejects', async () => {
+    const target = resolveHeartbeatTarget(sentryConfigWithMonitor());
+    if (!target) throw new Error('expected heartbeat target');
+    const logger = quietLogger();
+
+    await expect(
+      sendCheckIn(target, 'ok', {
+        fetchImpl: vi.fn().mockRejectedValue(new Error('ECONNRESET')),
+        logger,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      sendCheckIn(target, 'ok', {
+        fetchImpl: vi.fn().mockResolvedValue({ok: false, status: 429}),
+        logger,
+      }),
+    ).resolves.toBe(false);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('convex-log-forwarder stream health', () => {
+  it('is unhealthy before the convex logs child has started', () => {
+    expect(createStreamHealth().takeWindow()).toBe(false);
+  });
+
+  it('is healthy while the child keeps running across windows', () => {
+    const health = createStreamHealth();
+    health.markRunning();
+    health.observeStderr('Watching logs for production deployment...');
+    expect(health.takeWindow()).toBe(true);
+    expect(health.takeWindow()).toBe(true);
+  });
+
+  it('reports one unhealthy window after a restart, then recovers', () => {
+    const health = createStreamHealth();
+    health.markRunning();
+    health.markStopped();
+    health.markRunning();
+    expect(health.takeWindow()).toBe(false);
+    expect(health.takeWindow()).toBe(true);
+  });
+
+  it('is unhealthy when convex logs reports failed polls while still running', () => {
+    const health = createStreamHealth();
+    health.markRunning();
+    health.observeStderr(
+      'Convex [WARN] Failed to fetch logs. Waiting 16000ms before next retry.',
+    );
+    expect(health.takeWindow()).toBe(false);
+  });
+});
+
+describe('convex-log-forwarder heartbeat loop', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('does not start when no monitor slug is configured', () => {
+    const fetchImpl = vi.fn();
+    const stop = startHeartbeat(
+      buildRuntimeConfig({
+        CONVEX_LOG_SINK: 'sentry',
+        SENTRY_DSN: HEARTBEAT_DSN,
+      }),
+      createStreamHealth(),
+      {fetchImpl, logger: quietLogger()},
+    );
+    expect(stop).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('checks in ok only for windows where the stream stayed connected', async () => {
+    const health = createStreamHealth();
+    const fetchImpl = vi.fn().mockResolvedValue({ok: true, status: 200});
+    const stop = startHeartbeat(sentryConfigWithMonitor(), health, {
+      fetchImpl,
+      logger: quietLogger(),
+      intervalMs: 1000,
+    });
+
+    // Child not started yet: skip.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    health.markRunning();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    // Reconnect inside the window: skip this one, resume on the next.
+    health.markStopped();
+    health.markRunning();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    stop?.();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps checking in after a failed check-in', async () => {
+    const health = createStreamHealth();
+    health.markRunning();
+    const fetchImpl = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('ETIMEDOUT'))
+      .mockResolvedValue({ok: true, status: 200});
+    const stop = startHeartbeat(sentryConfigWithMonitor(), health, {
+      fetchImpl,
+      logger: quietLogger(),
+      intervalMs: 1000,
+    });
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    stop?.();
   });
 });
