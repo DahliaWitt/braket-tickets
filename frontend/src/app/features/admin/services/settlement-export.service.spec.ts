@@ -72,19 +72,22 @@ describe('SettlementExportService', () => {
               userEmail: 'test@example.com',
               quantity: 2,
               amount: 2000,
-              tier: 'regular' as const,
+              tier: 'general',
+              tierName: 'General',
               status: 'completed' as const,
               createdAt: 12345678,
               tickets: [
                 {
                   id: 't1' as Id<'tickets'>,
                   status: 'valid' as const,
-                  tier: 'regular' as const,
+                  tier: 'general',
+                  tierName: 'General',
                 },
                 {
                   id: 't2' as Id<'tickets'>,
                   status: 'valid' as const,
-                  tier: 'regular' as const,
+                  tier: 'general',
+                  tierName: 'General',
                 },
               ],
             },
@@ -95,14 +98,16 @@ describe('SettlementExportService', () => {
               userEmail: 'refund@example.com',
               quantity: 1,
               amount: 1000,
-              tier: 'regular' as const,
+              tier: 'general',
+              tierName: 'General',
               status: 'refunded' as const,
               createdAt: 12345679,
               tickets: [
                 {
                   id: 't3' as Id<'tickets'>,
                   status: 'refunded' as const,
-                  tier: 'regular' as const,
+                  tier: 'general',
+                  tierName: 'General',
                 },
               ],
             },
@@ -115,19 +120,22 @@ describe('SettlementExportService', () => {
               userEmail: 'test@example.com',
               quantity: 2,
               amount: 2000,
-              tier: 'regular' as const,
+              tier: 'general',
+              tierName: 'General',
               status: 'completed' as const,
               createdAt: 12345678,
               tickets: [
                 {
                   id: 't1' as Id<'tickets'>,
                   status: 'valid' as const,
-                  tier: 'regular' as const,
+                  tier: 'general',
+                  tierName: 'General',
                 },
                 {
                   id: 't2' as Id<'tickets'>,
                   status: 'valid' as const,
-                  tier: 'regular' as const,
+                  tier: 'general',
+                  tierName: 'General',
                 },
               ],
             },
@@ -140,11 +148,16 @@ describe('SettlementExportService', () => {
         lostProcessingFeeCents: includeRefunds ? 59 : 0, // 2.9% + 30¢ on $10 refund
         netCents: includeRefunds ? 1781 : 2840, // 3000 - 100 - 60 - 1000 - 59 = 1781
       },
-      revenueByTier: {
-        regular: {grossCents: 2000, netCents: 1840, quantity: 10},
-        notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-        supporter: {grossCents: 0, netCents: 0, quantity: 0},
-      },
+      tierBreakdown: [
+        {
+          tierId: 'general',
+          name: 'General',
+          ticketCount: 10,
+          grossCents: 2000,
+          netCents: 1840,
+          quantity: 10,
+        },
+      ],
       resaleMetrics: {
         totalListings: 0,
         activeListings: 0,
@@ -159,6 +172,15 @@ describe('SettlementExportService', () => {
       resaleListings: [],
     };
   };
+
+  /** Body rows of the autoTable call whose header row contains `header`. */
+  function autoTableBodyWithHeader(header: string): unknown {
+    const calls = vi.mocked(mockPdfDependencies.autoTable).mock.calls;
+    const match = calls.find(([, options]) =>
+      JSON.stringify(options.head ?? []).includes(JSON.stringify(header)),
+    );
+    return match?.[1].body;
+  }
 
   beforeEach(() => {
     jsPDFMockedSave.mockReset();
@@ -197,6 +219,77 @@ describe('SettlementExportService', () => {
     const filename = jsPDFMockedSave.mock.calls[0][0] as string;
     expect(filename).toContain('settlement-test-event-settlement-');
     expect(filename).toContain('.pdf');
+  });
+
+  it('lists one sales row per tier from the data, in order, labelled by name', async () => {
+    const mockData = createMockData(false);
+    mockData.tierBreakdown = [
+      {
+        tierId: 'early',
+        name: 'Early bird, "limited"',
+        limit: 20,
+        ticketCount: 20,
+        grossCents: 40000,
+        netCents: 37000,
+        quantity: 20,
+      },
+      {
+        tierId: 'door',
+        name: 'Door',
+        ticketCount: 0,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+      {
+        tierId: 'long',
+        name: 'L'.repeat(40),
+        ticketCount: 3,
+        grossCents: 6000,
+        netCents: 5500,
+        quantity: 3,
+      },
+    ];
+
+    await service.export(mockData);
+
+    expect(autoTableBodyWithHeader('Tier')).toEqual([
+      ['EARLY BIRD, "LIMITED"', '20', '$400.00', '$370.00'],
+      ['DOOR', '0', '$0.00', '$0.00'],
+      ['L'.repeat(40), '3', '$60.00', '$55.00'],
+    ]);
+  });
+
+  it('breaks refunds out by tier name from the purchases', async () => {
+    const mockData = createMockData(false);
+    mockData.purchases = [
+      {
+        ...mockData.purchases[0],
+        tier: 'early',
+        tierName: 'Early bird',
+        status: 'refunded',
+        amount: 2000,
+        tickets: [],
+      },
+      {
+        ...mockData.purchases[0],
+        id: 'order9' as Id<'ticket_orders'>,
+        tier: 'door',
+        tierName: 'Door',
+        status: 'refunded',
+        amount: 500,
+        quantity: 1,
+        tickets: [],
+      },
+    ];
+    mockData.revenue = {...mockData.revenue, refundedCents: 2500};
+
+    await service.export(mockData);
+
+    expect(autoTableBodyWithHeader('Tickets Refunded')).toEqual([
+      ['EARLY BIRD', '2', '$20.00'],
+      ['DOOR', '1', '$5.00'],
+    ]);
   });
 
   it('formats the event date in the platform timezone in the PDF', async () => {
@@ -253,12 +346,14 @@ describe('SettlementExportService', () => {
         {
           id: 't1' as Id<'tickets'>,
           status: 'valid' as const,
-          tier: 'regular' as const,
+          tier: 'general',
+          tierName: 'General',
         },
         {
           id: 't2' as Id<'tickets'>,
           status: 'refunded' as const,
-          tier: 'regular' as const,
+          tier: 'general',
+          tierName: 'General',
         },
       ],
     };
@@ -284,12 +379,14 @@ describe('SettlementExportService', () => {
         {
           id: 't1' as Id<'tickets'>,
           status: 'valid' as const,
-          tier: 'regular' as const,
+          tier: 'general',
+          tierName: 'General',
         },
         {
           id: 't2' as Id<'tickets'>,
           status: 'refunded' as const,
-          tier: 'regular' as const,
+          tier: 'general',
+          tierName: 'General',
         },
       ],
     };
@@ -298,10 +395,9 @@ describe('SettlementExportService', () => {
 
     expect(summary.hasRefunds).toBe(true);
     expect(summary.totalRefundedTickets).toBe(1);
-    expect(summary.refundsByTier.regular).toEqual({
-      quantity: 1,
-      amountCents: 1000,
-    });
+    expect(summary.refundsByTier).toEqual([
+      {tierId: 'general', tierName: 'General', quantity: 1, amountCents: 1000},
+    ]);
   });
 
   describe('resale appendix', () => {
@@ -357,6 +453,47 @@ describe('SettlementExportService', () => {
       await service.export(mockData);
       // Page 2 = refund appendix, Page 3 = resale appendix
       expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('adds a page break before Net Settlement when the tables fill page 1 and stamps actual appendix page numbers', async () => {
+      let pageCount = 1;
+      jsPDFMockedAddPage.mockImplementation(() => {
+        pageCount += 1;
+      });
+      jsPDFMockedGetNumberOfPages.mockImplementation(() => pageCount);
+
+      const originalAutoTable = mockPdfDependencies.autoTable;
+      mockPdfDependencies.autoTable = ((doc) => {
+        (doc as unknown as {lastAutoTable: {finalY: number}}).lastAutoTable = {
+          finalY: 255,
+        };
+      }) as PdfExportDependencies['autoTable'];
+
+      try {
+        const mockData: SettlementExportInput = {
+          ...createMockData(true),
+          resaleMetrics: resaleMetricsWithCompleted,
+          resaleListings: [completedResaleListing],
+        };
+        jsPDFMockedAddPage.mockClear();
+        await service.export(mockData);
+
+        // Page 2 for Fees/Summary overflow + Page 3 Refund + Page 4 Resale (or more)
+        expect(pageCount).toBeGreaterThanOrEqual(4);
+        const textCalls = lastPdfDocument!.text.mock.calls.map((c) =>
+          String(c[0]),
+        );
+        expect(
+          textCalls.some((t) => /^Refund details on Page [3-9]$/.test(t)),
+        ).toBe(true);
+        expect(
+          textCalls.some((t) => /^Resale details on Page [4-9]$/.test(t)),
+        ).toBe(true);
+      } finally {
+        mockPdfDependencies.autoTable = originalAutoTable;
+        jsPDFMockedAddPage.mockReset();
+        jsPDFMockedGetNumberOfPages.mockReturnValue(1);
+      }
     });
   });
 });

@@ -5,6 +5,7 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
+import type {BraSegmentedOption} from '@ui/components/primitives/segmented-control/segmented-control.component';
 
 export interface CommunityProfileFormValue {
   name: string;
@@ -153,6 +154,23 @@ export function onVettingQuestionRequiredChange(
 
 export function needsVettingOptions(type: string | undefined): boolean {
   return type === 'select' || type === 'checkbox';
+}
+
+/** Draft/published choices; published stays enabled once set so a blocked state is visible. */
+export function publicationStatusOptions(
+  current: CommunityPublicationStatus,
+  canPublish: boolean,
+  testIds: {draft?: string; published?: string} = {},
+): readonly BraSegmentedOption<CommunityPublicationStatus>[] {
+  return [
+    {value: 'draft', label: 'Draft', testId: testIds.draft},
+    {
+      value: 'published',
+      label: 'Published',
+      testId: testIds.published,
+      disabled: !canPublish && current !== 'published',
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------

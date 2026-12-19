@@ -223,43 +223,18 @@
                 complete.
               </p>
             </div>
-            <div
-              class="inline-flex rounded-lg border border-border bg-background/50 p-1"
-            >
-              <button
-                type="button"
-                (click)="setPublicationStatus('draft')"
-                [class]="
-                  'rounded-md px-3 py-2 font-mono text-xs tracking-widest uppercase transition-colors ' +
-                  (communityModel().status === 'draft'
-                    ? 'bg-primary text-primary-foreground dark:bg-primary/90'
-                    : 'text-muted-foreground hover:text-foreground')
-                "
-                [attr.aria-pressed]="communityModel().status === 'draft'"
-              >
-                Draft
-              </button>
-              <button
-                type="button"
-                (click)="setPublicationStatus('published')"
-                [disabled]="
-                  !canSetPublishedStatus() &&
-                  communityModel().status !== 'published'
-                "
-                [class]="
-                  'rounded-md px-3 py-2 font-mono text-xs tracking-widest uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-60 ' +
-                  (communityModel().status === 'published'
-                    ? 'bg-primary text-primary-foreground dark:bg-primary/90'
-                    : canSetPublishedStatus()
-                      ? 'text-muted-foreground hover:text-foreground'
-                      : 'text-muted-foreground')
-                "
-                [attr.aria-pressed]="communityModel().status === 'published'"
-                data-testid="community-publish-toggle"
-              >
-                Published
-              </button>
-            </div>
+            <bra-segmented-control
+              ariaLabel="Publication status"
+              [options]="
+                statusOptions(
+                  communityModel().status,
+                  canSetPublishedStatus(),
+                  {published: 'community-publish-toggle'}
+                )
+              "
+              [value]="communityModel().status"
+              (valueChange)="$event && setPublicationStatus($event)"
+            />
           </div>
           @if (!hasVettingQuestions()) {
             <p class="mono-label pl-1 text-xs text-warning">

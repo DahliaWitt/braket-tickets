@@ -36,14 +36,7 @@ export const publicEventCardValidator = v.object({
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
-  // Temporary legacy pricing fields kept until frontend consumers migrate to `ticketTiers` (PR 4 / PR 6).
-  price: v.number(),
-  slidingScaleEnabled: v.optional(v.boolean()),
-  slidingScaleMin: v.optional(v.number()),
-  slidingScaleMax: v.optional(v.number()),
-  supporterDefaultPrice: v.optional(v.number()),
-  // Temporary optional during PR 3 bridge so unmigrated frontend stories/specs compile.
-  ticketTiers: v.optional(v.array(publicTicketTierValidator)),
+  ticketTiers: v.array(publicTicketTierValidator),
   totalTickets: v.number(),
   soldCount: v.number(),
   isSoldOut: v.boolean(),

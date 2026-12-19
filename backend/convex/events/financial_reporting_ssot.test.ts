@@ -384,7 +384,7 @@ describe('canonical financial reporting', () => {
       status: 'completed',
     });
     expect(
-      summary.tierBreakdown?.find((tier) => tier.tierId === 'regular'),
+      summary.tierBreakdown.find((tier) => tier.tierId === 'regular'),
     ).toMatchObject({
       grossCents: 0,
       netCents: 0,
@@ -424,7 +424,7 @@ describe('canonical financial reporting', () => {
     );
 
     expect(
-      summary.tierBreakdown?.find((tier) => tier.tierId === 'regular'),
+      summary.tierBreakdown.find((tier) => tier.tierId === 'regular'),
     ).toMatchObject({
       ticketCount: 0,
       quantity: 0,

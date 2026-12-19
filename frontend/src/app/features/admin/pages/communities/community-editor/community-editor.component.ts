@@ -35,6 +35,7 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {type Doc, type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
@@ -61,6 +62,7 @@ import {
   addVettingQuestion,
   removeVettingQuestion,
   needsVettingOptions,
+  publicationStatusOptions,
   type VettingQuestionFormValue,
 } from '../../community-admin-settings/community-admin-settings.helpers';
 import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
@@ -92,6 +94,7 @@ const COMMUNITY_SLUG_ERROR =
     ZardInputDirective,
     StripeConnectEmbedComponent,
     EmptyStateComponent,
+    BraSegmentedControlComponent,
   ],
   templateUrl: './community-editor.component.html',
 })
@@ -350,6 +353,8 @@ export class AdminCommunityEditorComponent {
       status,
     }));
   }
+
+  protected readonly statusOptions = publicationStatusOptions;
 
   needsOptions(type: string | undefined): boolean {
     return needsVettingOptions(type);
