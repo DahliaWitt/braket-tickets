@@ -209,7 +209,10 @@ describe('EventBuyerPreviewComponent', () => {
     await fixture.whenStable();
     expect(await harness.getSelectedTierName()).toBe('Community');
     expect(await harness.getAmountText()).toBeNull();
-    expect(await harness.getTotal()).toBe('not for sale');
+    expect(await harness.getTotal()).toBe('—');
+    expect(await harness.getTotalReason()).toBe(
+      'no total: sales ended for this tier.',
+    );
 
     fixture.componentRef.setInput('tiers', [
       {...TIERS[0], tier: {...TIERS[0].tier, limit: 10}},
@@ -220,7 +223,10 @@ describe('EventBuyerPreviewComponent', () => {
     fixture.componentRef.setInput('selectedKey', 'regular');
     await fixture.whenStable();
     expect(await harness.getSelectedTierName()).toBe('Regular');
-    expect(await harness.getTotal()).toBe('not for sale');
+    expect(await harness.getTotal()).toBe('—');
+    expect(await harness.getTotalReason()).toBe(
+      'no total: this tier is sold out.',
+    );
   });
 
   it('asks for a price fix instead of showing a reversed range', async () => {
