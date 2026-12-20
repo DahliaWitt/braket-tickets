@@ -4,11 +4,29 @@
  * These prevent test-only code paths (mock payments, dev admin auto-promotion)
  * from activating on production deployments even if IS_TEST is misconfigured.
  */
+import {CONVEX_CUSTOM_DOMAINS} from '../../../shared/convex-custom-domains';
 import {logger} from './logger';
 
 /** Known staging deployment URL — not production, but internet-facing. */
 const STAGING_URL_FRAGMENT = 'bright-swordfish-194';
-const STAGING_CONVEX_HOSTNAME = `${STAGING_URL_FRAGMENT}.convex.cloud`;
+
+/**
+ * Hostnames CONVEX_CLOUD_URL carries on staging: the default Convex host, and
+ * the custom domain once the dashboard override points at it.
+ */
+const STAGING_CONVEX_HOSTNAMES: ReadonlySet<string> = new Set([
+  `${STAGING_URL_FRAGMENT}.convex.cloud`,
+  CONVEX_CUSTOM_DOMAINS.staging.apiHostname,
+]);
+
+/**
+ * Custom domain CONVEX_CLOUD_URL carries on production once the dashboard
+ * override points at it. If the override names a hostname missing from
+ * shared/convex-custom-domains.ts, production stops looking like production:
+ * email falls back to Ethereal and the IS_TEST block no longer applies.
+ */
+const PRODUCTION_CUSTOM_HOSTNAME = CONVEX_CUSTOM_DOMAINS.production.apiHostname;
+
 const MIN_SEED_TOKEN_LENGTH = 32;
 
 function hostnameForUrl(value: string | undefined): string {
@@ -19,16 +37,13 @@ function hostnameForUrl(value: string | undefined): string {
   }
 }
 
-function isConvexCloudUrl(value: string | undefined): boolean {
-  return hostnameForUrl(value).endsWith('.convex.cloud');
-}
-
 /**
- * Returns true if the CONVEX_CLOUD_URL matches the known staging deployment.
+ * Returns true if the CONVEX_CLOUD_URL matches the known staging deployment,
+ * on either its default Convex host or its custom domain.
  */
 export function looksLikeStaging(): boolean {
-  return (
-    hostnameForUrl(process.env['CONVEX_CLOUD_URL']) === STAGING_CONVEX_HOSTNAME
+  return STAGING_CONVEX_HOSTNAMES.has(
+    hostnameForUrl(process.env['CONVEX_CLOUD_URL']),
   );
 }
 
@@ -47,15 +62,16 @@ function looksLikeLocalDeployment(): boolean {
 }
 
 /**
- * Returns true if the CONVEX_CLOUD_URL looks like a production deployment
- * (i.e., a .convex.cloud URL that is NOT dev and NOT the known staging deployment).
+ * Returns true if the CONVEX_CLOUD_URL looks like a production deployment:
+ * the known production custom domain, or a .convex.cloud URL that is NOT dev
+ * and NOT the known staging deployment.
  */
 export function looksLikeProduction(): boolean {
-  const url = process.env['CONVEX_CLOUD_URL'] ?? '';
-  if (!isConvexCloudUrl(url)) return false;
-  if (hostnameForUrl(url).includes('dev')) return false;
   if (looksLikeStaging()) return false;
-  return true;
+  const hostname = hostnameForUrl(process.env['CONVEX_CLOUD_URL']);
+  if (hostname === PRODUCTION_CUSTOM_HOSTNAME) return true;
+  if (!hostname.endsWith('.convex.cloud')) return false;
+  return !hostname.includes('dev');
 }
 
 function seedDeploymentIsAllowed(): boolean {

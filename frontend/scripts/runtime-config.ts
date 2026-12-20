@@ -1,18 +1,17 @@
 import {execFileSync} from 'node:child_process';
 
+import {CONVEX_CUSTOM_DOMAINS} from '../../shared/convex-custom-domains';
 import {HELP_CENTER_ENABLED} from '../src/app/features/help/help-center.config';
 import type {AppEnvironment} from '../src/environments/environment.model';
 
 export type FrontendRuntimeMode =
-  | 'development'
-  | 'preview'
-  | 'production'
-  | 'test'
-  | 'e2e';
+  'development' | 'preview' | 'production' | 'test' | 'e2e';
 
 const DEFAULT_LOCAL_CONVEX_URL = 'http://127.0.0.1:3210';
 const DEFAULT_LOCAL_CONVEX_SITE_URL = 'http://127.0.0.1:3211';
 const DEFAULT_BUILD_TIMESTAMP = 'local';
+const PROD_CUSTOM_CONVEX_HOSTNAME =
+  CONVEX_CUSTOM_DOMAINS.production.apiHostname;
 
 function getEnv(env: NodeJS.ProcessEnv, key: string, fallback = ''): string {
   const value = env[key];
@@ -24,12 +23,50 @@ function hasEnv(env: NodeJS.ProcessEnv, key: string): boolean {
   return typeof value === 'string' && value !== '';
 }
 
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
 function deriveConvexSiteUrl(convexUrl: string): string {
   if (convexUrl.includes('127.0.0.1:3210')) {
     return DEFAULT_LOCAL_CONVEX_SITE_URL;
   }
 
-  return convexUrl.replace('.convex.cloud', '.convex.site');
+  const url = parseUrl(convexUrl);
+  if (url === null || url.hostname.endsWith('.convex.cloud')) {
+    return convexUrl.replace('.convex.cloud', '.convex.site');
+  }
+
+  const customDomain = Object.values(CONVEX_CUSTOM_DOMAINS).find(
+    (domain) => domain.apiHostname === url.hostname,
+  );
+  if (customDomain !== undefined) {
+    return `${url.protocol}//${customDomain.httpActionsHostname}`;
+  }
+
+  // A remote host with no known pairing has no derivable HTTP-actions host.
+  // Returning the API URL would ship a build whose auth calls hit the wrong
+  // host, so fail the build instead.
+  if (url.protocol === 'https:') {
+    throw new Error(
+      `[runtime-config] Cannot derive the Convex HTTP-actions URL from ${convexUrl}. Set CONVEX_SITE_URL.`,
+    );
+  }
+
+  return convexUrl;
+}
+
+function resolveConvexSiteUrl(
+  env: NodeJS.ProcessEnv,
+  convexUrl: string,
+): string {
+  return hasEnv(env, 'CONVEX_SITE_URL')
+    ? getEnv(env, 'CONVEX_SITE_URL')
+    : deriveConvexSiteUrl(convexUrl);
 }
 
 function assertNotProd(
@@ -38,8 +75,13 @@ function assertNotProd(
   env: NodeJS.ProcessEnv,
 ): void {
   const prodConvexUrl = getEnv(env, 'PROD_CONVEX_URL');
+  const isProdCustomDomain =
+    parseUrl(convexUrl)?.hostname === PROD_CUSTOM_CONVEX_HOSTNAME;
 
-  if (prodConvexUrl === '' || convexUrl !== prodConvexUrl) {
+  if (
+    !isProdCustomDomain &&
+    (prodConvexUrl === '' || convexUrl !== prodConvexUrl)
+  ) {
     return;
   }
 
@@ -107,11 +149,7 @@ export function createFrontendRuntimeConfig(
       return {
         production: false,
         convexUrl,
-        convexSiteUrl: getEnv(
-          env,
-          'CONVEX_SITE_URL',
-          deriveConvexSiteUrl(convexUrl),
-        ),
+        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
         isE2E: false,
         build,
         stripe: {
@@ -137,11 +175,7 @@ export function createFrontendRuntimeConfig(
       return {
         production: true,
         convexUrl,
-        convexSiteUrl: getEnv(
-          env,
-          'CONVEX_SITE_URL',
-          deriveConvexSiteUrl(convexUrl),
-        ),
+        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
         isE2E: false,
         build,
         stripe: {
@@ -163,11 +197,7 @@ export function createFrontendRuntimeConfig(
       return {
         production: true,
         convexUrl,
-        convexSiteUrl: getEnv(
-          env,
-          'CONVEX_SITE_URL',
-          deriveConvexSiteUrl(convexUrl),
-        ),
+        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
         isE2E: false,
         build,
         stripe: {
@@ -191,11 +221,7 @@ export function createFrontendRuntimeConfig(
       return {
         production: true,
         convexUrl,
-        convexSiteUrl: getEnv(
-          env,
-          'CONVEX_SITE_URL',
-          deriveConvexSiteUrl(convexUrl),
-        ),
+        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
         isE2E: false,
         build,
         stripe: {

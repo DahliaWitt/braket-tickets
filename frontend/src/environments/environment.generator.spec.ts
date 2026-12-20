@@ -5,6 +5,11 @@ import {
   createFrontendRuntimeConfig,
 } from '../../scripts/runtime-config';
 
+const GIT_ENV = {
+  GITHUB_SHA: '1234567890abcdef',
+  GITHUB_REF_NAME: 'test-branch',
+};
+
 describe('runtime-config', () => {
   it('does not embed unrelated secrets into the public runtime config', () => {
     const environment = createFrontendRuntimeConfig('development', {
@@ -36,6 +41,69 @@ describe('runtime-config', () => {
     expect(environment.convexSiteUrl).toBe('http://127.0.0.1:4311');
     expect(environment.stripe.mockPayments).toBe(true);
   });
+
+  it('derives the HTTP-actions URL from a default Convex URL', () => {
+    const environment = createFrontendRuntimeConfig('production', {
+      CONVEX_URL: 'https://happy-animal-123.convex.cloud',
+      ...GIT_ENV,
+    });
+
+    expect(environment.convexSiteUrl).toBe(
+      'https://happy-animal-123.convex.site',
+    );
+  });
+
+  it('derives the HTTP-actions URL from the production custom domain', () => {
+    const environment = createFrontendRuntimeConfig('production', {
+      CONVEX_URL: 'https://data.community.braket.gay',
+      ...GIT_ENV,
+    });
+
+    expect(environment.convexUrl).toBe('https://data.community.braket.gay');
+    expect(environment.convexSiteUrl).toBe('https://api.community.braket.gay');
+  });
+
+  it('derives the HTTP-actions URL from the staging custom domain', () => {
+    const environment = createFrontendRuntimeConfig('preview', {
+      CONVEX_URL: 'https://data.dev.community.braket.gay',
+      ...GIT_ENV,
+    });
+
+    expect(environment.convexSiteUrl).toBe(
+      'https://api.dev.community.braket.gay',
+    );
+  });
+
+  it('prefers an explicit CONVEX_SITE_URL over derivation', () => {
+    const environment = createFrontendRuntimeConfig('production', {
+      CONVEX_URL: 'https://backend.example.com',
+      CONVEX_SITE_URL: 'https://actions.example.com',
+      ...GIT_ENV,
+    });
+
+    expect(environment.convexSiteUrl).toBe('https://actions.example.com');
+  });
+
+  it('fails the build for an unknown custom domain without CONVEX_SITE_URL', () => {
+    expect(() =>
+      createFrontendRuntimeConfig('production', {
+        CONVEX_URL: 'https://backend.example.com',
+        ...GIT_ENV,
+      }),
+    ).toThrow(/Set CONVEX_SITE_URL/);
+  });
+
+  it.each(['development', 'preview', 'test', 'e2e'] as const)(
+    'refuses to point a %s build at the production custom domain',
+    (mode) => {
+      expect(() =>
+        createFrontendRuntimeConfig(mode, {
+          CONVEX_URL: 'https://data.community.braket.gay',
+          ...GIT_ENV,
+        }),
+      ).toThrow(/SAFETY ABORT/);
+    },
+  );
 
   it('serializes the runtime config into Angular define arguments', () => {
     const defineArgs = createAngularDefineArgs('preview', {
