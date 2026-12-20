@@ -23,8 +23,8 @@ Jump to:
 - [Restore the log forwarder](#restore-the-log-forwarder)
 - [Restore backups](#restore-backups)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
-- [Find the deploy behind an error](#find-the-deploy-behind-an-error)
 - [Replay QA checklist](#replay-qa-checklist)
+- [Find the deploy behind an error](#find-the-deploy-behind-an-error)
 
 ## Restore the log forwarder
 
@@ -152,31 +152,6 @@ The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code
 
 ---
 
-## Find the deploy behind an error
-
-Frontend events from deployed builds carry a Sentry `release`: the full 40-character SHA of the deployed commit. Sentry creates the release the first time an event arrives with it.
-
-Backend (Convex) events carry no release. Convex's built-in Sentry exception reporting attaches a fixed set of tags, so it cannot carry a value that changes with each deploy. To tie a backend error to a deploy, compare the event time with the deploy run times.
-
-How the value gets there:
-
-- The frontend build step in `deploy.yml` and `deploy-preview.yml` exports `SENTRY_RELEASE` as `git rev-parse HEAD` of the checked-out deploy ref.
-- `frontend/scripts/runtime-config.ts` puts it in `sentryRelease` for `preview` and `production` builds only, and `initializeSentry()` passes it to `Sentry.init({release})`. Local, test, and e2e builds have no release.
-
-To find frontend events for a deploy:
-
-1. Get the SHA: the commit the deploy run checked out, which is the head of `main` (production) or `develop` (preview) at deploy time.
-2. In Sentry Issues or Discover, search `release:<sha>`.
-3. Use **Resolve > In the next release** on an issue fixed by a pending deploy. Release names are not semver, so Sentry treats them as time-based and the newest release is the most recently created one.
-
-Caveats:
-
-- A manual `workflow_dispatch` deploy with `force_all: false` skips the frontend build when no frontend path changed. The frontend then keeps the release of the last deploy that rebuilt it, which matches the code it runs.
-- With a release set, the Sentry SDK also sends a session envelope per page load through `/monitor`. These feed Sentry's Release Health views (crash-free sessions per release).
-- Frontend events sent before this tagging shipped have no release.
-
----
-
 ## Sentry feedback alerts
 
 Payment feedback submitted through Sentry Feedback should be reviewed alongside
@@ -201,3 +176,28 @@ recording, verify masking on:
 - Sentry Feedback form.
 - Magic link surfaces.
 - Unsubscribe and token confirmation surfaces.
+
+---
+
+## Find the deploy behind an error
+
+Frontend events from deployed builds carry a Sentry `release`: the full 40-character SHA of the deployed commit. Sentry creates the release the first time an event arrives with it.
+
+Backend (Convex) events carry no release. Convex's built-in Sentry exception reporting attaches a fixed set of tags, so it cannot carry a value that changes with each deploy. To tie a backend error to a deploy, compare the event time with the deploy run times.
+
+How the value gets there:
+
+- The frontend build step in `deploy.yml` and `deploy-preview.yml` exports `SENTRY_RELEASE` as `git rev-parse HEAD` of the checked-out deploy ref.
+- `frontend/scripts/runtime-config.ts` puts it in `sentryRelease` for `preview` and `production` builds only, and `initializeSentry()` passes it to `Sentry.init({release})`. Local, test, and e2e builds have no release.
+
+To find frontend events for a deploy:
+
+1. Get the SHA: the commit the deploy run checked out, which is the head of `main` (production) or `develop` (preview) at deploy time.
+2. In Sentry Issues or Discover, search `release:<sha>`.
+3. Use **Resolve > In the next release** on an issue fixed by a pending deploy. Release names are not semver, so Sentry treats them as time-based and the newest release is the most recently created one.
+
+Caveats:
+
+- A manual `workflow_dispatch` deploy with `force_all: false` skips the frontend build when no frontend path changed. The frontend then keeps the release of the last deploy that rebuilt it, which matches the code it runs.
+- With a release set, the Sentry SDK also sends a session envelope per page load through `/monitor`. These feed Sentry's Release Health views (crash-free sessions per release).
+- Frontend events sent before this tagging shipped have no release.
