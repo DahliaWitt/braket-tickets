@@ -105,6 +105,28 @@ describe('runtime-config', () => {
     },
   );
 
+  it.each(['development', 'preview', 'test', 'e2e'] as const)(
+    'refuses a %s build whose explicit CONVEX_SITE_URL is production',
+    (mode) => {
+      expect(() =>
+        createFrontendRuntimeConfig(mode, {
+          CONVEX_URL: 'https://data.dev.community.braket.gay',
+          CONVEX_SITE_URL: 'https://api.community.braket.gay',
+          ...GIT_ENV,
+        }),
+      ).toThrow(/production Convex HTTP-actions URL/);
+    },
+  );
+
+  it('refuses a non-production build against the default production host', () => {
+    expect(() =>
+      createFrontendRuntimeConfig('preview', {
+        CONVEX_URL: 'https://modest-impala-722.convex.cloud',
+        ...GIT_ENV,
+      }),
+    ).toThrow(/SAFETY ABORT/);
+  });
+
   it('serializes the runtime config into Angular define arguments', () => {
     const defineArgs = createAngularDefineArgs('preview', {
       CONVEX_URL: 'http://127.0.0.1:3210',

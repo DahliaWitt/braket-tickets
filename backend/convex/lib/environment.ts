@@ -7,15 +7,12 @@
 import {CONVEX_CUSTOM_DOMAINS} from '../../../shared/convex-custom-domains';
 import {logger} from './logger';
 
-/** Known staging deployment URL — not production, but internet-facing. */
-const STAGING_URL_FRAGMENT = 'bright-swordfish-194';
-
 /**
  * Hostnames CONVEX_CLOUD_URL carries on staging: the default Convex host, and
  * the custom domain once the dashboard override points at it.
  */
 const STAGING_CONVEX_HOSTNAMES: ReadonlySet<string> = new Set([
-  `${STAGING_URL_FRAGMENT}.convex.cloud`,
+  CONVEX_CUSTOM_DOMAINS.staging.defaultApiHostname,
   CONVEX_CUSTOM_DOMAINS.staging.apiHostname,
 ]);
 

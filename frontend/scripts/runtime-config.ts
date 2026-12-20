@@ -10,8 +10,14 @@ export type FrontendRuntimeMode =
 const DEFAULT_LOCAL_CONVEX_URL = 'http://127.0.0.1:3210';
 const DEFAULT_LOCAL_CONVEX_SITE_URL = 'http://127.0.0.1:3211';
 const DEFAULT_BUILD_TIMESTAMP = 'local';
-const PROD_CUSTOM_CONVEX_HOSTNAME =
-  CONVEX_CUSTOM_DOMAINS.production.apiHostname;
+const PROD_API_HOSTNAMES: ReadonlySet<string> = new Set([
+  CONVEX_CUSTOM_DOMAINS.production.apiHostname,
+  CONVEX_CUSTOM_DOMAINS.production.defaultApiHostname,
+]);
+const PROD_HTTP_ACTIONS_HOSTNAMES: ReadonlySet<string> = new Set([
+  CONVEX_CUSTOM_DOMAINS.production.httpActionsHostname,
+  CONVEX_CUSTOM_DOMAINS.production.defaultHttpActionsHostname,
+]);
 
 function getEnv(env: NodeJS.ProcessEnv, key: string, fallback = ''): string {
   const value = env[key];
@@ -75,18 +81,28 @@ function assertNotProd(
   env: NodeJS.ProcessEnv,
 ): void {
   const prodConvexUrl = getEnv(env, 'PROD_CONVEX_URL');
-  const isProdCustomDomain =
-    parseUrl(convexUrl)?.hostname === PROD_CUSTOM_CONVEX_HOSTNAME;
+  const isProdHost = PROD_API_HOSTNAMES.has(
+    parseUrl(convexUrl)?.hostname ?? '',
+  );
 
-  if (
-    !isProdCustomDomain &&
-    (prodConvexUrl === '' || convexUrl !== prodConvexUrl)
-  ) {
+  if (!isProdHost && (prodConvexUrl === '' || convexUrl !== prodConvexUrl)) {
     return;
   }
 
   throw new Error(
     `[runtime-config] SAFETY ABORT: ${context} resolved to the production Convex URL (${convexUrl}).`,
+  );
+}
+
+function assertSiteNotProd(convexSiteUrl: string, context: string): void {
+  if (
+    !PROD_HTTP_ACTIONS_HOSTNAMES.has(parseUrl(convexSiteUrl)?.hostname ?? '')
+  ) {
+    return;
+  }
+
+  throw new Error(
+    `[runtime-config] SAFETY ABORT: ${context} resolved to the production Convex HTTP-actions URL (${convexSiteUrl}).`,
   );
 }
 
@@ -145,11 +161,13 @@ export function createFrontendRuntimeConfig(
       if (hasEnv(env, 'CONVEX_URL')) {
         assertNotProd(convexUrl, 'development CONVEX_URL', env);
       }
+      const convexSiteUrl = resolveConvexSiteUrl(env, convexUrl);
+      assertSiteNotProd(convexSiteUrl, 'development CONVEX_SITE_URL');
 
       return {
         production: false,
         convexUrl,
-        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
+        convexSiteUrl,
         isE2E: false,
         build,
         stripe: {
@@ -169,13 +187,15 @@ export function createFrontendRuntimeConfig(
       if (hasEnv(env, 'CONVEX_URL')) {
         assertNotProd(convexUrl, 'preview CONVEX_URL', env);
       }
+      const convexSiteUrl = resolveConvexSiteUrl(env, convexUrl);
+      assertSiteNotProd(convexSiteUrl, 'preview CONVEX_SITE_URL');
 
       const sentryDsn = getEnv(env, 'SENTRY_DSN');
 
       return {
         production: true,
         convexUrl,
-        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
+        convexSiteUrl,
         isE2E: false,
         build,
         stripe: {
@@ -217,11 +237,13 @@ export function createFrontendRuntimeConfig(
       if (hasEnv(env, 'CONVEX_URL')) {
         assertNotProd(convexUrl, 'test CONVEX_URL', env);
       }
+      const convexSiteUrl = resolveConvexSiteUrl(env, convexUrl);
+      assertSiteNotProd(convexSiteUrl, 'test CONVEX_SITE_URL');
 
       return {
         production: true,
         convexUrl,
-        convexSiteUrl: resolveConvexSiteUrl(env, convexUrl),
+        convexSiteUrl,
         isE2E: false,
         build,
         stripe: {
@@ -241,15 +263,17 @@ export function createFrontendRuntimeConfig(
       if (hasEnv(env, 'CONVEX_URL')) {
         assertNotProd(convexUrl, 'e2e CONVEX_URL', env);
       }
+      const convexSiteUrl = getEnv(
+        env,
+        'CONVEX_SITE_URL',
+        DEFAULT_LOCAL_CONVEX_SITE_URL,
+      );
+      assertSiteNotProd(convexSiteUrl, 'e2e CONVEX_SITE_URL');
 
       return {
         production: false,
         convexUrl,
-        convexSiteUrl: getEnv(
-          env,
-          'CONVEX_SITE_URL',
-          DEFAULT_LOCAL_CONVEX_SITE_URL,
-        ),
+        convexSiteUrl,
         isE2E: true,
         build: {
           ...build,

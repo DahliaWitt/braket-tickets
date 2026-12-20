@@ -27,13 +27,15 @@ The default hosts keep serving traffic after a cutover. Convex only stops servin
 
 The custom hostnames live in `shared/convex-custom-domains.ts`. Change a hostname there and deploy it before you point a dashboard override at the new name. The files in this table depend on the hostnames.
 
-| File                                 | What depends on the hostname                                                                                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend/convex/lib/environment.ts`  | Production and staging detection reads the `CONVEX_CLOUD_URL` hostname. An unlisted production hostname switches email to Ethereal and removes the `IS_TEST` block. |
-| `frontend/scripts/runtime-config.ts` | The build derives the `api.` host from the `data.` host. The build refuses to point a non-production build at the production custom domain.                         |
-| `frontend/public/_headers`           | The CSP `connect-src` and `img-src` directives allow `*.community.braket.gay`.                                                                                      |
-| `backend/scripts/seed-session.ts`    | Remote seeding only accepts a `<name>.convex.cloud` URL. Keep `CONVEX_URL` in Doppler on the default host.                                                          |
-| `frontend/wrangler.toml`             | The link-preview Pages Function still calls the default `convex.site` host. That call is server-to-server and needs no cutover.                                     |
+| File                                              | What depends on the hostname                                                                                                                                                                                           |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/convex/lib/environment.ts`               | Production and staging detection reads the `CONVEX_CLOUD_URL` hostname. An unlisted production hostname switches email to Ethereal and removes the `IS_TEST` block.                                                    |
+| `backend/convex/lib/auth_issuers.ts`              | `backend/convex/auth.config.ts` accepts tokens from both the default and the custom HTTP-actions host. An unlisted hostname drops the second issuer, and changing the `CONVEX_SITE_URL` override then signs users out. |
+| `frontend/scripts/runtime-config.ts`              | The build derives the `api.` host from the `data.` host. The build refuses to point a non-production build at the production custom domain.                                                                            |
+| `frontend/public/_headers`                        | The CSP `connect-src` and `img-src` directives allow `*.community.braket.gay`.                                                                                                                                         |
+| `frontend/src/app/core/services/sentry-loader.ts` | Sentry adds trace headers to requests for the `data.` hosts.                                                                                                                                                           |
+| `backend/scripts/seed-session.ts`                 | Remote seeding only accepts a `<name>.convex.cloud` URL. Keep `CONVEX_URL` in Doppler on the default host.                                                                                                             |
+| `frontend/wrangler.toml`                          | The link-preview Pages Function still calls the default `convex.site` host. That call is server-to-server and needs no cutover.                                                                                        |
 
 The staging deployment has `IS_TEST` set as a regular variable. If its custom hostname were missing from `shared/convex-custom-domains.ts`, staging would stop looking like staging and `IS_TEST=true` would turn on mock payments there.
 
@@ -61,20 +63,16 @@ Before you start, confirm the code in [Code that reads these hostnames](#code-th
    ```
 
 6. Set both overrides in the Convex dashboard under **Deployment Settings → Override Environment Variables**. Set `CONVEX_CLOUD_URL` to the `data.` URL and `CONVEX_SITE_URL` to the `api.` URL. Enter each value as `https://<host>` with no trailing slash: Better Auth uses `CONVEX_SITE_URL` verbatim as the token issuer and as the prefix of every auth path.
-7. Confirm the deployment reports the new values. The overrides are not regular variables, so `convex env list` does not show them, but `convex env get` returns the value functions see.
+7. Confirm both values on the deployment's **Settings** page in the Convex dashboard. The overrides are not regular variables, so `convex env list` does not show them.
+8. Start the deploy workflow manually with `force_all` enabled, right after step 7. Use **Deploy Preview (develop)** for staging and **Deploy to Production** for production. The workflow deploys the backend and then the frontend, which picks up the new `CONVEX_URL`.
 
-   ```bash
-   doppler run --project braket-tickets --config stg -- pnpm convex env get CONVEX_SITE_URL
-   doppler run --project braket-tickets --config stg -- pnpm convex env get CONVEX_CLOUD_URL
-   ```
+### Why the cutover does not sign users out
 
-8. Start the deploy workflow manually with `force_all` enabled, right after step 7. Use **Deploy Preview (develop)** for staging and **Deploy to Production** for production. The workflow deploys the backend and then the frontend.
+The Better Auth plugin signs each Convex access token (a 15-minute JWT) with the runtime value of `CONVEX_SITE_URL` as its issuer, so new tokens carry the custom host as soon as step 6 saves. Convex reads `backend/convex/auth.config.ts` only during `convex deploy`. That file accepts both the default and the custom HTTP-actions host as issuers, so Convex accepts tokens from either host before and after the redeploy. Both hosts serve the same deployment and the same signing keys.
 
-### Why steps 6 to 8 cause a short auth outage
+Only the Better Auth Convex plugin receives the single signing provider: it throws when its config lists more than one provider with `applicationID: "convex"`. See `backend/convex/lib/better_auth.ts`.
 
-The Better Auth plugin signs each Convex access token (a 15-minute JWT) with the runtime value of `CONVEX_SITE_URL` as its issuer, so new tokens carry the custom host as soon as step 6 saves. Convex reads `backend/convex/auth.config.ts`, which builds the accepted issuer from the same variable, only during `convex deploy`. From step 6 until the backend deploy in step 8 finishes, Convex rejects every newly issued token.
-
-During that window, signed-in users can drop to a signed-out state, and open tabs may need a reload once the deploy finishes. Better Auth sessions survive: the client stores them in `localStorage` under a fixed key, not per host. A second auth provider cannot bridge the window, because the Better Auth Convex plugin throws when `auth.config.ts` lists more than one provider with `applicationID: "convex"`.
+A social sign-in that is in progress when step 6 saves can fail. Better Auth builds the OAuth redirect URL from `CONVEX_SITE_URL`, and the provider rejects a token exchange whose redirect URL differs from the one the sign-in started with. The user can sign in again. Better Auth sessions survive the switch: the client stores them in `localStorage` under a fixed key, not per host.
 
 ### Variables to leave alone
 
@@ -95,10 +93,10 @@ Do these any time before the release:
 Do these on release day, after the production deploy of the release has finished:
 
 1. Set the `production` environment's `CONVEX_URL` secret to `https://data.community.braket.gay` (step 5).
-2. Set both overrides on the production deployment (steps 6 and 7). Check the values on the dashboard's **Settings** page.
+2. Set both overrides on the production deployment (steps 6 and 7).
 3. Run **Deploy to Production** with `force_all` enabled (step 8), then run [Verify the cutover](#verify-the-cutover).
 
-Never set the production overrides before the release deploy finishes: older production code sends all email to Ethereal once `CONVEX_CLOUD_URL` changes.
+Never set the production overrides before the release deploy finishes. Older production code sends all email to Ethereal once `CONVEX_CLOUD_URL` changes, and its `auth.config.ts` accepts only one issuer, so changing `CONVEX_SITE_URL` signs every user out until the next deploy.
 
 ## Verify the cutover
 
@@ -108,9 +106,9 @@ Run these checks on the environment's frontend after the deploy workflow finishe
 2. Sign in with Google and with Discord.
 3. Open an event with a poster and confirm the image loads from the `data.` host.
 4. Check the browser console for Content Security Policy errors.
-5. Trigger a transactional email and confirm the links point at the `api.` host. On production, confirm the email arrives through Resend rather than Ethereal.
-6. Confirm Convex accepts the new issuer: open **Settings → Authentication** for the deployment in the Convex dashboard and check that it lists the `api.` URL as the domain.
-7. Add the `data.` hosts to the Cloudflare Image Transformations source allowlist, then run the transformation check in [Frontend & CDN](./frontend-cdn.md) against a `data.` storage URL.
+5. Request an email verification or a password reset and confirm the link points at the `api.` host. Ticket and event emails link to the frontend, so they do not show the change. On production, confirm the email arrives through Resend rather than Ethereal.
+6. Open **Settings → Authentication** for the deployment in the Convex dashboard and check that it lists both HTTP-actions hosts.
+7. Run the transformation check in [Frontend & CDN](./frontend-cdn.md) against a `data.` storage URL. The `data.` host must be on the Cloudflare Image Transformations source allowlist.
 
 ## Roll back
 
@@ -120,7 +118,7 @@ Rolling back returns the deployment to its default hosts. The custom domains can
 2. Set the `CONVEX_URL` secret in the GitHub environment back to the default `convex.cloud` URL.
 3. Start the deploy workflow manually with `force_all` enabled.
 
-Rollback has the same auth outage as the cutover, in reverse: tokens issued with the custom issuer fail until the backend deploy finishes.
+Rollback does not sign users out, for the reason in [Why the cutover does not sign users out](#why-the-cutover-does-not-sign-users-out). A social sign-in in progress during step 1 can fail, and the user can sign in again.
 
 ## What stays on the default hosts
 
