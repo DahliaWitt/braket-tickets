@@ -25,8 +25,9 @@ export async function handleHealthCheck(ctx: ActionCtx): Promise<Response> {
   try {
     await ctx.runQuery(internal.health.probe.probeDatabase, {minuteBucket});
   } catch (error) {
-    // warn, not error: the forwarder ships error-level lines to Sentry, and a
-    // monitor polling a down backend would turn every poll into an event.
+    // Caught and answered with a 503 rather than rethrown: the 503 is what
+    // the uptime monitor acts on, and rethrowing would report an error to
+    // Sentry on every poll of a down backend.
     logger.warn('health', 'Database probe failed', error);
     return new Response(JSON.stringify({status: 'error'}), {
       status: 503,
