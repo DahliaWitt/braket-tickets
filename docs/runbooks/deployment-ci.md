@@ -612,6 +612,8 @@ Build step differences:
 - production runs `pnpm build`
 - preview runs `pnpm build:preview`
 
+Both build steps first export `SENTRY_RELEASE` as the checked-out commit's full SHA (`git rev-parse HEAD`), which becomes the frontend's Sentry release. See [Find the deploy behind an error](observability.md#find-the-deploy-behind-an-error).
+
 Common failure modes:
 
 | Symptom                         | Likely source                                                              | Resolution                                                                                                                                |
@@ -699,8 +701,6 @@ Preview/dev observability uses the same compose file with profile `dev-observabi
 - `convex-log-forwarder-dev`
 
 The observability deploy jobs pass the compose-consumed values from the Doppler-synced GitHub environment into `docker compose`, including Sentry DSNs, sink settings, and production backup retention settings.
-
-They also pass `SENTRY_RELEASE`, the deployed commit's full SHA. Each observability job runs after its Convex deploy job and recreates the forwarder when the running container's `SENTRY_RELEASE` differs from that SHA (status reason `release_changed`). See [Find the deploy behind an error](observability.md#find-the-deploy-behind-an-error).
 
 Manual status checks:
 

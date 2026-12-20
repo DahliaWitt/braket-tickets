@@ -54,7 +54,6 @@ jobs:
       ref: ${{ steps.resolve.outputs.ref }}
       branch: ${{ steps.resolve.outputs.branch }}
       force_all: ${{ steps.resolve.outputs.force_all }}
-      sha: ${{ steps.resolve.outputs.sha }}
     steps:
       - name: Checkout repository for ref validation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,14 +99,7 @@ jobs:
             exit 1
           fi
 
-          # Full SHA of the deployed commit. It is the Sentry release name for
-          # the frontend build and the log forwarder, so both sides of one
-          # deploy share a release. GITHUB_SHA is not usable here: on
-          # workflow_run it is the default branch head, not the deployed ref.
-          sha="$(git rev-parse "${ref}^{commit}")"
-
           echo "ref=${ref}" >> "${GITHUB_OUTPUT}"
-          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
           echo "branch=${branch}" >> "${GITHUB_OUTPUT}"
           echo "force_all=${force_all}" >> "${GITHUB_OUTPUT}"
 
@@ -286,11 +278,16 @@ jobs:
 
       - name: Build frontend
         working-directory: ./frontend
-        run: pnpm build
+        # SENTRY_RELEASE is the checked-out commit, so Sentry ties frontend
+        # events to this deploy. GITHUB_SHA is not usable: on workflow_run
+        # it is the default branch head, not the deployed ref.
+        run: |
+          SENTRY_RELEASE="$(git rev-parse HEAD)"
+          export SENTRY_RELEASE
+          pnpm build
         env:
           CONVEX_URL: ${{ secrets.CONVEX_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          SENTRY_RELEASE: ${{ needs.deploy-context.outputs.sha }}
           STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
 
       - name: Deploy to Cloudflare Pages
@@ -306,12 +303,7 @@ jobs:
     environment:
       name: production
       deployment: false
-    # Waits for the Convex deploy so the forwarder restarts with the new
-    # release only once the new backend code is live. Runs whatever that
-    # job's result, so a failed or skipped Convex deploy still restores an
-    # offline forwarder.
-    needs: [deploy-context, changes, deploy-convex]
-    if: ${{ !cancelled() && needs.deploy-context.result == 'success' && needs.changes.result == 'success' }}
+    needs: [deploy-context, changes]
     outputs:
       deployed: ${{ steps.status.outputs.needs_deploy }}
     concurrency:
@@ -333,8 +325,6 @@ jobs:
       - name: Check observability status
         id: status
         shell: bash
-        env:
-          SENTRY_RELEASE: ${{ needs.deploy-context.outputs.sha }}
         run: |
           set -euo pipefail
 
@@ -366,20 +356,6 @@ jobs:
                 reason="offline:${service}"
               else
                 reason="${reason},offline:${service}"
-              fi
-            fi
-
-            # Recreate the forwarder when it still tags events with an older
-            # deploy's Sentry release.
-            if [ "${service}" = 'convex-log-forwarder' ]; then
-              running_release="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${container_id}" | sed -n 's/^SENTRY_RELEASE=//p' || true)"
-              if [ "${running_release}" != "${SENTRY_RELEASE}" ]; then
-                needs_deploy='true'
-                if [ "${reason}" = 'none' ]; then
-                  reason="release_changed:${service}"
-                else
-                  reason="${reason},release_changed:${service}"
-                fi
               fi
             fi
           done
@@ -415,10 +391,9 @@ jobs:
           CONVEX_LOG_RECONNECT_MS: ${{ secrets.CONVEX_LOG_RECONNECT_MS }}
           CONVEX_LOG_SINK: ${{ secrets.CONVEX_LOG_SINK || 'none' }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          SENTRY_RELEASE: ${{ needs.deploy-context.outputs.sha }}
           BRAKET_APPDATA_ROOT: /mnt/user/appdata/braket-tickets
 
-      - name: Restore observability services (offline, missing, or new release)
+      - name: Restore observability services (offline or missing)
         if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.observability != 'true' }}
         run: docker compose -f ops/docker-compose.yml up -d
         env:
@@ -432,7 +407,6 @@ jobs:
           CONVEX_LOG_RECONNECT_MS: ${{ secrets.CONVEX_LOG_RECONNECT_MS }}
           CONVEX_LOG_SINK: ${{ secrets.CONVEX_LOG_SINK || 'none' }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          SENTRY_RELEASE: ${{ needs.deploy-context.outputs.sha }}
           BRAKET_APPDATA_ROOT: /mnt/user/appdata/braket-tickets
 
   record-deployment:

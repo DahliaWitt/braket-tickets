@@ -13,8 +13,6 @@ services:
       CONVEX_DEPLOY_KEY: ${CONVEX_DEPLOY_KEY:-}
       CONVEX_LOG_SINK: ${CONVEX_LOG_SINK:-none}
       SENTRY_DSN: ${SENTRY_DSN:-}
-      # Full SHA of the deployed commit; deploy.yml sets it on every deploy.
-      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       CONVEX_LOG_TARGET: prod
       CONVEX_LOGS_HISTORY: ${CONVEX_LOGS_HISTORY:-200}
       CONVEX_LOG_INCLUDE_SUCCESS: ${CONVEX_LOG_INCLUDE_SUCCESS:-false}
@@ -39,8 +37,6 @@ services:
       CONVEX_DEPLOY_KEY: ${CONVEX_DEV_DEPLOY_KEY:-}
       CONVEX_LOG_SINK: ${CONVEX_DEV_LOG_SINK:-none}
       SENTRY_DSN: ${SENTRY_DSN_DEVELOPMENT:-${SENTRY_DSN:-}}
-      # Full SHA of the deployed develop commit; deploy-preview.yml sets it.
-      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       CONVEX_LOG_TARGET: ${CONVEX_DEV_LOG_TARGET:-dev}
       CONVEX_LOGS_HISTORY: ${CONVEX_DEV_LOGS_HISTORY:-200}
       CONVEX_LOG_INCLUDE_SUCCESS: ${CONVEX_DEV_LOG_INCLUDE_SUCCESS:-false}

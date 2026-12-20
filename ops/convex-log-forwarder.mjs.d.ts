@@ -31,7 +31,6 @@ declare module './convex-log-forwarder.mjs' {
     reconnectDelayMs: number;
     maxInMemoryDedup: number;
     sink: 'sentry' | 'none';
-    sentryRelease: string | undefined;
   }
 
   interface SentryConfig extends BaseConfig {

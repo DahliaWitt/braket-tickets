@@ -285,7 +285,6 @@ async function sendToSentry(event, config) {
     event_id: eventId,
     timestamp: new Date().toISOString(),
     platform: 'node',
-    ...(config.sentryRelease ? {release: config.sentryRelease} : {}),
     level: event.level,
     logger: 'convex-log-forwarder',
     message: event.message,
@@ -466,9 +465,6 @@ export function buildRuntimeConfig(env = process.env) {
       5000,
     ),
     sink,
-    // Full SHA of the deployed commit, set by the deploy workflows so backend
-    // events share a Sentry release with the frontend build of that deploy.
-    sentryRelease: source.SENTRY_RELEASE?.trim() || undefined,
   };
 
   if (sink === 'sentry') {

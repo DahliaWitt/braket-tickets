@@ -138,7 +138,6 @@ The selected Doppler deployment configs use `SENTRY_DSN` for Sentry. `ops/docker
 
 - **`SENTRY_DSN`**: Sentry DSN for the active Doppler config. Required when the selected sink is `sentry`.
 - **`SENTRY_DSN_DEVELOPMENT`**: optional local override for `convex-log-forwarder-dev`; compose falls back to `SENTRY_DSN` when this is unset.
-- **`SENTRY_RELEASE`**: Sentry release name for forwarded events. Not a Doppler secret: the deploy workflows set it to the deployed commit's full SHA. Unset or blank means events carry no release. See [Find the deploy behind an error](runbooks/observability.md#find-the-deploy-behind-an-error).
 
 Set `CONVEX_LOG_SINK=sentry` or `CONVEX_DEV_LOG_SINK=sentry` only when the matching Sentry DSN is configured.
 Use `none` to leave the forwarder connected to Convex without sending events to Sentry.
@@ -162,7 +161,7 @@ Common frontend-exposed variables:
 - `CONVEX_URL`
 - `STRIPE_PUBLISHABLE_KEY`
 - `SENTRY_DSN`
-- `SENTRY_RELEASE`: set by the deploy workflows to the deployed commit's full SHA, not by Doppler. Read only for `preview` and `production` builds.
+- `SENTRY_RELEASE`: set by the deploy workflows to the deployed commit's full SHA, not by Doppler. Read only for `preview` and `production` builds. See [Find the deploy behind an error](runbooks/observability.md#find-the-deploy-behind-an-error).
 
 ## Authentication Provider Variables (Convex Backend)
 
