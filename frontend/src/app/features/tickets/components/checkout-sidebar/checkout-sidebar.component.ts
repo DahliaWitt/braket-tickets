@@ -320,15 +320,6 @@ export class CheckoutSidebarComponent {
       : 'some tickets are for vetted members only';
   });
 
-  /** The guest email step's hint about locked rates, or `null`. */
-  readonly guestVettedHint = computed(() => {
-    const tiers = this.lockedOnSaleTiers();
-    if (tiers.length === 0) return null;
-    return tiers.length === 1
-      ? `${ticketsName(tiers[0].name)} are for vetted members only. vetted? sign in first.`
-      : 'some tickets are for vetted members only. vetted? sign in first.';
-  });
-
   /**
    * Highest amount the buyer has had on the selected tier, so the slider of
    * an open-ended range keeps reaching a typed amount after the buyer slides

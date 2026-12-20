@@ -107,10 +107,6 @@ test.describe('Ticket tier visibility', () => {
       'attached',
     );
 
-    // The email step already says some rates need a vetted sign-in.
-    await expect
-      .poll(() => checkout.isGuestVettedHintVisible(), {timeout: 10000})
-      .toBe(true);
     await checkout.setGuestEmail(guestEmail);
     await checkout.submitGuestEmail();
 

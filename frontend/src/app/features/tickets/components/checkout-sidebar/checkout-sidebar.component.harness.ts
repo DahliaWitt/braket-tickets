@@ -280,22 +280,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     );
   }
 
-  /** The guest email step's hint that some rates need a vetted sign-in. */
-  async isGuestVettedHintVisible(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional(
-        '[data-testid="guest-sidebar-vetted-hint"]',
-      )()) !== null
-    );
-  }
-
-  async getGuestVettedHintText(): Promise<string | null> {
-    const el = await this.locatorForOptional(
-      '[data-testid="guest-sidebar-vetted-hint"]',
-    )();
-    return el ? (await el.text()).replace(/\s+/g, ' ').trim() : null;
-  }
-
   /**
    * Whether every vetting next step (sign in or apply) is an outline button
    * at least 36px tall, over the 24px minimum target. False when none shows.

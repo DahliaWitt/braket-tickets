@@ -113,19 +113,6 @@
             <div class="h-px flex-1 bg-border"></div>
           </div>
 
-          @if (guestVettedHint(); as hint) {
-            <p
-              data-testid="guest-sidebar-vetted-hint"
-              class="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground"
-            >
-              <z-icon
-                zType="shield"
-                class="mt-1 shrink-0 text-secondary-text"
-              />
-              {{ hint }}
-            </p>
-          }
-
           <a
             routerLink="/login"
             [queryParams]="loginQueryParams()"

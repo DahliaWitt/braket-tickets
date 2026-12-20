@@ -2842,7 +2842,6 @@ describe('EventDetailsComponent', () => {
 
         const checkout = await openCheckout();
         expect(await checkout.isGuestEmailStepVisible()).toBe(true);
-        expect(await checkout.isGuestVettedHintVisible()).toBe(true);
 
         await component.onGuestEmailCollected('guest@example.com');
         await fixture.whenStable();

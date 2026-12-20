@@ -1083,33 +1083,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isTierVettedGranted('vip')).toBe(false);
     });
 
-    it('hints at vetted rates on the guest email step', async () => {
-      await showTiers({locked: ['members'], isGuest: true});
-
-      expect(await harness.isGuestEmailStepVisible()).toBe(true);
-      expect(await harness.getGuestVettedHintText()).toBe(
-        'Members tickets are for vetted members only. vetted? sign in first.',
-      );
-    });
-
-    it('hints at several vetted rates without naming them', async () => {
-      await showTiers({
-        tiers: [REGULAR, MEMBERS, {...MEMBERS, id: 'patron', name: 'Patron'}],
-        locked: ['members', 'patron'],
-        isGuest: true,
-      });
-
-      expect(await harness.getGuestVettedHintText()).toBe(
-        'some tickets are for vetted members only. vetted? sign in first.',
-      );
-    });
-
-    it('leaves the guest email step alone when nothing is locked', async () => {
-      await showTiers({isGuest: true});
-
-      expect(await harness.isGuestVettedHintVisible()).toBe(false);
-    });
-
     it('shows the vetted-only panel, not the email step, when only locked tiers are left', async () => {
       await showTiers({locked: ['members'], isGuest: true});
       fixture.componentRef.setInput('purchaseBlockedByVetting', true);
