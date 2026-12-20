@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -40,7 +41,7 @@ const TRANSIENT_E2E_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
  * Generates a unique name for test data to avoid conflicts in parallel runs.
  */
 export function uniqueName(base: string): string {
-  const random = Math.floor(Math.random() * 1_000_000);
+  const random = crypto.randomUUID().slice(0, 8);
   return `${base} ${Date.now()}-${random}`;
 }
 

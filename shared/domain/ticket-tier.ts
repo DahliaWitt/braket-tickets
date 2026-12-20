@@ -7,10 +7,6 @@
  * event, so a tier that has sold tickets can be renamed but never removed.
  */
 
-/** Legacy three-tier union kept until consumers migrate to {@link TicketTierId}. */
-export const TICKET_TIERS = ['regular', 'notaflof', 'supporter'] as const;
-export type TicketTier = (typeof TICKET_TIERS)[number];
-
 /** Stable key of a tier within its event, stored on orders and tickets. */
 export type TicketTierId = string;
 

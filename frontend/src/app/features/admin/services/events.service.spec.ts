@@ -151,16 +151,21 @@ describe('EventsService', () => {
   });
 
   describe('updateWithPoster', () => {
-    it('should include organizerId when provided', async () => {
+    it('sends organizerId and returns the updated event', async () => {
       const eventData = {
         title: 'Updated Event',
         organizerId: 'org-id' as Id<'organizers'>,
       };
 
-      await service.updateWithPoster({
-        id: 'event-id' as Id<'events'>,
-        ...eventData,
-      });
+      const updated = {_id: 'event-id', ticketTiers: []};
+      convexClientMock.mutation.mockResolvedValueOnce(updated);
+
+      await expect(
+        service.updateWithPoster({
+          id: 'event-id' as Id<'events'>,
+          ...eventData,
+        }),
+      ).resolves.toBe(updated);
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
         api.events.management.update,

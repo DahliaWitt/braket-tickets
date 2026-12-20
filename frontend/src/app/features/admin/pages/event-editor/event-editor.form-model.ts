@@ -1,7 +1,10 @@
 import {
+  combineLocalEventDateTime,
+  formatDateYmd,
   formatEventTimeInput,
   parseEventDateInEventTimeZone,
 } from '@/features/admin/utils/event-date.utils';
+import {type PublishedEvent} from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {type EditableEvent} from '@/core/models/event.types';
 import {type EventVisibility} from '@shared/domain/event-visibility';
 import {logger} from '@/utils/logger';
@@ -33,12 +36,7 @@ export interface EventFormModel {
   endTime: string;
   location: string;
   description: string;
-  price: string; // String for input compatibility
   totalTickets: string; // String for input compatibility
-  slidingScaleEnabled: boolean;
-  slidingScaleMin: string;
-  slidingScaleMax: string;
-  supporterDefaultPrice: string;
   maxTicketsPerUser: string;
   organizerId: string;
   visibility: EventVisibility;
@@ -48,7 +46,7 @@ export interface LoadedEventState {
   event: EditableEvent;
   currentPosterUrl: string | null;
   eventModel: EventFormModel;
-  ticketTiers?: TicketTierDraft[];
+  ticketTiers: TicketTierDraft[];
 }
 
 export interface EventEditorSourceState {
@@ -57,7 +55,6 @@ export interface EventEditorSourceState {
   createOrganizerId: string;
 }
 
-export const DEFAULT_NOTAFLOF_MAX_AMOUNT = '10';
 const STRICT_USD_AMOUNT_PATTERN = /^(?:\d+|\d+\.\d{1,2}|\.\d{1,2})$/;
 const INVALID_USD_AMOUNT_MESSAGE = 'Use a dollar amount like 20 or 20.00';
 
@@ -78,12 +75,7 @@ export function createEmptyEventFormModel(organizerId = ''): EventFormModel {
     endTime: '',
     location: '',
     description: '',
-    price: '0',
     totalTickets: '100',
-    slidingScaleEnabled: false,
-    slidingScaleMin: '0',
-    slidingScaleMax: DEFAULT_NOTAFLOF_MAX_AMOUNT,
-    supporterDefaultPrice: '5',
     maxTicketsPerUser: '4',
     organizerId,
     visibility: 'private',
@@ -110,11 +102,6 @@ export function parseStrictUsdCents(value: string): StrictUsdParseResult {
   return {valid: true, cents: dollars * 100 + cents};
 }
 
-export function parseOptionalStrictUsdCents(value: string): number | undefined {
-  const parsed = parseStrictUsdCents(value);
-  return parsed.valid ? parsed.cents : undefined;
-}
-
 export function invalidUsdAmountError(
   value: string,
 ): {kind: string; message: string} | null {
@@ -134,26 +121,6 @@ export function invalidUsdAmountError(
     kind: 'invalidDecimal',
     message: INVALID_USD_AMOUNT_MESSAGE,
   };
-}
-
-export function invalidOptionalUsdAmountError(
-  value: string,
-): {kind: string; message: string} | null {
-  const parsed = parseStrictUsdCents(value);
-  return parsed.valid || parsed.reason === 'blank'
-    ? null
-    : {
-        kind: 'invalidDecimal',
-        message: INVALID_USD_AMOUNT_MESSAGE,
-      };
-}
-
-export function requireStrictUsdCents(value: string, field: string): number {
-  const parsed = parseStrictUsdCents(value);
-  if (!parsed.valid) {
-    throw new Error(`Invalid ${field}`);
-  }
-  return parsed.cents;
 }
 
 export function parseOptionalWholeNumber(value: string): number | undefined {
@@ -179,18 +146,7 @@ export function buildEventFormModel(evt: EditableEvent): EventFormModel {
     endTime: evt.endDate ? formatEventTimeInput(evt.endDate) : '',
     location: evt.location || '',
     description: evt.description || '',
-    price: String((evt.price || 0) / 100),
     totalTickets: String(evt.totalTickets ?? 100),
-    slidingScaleEnabled: evt.slidingScaleEnabled || false,
-    slidingScaleMin: String((evt.slidingScaleMin || 0) / 100),
-    slidingScaleMax: String((evt.slidingScaleMax || 0) / 100),
-    // Absent (never set or cleared) must render as empty, not a default. A
-    // default here would re-materialize the field on the next save and silently
-    // undo a clear.
-    supporterDefaultPrice:
-      evt.supporterDefaultPrice !== undefined
-        ? String(evt.supporterDefaultPrice / 100)
-        : '',
     maxTicketsPerUser:
       evt.maxTicketsPerUser !== undefined ? String(evt.maxTicketsPerUser) : '',
     organizerId: evt.organizerId ?? '',
@@ -232,6 +188,46 @@ export function humanizeSaveError(message: string | null): string | null {
   };
 
   return message ? (knownMessages[message] ?? message) : null;
+}
+
+/**
+ * The event fields a save sends, built from the form. `base` holds present
+ * values only, which is all a create sends. `clears` holds the explicit
+ * `null`s an update adds so emptied optional fields clear their stored value.
+ */
+export function eventSaveArgs(
+  model: EventFormModel,
+  date: Date,
+  status: 'draft' | 'published',
+  announcement: PublishedEvent | undefined,
+) {
+  const maxTicketsPerUser = parseOptionalWholeNumber(model.maxTicketsPerUser);
+  const endDate =
+    model.endDate && model.endTime
+      ? formatDateYmd(combineLocalEventDateTime(model.endDate, model.endTime))
+      : undefined;
+  const location = model.location.trim();
+  const description = model.description.trim();
+  return {
+    base: {
+      title: model.title,
+      date: formatDateYmd(combineLocalEventDateTime(date, model.time)),
+      ...(endDate !== undefined ? {endDate} : {}),
+      ...(location ? {location} : {}),
+      ...(description ? {description} : {}),
+      totalTickets: Math.trunc(Number(model.totalTickets)),
+      ...(maxTicketsPerUser !== undefined ? {maxTicketsPerUser} : {}),
+      status,
+      visibility: model.visibility,
+      announcement: status === 'published' ? announcement : undefined,
+    },
+    clears: {
+      ...(endDate === undefined ? {endDate: null} : {}),
+      ...(location ? {} : {location: null}),
+      ...(description ? {} : {description: null}),
+      ...(maxTicketsPerUser === undefined ? {maxTicketsPerUser: null} : {}),
+    },
+  };
 }
 
 // ── Ticket tiers ──────────────────────────────────────────────────────
@@ -359,7 +355,7 @@ export function resolveTicketTierDraftsFromSource(
   previous?: {source: EventEditorSourceState; value: TicketTierDraft[]},
 ): TicketTierDraft[] {
   if (source.loadedState) {
-    return source.loadedState.ticketTiers ?? createDefaultTicketTierDrafts();
+    return source.loadedState.ticketTiers;
   }
   if (!source.id) {
     return previous && previous.source.id === undefined

@@ -147,8 +147,11 @@ export class EventTicketTiersEditorComponent {
 
   readonly maxTiers = MAX_TICKET_TIERS_PER_EVENT;
   protected readonly presetsOpen = signal(false);
-  private readonly presetsToggle =
-    viewChild<ElementRef<HTMLElement>>('presetsToggle');
+  // The toggle is a z-button host, so read its element, not the component.
+  private readonly presetsToggle = viewChild<unknown, ElementRef<HTMLElement>>(
+    'presetsToggle',
+    {read: ElementRef},
+  );
 
   /** Fields the organizer left, by tier key. */
   private readonly touchedFields = signal<

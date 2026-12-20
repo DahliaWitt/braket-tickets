@@ -17,6 +17,7 @@ import {
 
 type CreateEventArgs = FunctionArgs<typeof api.events.management.create>;
 type UpdateEventArgs = FunctionArgs<typeof api.events.management.update>;
+type UpdatedEvent = FunctionReturnType<typeof api.events.management.update>;
 /** Backend contract for {@link api.storage.files.confirmUpload}. Never redefine. */
 type ConfirmUploadResult = FunctionReturnType<
   typeof api.storage.files.confirmUpload
@@ -195,14 +196,14 @@ export class EventsService {
    *
    * @param args - Event update arguments (excluding poster)
    * @param posterFile - Optional new poster image file to upload
-   * @returns Resolves when the update completes
+   * @returns The event as the update left it, with the ids it gave new tiers
    */
   async updateWithPoster(
     args: Omit<UpdateEventArgs, 'poster'>,
     posterFile?: File,
     onProgress?: (pct: number) => void,
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<UpdatedEvent> {
     let poster: string | undefined = undefined;
 
     if (posterFile && posterFile.size > 0) {
@@ -210,7 +211,7 @@ export class EventsService {
       poster = storageId;
     }
 
-    await this.convex.mutation(api.events.management.update, {
+    return this.convex.mutation(api.events.management.update, {
       ...args,
       ...(poster ? {poster} : {}),
     });

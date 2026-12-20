@@ -5,6 +5,7 @@ import {
   createDefaultTicketTierDrafts,
   createTicketTierDrafts,
   describeTicketTierDraftPricing,
+  eventSaveArgs,
   parseTicketTierDraftLimit,
   parseTotalTickets,
   resolveTicketTierDrafts,
@@ -15,12 +16,74 @@ import {
   toPreviewTicketTiers,
   unsellableTicketCount,
   type EventEditorSourceState,
+  type EventFormModel,
   type TicketTierDraft,
 } from './event-editor.form-model';
 
 function draft(overrides: Partial<TicketTierDraft>): TicketTierDraft {
   return {...createBlankTicketTierDraft(), ...overrides};
 }
+
+describe('eventSaveArgs', () => {
+  const date = new Date(2030, 5, 1);
+  const model: EventFormModel = {
+    title: 'Show',
+    date,
+    time: '20:00',
+    endDate: null,
+    endTime: '',
+    location: '  ',
+    description: ' Loud ',
+    totalTickets: '100',
+    maxTicketsPerUser: '',
+    organizerId: 'org1',
+    visibility: 'private',
+  };
+
+  it('sends present values only, and clears for emptied optional fields', () => {
+    const {base, clears} = eventSaveArgs(model, date, 'draft', {mode: 'now'});
+
+    expect(base).toMatchObject({
+      title: 'Show',
+      description: 'Loud',
+      totalTickets: 100,
+      status: 'draft',
+      visibility: 'private',
+      announcement: undefined,
+    });
+    expect(base).not.toHaveProperty('location');
+    expect(base).not.toHaveProperty('endDate');
+    expect(base).not.toHaveProperty('maxTicketsPerUser');
+    expect(clears).toEqual({
+      endDate: null,
+      location: null,
+      maxTicketsPerUser: null,
+    });
+  });
+
+  it('sends the end date and cap when set, and the announcement on publish', () => {
+    const {base, clears} = eventSaveArgs(
+      {
+        ...model,
+        endDate: new Date(2030, 5, 2),
+        endTime: '02:00',
+        location: 'Hall',
+        maxTicketsPerUser: '4',
+      },
+      date,
+      'published',
+      {mode: 'now'},
+    );
+
+    expect(base).toMatchObject({
+      location: 'Hall',
+      maxTicketsPerUser: 4,
+      announcement: {mode: 'now'},
+    });
+    expect(base.endDate).toEqual(expect.any(String));
+    expect(clears).toEqual({});
+  });
+});
 
 describe('ticket tier drafts', () => {
   it('maps saved tiers to drafts keyed by their id', () => {
