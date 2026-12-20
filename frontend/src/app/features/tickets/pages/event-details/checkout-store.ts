@@ -619,10 +619,10 @@ export class CheckoutStore {
     if (tiers.length === 0) return 'No tickets are on sale';
     const vettedOnly = this.vettedOnlyReason();
     if (vettedOnly === 'all-locked') {
-      return 'These rates are for vetted community members';
+      return 'These tickets are for vetted members only';
     }
     if (vettedOnly !== null) {
-      return 'The rates left are for vetted community members';
+      return 'The tickets left are for vetted members only';
     }
     const unavailable = this.unavailableTierIds();
     if (!tiers.every((tier) => unavailable.has(tier.id))) {

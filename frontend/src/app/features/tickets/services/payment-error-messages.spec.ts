@@ -44,7 +44,7 @@ describe('extractPaymentErrorMessage', () => {
     });
 
     expect(extractPaymentErrorMessage(err)).toBe(
-      'That rate is for vetted community members. Choose another rate.',
+      'Those tickets are for vetted members only. Choose another rate.',
     );
   });
 

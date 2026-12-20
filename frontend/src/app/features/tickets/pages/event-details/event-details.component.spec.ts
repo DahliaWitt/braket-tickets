@@ -2852,7 +2852,7 @@ describe('EventDetailsComponent', () => {
         expect(await checkout.isTierVettedLocked('members')).toBe(true);
         expect(await checkout.getTierPriceText('members')).toBe('Free');
         expect(await checkout.getLockedTiersNoteText()).toBe(
-          'the Members rate is for vetted community members',
+          'Members tickets are for vetted members only',
         );
         expect(await checkout.countVettingSignInLinks()).toBe(1);
 
@@ -2883,7 +2883,7 @@ describe('EventDetailsComponent', () => {
         expect(await page.isSoldOutBannerVisible()).toBe(false);
         expect(await page.isVettedTiersGateVisible()).toBe(true);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'the Members rate is for vetted community members',
+          'Members tickets are for vetted members only',
         );
         expect(await page.getVettedTiersGateStep()).toBe('sign-in');
 
@@ -2937,7 +2937,7 @@ describe('EventDetailsComponent', () => {
         expect(await page.isSoldOutBannerVisible()).toBe(false);
         expect(await page.isGetTicketsButtonVisible()).toBe(false);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
+          'Regular tickets are sold out; Members tickets are still on sale for vetted members',
         );
         expect(await page.getVettedTiersGateStep()).toBe('apply');
       });
@@ -2950,7 +2950,7 @@ describe('EventDetailsComponent', () => {
 
         expect(await page.isSalesEndedBannerVisible()).toBe(false);
         expect(await page.getVettedTiersGateMessage()).toBe(
-          'the Regular rate is no longer on sale; the Members rate is still on sale for vetted community members',
+          'Regular tickets are no longer on sale; Members tickets are still on sale for vetted members',
         );
       });
 
@@ -2992,7 +2992,7 @@ describe('EventDetailsComponent', () => {
         expect(component.selectedTier()).toBeNull();
         expect(await checkout.isVettingRequiredVisible()).toBe(true);
         expect(await checkout.getVettingRequiredMessage()).toBe(
-          'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
+          'Regular tickets are sold out; Members tickets are still on sale for vetted members',
         );
         expect(await checkout.isFreeTicketVisible()).toBe(false);
         expect(await checkout.isStripePaymentVisible()).toBe(false);
@@ -3008,7 +3008,7 @@ describe('EventDetailsComponent', () => {
         await fixture.whenStable();
 
         const message =
-          'That rate is for vetted community members. Choose another rate.';
+          'Those tickets are for vetted members only. Choose another rate.';
         mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
           new Error(message),
         );
@@ -3045,7 +3045,7 @@ describe('EventDetailsComponent', () => {
 
         expect(component.paymentStatus()).toBe('error');
         expect(component.paymentErrorMessage()).toBe(
-          'That rate is for vetted community members. Choose another rate.',
+          'Those tickets are for vetted members only. Choose another rate.',
         );
       });
 

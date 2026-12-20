@@ -42,7 +42,7 @@ import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {type EventDetail} from '@/core/models/event.types';
 import {getTicketTierVettedAccess} from '@/core/utils/ticket-tier-access';
-import {rateName} from '@/features/tickets/pages/event-details/event-details-copy';
+import {ticketsName} from '@/features/tickets/pages/event-details/event-details-copy';
 
 @Component({
   selector: 'app-checkout-sidebar',
@@ -316,8 +316,8 @@ export class CheckoutSidebarComponent {
     const tiers = this.lockedOnSaleTiers();
     if (tiers.length === 0) return null;
     return tiers.length === 1
-      ? `${rateName(tiers[0].name)} is for vetted community members`
-      : 'some rates are for vetted community members';
+      ? `${ticketsName(tiers[0].name)} are for vetted members only`
+      : 'some tickets are for vetted members only';
   });
 
   /** The guest email step's hint about locked rates, or `null`. */
@@ -325,8 +325,8 @@ export class CheckoutSidebarComponent {
     const tiers = this.lockedOnSaleTiers();
     if (tiers.length === 0) return null;
     return tiers.length === 1
-      ? `${rateName(tiers[0].name)} is for vetted community members. sign in first if you're vetted.`
-      : "some rates are for vetted community members. sign in first if you're vetted.";
+      ? `${ticketsName(tiers[0].name)} are for vetted members only. vetted? sign in first.`
+      : 'some tickets are for vetted members only. vetted? sign in first.';
   });
 
   /**

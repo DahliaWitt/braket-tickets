@@ -103,8 +103,8 @@ export type TicketTierVettedAccess = 'none' | 'granted' | 'locked';
                   data-slot="tier-option-vetted-label"
                   >vetted only</span
                 ><span data-slot="tier-option-vetted-sr" class="sr-only"
-                  >, not available to you: this rate is for vetted community
-                  members</span
+                  >, not available to you: these tickets are for vetted members
+                  only</span
                 ></span
               >
             }

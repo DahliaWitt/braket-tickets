@@ -362,7 +362,7 @@ describe('BraTicketTierOptionComponent', () => {
       expect(label).toContain('$25.00');
       expect(label).toContain('vetted only');
       expect(await harness.getVettedLockedScreenReaderText()).toBe(
-        ', not available to you: this rate is for vetted community members',
+        ', not available to you: these tickets are for vetted members only',
       );
     });
 

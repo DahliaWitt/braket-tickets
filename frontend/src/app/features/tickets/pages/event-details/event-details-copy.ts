@@ -35,9 +35,9 @@ const NO_RATE_NAMES: VettedOnlyRateNames = {
   lockedRateNames: [],
 };
 
-/** "the {Name} rate", the one way buyer copy names a single tier. */
-export function rateName(name: string): string {
-  return `the ${name} rate`;
+/** "{Name} tickets", the one way buyer copy names a single tier. */
+export function ticketsName(name: string): string {
+  return `${name} tickets`;
 }
 
 /**
@@ -53,19 +53,19 @@ export function getVettedOnlyMessage(
     names.lockedRateNames.length === 1 ? names.lockedRateNames : [];
   if (reason === 'all-locked') {
     return onlyLocked === undefined
-      ? 'the rates for this event are for vetted community members'
-      : `${rateName(onlyLocked)} is for vetted community members`;
+      ? 'tickets for this event are for vetted members only'
+      : `${ticketsName(onlyLocked)} are for vetted members only`;
   }
   const [onlyGone] =
     names.goneRateNames.length === 1 ? names.goneRateNames : [];
   const gone =
     onlyGone === undefined
-      ? `the other rates are ${GONE_WORDS[reason]}`
-      : `${rateName(onlyGone)} is ${GONE_WORDS[reason]}`;
+      ? `the other tickets are ${GONE_WORDS[reason]}`
+      : `${ticketsName(onlyGone)} are ${GONE_WORDS[reason]}`;
   const left =
     onlyLocked === undefined
-      ? 'the ones left are for vetted community members'
-      : `${rateName(onlyLocked)} is still on sale for vetted community members`;
+      ? 'the ones left are for vetted members only'
+      : `${ticketsName(onlyLocked)} are still on sale for vetted members`;
   return `${gone}; ${left}`;
 }
 

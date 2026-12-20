@@ -129,7 +129,7 @@ test.describe('Ticket tier visibility', () => {
 
     await expect
       .poll(() => checkout.getLockedTiersNoteText())
-      .toBe('the Members rate is for vetted community members');
+      .toBe('Members tickets are for vetted members only');
     await expect.poll(() => checkout.countVettingSignInLinks()).toBe(1);
     // The guest may already be vetted, so the note's step is plain "sign in".
     await expect

@@ -979,7 +979,7 @@ describe('CheckoutSidebarComponent', () => {
       });
 
       expect(await harness.getLockedTiersNoteText()).toBe(
-        'the Members rate is for vetted community members',
+        'Members tickets are for vetted members only',
       );
       expect(await harness.hasLockedTiersNoteStrongEdge()).toBe(true);
       expect(await harness.countVettingSignInLinks()).toBe(1);
@@ -1010,7 +1010,7 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isTierVettedLocked('members')).toBe(true);
       expect(await harness.isTierVettedLocked('patron')).toBe(true);
       expect(await harness.getLockedTiersNoteText()).toBe(
-        'some rates are for vetted community members',
+        'some tickets are for vetted members only',
       );
       expect(await harness.countApplyForVettingLinks()).toBe(1);
       expect(await harness.countVettingSignInLinks()).toBe(0);
@@ -1088,7 +1088,7 @@ describe('CheckoutSidebarComponent', () => {
 
       expect(await harness.isGuestEmailStepVisible()).toBe(true);
       expect(await harness.getGuestVettedHintText()).toBe(
-        "the Members rate is for vetted community members. sign in first if you're vetted.",
+        'Members tickets are for vetted members only. vetted? sign in first.',
       );
     });
 
@@ -1100,7 +1100,7 @@ describe('CheckoutSidebarComponent', () => {
       });
 
       expect(await harness.getGuestVettedHintText()).toBe(
-        "some rates are for vetted community members. sign in first if you're vetted.",
+        'some tickets are for vetted members only. vetted? sign in first.',
       );
     });
 
@@ -1115,7 +1115,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('purchaseBlockedByVetting', true);
       fixture.componentRef.setInput(
         'vettedOnlyMessage',
-        'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
+        'Regular tickets are sold out; Members tickets are still on sale for vetted members',
       );
       fixture.componentRef.setInput('selectedTier', null);
       fixture.componentRef.setInput('soldOutTierIds', new Set(['regular']));
@@ -1124,7 +1124,7 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isGuestEmailStepVisible()).toBe(false);
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.getVettingRequiredMessage()).toBe(
-        'the Regular rate is sold out; the Members rate is still on sale for vetted community members',
+        'Regular tickets are sold out; Members tickets are still on sale for vetted members',
       );
       // The panel carries the one next step; the note under the list steps aside.
       expect(await harness.isLockedTiersNoteVisible()).toBe(false);

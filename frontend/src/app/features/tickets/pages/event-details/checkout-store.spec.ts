@@ -1413,7 +1413,7 @@ describe('CheckoutStore', () => {
       expect(store.selectedTier()).toBeNull();
       expect(store.vettedOnlyReason()).toBe('all-locked');
       expect(store.amountError()).toBe(
-        'These rates are for vetted community members',
+        'These tickets are for vetted members only',
       );
       expect(store.vettedOnlyRates()).toEqual({
         goneRateNames: [],
@@ -1427,7 +1427,7 @@ describe('CheckoutStore', () => {
       expect(store.selectedTier()).toBeNull();
       expect(store.vettedOnlyReason()).toBe('sold-out');
       expect(store.amountError()).toBe(
-        'The rates left are for vetted community members',
+        'The tickets left are for vetted members only',
       );
       expect(store.vettedOnlyRates()).toEqual({
         goneRateNames: ['Regular', 'Supporter'],

@@ -39,16 +39,16 @@ describe('getContactDialogDescription', () => {
 describe('getVettedOnlyMessage', () => {
   it('says why only vetted-only rates are left, in lowercase brand voice', () => {
     expect(getVettedOnlyMessage('all-locked')).toBe(
-      'the rates for this event are for vetted community members',
+      'tickets for this event are for vetted members only',
     );
     expect(getVettedOnlyMessage('sold-out')).toBe(
-      'the other rates are sold out; the ones left are for vetted community members',
+      'the other tickets are sold out; the ones left are for vetted members only',
     );
     expect(getVettedOnlyMessage('sales-ended')).toBe(
-      'the other rates are no longer on sale; the ones left are for vetted community members',
+      'the other tickets are no longer on sale; the ones left are for vetted members only',
     );
     expect(getVettedOnlyMessage('gone')).toBe(
-      'the other rates are sold out or no longer on sale; the ones left are for vetted community members',
+      'the other tickets are sold out or no longer on sale; the ones left are for vetted members only',
     );
   });
 
@@ -58,14 +58,14 @@ describe('getVettedOnlyMessage', () => {
         goneRateNames: [],
         lockedRateNames: ['Members'],
       }),
-    ).toBe('the Members rate is for vetted community members');
+    ).toBe('Members tickets are for vetted members only');
     expect(
       getVettedOnlyMessage('sold-out', {
         goneRateNames: ['Open'],
         lockedRateNames: ['Members'],
       }),
     ).toBe(
-      'the Open rate is sold out; the Members rate is still on sale for vetted community members',
+      'Open tickets are sold out; Members tickets are still on sale for vetted members',
     );
     expect(
       getVettedOnlyMessage('sales-ended', {
@@ -73,7 +73,7 @@ describe('getVettedOnlyMessage', () => {
         lockedRateNames: ['Members'],
       }),
     ).toBe(
-      'the other rates are no longer on sale; the Members rate is still on sale for vetted community members',
+      'the other tickets are no longer on sale; Members tickets are still on sale for vetted members',
     );
   });
 
