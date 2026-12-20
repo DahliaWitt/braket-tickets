@@ -487,4 +487,57 @@ describe("events.getAvailability counts the caller's own open orders as released
     expect(others?.resaleAvailable).toBe(0);
     expect(others?.resaleTierIds).toEqual([]);
   });
+
+  it.each(['public_viewable', 'private'] as const)(
+    "stops counting the buyer's own pending listing once its tier turns %s and they may not buy it",
+    async (visibility) => {
+      const t = convexTest();
+      const eventId = await seedCappedEvent(t, {resaleEnabled: true});
+      const seller = await createUser(t, 'Narrowed Seller');
+      const buyer = await createUser(t, 'Narrowed Buyer');
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: seller,
+        eventId,
+        status: 'valid',
+        tier: TIER_A,
+        trustSource: 'open_access',
+      });
+      await t.run(async (ctx) => {
+        const event = await ctx.db.get('events', eventId);
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: count the seller's ticket as sold so primary is sold out and resale opens.
+        await ctx.db.patch('event_inventory', event!.inventoryId!, {
+          soldCount: 1,
+          tierCounts: {[TIER_A]: {soldCount: 1, heldCount: 0}},
+        });
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId: seller,
+        status: 'listed',
+      });
+      await t
+        .withIdentity({subject: buyer})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: TIER_A,
+          totalAmount: 1500,
+        });
+
+      await t.run(async (ctx) => {
+        const event = await ctx.db.get('events', eventId);
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: the organizer narrows the tier while the buyer's resale checkout is open.
+        await ctx.db.patch('events', eventId, {
+          ticketTiers: event!.ticketTiers!.map((tier) =>
+            tier.id === TIER_A ? {...tier, visibility} : tier,
+          ),
+        });
+      });
+
+      const own = await availabilityAs(t, eventId, {userId: buyer});
+      expect(own?.isSoldOut).toBe(true);
+      expect(own?.resaleAvailable).toBe(0);
+      expect(own?.resaleTierIds).toEqual([]);
+    },
+  );
 });
