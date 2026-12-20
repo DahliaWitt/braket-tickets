@@ -30,7 +30,7 @@ export function pairedIssuerProviders(
 ): AuthProvider[] {
   let hostname: string;
   try {
-    hostname = new URL(siteUrl ?? '').hostname.toLowerCase();
+    hostname = new URL(siteUrl ?? '').hostname.toLowerCase().replace(/\.$/, '');
   } catch {
     return [];
   }

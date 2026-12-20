@@ -118,6 +118,18 @@ describe('runtime-config', () => {
     },
   );
 
+  it.each([
+    {CONVEX_URL: 'https://data.community.braket.gay.'},
+    {
+      CONVEX_URL: 'https://data.dev.community.braket.gay',
+      CONVEX_SITE_URL: 'https://api.community.braket.gay.',
+    },
+  ])('refuses a production host written with a trailing dot: %o', (urls) => {
+    expect(() =>
+      createFrontendRuntimeConfig('development', {...urls, ...GIT_ENV}),
+    ).toThrow(/SAFETY ABORT/);
+  });
+
   it('refuses a non-production build against the default production host', () => {
     expect(() =>
       createFrontendRuntimeConfig('preview', {

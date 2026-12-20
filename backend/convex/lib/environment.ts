@@ -28,7 +28,7 @@ const MIN_SEED_TOKEN_LENGTH = 32;
 
 function hostnameForUrl(value: string | undefined): string {
   try {
-    return new URL(value ?? '').hostname.toLowerCase();
+    return new URL(value ?? '').hostname.toLowerCase().replace(/\.$/, '');
   } catch {
     return '';
   }

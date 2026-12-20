@@ -37,6 +37,11 @@ function parseUrl(value: string): URL | null {
   }
 }
 
+/** Hostname without the trailing DNS dot, so `host.` matches `host`. */
+function hostnameOf(value: string): string {
+  return parseUrl(value)?.hostname.replace(/\.$/, '') ?? '';
+}
+
 function deriveConvexSiteUrl(convexUrl: string): string {
   if (convexUrl.includes('127.0.0.1:3210')) {
     return DEFAULT_LOCAL_CONVEX_SITE_URL;
@@ -47,8 +52,9 @@ function deriveConvexSiteUrl(convexUrl: string): string {
     return convexUrl.replace('.convex.cloud', '.convex.site');
   }
 
+  const hostname = hostnameOf(convexUrl);
   const customDomain = Object.values(CONVEX_CUSTOM_DOMAINS).find(
-    (domain) => domain.apiHostname === url.hostname,
+    (domain) => domain.apiHostname === hostname,
   );
   if (customDomain !== undefined) {
     return `${url.protocol}//${customDomain.httpActionsHostname}`;
@@ -81,9 +87,7 @@ function assertNotProd(
   env: NodeJS.ProcessEnv,
 ): void {
   const prodConvexUrl = getEnv(env, 'PROD_CONVEX_URL');
-  const isProdHost = PROD_API_HOSTNAMES.has(
-    parseUrl(convexUrl)?.hostname ?? '',
-  );
+  const isProdHost = PROD_API_HOSTNAMES.has(hostnameOf(convexUrl));
 
   if (!isProdHost && (prodConvexUrl === '' || convexUrl !== prodConvexUrl)) {
     return;
@@ -95,9 +99,7 @@ function assertNotProd(
 }
 
 function assertSiteNotProd(convexSiteUrl: string, context: string): void {
-  if (
-    !PROD_HTTP_ACTIONS_HOSTNAMES.has(parseUrl(convexSiteUrl)?.hostname ?? '')
-  ) {
+  if (!PROD_HTTP_ACTIONS_HOSTNAMES.has(hostnameOf(convexSiteUrl))) {
     return;
   }
 

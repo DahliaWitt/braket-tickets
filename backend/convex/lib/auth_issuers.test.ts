@@ -30,6 +30,12 @@ describe('pairedIssuerProviders', () => {
     expect(issuers(siteUrl)).toEqual([otherIssuer]);
   });
 
+  it('ignores a trailing DNS dot', () => {
+    expect(issuers('https://api.community.braket.gay.')).toEqual([
+      'https://modest-impala-722.convex.site',
+    ]);
+  });
+
   it('points the paired provider at the JWKS on its own host', () => {
     expect(pairedIssuerProviders('https://api.community.braket.gay')).toEqual([
       {

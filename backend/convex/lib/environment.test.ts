@@ -47,6 +47,11 @@ describe('looksLikeStaging', () => {
     process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
     expect(looksLikeStaging()).toBe(false);
   });
+
+  it('ignores a trailing DNS dot on the staging custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay.';
+    expect(looksLikeStaging()).toBe(true);
+  });
 });
 
 describe('looksLikeProduction', () => {
@@ -106,6 +111,11 @@ describe('looksLikeProduction', () => {
   it('returns false for a custom domain that is not allowlisted', () => {
     process.env['CONVEX_CLOUD_URL'] = 'https://data.example.com';
     expect(looksLikeProduction()).toBe(false);
+  });
+
+  it('ignores a trailing DNS dot on the production custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay.';
+    expect(looksLikeProduction()).toBe(true);
   });
 
   it('does not match hostnames that merely end with the production custom domain', () => {
