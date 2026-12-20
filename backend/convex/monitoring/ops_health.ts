@@ -1,31 +1,35 @@
 import {v} from 'convex/values';
 import {internalMutation} from '../_generated/server';
 import {logger} from '../lib/logger';
+import {opsInvariantNameValidator} from '../lib/validators/ops_health';
 import {
-  findOpsInvariantBreaches,
-  opsInvariantNameValidator,
+  findOpsInvariantBreach,
+  opsInvariantBreachMessage,
 } from './_impl/invariants';
 
 /**
- * Log one error line per broken business invariant. Runs from the
- * `ops health sweep` cron. The message names only the invariant, so Sentry
- * groups each invariant into one issue; counts and the runbook link go in
- * the structured argument. A healthy run logs nothing.
+ * Check one business invariant and throw when it is broken. `crons.ts` runs
+ * this once per invariant every 15 minutes.
  *
- * A mutation only because crons cannot call queries; it writes nothing.
+ * The throw is the alert: Convex's exception reporting sends thrown errors to
+ * Sentry and nothing else. One invariant per run, because a run can throw
+ * only once and one breach must not hide another. Counts and the runbook link
+ * go in the log line, which shares the failed run's request id.
+ *
+ * A mutation only because crons cannot call queries; it writes nothing, so
+ * the rollback on throw loses nothing.
  */
-export const runOpsHealthSweep = internalMutation({
-  args: {},
-  returns: v.object({breached: v.array(opsInvariantNameValidator)}),
-  handler: async (ctx) => {
-    const breaches = await findOpsInvariantBreaches(ctx.db, Date.now());
-    for (const {invariant, count, capped, runbook} of breaches) {
-      logger.error('ops-health', `invariant breach: ${invariant}`, {
-        count,
-        capped,
-        runbook,
-      });
-    }
-    return {breached: breaches.map((b) => b.invariant)};
+export const checkOpsInvariant = internalMutation({
+  args: {invariant: opsInvariantNameValidator},
+  returns: v.null(),
+  handler: async (ctx, {invariant}) => {
+    const breach = await findOpsInvariantBreach(ctx.db, invariant, Date.now());
+    if (breach === null) return null;
+    logger.error('ops-health', `invariant breach: ${invariant}`, {
+      count: breach.count,
+      capped: breach.capped,
+      runbook: breach.runbook,
+    });
+    throw new Error(opsInvariantBreachMessage(invariant));
   },
 });

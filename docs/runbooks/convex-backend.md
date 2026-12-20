@@ -208,12 +208,13 @@ localStorage.setItem('debug', 'verbose');
 | Retry pending refund confirmations            | Every 15 minutes | `refundConfirmationRetries` rows parked after a refund email enqueue failed; see payments.md                                                         |
 | Cleanup exhausted refund confirmation retries | Daily            | `refundConfirmationRetries` rows that exhausted retries more than 30 days ago                                                                        |
 | Cleanup Resend component email records        | Daily            | Resend component delivery metadata after provider status retention windows                                                                           |
+| Ops health sweep (one cron per invariant)     | Every 15 minutes | Rows left by silent payment and email failures. A failed run is the alert; see observability.md                                                      |
 
 Expired ticket orders are released by the order expiry path, not by a cron. If that path is broken, investigate `orders/core:expire` and the Stripe checkout expiry handler. If inventory appears held with no open primary orders, use the held-count reconciliation steps in `docs/runbooks/payments.md`.
 
 ### Resume the cron path
 
-Convex crons are part of the deployment — they cannot be individually restarted. If a cron is failing:
+Convex crons are part of the deployment — they cannot be individually restarted. If a cron is failing (other than an `ops health sweep: <name>` cron, which fails on purpose to raise an alert):
 
 1. Check the error in Convex Logs
 2. Fix the underlying function code

@@ -5170,19 +5170,18 @@ export declare const internal: {
   };
   monitoring: {
     ops_health: {
-      runOpsHealthSweep: FunctionReference<
+      checkOpsInvariant: FunctionReference<
         "mutation",
         "internal",
-        {},
         {
-          breached: Array<
+          invariant:
             | "stripe_webhook_failed"
             | "stripe_webhook_stuck_pending"
             | "order_stuck_open"
             | "refund_confirmation_exhausted"
-            | "email_delivery_failures"
-          >;
-        }
+            | "email_delivery_failures";
+        },
+        null
       >;
     };
   };

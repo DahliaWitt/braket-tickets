@@ -1,14 +1,14 @@
-import {v, type Infer} from 'convex/values';
 import type {QueryCtx} from '../../_generated/server';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../../lib/orders/refund_confirmation';
 import type {EmailDeliverySource} from '../../lib/validators/email_delivery';
+import {
+  OPS_HEALTH_SWEEP_INTERVAL_MINUTES,
+  type OpsInvariantName,
+} from '../../lib/validators/ops_health';
 
 type Db = QueryCtx['db'];
 
 const MINUTE_MS = 60 * 1000;
-
-/** How often the `ops health sweep` cron runs. */
-export const OPS_HEALTH_SWEEP_INTERVAL_MINUTES = 15;
 
 /**
  * Lookback for checks that alert on new failures rather than on a standing
@@ -51,16 +51,6 @@ export const INVARIANT_SCAN_CAP = 100;
 
 /** Email failures are read raw and then filtered, so allow more rows. */
 export const EMAIL_FAILURE_SCAN_CAP = 500;
-
-export const opsInvariantNameValidator = v.union(
-  v.literal('stripe_webhook_failed'),
-  v.literal('stripe_webhook_stuck_pending'),
-  v.literal('order_stuck_open'),
-  v.literal('refund_confirmation_exhausted'),
-  v.literal('email_delivery_failures'),
-);
-
-export type OpsInvariantName = Infer<typeof opsInvariantNameValidator>;
 
 export interface OpsInvariantBreach {
   invariant: OpsInvariantName;
@@ -166,20 +156,35 @@ async function checkEmailDeliveryFailures(db: Db, now: number) {
   };
 }
 
+const CHECKS: Record<
+  OpsInvariantName,
+  (db: Db, now: number) => Promise<OpsInvariantBreach | null>
+> = {
+  stripe_webhook_failed: checkFailedWebhooks,
+  stripe_webhook_stuck_pending: checkStuckPendingWebhooks,
+  order_stuck_open: checkStuckOpenOrders,
+  refund_confirmation_exhausted: checkExhaustedRefundConfirmations,
+  email_delivery_failures: checkEmailDeliveryFailures,
+};
+
 /**
- * Check the business invariants whose breach persists in the database but
- * throws no error anywhere. Every read is one bounded index range.
+ * Check one business invariant whose breach persists in the database but
+ * throws no error anywhere. Every check is one bounded index range read.
+ * Returns null when the invariant holds.
  */
-export async function findOpsInvariantBreaches(
+export function findOpsInvariantBreach(
   db: Db,
+  invariant: OpsInvariantName,
   now: number,
-): Promise<OpsInvariantBreach[]> {
-  const results = [
-    await checkFailedWebhooks(db, now),
-    await checkStuckPendingWebhooks(db, now),
-    await checkStuckOpenOrders(db, now),
-    await checkExhaustedRefundConfirmations(db),
-    await checkEmailDeliveryFailures(db, now),
-  ];
-  return results.filter((result) => result !== null);
+): Promise<OpsInvariantBreach | null> {
+  return CHECKS[invariant](db, now);
+}
+
+/**
+ * Error message for a breached invariant. It names only the invariant, so it
+ * is identical on every run and Sentry can group on it. Counts and ids belong
+ * in the log line, never here.
+ */
+export function opsInvariantBreachMessage(invariant: OpsInvariantName): string {
+  return `[ops-health] invariant breach: ${invariant}`;
 }

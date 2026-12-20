@@ -1,5 +1,9 @@
 import {cronJobs} from 'convex/server';
 import {internal} from './_generated/api';
+import {
+  OPS_HEALTH_SWEEP_INTERVAL_MINUTES,
+  OPS_INVARIANT_NAMES,
+} from './lib/validators/ops_health';
 
 const crons = cronJobs();
 
@@ -187,22 +191,26 @@ crons.interval(
 /**
  * Ops Health Sweep
  *
- * Runs every 15 minutes to check business invariants whose breach is
- * persisted but throws nothing: failed or stuck Stripe webhook claims, open
- * orders past their hold expiry, refund confirmations that exhausted their
- * retries, and a spike in email delivery failures. Logs one
- * `invariant breach: <name>` error per broken invariant, which the log
- * forwarder sends to Sentry. Keep the interval in step with
- * OPS_HEALTH_SWEEP_INTERVAL_MINUTES, which sizes the lookback windows.
+ * One cron per business invariant, each every 15 minutes. They check failures
+ * that persist in the database but throw nothing: failed or stuck Stripe
+ * webhook claims, open orders past their hold expiry, refund confirmations
+ * that exhausted their retries, and a spike in email delivery failures.
  *
- * @see convex/monitoring/ops_health.ts - runOpsHealthSweep
+ * A run throws `[ops-health] invariant breach: <name>` when its invariant is
+ * broken, and Convex's exception reporting sends that error to Sentry. Each
+ * invariant has its own cron because a run can throw only once. A failed run
+ * does not stop the schedule.
+ *
+ * @see convex/monitoring/ops_health.ts - checkOpsInvariant
  * @see convex/monitoring/_impl/invariants.ts - thresholds per invariant
  */
-crons.interval(
-  'ops health sweep',
-  {minutes: 15},
-  internal.monitoring.ops_health.runOpsHealthSweep,
-  {},
-);
+for (const invariant of OPS_INVARIANT_NAMES) {
+  crons.interval(
+    `ops health sweep: ${invariant}`,
+    {minutes: OPS_HEALTH_SWEEP_INTERVAL_MINUTES},
+    internal.monitoring.ops_health.checkOpsInvariant,
+    {invariant},
+  );
+}
 
 export default crons;
