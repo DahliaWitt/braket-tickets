@@ -15,11 +15,7 @@ export default defineConfig({
   cacheDir: './node_modules/.vite/vitest-root',
   test: {
     environment: 'node',
-    include: [
-      'scripts/**/*.test.ts',
-      'ops/**/*.test.ts',
-      'shared/**/*.test.ts',
-    ],
+    include: ['scripts/**/*.test.ts', 'shared/**/*.test.ts'],
     exclude: ['backend/**', 'frontend/**', 'node_modules/**'],
     reporters,
     retry: process.env.CI ? 2 : 0,

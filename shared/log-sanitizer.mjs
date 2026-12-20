@@ -1,5 +1,5 @@
 /**
- * Shared log sanitizer for frontend, Convex backend, and ops logging.
+ * Shared log sanitizer for frontend and Convex backend logging.
  *
  * Keep PII field matching and string redaction centralized so every runtime
  * scrubs the same data classes.

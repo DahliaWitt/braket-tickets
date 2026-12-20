@@ -2,8 +2,8 @@
  * Structured logger for Convex backend with PII scrubbing.
  *
  * Server-side equivalent of frontend/src/app/utils/logger.ts.
- * Uses plain console methods with structured prefixes that the
- * convex-log-forwarder can parse when streaming to Sentry.
+ * Uses plain console methods with structured prefixes. The lines appear in
+ * the Convex dashboard logs only; they are not sent to Sentry.
  *
  * Usage:
  *   import { logger } from './lib/logger';

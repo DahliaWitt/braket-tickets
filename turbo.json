@@ -272,7 +272,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []
@@ -285,7 +284,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []
@@ -312,7 +310,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []

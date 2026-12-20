@@ -126,21 +126,11 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 The sync script only pushes an explicit allowlist of backend variables, not every shell variable. GitHub Actions can run `pnpm sync:env:dev` or `pnpm sync:env:prod` directly because the selected environment secrets are already injected by GitHub.
 
-### Self-Hosted Observability Variables
+### Backend Error Reporting
 
-Forwarding for Convex logs is controlled by the Docker observability services in `ops/docker-compose.yml`.
-The deploy workflows pass these values from the Doppler-synced GitHub environment into `docker compose`.
+No environment variable controls backend error reporting. Convex sends thrown backend errors to Sentry through its built-in exception reporting, and the Sentry DSN and tags for it are set per deployment in the Convex dashboard (Deployment Settings → Integrations → Sentry). See [Backend error reporting](./runbooks/observability.md#backend-error-reporting).
 
-- **`CONVEX_LOG_SINK`**: sink for production logs. Supported values are `sentry` and `none`; compose defaults to `none`.
-- **`CONVEX_DEV_LOG_SINK`**: sink for development logs. Supported values are `sentry` and `none`; compose defaults to `none`.
-
-The selected Doppler deployment configs use `SENTRY_DSN` for Sentry. `ops/docker-compose.yml` passes that value into the production forwarder directly; the preview/dev workflow maps the development environment's `SENTRY_DSN` secret into the dev forwarder. `SENTRY_DSN_DEVELOPMENT` remains only as a local compose override for the dev observability profile.
-
-- **`SENTRY_DSN`**: Sentry DSN for the active Doppler config. Required when the selected sink is `sentry`.
-- **`SENTRY_DSN_DEVELOPMENT`**: optional local override for `convex-log-forwarder-dev`; compose falls back to `SENTRY_DSN` when this is unset.
-
-Set `CONVEX_LOG_SINK=sentry` or `CONVEX_DEV_LOG_SINK=sentry` only when the matching Sentry DSN is configured.
-Use `none` to leave the forwarder connected to Convex without sending events to Sentry.
+`SENTRY_DSN` is read only by the frontend build.
 
 ## Adding a New Variable
 
