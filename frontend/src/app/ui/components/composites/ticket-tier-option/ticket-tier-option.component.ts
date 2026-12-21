@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import type {TicketTierInput} from '@shared/domain/ticket-tier';
 import {getTicketTierPriceColumn} from '@shared/pricing/pricing-summary';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ticketTierOptionVariants} from './ticket-tier-option.variants';
 
 /**
@@ -20,6 +21,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
 @Component({
   selector: 'bra-ticket-tier-option',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ZardIconComponent],
   host: {
     '[class]': 'frameClasses()',
     'data-slot': 'tier-option',
@@ -53,7 +55,7 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
             class="font-mono text-sm"
             [class.text-foreground]="!dimmed()"
             [class.text-muted-foreground]="dimmed()"
-            [class.line-through]="isUnavailable()"
+            [class.line-through]="isGone()"
             >{{ price().text }}</span
           >
           @if (price().label; as priceLabel) {
@@ -79,6 +81,14 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
                 [attr.data-testid]="testIdPrefix() + '-sold-out'"
                 class="block font-mono text-2xs tracking-wider text-destructive-text uppercase"
                 >Sold Out</span
+              >
+            }
+            @case ('locked') {
+              <span
+                data-slot="tier-option-locked"
+                [attr.data-testid]="testIdPrefix() + '-locked'"
+                class="flex items-center justify-end gap-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+                ><z-icon zType="lock" zSize="sm" />vetted only</span
               >
             }
           }
@@ -119,6 +129,11 @@ import {ticketTierOptionVariants} from './ticket-tier-option.variants';
         <ng-content />
       </div>
     }
+
+    <!-- The way forward for a locked tier, such as a sign-in link. -->
+    <div data-slot="tier-option-action" class="-mt-2 px-4 pb-4 empty:hidden">
+      <ng-content select="[tierOptionAction]" />
+    </div>
   `,
 })
 export class BraTicketTierOptionComponent {
@@ -129,6 +144,12 @@ export class BraTicketTierOptionComponent {
   readonly soldOut = input(false);
   /** The organizer stopped sales of this tier. */
   readonly salesStopped = input(false);
+  /**
+   * The viewer may not buy this tier: it is for vetted members only. It keeps
+   * its price, gets a lock, and cannot be picked. Content marked
+   * `tierOptionAction` shows under it, for the viewer's way forward.
+   */
+  readonly locked = input(false);
   /** Blocks selection without marking the tier unavailable (e.g. checkout locked). */
   readonly disabled = input(false);
   /**
@@ -167,18 +188,25 @@ export class BraTicketTierOptionComponent {
   /**
    * Why the tier cannot be picked. A stopped tier reads "Sales ended" even if
    * it is also sold out: stopping is the organizer's decision and will not
-   * change if tickets free up, so it is the more accurate reason.
+   * change if tickets free up, so it is the more accurate reason. Either one
+   * also wins over a lock, since getting vetted would not help.
    */
-  readonly unavailableReason = computed<'sales-stopped' | 'sold-out' | null>(
-    () => {
-      if (this.salesStopped()) return 'sales-stopped';
-      if (this.soldOut()) return 'sold-out';
-      return null;
-    },
-  );
+  readonly unavailableReason = computed<
+    'sales-stopped' | 'sold-out' | 'locked' | null
+  >(() => {
+    if (this.salesStopped()) return 'sales-stopped';
+    if (this.soldOut()) return 'sold-out';
+    if (this.locked()) return 'locked';
+    return null;
+  });
 
   protected readonly isUnavailable = computed(
     () => this.unavailableReason() !== null,
+  );
+
+  /** Sold out or stopped, so the price is struck. A locked tier is still on sale. */
+  protected readonly isGone = computed(
+    () => this.isUnavailable() && this.unavailableReason() !== 'locked',
   );
 
   protected readonly isDisabled = computed(

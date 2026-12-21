@@ -6,6 +6,7 @@ import {
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {ZardSliderHarness} from '@ui/components/primitives/slider/slider.component.harness';
 import {BraInputAffixHarness} from '@ui/components/primitives/input-affix/input-affix.component.harness';
+import {BraTicketTierOptionHarness} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component.harness';
 
 export class CheckoutSidebarHarness extends ComponentHarness {
   static hostSelector = 'app-checkout-sidebar';
@@ -224,6 +225,24 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   /** Whether the tier shows "Sales ended" because the organizer stopped it. */
   async isTierSalesStopped(tierId: string): Promise<boolean> {
     return (await this.tierPart(tierId, 'sales-stopped')) !== null;
+  }
+
+  /** Whether the tier shows as vetted only, locked for this buyer. */
+  async isTierLocked(tierId: string): Promise<boolean> {
+    const option = await this.locatorForOptional(
+      BraTicketTierOptionHarness.with({
+        selector: `:has(${this.tierSelector(tierId)})`,
+      }),
+    )();
+    return option ? option.isLocked() : false;
+  }
+
+  /** Where the link under a locked tier goes (sign in or vetting), or null. */
+  async getTierActionHref(tierId: string): Promise<string | null> {
+    const link = await this.locatorForOptional(
+      `[data-testid="checkout-tier-action-${tierId}"]`,
+    )();
+    return link ? link.getAttribute('href') : null;
   }
 
   /** Tier names in display order. */

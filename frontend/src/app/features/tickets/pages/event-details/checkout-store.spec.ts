@@ -61,6 +61,7 @@ describe('CheckoutStore', () => {
   let resaleEnabled: WritableSignal<boolean>;
   let resaleAvailable: WritableSignal<number>;
   let tierRemaining: WritableSignal<Record<string, number>>;
+  let lockedTierIds: WritableSignal<string[] | null>;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -79,6 +80,7 @@ describe('CheckoutStore', () => {
     resaleEnabled = signal(false);
     resaleAvailable = signal(0);
     tierRemaining = signal<Record<string, number>>({});
+    lockedTierIds = signal<string[] | null>([]);
     store.bind({
       event,
       remainingTickets: signal<number | null>(null),
@@ -88,6 +90,7 @@ describe('CheckoutStore', () => {
       isSoldOut,
       soldOutTierIds,
       tierRemaining,
+      lockedTierIds,
     });
   });
 
@@ -442,6 +445,20 @@ describe('CheckoutStore', () => {
       expect(store.selectedTier()?.id).toBe('regular');
       store.selectTier('notaflof');
       expect(store.selectedTier()?.id).toBe('notaflof');
+    });
+  });
+
+  describe('vetted-only tiers the buyer may not buy', () => {
+    it('never selects one, and quietly moves off one locked by the first availability', () => {
+      // Availability has not loaded, so the buyer has not seen the selection.
+      lockedTierIds.set(null);
+      expect(store.selectedTier()?.id).toBe('regular');
+
+      lockedTierIds.set(['regular']);
+      expect(store.selectedTier()?.id).toBe('supporter');
+
+      store.selectTier('regular');
+      expect(store.selectedTier()?.id).toBe('supporter');
     });
   });
 

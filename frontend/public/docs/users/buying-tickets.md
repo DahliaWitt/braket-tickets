@@ -25,6 +25,8 @@ Once you open an event, you'll see the available ticket tiers and pricing. Some 
 
 Pick your tier, set the quantity (up to the per-person limit), and head to checkout.
 
+Some tiers are for vetted members only. If you can't buy one, checkout shows it locked, with a link to sign in or apply for vetting.
+
 ## Pay
 
 Payment happens right on the page — you won't get redirected anywhere. Enter your card info in the payment form and confirm. Braket uses Stripe to process payments, so your card details never touch Braket's servers.

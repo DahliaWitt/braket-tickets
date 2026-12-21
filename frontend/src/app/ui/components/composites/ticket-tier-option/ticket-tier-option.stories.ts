@@ -106,6 +106,21 @@ export const SalesEndedActivatable: Story = {
   args: {salesStopped: true, activatableWhenUnavailable: true},
 };
 
+/** Vetted only, and the viewer is not vetted: the host projects the way forward. */
+export const Locked: Story = {
+  args: {locked: true},
+  render: (args) => ({
+    props: args,
+    template: `
+      <div class="mx-auto max-w-md p-8">
+        <bra-ticket-tier-option [tier]="tier" [locked]="locked">
+          <a tierOptionAction href="#" class="font-mono text-2xs tracking-widest text-secondary-text uppercase underline">apply for vetting</a>
+        </bra-ticket-tier-option>
+      </div>
+    `,
+  }),
+};
+
 export const WithProjectedContent: Story = {
   args: {tier: SUPPORTER, selected: true},
   render: (args) => ({
