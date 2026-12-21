@@ -368,6 +368,19 @@ export class EventManagementHarness extends ComponentHarness {
     await toggle.click();
   }
 
+  async isResaleFeeDisabled(): Promise<boolean> {
+    const input = await this.getResaleFeeInput();
+    if (!input) throw new Error('Resale fee input not found');
+    return input.getProperty<boolean>('disabled');
+  }
+
+  async getCancelQueueLabel(): Promise<string | null> {
+    const button = await this.locatorForOptional(
+      '[data-testid="cancel-resale-queue"]',
+    )();
+    return button ? (await button.text()).trim() : null;
+  }
+
   async getResaleQueueCountText(): Promise<string | null> {
     const el = await this.getResaleQueueCount();
     if (!el) return null;

@@ -84,6 +84,7 @@ export interface UpdateEventInput extends Omit<
   ticketSalesStatus?: TicketSalesStatus;
   maxTicketsPerUser?: number | null;
   announcement?: AnnouncementInput;
+  cancelResaleQueueSize?: number;
   resaleEnabled?: boolean;
   resaleFeePct?: number;
   visibility?: EventVisibility;
@@ -240,6 +241,7 @@ export function toEventUpdatePatch(
     maxTicketsPerUser,
     ticketTiers: _tierInputs,
     announcement: _announcement,
+    cancelResaleQueueSize: _confirmedSize,
     ...rest
   } = args;
   const updates: Partial<Doc<'events'>> = {...rest};

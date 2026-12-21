@@ -1653,6 +1653,7 @@ export declare const api: {
             | { mode: "skip" }
             | { mode: "now" }
             | { mode: "scheduled"; scheduledFor: number };
+          cancelResaleQueueSize?: number;
           date?: string;
           description?: string | null;
           endDate?: string | null;
@@ -5955,6 +5956,12 @@ export declare const internal: {
         "mutation",
         "internal",
         {},
+        null
+      >;
+      continueQueueCancellation: FunctionReference<
+        "mutation",
+        "internal",
+        { eventId: Id<"events"> },
         null
       >;
       notifySubscribersForListedTicket: FunctionReference<

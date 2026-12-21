@@ -1071,6 +1071,8 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('0 active');
+      expect(await harness.getCancelQueueLabel()).toBeNull();
+      expect(await harness.isResaleFeeDisabled()).toBe(false);
       expect(await harness.getResaleListingRowCount()).toBe(0);
     });
 
@@ -1268,6 +1270,14 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(await harness.isResaleToggleChecked()).toBe(true);
+    });
+
+    it('locks the fee and offers queue cancellation while tickets are listed', async () => {
+      await harness.clickTab('resale');
+      expect(await harness.isResaleFeeDisabled()).toBe(true);
+      expect(await harness.getCancelQueueLabel()).toBe(
+        'Stop listings and cancel queue',
+      );
     });
 
     it('should show listing rows in queue', async () => {

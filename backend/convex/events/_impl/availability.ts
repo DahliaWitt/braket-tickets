@@ -19,6 +19,7 @@ import {
   listOpenOrdersForOwnerAndEvent,
   type OrderOwnerKey,
 } from '../../lib/orders/release';
+import {acceptsResalePurchases} from '../../lib/resale/queue';
 import {eligibleResaleListings} from '../../lib/resale/helpers';
 import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../../lib/payments/pricing';
@@ -564,21 +565,25 @@ export async function loadEventAvailability(
     });
   }
 
-  const resaleEnabled = event.resaleEnabled ?? false;
-  const ownPendingResaleTierIds = resaleEnabled
-    ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
-    : [];
+  const ownPendingResaleTierIds = await listOwnPendingResaleTierIds(
+    ctx.db,
+    ownOpenOrders,
+  );
   const [userTicketCount, isSubscribedToResaleNotifications] =
     await Promise.all([
       countUserTicketsForEvent(ctx.db, userId, args.eventId),
       hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
     ]);
   const resaleCount =
-    resaleEnabled &&
+    acceptsResalePurchases(event) &&
     purchaseAccess.allowed &&
     userTicketCount < (event.maxTicketsPerUser ?? 4)
       ? await resaleForBuyer(ctx.db, event, userId, ownPendingResaleTierIds)
-      : {count: 0, capped: false, tierIds: []};
+      : {
+          count: ownPendingResaleTierIds.length,
+          capped: false,
+          tierIds: ownPendingResaleTierIds,
+        };
 
   return buildEventAvailabilityResult({
     event,
@@ -589,7 +594,7 @@ export async function loadEventAvailability(
     resaleAvailable: resaleCount.count,
     resaleAvailableCapped: resaleCount.capped,
     resaleTierIds: resaleCount.tierIds,
-    resaleEnabled: event.resaleEnabled ?? false,
+    resaleEnabled: !!event.resaleEnabled || resaleCount.count > 0,
     isSubscribedToResaleNotifications,
     purchaseAccess,
   });
@@ -649,7 +654,7 @@ export async function loadBatchEventAvailability(
         const event = eventById.get(eventId)!;
         return {
           eventId,
-          count: event.resaleEnabled
+          count: acceptsResalePurchases(event)
             ? await countListedResaleTicketsForEvent(ctx.db, eventId)
             : {count: 0, capped: false},
         };

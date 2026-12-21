@@ -1222,7 +1222,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         .first();
       return ticket!._id;
     });
-    await t.mutation(api.testing.resale.seedResaleListing, {
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
       ticketId: sellerTicketId,
       eventId,
       sellerId,
@@ -1238,8 +1238,131 @@ describe('resale holds when the organizer resumes primary sales', () => {
     const resaleOrder = await openResale();
     await setGeneralStopped(false);
 
-    return {eventId, resaleOrder, openResale};
+    const update = (resaleEnabled: boolean, cancelResaleQueueSize?: number) =>
+      t
+        .withIdentity({subject: adminId})
+        .mutation(api.events.management.update, {
+          id: eventId,
+          resaleEnabled,
+          cancelResaleQueueSize,
+        });
+    return {
+      eventId,
+      resaleOrder,
+      openResale,
+      update,
+      listingId,
+      sellerId,
+      sellerTicketId,
+      setGeneralStopped,
+    };
   }
+
+  it('stops new listings and returns an expired hold to the same place', async () => {
+    const t = convexTest();
+    const {
+      eventId,
+      resaleOrder,
+      openResale,
+      listingId,
+      sellerId,
+      update,
+      setGeneralStopped,
+    } = await seedResaleHeldThenResumed(t);
+    await update(false);
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      eventId,
+      userId: sellerId,
+      tier: GENERAL,
+      status: 'valid',
+      trustSource: 'open_access',
+    });
+    await expect(
+      t
+        .withIdentity({subject: sellerId})
+        .mutation(api.resale.listings.listTicketForResale, {ticketId}),
+    ).rejects.toThrow(/not enabled/);
+    await t.mutation(internal.orders.core.expire, {
+      orderId: resaleOrder.orderId,
+      force: true,
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', listingId)))?.status,
+    ).toBe('listed');
+    await setGeneralStopped(true);
+    const next = await openResale();
+    expect(next.orderId).not.toBe(resaleOrder.orderId);
+  });
+
+  it('honors a checkout even after the organizer cancels the queue', async () => {
+    const t = convexTest();
+    const {resaleOrder, openResale, listingId, update} =
+      await seedResaleHeldThenResumed(t);
+    await update(false, 1);
+    expect((await openResale()).orderId).toBe(resaleOrder.orderId);
+    const result = await t.mutation(
+      internal.orders.core.prepareStripeOrderSettlement,
+      {
+        orderId: resaleOrder.orderId,
+        stripePaymentIntentId: 'pi_resale_queue',
+        stripeChargeId: 'ch_resale_queue',
+      },
+    );
+    expect(result.outcome).toBe('completed');
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', listingId)))?.status,
+    ).toBe('completed');
+  });
+
+  it('cancels only the confirmed queue and remembers a pending cancellation after reopening', async () => {
+    const t = convexTest();
+    const {eventId, resaleOrder, listingId, sellerId, sellerTicketId, update} =
+      await seedResaleHeldThenResumed(t);
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      eventId,
+      userId: sellerId,
+      tier: GENERAL,
+      status: 'valid',
+      trustSource: 'open_access',
+    });
+    const seller = t.withIdentity({subject: sellerId});
+    const list = () =>
+      seller.mutation(api.resale.listings.listTicketForResale, {ticketId});
+    const other = await list();
+    await expect(update(false, 1)).rejects.toThrow(/queue changed/);
+    await update(false, 2);
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', other)))?.status,
+    ).toBe('cancelled');
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', listingId)))?.status,
+    ).toBe('pending');
+    await update(true);
+    const fresh = await list();
+    await t.mutation(internal.orders.core.releaseForPaymentFailure, {
+      orderId: resaleOrder.orderId,
+      errorCode: 'card_declined',
+      failureStage: 'checkout_session',
+    });
+    await t.mutation(internal.resale.listings.continueQueueCancellation, {
+      eventId,
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', listingId)))?.status,
+    ).toBe('cancelled');
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_listings', fresh)))?.status,
+    ).toBe('listed');
+    for (const id of [ticketId, sellerTicketId]) {
+      expect((await t.run((ctx) => ctx.db.get('tickets', id)))?.status).toBe(
+        'valid',
+      );
+    }
+    const emails = await t.run((ctx) => ctx.db.query('emailDedup').take(10));
+    expect(
+      emails.filter((row) => row.key.startsWith('resale-cancelled:')),
+    ).toHaveLength(2);
+  });
 
   it('resumes the buyer own resale hold on re-entry after a tier resumes', async () => {
     const t = convexTest();

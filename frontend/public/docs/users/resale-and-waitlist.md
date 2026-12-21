@@ -25,7 +25,7 @@ Your ticket stays valid until someone buys it. If nobody does before the event, 
 
 ## Cancelling a listing
 
-Changed your mind? Cancel your resale listing anytime before someone buys it. Your ticket goes back to normal, no harm done.
+You can cancel your listing until a buyer starts checkout. If the organizer stops new listings, you keep your spot. If they cancel the queue, a buyer already in checkout can finish. Otherwise, we'll email you when your listing is cancelled and you can still use your ticket.
 
 ## How resale purchases work
 

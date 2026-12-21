@@ -72,17 +72,48 @@ export class EventManagementResaleTabComponent {
   async toggleResaleEnabled(): Promise<void> {
     if (this.isUpdatingResaleSettings()) return;
 
-    const newValue = !this.resaleEnabled();
+    await this.saveResaleSettings(!this.resaleEnabled());
+  }
+
+  confirmCancelQueue(): void {
+    const count = this.resaleListingCount();
+    if (!count || this.isUpdatingResaleSettings() || this.isCancellingListing())
+      return;
+    this.alertDialog.confirm({
+      zTitle: `Cancel ${count} resale ${count === 1 ? 'listing' : 'listings'}?`,
+      zDescription:
+        'New listings will stop. Buyers already in checkout can finish. Everyone else keeps their ticket and gets an email when their listing is cancelled.',
+      zOkText: 'Cancel queue',
+      zCancelText: 'Keep queue',
+      zOkDestructive: true,
+      zMaskClosable: false,
+      zOnOk: () => this.saveResaleSettings(false, count),
+    });
+  }
+
+  private async saveResaleSettings(
+    newValue: boolean,
+    count?: number,
+  ): Promise<void> {
+    if (this.isUpdatingResaleSettings()) return;
     this.isUpdatingResaleSettings.set(true);
     try {
       await this.adminEventsService.updateResaleSettings(this.eventId(), {
         resaleEnabled: newValue,
+        ...(count ? {cancelResaleQueueSize: count} : {}),
       });
-      toast.success(newValue ? 'resale enabled' : 'resale disabled');
+      toast.success(
+        newValue
+          ? 'New resale listings enabled'
+          : count
+            ? 'Queue cancellation started'
+            : 'New resale listings stopped',
+      );
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Failed to update resale settings', error);
-      toast.error('failed to update resale settings');
+      toast.error(extractErrorMessage(error));
+      this.dataChanged.emit();
     } finally {
       this.isUpdatingResaleSettings.set(false);
     }
@@ -119,7 +150,7 @@ export class EventManagementResaleTabComponent {
    * always confirms first, naming the seller.
    */
   adminCancelListing(listing: ResaleListing): void {
-    if (this.isCancellingListing()) return;
+    if (listing.status !== 'listed' || this.isCancellingListing()) return;
 
     const seller = listing.sellerName || 'this seller';
     this.alertDialog.confirm({

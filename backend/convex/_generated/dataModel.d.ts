@@ -602,8 +602,10 @@ export type DataModel = {
       paidOutAt?: number;
       poster?: string;
       price?: number;
+      resaleCancelledThrough?: number;
       resaleEnabled?: boolean;
       resaleFeePct?: number;
+      resaleQueueOpen?: boolean;
       slidingScaleEnabled?: boolean;
       slidingScaleMax?: number;
       slidingScaleMin?: number;
@@ -647,8 +649,10 @@ export type DataModel = {
       | "paidOutAt"
       | "poster"
       | "price"
+      | "resaleCancelledThrough"
       | "resaleEnabled"
       | "resaleFeePct"
+      | "resaleQueueOpen"
       | "slidingScaleEnabled"
       | "slidingScaleMax"
       | "slidingScaleMin"

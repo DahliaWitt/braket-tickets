@@ -464,6 +464,21 @@ describe('TicketsComponent', () => {
   });
 
   describe('resale - State A: resale not enabled', () => {
+    it('lets a seller withdraw a queued ticket after new listings stop', async () => {
+      resaleListingsByKey['E1'] = {
+        E1: [{_id: 'L1', ticketId: 'T1', status: 'listed'}],
+      };
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {...makeTicket().resolvedEvent, resaleEnabled: false},
+        }),
+      ]);
+      await fixture.whenStable();
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasCancelListingButton()).toBe(true);
+      expect(await card.hasListForResaleButton()).toBe(false);
+    });
+
     it('should not show resale button when event has resale disabled', async () => {
       ticketsValue.set([
         makeTicket({

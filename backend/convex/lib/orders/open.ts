@@ -19,6 +19,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
+import {acceptsResalePurchases} from '../resale/queue';
 import {findEligibleResaleListing} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
@@ -458,7 +459,7 @@ export async function openPrimaryOrderState(
   );
 
   for (const order of existingOrders) {
-    await releaseOpenOrder(ctx.db, order, 'superseded', now);
+    await releaseOpenOrder(ctx, order, 'superseded', now);
   }
 
   await reservePrimaryInventoryHold(
@@ -542,12 +543,6 @@ export async function openResaleOrderState(
     args.eventId,
   );
   assertPurchasableEvent(event);
-  if (!event.resaleEnabled) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale is not enabled for this event',
-    );
-  }
   const trust = await requirePrimaryPurchaseAccessForOrder(
     ctx,
     args.identity,
@@ -571,6 +566,12 @@ export async function openResaleOrderState(
   );
   if (resumableOrder) {
     return resumableOrder;
+  }
+  if (!acceptsResalePurchases(event)) {
+    throwOrderError(
+      'LISTING_UNAVAILABLE',
+      'Resale is not enabled for this event',
+    );
   }
   // Checked after the resume so a hold opened while sold out stays reachable
   // after the organizer resumes primary sales.
@@ -613,7 +614,7 @@ export async function openResaleOrderState(
   // args, or a listing that is no longer pending) are superseded before we
   // acquire the freshly found listing.
   for (const order of existingOrders) {
-    await releaseOpenOrder(ctx.db, order, 'superseded', now);
+    await releaseOpenOrder(ctx, order, 'superseded', now);
   }
 
   const expiresAt = now + ORDER_HOLD_EXPIRATION_MS;

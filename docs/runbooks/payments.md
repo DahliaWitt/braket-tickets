@@ -91,7 +91,7 @@ pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}
 ```
 
 - If this is a primary order, verify `event_inventory.heldCount` decreases after release.
-- If this is a resale order, verify the listing returns to `status = "listed"` and `pendingOrderId` clears.
+- For resale, verify that `pendingOrderId` clears. The listing returns to `listed` unless the ticket is invalid or the organizer cancelled the queue. A listing created at or before `events.resaleCancelledThrough` is cancelled on release.
 - If there are no open primary orders but `event_inventory.heldCount` is still positive, check for counter drift:
 
 ```bash

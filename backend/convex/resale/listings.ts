@@ -24,6 +24,7 @@ import {
   buildNewListingStatusFields,
 } from '../lib/resale_listing_transitions';
 import {isValidTicketStatus} from '../lib/validators/ticketing';
+import {cancelQueuedListings} from '../lib/resale/queue';
 import {cleanupStaleResaleListingsState} from '../lib/resale/cleanup';
 import {
   notifySubscribersForListedTicketState,
@@ -47,6 +48,16 @@ import {
   throwInvalidState,
   throwNotFound,
 } from '../lib/errors';
+
+export const continueQueueCancellation = internalMutation({
+  args: {eventId: v.id('events')},
+  returns: v.null(),
+  handler: async (ctx, {eventId}) => {
+    const event = await ctx.db.get('events', eventId);
+    if (event) await cancelQueuedListings(ctx, event);
+    return null;
+  },
+});
 
 /**
  * List a ticket for resale.

@@ -1,11 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
-import {
-  assertValidListingTransition,
-  buildCancellationPatch,
-  isPendingResaleListingStatus,
-} from '../../lib/resale_listing_transitions';
-import {isValidTicketStatus} from '../../lib/validators/ticketing';
+import {isPendingResaleListingStatus} from '../../lib/resale_listing_transitions';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -82,11 +77,12 @@ export async function listOpenOrdersForOwnerAndEvent(
 }
 
 export async function releaseOpenOrder(
-  db: MutationCtx['db'],
+  ctx: MutationCtx,
   order: Doc<'ticket_orders'>,
   reason: Doc<'ticket_orders'>['releaseReason'],
   now: number,
 ): Promise<void> {
+  const {db} = ctx;
   if (order.state !== 'open') {
     return;
   }
@@ -101,17 +97,12 @@ export async function releaseOpenOrder(
     });
   } else if (order.resaleListingId) {
     const listing = await db.get('resale_listings', order.resaleListingId);
-    if (listing && isPendingResaleListingStatus(listing.status)) {
-      await reopenResaleListing(db, listing._id);
-      const sellerTicket = await db.get('tickets', listing.ticketId);
-      if (!sellerTicket || !isValidTicketStatus(sellerTicket.status)) {
-        assertValidListingTransition('listed', 'cancelled');
-        await db.patch(
-          'resale_listings',
-          listing._id,
-          buildCancellationPatch({now}),
-        );
-      }
+    if (
+      listing &&
+      isPendingResaleListingStatus(listing.status) &&
+      listing.pendingOrderId === order._id
+    ) {
+      await reopenResaleListing(ctx, listing._id);
     }
   }
 
@@ -137,7 +128,7 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
   const stillOpen: Array<Doc<'ticket_orders'>> = [];
   for (const order of orders) {
     if (order.expiresAt <= now) {
-      await releaseOpenOrder(ctx.db, order, 'expired', now);
+      await releaseOpenOrder(ctx, order, 'expired', now);
     } else {
       stillOpen.push(order);
     }
@@ -146,15 +137,16 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
 }
 
 export async function releaseOrderState(
-  db: MutationCtx['db'],
+  ctx: MutationCtx,
   args: {
     orderId: Id<'ticket_orders'>;
     reason: Doc<'ticket_orders'>['releaseReason'];
     now?: number;
   },
 ): Promise<Doc<'ticket_orders'> | null> {
+  const {db} = ctx;
   const order = await db.get('ticket_orders', args.orderId);
   if (!order) return null;
-  await releaseOpenOrder(db, order, args.reason, args.now ?? Date.now());
+  await releaseOpenOrder(ctx, order, args.reason, args.now ?? Date.now());
   return await db.get('ticket_orders', args.orderId);
 }

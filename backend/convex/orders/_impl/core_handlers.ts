@@ -752,7 +752,7 @@ export async function expireHandler(ctx: MutationCtx, args: ExpireArgs) {
     return null;
   }
 
-  await releaseOrderState(ctx.db, {
+  await releaseOrderState(ctx, {
     orderId: args.orderId,
     reason: 'expired',
     now,
@@ -768,7 +768,7 @@ export async function releaseForPaymentFailureHandler(
   if (order?.state !== 'open') {
     return null;
   }
-  await releaseOrderState(ctx.db, {
+  await releaseOrderState(ctx, {
     orderId: args.orderId,
     reason: 'payment_failed',
   });
@@ -827,7 +827,7 @@ export async function prepareStripeOrderSettlementHandler(
     }
 
     if (order.state === 'open') {
-      await releaseOpenOrder(ctx.db, order, 'late_invalid', Date.now());
+      await releaseOpenOrder(ctx, order, 'late_invalid', Date.now());
     }
 
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
@@ -1067,7 +1067,7 @@ export async function applyExternalRefundHandler(
     });
 
     // Cancel any open resale listings for the refunded ticket so they cannot
-    // linger as zombie rows in availability or the 50-row listing scan.
+    // linger as zombie rows in availability.
     const now = Date.now();
     const listedResaleRows = ctx.db
       .query('resale_listings')
@@ -1104,15 +1104,9 @@ export async function applyExternalRefundHandler(
       const listing = pendingResaleRows[i];
       const buyerOrder = pendingBuyerOrders[i];
       if (buyerOrder && buyerOrder.state === 'open') {
-        await releaseOpenOrder(ctx.db, buyerOrder, 'cancelled', now);
+        await releaseOpenOrder(ctx, buyerOrder, 'cancelled', now);
       } else {
-        await reopenResaleListing(ctx.db, listing._id);
-        assertValidListingTransition('listed', 'cancelled');
-        await ctx.db.patch(
-          'resale_listings',
-          listing._id,
-          buildCancellationPatch({now}),
-        );
+        await reopenResaleListing(ctx, listing._id);
       }
     }
   }
@@ -1466,7 +1460,7 @@ export async function cancelOpenOrdersForEventHandler(
     .collect();
 
   for (const order of openOrders) {
-    await releaseOrderState(ctx.db, {
+    await releaseOrderState(ctx, {
       orderId: order._id,
       reason: 'cancelled',
     });

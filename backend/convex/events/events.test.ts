@@ -1010,6 +1010,49 @@ describe('Event end date', () => {
 });
 
 describe('Event write validation', () => {
+  it('cancels a long queue across batches without changing the original tickets', async () => {
+    const t = convexTest();
+    const sellerId = await createRootAdmin(t, 'Queue Admin');
+    const admin = t.withIdentity({subject: sellerId});
+    const {eventId} = await createEventWithInventory(t, {
+      resaleEnabled: true,
+      totalTickets: 50,
+    });
+    for (let i = 0; i < 41; i++) {
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+    }
+    await admin.mutation(api.events.management.update, {
+      id: eventId,
+      resaleEnabled: false,
+      cancelResaleQueueSize: 41,
+    });
+    await t.mutation(internal.resale.listings.continueQueueCancellation, {
+      eventId,
+    });
+    const rows = await admin.query(api.resale.listings.getMyResaleListings, {
+      eventId,
+    });
+    expect(rows).toHaveLength(41);
+    expect(rows.every((row) => row.status === 'cancelled')).toBe(true);
+    await admin.mutation(api.events.management.update, {
+      id: eventId,
+      resaleEnabled: true,
+      resaleFeePct: 5,
+    });
+  });
+
   it('locks fee changes through checkout but allows unrelated edits and unlocks after cancellation', async () => {
     const t = convexTest();
     const sellerId = await createRootAdmin(t, 'Fee Admin');

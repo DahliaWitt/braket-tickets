@@ -201,7 +201,6 @@ Each surface fails closed when its own dataset would otherwise be truncated and 
 - orders: 10,000 rows (purchases)
 - order financial events: 20,000 rows (summary + purchases)
 - resale listings: 5,000 rows (resale)
-- The resale fee defaults to 0%. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.
 - resale notifications: 1,000 rows (resale)
 
 When a cap is hit, the affected query throws `MANAGEMENT_DATA_TOO_LARGE` and includes the dataset name plus the limit in the error payload. Treat that as intentional protection against partial analytics, not as a transient outage.
@@ -324,3 +323,11 @@ Batch-level, in the `check-in`/import audit categories (values in
 
 Audit entries and error messages carry counts, batch keys, and row indexes
 only — never raw names or emails.
+
+## Stop resale listings
+
+Turn off **Accept new resale listings** to keep the existing queue in order. Buyers can still purchase those tickets when the event sells out.
+
+Choose **Stop listings and cancel queue** to close the queue. Confirm the active count. If the count changes, refresh before confirming. Cancellation runs in batches of 40. Each seller keeps their ticket and receives an email when their listing is cancelled. Buyers in checkout can finish. If a hold fails or expires, the listing is cancelled even if the organizer has reopened resale.
+
+The resale fee defaults to 0%. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.

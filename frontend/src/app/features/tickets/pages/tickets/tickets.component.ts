@@ -275,7 +275,7 @@ interface TicketResaleInfo {
                   }
 
                   <!-- Resale section -->
-                  @if (isResaleEnabled(ticket)) {
+                  @if (isResaleEnabled(ticket) || getResaleInfo(ticket._id)) {
                     @if (getResaleInfo(ticket._id); as resale) {
                       <!-- State C/D: Listed for resale -->
                       @if (resale.status === 'listed') {
@@ -672,8 +672,10 @@ export class TicketsComponent {
     const listings = this.resaleListingsQuery.data() ?? {};
     const hiddenListingIds = this.hiddenResaleListingIds();
     const map = new Map<string, TicketResaleInfo>();
+    const knownListings = new Set<string>();
     for (const eventListings of Object.values(listings)) {
       for (const listing of eventListings) {
+        knownListings.add(listing._id);
         if (
           !hiddenListingIds.has(listing._id) &&
           (listing.status === 'listed' || listing.status === 'pending')
@@ -686,7 +688,11 @@ export class TicketsComponent {
       }
     }
     for (const [ticketId, resale] of this.optimisticResaleMap()) {
-      if (!hiddenListingIds.has(resale.listingId) && !map.has(ticketId)) {
+      if (
+        !knownListings.has(resale.listingId) &&
+        !hiddenListingIds.has(resale.listingId) &&
+        !map.has(ticketId)
+      ) {
         map.set(ticketId, resale);
       }
     }

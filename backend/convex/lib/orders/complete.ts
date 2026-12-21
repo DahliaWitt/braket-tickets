@@ -278,6 +278,12 @@ export async function completeResaleOrderState(
 
   if (order.state === 'released' && order.releaseReason === 'expired') {
     if (isListedResaleListingStatus(listing.status)) {
+      if (listing._creationTime <= (event.resaleCancelledThrough ?? 0)) {
+        throwOrderError(
+          'LISTING_UNAVAILABLE',
+          'The organizer cancelled this queue',
+        );
+      }
       if (!order.userId) {
         throwOrderError('INVALID_STATE', 'Resale order missing buyer userId');
       }

@@ -1,3 +1,4 @@
+import {cancelQueuedListing} from './queue';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
@@ -8,6 +9,7 @@ import {
 import {
   assertValidListingTransition,
   buildReopenPatch,
+  buildCancellationPatch,
 } from '../../lib/resale_listing_transitions';
 import {
   isRefundedTicketStatus,
@@ -15,7 +17,6 @@ import {
 } from '../../lib/validators/ticketing';
 
 type QueryableDb = Pick<QueryCtx['db'], 'query'>;
-type ReopenableDb = Pick<MutationCtx['db'], 'patch' | 'get'>;
 
 type ResaleDb = Pick<QueryCtx['db'], 'query' | 'get'>;
 
@@ -103,14 +104,31 @@ export async function areAllOrderTicketsRefunded(
 }
 
 export async function reopenResaleListing(
-  db: ReopenableDb,
+  ctx: MutationCtx,
   listingId: Id<'resale_listings'>,
 ): Promise<void> {
+  const {db} = ctx;
   const listing = await db.get('resale_listings', listingId);
   if (!listing) return;
 
   assertValidListingTransition(listing.status, 'listed');
-  await db.patch('resale_listings', listingId, buildReopenPatch());
+  const patch = buildReopenPatch();
+  const reopened = {...listing, ...patch};
+  await db.patch('resale_listings', listingId, patch);
+  const ticket = await db.get('tickets', listing.ticketId);
+  if (!ticket || !isValidTicketStatus(ticket.status)) {
+    assertValidListingTransition(reopened.status, 'cancelled');
+    await db.patch(
+      'resale_listings',
+      listingId,
+      buildCancellationPatch({now: Date.now()}),
+    );
+    return;
+  }
+  const event = await db.get('events', listing.eventId);
+  if (event && listing._creationTime <= (event.resaleCancelledThrough ?? 0)) {
+    await cancelQueuedListing(ctx, event, reopened);
+  }
 }
 
 export function calculateResaleSellerSettlement(
