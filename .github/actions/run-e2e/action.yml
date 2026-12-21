@@ -1,0 +1,99 @@
+name: Run E2E
+description: Replay a signed Turbo result or run Playwright against an isolated Convex backend.
+inputs:
+  artifact-suffix:
+    description: Unique suffix for reports and failure logs when jobs run in parallel.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Setup pnpm + Node
+      uses: ./.github/actions/setup-node-pnpm
+
+    - name: Install dependencies
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Enable Angular build cache on CI
+      # build:e2e runs `ng build`, whose cache the CLI disables under CI by
+      # default. This edits frontend/angular.json, which the E2E task hashes,
+      # so it runs before the replay attempt on every run.
+      working-directory: ./frontend
+      shell: bash
+      run: pnpm exec ng config cli.cache.environment all
+
+    - name: Replay a cached E2E result
+      id: replay
+      # A cache hit replays the passing log without running anything. On a
+      # miss (or an artifact whose signature does not match), E2E_REPLAY_ONLY
+      # makes scripts/e2e.ts exit at once, and the steps below install the
+      # browsers and run the suite.
+      shell: bash
+      run: |
+        if E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
+          echo "replayed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "No cached pass for these inputs; running the suite."
+          echo "replayed=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Resolve Playwright version
+      # Cache key for the browser cache — the installed CLI version determines
+      # the browser revisions, so keying on it invalidates on a Playwright bump.
+      if: ${{ steps.replay.outputs.replayed != 'true' }}
+      id: pw
+      shell: bash
+      run: echo "version=$(pnpm --filter frontend exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Playwright browser cache
+      if: ${{ steps.replay.outputs.replayed != 'true' }}
+      id: pw-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+    - name: Install Playwright browsers
+      if: ${{ steps.replay.outputs.replayed != 'true' }}
+      working-directory: ./frontend
+      # On a cache hit only the OS deps need (re)installing; on a miss, download
+      # the browsers too. --with-deps handles the apt packages either way.
+      shell: bash
+      run: pnpm exec playwright install --with-deps chromium webkit
+
+    - name: Restore Angular build cache
+      if: ${{ steps.replay.outputs.replayed != 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: frontend/.angular/cache
+        key: angular-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          angular-e2e-${{ runner.os }}-
+
+    - name: Run E2E tests
+      if: ${{ steps.replay.outputs.replayed != 'true' }}
+      # Runs the frontend#test:e2e:full Turborepo task: build with the E2E
+      # config, start a local Convex backend, run Playwright. The second
+      # argument is validate.sh's timeout in seconds, inside the job's 30.
+      shell: bash
+      run: ./scripts/validate.sh e2e 1680
+
+    - name: Upload E2E logs (failure)
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: e2e-logs${{ inputs.artifact-suffix }}
+        path: |
+          e2e-shard-*.log
+          .convex-local/convex-local-backend*.log
+        retention-days: 3
+
+    - name: Upload HTML report
+      if: ${{ !cancelled() && steps.replay.outputs.replayed != 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: playwright-report${{ inputs.artifact-suffix }}
+        path: frontend/playwright-report
+        retention-days: 3
