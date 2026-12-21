@@ -19,10 +19,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
-import {
-  isSellableResaleTicket,
-  RESALE_LISTING_SCAN_LIMIT,
-} from '../resale/helpers';
+import {eligibleResaleListings} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
   assertPositiveInteger,
@@ -277,45 +274,6 @@ async function requirePrimaryPurchaseAccessForOrder(
     trustViaOrganizerId:
       access.source === 'shared' ? access.viaOrganizerId : undefined,
   };
-}
-
-async function findEligibleResaleListing(
-  db: MutationCtx['db'],
-  args: {
-    eventId: Id<'events'>;
-    buyerUserId: Id<'users'>;
-    tier: TicketTierId;
-  },
-): Promise<{
-  listing: Doc<'resale_listings'>;
-  sellerTicket: Doc<'tickets'>;
-} | null> {
-  // Bound the scan to the shared candidate window. If none match, the caller
-  // throws `LISTING_UNAVAILABLE` instead of iterating unbounded history.
-  const listings = await db
-    .query('resale_listings')
-    .withIndex('by_event_status', (q) =>
-      q.eq('eventId', args.eventId).eq('status', 'listed'),
-    )
-    .take(RESALE_LISTING_SCAN_LIMIT);
-
-  for (const listing of listings) {
-    if (listing.sellerId === args.buyerUserId) {
-      continue;
-    }
-
-    const sellerTicket = await db.get('tickets', listing.ticketId);
-    if (!isSellableResaleTicket(listing, sellerTicket)) {
-      continue;
-    }
-    if (sellerTicket.tier !== args.tier) {
-      continue;
-    }
-
-    return {listing, sellerTicket};
-  }
-
-  return null;
 }
 
 /**
@@ -645,17 +603,16 @@ export async function openResaleOrderState(
   );
   assertTicketLimit(activeTicketCount, 1, maxPerUser);
 
-  const eligibleListing = await findEligibleResaleListing(ctx.db, {
-    eventId: args.eventId,
-    buyerUserId: args.identity.userId,
-    tier: args.tier,
-  });
-
-  if (!eligibleListing) {
+  const match = await eligibleResaleListings(
+    ctx.db,
+    args.eventId,
+    args.identity.userId,
+    args.tier,
+  ).next();
+  if (match.done) {
     throwOrderError('LISTING_UNAVAILABLE', 'No resale tickets are available');
   }
-  const listedListing = eligibleListing.listing;
-  const listingTier = eligibleListing.sellerTicket.tier;
+  const listedListing = match.value;
 
   // Any still-open orders that did not qualify for resume above (mismatched
   // args, or a listing that is no longer pending) are superseded before we
@@ -675,7 +632,7 @@ export async function openResaleOrderState(
     kind: 'resale',
     resaleListingId: listedListing._id,
     quantity: 1,
-    tier: listingTier,
+    tier: args.tier,
     tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,
