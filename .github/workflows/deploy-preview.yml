@@ -27,7 +27,8 @@ on:
         type: boolean
 
 concurrency:
-  group: deploy-development
+  # A cancelled CI run still triggers workflow_run. Keep it from cancelling an active preview.
+  group: ${{ github.event.workflow_run.conclusion == 'cancelled' && 'cancelled-preview' || 'deploy-development' }}
   cancel-in-progress: true
 
 permissions:

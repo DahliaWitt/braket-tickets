@@ -70,11 +70,9 @@ merge_queue:
   # `Merge Queue Gate`, a job only queue runs report, makes it two-step, so every
   # PR gets a draft PR. Do not remove it without changing ci-tier.ts.
   mode: serial
-  # Each full draft uses two hosted runners for E2E alone. Keep two drafts
-  # in flight to leave room for PR checks under the 20-job cap.
-  # With both slots busy, PRs that arrive wait and enter the next draft together
-  # (up to batch_size.max), so bursts batch without a fixed wait on lone PRs.
-  max_parallel_checks: 2
+  # Each full draft uses two hosted runners for E2E alone.
+  # Three drafts leave room for PR and push jobs under GitHub Pro's 40-job limit.
+  max_parallel_checks: 3
   reset_on_external_merge: always
   queued_label: queued
   dequeued_label: dequeued
@@ -105,6 +103,7 @@ queue_rules:
       min: 1
       max: 5
     batch_max_wait_time: 2 min
+    max_checks_retries: 1
     queue_conditions:
       - base = develop
       - or:
@@ -136,12 +135,12 @@ queue_rules:
     commit_message_format:
       title: pr-title
       body: empty
-    # Queue single PRs right away (min: 1). Batches of up to 5 form only while
-    # both parallel check slots are busy; Mergify bisects a failed batch.
+    # Start a lone PR immediately and group waiting PRs when the queue backs up.
     batch_size:
       min: 1
       max: 5
     batch_max_wait_time: 1 min
+    max_checks_retries: 1
     queue_conditions:
       - base = develop
       - -draft
