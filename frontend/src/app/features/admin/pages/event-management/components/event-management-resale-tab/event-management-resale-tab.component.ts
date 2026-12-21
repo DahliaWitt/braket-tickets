@@ -53,13 +53,7 @@ export class EventManagementResaleTabComponent {
   readonly resaleFeePct = input<number | null>(null);
   readonly dataChanged = output<void>();
 
-  readonly resaleListingCount = computed(
-    () =>
-      this.resaleListings().filter(
-        (listing) =>
-          listing.status === 'listed' || listing.status === 'pending',
-      ).length,
-  );
+  readonly resaleListingCount = input(0);
   readonly feeLocked = computed(() => this.resaleListingCount() > 0);
   readonly lostProcessingFeesCents = computed(() => {
     const value = this.resaleMetrics()?.totalLostProcessingFeesCents ?? 0;
@@ -72,13 +66,20 @@ export class EventManagementResaleTabComponent {
   async toggleResaleEnabled(): Promise<void> {
     if (this.isUpdatingResaleSettings()) return;
 
-    await this.saveResaleSettings(!this.resaleEnabled());
+    await this.saveResaleSettings({resaleEnabled: !this.resaleEnabled()});
   }
 
   confirmCancelQueue(): void {
     const count = this.resaleListingCount();
     if (!count || this.isUpdatingResaleSettings() || this.isCancellingListing())
       return;
+    const newestCreationTime = this.resaleListings().reduce(
+      (newest, listing) =>
+        listing.status === 'listed' || listing.status === 'pending'
+          ? Math.max(newest, listing._creationTime)
+          : newest,
+      0,
+    );
     this.alertDialog.confirm({
       zTitle: `Cancel ${count} resale ${count === 1 ? 'listing' : 'listings'}?`,
       zDescription:
@@ -87,25 +88,28 @@ export class EventManagementResaleTabComponent {
       zCancelText: 'Keep queue',
       zOkDestructive: true,
       zMaskClosable: false,
-      zOnOk: () => this.saveResaleSettings(false, count),
+      zOnOk: () =>
+        this.saveResaleSettings({
+          resaleEnabled: false,
+          cancelResaleQueue: {count, newestCreationTime},
+        }),
     });
   }
 
   private async saveResaleSettings(
-    newValue: boolean,
-    count?: number,
+    settings: Parameters<AdminEventsService['updateResaleSettings']>[1],
   ): Promise<void> {
     if (this.isUpdatingResaleSettings()) return;
     this.isUpdatingResaleSettings.set(true);
     try {
-      await this.adminEventsService.updateResaleSettings(this.eventId(), {
-        resaleEnabled: newValue,
-        ...(count ? {cancelResaleQueueSize: count} : {}),
-      });
+      await this.adminEventsService.updateResaleSettings(
+        this.eventId(),
+        settings,
+      );
       toast.success(
-        newValue
+        settings.resaleEnabled
           ? 'New resale listings enabled'
-          : count
+          : settings.cancelResaleQueue
             ? 'Queue cancellation started'
             : 'New resale listings stopped',
       );

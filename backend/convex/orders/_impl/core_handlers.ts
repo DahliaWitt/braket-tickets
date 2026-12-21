@@ -37,8 +37,12 @@ import {releaseOpenOrder, releaseOrderState} from '../../lib/orders/release';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
+  buildSellerRefundResolvedPatch,
 } from '../../lib/resale_listing_transitions';
-import {reopenResaleListing} from '../../lib/resale/helpers';
+import {
+  outstandingSellerRefunds,
+  reopenResaleListing,
+} from '../../lib/resale/helpers';
 import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
 import {withTicketTierCountDelta} from '../../lib/orders/inventory';
 import {
@@ -56,7 +60,6 @@ import {
   guardAndEnqueueRefundConfirmation,
   parkRefundConfirmationForRetry,
 } from '../../lib/orders/refund_confirmation';
-import {takeFromQuery} from '../../lib/query_scan';
 import {emailReplyTo} from '../../lib/resend_component';
 import {refundConfirmationTemplate} from '../../email/templates';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
@@ -169,6 +172,7 @@ type ApplyExternalRefundArgs = {
   refundedAmountCents: number;
   stripeRefundId?: string;
   ledgerRefundAmountCents?: number;
+  refundRequestKey?: string;
   stripeEventId?: string;
   ticketIdsToRefund?: Id<'tickets'>[];
   refundedBy?: Id<'users'>;
@@ -980,6 +984,28 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  // A successful Stripe webhook can arrive before the workpool callback.
+  // Release only the reservation for this exact request, never an equal amount.
+  if (
+    args.refundRequestKey &&
+    args.stripeRefundId &&
+    ledgerRefundAmountCents > 0
+  ) {
+    const sale = (await outstandingSellerRefunds(ctx.db, order._id)).find(
+      (row) =>
+        row.sellerRefundAmountCents === ledgerRefundAmountCents &&
+        generateStripeIdempotencyKey(order._id, 'rsrfd', row._id) ===
+          args.refundRequestKey,
+    );
+    if (sale) {
+      await ctx.db.patch('resale_listings', sale._id, {
+        ...buildSellerRefundResolvedPatch({now: Date.now()}),
+        sellerRefundAttempts: (sale.sellerRefundAttempts ?? 0) + 1,
+      });
+      return null;
+    }
+  }
+
   // The ledger total after this application's append. Its growth is
   // exactly the money of a Stripe refund this order had not recorded yet:
   // the ledger holds one row per refund id, so redeliveries, echoes and
@@ -1155,52 +1181,6 @@ export async function applyExternalRefundHandler(
 }
 
 /**
- * Newest-first cap on the per-ticket listing scan. A sold ticket has exactly
- * one completed listing and it is necessarily the newest (tickets cannot be
- * relisted after their sale marks them refunded), so a small newest-first
- * window is exact for any realistic relist/cancel history while keeping the
- * read bounded — this runs inside the refund state application, which must
- * never exceed transaction limits after Stripe has already moved money.
- */
-const RESALE_LISTING_SCAN_LIMIT = 20;
-
-/**
- * True when this money-only refund amount matches an in-flight resale
- * seller payout for one of the order's tickets. Used to recognize
- * seller-payout refunds arriving via `charge.refunded` before the resale
- * settlement records its financial event (after settlement, the payout's
- * ledger row already exists, so the webhook records no new money). Only
- * listings with status 'completed' and a sellerRefundState of 'pending' or
- * 'retrying' count: 'completed' payouts are already on the ledger and
- * 'failed' is terminal. Each Stripe refund is matched on its own amount, so
- * several payouts on one order are each recognized by their own webhook.
- */
-async function matchesInFlightResaleSellerPayout(
-  ctx: MutationCtx,
-  orderTickets: Array<Doc<'tickets'>>,
-  refundAmountCents: number,
-): Promise<boolean> {
-  for (const ticket of orderTickets) {
-    const listings = await takeFromQuery(
-      ctx.db
-        .query('resale_listings')
-        .withIndex('by_ticket', (q) => q.eq('ticketId', ticket._id))
-        .order('desc'),
-      RESALE_LISTING_SCAN_LIMIT,
-    );
-    const matched = listings.some(
-      (listing) =>
-        listing.status === 'completed' &&
-        (listing.sellerRefundState === 'pending' ||
-          listing.sellerRefundState === 'retrying') &&
-        listing.sellerRefundAmountCents === refundAmountCents,
-    );
-    if (matched) return true;
-  }
-  return false;
-}
-
-/**
  * Buyer confirmation (CUJ 6.9 step 5) for one refund application.
  *
  * One money email per Stripe refund: the amount is the money this
@@ -1252,11 +1232,11 @@ async function confirmAppliedRefund(
 
   if (
     args.ticketsCancelled === 0 &&
-    (await matchesInFlightResaleSellerPayout(
-      ctx,
-      orderTickets,
-      args.newlyRecordedRefundCents,
-    ))
+    (await outstandingSellerRefunds(ctx.db, order._id)).some(
+      (sale) =>
+        sale.sellerRefundState !== 'failed' &&
+        sale.sellerRefundAmountCents === args.newlyRecordedRefundCents,
+    )
   ) {
     return;
   }

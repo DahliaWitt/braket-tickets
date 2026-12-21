@@ -8,6 +8,7 @@ import {
 } from '../payments/refunds';
 import {
   assertValidListingTransition,
+  isPendingResaleListingStatus,
   buildReopenPatch,
   buildCancellationPatch,
 } from '../../lib/resale_listing_transitions';
@@ -20,10 +21,28 @@ type QueryableDb = Pick<QueryCtx['db'], 'query'>;
 
 type ResaleDb = Pick<QueryCtx['db'], 'query' | 'get'>;
 
+export async function findResaleHold(
+  db: Pick<ResaleDb, 'get'>,
+  openOrders: readonly Doc<'ticket_orders'>[],
+  buyerId: Id<'users'>,
+) {
+  for (const order of openOrders) {
+    if (order.kind !== 'resale' || !order.resaleListingId) continue;
+    const listing = await db.get('resale_listings', order.resaleListingId);
+    if (
+      listing &&
+      isPendingResaleListingStatus(listing.status) &&
+      listing.pendingOrderId === order._id &&
+      listing.buyerId === buyerId
+    )
+      return order;
+  }
+  return null;
+}
+
 export async function sellableListingTicket(
   db: Pick<ResaleDb, 'get'>,
   listing: Doc<'resale_listings'>,
-  payableTiers: ReadonlySet<string>,
 ) {
   if (listing.status !== 'listed') return null;
   const ticket = await db.get('tickets', listing.ticketId);
@@ -31,58 +50,36 @@ export async function sellableListingTicket(
     ticket.eventId === listing.eventId &&
     ticket.userId === listing.sellerId &&
     isValidTicketStatus(ticket.status) &&
-    (listing.tier === undefined || listing.tier === ticket.tier) &&
-    payableTiers.has(ticket.tier)
+    listing.tier === ticket.tier
     ? ticket
     : null;
 }
 
-/** The undefined index range holds tickets listed before we stored the tier. */
+// Availability reads at most 1,001 matches plus one per remaining tier.
+// Allow 200 skipped rows per tier so even ten damaged queues stay below
+// Convex's 4,096 index range limit. Checkout stops at the first match.
+const MAX_SKIPPED_PER_TIER = 200;
+
 export async function* eligibleResaleListings(
   db: ResaleDb,
   eventId: Id<'events'>,
   buyerId: Id<'users'>,
-  payableTiers: ReadonlySet<string>,
-  tier: string | undefined,
+  tier: string,
 ) {
   const rows = db
     .query('resale_listings')
     .withIndex('by_event_status_tier', (q) =>
       q.eq('eventId', eventId).eq('status', 'listed').eq('tier', tier),
     );
+  let skipped = 0;
   for await (const listing of rows) {
-    if (listing.sellerId === buyerId) continue;
-    const sellerTicket = await sellableListingTicket(db, listing, payableTiers);
-    if (sellerTicket) yield {listing, sellerTicket};
+    const ticket =
+      listing.sellerId === buyerId
+        ? null
+        : await sellableListingTicket(db, listing);
+    if (ticket) yield listing;
+    else if (++skipped >= MAX_SKIPPED_PER_TIER) break;
   }
-}
-
-export async function findEligibleResaleListing(
-  db: ResaleDb,
-  args: {eventId: Id<'events'>; buyerUserId: Id<'users'>; tier: string},
-) {
-  // Pricing has already been validated for the requested tier. Compare the
-  // first eligible row in each range without disturbing skipped listings.
-  const first = async (tier: string | undefined) => {
-    const matches = eligibleResaleListings(
-      db,
-      args.eventId,
-      args.buyerUserId,
-      new Set([args.tier]),
-      tier,
-    );
-    const result = await matches.next();
-    return result.done ? null : result.value;
-  };
-  const [legacy, current] = await Promise.all([
-    first(undefined),
-    first(args.tier),
-  ]);
-  if (!legacy) return current;
-  return !current ||
-    legacy.listing._creationTime <= current.listing._creationTime
-    ? legacy
-    : current;
 }
 
 export async function areAllOrderTicketsRefunded(
@@ -131,6 +128,29 @@ export async function reopenResaleListing(
   }
 }
 
+// One order has at most ten tickets. Each ticket can be sold only once.
+// Reading these rows in the sale transaction serializes concurrent refunds.
+export async function outstandingSellerRefunds(
+  db: QueryableDb,
+  orderId: Id<'ticket_orders'>,
+) {
+  const refunds: Doc<'resale_listings'>[] = [];
+  for await (const ticket of db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', orderId))) {
+    const sale = await db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'completed'),
+      )
+      .first();
+    // Failed payouts can be retried, so their money stays reserved too.
+    if (sale?.sellerRefundState && sale.sellerRefundState !== 'completed')
+      refunds.push(sale);
+  }
+  return refunds;
+}
+
 export function calculateResaleSellerSettlement(
   sellerOrder: Pick<
     Doc<'ticket_orders'>,
@@ -161,20 +181,22 @@ export function calculateResaleSellerSettlement(
     sellerOrder.amountCents,
     sellerQuantity,
   );
-  // The last ticket on a multi-ticket order can have a cent less left
-  // after rounding. The new buyer's price never changes the seller's refund.
-  const sellerPaidAmount = Math.max(
-    0,
-    Math.min(rawSellerPaid, caps?.remainingRefundableCents ?? rawSellerPaid),
-  );
   const resaleFeeCents = Math.round(
-    sellerPaidAmount * ((resaleFeePct ?? 0) / 100),
+    rawSellerPaid * ((resaleFeePct ?? 0) / 100),
   );
+  const sellerRefundAmount = Math.max(
+    0,
+    Math.min(
+      rawSellerPaid - resaleFeeCents,
+      caps?.remainingRefundableCents ?? rawSellerPaid,
+    ),
+  );
+  const sellerPaidAmount = sellerRefundAmount + resaleFeeCents;
 
   return {
     sellerPaidAmount,
     resaleFeeCents,
-    sellerRefundAmount: Math.max(0, sellerPaidAmount - resaleFeeCents),
+    sellerRefundAmount,
     lostProcessingFeeCents: calculateLostProcessingFeeCents({
       refundedAmount: sellerPaidAmount,
       totalAmount: sellerOrder.amountCents,

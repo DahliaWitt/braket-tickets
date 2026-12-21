@@ -1,3 +1,4 @@
+import type {UpdateEventInput} from '../events/writes';
 import {internal} from '../../_generated/api';
 import type {Doc} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
@@ -21,16 +22,16 @@ export async function resaleQueuePatch(
   ctx: MutationCtx,
   event: Doc<'events'>,
   enabled: boolean | undefined,
-  confirmedSize: number | undefined,
+  confirmation: UpdateEventInput['cancelResaleQueue'],
 ): Promise<Partial<Doc<'events'>>> {
-  if (enabled === undefined && confirmedSize === undefined) return {};
+  if (enabled === undefined && !confirmation) return {};
   const active = (status: 'listed' | 'pending') =>
     ctx.db
       .query('resale_listings')
       .withIndex('by_event_status', (q) =>
         q.eq('eventId', event._id).eq('status', status),
       );
-  if (confirmedSize === undefined) {
+  if (!confirmation) {
     const first = await active('listed').first();
     if (first && first._creationTime <= (event.resaleCancelledThrough ?? 0)) {
       throwInvalidInput('Wait for the queue cancellation to finish.');
@@ -41,6 +42,7 @@ export async function resaleQueuePatch(
     };
   }
 
+  const {count: confirmedSize, newestCreationTime} = confirmation;
   if (
     enabled !== false ||
     !Number.isSafeInteger(confirmedSize) ||
@@ -57,18 +59,21 @@ export async function resaleQueuePatch(
       .order('desc')
       .take(confirmedSize + 1),
   ]);
-  if (listed.length + pending.length !== confirmedSize) {
-    throwInvalidInput('The queue changed. Refresh and confirm the new count.');
+  const newest = Math.max(
+    listed[0]?._creationTime ?? 0,
+    pending[0]?._creationTime ?? 0,
+  );
+  if (
+    listed.length + pending.length !== confirmedSize ||
+    newest !== newestCreationTime
+  ) {
+    throwInvalidInput('The queue changed. Refresh and confirm again.');
   }
   // Capture actual creation times, including fractional milliseconds. A hold
   // released after resale reopens still belongs to the cancelled queue.
   return {
     resaleQueueOpen: false,
-    resaleCancelledThrough: Math.max(
-      event.resaleCancelledThrough ?? 0,
-      listed[0]?._creationTime ?? 0,
-      pending[0]?._creationTime ?? 0,
-    ),
+    resaleCancelledThrough: Math.max(event.resaleCancelledThrough ?? 0, newest),
   };
 }
 

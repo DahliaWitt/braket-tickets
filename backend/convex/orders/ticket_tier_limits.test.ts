@@ -492,12 +492,15 @@ describe('rebuilding per-tier counts from tickets and orders', () => {
       sellerId: Id<'users'>;
       ticketId: Id<'tickets'>;
       buyerId: Id<'users'>;
+      totalAmount?: number;
+      confirmedFeePct?: number;
       ref: string;
     },
   ): Promise<Id<'ticket_orders'>> {
     await t
       .withIdentity({subject: args.sellerId})
       .mutation(api.resale.listings.listTicketForResale, {
+        confirmedFeePct: args.confirmedFeePct ?? 0,
         ticketId: args.ticketId,
       });
     const order = await t
@@ -505,7 +508,7 @@ describe('rebuilding per-tier counts from tickets and orders', () => {
       .mutation(api.orders.core.openResale, {
         eventId: args.eventId,
         tier: EARLY,
-        totalAmount: 1500,
+        totalAmount: args.totalAmount ?? 1500,
       });
     const result = await t.mutation(
       internal.orders.core.prepareStripeOrderSettlement,
@@ -518,6 +521,83 @@ describe('rebuilding per-tier counts from tickets and orders', () => {
     expect(result.outcome).toBe('completed');
     return order.orderId;
   }
+
+  it.each([
+    {totalAmount: 3000, webhookFirst: false},
+    {totalAmount: 15000, webhookFirst: true},
+  ])(
+    'reserves the original refund when the resale buyer pays $totalAmount cents',
+    async ({totalAmount, webhookFirst}) => {
+      const t = convexTest();
+      const {eventId} = await seedTieredEvent(t, {
+        resaleEnabled: true,
+        totalTickets: 2,
+        tiers: [
+          {...ticketTiers[0], pricing: {kind: 'fixed', priceCents: 10000}},
+        ],
+      });
+      const sellerId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Seller',
+        email: 'seller@example.com',
+        isRootAdmin: true,
+      });
+      const buyerId = await createUser(t, 'Buyer');
+      const orderId = await buyTickets(
+        t,
+        sellerId,
+        {eventId, tier: EARLY, quantity: 2, totalAmount: 20000},
+        'original',
+      );
+      const [first, second] = await ticketIdsOfOrder(t, orderId);
+      await refundOrder(t, orderId, 5000, 'partial');
+      const seller = t.withIdentity({subject: sellerId});
+      await seller.mutation(api.events.management.update, {
+        id: eventId,
+        resaleFeePct: 10,
+        ticketTiers: [
+          {
+            ...ticketTiers[0],
+            pricing: {kind: 'fixed', priceCents: totalAmount},
+          },
+        ],
+      });
+      const sell = (ticketId: Id<'tickets'>) =>
+        resellTicket(t, {
+          eventId,
+          sellerId,
+          ticketId,
+          buyerId,
+          totalAmount,
+          confirmedFeePct: 10,
+          ref: ticketId,
+        });
+      const listings = () =>
+        seller.query(api.resale.listings.getMyResaleListings, {eventId});
+      await sell(first);
+      const [sale] = await listings();
+      expect(sale).toMatchObject({
+        sellerRefundAmountCents: 9000,
+        resaleFeeCents: 1000,
+        sellerRefundState: 'pending',
+      });
+      if (webhookFirst) {
+        await t.mutation(internal.orders.core.applyExternalRefund, {
+          orderId,
+          refundedAmountCents: 14000,
+          ledgerRefundAmountCents: 9000,
+          stripeRefundId: 're_first',
+          refundRequestKey: `braket-rsrfd-${orderId}-${sale._id}`,
+        });
+      }
+      await sell(second);
+      expect(
+        (await listings()).find((row) => row.ticketId === second),
+      ).toMatchObject({
+        sellerRefundAmountCents: 6000,
+        resaleFeeCents: 1000,
+      });
+    },
+  );
 
   async function refundOrder(
     t: ReturnType<typeof convexTest>,
@@ -1238,17 +1318,35 @@ describe('resale holds when the organizer resumes primary sales', () => {
     const resaleOrder = await openResale();
     await setGeneralStopped(false);
 
-    const update = (resaleEnabled: boolean, cancelResaleQueueSize?: number) =>
+    const confirmation = async () => {
+      const rows = await t
+        .withIdentity({subject: sellerId})
+        .query(api.resale.listings.getMyResaleListings, {eventId});
+      const active = rows.filter(
+        (row) => row.status === 'listed' || row.status === 'pending',
+      );
+      return {
+        count: active.length,
+        newestCreationTime: Math.max(...active.map((row) => row._creationTime)),
+      };
+    };
+    const update = (
+      resaleEnabled: boolean,
+      cancelResaleQueue?: Awaited<ReturnType<typeof confirmation>>,
+    ) =>
       t
         .withIdentity({subject: adminId})
         .mutation(api.events.management.update, {
           id: eventId,
           resaleEnabled,
-          cancelResaleQueueSize,
+          cancelResaleQueue,
         });
     return {
       eventId,
       resaleOrder,
+      buyerId,
+      adminId,
+      confirmation,
       openResale,
       update,
       listingId,
@@ -1280,7 +1378,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
     await expect(
       t
         .withIdentity({subject: sellerId})
-        .mutation(api.resale.listings.listTicketForResale, {ticketId}),
+        .mutation(api.resale.listings.listTicketForResale, {
+          ticketId,
+          confirmedFeePct: 0,
+        }),
     ).rejects.toThrow(/not enabled/);
     await t.mutation(internal.orders.core.expire, {
       orderId: resaleOrder.orderId,
@@ -1294,12 +1395,42 @@ describe('resale holds when the organizer resumes primary sales', () => {
     expect(next.orderId).not.toBe(resaleOrder.orderId);
   });
 
-  it('honors a checkout even after the organizer cancels the queue', async () => {
+  it('resumes the original price and deadline after cancellation and repricing', async () => {
     const t = convexTest();
-    const {resaleOrder, openResale, listingId, update} =
-      await seedResaleHeldThenResumed(t);
-    await update(false, 1);
-    expect((await openResale()).orderId).toBe(resaleOrder.orderId);
+    const {
+      resaleOrder,
+      buyerId,
+      adminId,
+      eventId,
+      listingId,
+      update,
+      confirmation,
+    } = await seedResaleHeldThenResumed(t);
+    await update(false, await confirmation());
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.update, {
+        id: eventId,
+        ticketTiers: [
+          {...ticketTiers[0], pricing: {kind: 'fixed', priceCents: 4000}},
+          ticketTiers[1],
+        ],
+      });
+    const buyer = t.withIdentity({subject: buyerId});
+    const hold = (
+      await buyer.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+      })
+    )?.resaleHold;
+    expect(hold).toEqual({tier: EARLY, amountCents: 1500});
+    expect(
+      await buyer.mutation(api.orders.core.openResale, {
+        eventId,
+        tier: hold!.tier,
+        totalAmount: hold!.amountCents,
+      }),
+    ).toEqual(resaleOrder);
     const result = await t.mutation(
       internal.orders.core.prepareStripeOrderSettlement,
       {
@@ -1316,8 +1447,15 @@ describe('resale holds when the organizer resumes primary sales', () => {
 
   it('cancels only the confirmed queue and remembers a pending cancellation after reopening', async () => {
     const t = convexTest();
-    const {eventId, resaleOrder, listingId, sellerId, sellerTicketId, update} =
-      await seedResaleHeldThenResumed(t);
+    const {
+      eventId,
+      resaleOrder,
+      listingId,
+      sellerId,
+      sellerTicketId,
+      update,
+      confirmation,
+    } = await seedResaleHeldThenResumed(t);
     const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
       eventId,
       userId: sellerId,
@@ -1327,10 +1465,18 @@ describe('resale holds when the organizer resumes primary sales', () => {
     });
     const seller = t.withIdentity({subject: sellerId});
     const list = () =>
-      seller.mutation(api.resale.listings.listTicketForResale, {ticketId});
+      seller.mutation(api.resale.listings.listTicketForResale, {
+        ticketId,
+        confirmedFeePct: 0,
+      });
+    const original = await list();
+    const stale = await confirmation();
+    await seller.mutation(api.resale.listings.cancelResaleListing, {
+      listingId: original,
+    });
     const other = await list();
-    await expect(update(false, 1)).rejects.toThrow(/queue changed/);
-    await update(false, 2);
+    await expect(update(false, stale)).rejects.toThrow(/queue changed/);
+    await update(false, await confirmation());
     expect(
       (await t.run((ctx) => ctx.db.get('resale_listings', other)))?.status,
     ).toBe('cancelled');
@@ -1444,6 +1590,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
       t
         .withIdentity({subject: sellerId})
         .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
           ticketId: freeTicketId,
         }),
     ).rejects.toThrow('Free tickets cannot be listed for resale');
@@ -1451,6 +1598,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
       t
         .withIdentity({subject: sellerId})
         .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
           ticketId: removedTicketId,
         }),
     ).rejects.toThrow('no longer available for resale');
@@ -1612,7 +1760,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
     await expect(
       t
         .withIdentity({subject: sellerId})
-        .mutation(api.resale.listings.listTicketForResale, {ticketId}),
+        .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
+          ticketId,
+        }),
     ).rejects.toThrow('$0.50 minimum');
 
     // Even if a listing already existed before repricing to 25c, resaleTierIds omits it.

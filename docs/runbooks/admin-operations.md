@@ -328,6 +328,6 @@ only — never raw names or emails.
 
 Turn off **Accept new resale listings** to keep the existing queue in order. Buyers can still purchase those tickets when the event sells out.
 
-Choose **Stop listings and cancel queue** to close the queue. Confirm the active count. If the count changes, refresh before confirming. Cancellation runs in batches of 40. Each seller keeps their ticket and receives an email when their listing is cancelled. Buyers in checkout can finish. If a hold fails or expires, the listing is cancelled even if the organizer has reopened resale.
+Choose **Stop listings and cancel queue** to close the queue. Confirm the active count. If the count or newest listing changes, refresh and confirm again. Cancellation runs in batches of 40. If a batch fails, refresh and cancel the remaining queue. Previously cancelled listings receive no further emails. Each seller keeps their ticket and receives an email when their listing is cancelled. Buyers in checkout can finish. If a hold fails or expires, the listing is cancelled even if the organizer has reopened resale.
 
-The resale fee defaults to 0%. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.
+The resale fee defaults to 0%. If the fee changes during confirmation, the seller must review the new quote and confirm again. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.

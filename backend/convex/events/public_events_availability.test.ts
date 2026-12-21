@@ -444,8 +444,8 @@ describe("events.getAvailability counts the caller's own open orders as released
     expect(afterExpiry?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
   });
 
-  it('matches the oldest eligible ticket past 50 other listings and preserves their place', async () => {
-    const t = convexTest();
+  it('matches the oldest eligible ticket past other tiers without disturbing queue order', async () => {
+    const t = convexTest(true);
     const eventId = await seedCappedEvent(t, {resaleEnabled: true});
     const seller = await createUser(t, 'Queue seller');
     const buyer = await createUser(t, 'Queue buyer');
@@ -471,6 +471,7 @@ describe("events.getAvailability counts the caller's own open orders as released
       .withIdentity({subject: seller})
       .mutation(api.resale.listings.listTicketForResale, {
         ticketId: await seedTicket(TIER_A),
+        confirmedFeePct: 0,
       });
     const availability = await availabilityAs(t, eventId, {userId: buyer});
     expect(availability?.resaleTierIds).toContain(TIER_A);

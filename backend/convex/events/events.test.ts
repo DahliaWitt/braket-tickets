@@ -1,3 +1,4 @@
+import * as emailDelivery from '../lib/email_delivery_wrapper';
 import {fixedPriceTiers} from '../testing/tier_fixtures';
 import type {EventStatus} from '@shared/domain/event-status';
 import type {EventVisibility} from '@shared/domain/event-visibility';
@@ -1010,7 +1011,14 @@ describe('Event end date', () => {
 });
 
 describe('Event write validation', () => {
-  it('cancels a long queue across batches without changing the original tickets', async () => {
+  it('retries a failed cancellation batch without duplicating emails or blocking reopening', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
     const t = convexTest();
     const sellerId = await createRootAdmin(t, 'Queue Admin');
     const admin = t.withIdentity({subject: sellerId});
@@ -1033,17 +1041,31 @@ describe('Event write validation', () => {
         status: 'listed',
       });
     }
-    await admin.mutation(api.events.management.update, {
-      id: eventId,
-      resaleEnabled: false,
-      cancelResaleQueueSize: 41,
-    });
-    await t.mutation(internal.resale.listings.continueQueueCancellation, {
-      eventId,
-    });
-    const rows = await admin.query(api.resale.listings.getMyResaleListings, {
-      eventId,
-    });
+    const listings = () =>
+      admin.query(api.resale.listings.getMyResaleListings, {eventId});
+    const newestCreationTime = Math.max(
+      ...(await listings()).map((row) => row._creationTime),
+    );
+    const cancel = (count: number) =>
+      admin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleEnabled: false,
+        cancelResaleQueue: {count, newestCreationTime},
+      });
+    await cancel(41);
+    vi.spyOn(emailDelivery, 'enqueueEmailDelivery').mockRejectedValueOnce(
+      new Error('email unavailable'),
+    );
+    await expect(
+      t.mutation(internal.resale.listings.continueQueueCancellation, {eventId}),
+    ).rejects.toThrow('email unavailable');
+    await cancel(1);
+    expect(
+      await t.query(api.testing.email.getSentEmails, {
+        to: 'queue-admin@test-events.com',
+      }),
+    ).toHaveLength(41);
+    const rows = await listings();
     expect(rows).toHaveLength(41);
     expect(rows.every((row) => row.status === 'cancelled')).toBe(true);
     await admin.mutation(api.events.management.update, {
@@ -1065,12 +1087,13 @@ describe('Event write validation', () => {
       tier: 'regular',
       trustSource: 'open_access',
     });
-    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
-      ticketId,
-      eventId,
-      sellerId,
-      status: 'listed',
-    });
+    const list = (confirmedFeePct: number) =>
+      admin.mutation(api.resale.listings.listTicketForResale, {
+        ticketId,
+        confirmedFeePct,
+      });
+    await expect(list(5)).rejects.toThrow(/fee changed/);
+    const listingId = await list(0);
     const change = () =>
       admin.mutation(api.events.management.update, {
         id: eventId,

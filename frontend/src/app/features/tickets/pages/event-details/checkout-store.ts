@@ -8,6 +8,8 @@ import {
   untracked,
   type Signal,
 } from '@angular/core';
+import type {FunctionReturnType} from 'convex/server';
+import type {api} from '@convex/_generated/api';
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
 import {
@@ -19,6 +21,10 @@ import {
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
+
+export type ResaleHold = NonNullable<
+  FunctionReturnType<typeof api.events.public.getAvailability>
+>['resaleHold'];
 
 /**
  * Availability from the server. The server already counts the buyer's own
@@ -47,6 +53,7 @@ interface CheckoutSources {
    * bought on resale.
    */
   resaleTierIds?: Signal<readonly TicketTierId[] | null>;
+  resaleHold?: Signal<ResaleHold>;
 }
 
 /**
@@ -209,7 +216,10 @@ export class CheckoutStore {
     Readonly<Record<TicketTierId, number>>
   >(() => this.sources()?.tierRemaining() ?? this.noTierRemaining);
 
+  private readonly resaleHold = computed(() => this.sources()?.resaleHold?.());
+
   private readonly liveIsResalePurchase = computed(() => {
+    if (this.resaleHold()) return true;
     if (
       !this.isSoldOut() ||
       !(this.sources()?.resaleEnabled() ?? false) ||
@@ -320,6 +330,7 @@ export class CheckoutStore {
       tiers: readonly EventTicketTier[];
       unavailable: ReadonlySet<TicketTierId>;
       pinned: boolean;
+      heldTier: TicketTierId | undefined;
     },
     TicketTierId | null
   >({
@@ -327,8 +338,11 @@ export class CheckoutStore {
       tiers: this.ticketTiers(),
       unavailable: this.unavailableTierIds(),
       pinned: this.selectionPinned(),
+      heldTier: this.resaleHold()?.tier,
     }),
-    computation: ({tiers, unavailable, pinned}, previous) => {
+    computation: ({tiers, unavailable, pinned, heldTier}, previous) => {
+      if (!pinned && heldTier && heldTier !== previous?.source.heldTier)
+        return heldTier;
       const previousId = previous?.value ?? null;
       if (
         previousId !== null &&
@@ -343,7 +357,12 @@ export class CheckoutStore {
 
   private readonly liveSelectedTier = computed<EventTicketTier | null>(() => {
     const id = this.selectedTierId();
-    return this.ticketTiers().find((tier) => tier.id === id) ?? null;
+    const tier = this.ticketTiers().find((candidate) => candidate.id === id);
+    const held = this.resaleHold();
+    if (tier && held?.tier === tier.id) {
+      return {...tier, pricing: {kind: 'fixed', priceCents: held.amountCents}};
+    }
+    return tier ?? null;
   });
 
   /** The tier being bought, as it was when checkout started if one is open. */
@@ -605,7 +624,8 @@ export class CheckoutStore {
     this.endCheckoutAttempts();
     this.ticketQuantity.set(1);
     this.selectedTierId.set(
-      firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
+      this.resaleHold()?.tier ??
+        firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
     );
     const tier = this.liveSelectedTier();
     this.customAmount.set(tier ? getTicketTierStartingCents(tier.pricing) : 0);

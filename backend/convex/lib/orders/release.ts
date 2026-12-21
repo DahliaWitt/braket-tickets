@@ -76,6 +76,27 @@ export async function listOpenOrdersForOwnerAndEvent(
     .take(20);
 }
 
+/**
+ * The caller's unexpired open orders on this event. Opening a new checkout
+ * releases every one of them before it reserves (`openPrimaryOrderState`,
+ * `openResaleOrderState`), so the tickets they hold are the caller's to buy
+ * and availability counts them as released. An order past its own
+ * `expiresAt` no longer belongs to the caller, even before the scheduled
+ * expire releases it.
+ */
+export async function listOwnUnexpiredOpenOrders(
+  db: QueryCtx['db'],
+  owner: OrderOwnerKey | null,
+  eventId: Id<'events'>,
+  now: number,
+): Promise<Array<Doc<'ticket_orders'>>> {
+  if (!owner) {
+    return [];
+  }
+  const orders = await listOpenOrdersForOwnerAndEvent(db, owner, eventId);
+  return orders.filter((order) => order.expiresAt > now);
+}
+
 export async function releaseOpenOrder(
   ctx: MutationCtx,
   order: Doc<'ticket_orders'>,

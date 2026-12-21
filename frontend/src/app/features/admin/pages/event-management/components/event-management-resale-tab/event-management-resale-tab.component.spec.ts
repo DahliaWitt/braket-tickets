@@ -72,18 +72,6 @@ describe('EventManagementResaleTabComponent', () => {
     await fixture.whenStable();
   });
 
-  it('locks the fee for listed and pending tickets only', () => {
-    expect(component.feeLocked()).toBe(true);
-    fixture.componentRef.setInput('resaleListings', [
-      {...mockListing, status: 'pending'},
-    ]);
-    expect(component.feeLocked()).toBe(true);
-    fixture.componentRef.setInput('resaleListings', [
-      {...mockListing, status: 'completed'},
-    ]);
-    expect(component.feeLocked()).toBe(false);
-  });
-
   it('stops new listings without cancelling the queue', async () => {
     fixture.componentRef.setInput('resaleEnabled', true);
     await component.toggleResaleEnabled();
@@ -95,7 +83,12 @@ describe('EventManagementResaleTabComponent', () => {
   });
 
   it('confirms the affected count and protects active checkouts', async () => {
-    const pending = {...mockListing, status: 'pending' as const};
+    fixture.componentRef.setInput('resaleListingCount', 2);
+    const pending = {
+      ...mockListing,
+      _creationTime: mockListing._creationTime + 1,
+      status: 'pending' as const,
+    };
     fixture.componentRef.setInput('resaleListings', [mockListing, pending]);
     component.adminCancelListing(pending);
     expect(alertDialogMock.confirm).not.toHaveBeenCalled();
@@ -109,7 +102,13 @@ describe('EventManagementResaleTabComponent', () => {
     );
     expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
       'event-1',
-      {resaleEnabled: false, cancelResaleQueueSize: 2},
+      {
+        resaleEnabled: false,
+        cancelResaleQueue: {
+          count: 2,
+          newestCreationTime: pending._creationTime,
+        },
+      },
     );
   });
 

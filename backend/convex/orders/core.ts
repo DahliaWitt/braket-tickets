@@ -346,6 +346,7 @@ export const applyExternalRefund = internalMutation({
     refundedAmountCents: v.number(),
     stripeRefundId: v.optional(v.string()),
     ledgerRefundAmountCents: v.optional(v.number()),
+    refundRequestKey: v.optional(v.string()),
     stripeEventId: v.optional(v.string()),
     ticketIdsToRefund: v.optional(v.array(v.id('tickets'))),
     refundedBy: v.optional(v.id('users')),

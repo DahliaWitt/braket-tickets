@@ -392,7 +392,7 @@ interface TicketResaleInfo {
                       }
                     } @else if (ticket.status === 'valid') {
                       <!-- State B: Eligible to list for resale -->
-                      @if (resaleConfirmationTicketId() === ticket._id) {
+                      @if (resaleConfirmation()?.ticketId === ticket._id) {
                         <div
                           class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
                           data-testid="resale-confirmation-panel"
@@ -520,7 +520,7 @@ interface TicketResaleInfo {
                           zType="outline"
                           class="mt-4 min-h-11 w-full border-primary/50 font-mono text-xs tracking-widest text-primary uppercase hover:bg-primary/10"
                           aria-label="List this ticket for resale"
-                          (click)="openResaleListingFlow(ticket._id)"
+                          (click)="openResaleListingFlow(ticket)"
                           [zDisabled]="isListingForResale() !== null"
                         >
                           <z-icon zType="repeat" class="mr-2" />
@@ -593,7 +593,10 @@ export class TicketsComponent {
   // Resale state
   readonly isListingForResale = signal<string | null>(null);
   readonly isCancellingListing = signal<string | null>(null);
-  readonly resaleConfirmationTicketId = signal<string | null>(null);
+  protected readonly resaleConfirmation = signal<{
+    ticketId: string;
+    feePct: number;
+  } | null>(null);
   private readonly optimisticResaleMap = signal<
     ReadonlyMap<string, TicketResaleInfo>
   >(new Map());
@@ -772,17 +775,21 @@ export class TicketsComponent {
     return ticket.resaleSellerSettlement !== undefined;
   }
 
-  openResaleListingFlow(ticketId: string) {
+  openResaleListingFlow(ticket: Ticket) {
+    const ticketId = ticket._id;
     if (this.isListingForResale() !== null || this.getResaleInfo(ticketId))
       return;
-    this.resaleConfirmationTicketId.set(ticketId);
+    this.resaleConfirmation.set({
+      ticketId,
+      feePct: ticket.resolvedEvent?.resaleFeePct ?? 0,
+    });
     this.focusConfirmResaleButton(ticketId);
   }
 
   closeResaleListingFlow(ticketId: string) {
     if (this.isListingForResale() === ticketId) return;
-    if (this.resaleConfirmationTicketId() === ticketId) {
-      this.resaleConfirmationTicketId.set(null);
+    if (this.resaleConfirmation()?.ticketId === ticketId) {
+      this.resaleConfirmation.set(null);
     }
   }
 
@@ -798,20 +805,32 @@ export class TicketsComponent {
       );
       return;
     }
+    const quote = this.resaleConfirmation();
+    if (!quote || quote.ticketId !== ticketId) return;
+    if (quote.feePct !== (ticket.resolvedEvent?.resaleFeePct ?? 0)) {
+      this.resaleConfirmation.set(null);
+      toast.error(
+        'The resale fee changed. Review your refund and confirm again.',
+      );
+      return;
+    }
     this.isListingForResale.set(ticketId);
     try {
-      const listingId = await this.resaleService.listTicketForResale(ticketId);
+      const listingId = await this.resaleService.listTicketForResale(
+        ticketId,
+        quote.feePct,
+      );
       this.optimisticResaleMap.update((current) => {
         const next = new Map(current);
         next.set(ticketId, {listingId, status: 'listed'});
         return next;
       });
-      this.resaleConfirmationTicketId.set(null);
       toast.success('Ticket listed for resale');
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to list ticket for resale', err);
     } finally {
+      this.resaleConfirmation.set(null);
       this.isListingForResale.set(null);
     }
   }
@@ -824,7 +843,7 @@ export class TicketsComponent {
     runInInjectionContext(this.injector, () => {
       afterNextRender({
         write: () => {
-          if (this.resaleConfirmationTicketId() !== ticketId) return;
+          if (this.resaleConfirmation()?.ticketId !== ticketId) return;
           this.browser.focusElementById(this.resaleConfirmButtonId(ticketId));
         },
       });

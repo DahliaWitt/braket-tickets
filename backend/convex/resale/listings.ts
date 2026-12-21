@@ -77,7 +77,7 @@ export const continueQueueCancellation = internalMutation({
  * @returns The ID of the created resale listing
  */
 export const listTicketForResale = mutation({
-  args: {ticketId: v.id('tickets')},
+  args: {ticketId: v.id('tickets'), confirmedFeePct: v.number()},
   returns: v.id('resale_listings'),
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
@@ -98,6 +98,11 @@ export const listTicketForResale = mutation({
     if (!event.resaleEnabled)
       throwInvalidState('Resale is not enabled for this event');
 
+    if (args.confirmedFeePct !== (event.resaleFeePct ?? 0)) {
+      throwConflict(
+        'The resale fee changed. Review your refund and confirm again.',
+      );
+    }
     const salesStatus = event.ticketSalesStatus ?? 'active';
     if (salesStatus === 'ended') throwInvalidState('Ticket sales have ended');
 

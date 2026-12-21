@@ -34,11 +34,12 @@ export type ConvexTestInstance = BaseConvexTest & {
  * const asUser = t.withIdentity({ subject: userId });
  * await asUser.mutation(api.someFunction, {...});
  */
-export const convexTest = (): ConvexTestInstance => {
-  const t = baseConvexTest(
+export const convexTest = (transactionLimits = false): ConvexTestInstance => {
+  const t = baseConvexTest({
     schema,
-    import.meta.glob('./**/*.ts'),
-  ) as ConvexTestInstance;
+    modules: import.meta.glob('./**/*.ts'),
+    transactionLimits,
+  }) as ConvexTestInstance;
   registerRateLimiter(t);
   resendTest.register(t);
   workpoolTest.register(t, 'payoutPool');

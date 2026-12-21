@@ -476,7 +476,7 @@ export async function update(
     await ensureTicketTierCounts({db: ctx.db}, event);
   }
 
-  const {id, announcement, cancelResaleQueueSize, ...updateArgs} = args;
+  const {id, announcement, cancelResaleQueue, ...updateArgs} = args;
   const preparedPatch = await prepareEventUpdateFields(
     ctx.db,
     userId,
@@ -487,7 +487,7 @@ export async function update(
     ctx,
     event,
     args.resaleEnabled,
-    cancelResaleQueueSize,
+    cancelResaleQueue,
   );
   const patch = pruneNoopEventPatch(event, {...preparedPatch, ...queuePatch});
   clearLegacyPricingFields(patch);
@@ -513,14 +513,14 @@ export async function update(
     );
   }
   const hasPatch = Object.keys(patch).length > 0;
-  if (!hasPatch && announcement === undefined) {
+  if (!hasPatch && announcement === undefined && !cancelResaleQueue) {
     return await loadEditableEventDetail(ctx, event);
   }
   if (hasPatch) {
     await ctx.db.patch('events', id, patch);
   }
 
-  if (cancelResaleQueueSize !== undefined) {
+  if (cancelResaleQueue !== undefined) {
     await cancelQueuedListings(ctx, {...event, ...patch});
   }
 

@@ -1261,8 +1261,7 @@ describe('EventManagement', () => {
     });
 
     it('should show resale tab badge with active listing count', async () => {
-      // 1 listed + 0 pending in our mock = 1
-      expect(await harness.getResaleTabBadgeText()).toBe('1');
+      expect(await harness.getResaleTabBadgeText()).toBe('2');
     });
 
     it('should show resale toggle as on', async () => {
@@ -1301,7 +1300,7 @@ describe('EventManagement', () => {
       await harness.clickTab('resale');
       await fixture.whenStable();
 
-      expect(await harness.getResaleQueueCountText()).toBe('1 active');
+      expect(await harness.getResaleQueueCountText()).toBe('2 active');
     });
   });
 

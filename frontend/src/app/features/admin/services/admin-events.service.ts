@@ -224,7 +224,7 @@ export class AdminEventsService {
     eventId: string,
     settings: Pick<
       FunctionArgs<typeof api.events.management.update>,
-      'resaleEnabled' | 'resaleFeePct' | 'cancelResaleQueueSize'
+      'resaleEnabled' | 'resaleFeePct' | 'cancelResaleQueue'
     >,
   ): Promise<void> {
     await this.convex.mutation(api.events.management.update, {

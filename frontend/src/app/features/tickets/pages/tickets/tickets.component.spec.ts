@@ -350,7 +350,10 @@ describe('TicketsComponent', () => {
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
 
-      expect(resaleServiceMock.listTicketForResale).toHaveBeenCalledWith('T1');
+      expect(resaleServiceMock.listTicketForResale).toHaveBeenCalledWith(
+        'T1',
+        4.2,
+      );
       expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
     });
 

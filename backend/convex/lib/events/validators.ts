@@ -306,7 +306,9 @@ export const createEventArgs = {
 
 export const updateEventArgs = {
   id: v.id('events'),
-  cancelResaleQueueSize: v.optional(v.number()),
+  cancelResaleQueue: v.optional(
+    v.object({count: v.number(), newestCreationTime: v.number()}),
+  ),
   title: v.optional(v.string()),
   /** New description; `null` clears the stored description. */
   description: v.optional(v.union(v.string(), v.null())),
