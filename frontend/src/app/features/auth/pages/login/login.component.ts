@@ -36,6 +36,7 @@ import {
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
+import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
@@ -64,6 +65,7 @@ interface LoginRouteState {
     RouterLink,
     ZardButtonComponent,
     ZardCardComponent,
+    BraPasswordFieldComponent,
     ZardInputDirective,
     ZardIconComponent,
     ZardTooltipDirective,
@@ -98,11 +100,6 @@ export class LoginComponent {
   readonly resetEmailBlurred = signal(false);
   readonly resendingVerification = signal(false);
   readonly lastAttemptedEmail = signal<string | null>(null);
-
-  // Password visibility signals
-  readonly loginPasswordVisible = signal(false);
-  readonly registerPasswordVisible = signal(false);
-  readonly registerConfirmPasswordVisible = signal(false);
 
   readonly resendCooldown = signal(0);
   private resendCooldownInterval: ReturnType<typeof setInterval> | null = null;
