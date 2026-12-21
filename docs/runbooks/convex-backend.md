@@ -272,7 +272,7 @@ If a deploy already failed due to a required field on existing data:
 
 1. Search Sentry for the suspected function in the `func` tag, or for the error message.
 2. Open a matching event and read its stack trace. Search the Convex Dashboard logs for the event's `request_id` tag to see the log lines from the same request.
-3. Check logs in Convex Dashboard if Sentry has no matching event. Only thrown errors reach Sentry: see [Backend error reporting](./observability.md#backend-error-reporting).
+3. If Sentry has no matching event, check [Axiom](./observability.md#investigate-convex-alerts-in-axiom) and the Convex dashboard for errors the function logged before continuing.
 4. If frontend capture is relevant, use Sentry for client-side context.
 
 ### Match the error to the likely cause

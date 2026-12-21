@@ -699,9 +699,11 @@ Manual status check:
 docker compose -f ops/docker-compose.yml ps
 ```
 
-The job runs `up -d --build --remove-orphans` when `ops/**` changed, and `up -d --remove-orphans` when the service is merely missing or offline. Automatic deploys force every slice, so they always take the first path.
+The job runs `up -d --build --remove-orphans convex-backup` when `ops/**` changes or the deploy forces all slices. It runs `up -d --remove-orphans convex-backup` to restore a missing or offline backup. Automatic deploys always rebuild.
 
-`--remove-orphans` removes containers of the `braket-ops` project whose service is no longer in the compose file. A service deleted from `ops/docker-compose.yml` therefore stops on the next production deploy, not when the change lands on `develop`. To remove such a container sooner, list the project's containers and remove the leftover by name:
+Both commands target `convex-backup` so a manual deploy of an older commit cannot restart the retired log forwarder. If that commit still declares the forwarder, `--remove-orphans` leaves any existing forwarder container in place. The next backup deploy using a Compose file without that service removes it.
+
+To remove a leftover container sooner, list the project's containers and remove it by name.
 
 ```bash
 # Lists every container in the project, including ones the compose file no longer declares

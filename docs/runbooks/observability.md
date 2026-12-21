@@ -51,7 +51,7 @@ For a signed-in caller, the Sentry user id is the caller's Convex `tokenIdentifi
 
 Only errors thrown out of a Convex function are reported. That includes expected application errors thrown with `throwAppError` (for example `UNAUTHENTICATED`), which arrive at level `error` like any other exception. Grouping and alert rules are configured in Sentry.
 
-Log lines are not reported. Anything written with `logger.error`, `logger.warn` or `console.*` appears only in the Convex dashboard logs, unless the function also throws. That covers security warning lines, Better Auth error lines and client-disconnected lines. A condition reaches Sentry only when a function throws for it.
+Convex streams console logs to [Axiom](#investigate-convex-alerts-in-axiom). When a function logs an error and continues, look in Axiom or the Convex dashboard. Sentry receives an exception only if the function throws.
 
 ### Backend errors are missing from Sentry
 

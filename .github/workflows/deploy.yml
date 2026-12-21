@@ -357,11 +357,10 @@ jobs:
           echo "needs_deploy=${needs_deploy}" >> "${GITHUB_OUTPUT}"
           echo "reason=${reason}" >> "${GITHUB_OUTPUT}"
 
-      # --remove-orphans removes containers of this compose project whose
-      # service is no longer in ops/docker-compose.yml.
+      # Older deploy refs also declare the log forwarder. Start only the backup.
       - name: Deploy backup service (changed)
         if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.backup == 'true' }}
-        run: docker compose -f ops/docker-compose.yml up -d --build --remove-orphans
+        run: docker compose -f ops/docker-compose.yml up -d --build --remove-orphans convex-backup
         env:
           BACKUP_INCLUDE_FILE_STORAGE: ${{ secrets.BACKUP_INCLUDE_FILE_STORAGE }}
           BACKUP_INTERVAL_SECONDS: ${{ secrets.BACKUP_INTERVAL_SECONDS }}
@@ -371,7 +370,7 @@ jobs:
 
       - name: Restore backup service (offline or missing)
         if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.backup != 'true' }}
-        run: docker compose -f ops/docker-compose.yml up -d --remove-orphans
+        run: docker compose -f ops/docker-compose.yml up -d --remove-orphans convex-backup
         env:
           BACKUP_INCLUDE_FILE_STORAGE: ${{ secrets.BACKUP_INCLUDE_FILE_STORAGE }}
           BACKUP_INTERVAL_SECONDS: ${{ secrets.BACKUP_INTERVAL_SECONDS }}

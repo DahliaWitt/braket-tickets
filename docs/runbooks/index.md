@@ -36,7 +36,7 @@ This index is for engineers and admins who respond to Braket Tickets incidents o
 | [Community Access Ops](./community-access-ops.md)     | Magic link failures, invite redemption, shared vetting, trust-link lifecycle                       | SEV-2               |
 | [Email Delivery](./email-delivery.md)                 | Provider failures, bounces, missing transactional emails                                           | SEV-2               |
 | [Admin Operations](./admin-operations.md)             | Check-in failures, roster mismatches, audit log gaps                                               | SEV-2 / SEV-3       |
-| [Observability](./observability.md)                   | Backend and frontend error reporting to Sentry, and backup failures                                | SEV-2 / SEV-3       |
+| [Observability](./observability.md)                   | Axiom log alerts, Sentry exceptions, and backup failures                                           | SEV-2 / SEV-3       |
 | [Secret Rotation](./secret-rotation.md)               | Rotating Stripe keys, email credentials, Convex deploy keys, CI cache credentials                  | Planned maintenance |
 | [Social Auth Setup](./social-auth-setup.md)           | Obtaining Google and Discord OAuth credentials                                                     | Initial setup       |
 
