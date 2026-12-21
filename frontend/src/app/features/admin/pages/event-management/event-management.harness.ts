@@ -1,4 +1,9 @@
-import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
+import {
+  ComponentHarness,
+  HarnessPredicate,
+  type TestElement,
+} from '@angular/cdk/testing';
+import {ZardSwitchHarness} from '@ui/components/primitives/switch/switch.harness';
 import {EventAnalyticsTabHarness} from '@/features/admin/components/event-analytics-tab/event-analytics-tab.component.harness';
 import {TicketReminderTabHarness} from '@/features/admin/components/ticket-reminder-tab/ticket-reminder-tab.component.harness';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
@@ -185,8 +190,10 @@ export class EventManagementHarness extends ComponentHarness {
     await reminderTab.setSubject(value);
   }
 
-  private getResaleToggle = this.locatorForOptional(
-    '[data-testid="resale-toggle"]',
+  private getResaleToggle = this.locatorFor(
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="resale-toggle"]',
+    }),
   );
   private getResaleFeeInput = this.locatorForOptional(
     '[data-testid="resale-fee-input"]',
@@ -358,14 +365,17 @@ export class EventManagementHarness extends ComponentHarness {
 
   async isResaleToggleChecked(): Promise<boolean> {
     const toggle = await this.getResaleToggle();
-    if (!toggle) return false;
-    return (await toggle.getAttribute('aria-checked')) === 'true';
+    return toggle.isChecked();
+  }
+
+  async isResaleToggleDisabled(): Promise<boolean> {
+    const toggle = await this.getResaleToggle();
+    return toggle.isDisabled();
   }
 
   async clickResaleToggle(): Promise<void> {
     const toggle = await this.getResaleToggle();
-    if (!toggle) throw new Error('Resale toggle not found');
-    await toggle.click();
+    await toggle.toggle();
   }
 
   async getResaleQueueCountText(): Promise<string | null> {

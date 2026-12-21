@@ -501,7 +501,8 @@
         tabindex="0"
       >
         <app-event-management-resale-tab
-          [eventId]="data.event._id"
+          [isUpdatingResaleSettings]="isUpdatingResaleSettings()"
+          (resaleSettingsChange)="updateResaleSettings($event)"
           [resaleListings]="resaleListings()"
           [resaleMetrics]="resaleMetrics()"
           [resaleEnabled]="resaleEnabled()"
