@@ -90,6 +90,7 @@ import {
   resolveTicketTierDrafts,
   ticketTierDraftsEqual,
   toPreviewTicketTiers,
+  vettedOnlyTierShare,
   humanizeSaveError,
   eventSaveArgs,
 } from './event-editor.form-model';
@@ -348,6 +349,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
   readonly ticketTiersChanged = computed(
     () =>
       !ticketTierDraftsEqual(this.ticketTiers(), this.pristineTicketTiers()),
+  );
+
+  /** How many tiers on sale are vetted only, for "who can buy". */
+  readonly vettedOnlyTiers = computed(() =>
+    vettedOnlyTierShare(this.ticketTiers()),
   );
 
   private readonly resolvedTicketTiers = computed(() =>
