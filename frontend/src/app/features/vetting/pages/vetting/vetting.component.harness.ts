@@ -238,6 +238,26 @@ export class VettingComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
+  /** Question labels in display order, without the required marker. */
+  async getQuestionLabels(): Promise<string[]> {
+    const legends = await this.locatorForAll(
+      '[data-testid="vetting-question-label"]',
+    )();
+    return Promise.all(legends.map((legend) => legend.text()));
+  }
+
+  async getQuestionServerErrorText(questionId: string) {
+    const el = await this.locatorForOptional(
+      `[id="${questionId}-server-error"]`,
+    )();
+    return el ? el.text() : null;
+  }
+
+  /** The `aria-describedby` of the whyJoin textarea, or null when unset. */
+  async getWhyJoinDescribedBy(): Promise<string | null> {
+    return (await this.getWhyJoinInput()).getAttribute('aria-describedby');
+  }
+
   async isPendingStateVisible(): Promise<boolean> {
     const el = await this.getPendingState();
     return el !== null;

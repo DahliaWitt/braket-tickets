@@ -7,6 +7,7 @@
 import type {Doc} from '../_generated/dataModel';
 import {ErrorMessages, throwInvalidInput} from './errors';
 import {parseUtcInstant} from '@shared/event-time';
+import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 export {MAX_COMMUNITY_SLUG_LENGTH} from '@shared/domain/community-slug';
 export {
   MAX_EVENT_TITLE_LENGTH,
@@ -300,11 +301,20 @@ export function validateApplicationAnswersForVettingQuestions(
     if (!question) {
       throwInvalidInput(`Unknown answer field "${key}"`, {fieldName: key});
     }
+    // Forms loaded before the question became unanswerable still send an
+    // empty answer for it. Any other answer is refused here: a stored
+    // whitespace-only option would otherwise match it in the option check.
+    if (!isAnswerableVettingQuestion(question)) {
+      if (isAnswerEmpty(value)) continue;
+      throwInvalidInput(`Question "${question.id}" has no valid options`, {
+        fieldName: question.id,
+      });
+    }
     validateAnswerForQuestion(question, value);
   }
 
   for (const question of questions) {
-    if (!question.required) continue;
+    if (!question.required || !isAnswerableVettingQuestion(question)) continue;
     const answer = answers[question.id];
     if (answer === undefined || isAnswerEmpty(answer)) {
       throwInvalidInput(`Answer "${question.id}" is required`, {
