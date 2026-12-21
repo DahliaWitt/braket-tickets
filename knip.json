@@ -4,23 +4,17 @@
   "workspaces": {
     ".": {
       "entry": [
-        "ops/**/*.ts!",
-        "ops/**/*.mjs!",
         "scripts/**/*.ts!",
         "backend/scripts/**/*.ts!",
         "frontend/scripts/**/*.ts!",
-        "!ops/**/*.test.ts!",
         "!scripts/**/*.test.ts!",
         "!backend/scripts/**/*.test.ts!",
         "!frontend/scripts/**/*.test.ts!"
       ],
       "project": [
-        "ops/**/*.ts!",
-        "ops/**/*.mjs!",
         "scripts/**/*.ts!",
         "backend/scripts/**/*.ts!",
         "frontend/scripts/**/*.ts!",
-        "!ops/**/*.test.ts!",
         "!scripts/**/*.test.ts!",
         "!backend/scripts/**/*.test.ts!",
         "!frontend/scripts/**/*.test.ts!"

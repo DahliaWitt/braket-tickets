@@ -1,56 +1,6 @@
 name: braket-ops
 
 services:
-  convex-log-forwarder:
-    build:
-      context: ..
-      dockerfile: ops/Dockerfile
-    restart: unless-stopped
-    env_file:
-      - path: .env.prod
-        required: false
-    environment:
-      CONVEX_DEPLOY_KEY: ${CONVEX_DEPLOY_KEY:-}
-      CONVEX_LOG_SINK: ${CONVEX_LOG_SINK:-none}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      CONVEX_LOG_TARGET: prod
-      CONVEX_LOGS_HISTORY: ${CONVEX_LOGS_HISTORY:-200}
-      CONVEX_LOG_INCLUDE_SUCCESS: ${CONVEX_LOG_INCLUDE_SUCCESS:-false}
-      CONVEX_LOG_FORWARD_ALL: ${CONVEX_LOG_FORWARD_ALL:-false}
-      CONVEX_LOG_RECONNECT_MS: ${CONVEX_LOG_RECONNECT_MS:-3000}
-      CONVEX_LOG_DEDUP_CACHE_SIZE: ${CONVEX_LOG_DEDUP_CACHE_SIZE:-5000}
-    command: ['node', '/app/scripts/convex-log-forwarder.mjs']
-    logging:
-      driver: 'json-file'
-      options:
-        max-size: '10m'
-        max-file: '3'
-        compress: 'true'
-
-  convex-log-forwarder-dev:
-    profiles: ['dev-observability']
-    build:
-      context: ..
-      dockerfile: ops/Dockerfile
-    restart: unless-stopped
-    environment:
-      CONVEX_DEPLOY_KEY: ${CONVEX_DEV_DEPLOY_KEY:-}
-      CONVEX_LOG_SINK: ${CONVEX_DEV_LOG_SINK:-none}
-      SENTRY_DSN: ${SENTRY_DSN_DEVELOPMENT:-${SENTRY_DSN:-}}
-      CONVEX_LOG_TARGET: ${CONVEX_DEV_LOG_TARGET:-dev}
-      CONVEX_LOGS_HISTORY: ${CONVEX_DEV_LOGS_HISTORY:-200}
-      CONVEX_LOG_INCLUDE_SUCCESS: ${CONVEX_DEV_LOG_INCLUDE_SUCCESS:-false}
-      CONVEX_LOG_FORWARD_ALL: ${CONVEX_DEV_LOG_FORWARD_ALL:-false}
-      CONVEX_LOG_RECONNECT_MS: ${CONVEX_DEV_LOG_RECONNECT_MS:-3000}
-      CONVEX_LOG_DEDUP_CACHE_SIZE: ${CONVEX_DEV_LOG_DEDUP_CACHE_SIZE:-5000}
-    command: ['node', '/app/scripts/convex-log-forwarder.mjs']
-    logging:
-      driver: 'json-file'
-      options:
-        max-size: '10m'
-        max-file: '3'
-        compress: 'true'
-
   convex-backup:
     build:
       context: ..

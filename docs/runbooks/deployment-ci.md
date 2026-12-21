@@ -35,25 +35,25 @@ Jump to:
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
 - [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy)
 - [Run a manual deploy](#run-a-manual-deploy)
-- [Restore observability services](#restore-observability-services)
+- [Restore the backup service](#restore-the-backup-service)
 - [Roll back with a revert commit](#roll-back-with-a-revert-commit)
 - [Run CI workflows locally with act](#run-ci-workflows-locally-with-act)
 
 ## Pipeline Map
 
-| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e`                                        |
-| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                                  |
-| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-observability`, `record-deployment`, `publish-release` |
-| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `deploy-observability-dev`, `record-deployment`    |
-| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                        |
+| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e`                                 |
+| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                           |
+| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-backup`, `record-deployment`, `publish-release` |
+| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `record-deployment`                         |
+| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                 |
 
 PRs do not deploy. Automatic deploys use `workflow_run` and only pass `deploy-context` after a successful branch-push CI run on `main` or `develop`. Pull request CI completions cannot pass the deploy-context event guard.
 
 The production deploy workflow uses `concurrency.queue: max` so production deploy runs wait behind any active production deploy instead of canceling it. GitHub announced this syntax on May 7, 2026, but `actionlint` v1.7.12 does not recognize it yet. Until `rhysd/actionlint#654` lands in an `actionlint` release, ignore only the `unexpected key "queue" for "concurrency" section` warning for `.github/workflows/deploy.yml`.
 
-GitHub Actions jobs that need environment-scoped secrets use the selected GitHub environment. CI and component deploy jobs set `deployment: false` so they can read those secrets without adding entries to the repository Deployments sidebar. Only the final `record-deployment` job in each deploy workflow creates the GitHub Deployment record. That job runs after backend, frontend, and observability work and exits with the deploy result, so the Deployment record is successful only when the deploy workflow succeeds.
+GitHub Actions jobs that need environment-scoped secrets use the selected GitHub environment. CI and component deploy jobs set `deployment: false` so they can read those secrets without adding entries to the repository Deployments sidebar. Only the final `record-deployment` job in each deploy workflow creates the GitHub Deployment record. That job runs after the backend, frontend and (production only) backup jobs and exits with the deploy result, so the Deployment record is successful only when the deploy workflow succeeds.
 
 When troubleshooting automatic deploys, start from the parent `CI` run on the branch push, confirm it completed successfully, then open the separate `Deploy Preview (develop)` or `Deploy to Production` workflow run for deploy logs.
 
@@ -383,7 +383,7 @@ The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs the root Vitest suite (`//#test:root`: every `scripts/`, `shared/` and `ops/` test, including the CI test selectors' own tests, the generated-asset mirror tests in `scripts/lib/mirror-directory.test.ts`, and the coupling-check tests in `scripts/check-ifttt-diff.test.ts`), the ESLint rule tests, frontend unit tests, Convex unit tests (`backend#test:coverage`), and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
+The `test` job runs the root Vitest suite (`//#test:root`: every `scripts/` and `shared/` test, including the CI test selectors' own tests, the generated-asset mirror tests in `scripts/lib/mirror-directory.test.ts`, and the coupling-check tests in `scripts/check-ifttt-diff.test.ts`), the ESLint rule tests, frontend unit tests, Convex unit tests (`backend#test:coverage`), and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
 
 Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
 
@@ -562,11 +562,11 @@ If an automatic deploy never started or the expected job is marked `skipped`, ch
 
 Automatic deploys force every deploy slice after CI succeeds. The slice detector is only relevant for manual recovery runs with `force_all=false`:
 
-| Slice           | Files that trigger it                                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `backend`       | `backend/convex/**`, `convex.json`, `backend/package.json`, `backend/scripts/**`, `shared/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` |
-| `frontend`      | `frontend/**`, `shared/**`, `package.json`, `pnpm-lock.yaml`                                                                                           |
-| `observability` | `ops/**`, `shared/log-sanitizer.mjs`                                                                                                                   |
+| Slice      | Files that trigger it                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend`  | `backend/convex/**`, `convex.json`, `backend/package.json`, `backend/scripts/**`, `shared/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` |
+| `frontend` | `frontend/**`, `shared/**`, `package.json`, `pnpm-lock.yaml`                                                                                           |
+| `backup`   | `ops/**` (production only)                                                                                                                             |
 
 Manual targeted deploys also force all slices when their own orchestration changes:
 
@@ -691,33 +691,40 @@ pnpm wrangler pages deploy dist/frontend/browser --project-name=braket-tickets-f
 
 Use the same Cloudflare credential rules as preview: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must come from an approved secret source before the `wrangler pages deploy` command runs.
 
-## Restore observability services
+## Restore the backup service
 
-Production deploy uses `ops/docker-compose.yml` and manages:
+The production deploy job `deploy-backup` runs `ops/docker-compose.yml` on the Whiterose host. The compose project is named `braket-ops` and has one service, `convex-backup`, which writes the scheduled Convex production export. The preview deploy does not touch this compose project.
 
-- `convex-log-forwarder`
-- `convex-backup`
+The job passes the compose-consumed values from the Doppler-synced GitHub `production` environment into `docker compose`: `CONVEX_DEPLOY_KEY` and the backup interval, retention and file-storage settings.
 
-Preview/dev observability uses the same compose file with profile `dev-observability` and manages:
-
-- `convex-log-forwarder-dev`
-
-The observability deploy jobs pass the compose-consumed values from the Doppler-synced GitHub environment into `docker compose`, including Sentry DSNs, sink settings, and production backup retention settings.
-
-Manual status checks:
+Manual status check:
 
 ```bash
 docker compose -f ops/docker-compose.yml ps
-docker compose -f ops/docker-compose.yml --profile dev-observability ps
 ```
 
-The workflows use `up -d --build` when observability files changed, and `up -d` when a service is merely missing or offline.
+The job runs `up -d --build --remove-orphans convex-backup` when `ops/**` changes or the deploy forces all slices. It runs `up -d --remove-orphans convex-backup` to restore a missing or offline backup. Automatic deploys always rebuild.
 
-If production observability is degraded, confirm the backup directory exists first:
+Both commands target `convex-backup` so a manual deploy of an older commit cannot restart the retired log forwarder. If that commit still declares the forwarder, `--remove-orphans` leaves any existing forwarder container in place. The next backup deploy using a Compose file without that service removes it.
+
+To remove a leftover container sooner, list the project's containers and remove it by name.
+
+```bash
+# Lists every container in the project, including ones the compose file no longer declares
+docker compose -f ops/docker-compose.yml ps --all
+
+docker rm --force <container-name>
+```
+
+Do not remove the `convex-backup` container this way: it is the only production database backup.
+
+If backups are degraded, confirm the backup directory exists first:
 
 ```bash
 ls -ld /mnt/user/appdata/braket-tickets/convex-backups
 ```
+
+For backup failures, see [Restore backups](./observability.md#restore-backups).
 
 ## Roll back with a revert commit
 

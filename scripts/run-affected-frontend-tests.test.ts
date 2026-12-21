@@ -176,7 +176,7 @@ describe('selectFrontendTestPlan', () => {
           'README.md',
           'backend/convex/events/management.ts',
           'backend/convex/events/management.test.ts',
-          'ops/log-forwarder/index.ts',
+          'ops/convex-backup.sh',
         ],
       });
 
