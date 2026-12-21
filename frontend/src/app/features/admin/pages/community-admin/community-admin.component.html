@@ -151,24 +151,21 @@
       <p class="mono-label text-2xs text-destructive-text">
         UNABLE TO LOAD COMMUNITIES
       </p>
-      @if (communityCtx.authFailed()) {
-        <p class="max-w-md text-center text-muted-foreground">
+      <p class="max-w-md text-center text-muted-foreground">
+        @if (communityCtx.authFailed()) {
           We couldn't verify your session. Try again to reconnect.
-        </p>
-        <button
-          type="button"
-          z-button
-          data-testid="retry-convex-auth"
-          (click)="retryConvexAuth()"
-        >
-          Try again
-        </button>
-      } @else {
-        <p class="max-w-md text-center text-muted-foreground">
-          We couldn't load your communities right now. Refresh the page to try
-          again.
-        </p>
-      }
+        } @else {
+          We couldn't load your communities right now.
+        }
+      </p>
+      <button
+        type="button"
+        z-button
+        data-testid="retry-community-load"
+        (click)="retryCommunityLoad()"
+      >
+        Try again
+      </button>
     </div>
   } @else if (unresolvedCommunitySlug()) {
     <!-- Unresolved community slug error card -->
@@ -1176,8 +1173,6 @@
     }
   }
   @for (view of settingsViews(); track view) {
-    <app-community-admin-settings
-      [hidden]="!communityCtx.selectedCommunityId()"
-    />
+    <app-community-admin-settings [suspended]="settingsSuspended()" />
   }
 </app-dashboard-shell>

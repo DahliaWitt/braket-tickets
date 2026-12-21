@@ -20,6 +20,7 @@ import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {injectConvex, injectQueries, skipToken} from 'convex-angular';
 import {
@@ -116,6 +117,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   protected readonly ADMIN_DATE = ADMIN_DATE;
 
   private readonly auth = inject(AuthService);
+  private readonly convexAuthReady = injectConvexAuthReady();
   private readonly communitiesService = inject(CommunitiesService);
   private readonly convex = injectConvex();
   readonly communityCtx = inject(CommunityContextService);
@@ -267,7 +269,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       const legacyOrgId = qp.get('organizerId');
       const communityParam = qp.get('community') ?? legacyOrgId;
 
-      if (!communityParam) {
+      // Invalidate in-flight lookups on auth loss. The next confirmation
+      // resolves only the current URL, even if the parameter stayed the same.
+      if (!this.convexAuthReady() || !communityParam) {
         this.resolveRequestSeq += 1;
         this.lastHandledCommunityParam.set(null);
         this.lookupFailedSlug.set(null);
@@ -366,38 +370,47 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     return 'pending';
   });
 
-  // Keep the existing form mounted while Convex rechecks access. A different
-  // user or community always gets a fresh component, including its file input.
+  protected readonly settingsSuspended = computed(
+    () =>
+      !this.communityCtx.isLoaded() ||
+      this.isResolvingCommunityParam() ||
+      this.hasLoadError(),
+  );
+
+  // The cached session can identify a different account after a cross-tab
+  // login. Only the Convex caller and community together can reclaim a draft.
   protected readonly settingsViews = linkedSignal<
     string | null,
-    {userId: string; communityId: Id<'organizers'>}[]
+    {userId: Id<'users'>; communityId: Id<'organizers'>}[]
   >({
     source: () =>
       this.activeTab() === 'settings' ? this.auth.sessionUserId() : null,
-    computation: (userId, previous) => {
-      if (
-        !userId ||
-        this.isResolvingCommunityParam() ||
-        this.lookupError() ||
-        this.unresolvedCommunitySlug()
-      )
-        return [];
-      const current = previous?.value[0];
-      const communityId = this.communityCtx.selectedCommunityId();
-      if (
-        current?.userId === userId &&
-        (current.communityId === communityId ||
-          this.communityCtx.isLoading() ||
-          this.communityCtx.authFailed())
-      ) {
-        return [current];
+    computation: (sessionUserId, previous) => {
+      if (!sessionUserId || this.unresolvedCommunitySlug()) return [];
+      const current =
+        previous?.source === sessionUserId ? previous.value[0] : undefined;
+      const userId = this.communityCtx.adminUserId();
+      if (this.settingsSuspended()) {
+        return current && (!userId || current.userId === userId)
+          ? [current]
+          : [];
       }
-      return communityId ? [{userId, communityId}] : [];
+      const communityId = this.communityCtx.selectedCommunityId();
+      if (!userId || !communityId) return [];
+      return current?.userId === userId && current.communityId === communityId
+        ? [current]
+        : [{userId, communityId}];
     },
   });
 
-  protected retryConvexAuth(): void {
-    this.auth.retryConvexAuth();
+  protected retryCommunityLoad(): void {
+    if (!this.convexAuthReady()) {
+      this.auth.retryConvexAuth();
+      return;
+    }
+    if (this.communityCtx.hasError()) this.communityCtx.retry();
+    const param = this.lastHandledCommunityParam();
+    if (param && this.lookupError()) void this.loadCommunityBySlugOrId(param);
   }
 
   isDirty(): boolean {
@@ -428,11 +441,12 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
 
   private async loadCommunityBySlugOrId(slugOrId: string): Promise<void> {
     const seq = ++this.resolveRequestSeq;
+    this.lookupError.set(false);
     this.isResolvingCommunityParam.set(true);
     try {
       const community =
         await this.communitiesService.getAdminBySlugOrId(slugOrId);
-      if (seq !== this.resolveRequestSeq) return;
+      if (seq !== this.resolveRequestSeq || !this.convexAuthReady()) return;
       if (!community) {
         this.resolvedParamId.set(null);
         this.lookupError.set(false);
@@ -444,7 +458,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       this.resolvedParamId.set(community._id);
       this.communityCtx.selectCommunity(community._id);
     } catch (error) {
-      if (seq !== this.resolveRequestSeq) return;
+      if (seq !== this.resolveRequestSeq || !this.convexAuthReady()) return;
       logger.error('Failed to resolve ?community slug', error);
       this.resolvedParamId.set(null);
       this.lookupFailedSlug.set(null);

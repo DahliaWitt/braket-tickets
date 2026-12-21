@@ -59,7 +59,7 @@ function createConvexMock(
           if (options?.error) {
             onError?.(options.error);
           } else {
-            onData(communities);
+            onData({userId: 'user-1', communityIds: communities});
           }
         }
         return () => void 0;
@@ -68,7 +68,8 @@ function createConvexMock(
 
   return {
     onUpdate,
-    emitCommunities: (next: Id<'organizers'>[]) => latestOnData?.(next),
+    emitCommunities: (next: Id<'organizers'>[]) =>
+      latestOnData?.({userId: 'user-1', communityIds: next}),
     emitError: (err: Error) => latestOnError?.(err),
     onPaginatedUpdate_experimental: vi.fn(),
     localQueryResult: vi.fn().mockReturnValue(undefined),
@@ -202,7 +203,7 @@ describe('CommunityContextService', () => {
       expect(service.isAdminOverride()).toBe(false);
     });
 
-    it('returns null while listMyCommunities is still loading, then honors an explicit selection once loaded', () => {
+    it('returns null while getMyAdminContext is still loading, then honors an explicit selection once loaded', () => {
       const {convexMock} = setup([], {defer: true});
       service.selectCommunity(communityB);
       expect(service.isLoading()).toBe(true);
@@ -250,7 +251,7 @@ describe('CommunityContextService', () => {
       expect(freshService.selectedCommunityId()).toBeNull();
     });
 
-    it('exposes hasError and returns null selectedCommunityId when listMyCommunities fails before loading', () => {
+    it('exposes hasError and returns null selectedCommunityId when getMyAdminContext fails before loading', () => {
       setup([], {error: new Error('network failed')});
       service.selectCommunity(communityA);
       expect(service.hasError()).toBe(true);
@@ -258,7 +259,7 @@ describe('CommunityContextService', () => {
       expect(service.selectedCommunityId()).toBeNull();
     });
 
-    it('keeps the last loaded community list and avoids hasError on a transient error after initial load', () => {
+    it('withholds cached access and identity on an error until the next successful response', () => {
       const {convexMock} = setup([communityA, communityB]);
       service.selectCommunity(communityB);
       expect(service.selectedCommunityId()).toBe(communityB);
@@ -266,14 +267,19 @@ describe('CommunityContextService', () => {
       convexMock.emitError(new Error('transient reconnect blip'));
       TestBed.tick();
 
-      expect(service.isLoaded()).toBe(true);
-      expect(service.hasError()).toBe(false);
+      expect(service.isLoaded()).toBe(false);
+      expect(service.hasError()).toBe(true);
+      expect(service.adminUserId()).toBeNull();
+      expect(service.selectedCommunityId()).toBeNull();
+      convexMock.emitCommunities([communityA, communityB]);
+      TestBed.tick();
+      expect(service.adminUserId()).toBe('user-1');
       expect(service.selectedCommunityId()).toBe(communityB);
     });
   });
 
   describe('Convex auth gate', () => {
-    it('does not subscribe to listMyCommunities until Convex confirms auth, and stays loading', () => {
+    it('does not subscribe to getMyAdminContext until Convex confirms auth, and stays loading', () => {
       const convexAuthReady = signal(false);
       const {convexMock} = setup([communityA], {convexAuthReady});
 
@@ -296,7 +302,7 @@ describe('CommunityContextService', () => {
       const unsubscribe = vi.fn();
       convexMock.onUpdate.mockImplementation(
         (_q: unknown, _args: unknown, onData: (v: unknown) => void) => {
-          onData([communityA, communityB]);
+          onData({userId: 'user-1', communityIds: [communityA, communityB]});
           return unsubscribe;
         },
       );

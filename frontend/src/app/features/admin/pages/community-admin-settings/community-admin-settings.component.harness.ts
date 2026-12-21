@@ -67,6 +67,10 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     '[data-testid="settings-load-error"]',
   );
 
+  async isSuspended(): Promise<boolean> {
+    return (await this.host()).getProperty<boolean>('hidden');
+  }
+
   async getProfileName(): Promise<string> {
     const el = await this._profileName();
     return (await el.getProperty<string>('value')) ?? '';

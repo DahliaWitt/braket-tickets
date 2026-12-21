@@ -67,6 +67,7 @@ function makeCommunityContextMock(options: {
     isLoaded: vi.fn(() => options.isLoaded ?? !(options.isLoading ?? false)),
     hasError: vi.fn(() => options.hasError ?? false),
     authFailed: signal(false),
+    adminUserId: signal('admin-1'),
     selectedCommunityId: vi.fn(() => options.selectedId ?? null),
     selectedCommunityName: vi.fn(() => options.selectedName ?? null),
     hasMultipleCommunities: vi.fn(() => options.hasMultiple ?? false),
@@ -558,7 +559,7 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.hasLoadingState()).toBe(false);
     });
 
-    it('shows load-error card instead of no-community empty state when listMyCommunities fails', async () => {
+    it('shows load-error card instead of no-community empty state when getMyAdminContext fails', async () => {
       const {harness} = await setup({
         hasError: true,
         selectedId: null,
@@ -2172,10 +2173,11 @@ describe('CommunityAdminComponent', () => {
             if (
               functionReferenceMatches(
                 queryRef,
-                api.communities.admins.listMyCommunities,
+                api.communities.admins.getMyAdminContext,
               )
             ) {
-              emitMyCommunities = (ids) => onData(ids);
+              emitMyCommunities = (ids) =>
+                onData({userId: 'admin-1', communityIds: ids});
               return () => void 0;
             }
             if (
@@ -2274,7 +2276,7 @@ describe('CommunityAdminComponent', () => {
       };
     }
 
-    it('handles getAdminBySlugOrId settling before listMyCommunities and recovers on live role revocation', async () => {
+    it('handles getAdminBySlugOrId settling before getMyAdminContext and recovers on live role revocation', async () => {
       const orgA = 'org-a' as Id<'organizers'>;
       const orgB = 'org-b' as Id<'organizers'>;
       const toastWarningSpy = vi.spyOn(toast, 'warning');
@@ -2302,11 +2304,11 @@ describe('CommunityAdminComponent', () => {
           },
         });
 
-      // getAdminBySlugOrId already resolved, but listMyCommunities has not emitted yet.
+      // getAdminBySlugOrId already resolved, but getMyAdminContext has not emitted yet.
       expect(await harness.hasLoadingState()).toBe(true);
       expect(ctx.selectedCommunityId()).toBeNull();
 
-      // listMyCommunities arrives with [orgB, orgA] — explicit ?community=org-a-slug wins.
+      // getMyAdminContext arrives with [orgB, orgA] — explicit ?community=org-a-slug wins.
       emitMyCommunities([orgB, orgA]);
       await fixture.whenStable();
 
@@ -2315,7 +2317,7 @@ describe('CommunityAdminComponent', () => {
       expect(ctx.selectedCommunityId()).toBe(orgA);
       expect(toastWarningSpy).not.toHaveBeenCalled();
 
-      // Live role revocation: orgA is removed from listMyCommunities.
+      // Live role revocation: orgA is removed from getMyAdminContext.
       emitMyCommunities([orgB]);
       await fixture.whenStable();
 
@@ -2431,6 +2433,11 @@ describe('CommunityAdminComponent', () => {
 describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
   async function setupAuthGate(tab = 'pending') {
     let communityId = FAKE_ORG_ID;
+    let adminUserId = 'admin-1';
+    let failAccess = false;
+    let hasAccess = true;
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
     const sessionUserId = signal<string | null>('user-1');
     const authFailed = signal(false);
     const retryConvexAuth = vi.fn(() => authFailed.set(false));
@@ -2446,15 +2453,27 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     const onUpdate = vi
       .fn()
       .mockImplementation(
-        (query: unknown, _args: unknown, onData: (data: unknown) => void) => {
+        (
+          query: unknown,
+          _args: unknown,
+          onData: (data: unknown) => void,
+          onError: (err: Error) => void,
+        ) => {
           if (
             functionReferenceMatches(
               query,
-              api.communities.admins.listMyCommunities,
+              api.communities.admins.getMyAdminContext,
             )
           ) {
-            emitAsync(() => onData([communityId]));
-            return track('listMyCommunities');
+            emitAsync(() => {
+              if (failAccess) onError(new Error('offline'));
+              else
+                onData({
+                  userId: adminUserId,
+                  communityIds: hasAccess ? [communityId] : [],
+                });
+            });
+            return track('getMyAdminContext');
           }
           if (
             functionReferenceMatches(query, api.communities.admins.isMemberOf)
@@ -2530,10 +2549,13 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
           provide: CommunitiesService,
           useValue: {
             get: vi.fn(),
-            getAdminBySlugOrId: vi.fn().mockResolvedValue(null),
+            getAdminBySlugOrId,
           },
         },
-        {provide: ActivatedRoute, useValue: createActivatedRouteMock({})},
+        {
+          provide: ActivatedRoute,
+          useValue: createActivatedRouteMock({}, {}, queryParamMap$),
+        },
         {provide: CONVEX_AUTH_FAILED, useValue: authFailed},
         {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
       ],
@@ -2560,6 +2582,18 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
         CommunityAdminHarness,
       ),
       settings: () => loader.getHarness(CommunityAdminSettingsHarness),
+      setAdminUserId: (id: string) => {
+        adminUserId = id;
+      },
+      setAccessError: (failed: boolean) => {
+        failAccess = failed;
+      },
+      revokeAccess: () => {
+        hasAccess = false;
+      },
+      getAdminBySlugOrId,
+      pin: (community: string) =>
+        queryParamMap$.next(convertToParamMap({community})),
       setCommunity: (id: Id<'organizers'>) => {
         communityId = id;
       },
@@ -2597,7 +2631,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       "couldn't verify your session",
     );
     expect(fixture.componentInstance.isDirty()).toBe(true);
-    await harness.retryConvexAuth();
+    await harness.retryCommunityLoad();
     expect(retryConvexAuth).toHaveBeenCalledOnce();
     expect(await harness.hasLoadingState()).toBe(true);
     expect(active.get('profile.getAdmin')).toBe(0);
@@ -2612,6 +2646,117 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(await restored.getVettingQuestionCount()).toBe(1);
     expect(fixture.componentInstance.isDirty()).toBe(true);
   });
+
+  it('does not reveal edits to a different Convex caller with the same cached session and community', async () => {
+    const {fixture, settings, convexAuthReady, setAdminUserId, sessionUserId} =
+      await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Private draft');
+    await form.removeLogo();
+    await form.clickAddQuestion();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(await form.isSuspended()).toBe(true);
+    setAdminUserId('admin-2');
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+
+    expect(sessionUserId()).toBe('user-1');
+    const fresh = await settings();
+    expect(await fresh.getProfileName()).toBe('Test Community');
+    expect(await fresh.isLogoVisible()).toBe(true);
+    expect(await fresh.getVettingQuestionCount()).toBe(0);
+    expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it('resolves only the latest pinned slug after auth returns', async () => {
+    const {fixture, convexAuthReady, pin, getAdminBySlugOrId, harness, ctx} =
+      await setupAuthGate();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    pin('first');
+    await fixture.whenStable();
+    pin('latest');
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId).not.toHaveBeenCalled();
+    getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId).toHaveBeenCalledExactlyOnceWith('latest');
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+  });
+
+  it('discards a stale lookup failure and checks the same pinned URL again after reconnection', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      harness,
+      settings,
+    } = await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Private draft');
+    const old = createDeferred<null>();
+    getAdminBySlugOrId
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue({_id: FAKE_ORG_ID});
+    pin('same');
+    await fixture.whenStable();
+    expect(await form.isSuspended()).toBe(true);
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    old.reject(new Error('no longer authenticated'));
+    await fixture.whenStable();
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId.mock.calls).toEqual([['same'], ['same']]);
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it.each(['restored', 'revoked'])(
+    'keeps a draft guarded after failed access revalidation until access is %s',
+    async (access) => {
+      const {
+        fixture,
+        convexAuthReady,
+        setAccessError,
+        revokeAccess,
+        harness,
+        settings,
+        active,
+      } = await setupAuthGate('settings');
+      const form = await settings();
+      await form.setProfileName('Private draft');
+      convexAuthReady.set(false);
+      await fixture.whenStable();
+      setAccessError(true);
+      convexAuthReady.set(true);
+      await fixture.whenStable();
+      expect(await harness.getCommunitiesLoadError()).toContain(
+        'UNABLE TO LOAD COMMUNITIES',
+      );
+      expect(await form.isSuspended()).toBe(true);
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+      expect(active.get('profile.getAdmin')).toBe(0);
+
+      setAccessError(false);
+      if (access === 'revoked') revokeAccess();
+      await harness.retryCommunityLoad();
+      await fixture.whenStable();
+      expect(await harness.getCommunitiesLoadError()).toBeNull();
+      if (access === 'revoked') {
+        expect(await harness.hasEmptyState()).toBe(true);
+        expect(fixture.componentInstance.isDirty()).toBe(false);
+      } else {
+        expect(await form.isSuspended()).toBe(false);
+        expect(await form.getProfileName()).toBe('Private draft');
+        expect(fixture.componentInstance.isDirty()).toBe(true);
+      }
+    },
+  );
 
   it.each(['user', 'community'])(
     'discards settings drafts when the %s changes during reconnection',
@@ -2646,7 +2791,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     convexAuthReady.set(false);
     await fixture.whenStable();
 
-    expect(active.get('listMyCommunities')).toBe(0);
+    expect(active.get('getMyAdminContext')).toBe(0);
     expect(active.get('isMemberOf')).toBe(0);
     expect(active.get('public.get')).toBe(0);
 

@@ -5,7 +5,7 @@ import {
   grantCommunityAdmin,
   isCommunityMemberOf,
   listCommunityAdmins,
-  listMyCommunityIds,
+  getCommunityAdminContext,
   revokeCommunityAdmin,
 } from './_impl/admins';
 
@@ -27,10 +27,22 @@ export const listByCommunity = query({
   handler: async (ctx, args) => listCommunityAdmins(ctx, args),
 });
 
+// Read the caller and their access together so a reconnect cannot pair a
+// different user's community list with the previous user's settings draft.
+export const getMyAdminContext = query({
+  args: {},
+  returns: v.object({
+    userId: v.id('users'),
+    communityIds: v.array(v.id('organizers')),
+  }),
+  handler: getCommunityAdminContext,
+});
+
+// Older clients expect a bare list of IDs.
 export const listMyCommunities = query({
   args: {},
   returns: v.array(v.id('organizers')),
-  handler: async (ctx) => listMyCommunityIds(ctx),
+  handler: async (ctx) => (await getCommunityAdminContext(ctx)).communityIds,
 });
 
 export const isMemberOf = query({
