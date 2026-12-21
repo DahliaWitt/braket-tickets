@@ -70,8 +70,8 @@ merge_queue:
   # `Merge Queue Gate`, a job only queue runs report, makes it two-step, so every
   # PR gets a draft PR. Do not remove it without changing ci-tier.ts.
   mode: serial
-  # Two speculative checks at a time. Each queue draft runs up to 7 CI jobs, so 5
-  # drafts could need up to 35, over the public-repo 20-job cap, and queue PR CI.
+  # Each full draft uses two hosted runners for E2E alone. Keep two drafts
+  # in flight to leave room for PR checks under the 20-job cap.
   # With both slots busy, PRs that arrive wait and enter the next draft together
   # (up to batch_size.max), so bursts batch without a fixed wait on lone PRs.
   max_parallel_checks: 2

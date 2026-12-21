@@ -95,8 +95,9 @@ every task without the cache and still passes.
 To rotate the bearer token:
 
 1. Generate a token: `openssl rand -hex 32`.
-2. In the turborepo-remote-cache checkout, from `apps/api`, run
-   `pnpm exec wrangler secret put TURBO_TOKEN` and paste it.
+2. From the Braket Tickets repo root, run
+   `pnpm --dir frontend exec wrangler secret put TURBO_TOKEN --cwd .. --name braket-turbo-cache`
+   and paste it. `--cwd ..` keeps Wrangler outside the frontend Pages project.
 3. Run `gh secret set TURBO_TOKEN --repo DahliaWitt/braket-tickets` and paste
    the same value.
 4. Check it with the `curl` commands in

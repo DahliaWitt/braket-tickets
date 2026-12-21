@@ -11,9 +11,8 @@
  *   pnpm test:e2e -- --debug              # open Playwright inspector
  *   pnpm test:e2e -- e2e/auth.e2e-spec.ts # run a specific file
  *
- * E2E_GREP narrows the run to the reduced PR tier (see e2eTierPlaywrightArgs).
- * CI sets it from `scripts/run-affected-e2e.ts --check-only`, and turbo.json
- * hashes it so a reduced run never replays as a full one.
+ * E2E_GREP selects the reduced PR tier. E2E_SHARD splits full CI runs.
+ * turbo.json hashes both so each selection replays only its own results.
  */
 
 import {spawnSync} from 'child_process';
@@ -52,6 +51,7 @@ const passthroughArgs = [
     process.env['E2E_GREP'],
     // Mirrors `chromiumOnly` in frontend/playwright.config.ts.
     Boolean(process.env['CI'] || process.env['ALL_BROWSERS']),
+    process.env['E2E_SHARD'],
   ),
   ...rawArgs.filter((a) => a !== '--build' && a !== '--debug' && a !== '--'),
 ];
