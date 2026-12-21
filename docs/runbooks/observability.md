@@ -189,6 +189,8 @@ export default query({
 
 The direct stream sends console output straight to Axiom. [Better Auth](../../backend/convex/lib/better_auth.ts) routes warnings and errors through the [shared sanitizer](../../shared/log-sanitizer.mjs) before logging them. Other libraries can still write directly to the console. Keep personal data and secrets out of log messages and exception text.
 
+Keep Better Auth's `logger.level` unset. Version 1.7.30 defaults to `warn`, but setting it explicitly also enables a global HTTP error logger that can expose request headers. If malformed JSON or unsupported content types trigger production error alerts, run `pnpm test:convex convex/auth/better_auth_router.test.ts` to check the 400 and 415 responses.
+
 ## Restore frontend error reporting
 
 **Symptom:** Production users reporting frontend errors but Sentry shows no matching issues.
