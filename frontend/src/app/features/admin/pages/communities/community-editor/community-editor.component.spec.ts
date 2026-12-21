@@ -312,6 +312,40 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.canPublishCommunity()).toBe(true);
   });
 
+  it('leaves unchanged questions out of the update so an older question cannot block a rename', async () => {
+    // A checkbox question saved before options were required. Sending it back
+    // unchanged would fail the backend's question check.
+    communitiesServiceMock.getAdmin.mockResolvedValueOnce({
+      _id: 'org_123',
+      _creationTime: Date.now(),
+      name: 'Loaded Community',
+      slug: 'loaded-community',
+      status: 'published',
+      vettingQuestions: [
+        {
+          id: 'q1',
+          question: 'Which nights?',
+          type: 'checkbox',
+          required: true,
+        },
+      ],
+      organizerPaymentReady: true,
+      isPlatformOrganizer: true,
+    });
+
+    fixture.componentRef.setInput('id', 'org_123');
+    await fixture.whenStable();
+    component.communityModel.update((m) => ({...m, name: 'Renamed Community'}));
+    await component.onSubmit();
+
+    expect(communitiesServiceMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed Community',
+        vettingQuestions: undefined,
+      }),
+    );
+  });
+
   it('BRA-422: platform organizer toggle immediately unblocks publish', async () => {
     component.communityId.set('org_123' as Id<'organizers'>);
     component.communityModel.set({
