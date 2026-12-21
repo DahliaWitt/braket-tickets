@@ -162,6 +162,8 @@ Event visibility is enforced centrally by `backend/convex/lib/access.ts`. Do not
 | `public_viewable` | anonymous users can view         | vetted users only                |
 | `public`          | anonymous users can view         | no vetting required              |
 
+A ticket tier can narrow a `public` event but never widen any event. A tier with `visibility: 'public_viewable'` sells only to vetted users (the same trust ladder as a private event; guests never qualify), and opening an order for it fails with `TIER_VETTED_ONLY` for anyone else. Such an order records the vetted source (`direct` or `shared`) in `ticket_orders.trustSource`, not `open_access`. See `canPurchaseTicketTier` in [`backend/convex/lib/access/purchase.ts`](../../backend/convex/lib/access/purchase.ts).
+
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
 
 ## Explain why a user still cannot access a trusted community

@@ -1181,6 +1181,89 @@ describe('stopping and resuming sales of a tier', () => {
   });
 });
 
+describe('vetted-only tiers on a public event', () => {
+  it('sells the tier only to vetted buyers and records why they were let in', async () => {
+    const t = convexTest();
+    const {eventId} = await seedTieredEvent(t, {resaleEnabled: true});
+    const organizerId = await t.run(
+      async (ctx) => (await ctx.db.get('events', eventId))!.organizerId,
+    );
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Vetted Tier Admin',
+      email: 'vetted-tier-admin@example.com',
+      isRootAdmin: true,
+    });
+    // Narrowed through the organizer save path, as the editor will do it.
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.update, {
+        id: eventId,
+        ticketTiers: [
+          ticketTiers[0],
+          {...ticketTiers[1], visibility: 'public_viewable'},
+        ],
+      });
+
+    const unvettedId = await createUser(t, 'Unvetted Buyer');
+    const memberId = await createUser(t, 'Member Buyer');
+    await t.mutation(api.testing.users.makeUserVetted, {
+      userId: memberId,
+      organizerId,
+    });
+    const guestToken = 'vetted-tier-guest-token';
+    await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+      email: 'vetted-tier-guest@example.com',
+      clientKey: 'vetted-tier-guest-client',
+      sessionToken: guestToken,
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      lastActiveAt: Date.now(),
+    });
+
+    const unvettedBuyers = {
+      'signed-in user': (tier: string, totalAmount: number) =>
+        openOrder(t, unvettedId, {eventId, tier, quantity: 1, totalAmount}),
+      guest: (tier: string, totalAmount: number) =>
+        t.mutation(api.orders.core.openForGuest, {
+          sessionToken: guestToken,
+          eventId,
+          tier,
+          quantity: 1,
+          totalAmount,
+          termsAccepted: true,
+        }),
+    };
+    for (const [buyer, open] of Object.entries(unvettedBuyers)) {
+      await expect(open(GENERAL, 2500), buyer).rejects.toThrow(
+        'TIER_VETTED_ONLY',
+      );
+      await expect(open(EARLY, 1500), buyer).resolves.toMatchObject({
+        orderId: expect.any(String),
+      });
+    }
+    // Refused before any listing lookup, so no listing is needed.
+    await expect(
+      t
+        .withIdentity({subject: unvettedId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: GENERAL,
+          totalAmount: 2500,
+        }),
+    ).rejects.toThrow('TIER_VETTED_ONLY');
+
+    const memberOrder = await openOrder(t, memberId, {
+      eventId,
+      tier: GENERAL,
+      quantity: 1,
+      totalAmount: 2500,
+    });
+    const stored = await t.run(async (ctx) =>
+      ctx.db.get('ticket_orders', memberOrder.orderId),
+    );
+    expect(stored?.trustSource).toBe('direct');
+  });
+});
+
 describe('resale holds when the organizer resumes primary sales', () => {
   // Early Bird sells out to the seller, General is stopped, so resale opens.
   // The buyer then holds the seller's listing before General is resumed.
