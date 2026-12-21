@@ -187,6 +187,16 @@ export function areAllTicketTierSalesStopped(
   return tiers.length > 0 && tiers.every((tier) => tier.salesStopped === true);
 }
 
+/**
+ * True when any tier is vetted only, stopped or not. On a `public` event
+ * that makes resale vetted only on every tier.
+ */
+export function hasVettedOnlyTier(
+  tiers: ReadonlyArray<Pick<EventTicketTier, 'visibility'>>,
+): boolean {
+  return tiers.some((tier) => tier.visibility !== undefined);
+}
+
 const UNKNOWN_TIER_NAME = 'Ticket';
 
 /**

@@ -1,6 +1,9 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
-import type {EventTicketTier} from '@shared/domain/ticket-tier';
+import {
+  hasVettedOnlyTier,
+  type EventTicketTier,
+} from '@shared/domain/ticket-tier';
 import type {CallerIdentity} from '../caller_identity';
 import {
   authzUserId,
@@ -181,9 +184,7 @@ export async function canPurchaseResaleForUser(
 ): Promise<PurchaseAccess> {
   if (
     !eventAccess.allowed ||
-    !resolveEventTicketTiers(event).some(
-      (tier) => tier.visibility !== undefined,
-    )
+    !hasVettedOnlyTier(resolveEventTicketTiers(event))
   ) {
     return eventAccess;
   }

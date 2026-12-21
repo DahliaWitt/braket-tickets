@@ -25,6 +25,11 @@
       <p class="font-mono text-xs text-muted-foreground">
         Control whether ticket holders can list their tickets for resale.
       </p>
+      @if (resaleVettedOnly()) {
+        <p class="font-mono text-xs text-muted-foreground">
+          Resale on this event is for vetted members only.
+        </p>
+      }
 
       <div class="rounded-lg border border-border/60 bg-muted/40 px-4 py-3">
         <z-switch

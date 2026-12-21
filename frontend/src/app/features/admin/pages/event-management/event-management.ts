@@ -57,7 +57,11 @@ import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {toast} from 'ngx-sonner';
 import {EventDatePipe} from '@/utils/event-date.pipe';
-import {areAllTicketTierSalesStopped} from '@shared/domain/ticket-tier';
+import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
+import {
+  areAllTicketTierSalesStopped,
+  hasVettedOnlyTier,
+} from '@shared/domain/ticket-tier';
 
 const TIER_PRICING_STATS_ERROR_MESSAGE =
   'Pricing cards are temporarily unavailable. Try refreshing the page.';
@@ -561,6 +565,18 @@ export class EventManagement {
   readonly resaleEnabled = computed(
     () => this.summary()?.event?.resaleEnabled ?? false,
   );
+
+  /**
+   * Resale is for vetted members only: the server's rule for a `public` event
+   * with a vetted-only tier (`canPurchaseResaleForUser`).
+   */
+  readonly resaleVettedOnly = computed(() => {
+    const event = this.summary()?.event;
+    return (
+      event?.visibility === EVENT_VISIBILITY.PUBLIC &&
+      hasVettedOnlyTier(event.ticketTiers)
+    );
+  });
 
   /** Current resale fee percentage */
   readonly resaleFeePct = computed(
