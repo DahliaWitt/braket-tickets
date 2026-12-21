@@ -129,21 +129,19 @@ async function insertEmailFailures(
 
 /**
  * Run the check for every invariant, as the crons do, and return the message
- * of each error thrown. Each throw is one Sentry event.
+ * of each `[ERROR][ops-health]` line logged. A run that throws fails the test:
+ * a throw would also reach Sentry.
  */
 async function runSweep(t: T): Promise<string[]> {
-  const thrown: string[] = [];
   for (const invariant of OPS_INVARIANT_NAMES) {
-    try {
-      await t.mutation(internal.monitoring.ops_health.checkOpsInvariant, {
-        invariant,
-      });
-    } catch (error) {
-      thrown.push(error instanceof Error ? error.message : String(error));
-    }
+    await t.mutation(internal.monitoring.ops_health.checkOpsInvariant, {
+      invariant,
+    });
   }
-  return thrown;
+  return Object.keys(opsHealthLogs(errorSpy));
 }
+
+let errorSpy: MockInstance<typeof console.error>;
 
 /** Arguments of each `[ERROR][ops-health]` log line, keyed by its message. */
 function opsHealthLogs(
@@ -157,8 +155,6 @@ function opsHealthLogs(
 }
 
 describe('checkOpsInvariant', () => {
-  let errorSpy: MockInstance<typeof console.error>;
-
   beforeEach(() => {
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -167,7 +163,7 @@ describe('checkOpsInvariant', () => {
     errorSpy.mockRestore();
   });
 
-  it('throws and logs nothing when every invariant holds near its threshold', async () => {
+  it('logs nothing when every invariant holds near its threshold', async () => {
     const t = convexTest();
     const now = Date.now();
     const orderId = await seedOpenOrder(t);
@@ -206,7 +202,7 @@ describe('checkOpsInvariant', () => {
     expect(opsHealthLogs(errorSpy)).toEqual({});
   });
 
-  it('throws for a webhook claim that failed since the last sweep', async () => {
+  it('logs for a webhook claim that failed since the last sweep', async () => {
     const t = convexTest();
     const now = Date.now();
     await insertWebhookClaim(t, 'evt_failed', {
@@ -216,7 +212,7 @@ describe('checkOpsInvariant', () => {
     });
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: stripe_webhook_failed',
+      '[ERROR][ops-health] invariant breach: stripe_webhook_failed',
     ]);
     expect(opsHealthLogs(errorSpy)).toEqual({
       '[ERROR][ops-health] invariant breach: stripe_webhook_failed': {
@@ -227,7 +223,7 @@ describe('checkOpsInvariant', () => {
     });
   });
 
-  it('throws for a webhook claim pending past the alert age', async () => {
+  it('logs for a webhook claim pending past the alert age', async () => {
     const t = convexTest();
     await insertWebhookClaim(t, 'evt_stuck', {
       status: 'pending',
@@ -235,11 +231,11 @@ describe('checkOpsInvariant', () => {
     });
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: stripe_webhook_stuck_pending',
+      '[ERROR][ops-health] invariant breach: stripe_webhook_stuck_pending',
     ]);
   });
 
-  it('throws once for several open orders past expiry and logs the count', async () => {
+  it('logs once for several open orders past expiry with the count', async () => {
     const t = convexTest();
     const first = await seedOpenOrder(t, 'ops-buyer-1');
     const second = await seedOpenOrder(t, 'ops-buyer-2');
@@ -247,9 +243,8 @@ describe('checkOpsInvariant', () => {
     await setOrderExpiresAt(t, first, stale);
     await setOrderExpiresAt(t, second, stale);
 
-    // The message carries no count, so it is the same on every run.
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: order_stuck_open',
+      '[ERROR][ops-health] invariant breach: order_stuck_open',
     ]);
     expect(opsHealthLogs(errorSpy)).toEqual({
       '[ERROR][ops-health] invariant breach: order_stuck_open': {
@@ -260,22 +255,22 @@ describe('checkOpsInvariant', () => {
     });
   });
 
-  it('throws for refund confirmations that exhausted their retries', async () => {
+  it('logs for refund confirmations that exhausted their retries', async () => {
     const t = convexTest();
     const orderId = await seedOpenOrder(t);
     await insertRefundRetry(t, orderId, REFUND_CONFIRMATION_MAX_ATTEMPTS);
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: refund_confirmation_exhausted',
+      '[ERROR][ops-health] invariant breach: refund_confirmation_exhausted',
     ]);
   });
 
-  it('throws for email delivery failures at the threshold', async () => {
+  it('logs for email delivery failures at the threshold', async () => {
     const t = convexTest();
     await insertEmailFailures(t, EMAIL_FAILURE_THRESHOLD, 'ticket', Date.now());
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: email_delivery_failures',
+      '[ERROR][ops-health] invariant breach: email_delivery_failures',
     ]);
     expect(opsHealthLogs(errorSpy)).toMatchObject({
       '[ERROR][ops-health] invariant breach: email_delivery_failures': {
@@ -298,7 +293,7 @@ describe('checkOpsInvariant', () => {
     await insertEmailFailures(t, 600, 'broadcast', now - MINUTE_MS);
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: email_delivery_failures',
+      '[ERROR][ops-health] invariant breach: email_delivery_failures',
     ]);
     expect(opsHealthLogs(errorSpy)).toMatchObject({
       '[ERROR][ops-health] invariant breach: email_delivery_failures': {
@@ -308,7 +303,7 @@ describe('checkOpsInvariant', () => {
     });
   });
 
-  it('throws one error per invariant when two are broken at once', async () => {
+  it('logs one line per invariant when two are broken at once', async () => {
     const t = convexTest();
     const now = Date.now();
     await insertWebhookClaim(t, 'evt_failed', {
@@ -319,10 +314,6 @@ describe('checkOpsInvariant', () => {
     await insertEmailFailures(t, EMAIL_FAILURE_THRESHOLD, 'ticket', now);
 
     expect(await runSweep(t)).toEqual([
-      '[ops-health] invariant breach: stripe_webhook_failed',
-      '[ops-health] invariant breach: email_delivery_failures',
-    ]);
-    expect(Object.keys(opsHealthLogs(errorSpy))).toEqual([
       '[ERROR][ops-health] invariant breach: stripe_webhook_failed',
       '[ERROR][ops-health] invariant breach: email_delivery_failures',
     ]);

@@ -2,22 +2,20 @@ import {v} from 'convex/values';
 import {internalMutation} from '../_generated/server';
 import {logger} from '../lib/logger';
 import {opsInvariantNameValidator} from '../lib/validators/ops_health';
-import {
-  findOpsInvariantBreach,
-  opsInvariantBreachMessage,
-} from './_impl/invariants';
+import {findOpsInvariantBreach} from './_impl/invariants';
 
 /**
- * Check one business invariant and throw when it is broken. `crons.ts` runs
- * this once per invariant every 15 minutes.
+ * Check one business invariant and log an ERROR line when it is broken.
+ * `crons.ts` runs this once per invariant every 15 minutes, so a check that
+ * fails to run does not stop the others.
  *
- * The throw is the alert: Convex's exception reporting sends thrown errors to
- * Sentry and nothing else. One invariant per run, because a run can throw
- * only once and one breach must not hide another. Counts and the runbook link
- * go in the log line, which shares the failed run's request id.
+ * The log line is the alert: Convex streams it to Axiom, whose production
+ * errors monitor emails on any ERROR line. It does not throw. A thrown error
+ * would reach Sentry on every run while the breach stands, about 2,900 events
+ * a month per standing breach, which the free Sentry plan's 5,000 error cap
+ * cannot absorb.
  *
- * A mutation only because crons cannot call queries; it writes nothing, so
- * the rollback on throw loses nothing.
+ * A mutation only because crons cannot call queries; it writes nothing.
  */
 export const checkOpsInvariant = internalMutation({
   args: {invariant: opsInvariantNameValidator},
@@ -30,6 +28,6 @@ export const checkOpsInvariant = internalMutation({
       capped: breach.capped,
       runbook: breach.runbook,
     });
-    throw new Error(opsInvariantBreachMessage(invariant));
+    return null;
   },
 });
