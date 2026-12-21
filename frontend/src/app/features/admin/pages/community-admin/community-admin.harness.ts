@@ -7,6 +7,7 @@ import {BraDialogHarness} from '@ui/components/composites/dialog/dialog.componen
 import {ZardButtonComponentHarness} from '@ui/components/primitives/button/button.component.harness';
 import {ZardInputHarness} from '@ui/components/primitives/input/input.harness';
 import {CommunitySelectorHarness} from '@/features/admin/components/community-selector/community-selector.harness';
+import {BraCommunityAvatarHarness} from '@ui/components/primitives/community-avatar/community-avatar.harness';
 import {AuditLogTableHarness} from '../../components/audit-log-table/audit-log-table.harness';
 
 export class CommunityAdminHarness extends ComponentHarness {
@@ -52,9 +53,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   );
   private getOverrideBannerEl = this.locatorForOptional(
     '[data-testid="admin-override-banner"]',
-  );
-  private getCommunityLogoEl = this.locatorForOptional(
-    '[data-testid="community-logo"]',
   );
   private getSkeletonsAll = this.locatorForAll('z-skeleton');
 
@@ -181,23 +179,17 @@ export class CommunityAdminHarness extends ComponentHarness {
     return (await this.getOverrideBannerEl()) !== null;
   }
 
-  /** Returns true when the community logo image is visible. */
-  async hasCommunityLogo(): Promise<boolean> {
-    return (await this.getCommunityLogoEl()) !== null;
-  }
+  readonly getHeaderAvatar = this.locatorForOptional(
+    BraCommunityAvatarHarness.with({
+      ancestor: '[data-testid="dashboard-custom-header"]',
+    }),
+  );
 
   /** Returns the community admin custom header text, or null if not present. */
   async getCustomHeaderText(): Promise<string | null> {
     const el = await this.getCustomHeaderEl();
     if (!el) return null;
     return (await el.text()).trim();
-  }
-
-  /** Returns true when the community logo image lazy-loads. */
-  async communityLogoLazyLoads(): Promise<boolean> {
-    const logo = await this.getCommunityLogoEl();
-    if (!logo) return false;
-    return (await logo.getAttribute('loading')) === 'lazy';
   }
 
   private getMagicLinksInfoEl = this.locatorForOptional(
