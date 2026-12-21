@@ -64,6 +64,34 @@ describe('isNonRetryableReadError', () => {
     expect(isNonRetryableReadError(error)).toBe(true);
   });
 
+  // Production redacts the message to "Server Error"; only `data` keeps the
+  // structured code (see createHybridErrorStacktrace in the convex client).
+  function prodConvexError(data: unknown): ConvexError<string> {
+    const error = new ConvexError(
+      '[CONVEX A(events/management:getManagementSummary)] [Request ID: abc] Server Error\n  Called by client',
+    );
+    Reflect.set(error, 'data', data);
+    return error;
+  }
+
+  it.each(['FORBIDDEN', 'NOT_FOUND'])(
+    'treats a production-redacted ConvexError with code %s as non-retryable',
+    (code) => {
+      expect(
+        isNonRetryableReadError(
+          prodConvexError({code, message: 'Unauthorized'}),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    prodConvexError({code: 'UNAUTHENTICATED', message: 'Unauthenticated'}),
+    prodConvexError(undefined),
+  ])('keeps other production-redacted ConvexErrors retryable', (error) => {
+    expect(isNonRetryableReadError(error)).toBe(false);
+  });
+
   it.each([
     new Error('Function execution timed out'),
     new Error('Failed to fetch'),
