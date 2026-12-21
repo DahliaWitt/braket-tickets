@@ -287,6 +287,14 @@ export class EventEditorHarness extends ComponentHarness {
     '[data-testid="event-save-error"]',
   );
 
+  private getCommunityDraftNotice = this.locatorForOptional(
+    '[data-testid="community-draft-notice"]',
+  );
+
+  private getCommunityDraftSettingsLink = this.locatorForOptional(
+    '[data-testid="community-draft-settings-link"]',
+  );
+
   async setTitle(value: string) {
     await this.openSection('details');
     const input = await this.getTitleInput();
@@ -665,5 +673,15 @@ export class EventEditorHarness extends ComponentHarness {
   async getSubmitErrorText() {
     const error = await this.getSubmitError();
     return error ? (await error.text()).trim() : null;
+  }
+
+  async getCommunityDraftNoticeText(): Promise<string | null> {
+    const notice = await this.getCommunityDraftNotice();
+    return notice ? (await notice.text()).replace(/\s+/g, ' ').trim() : null;
+  }
+
+  async getCommunityDraftSettingsHref(): Promise<string | null> {
+    const link = await this.getCommunityDraftSettingsLink();
+    return link ? link.getAttribute('href') : null;
   }
 }
