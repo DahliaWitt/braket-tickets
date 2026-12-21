@@ -7,6 +7,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -140,6 +141,12 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly isResolvingCommunityParam = signal(false);
   readonly hasLoadError = computed(
     () => this.communityCtx.hasError() || this.lookupError(),
+  );
+
+  protected readonly showLoading = computed(
+    () =>
+      !this.hasLoadError() &&
+      (this.communityCtx.isLoading() || this.isResolvingCommunityParam()),
   );
 
   private readonly communityQueries = injectQueries(
@@ -358,6 +365,40 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     }
     return 'pending';
   });
+
+  // Keep the existing form mounted while Convex rechecks access. A different
+  // user or community always gets a fresh component, including its file input.
+  protected readonly settingsViews = linkedSignal<
+    string | null,
+    {userId: string; communityId: Id<'organizers'>}[]
+  >({
+    source: () =>
+      this.activeTab() === 'settings' ? this.auth.sessionUserId() : null,
+    computation: (userId, previous) => {
+      if (
+        !userId ||
+        this.isResolvingCommunityParam() ||
+        this.lookupError() ||
+        this.unresolvedCommunitySlug()
+      )
+        return [];
+      const current = previous?.value[0];
+      const communityId = this.communityCtx.selectedCommunityId();
+      if (
+        current?.userId === userId &&
+        (current.communityId === communityId ||
+          this.communityCtx.isLoading() ||
+          this.communityCtx.authFailed())
+      ) {
+        return [current];
+      }
+      return communityId ? [{userId, communityId}] : [];
+    },
+  });
+
+  protected retryConvexAuth(): void {
+    this.auth.retryConvexAuth();
+  }
 
   isDirty(): boolean {
     return (

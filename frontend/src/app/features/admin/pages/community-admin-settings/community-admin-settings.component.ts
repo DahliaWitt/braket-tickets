@@ -175,7 +175,9 @@ export class CommunityAdminSettingsComponent {
   /** Combined dirty state — used by the navigation guard */
   readonly isDirty = computed(
     () =>
-      this.organizer() !== null &&
+      (this.organizer() !== null ||
+        this.communityCtx.selectedCommunityId() === null ||
+        this.isLoading()) &&
       !this.organizerLoadError() &&
       (this.profileDirty() || this.vettingDirty()),
   );

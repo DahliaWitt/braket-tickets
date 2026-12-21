@@ -1,4 +1,4 @@
-import {InjectionToken, inject, type Signal} from '@angular/core';
+import {InjectionToken, computed, inject, type Signal} from '@angular/core';
 import {injectAuth} from 'convex-angular';
 
 /**
@@ -25,6 +25,18 @@ export const CONVEX_AUTH_READY = new InjectionToken<Signal<boolean>>(
   {
     providedIn: 'root',
     factory: () => injectAuth().isAuthenticated,
+  },
+);
+
+/** A settled handshake without an accepted token. A pending handshake can still succeed. */
+export const CONVEX_AUTH_FAILED = new InjectionToken<Signal<boolean>>(
+  'CONVEX_AUTH_FAILED',
+  {
+    providedIn: 'root',
+    factory: () => {
+      const auth = injectAuth();
+      return computed(() => auth.status() === 'unauthenticated');
+    },
   },
 );
 

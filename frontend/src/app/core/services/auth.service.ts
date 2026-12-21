@@ -98,7 +98,7 @@ export interface SocialAuthCompletionState {
 }
 
 interface BetterAuthSession {
-  user: {email: string; name?: string; image?: string | null};
+  user: {id?: string; email: string; name?: string; image?: string | null};
   session?: {id?: string | null} | null;
 }
 
@@ -246,6 +246,13 @@ export class AuthService implements ConvexAuthProvider {
    * Derived from Better Auth session state.
    */
   readonly isAuthenticated = computed(() => this.session() !== null);
+
+  /** Stable while a token refresh temporarily disconnects the Convex profile. */
+  readonly sessionUserId = computed(() => this.session()?.user.id ?? null);
+
+  retryConvexAuth(): void {
+    this.notifyConvexAuthChanged();
+  }
 
   /** Authenticated user's email, preferring the synced app user record over the session snapshot. */
   readonly email = computed(
