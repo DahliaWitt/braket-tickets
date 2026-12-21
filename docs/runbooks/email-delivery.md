@@ -383,4 +383,4 @@ dig TXT _dmarc.braket.gay
 
 ## Resale availability alerts
 
-Each batch of 50 subscribers rechecks the listing that triggered the alert. The ticket must still be sellable and the event must be sold out, published, accepting payments and open for resale purchases. The seller, buyers at their ticket limit and subscribers whose own reservation makes primary tickets available to them skip this alert without using the one-hour cooldown. Jobs queued before listing IDs were recorded skip delivery.
+Each batch of 50 subscribers rechecks the listing that triggered the alert. The ticket must still be sellable and the event must be sold out, published, accepting payments and open for resale purchases. The job removes subscriptions for deleted accounts and people who lost purchase access. The seller, buyers at their ticket limit and subscribers whose own reservation makes primary tickets available to them skip this alert without using the one-hour cooldown. Jobs queued before listing IDs were recorded skip delivery.

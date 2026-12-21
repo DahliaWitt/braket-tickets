@@ -1,5 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {createAutoDrainConvexTest} from '../../setup.testing';
+import {
+  createAutoDrainConvexTest,
+  finishAllScheduledFunctions,
+} from '../../setup.testing';
 import {api, internal} from '../../_generated/api';
 import type {Id} from '../../_generated/dataModel';
 import {addMember} from '../authz';
@@ -76,6 +79,42 @@ async function setupSoldOutEventWithSubscriber(options: {
 }
 
 describe('notifySubscribersForListedTicketState', () => {
+  it('continues past the first 50 subscribers when a deleted user is removed', async () => {
+    const {t, eventId, sellerId, subscriberId, listingId} =
+      await setupSoldOutEventWithSubscriber({
+        subscriptionEmail: 'deleted@example.com',
+        userEmail: 'deleted@example.com',
+      });
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Simulate an orphaned subscription after account deletion.
+    await t.run((ctx) => ctx.db.delete('users', subscriberId));
+    for (let i = 0; i < 50; i++) {
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: `Buyer ${i}`,
+        email: `buyer-${i}@example.com`,
+      });
+      await t
+        .withIdentity({subject: userId})
+        .mutation(api.resale.listings.subscribeToResaleNotifications, {
+          eventId,
+        });
+    }
+
+    const count = await t.mutation(
+      internal.resale.listings.notifySubscribersForListedTicket,
+      {eventId, sellerId, listingId},
+    );
+    expect(count).toBe(49);
+    await finishAllScheduledFunctions(t);
+    const remaining = await t.run((ctx) =>
+      ctx.db
+        .query('resale_notifications')
+        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .take(51),
+    );
+    expect(remaining).toHaveLength(50);
+    expect(remaining.every((row) => row.notifiedAt !== undefined)).toBe(true);
+  });
+
   it('skips a cancelled listing even if the same seller lists another ticket', async () => {
     const {t, eventId, sellerId, listingId, subscriptionId} =
       await setupSoldOutEventWithSubscriber({

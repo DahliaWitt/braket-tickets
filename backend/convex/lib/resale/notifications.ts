@@ -75,10 +75,9 @@ export async function notifySubscribersForListedTicketState(
       {...args, cursor: batch.continueCursor},
     );
   }
-  const subscribers = batch.page;
 
   const notifiedAt = Date.now();
-  const eligibleSubscribers = subscribers.filter(
+  const eligibleSubscribers = batch.page.filter(
     (subscription) =>
       subscription.notifiedAt === undefined ||
       notifiedAt - subscription.notifiedAt >= NOTIFICATION_COOLDOWN_MS,
@@ -103,7 +102,8 @@ export async function notifySubscribersForListedTicketState(
         subscription.userId,
         event,
       );
-      if (!access.allowed) {
+      const user = await ctx.db.get('users', subscription.userId);
+      if (!user || !access.allowed) {
         await ctx.db.delete('resale_notifications', subscription._id);
         return 0;
       }
@@ -127,9 +127,7 @@ export async function notifySubscribersForListedTicketState(
       )
         return 0;
 
-      const user = await ctx.db.get('users', subscription.userId);
-      if (!user) return 0;
-      const canonicalEmail = user?.email?.trim();
+      const canonicalEmail = user.email?.trim();
       const deliveryEmail = canonicalEmail || subscription.email;
 
       await enqueueEmailDelivery(

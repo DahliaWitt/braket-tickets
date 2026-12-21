@@ -444,7 +444,7 @@ describe("events.getAvailability counts the caller's own open orders as released
     expect(afterExpiry?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
   });
 
-  it('matches the oldest eligible ticket past other tiers without disturbing queue order', async () => {
+  async function seedQueue() {
     const t = convexTest(true);
     const eventId = await seedCappedEvent(t, {resaleEnabled: true});
     const seller = await createUser(t, 'Queue seller');
@@ -457,16 +457,51 @@ describe("events.getAvailability counts the caller's own open orders as released
         tier,
         trustSource: 'open_access',
       });
-    const list = async (tier: string) =>
+    const list = (ticketId: Id<'tickets'>) =>
       t.mutation(api.testing.resale.seedResaleListing, {
         eventId,
         sellerId: seller,
-        ticketId: await seedTicket(tier),
+        ticketId,
         status: 'listed',
       });
-    const first = await list(TIER_B);
-    for (let i = 1; i < 50; i++) await list(TIER_B);
-    const oldest = await list(TIER_A);
+    return {t, eventId, seller, buyer, seedTicket, list};
+  }
+
+  it('stops availability and checkout at 200 skipped listings per tier', async () => {
+    const {t, eventId, seller, buyer, seedTicket, list} = await seedQueue();
+    // Reuse one ticket to simulate a queue of stale listings.
+    const ticketId = await seedTicket(TIER_A);
+    const listingId = await list(ticketId);
+    for (let i = 1; i < 200; i++) await list(ticketId);
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId,
+      status: 'refunded',
+    });
+    await list(await seedTicket(TIER_A));
+
+    const tiers = async () =>
+      (await availabilityAs(t, eventId, {userId: buyer}))?.resaleTierIds;
+    const reserve = () =>
+      t.withIdentity({subject: buyer}).mutation(api.orders.core.openResale, {
+        eventId,
+        tier: TIER_A,
+        totalAmount: 1500,
+      });
+    expect(await tiers()).toEqual([]);
+    await expect(reserve()).rejects.toThrow('No resale tickets are available');
+
+    await t
+      .withIdentity({subject: seller})
+      .mutation(api.resale.listings.cancelResaleListing, {listingId});
+    expect(await tiers()).toEqual([TIER_A]);
+    await reserve();
+  });
+
+  it('matches the oldest eligible ticket past other tiers without disturbing queue order', async () => {
+    const {t, eventId, seller, buyer, seedTicket, list} = await seedQueue();
+    const first = await list(await seedTicket(TIER_B));
+    for (let i = 1; i < 50; i++) await list(await seedTicket(TIER_B));
+    const oldest = await list(await seedTicket(TIER_A));
     const newer = await t
       .withIdentity({subject: seller})
       .mutation(api.resale.listings.listTicketForResale, {
