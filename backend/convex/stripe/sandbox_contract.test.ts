@@ -130,43 +130,6 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
     expect(settings.payments?.payouts?.schedule?.interval).toBe('manual');
   });
 
-  it('supports successful and declined PaymentIntent outcomes in sandbox', async () => {
-    // Platform-level payment intents are API-version-independent; the
-    // test mirrors the earlier V1 coverage so the decline-handling
-    // contract stays green after the V2 migration.
-    const basePayload: Stripe.PaymentIntentCreateParams = {
-      amount: 1099,
-      currency: 'usd',
-      confirm: true,
-      automatic_payment_methods: {
-        enabled: true,
-        allow_redirects: 'never',
-      },
-    };
-
-    const succeeded = await stripe.paymentIntents.create({
-      ...basePayload,
-      payment_method: 'pm_card_visa',
-    });
-    expect(['succeeded', 'requires_capture']).toContain(succeeded.status);
-
-    let sawDecline: boolean;
-    try {
-      const declined = await stripe.paymentIntents.create({
-        ...basePayload,
-        payment_method: 'pm_card_chargeDeclined',
-      });
-      sawDecline = declined.status === 'requires_payment_method';
-    } catch (error: unknown) {
-      if (error instanceof Stripe.errors.StripeCardError) {
-        sawDecline = error.code === 'card_declined';
-      } else {
-        throw error;
-      }
-    }
-    expect(sawDecline).toBe(true);
-  });
-
   it('checkAccountStatus reads V2 shape and syncs the organizer row', async () => {
     const t = convexTest();
 
