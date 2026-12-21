@@ -17,46 +17,71 @@ import {
 type QueryableDb = Pick<QueryCtx['db'], 'query'>;
 type ReopenableDb = Pick<MutationCtx['db'], 'patch' | 'get'>;
 
-/**
- * How many `listed` listings, oldest first, a resale checkout looks through
- * for one it can sell. Anything that reports which resale tickets a buyer can
- * get reads the same window, so it never promises a ticket checkout misses.
- */
-export const RESALE_LISTING_SCAN_LIMIT = 50;
+type ResaleDb = Pick<QueryCtx['db'], 'query' | 'get'>;
 
-/**
- * Whether a `listed` listing's ticket can still be sold on resale: it exists,
- * belongs to the event and to the seller, and is still valid.
- */
-export function isSellableResaleTicket(
-  listing: Pick<Doc<'resale_listings'>, 'eventId' | 'sellerId'>,
-  sellerTicket: Doc<'tickets'> | null,
-): sellerTicket is Doc<'tickets'> {
-  return (
-    sellerTicket !== null &&
-    sellerTicket.eventId === listing.eventId &&
-    sellerTicket.userId === listing.sellerId &&
-    isValidTicketStatus(sellerTicket.status)
-  );
+export async function sellableListingTicket(
+  db: Pick<ResaleDb, 'get'>,
+  listing: Doc<'resale_listings'>,
+  payableTiers: ReadonlySet<string>,
+) {
+  if (listing.status !== 'listed') return null;
+  const ticket = await db.get('tickets', listing.ticketId);
+  return ticket &&
+    ticket.eventId === listing.eventId &&
+    ticket.userId === listing.sellerId &&
+    isValidTicketStatus(ticket.status) &&
+    (listing.tier === undefined || listing.tier === ticket.tier) &&
+    payableTiers.has(ticket.tier)
+    ? ticket
+    : null;
 }
 
-export async function findFirstListedResaleForBuyer(
-  db: QueryableDb,
+/** The undefined index range holds tickets listed before we stored the tier. */
+export async function* eligibleResaleListings(
+  db: ResaleDb,
   eventId: Id<'events'>,
   buyerId: Id<'users'>,
-): Promise<Doc<'resale_listings'> | null> {
-  for await (const listing of db
+  payableTiers: ReadonlySet<string>,
+  tier: string | undefined,
+) {
+  const rows = db
     .query('resale_listings')
-    .withIndex('by_event_status', (q) =>
-      q.eq('eventId', eventId).eq('status', 'listed'),
-    )
-    .order('asc')) {
-    if (listing.sellerId !== buyerId) {
-      return listing;
-    }
+    .withIndex('by_event_status_tier', (q) =>
+      q.eq('eventId', eventId).eq('status', 'listed').eq('tier', tier),
+    );
+  for await (const listing of rows) {
+    if (listing.sellerId === buyerId) continue;
+    const sellerTicket = await sellableListingTicket(db, listing, payableTiers);
+    if (sellerTicket) yield {listing, sellerTicket};
   }
+}
 
-  return null;
+export async function findEligibleResaleListing(
+  db: ResaleDb,
+  args: {eventId: Id<'events'>; buyerUserId: Id<'users'>; tier: string},
+) {
+  // Pricing has already been validated for the requested tier. Compare the
+  // first eligible row in each range without disturbing skipped listings.
+  const first = async (tier: string | undefined) => {
+    const matches = eligibleResaleListings(
+      db,
+      args.eventId,
+      args.buyerUserId,
+      new Set([args.tier]),
+      tier,
+    );
+    const result = await matches.next();
+    return result.done ? null : result.value;
+  };
+  const [legacy, current] = await Promise.all([
+    first(undefined),
+    first(args.tier),
+  ]);
+  if (!legacy) return current;
+  return !current ||
+    legacy.listing._creationTime <= current.listing._creationTime
+    ? legacy
+    : current;
 }
 
 export async function areAllOrderTicketsRefunded(

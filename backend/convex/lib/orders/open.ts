@@ -19,10 +19,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
-import {
-  isSellableResaleTicket,
-  RESALE_LISTING_SCAN_LIMIT,
-} from '../resale/helpers';
+import {findEligibleResaleListing} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
   assertPositiveInteger,
@@ -277,45 +274,6 @@ async function requirePrimaryPurchaseAccessForOrder(
     trustViaOrganizerId:
       access.source === 'shared' ? access.viaOrganizerId : undefined,
   };
-}
-
-async function findEligibleResaleListing(
-  db: MutationCtx['db'],
-  args: {
-    eventId: Id<'events'>;
-    buyerUserId: Id<'users'>;
-    tier: TicketTierId;
-  },
-): Promise<{
-  listing: Doc<'resale_listings'>;
-  sellerTicket: Doc<'tickets'>;
-} | null> {
-  // Bound the scan to the shared candidate window. If none match, the caller
-  // throws `LISTING_UNAVAILABLE` instead of iterating unbounded history.
-  const listings = await db
-    .query('resale_listings')
-    .withIndex('by_event_status', (q) =>
-      q.eq('eventId', args.eventId).eq('status', 'listed'),
-    )
-    .take(RESALE_LISTING_SCAN_LIMIT);
-
-  for (const listing of listings) {
-    if (listing.sellerId === args.buyerUserId) {
-      continue;
-    }
-
-    const sellerTicket = await db.get('tickets', listing.ticketId);
-    if (!isSellableResaleTicket(listing, sellerTicket)) {
-      continue;
-    }
-    if (sellerTicket.tier !== args.tier) {
-      continue;
-    }
-
-    return {listing, sellerTicket};
-  }
-
-  return null;
 }
 
 /**

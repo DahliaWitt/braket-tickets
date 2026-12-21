@@ -1542,6 +1542,7 @@ export declare const api: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>;
           resaleMetrics: {
             activeListings: number;
@@ -2384,6 +2385,7 @@ export declare const api: {
           sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
           status: "listed" | "pending" | "completed" | "cancelled";
           ticketId: Id<"tickets">;
+          tier?: string;
         }>
       >;
       getMyResaleListingsBatch: FunctionReference<
@@ -2412,6 +2414,7 @@ export declare const api: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>
         >
       >;
@@ -4892,6 +4895,7 @@ export declare const internal: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>;
           resaleMetrics: {
             activeListings: number;

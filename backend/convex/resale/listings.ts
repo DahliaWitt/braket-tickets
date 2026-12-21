@@ -127,6 +127,7 @@ export const listTicketForResale = mutation({
       ticketId: args.ticketId,
       eventId: ticket.eventId,
       sellerId: userId,
+      tier: ticket.tier,
       ...buildNewListingStatusFields(),
     });
 

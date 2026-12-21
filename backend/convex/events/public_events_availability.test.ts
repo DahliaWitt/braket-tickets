@@ -146,7 +146,7 @@ describe('events.getAvailability resaleTierIds', () => {
     const asBuyer = await t
       .withIdentity({subject: buyer})
       .query(api.events.public.getAvailability, {eventId, now: Date.now()});
-    expect(asBuyer?.resaleAvailable).toBe(3);
+    expect(asBuyer?.resaleAvailable).toBe(2);
     expect(asBuyer?.resaleTierIds).toEqual(['regular']);
 
     const asSeller = await t
@@ -196,6 +196,7 @@ describe('events.getAvailability resaleTierIds', () => {
       .withIdentity({subject: buyer})
       .query(api.events.public.getAvailability, {eventId, now: Date.now()});
     expect(withResale?.resaleTierIds).toEqual(['regular']);
+    expect(withResale?.resaleAvailable).toBe(1);
 
     await t.run(async (ctx) => {
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: toggle resaleEnabled off to verify resale queries are skipped.
@@ -441,6 +442,56 @@ describe("events.getAvailability counts the caller's own open orders as released
     );
     expect(afterExpiry?.isSoldOut).toBe(true);
     expect(afterExpiry?.tierRemaining).toEqual({[TIER_A]: 0, [TIER_B]: 0});
+  });
+
+  it('matches the oldest eligible ticket past 50 other listings and preserves their place', async () => {
+    const t = convexTest();
+    const eventId = await seedCappedEvent(t, {resaleEnabled: true});
+    const seller = await createUser(t, 'Queue seller');
+    const buyer = await createUser(t, 'Queue buyer');
+    const seedTicket = (tier: string) =>
+      t.mutation(api.testing.tickets.seedTicket, {
+        userId: seller,
+        eventId,
+        status: 'valid',
+        tier,
+        trustSource: 'open_access',
+      });
+    const list = async (tier: string) =>
+      t.mutation(api.testing.resale.seedResaleListing, {
+        eventId,
+        sellerId: seller,
+        ticketId: await seedTicket(tier),
+        status: 'listed',
+      });
+    const first = await list(TIER_B);
+    for (let i = 1; i < 50; i++) await list(TIER_B);
+    const oldest = await list(TIER_A);
+    const newer = await t
+      .withIdentity({subject: seller})
+      .mutation(api.resale.listings.listTicketForResale, {
+        ticketId: await seedTicket(TIER_A),
+      });
+    const availability = await availabilityAs(t, eventId, {userId: buyer});
+    expect(availability?.resaleTierIds).toContain(TIER_A);
+    expect(availability?.resaleAvailable).toBe(52);
+    await t
+      .withIdentity({subject: buyer})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: TIER_A,
+        totalAmount: 1500,
+      });
+    const states = await t.run(async (ctx) =>
+      Promise.all(
+        [first, oldest, newer].map((id) => ctx.db.get('resale_listings', id)),
+      ),
+    );
+    expect(states.map((row) => row?.status)).toEqual([
+      'listed',
+      'pending',
+      'listed',
+    ]);
   });
 
   it("counts the listing the buyer's own resale order holds as available to them", async () => {

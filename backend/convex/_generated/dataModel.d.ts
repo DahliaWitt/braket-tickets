@@ -1481,6 +1481,7 @@ export type DataModel = {
       sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
       status: "listed" | "pending" | "completed" | "cancelled";
       ticketId: Id<"tickets">;
+      tier?: string;
       _id: Id<"resale_listings">;
       _creationTime: number;
     };
@@ -1503,11 +1504,13 @@ export type DataModel = {
       | "sellerRefundNextRetryAt"
       | "sellerRefundState"
       | "status"
-      | "ticketId";
+      | "ticketId"
+      | "tier";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_event_status: ["eventId", "status", "_creationTime"];
+      by_event_status_tier: ["eventId", "status", "tier", "_creationTime"];
       by_seller_event: ["sellerId", "eventId", "_creationTime"];
       by_status: ["status", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];

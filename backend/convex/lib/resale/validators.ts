@@ -1,6 +1,7 @@
 import {v} from 'convex/values';
 import {
   resaleListingStatusValidator,
+  ticketTierIdValidator,
   sellerRefundStateValidator,
 } from '../../lib/validators/ticketing';
 
@@ -11,6 +12,7 @@ export const resaleListingFields = {
   eventId: v.id('events'),
   sellerId: v.id('users'),
   status: resaleListingStatusValidator,
+  tier: v.optional(ticketTierIdValidator),
   buyerId: v.optional(v.id('users')),
   pendingOrderId: v.optional(v.id('ticket_orders')),
   sellerRefundAmountCents: v.optional(v.number()),

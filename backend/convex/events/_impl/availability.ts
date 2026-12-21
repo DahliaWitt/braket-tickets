@@ -18,10 +18,7 @@ import {
   listOpenOrdersForOwnerAndEvent,
   type OrderOwnerKey,
 } from '../../lib/orders/release';
-import {
-  isSellableResaleTicket,
-  RESALE_LISTING_SCAN_LIMIT,
-} from '../../lib/resale/helpers';
+import {eligibleResaleListings} from '../../lib/resale/helpers';
 import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../../lib/payments/pricing';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
@@ -366,72 +363,43 @@ async function countListedResaleTicketsForEvent(
     : {count: rawCount, capped: false};
 }
 
-/**
- * Tiers the buyer can get on resale: distinct tiers of sellable tickets behind
- * `listed` listings, leaving out the buyer's own, plus the tiers of listings
- * the buyer's own open resale orders hold (`ownPendingTierIds`). Leaves out
- * any tier no longer on the event and any tier whose single-ticket price
- * cannot reach the paid checkout minimum. Reads the same oldest-first window
- * resale checkout reads, so it lists exactly the tiers checkout can match, at
- * a bounded cost of one listing page plus parallel ticket reads.
- */
-async function listResaleTierIdsForBuyer(
+async function resaleForBuyer(
   db: Pick<QueryCtx['db'], 'query' | 'get'>,
   event: Doc<'events'>,
   buyerId: Id<'users'>,
   ownPendingTierIds: readonly TicketTierId[],
-): Promise<TicketTierId[]> {
-  if (!event.resaleEnabled) {
-    return [];
-  }
-  const listings = await db
-    .query('resale_listings')
-    .withIndex('by_event_status', (q) =>
-      q.eq('eventId', event._id).eq('status', 'listed'),
-    )
-    .take(RESALE_LISTING_SCAN_LIMIT);
-  const candidateListings = listings.filter(
-    (listing) => listing.sellerId !== buyerId,
-  );
-  if (candidateListings.length === 0 && ownPendingTierIds.length === 0) {
-    return [];
-  }
-  const validTierIds = new Set(
+) {
+  const payable = new Set(
     resolveEventTicketTiers(event)
       .filter(isTierResalePayable)
       .map((tier) => tier.id),
   );
-  const sellerTickets = await Promise.all(
-    candidateListings.map((listing) => db.get('tickets', listing.ticketId)),
-  );
-  const tierIds = new Set<TicketTierId>();
-  for (let i = 0; i < candidateListings.length; i += 1) {
-    const listing = candidateListings[i];
-    const sellerTicket = sellerTickets[i];
-    if (
-      isSellableResaleTicket(listing, sellerTicket) &&
-      validTierIds.has(sellerTicket.tier)
-    ) {
-      tierIds.add(sellerTicket.tier);
+  const tiers = new Set(ownPendingTierIds);
+  let count = ownPendingTierIds.length;
+  for (const tier of [undefined, ...payable]) {
+    // After the display cap, only look for tiers we haven't seen yet.
+    if (count > LISTED_RESALE_COUNT_LIMIT && tier && tiers.has(tier)) continue;
+    for await (const {sellerTicket} of eligibleResaleListings(
+      db,
+      event._id,
+      buyerId,
+      payable,
+      tier,
+    )) {
+      tiers.add(sellerTicket.tier);
+      count++;
+      if (
+        count > LISTED_RESALE_COUNT_LIMIT &&
+        (tier !== undefined || [...payable].every((id) => tiers.has(id)))
+      )
+        break;
     }
   }
-  for (const tierId of ownPendingTierIds) {
-    if (validTierIds.has(tierId)) {
-      tierIds.add(tierId);
-    }
-  }
-  return [...tierIds];
-}
-
-/** Adds the caller's own pending listings to the listed count, keeping the cap. */
-function withOwnPendingResale(
-  listed: ListedResaleCount,
-  ownPendingCount: number,
-): ListedResaleCount {
-  const total = listed.count + ownPendingCount;
-  return total > LISTED_RESALE_COUNT_LIMIT
-    ? {count: LISTED_RESALE_COUNT_LIMIT, capped: true}
-    : {count: total, capped: listed.capped};
+  return {
+    count: Math.min(count, LISTED_RESALE_COUNT_LIMIT),
+    capped: count > LISTED_RESALE_COUNT_LIMIT,
+    tierIds: [...tiers],
+  };
 }
 
 async function hasResaleNotificationSubscription(
@@ -615,30 +583,17 @@ export async function loadEventAvailability(
   const ownPendingResaleTierIds = resaleEnabled
     ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
     : [];
-  const [
-    userTicketCount,
-    listedResaleCount,
-    resaleTierIds,
-    isSubscribedToResaleNotifications,
-  ] = await Promise.all([
-    countUserTicketsForEvent(ctx.db, userId, args.eventId),
-    resaleEnabled
-      ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
-      : Promise.resolve({count: 0, capped: false}),
-    resaleEnabled
-      ? listResaleTierIdsForBuyer(
-          ctx.db,
-          event,
-          userId,
-          ownPendingResaleTierIds,
-        )
-      : Promise.resolve([]),
-    hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
-  ]);
-  const resaleCount = withOwnPendingResale(
-    listedResaleCount,
-    ownPendingResaleTierIds.length,
-  );
+  const [userTicketCount, isSubscribedToResaleNotifications] =
+    await Promise.all([
+      countUserTicketsForEvent(ctx.db, userId, args.eventId),
+      hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
+    ]);
+  const resaleCount =
+    resaleEnabled &&
+    purchaseAccess.allowed &&
+    userTicketCount < (event.maxTicketsPerUser ?? 4)
+      ? await resaleForBuyer(ctx.db, event, userId, ownPendingResaleTierIds)
+      : {count: 0, capped: false, tierIds: []};
 
   return buildEventAvailabilityResult({
     event,
@@ -648,7 +603,7 @@ export async function loadEventAvailability(
     userTicketCount,
     resaleAvailable: resaleCount.count,
     resaleAvailableCapped: resaleCount.capped,
-    resaleTierIds,
+    resaleTierIds: resaleCount.tierIds,
     resaleEnabled: event.resaleEnabled ?? false,
     isSubscribedToResaleNotifications,
     purchaseAccess,
