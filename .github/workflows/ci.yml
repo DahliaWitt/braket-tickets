@@ -1,10 +1,9 @@
 name: CI
 
 concurrency:
-  # PRs: cancel stale runs on re-push (github.head_ref = PR branch name)
-  # Branch pushes (develop/main): one run at a time without interrupting deploys
+  # New PR updates and develop pushes replace stale CI. Let active main runs finish.
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 on:
   push:
