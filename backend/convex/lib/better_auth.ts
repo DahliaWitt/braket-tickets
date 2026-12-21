@@ -616,6 +616,12 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 
   return betterAuth({
     baseURL: AUTH_BASE_URL,
+    logger: {
+      level: 'warn',
+      log(level, message, ...args: unknown[]) {
+        logger[level]('better-auth', message, ...args);
+      },
+    },
     database: authComponent.adapter(ctx),
     trustedOrigins,
     // Password changes must pass through auth.public.changePasswordV2 so the
