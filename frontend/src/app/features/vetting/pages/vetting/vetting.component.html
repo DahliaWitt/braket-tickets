@@ -545,7 +545,7 @@
                   <input
                     type="checkbox"
                     [id]="conductId"
-                    aria-labelledby="{{ conductId }}-label"
+                    [attr.aria-labelledby]="conductId + '-label'"
                     data-testid="conduct-checkbox"
                     [formField]="asBoolField(conductField)!"
                     [attr.aria-describedby]="
