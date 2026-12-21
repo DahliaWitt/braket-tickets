@@ -549,6 +549,40 @@ describe('VettingComponent', () => {
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
 
+    it('still offers the code of conduct and submit when no question can be answered', async () => {
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'org-123',
+        name: 'Checkbox Community',
+        status: 'published',
+        codeOfConduct:
+          'Be excellent to each other. Consent is mandatory and harassment is not tolerated.',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: true,
+          },
+        ],
+      });
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      await harness.toggleConduct();
+      await fixture.whenStable();
+
+      expect(await harness.isSubmitDisabled()).toBe(false);
+    });
+
     it('should show error when referral is touched but empty', async () => {
       await harness.setReferral('temp');
       await fixture.whenStable();
@@ -718,6 +752,54 @@ describe('VettingComponent', () => {
       );
       expect(await harness.isCheckboxOptionSelected('genres', 0)).toBe(true);
       expect(await harness.isCheckboxOptionSelected('genres', 1)).toBe(false);
+    });
+
+    it('drops restored choices the community no longer offers', async () => {
+      // Hidden picks could never be cleared, and the backend rejects them on
+      // every submit, so refreshing would not help.
+      fixture.destroy();
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'restore-community',
+        name: 'Restore Community',
+        status: 'published',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: false,
+            options: ['Techno', 'Noise'],
+          },
+          {
+            id: 'night',
+            question: 'Which night?',
+            type: 'select',
+            required: false,
+            options: ['Friday'],
+          },
+        ],
+      });
+      sessionStorage.setItem(
+        'vetting-form-restore-community',
+        JSON.stringify({
+          genres: ['Techno', 'Gabber'],
+          night: 'Saturday',
+          conduct: false,
+          timestamp: Date.now(),
+        }),
+      );
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'restore-community');
+      await fixture.whenStable();
+      await waitForVettingResource();
+
+      expect(fixture.componentInstance.getField('genres')?.().value()).toEqual([
+        'Techno',
+      ]);
+      expect(fixture.componentInstance.getField('night')?.().value()).toBe('');
     });
 
     it('keeps drafts isolated when switching between vetting communities on the same route', async () => {

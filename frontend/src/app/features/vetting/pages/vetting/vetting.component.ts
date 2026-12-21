@@ -543,8 +543,11 @@ export class VettingComponent {
         return;
       }
 
-      const qs = result?.questions;
-      if (qs && qs.length > 0) {
+      // Initialize for every community that accepts applications, even when
+      // no question survives the answerable filter: the code of conduct and
+      // submit button still belong to the form.
+      if (result?.organizerId && !result.isApplicationUnavailable) {
+        const qs = result.questions;
         untracked(() => {
           // Try to restore saved form data first
           const savedData = this.restoreFormFromStorage(storageKey);
@@ -558,8 +561,19 @@ export class VettingComponent {
             // Check if we have a saved value for this field
             const savedValue = savedData?.[q.id];
 
+            // Saved picks can name options the organizer has since removed.
+            // Only current options are drawn, so a stale pick could never be
+            // cleared and would fail every submit.
             if (q.type === 'checkbox') {
-              model[q.id] = Array.isArray(savedValue) ? savedValue : [];
+              model[q.id] = Array.isArray(savedValue)
+                ? savedValue.filter((value) => q.options?.includes(value))
+                : [];
+            } else if (q.type === 'select') {
+              model[q.id] =
+                typeof savedValue === 'string' &&
+                q.options?.includes(savedValue)
+                  ? savedValue
+                  : '';
             } else if (q.type === 'boolean') {
               // Radio buttons store string values
               if (typeof savedValue === 'string') {
