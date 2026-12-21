@@ -97,7 +97,6 @@ export function calculateResaleSellerSettlement(
   resaleFeePct: number | undefined,
   caps?: {
     remainingRefundableCents?: number;
-    buyerPaidAmountCents?: number;
   },
 ): {
   sellerPaidAmount: number;
@@ -119,16 +118,13 @@ export function calculateResaleSellerSettlement(
     sellerOrder.amountCents,
     sellerQuantity,
   );
-  // Cap against both the remaining unrefunded balance on the seller's order
-  // (preventing multi-ticket rounding overflow) and what the resale buyer paid
-  // (preventing organizer drain on range or repriced tiers).
+  // The seller gets back what they paid, whatever the resale buyer pays: on a
+  // range or repriced tier the organizer covers the difference. The only cap
+  // is the unrefunded balance left on the seller's order, which stops
+  // multi-ticket rounding from refunding more than was captured.
   const sellerPaidAmount = Math.max(
     0,
-    Math.min(
-      rawSellerPaid,
-      caps?.remainingRefundableCents ?? rawSellerPaid,
-      caps?.buyerPaidAmountCents ?? rawSellerPaid,
-    ),
+    Math.min(rawSellerPaid, caps?.remainingRefundableCents ?? rawSellerPaid),
   );
   const resaleFeeCents = Math.round(
     sellerPaidAmount * ((resaleFeePct ?? 0) / 100),

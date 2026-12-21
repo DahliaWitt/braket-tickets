@@ -232,30 +232,13 @@ describe('resale seller refunds', () => {
     });
   });
 
-  it('caps resale seller settlement by remaining refundable and buyer paid amount', () => {
-    // Seller paid $100 on a range tier; resale buyer paid $20.
-    // Must not drain $80 from the organizer.
-    const rangeCapped = calculateResaleSellerSettlement(
-      {amountCents: 10_000, quantity: 1, stripePaymentIntentId: 'pi_1'},
-      undefined,
-      0,
-      {
-        remainingRefundableCents: 10_000,
-        buyerPaidAmountCents: 2_000,
-      },
-    );
-    expect(rangeCapped.sellerPaidAmount).toBe(2_000);
-    expect(rangeCapped.sellerRefundAmount).toBe(2_000);
-
+  it('caps resale seller settlement by the remaining refundable amount', () => {
     // 3-for-$20 order ($6.67 per ticket rounded): 3rd resale only has 666 cents left.
     const roundingCapped = calculateResaleSellerSettlement(
       {amountCents: 2_000, quantity: 3, stripePaymentIntentId: 'pi_2'},
       undefined,
       0,
-      {
-        remainingRefundableCents: 666,
-        buyerPaidAmountCents: 2_000,
-      },
+      {remainingRefundableCents: 666},
     );
     expect(roundingCapped.sellerPaidAmount).toBe(666);
     expect(roundingCapped.sellerRefundAmount).toBe(666);
