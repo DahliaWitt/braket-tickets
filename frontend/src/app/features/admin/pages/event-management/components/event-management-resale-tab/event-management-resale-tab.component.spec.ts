@@ -3,7 +3,6 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
-import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {ResaleService} from '@/features/tickets/services/resale.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {type ResaleListing} from '@/features/admin/models/event-management.model';
@@ -12,9 +11,6 @@ import {EventManagementResaleTabComponent} from './event-management-resale-tab.c
 describe('EventManagementResaleTabComponent', () => {
   let fixture: ComponentFixture<EventManagementResaleTabComponent>;
   let component: EventManagementResaleTabComponent;
-  let adminEventsServiceMock: {
-    updateResaleSettings: ReturnType<typeof vi.fn>;
-  };
   let resaleServiceMock: {
     cancelResaleListing: ReturnType<typeof vi.fn>;
   };
@@ -41,9 +37,6 @@ describe('EventManagementResaleTabComponent', () => {
     vi.spyOn(toast, 'error').mockImplementation(() => '');
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 
-    adminEventsServiceMock = {
-      updateResaleSettings: vi.fn().mockResolvedValue(undefined),
-    };
     resaleServiceMock = {
       cancelResaleListing: vi.fn().mockResolvedValue(undefined),
     };
@@ -59,7 +52,6 @@ describe('EventManagementResaleTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementResaleTabComponent],
       providers: [
-        {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: ResaleService, useValue: resaleServiceMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},
       ],
@@ -67,7 +59,7 @@ describe('EventManagementResaleTabComponent', () => {
 
     fixture = TestBed.createComponent(EventManagementResaleTabComponent);
     component = fixture.componentInstance;
-    fixture.componentRef.setInput('eventId', 'event-1');
+    fixture.componentRef.setInput('isUpdatingResaleSettings', false);
     fixture.componentRef.setInput('resaleListings', [mockListing]);
     await fixture.whenStable();
   });

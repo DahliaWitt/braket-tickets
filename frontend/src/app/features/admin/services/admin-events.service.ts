@@ -28,6 +28,10 @@ export type ImportTicketRow = ImportTicketBatchArgs['rows'][number];
 import {isManagementDataTooLargeError} from '../utils/management-data-errors';
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 
+export type ResaleSettingsUpdate = Pick<
+  FunctionArgs<typeof api.events.management.update>,
+  'resaleEnabled' | 'resaleFeePct'
+>;
 export type TicketSalesStatus = NonNullable<Doc<'events'>['ticketSalesStatus']>;
 
 const MANAGEMENT_READ_RETRY_DELAYS_MS = [0, 250, 750, 1500, 3000] as const;
@@ -222,7 +226,7 @@ export class AdminEventsService {
    */
   async updateResaleSettings(
     eventId: string,
-    settings: {resaleEnabled?: boolean; resaleFeePct?: number},
+    settings: ResaleSettingsUpdate,
   ): Promise<void> {
     await this.convex.mutation(api.events.management.update, {
       id: eventId as Id<'events'>,

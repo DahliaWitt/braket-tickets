@@ -184,30 +184,17 @@
           </div>
         </div>
         <div class="flex items-center gap-3">
-          <button
-            type="button"
-            role="switch"
-            [attr.aria-checked]="communityModel().isPublicDirectory"
-            aria-label="List in public directory"
-            [class]="
-              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none ' +
-              (communityModel().isPublicDirectory ? 'bg-primary' : 'bg-muted')
-            "
-            (click)="togglePublicDirectory()"
+          <z-switch
+            [zChecked]="communityModel().isPublicDirectory"
+            (zCheckedChange)="setPublicDirectory($event)"
             data-testid="public-directory-toggle"
           >
             <span
-              [class]="
-                'pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform ' +
-                (communityModel().isPublicDirectory
-                  ? 'translate-x-5'
-                  : 'translate-x-0')
-              "
-            ></span>
-          </button>
-          <span class="font-sans text-sm text-foreground select-none">
-            List in public directory
-          </span>
+              class="font-sans text-sm font-normal text-foreground select-none"
+            >
+              List in public directory
+            </span>
+          </z-switch>
         </div>
 
         <div class="space-y-3 border-t border-border/50 pt-6">
@@ -518,29 +505,21 @@
               }
             </div>
             <div class="flex items-center gap-3">
-              <button
-                type="button"
-                role="switch"
-                [attr.aria-checked]="isPlatformOrganizer()"
-                [attr.aria-label]="'Platform organizer'"
-                [class]="
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ' +
-                  (isPlatformOrganizer() ? 'bg-primary' : 'bg-muted')
-                "
-                [disabled]="isPlatformOrganizerSaving()"
-                (click)="togglePlatformOrganizer()"
+              <z-switch
+                [zChecked]="isPlatformOrganizer()"
+                zControlled
+                [zDisabled]="isPlatformOrganizerSaving()"
+                (zToggleRequested)="togglePlatformOrganizer()"
                 data-testid="platform-organizer-toggle"
               >
+                <span class="sr-only">Platform organizer</span>
                 <span
-                  [class]="
-                    'pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform ' +
-                    (isPlatformOrganizer() ? 'translate-x-5' : 'translate-x-0')
-                  "
-                ></span>
-              </button>
-              <span class="font-sans text-sm text-foreground select-none">
-                {{ isPlatformOrganizer() ? 'Enabled' : 'Disabled' }}
-              </span>
+                  aria-hidden="true"
+                  class="font-sans text-sm font-normal text-foreground select-none"
+                >
+                  {{ isPlatformOrganizer() ? 'Enabled' : 'Disabled' }}
+                </span>
+              </z-switch>
               @if (isPlatformOrganizerSaving()) {
                 <z-skeleton class="h-4 w-16 bg-muted" />
               }
