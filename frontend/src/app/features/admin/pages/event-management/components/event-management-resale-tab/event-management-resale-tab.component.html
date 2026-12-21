@@ -64,7 +64,9 @@
               <input
                 id="resale-fee"
                 type="number"
-                [value]="resaleFeePct() ?? 4.2"
+                [value]="resaleFeePct() ?? 0"
+                [disabled]="feeLocked() || isUpdatingResaleSettings()"
+                aria-describedby="resale-fee-help"
                 (change)="onResaleFeeInput($event)"
                 min="0"
                 max="100"
@@ -75,9 +77,15 @@
               <span class="font-mono text-sm text-muted-foreground">%</span>
             </div>
           </div>
-          <p class="ml-1 font-mono text-2xs text-muted-foreground">
-            Suggested: 4.2%. Roughly covers processing fees on the original
-            purchase refund.
+          <p
+            id="resale-fee-help"
+            class="ml-1 font-mono text-2xs text-muted-foreground"
+          >
+            @if (feeLocked()) {
+              You can change the fee once the queue and active checkouts clear.
+            } @else {
+              A 4.2% fee typically covers the original processing costs.
+            }
           </p>
         </div>
       }

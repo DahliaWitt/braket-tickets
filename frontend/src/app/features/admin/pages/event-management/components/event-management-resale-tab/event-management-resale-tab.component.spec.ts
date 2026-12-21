@@ -72,6 +72,18 @@ describe('EventManagementResaleTabComponent', () => {
     await fixture.whenStable();
   });
 
+  it('locks the fee for listed and pending tickets only', () => {
+    expect(component.feeLocked()).toBe(true);
+    fixture.componentRef.setInput('resaleListings', [
+      {...mockListing, status: 'pending'},
+    ]);
+    expect(component.feeLocked()).toBe(true);
+    fixture.componentRef.setInput('resaleListings', [
+      {...mockListing, status: 'completed'},
+    ]);
+    expect(component.feeLocked()).toBe(false);
+  });
+
   it('confirms before cancelling a listing, naming the seller', () => {
     component.adminCancelListing(mockListing);
 
