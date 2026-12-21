@@ -281,6 +281,22 @@
     {{ help }}
   </p>
 }
+<!-- Disabled unless the event is public: otherwise it already sells only to vetted members. The stored flag stays. -->
+<div class="mt-4">
+  <z-switch
+    data-testid="ticket-tier-vetted-toggle"
+    [zChecked]="tier().vettedOnly"
+    [zDisabled]="!eventIsPublic()"
+    (zCheckedChange)="patch({vettedOnly: $event})"
+  >
+    <span class="font-sans text-sm font-normal">vetted members only</span>
+  </z-switch>
+</div>
+@if (!eventIsPublic()) {
+  <p class="mt-1 font-mono text-2xs text-muted-foreground">
+    no effect: this event already sells only to vetted members.
+  </p>
+}
 
 <!-- At checkout -->
 <bra-rule-heading [level]="5" class="mt-6 mb-3">at checkout</bra-rule-heading>

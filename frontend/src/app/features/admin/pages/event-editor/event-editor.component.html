@@ -498,6 +498,7 @@
                   [hasUnsavedChanges]="ticketTiersChanged()"
                   [saveAttempted]="submitted()"
                   [totalTickets]="eventModel().totalTickets"
+                  [eventVisibility]="eventModel().visibility"
                   [inputClasses]="inputClasses"
                   [errorClasses]="errorClasses"
                 />
@@ -657,7 +658,18 @@
                           <span class="mx-2 text-border" aria-hidden="true"
                             >/</span
                           >
-                          <span class="text-foreground/70">Buy</span>: anyone
+                          <span class="text-foreground/70">Buy</span>:
+                          @switch (vettedOnlyTiers()) {
+                            @case ('all') {
+                              signed-in vetted users
+                            }
+                            @case ('some') {
+                              anyone, but vetted-only tiers need vetting
+                            }
+                            @default {
+                              anyone
+                            }
+                          }
                         </p>
                       </div>
                     </div>
@@ -679,8 +691,21 @@
                         required to purchase tickets.
                       } @else {
                         This event will be visible to everyone, including users
-                        who are not logged in. Community vetting will not be
-                        required to purchase tickets.
+                        who are not logged in.
+                        @switch (vettedOnlyTiers()) {
+                          @case ('all') {
+                            Every tier on sale is for vetted members only, so
+                            nobody else can buy a ticket.
+                          }
+                          @case ('some') {
+                            Community vetting will not be required to purchase
+                            tickets, except in vetted-only tiers.
+                          }
+                          @default {
+                            Community vetting will not be required to purchase
+                            tickets.
+                          }
+                        }
                       }
                     </p>
                   </div>

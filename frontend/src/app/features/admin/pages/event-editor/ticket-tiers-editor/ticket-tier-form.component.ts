@@ -93,6 +93,11 @@ export class EventTicketTierFormComponent {
   readonly nameSuggestions = input<readonly string[]>([]);
   /** Event capacity, for limit warnings. Null when unknown or invalid. */
   readonly totalTickets = input<number | null>(null);
+  /**
+   * The event as picked in the editor is public. Only then does "vetted
+   * members only" change who can buy the tier.
+   */
+  readonly eventIsPublic = input(false);
   /** Fields the organizer has left, whose errors may show. */
   readonly touched = input<ReadonlySet<TicketTierFormField>>(new Set());
   /** Show errors on every field: a save was tried, or the tier was left. */

@@ -360,6 +360,7 @@ describe('ticket tier drafts', () => {
         },
         limit: 20,
         salesStopped: true,
+        visibility: 'public_viewable',
       } as const;
       expect(resolveTicketTierDrafts(createTicketTierDrafts([saved]))).toEqual({
         valid: true,
