@@ -44,6 +44,7 @@ import {
   SALES_NOT_COUNTED,
   unsellableTicketCount,
   UNTITLED_TICKET_TIER_NAME,
+  vettedOnlyTierShare,
   type TicketTierDraft,
 } from '../event-editor.form-model';
 import {
@@ -204,14 +205,9 @@ export class EventTicketTiersEditorComponent {
    * A public event whose every on-sale tier is vetted only sells to nobody
    * else. A warning only; the organizer may mean it.
    */
-  protected readonly allOnSaleVettedOnly = computed(() => {
-    const onSale = this.tiers().filter((tier) => !tier.salesStopped);
-    return (
-      this.eventIsPublic() &&
-      onSale.length > 0 &&
-      onSale.every((tier) => tier.vettedOnly)
-    );
-  });
+  protected readonly allOnSaleVettedOnly = computed(
+    () => this.eventIsPublic() && vettedOnlyTierShare(this.tiers()) === 'all',
+  );
 
   readonly canAddTier = computed(
     () => this.tiers().length < MAX_TICKET_TIERS_PER_EVENT,
