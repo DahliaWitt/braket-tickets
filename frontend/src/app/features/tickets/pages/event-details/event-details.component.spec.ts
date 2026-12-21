@@ -69,6 +69,7 @@ interface AvailabilityForEventDetails {
   userTicketCount: number;
   resaleAvailable?: number;
   resaleTierIds?: string[];
+  lockedTierIds?: string[];
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: {
@@ -1483,6 +1484,29 @@ describe('EventDetailsComponent', () => {
       expect(component.selectedTier()?.id).toBe('regular');
       expect(component.totalAmount()).toBe(1000);
       expect(component.amountError()).toBeNull();
+    });
+
+    it('clears a tier that becomes vetted only while the buyer is choosing, and says why', async () => {
+      await loadTierEvent();
+      component.openPaymentSidebar(false);
+      component.selectTier('notaflof');
+
+      await pushAvailability({lockedTierIds: ['notaflof']});
+
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.isTierLocked('notaflof')).toBe(true);
+      expect(await checkout.getTotalText()).toBe('$0.00');
+      expect(await checkout.getAmountInvalidMessage()).toBe(
+        'Community tickets are for vetted members only',
+      );
+      expect(await checkout.isStripePaymentVisible()).toBe(false);
+
+      // Back on sale to this buyer: their pick returns, not another price.
+      await pushAvailability({lockedTierIds: []});
+      expect(await checkout.isTierSelected('notaflof')).toBe(true);
     });
 
     it('shows TIER_SOLD_OUT, keeps the event on sale, and lets the buyer retry with another tier', async () => {

@@ -30,6 +30,8 @@ Who can see and buy tickets depends on the visibility you set:
 | **Public (viewable)** | Anyone, including signed-out visitors | Vetted members only          |
 | **Public**            | Anyone                                | Anyone — no vetting required |
 
+On a **Public** event, you can also mark a tier **vetted members only**, such as a members price. Only members of your community, or of a community it trusts, can buy that tier. Everyone else sees it locked.
+
 ## Event lifecycle
 
 Events have three states: draft, published, and cancelled.

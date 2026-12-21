@@ -213,9 +213,32 @@
                   [selected]="option.selected"
                   [soldOut]="option.soldOut"
                   [salesStopped]="option.salesStopped"
+                  [locked]="option.locked"
                   [disabled]="checkoutLocked()"
                   (selectTier)="tierSelected.emit(option.tier.id)"
                 >
+                  <!-- A vetted member may just be signed out. -->
+                  @if (option.locked) {
+                    <a
+                      tierOptionAction
+                      [routerLink]="
+                        isGuest()
+                          ? '/login'
+                          : [
+                              '/vetting',
+                              event().organizer?.slug ?? event().organizerId,
+                            ]
+                      "
+                      [queryParams]="isGuest() ? loginQueryParams() : null"
+                      [attr.data-testid]="
+                        'checkout-tier-action-' + option.tier.id
+                      "
+                      class="inline-flex items-center gap-1.5 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                    >
+                      {{ isGuest() ? 'sign in' : 'apply for vetting' }}
+                      <z-icon zType="arrow-right" class="h-3 w-3" />
+                    </a>
+                  }
                   @if (option.selected && amountSlider(); as amount) {
                     <!-- Slider -->
                     <z-slider
