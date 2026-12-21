@@ -454,15 +454,6 @@ export class EventEditorHarness extends ComponentHarness {
       .trim();
   }
 
-  /** The note under the visibility choices, or null when none shows. */
-  async getVisibilityInfoText(): Promise<string | null> {
-    await this.openSection('access');
-    const banner = await this.locatorForOptional(
-      '[data-testid="visibility-info-banner"]',
-    )();
-    return banner ? (await banner.text()).replace(/\s+/g, ' ').trim() : null;
-  }
-
   private getCommunitySelect = this.locatorFor(
     '[data-testid="editor-community-name"]',
   );
