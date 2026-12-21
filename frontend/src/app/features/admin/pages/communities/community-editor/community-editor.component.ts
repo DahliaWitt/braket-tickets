@@ -30,6 +30,7 @@ import {toast} from 'ngx-sonner';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
@@ -88,6 +89,7 @@ const COMMUNITY_SLUG_ERROR =
     ZardButtonComponent,
     ZardIconComponent,
     ZardCardComponent,
+    ZardSwitchComponent,
     ZardSkeletonComponent,
     ZardSelectComponent,
     ZardSelectItemComponent,
@@ -349,10 +351,10 @@ export class AdminCommunityEditorComponent {
     }));
   }
 
-  togglePublicDirectory() {
+  setPublicDirectory(isPublicDirectory: boolean) {
     this.communityModel.update((m) => ({
       ...m,
-      isPublicDirectory: !m.isPublicDirectory,
+      isPublicDirectory,
     }));
   }
 

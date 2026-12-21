@@ -1,5 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {parallel} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {By} from '@angular/platform-browser';
 import {ActivatedRoute, convertToParamMap} from '@angular/router';
@@ -22,6 +23,7 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '../../../../testing/mock-types';
+import {createDeferred} from '@/testing/deferred';
 import {logger} from '@/utils/logger';
 import {
   type EventManagementPurchases,
@@ -1064,13 +1066,6 @@ describe('EventManagement', () => {
       expect(await harness.getResaleTabBadgeText()).toBeNull();
     });
 
-    it('should show resale toggle as off by default', async () => {
-      await harness.clickTab('resale');
-      await fixture.whenStable();
-
-      expect(await harness.isResaleToggleChecked()).toBe(false);
-    });
-
     it('should render resale panel with correct ARIA attributes', async () => {
       await harness.clickTab('resale');
       await fixture.whenStable();
@@ -1104,18 +1099,52 @@ describe('EventManagement', () => {
       expect(await harness.getResaleLostProcessingFeesText()).toBe('$0.00');
     });
 
-    it('should call toggleResaleEnabled when toggle is clicked', async () => {
+    it('keeps resale off after failure and tracks the retry across tab changes', async () => {
+      const update = adminEventsServiceMock.updateResaleSettings;
+      const save = createDeferred<void>();
+      const retry = createDeferred<void>();
+      update
+        .mockReturnValueOnce(save.promise)
+        .mockReturnValueOnce(retry.promise);
       await harness.clickTab('resale');
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      // Both clicks reach the handler before Angular disables the switch.
+      await parallel(() => [
+        harness.clickResaleToggle(),
+        harness.clickResaleToggle(),
+      ]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenNthCalledWith(1, 'event1', {
+        resaleEnabled: true,
+      });
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      save.reject(new Error('Save failed'));
       await fixture.whenStable();
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
       await harness.clickResaleToggle();
+      expect(update).toHaveBeenNthCalledWith(2, 'event1', {
+        resaleEnabled: true,
+      });
+      await harness.clickTab('analytics');
+      await harness.clickTab('resale');
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
-      expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
-        'event1',
-        {
-          resaleEnabled: true,
-        },
+      adminEventsServiceMock.getManagementSummary.mockResolvedValue(
+        summaryOf({
+          ...mockData,
+          event: {...mockData.event, resaleEnabled: true},
+        }),
       );
+      retry.resolve();
+      await fixture.whenStable();
+      expect(await harness.isResaleToggleChecked()).toBe(true);
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
     });
   });
 

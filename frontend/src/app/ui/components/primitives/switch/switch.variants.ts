@@ -1,13 +1,13 @@
-import { cva, type VariantProps } from 'class-variance-authority';
+import {cva, type VariantProps} from 'class-variance-authority';
 
 export const switchVariants = cva(
-  'peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50',
+  'peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:bg-foreground/55',
   {
     variants: {
       zType: {
-        default: 'data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
-        destructive: 'data-[state=checked]:bg-destructive data-[state=unchecked]:bg-input',
-        success: 'data-[state=checked]:bg-success data-[state=unchecked]:bg-input',
+        default: 'data-[state=checked]:bg-primary',
+        destructive: 'data-[state=checked]:bg-destructive',
+        success: 'data-[state=checked]:bg-success',
       },
       zSize: {
         default: 'h-6 w-11',
@@ -22,5 +22,9 @@ export const switchVariants = cva(
   },
 );
 
-export type ZardSwitchTypeVariants = NonNullable<VariantProps<typeof switchVariants>['zType']>;
-export type ZardSwitchSizeVariants = NonNullable<VariantProps<typeof switchVariants>['zSize']>;
+export type ZardSwitchTypeVariants = NonNullable<
+  VariantProps<typeof switchVariants>['zType']
+>;
+export type ZardSwitchSizeVariants = NonNullable<
+  VariantProps<typeof switchVariants>['zSize']
+>;
