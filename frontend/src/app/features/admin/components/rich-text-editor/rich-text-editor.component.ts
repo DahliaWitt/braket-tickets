@@ -200,7 +200,7 @@ const toolbarButtonVariants = cva(
       @if (isLinkEditorOpen()) {
         <div
           data-testid="rich-text-link-editor"
-          class="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-2 py-2"
+          class="flex flex-wrap gap-2 border-b border-border bg-muted/20 px-2 py-2 *:min-h-8"
         >
           <input
             #linkInput
