@@ -292,16 +292,14 @@
     <span class="font-sans text-sm font-normal">vetted members only</span>
   </z-switch>
 </div>
-<p
-  data-testid="ticket-tier-vetted-help"
-  class="mt-1 font-mono text-2xs text-muted-foreground"
->
-  @if (eventIsPublic()) {
-    vetted means a member of this community or of a community it trusts.
-  } @else {
+@if (!eventIsPublic()) {
+  <p
+    data-testid="ticket-tier-vetted-help"
+    class="mt-1 font-mono text-2xs text-muted-foreground"
+  >
     no effect: this event already sells only to vetted members.
-  }
-</p>
+  </p>
+}
 
 <!-- At checkout -->
 <bra-rule-heading [level]="5" class="mt-6 mb-3">at checkout</bra-rule-heading>
