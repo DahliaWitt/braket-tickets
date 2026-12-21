@@ -108,13 +108,25 @@ const NO_TIER_IDS: ReadonlySet<TicketTierId> = new Set();
 const NO_CREATIONS: ReadonlySet<number> = new Set();
 
 /**
- * The buyer's tier, or none. `lockedOutId` is a tier the buyer had selected
- * until it became vetted-only for them, so checkout can say why nothing is
- * selected instead of moving them to another price.
+ * One pick of a tier, by the buyer or for them. Each pick is a new object, so
+ * picking the same tier again is a new pick.
+ */
+interface TierPick {
+  readonly tierId: TicketTierId;
+}
+
+/**
+ * The buyer's pick, or none. `lockedOut` is set while the picked tier is
+ * vetted-only for them: nothing is selected then, so checkout can say why
+ * instead of moving them to another price.
  */
 interface TierSelection {
-  readonly id: TicketTierId | null;
-  readonly lockedOutId: TicketTierId | null;
+  readonly pick: TierPick | null;
+  readonly lockedOut: boolean;
+}
+
+function newSelection(tierId: TicketTierId | null): TierSelection {
+  return {pick: tierId === null ? null : {tierId}, lockedOut: false};
 }
 
 function firstAvailableTierId(
@@ -371,22 +383,28 @@ export class CheckoutStore {
       pinned: this.selectionPinned(),
     }),
     computation: ({tiers, unavailable, locked, pinned}, previous) => {
-      const previousId = previous
-        ? (previous.value.id ?? previous.value.lockedOutId)
-        : null;
-      if (previousId !== null && tiers.some((tier) => tier.id === previousId)) {
-        if (pinned || !unavailable.has(previousId)) {
-          return {id: previousId, lockedOutId: null};
+      const pick = previous?.value.pick ?? null;
+      if (pick !== null && tiers.some((tier) => tier.id === pick.tierId)) {
+        // Pinning holds a selected tier, never one cleared by a lock.
+        const heldByPin = pinned && !previous?.value.lockedOut;
+        if (heldByPin || !unavailable.has(pick.tierId)) {
+          return {pick, lockedOut: false};
         }
-        if (locked?.has(previousId) && previous?.source.locked !== null) {
-          return {id: null, lockedOutId: previousId};
+        if (locked?.has(pick.tierId) && previous?.source.locked !== null) {
+          return {pick, lockedOut: true};
         }
       }
-      return {id: firstAvailableTierId(tiers, unavailable), lockedOutId: null};
+      return newSelection(firstAvailableTierId(tiers, unavailable));
     },
   });
 
-  private readonly selectedTierId = computed(() => this.selection().id);
+  private readonly selectedTierId = computed(() => {
+    const {pick, lockedOut} = this.selection();
+    return lockedOut ? null : (pick?.tierId ?? null);
+  });
+
+  /** The buyer's pick, which a lock on its tier and the lock's release keep. */
+  private readonly currentPick = computed(() => this.selection().pick);
 
   private readonly liveSelectedTier = computed<EventTicketTier | null>(() => {
     const id = this.selectedTierId();
@@ -400,23 +418,26 @@ export class CheckoutStore {
 
   /**
    * Per-ticket amount the buyer chose for a range tier, in cents. Resets to
-   * the tier's default (its minimum when none is set) whenever the selected
-   * tier changes. Fixed tiers ignore it.
+   * the tier's default (its minimum when none is set) whenever the buyer
+   * picks another tier, and survives a lock on their tier and its release.
+   * Fixed tiers ignore it.
    */
-  readonly customAmount = linkedSignal<TicketTierId | null, number>({
-    source: this.selectedTierId,
-    computation: () => {
-      const tier = untracked(() => this.liveSelectedTier());
+  readonly customAmount = linkedSignal<TierPick | null, number>({
+    source: this.currentPick,
+    computation: (pick) => {
+      const tier = untracked(() => this.ticketTiers()).find(
+        (candidate) => candidate.id === pick?.tierId,
+      );
       return tier ? getTicketTierStartingCents(tier.pricing) : 0;
     },
   });
 
-  /** Set when the typed amount is not a number; reset on tier change. */
+  /** Set when the typed amount is not a number; reset on a new pick. */
   private readonly customAmountUnparseable = linkedSignal<
-    TicketTierId | null,
+    TierPick | null,
     boolean
   >({
-    source: this.selectedTierId,
+    source: this.currentPick,
     computation: () => false,
   });
 
@@ -526,21 +547,28 @@ export class CheckoutStore {
   private noSelectionReason(): string {
     const tiers = this.ticketTiers();
     if (tiers.length === 0) return 'No tickets are on sale';
-    const lockedOutId = this.selection().lockedOutId;
-    const lockedOut = tiers.find((tier) => tier.id === lockedOutId);
-    if (lockedOut) {
-      return `${lockedOut.name} tickets are for vetted members only`;
+    const stopped = this.salesStoppedTierIds();
+    const soldOut = this.soldOutTierIds();
+    const {pick, lockedOut} = this.selection();
+    const lockedOutTier = lockedOut
+      ? tiers.find((tier) => tier.id === pick?.tierId)
+      : undefined;
+    // Once the tier is also gone, getting vetted would not help.
+    if (
+      lockedOutTier &&
+      !soldOut.has(lockedOutTier.id) &&
+      !stopped.has(lockedOutTier.id)
+    ) {
+      return `${lockedOutTier.name} tickets are for vetted members only`;
     }
     const unavailable = this.unavailableTierIds();
     if (!tiers.every((tier) => unavailable.has(tier.id))) {
       return 'Choose a ticket tier';
     }
-    const stopped = this.salesStoppedTierIds();
     if (tiers.every((tier) => stopped.has(tier.id))) {
       return 'Ticket sales have ended';
     }
     // A locked tier is still on sale to vetted members, so not "sold out".
-    const soldOut = this.soldOutTierIds();
     if (tiers.every((tier) => soldOut.has(tier.id) && !stopped.has(tier.id))) {
       return 'Every tier is sold out';
     }
@@ -660,10 +688,11 @@ export class CheckoutStore {
 
     this.endCheckoutAttempts();
     this.ticketQuantity.set(1);
-    this.selection.set({
-      id: firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
-      lockedOutId: null,
-    });
+    this.selection.set(
+      newSelection(
+        firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
+      ),
+    );
     const tier = this.liveSelectedTier();
     this.customAmount.set(tier ? getTicketTierStartingCents(tier.pricing) : 0);
     this.customAmountUnparseable.set(false);
@@ -860,7 +889,7 @@ export class CheckoutStore {
     if (this.unavailableTierIds().has(tierId)) return;
     if (!this.ticketTiers().some((tier) => tier.id === tierId)) return;
 
-    this.selection.set({id: tierId, lockedOutId: null});
+    this.selection.set(newSelection(tierId));
   }
 
   /**
