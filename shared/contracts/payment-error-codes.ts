@@ -4,6 +4,7 @@ export const PAYMENT_ERROR_CODES = [
   // frontend talking to a backend deployed before that change still maps it.
   'SESSION_RESUME_REQUIRED',
   'SOLD_OUT',
+  'TICKET_LIMIT_EXCEEDED',
   'TIER_SOLD_OUT',
   'TIER_NOT_ON_SALE',
   /** The tier is for vetted community members only, and the buyer is not one. */

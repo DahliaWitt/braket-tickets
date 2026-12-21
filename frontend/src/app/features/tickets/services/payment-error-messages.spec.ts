@@ -20,6 +20,25 @@ describe('extractPaymentErrorMessage', () => {
     );
   });
 
+  it('explains the per-person ticket limit without exposing backend details', () => {
+    const err = new ConvexError({
+      code: 'TICKET_LIMIT_EXCEEDED',
+      message: 'This event allows up to 1 ticket per person.',
+    });
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'This order would put you over the ticket limit for this event. Check your tickets or choose fewer.',
+    );
+  });
+
+  it('keeps the generic message for unrelated invalid checkout states', () => {
+    const err = new ConvexError({code: 'INVALID_STATE', message: 'Internal'});
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'This checkout could not be completed',
+    );
+  });
+
   it('maps every known payment code to its friendly copy, never the raw message or code', () => {
     for (const code of PAYMENT_ERROR_CODES) {
       const err = new ConvexError({
