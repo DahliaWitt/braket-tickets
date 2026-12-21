@@ -232,7 +232,13 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     () => this.communityDoc()?.status ?? 'draft',
   );
   readonly tabQueryParams = computed(() => {
-    if (!this.convexAuthReady() || this.hasLoadError()) {
+    // selectedCommunityId() stays null until the admin context loads, so keep
+    // the raw URL parameter until then.
+    if (
+      !this.convexAuthReady() ||
+      this.hasLoadError() ||
+      !this.communityCtx.isLoaded()
+    ) {
       const community = this.pinnedCommunity();
       return community ? {community} : null;
     }
