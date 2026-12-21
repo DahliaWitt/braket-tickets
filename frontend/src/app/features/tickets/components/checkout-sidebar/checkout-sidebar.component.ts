@@ -102,6 +102,11 @@ export class CheckoutSidebarComponent {
   readonly soldOutTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   /** Tiers whose sales the organizer stopped, shown as ended and not selectable. */
   readonly salesStoppedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
+  /**
+   * Vetted-only tiers this buyer may not buy, shown locked with one link to
+   * sign in or apply for vetting.
+   */
+  readonly lockedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   readonly purchaseBlockedByVetting = input(false);
   /** Amount chosen for a range tier, in cents. */
   readonly customAmount = input.required<number>();
@@ -256,14 +261,19 @@ export class CheckoutSidebarComponent {
     const selectedTier = this.selectedTier();
     const soldOut = this.soldOutTierIds();
     const stopped = this.salesStoppedTierIds();
+    const locked = this.lockedTierIds();
     return this.event().ticketTiers.map((liveTier) => {
       const selected = selectedTier !== null && liveTier.id === selectedTier.id;
       const tier = selected ? selectedTier : liveTier;
+      const soldOutTier = soldOut.has(tier.id);
+      const stoppedTier = stopped.has(tier.id);
       return {
         tier,
         selected,
-        soldOut: soldOut.has(tier.id),
-        salesStopped: stopped.has(tier.id),
+        soldOut: soldOutTier,
+        salesStopped: stoppedTier,
+        // Vetting would not help with a tier that is gone anyway.
+        locked: locked.has(tier.id) && !soldOutTier && !stoppedTier,
       };
     });
   });

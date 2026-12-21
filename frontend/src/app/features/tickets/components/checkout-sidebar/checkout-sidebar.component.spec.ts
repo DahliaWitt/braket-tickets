@@ -36,6 +36,13 @@ const COMMUNITY: EventTicketTier = {
   description: 'No one turned away for lack of funds',
   pricing: {kind: 'range', minCents: 500, maxCents: 1000},
 };
+/** Only vetted community members can buy it. */
+const MEMBERS: EventTicketTier = {
+  id: 'members',
+  name: 'Members',
+  pricing: {kind: 'fixed', priceCents: 1500},
+  visibility: 'public_viewable',
+};
 const FREE: EventTicketTier = {
   id: 'regular',
   name: 'Regular',
@@ -232,6 +239,55 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isTierSalesStopped('notaflof')).toBe(true);
       expect(await harness.isTierSoldOut('notaflof')).toBe(false);
     });
+
+    it.each([
+      {
+        viewer: 'a guest',
+        isGuest: true,
+        path: '/login',
+        returnUrl: '/events/event123?buy=true&source=sidebar#details',
+      },
+      {
+        viewer: 'a signed-in buyer',
+        isGuest: false,
+        path: '/vetting/void-collective',
+        returnUrl: null,
+      },
+    ])(
+      'shows a vetted-only tier as locked with the way forward for $viewer, and does not let it be chosen',
+      async ({isGuest, path, returnUrl}) => {
+        fixture.componentRef.setInput(
+          'event',
+          stubEvent({
+            ticketTiers: [REGULAR, MEMBERS],
+            organizerId: 'org1' as Id<'organizers'>,
+            organizer: {
+              _id: 'org1' as Id<'organizers'>,
+              name: 'Void Collective',
+              slug: 'void-collective',
+            },
+          }),
+        );
+        fixture.componentRef.setInput('isGuest', isGuest);
+        fixture.componentRef.setInput('guestEmail', 'guest@example.com');
+        fixture.componentRef.setInput('lockedTierIds', new Set(['members']));
+        await fixture.whenStable();
+
+        expect(await harness.isTierLocked('members')).toBe(true);
+        expect(await harness.isTierLocked('regular')).toBe(false);
+
+        const url = new URL(
+          (await harness.getTierActionHref('members')) ?? '',
+          'http://localhost',
+        );
+        expect(url.pathname).toBe(path);
+        expect(url.searchParams.get('returnUrl')).toBe(returnUrl);
+
+        const emitSpy = vi.spyOn(component.tierSelected, 'emit');
+        await harness.selectTier('members');
+        expect(emitSpy).not.toHaveBeenCalled();
+      },
+    );
 
     it('disables every tier while the checkout is locked', async () => {
       fixture.componentRef.setInput('checkoutLocked', true);

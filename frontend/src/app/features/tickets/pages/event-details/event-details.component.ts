@@ -304,9 +304,9 @@ export class EventDetailsComponent {
   readonly allTiersSalesStopped = computed(() =>
     areAllTicketTierSalesStopped(this.event()?.ticketTiers ?? []),
   );
-  private readonly noSoldOutTiers: readonly TicketTierId[] = [];
+  private readonly noTierIds: readonly TicketTierId[] = [];
   readonly soldOutTierIds = computed(
-    () => this.availability()?.soldOutTierIds ?? this.noSoldOutTiers,
+    () => this.availability()?.soldOutTierIds ?? this.noTierIds,
   );
   private readonly noTierRemaining: Readonly<Record<TicketTierId, number>> = {};
   readonly tierRemaining = computed(
@@ -326,6 +326,11 @@ export class EventDetailsComponent {
   private readonly resaleTierIds = computed(
     () => this.availability()?.resaleTierIds ?? null,
   );
+  /** Vetted-only tiers this buyer may not buy; null while availability loads. */
+  private readonly lockedTierIds = computed(() => {
+    const avail = this.availability();
+    return avail ? (avail.lockedTierIds ?? this.noTierIds) : null;
+  });
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );
@@ -434,6 +439,7 @@ export class EventDetailsComponent {
       soldOutTierIds: this.soldOutTierIds,
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
+      lockedTierIds: this.lockedTierIds,
     });
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({

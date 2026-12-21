@@ -105,7 +105,15 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     return (await this.optionalText('tier-option-sales-stopped')) !== null;
   }
 
-  /** "Sold Out", "Sales ended", or null when the tier can be picked. */
+  /** Whether the tier shows as vetted only, locked for this viewer. */
+  async isLocked(): Promise<boolean> {
+    return (await this.optionalText('tier-option-locked')) !== null;
+  }
+
+  /**
+   * "Sold Out", "Sales ended", or null otherwise, including for a tier that
+   * is only locked (see {@link isLocked}).
+   */
   async getUnavailableText(): Promise<string | null> {
     return (
       (await this.optionalText('tier-option-sales-stopped')) ??
