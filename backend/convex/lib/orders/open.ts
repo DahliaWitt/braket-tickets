@@ -242,7 +242,10 @@ function assertTicketLimit(
   heldElsewhere = 0,
 ): void {
   if (alreadyOwned + requestedQuantity > maxPerUser) {
-    throwOrderError('INVALID_STATE', `Maximum ${maxPerUser} tickets per user.`);
+    throwOrderError(
+      'TICKET_LIMIT_EXCEEDED',
+      `This event allows up to ${maxPerUser} ${maxPerUser === 1 ? 'ticket' : 'tickets'} per person.`,
+    );
   }
   if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
     // Distinct code so the buyer sees why (another device's hold) and how to

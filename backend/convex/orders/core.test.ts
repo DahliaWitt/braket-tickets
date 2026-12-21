@@ -712,7 +712,9 @@ describe('orders', () => {
       const fresh = await createGuestSession(t, email);
       await expect(
         openGuestHold(t, fresh.sessionToken, eventId),
-      ).rejects.toThrow('Maximum 1 tickets per user');
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -1006,7 +1008,9 @@ describe('orders', () => {
         termsAccepted: true,
         idempotencyKey: 'idem-multi-session-third',
       }),
-    ).rejects.toThrow('Maximum 2 tickets per user');
+    ).rejects.toMatchObject({
+      data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+    });
 
     // A different email is unaffected by the first email's cap.
     const other = await createGuestSession(t, 'other-guest@example.com');
@@ -1131,7 +1135,9 @@ describe('orders', () => {
           termsAccepted: true,
           idempotencyKey: 'idem-stale-ticketed-second',
         }),
-      ).rejects.toThrow('Maximum 1 tickets per user');
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -1222,7 +1228,9 @@ describe('orders', () => {
         quantity: 1,
         tier: 'regular',
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+    });
 
     const inventoryAfterSecond = await t.run(async (ctx) =>
       ctx.db.get('event_inventory', inventoryId),
