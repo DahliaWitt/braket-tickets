@@ -20,8 +20,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:sandbox": "vitest run convex/stripe/sandbox_contract.test.ts",
-    "test:sandbox:preflight": "tsx scripts/stripe_sandbox_preflight.ts",
-    "test:stripe-contracts": "STRIPE_SANDBOX_CONTRACT_TESTS=true pnpm run test:sandbox:preflight && STRIPE_SANDBOX_CONTRACT_TESTS=true pnpm run test:sandbox",
+    "test:stripe-contracts": "STRIPE_SANDBOX_CONTRACT_TESTS=true pnpm run test:sandbox",
     "typecheck": "cd .. && pnpm convex typecheck",
     "typecheck:scripts": "tsc --noEmit -p scripts/tsconfig.json"
   },

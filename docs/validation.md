@@ -155,13 +155,13 @@ with the same hash, it replays the stored log instead of running again.
 CI runs these tasks in addition to the `validate.sh` lists. Run any of them
 locally with `./scripts/validate.sh run <task>`.
 
-| Task                            | What it runs                                  | Cached with the log                                            |
-| ------------------------------- | --------------------------------------------- | -------------------------------------------------------------- |
-| `frontend#test:coverage`        | Frontend Vitest suite with `--coverage`       | `frontend/coverage/coverage-final.json`                        |
-| `backend#test:coverage`         | Convex Vitest suite with `--coverage`         | `backend/coverage/coverage-final.json`                         |
-| `frontend#build:ci`             | `pnpm build --stats-json`, then size-limit    | `dist/frontend/browser-stats.json`, `reports/bundle-size.json` |
-| `frontend#build-storybook`      | Storybook build                               | Nothing                                                        |
-| `backend#test:stripe-contracts` | Stripe sandbox preflight, then contract tests | Nothing                                                        |
+| Task                            | What it runs                               | Cached with the log                                            |
+| ------------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
+| `frontend#test:coverage`        | Frontend Vitest suite with `--coverage`    | `frontend/coverage/coverage-final.json`                        |
+| `backend#test:coverage`         | Convex Vitest suite with `--coverage`      | `backend/coverage/coverage-final.json`                         |
+| `frontend#build:ci`             | `pnpm build --stats-json`, then size-limit | `dist/frontend/browser-stats.json`, `reports/bundle-size.json` |
+| `frontend#build-storybook`      | Storybook build                            | Nothing                                                        |
+| `backend#test:stripe-contracts` | Stripe sandbox contract tests              | Nothing                                                        |
 
 A cache hit restores the coverage files, so Codecov still gets a report.
 
@@ -228,7 +228,7 @@ inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`.
 ```
 ci.yml
 ├── lint (Convex generated files, ESLint scopes + file coupling, typecheck, sanitized logging)
-│   └── stripe-contracts (Stripe sandbox preflight + contract tests)
+│   └── stripe-contracts (Stripe sandbox contract tests)
 ├── test (root + ESLint rule tests, frontend unit tests, Convex unit tests, Codecov)
 ├── build (frontend production build with stats + size-limit)
 ├── storybook (Storybook build)
