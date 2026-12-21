@@ -1,7 +1,10 @@
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {canPurchaseEvent} from '../../lib/access/purchase';
+import {
+  canPurchaseEvent,
+  canPurchaseTicketTier,
+} from '../../lib/access/purchase';
 import type {CallerIdentity} from '../../lib/caller_identity';
 import {
   DEFAULT_CURRENCY,
@@ -17,6 +20,7 @@ import {
   isActiveTicketStatus,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
+import {findEventTicketTier} from '../events/ticket_tiers';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
 import {
@@ -250,16 +254,22 @@ function assertTicketLimit(
   }
 }
 
+/**
+ * Event and tier gate for every open, including one that hands back an
+ * existing hold. Returns the trust to record on the order: on a vetted-only
+ * tier of a public event, the buyer's real source instead of `open_access`.
+ */
 async function requirePrimaryPurchaseAccessForOrder(
   ctx: MutationCtx,
   identity: CallerIdentity,
   event: Doc<'events'>,
+  tierId: TicketTierId,
 ): Promise<{
   trustSource: Doc<'ticket_orders'>['trustSource'];
   trustViaOrganizerId?: Id<'organizers'>;
 }> {
-  const access = await canPurchaseEvent(ctx, identity, event);
-  if (!access.allowed) {
+  const eventAccess = await canPurchaseEvent(ctx, identity, event);
+  if (!eventAccess.allowed) {
     if (identity.type === 'guest') {
       throwOrderError(
         'FORBIDDEN',
@@ -269,6 +279,21 @@ async function requirePrimaryPurchaseAccessForOrder(
     throwOrderError(
       'FORBIDDEN',
       'You must be approved through the community vetting process to purchase tickets for this event',
+    );
+  }
+
+  const tier = findEventTicketTier(event, tierId);
+  const access = await canPurchaseTicketTier(
+    ctx,
+    identity,
+    event,
+    tier,
+    eventAccess,
+  );
+  if (!access.allowed) {
+    throwOrderError(
+      'TIER_VETTED_ONLY',
+      'This tier is for vetted community members only',
     );
   }
 
@@ -417,6 +442,7 @@ export async function openPrimaryOrderState(
     ctx,
     args.identity,
     event,
+    args.tier,
   );
   assertOrderTrustMetadata(trust);
 
@@ -600,6 +626,7 @@ export async function openResaleOrderState(
     ctx,
     args.identity,
     event,
+    args.tier,
   );
   assertOrderTrustMetadata(trust);
 

@@ -7,6 +7,8 @@
  * event, so a tier that has sold tickets can be renamed but never removed.
  */
 
+import type {EventVisibility} from './event-visibility';
+
 /** Stable key of a tier within its event, stored on orders and tickets. */
 export type TicketTierId = string;
 
@@ -17,6 +19,13 @@ export type TicketTierPricing =
    * absent). Checkout starts at `defaultCents`, or at `minCents` when absent.
    */
   | {kind: 'range'; minCents: number; maxCents?: number; defaultCents?: number};
+
+/**
+ * Who may buy a tier, in the event-visibility vocabulary. The only value is
+ * `public_viewable`: everyone who can see the event sees the tier, but only
+ * vetted buyers can buy it, the same people who can buy a private event.
+ */
+export type TicketTierVisibility = Extract<EventVisibility, 'public_viewable'>;
 
 export interface EventTicketTier {
   id: TicketTierId;
@@ -33,6 +42,12 @@ export interface EventTicketTier {
    * unavailable, and tickets already sold stay valid. Absent means on sale.
    */
   salesStopped?: boolean;
+  /**
+   * Narrows who can buy this tier. A tier never widens its event, so this
+   * only changes anything on a `public` event. Absent means the tier follows
+   * its event.
+   */
+  visibility?: TicketTierVisibility;
 }
 
 /** Tier as submitted by the event editor. New tiers have no `id` yet. */

@@ -1,5 +1,8 @@
 import {v, type Infer} from 'convex/values';
-import {EVENT_VISIBILITIES} from '@shared/domain/event-visibility';
+import {
+  EVENT_VISIBILITIES,
+  EVENT_VISIBILITY,
+} from '@shared/domain/event-visibility';
 import {TICKET_SALES_STATUSES} from '@shared/domain/ticket-sales-status';
 
 /**
@@ -23,6 +26,7 @@ export const publicTicketTierValidator = v.object({
   ),
   limit: v.optional(v.number()),
   salesStopped: v.optional(v.boolean()),
+  visibility: v.optional(v.literal(EVENT_VISIBILITY.PUBLIC_VIEWABLE)),
 });
 
 /**
