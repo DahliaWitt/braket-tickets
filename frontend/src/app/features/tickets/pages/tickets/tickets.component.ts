@@ -31,6 +31,7 @@ import {injectQuery, injectQueries, skipToken} from 'convex-angular';
 
 import {type Ticket} from '../../models/ticket.model';
 import {type BatchAvailability} from '@/features/admin/services/events.service';
+import {isEventEnded} from '@/features/admin/utils/event-date.utils';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
@@ -390,8 +391,10 @@ interface TicketResaleInfo {
                           </div>
                         </div>
                       }
-                    } @else if (ticket.status === 'valid') {
-                      <!-- State B: Eligible to list for resale -->
+                    } @else if (
+                      ticket.status === 'valid' && !hasEventEnded(ticket)
+                    ) {
+                      <!-- State B: Eligible to list for resale (the backend refuses once the event is over) -->
                       @if (resaleConfirmationTicketId() === ticket._id) {
                         <div
                           class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
@@ -720,6 +723,14 @@ export class TicketsComponent {
       return eventAvail.resaleEnabled === true;
     }
     return false;
+  }
+
+  /** Same cutoff the backend uses to refuse listing: past the event's end. */
+  hasEventEnded(ticket: Ticket): boolean {
+    return isEventEnded(
+      ticket.resolvedEvent?.date,
+      ticket.resolvedEvent?.endDate,
+    );
   }
 
   /** Check if an event is sold out */
