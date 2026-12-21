@@ -20,8 +20,10 @@
 
       <!-- Content Skeleton -->
       <div class="mx-auto w-full max-w-4xl animate-pulse space-y-8">
-        <z-card class="space-y-6 border-border bg-muted/40 p-6">
-          <z-skeleton class="mb-6 h-6 w-48 bg-muted" />
+        <z-card
+          class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+        >
+          <z-skeleton class="h-6 w-48 bg-muted" />
           <div class="grid gap-6 md:grid-cols-2">
             <div class="space-y-2">
               <z-skeleton class="h-3 w-16 bg-muted" />
@@ -73,7 +75,9 @@
     </div>
 
     <div class="mx-auto w-full max-w-4xl space-y-8">
-      <z-card class="space-y-6 border-border bg-muted/40 p-6">
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
         <h2
           class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
         >
@@ -179,7 +183,7 @@
             ></textarea>
           </div>
         </div>
-        <div class="flex items-center gap-3 pt-2">
+        <div class="flex items-center gap-3">
           <button
             type="button"
             role="switch"
@@ -206,7 +210,7 @@
           </span>
         </div>
 
-        <div class="space-y-3 border-t border-border/50 pt-4">
+        <div class="space-y-3 border-t border-border/50 pt-6">
           <div
             class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
           >
@@ -250,7 +254,9 @@
         </div>
       </z-card>
 
-      <z-card class="space-y-6 border-border bg-muted/40 p-6">
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
         <div
           class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
         >
@@ -261,7 +267,7 @@
               Vetting Questions
             </h2>
             <p
-              class="mt-1 font-sans text-sm leading-relaxed text-muted-foreground sm:pb-2"
+              class="mt-1 font-sans text-sm leading-relaxed text-muted-foreground"
             >
               Customize the questions asked during the vetting process for this
               community's events.
@@ -379,7 +385,7 @@
 
       @if (isEditMode()) {
         <z-card
-          class="space-y-6 border-border bg-muted/40 p-6"
+          class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
           data-testid="stripe-connect-section"
         >
           <h2
@@ -484,7 +490,7 @@
 
         @if (isRootAdmin()) {
           <z-card
-            class="space-y-4 border-border bg-muted/40 p-6"
+            class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-4"
             data-testid="platform-organizer-section"
           >
             <div class="flex items-center justify-between">
