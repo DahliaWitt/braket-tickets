@@ -28,8 +28,7 @@ runs:
       id: replay
       # A cache hit replays the passing log without running anything. On a
       # miss (or an artifact whose signature does not match), E2E_REPLAY_ONLY
-      # makes scripts/e2e.ts exit at once, and the steps below install the
-      # browsers and run the suite.
+      # makes scripts/e2e.ts exit at once, and the steps below run the suite.
       shell: bash
       run: |
         if E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
@@ -38,30 +37,6 @@ runs:
           echo "No cached pass for these inputs; running the suite."
           echo "replayed=false" >> "$GITHUB_OUTPUT"
         fi
-
-    - name: Resolve Playwright version
-      # Cache key for the browser cache — the installed CLI version determines
-      # the browser revisions, so keying on it invalidates on a Playwright bump.
-      if: ${{ steps.replay.outputs.replayed != 'true' }}
-      id: pw
-      shell: bash
-      run: echo "version=$(pnpm --filter frontend exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-
-    - name: Restore Playwright browser cache
-      if: ${{ steps.replay.outputs.replayed != 'true' }}
-      id: pw-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
-    - name: Install Playwright browsers
-      if: ${{ steps.replay.outputs.replayed != 'true' }}
-      working-directory: ./frontend
-      # On a cache hit only the OS deps need (re)installing; on a miss, download
-      # the browsers too. --with-deps handles the apt packages either way.
-      shell: bash
-      run: pnpm exec playwright install --with-deps chromium webkit
 
     - name: Restore Angular build cache
       if: ${{ steps.replay.outputs.replayed != 'true' }}

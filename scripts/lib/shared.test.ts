@@ -2,6 +2,7 @@
 
 import {createPrivateKey, createSign, createVerify} from 'crypto';
 
+import {zipSync} from 'fflate';
 import {describe, expect, it} from 'vitest';
 
 import {
@@ -11,8 +12,26 @@ import {
   CONVEX_LOCAL_BACKEND_INSTANCE_NAME,
   CONVEX_LOCAL_BACKEND_INSTANCE_SECRET,
   DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE,
+  extractBackendBinary,
   isSupportedLocalNodeVersion,
 } from './shared';
+
+describe('extractBackendBinary', () => {
+  it('extracts only the expected executable', () => {
+    const binary = Uint8Array.of(1, 2, 3);
+    const archive = zipSync({
+      'convex-local-backend': binary,
+      README: Uint8Array.of(4),
+    });
+    expect(extractBackendBinary(archive)).toEqual(binary);
+  });
+
+  it('rejects an archive without the executable', () => {
+    expect(() => extractBackendBinary(zipSync({}))).toThrow(
+      'Missing convex-local-backend',
+    );
+  });
+});
 
 describe('local Convex backend release', () => {
   it('pins the E2E backend binary instead of following latest', () => {

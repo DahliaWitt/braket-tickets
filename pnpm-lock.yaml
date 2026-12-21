@@ -261,6 +261,9 @@ importers:
       eslint:
         specifier: ^10.16.0
         version: 10.16.0(jiti@2.7.0)(supports-color@11.0.0)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       git-format-staged:
         specifier: ^4.0.2
         version: 4.0.2

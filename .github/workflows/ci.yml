@@ -220,7 +220,7 @@ jobs:
       - name: Save pnpm store cache
         # Persist the store from one job on default-branch pushes only. PR runs
         # stay restore-only so PR-scoped stores do not cross GitHub's 10 GB
-        # cache cap and evict the develop baseline or Playwright cache, and
+        # cache cap and evict the develop baseline, and
         # saving from one job avoids multi-job compression races on pushes.
         if: >-
           github.event_name == 'push' &&
@@ -322,6 +322,7 @@ jobs:
     # Merge-queue PRs, PRs to main, and branch pushes run the whole suite for
     # any change that can affect the app, so the full suite gates each merge.
     outputs:
+      playwright_image: ${{ steps.pw.outputs.image }}
       should_run: ${{ steps.check.outputs.should_run }}
       grep: ${{ steps.check.outputs.grep }}
     steps:
@@ -334,6 +335,15 @@ jobs:
         id: check
         run: npx tsx scripts/run-affected-e2e.ts --check-only
 
+      - name: Resolve Playwright image version
+        if: steps.check.outputs.should_run == 'true'
+        id: pw
+        run: |
+          # pnpm writes separate YAML documents for its own dependencies and the workspace.
+          version=$(yq -er '.importers.frontend.devDependencies."@playwright/test".version | select(. != null)' pnpm-lock.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "image=mcr.microsoft.com/playwright:v$version-noble" >> "$GITHUB_OUTPUT"
+
   e2e-shards:
     name: E2E shard ${{ matrix.shard }}
     needs: [e2e-check]
@@ -344,6 +354,9 @@ jobs:
       matrix:
         shard: [1, 2]
     runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.e2e-check.outputs.playwright_image }}
+      options: --shm-size=2g
     timeout-minutes: 30
     # Never expose production environment secrets to pull_request workflows.
     # PR E2E runs always use development secrets; production is only for direct main pushes.
@@ -383,11 +396,16 @@ jobs:
     needs: [e2e-check, e2e-shards]
     if: ${{ always() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
+    container:
+      # An empty image keeps the shard status check on the host.
+      image: ${{ needs.e2e-check.outputs.grep != '' && needs.e2e-check.outputs.playwright_image || '' }}
+      options: --shm-size=2g
     timeout-minutes: 30
     environment: *e2e-environment
     env: *e2e-env
     steps:
       - name: Require both full-suite shards to pass
+        shell: bash
         if: ${{ needs.e2e-check.outputs.grep == '' }}
         env:
           SHARD_RESULT: ${{ needs.e2e-shards.result }}

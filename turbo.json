@@ -199,6 +199,7 @@
         "CONVEX_PORT",
         "E2E_PORT",
         "SITE_URL",
+        "PLAYWRIGHT_BROWSERS_PATH",
         "PW_WORKERS",
         "NO_COLOR",
         "BUILD_TIMESTAMP",
