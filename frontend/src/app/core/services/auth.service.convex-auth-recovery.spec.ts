@@ -1,5 +1,11 @@
+import {Component, DestroyRef, inject} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {Router} from '@angular/router';
+import {provideRouter, Router, withRouterConfig} from '@angular/router';
+import {RouterTestingHarness} from '@angular/router/testing';
+import {authGuard} from '@/core/guards/auth.guards';
+import {unsavedChangesGuard} from '@/features/admin/guards/unsaved-changes.guard';
+import {createDeferred} from '@/testing/deferred';
+import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
 import {injectAuth, provideConvexAuthFromExisting} from 'convex-angular';
 import {MockConvexClient, provideConvexTesting} from 'convex-angular/testing';
 import {getFunctionName, type FunctionReference} from 'convex/server';
@@ -35,10 +41,21 @@ describe('AuthService Convex auth recovery', () => {
 
   let client: MockConvexClient;
   let authClient: {
+    $fetch: ReturnType<typeof vi.fn>;
+    verifyEmail: ReturnType<typeof vi.fn>;
     getSession: ReturnType<typeof vi.fn>;
     convex: {token: ReturnType<typeof vi.fn>};
   };
-  let routerSpy: {navigateByUrl: ReturnType<typeof vi.fn>; url: string};
+  @Component({template: ''})
+  class ProtectedPage {
+    readonly destroyRef = inject(DestroyRef);
+    isDirty() {
+      return true;
+    }
+  }
+
+  @Component({template: ''})
+  class LoginPage {}
   let toastSpy: {error: ReturnType<typeof vi.fn>};
   let mutation: Mock<
     (fn: FunctionReference<'mutation'>, args: unknown) => Promise<unknown>
@@ -52,12 +69,10 @@ describe('AuthService Convex auth recovery', () => {
     }
 
     authClient = {
+      $fetch: vi.fn().mockResolvedValue({error: null}),
+      verifyEmail: vi.fn().mockResolvedValue({error: null}),
       getSession: vi.fn().mockResolvedValue({data: session, error: null}),
       convex: {token: vi.fn()},
-    };
-    routerSpy = {
-      navigateByUrl: vi.fn().mockResolvedValue(true),
-      url: '/account',
     };
     toastSpy = {error: vi.fn()};
 
@@ -86,7 +101,28 @@ describe('AuthService Convex auth recovery', () => {
           provide: CONVEX_AUTH_READY,
           useFactory: () => injectAuth().isAuthenticated,
         },
-        {provide: Router, useValue: routerSpy},
+        provideRouter(
+          [
+            {
+              path: 'account',
+              component: ProtectedPage,
+              canActivate: [authGuard],
+            },
+            {
+              path: 'tickets',
+              component: ProtectedPage,
+              canActivate: [authGuard],
+            },
+            {
+              path: 'admin',
+              component: ProtectedPage,
+              canActivate: [authGuard],
+              canDeactivate: [unsavedChangesGuard],
+            },
+            {path: 'login', component: LoginPage},
+          ],
+          withRouterConfig({onSameUrlNavigation: 'reload'}),
+        ),
         {provide: BraToastService, useValue: toastSpy},
         {provide: AUTH_CLIENT, useValue: authClient as unknown as AuthClient},
       ],
@@ -182,20 +218,166 @@ describe('AuthService Convex auth recovery', () => {
     expect(auth.status()).toBe('authenticated');
   });
 
-  it('signs out and re-runs the route guards when the session is gone', async () => {
+  it.each(['/account', '/tickets', '/admin'])(
+    'unmounts %s when the session expires',
+    async (url) => {
+      const service = TestBed.inject(AuthService);
+      await settle();
+      const registration = client.requireLastAuthRegistration();
+      registration.setAuthenticated(true);
+      emitCurrentUser({_id: 'user-1'});
+      await settle();
+      const harness = await RouterTestingHarness.create();
+      const navigation = harness.navigateByUrl(url, ProtectedPage);
+      await settle(5);
+      const page = await navigation;
+      expect(page.destroyRef.destroyed).toBe(false);
+
+      authClient.convex.token.mockResolvedValue({data: null, error: null});
+      authClient.getSession.mockResolvedValue({data: null, error: null});
+      await registration.fetchToken({forceRefreshToken: true});
+      await settle(2_010);
+
+      expect(service.isAuthenticated()).toBe(false);
+      expect(toastSpy.error).toHaveBeenCalledWith(
+        'session expired. please log in again.',
+      );
+      expect(TestBed.inject(Router).url).toBe('/login');
+      expect(page.destroyRef.destroyed).toBe(true);
+    },
+  );
+
+  it.each(['OAuth', 'verification'])(
+    'resumes %s after a slow token retry and confirmation',
+    async (flow) => {
+      authClient.getSession.mockResolvedValueOnce({data: null, error: null});
+      const service = TestBed.inject(AuthService);
+      await settle();
+      const callback =
+        flow === 'OAuth'
+          ? service.handleOAuthCallback('ott', {navigateOnSuccess: false})
+          : service.confirmVerification('verification');
+      const completion = expect(callback).resolves.toEqual(
+        flow === 'OAuth' ? {requiresSocialSignupCompletion: false} : undefined,
+      );
+      await settle();
+      authClient.convex.token.mockRejectedValue(
+        new TypeError('Failed to fetch'),
+      );
+      const initial = client.requireLastAuthRegistration();
+      const token = initial.fetchToken({forceRefreshToken: false});
+      await settle(5_500);
+      expect(await token).toBeNull();
+      await settle(2_000);
+      const recovered = client.requireLastAuthRegistration();
+      expect(recovered).not.toBe(initial);
+      authClient.convex.token.mockResolvedValue({
+        data: {token: 'fresh-token'},
+        error: null,
+      });
+      await recovered.fetchToken({forceRefreshToken: false});
+      await settle(2_500);
+      expect(mutation).not.toHaveBeenCalled();
+      expect(service.authSyncFailed()).toBe(false);
+      convexAccepted = true;
+      recovered.setAuthenticated(true);
+      await settle();
+      await completion;
+      expect(mutation).toHaveBeenCalledOnce();
+      expect(service.authSyncFailed()).toBe(false);
+    },
+  );
+
+  it('fails a callback after a bounded wait without sending an anonymous mutation', async () => {
+    const service = TestBed.inject(AuthService);
+    await settle();
+    const callback = service.confirmVerification('verification');
+    const failure = expect(callback).rejects.toThrow();
+    await settle(AUTH_SETTLE_TIMEOUT_MS - 1);
+    expect(service.authSyncFailed()).toBe(false);
+    await settle(1);
+    await failure;
+    expect(service.authSyncFailed()).toBe(true);
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it('lets a new session recover while the previous session check is still pending', async () => {
     const service = await startWithFailedTokenFetch();
-    authClient.getSession.mockResolvedValue({data: null, error: null});
-
+    const earlier = createDeferred<{data: null; error: null}>();
+    authClient.getSession.mockReturnValueOnce(earlier.promise);
     await settle(2_000);
+    const nextSession = {
+      session: {id: 'session-2'},
+      user: {id: 'user-2', email: 'next@example.com'},
+    };
+    authClient.getSession.mockResolvedValue({data: nextSession, error: null});
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    const current = client.requireLastAuthRegistration();
+    authClient.convex.token.mockResolvedValueOnce({data: null, error: null});
+    await current.fetchToken({forceRefreshToken: false});
+    const later = createDeferred<{data: typeof nextSession; error: null}>();
+    authClient.getSession.mockReturnValueOnce(later.promise);
+    await settle(2_000);
+    expect(authClient.getSession).toHaveBeenCalledTimes(4);
 
-    expect(service.isAuthenticated()).toBe(false);
-    expect(toastSpy.error).toHaveBeenCalledWith(
-      'session expired. please log in again.',
-    );
-    expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/account', {
-      replaceUrl: true,
+    earlier.resolve({data: null, error: null});
+    await settle();
+    window.dispatchEvent(new Event('online'));
+    await settle();
+    expect(authClient.getSession).toHaveBeenCalledTimes(4);
+    expect(service.sessionUserId()).toBe('user-2');
+    later.resolve({data: nextSession, error: null});
+    await settle();
+    expect(client.requireLastAuthRegistration()).not.toBe(current);
+    expect(client.authRegistrations).toHaveLength(3);
+  });
+
+  it('ignores a late token that would cancel the next session’s recovery timer', async () => {
+    const service = TestBed.inject(AuthService);
+    await settle();
+    const stale = createDeferred<{data: {token: string}; error: null}>();
+    authClient.convex.token.mockReturnValueOnce(stale.promise);
+    const previousFetch = client
+      .requireLastAuthRegistration()
+      .fetchToken({forceRefreshToken: true});
+
+    authClient.getSession.mockResolvedValue({
+      data: {session: {id: 'session-2'}, user: {email: 'next@example.com'}},
+      error: null,
     });
-    expect(client.authRegistrations).toHaveLength(1);
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    const current = client.requireLastAuthRegistration();
+    authClient.convex.token.mockResolvedValueOnce({data: null, error: null});
+    await current.fetchToken({forceRefreshToken: false});
+    stale.resolve({data: {token: 'stale'}, error: null});
+    expect(await previousFetch).toBeNull();
+    await settle(2_000);
+    expect(client.requireLastAuthRegistration()).not.toBe(current);
+  });
+
+  it('does not resume a stale verification callback under a new session', async () => {
+    const service = TestBed.inject(AuthService);
+    await settle();
+    const stale = service.confirmVerification('verification');
+    const failure = expect(stale).rejects.toThrow('Session changed');
+    await settle();
+    expect(service.isSyncingUser()).toBe(true);
+
+    authClient.getSession.mockResolvedValue({
+      data: {session: {id: 'session-2'}, user: {email: 'next@example.com'}},
+      error: null,
+    });
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    expect(service.isSyncingUser()).toBe(false);
+    convexAccepted = true;
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
+    await failure;
+    expect(service.authSyncFailed()).toBe(false);
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it('stops retrying after the bounded attempts while token fetches keep failing', async () => {

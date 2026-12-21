@@ -1558,7 +1558,7 @@ describe('AuthService', () => {
       expect(toastSpy.error).not.toHaveBeenCalled();
     });
 
-    it('re-runs guards and toasts when the session turned out stale', async () => {
+    it('redirects to login and toasts when the session turned out stale', async () => {
       routerSpy.url = '/tickets';
       service.scheduleOptimisticReconciliation();
 
@@ -1567,7 +1567,7 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/login', {
           replaceUrl: true,
         });
       });

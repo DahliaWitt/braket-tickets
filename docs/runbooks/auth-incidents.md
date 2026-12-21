@@ -209,7 +209,9 @@ This state is not a generic outage. The provider did not supply a usable verifie
 
 ## Repair auth sync after sign-in
 
-The frontend retries `syncCurrentUser` on a bounded schedule. It calls the mutation only after the Convex backend has accepted the auth token (`CONVEX_AUTH_READY`, `frontend/src/app/core/utils/convex-auth-ready.ts`). Before that, `syncCurrentUser` has no identity and can only throw `UNAUTHENTICATED`. The missing-user repair waits for the same confirmation, because `users.profile.current` returns `null` whenever Convex has no identity. If sign-in succeeds but `authSyncFailed` becomes true:
+OAuth and email verification wait up to 15 seconds (`AUTH_SETTLE_TIMEOUT_MS`) for Convex to accept the token. Only then does the retry schedule for `syncCurrentUser` start. If confirmation times out, the callback fails without sending the mutation. Missing-user repair also waits for confirmation because `users.profile.current` returns `null` when Convex has no identity.
+
+If sign-in succeeds but `authSyncFailed` becomes true:
 
 1. Check Convex logs for auth-sync failures.
 2. Look for verified-email failures such as:
@@ -227,11 +229,12 @@ Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex clien
 
 - After a token fetch returns no token for a live session, it re-checks the Better Auth session after 2, 10 and 30 seconds (`CONVEX_AUTH_RECOVERY_DELAYS_MS` in `auth.service.helpers.ts`), then stops.
 - While Convex auth is unconfirmed, it also re-checks when the tab becomes visible or the browser comes back online, at most once every 5 seconds (`CONVEX_AUTH_RESUME_MIN_INTERVAL_MS`).
-- Each check calls Better Auth `getSession()`. If the session is still valid, it bumps `reauthVersion` so convex-angular fetches a fresh token. If the session is gone, the tab signs out locally, shows "session expired. please log in again.", and re-runs the current route's guards.
+- Each check calls Better Auth `getSession()`. A valid session triggers a fresh Convex token request. A new login gets its own recovery attempts, even if the previous session still has a pending request.
+- If Better Auth confirms the session has ended, the tab signs out locally and redirects to `/login`. The browser replaces the protected page in its history. Unsaved admin edits cannot block this redirect.
 
 Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
 
-If a tab still stays on a loading skeleton with a valid session, switch away from the tab and back, or reload. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
+If community admin shows a session error, choose **Try again** to keep drafts in memory. On other pages, switch away from the tab and back to trigger a new check. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
 
 ## Understand optimistic route activation (expected behaviors)
 

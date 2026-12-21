@@ -165,7 +165,7 @@ export class AuthService implements ConvexAuthProvider {
   private sessionSync: AuthSessionSync | null = null;
   private convexAuthRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
   private convexAuthRecoveryAttempt = 0;
-  private convexAuthRecoveryInFlight = false;
+  private recoverySessionVersion: number | null = null;
   private lastResumeRecoveryAt = 0;
 
   /**
@@ -295,6 +295,8 @@ export class AuthService implements ConvexAuthProvider {
     return this.convexAuthReadyRef();
   });
 
+  private readonly convexAuthReady$ = toObservable(this.convexAuthReady);
+
   private readonly scannerStaffQuery = injectScopedQuery(
     api.communities.scanners.hasAnyAssignment,
     this.scannerStaffScope,
@@ -402,11 +404,8 @@ export class AuthService implements ConvexAuthProvider {
   /**
    * Called by a route guard that admitted a navigation optimistically (cached
    * credential present, auth not yet settled). When the authoritative session
-   * settles, checks whether the optimistic guess was right; if not, re-runs
-   * the current URL's guards via a same-URL navigation (`onSameUrlNavigation:
-   * 'reload'` is configured app-wide) so the normal guard logic issues the
-   * correct redirect — login, landing, or social-signup completion — without
-   * duplicating any of it here.
+   * settles, redirect expired sessions to login. Same-URL navigation alone
+   * can reuse a protected component without running its guard again.
    *
    * Idempotent per settle window: canMatch and canActivate both firing
    * optimistically in one navigation schedule a single reconciliation.
@@ -444,10 +443,7 @@ export class AuthService implements ConvexAuthProvider {
         }
 
         if (!this.isAuthenticated()) {
-          logger.info(
-            '[AuthService] Optimistic session was stale; re-running route guards',
-          );
-          this.toast.error('session expired. please log in again.');
+          return this.redirectExpiredSession();
         }
 
         // Re-run the current URL's guards; replaceUrl keeps the stale optimistic
@@ -474,6 +470,11 @@ export class AuthService implements ConvexAuthProvider {
       .finally(() => {
         this.optimisticReconciliationScheduled = false;
       });
+  }
+
+  private redirectExpiredSession(): Promise<boolean> {
+    this.toast.error('session expired. please log in again.');
+    return this.router.navigateByUrl('/login', {replaceUrl: true});
   }
 
   private installConvexErrorHandling(): void {
@@ -570,6 +571,9 @@ export class AuthService implements ConvexAuthProvider {
 
   private setSessionState(session: BetterAuthSession | null): void {
     this.sessionStateVersion += 1;
+    this.lastResumeRecoveryAt = 0;
+    this.isSyncingUser.set(false);
+    this.authSyncFailed.set(false);
     this.session.set(session);
     // A fresh session transition is new information: drop any prior give-up
     // latch so guards wait for this session's own profile query (or an explicit
@@ -657,20 +661,20 @@ export class AuthService implements ConvexAuthProvider {
 
   /**
    * Re-checks the Better Auth session while Convex has no accepted token. If
-   * the session is gone, signs out locally and re-runs the current route's
-   * guards. If it is still valid, bumps `reauthVersion` so convex-angular
+   * the session is gone, signs out locally and redirects to login.
+   * If it is still valid, bumps `reauthVersion` so convex-angular
    * calls `setAuth` and fetches a fresh token.
    */
   private async recoverConvexAuth(trigger: 'retry' | 'resume'): Promise<void> {
+    const sessionVersion = this.sessionStateVersion;
     if (
-      this.convexAuthRecoveryInFlight ||
+      this.recoverySessionVersion === sessionVersion ||
       !this.isAuthenticated() ||
       this.convexAuthReady()
     ) {
       return;
     }
-    this.convexAuthRecoveryInFlight = true;
-    const sessionVersion = this.sessionStateVersion;
+    this.recoverySessionVersion = sessionVersion;
     try {
       const {data, error} = await this.authClient.getSession();
       if (sessionVersion !== this.sessionStateVersion) {
@@ -685,20 +689,22 @@ export class AuthService implements ConvexAuthProvider {
           '[AuthService] Session ended while Convex auth was lost; signing out',
         );
         this.clearLocalAuthState({broadcast: false});
-        this.toast.error('session expired. please log in again.');
-        await this.router.navigateByUrl(this.router.url, {replaceUrl: true});
+        await this.redirectExpiredSession();
         return;
       }
       logger.info(`[AuthService] Restoring Convex auth (${trigger})`);
       this.notifyConvexAuthChanged();
     } catch (err) {
+      if (sessionVersion !== this.sessionStateVersion) return;
       logger.warn(
         '[AuthService] Could not check the session to restore Convex auth',
         err,
       );
       this.scheduleConvexAuthRecovery();
     } finally {
-      this.convexAuthRecoveryInFlight = false;
+      if (this.recoverySessionVersion === sessionVersion) {
+        this.recoverySessionVersion = null;
+      }
     }
   }
 
@@ -834,6 +840,7 @@ export class AuthService implements ConvexAuthProvider {
       return null;
     }
 
+    const sessionVersion = this.sessionStateVersion;
     try {
       if (args.forceRefreshToken) {
         // Stateless contract: we do not memoize access tokens in this service.
@@ -848,6 +855,7 @@ export class AuthService implements ConvexAuthProvider {
       const token = await retryWithDelays({
         delaysMs: retryDelaysMs,
         run: async () => {
+          if (sessionVersion !== this.sessionStateVersion) return null;
           const {data, error} = await this.authClient.convex.token();
           if (error) {
             throw error instanceof Error
@@ -869,6 +877,7 @@ export class AuthService implements ConvexAuthProvider {
           return shouldRetry;
         },
       });
+      if (sessionVersion !== this.sessionStateVersion) return null;
       this.error.set(undefined);
       if (token === null) {
         this.scheduleConvexAuthRecovery();
@@ -877,6 +886,7 @@ export class AuthService implements ConvexAuthProvider {
       }
       return token;
     } catch (err) {
+      if (sessionVersion !== this.sessionStateVersion) return null;
       const authError =
         err instanceof Error
           ? err
@@ -916,7 +926,6 @@ export class AuthService implements ConvexAuthProvider {
 
     this.setSessionState(data);
     if (!data) {
-      this.authSyncFailed.set(false);
       return;
     }
 
@@ -1015,7 +1024,6 @@ export class AuthService implements ConvexAuthProvider {
       logger.error('Failed to initialize session', err);
       if (!this.session()) {
         this.setSessionState(null);
-        this.authSyncFailed.set(false);
       }
       this.authInitialized.set(true);
     }
@@ -1264,7 +1272,6 @@ export class AuthService implements ConvexAuthProvider {
     const {broadcast = true} = options;
 
     this.setSessionState(null);
-    this.authSyncFailed.set(false);
     // Let convex-angular auth sync clear the Convex token when `isAuthenticated` becomes false.
     // This keeps this service provider-agnostic and compatible with Convex auth wiring.
     logger.debug('[logout] Local auth state cleared');
@@ -1533,11 +1540,21 @@ export class AuthService implements ConvexAuthProvider {
     options: {markAuthSyncFailedOnError?: boolean} = {},
   ): Promise<SocialAuthCompletionState> {
     const {markAuthSyncFailedOnError = true} = options;
+    const sessionVersion = this.sessionStateVersion;
     this.isSyncingUser.set(true);
     this.authSyncFailed.set(false);
     try {
-      // Retries are fallback-only. In CI/E2E, Better Auth session propagation + Convex auth
-      // acceptance can lag; give the sync mutation a bounded retry window before failing.
+      // Token fetches and recovery can outlast the mutation retry schedule.
+      // Start that schedule only after Convex confirms the session.
+      if (!this.convexAuthReady()) {
+        await firstValueFrom(
+          this.convexAuthReady$.pipe(
+            // The observable can replay the previous token before its effect runs.
+            filter(() => this.convexAuthReady()),
+            timeout({first: AUTH_SETTLE_TIMEOUT_MS}),
+          ),
+        );
+      }
       const retryDelaysMs = [0, 100, 250, 500, 1000, 2000, 4000] as const;
       let completionState: SocialAuthCompletionState = {
         requiresSocialSignupCompletion: false,
@@ -1545,9 +1562,10 @@ export class AuthService implements ConvexAuthProvider {
       await retryWithDelays({
         delaysMs: retryDelaysMs,
         run: async () => {
-          // `syncCurrentUser` resolves the caller from the Convex identity.
-          // Until Convex accepts a token the mutation runs without one and
-          // throws UNAUTHENTICATED, so wait here without calling the server.
+          if (sessionVersion !== this.sessionStateVersion) {
+            throw new Error('Session changed during user sync');
+          }
+          // The token can drop again between mutation attempts.
           if (!this.convexAuthReady()) {
             throw new SessionNotReadyError('Convex auth');
           }
@@ -1556,6 +1574,9 @@ export class AuthService implements ConvexAuthProvider {
             api.auth.public.syncCurrentUser,
             {},
           );
+          if (sessionVersion !== this.sessionStateVersion) {
+            throw new Error('Session changed during user sync');
+          }
           if (result.status === 'blocked' && result.reason) {
             await this.handleBlockedSocialAuth(result.reason);
           }
@@ -1581,12 +1602,12 @@ export class AuthService implements ConvexAuthProvider {
           return shouldRetry;
         },
       });
-      this.authSyncFailed.set(false);
       return completionState;
     } catch (err) {
       logger.error('Failed to sync user to app database', err);
       if (
         markAuthSyncFailedOnError &&
+        sessionVersion === this.sessionStateVersion &&
         this.isAuthenticated() &&
         this.session()
       ) {
@@ -1594,7 +1615,9 @@ export class AuthService implements ConvexAuthProvider {
       }
       throw err;
     } finally {
-      this.isSyncingUser.set(false);
+      if (sessionVersion === this.sessionStateVersion) {
+        this.isSyncingUser.set(false);
+      }
     }
   }
 
