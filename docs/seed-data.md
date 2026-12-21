@@ -156,7 +156,6 @@ Gaps are intentional. The "not covered" table explains why.
 | Expired ticket                            | Cheryl on Rooftop Listening                                                    |
 | NOTAFLOF tier ticket                      | Charlie on Concrete & Wax                                                      |
 | Supporter tier ticket                     | Charlie on Night Market                                                        |
-| Open order (mid-checkout)                 | Charlie on Concrete & Wax                                                      |
 | Completed paid order                      | Multiple users across events                                                   |
 | Refunded order                            | Charlie on Spring Fundraiser                                                   |
 | Shared-trust purchase                     | Barney on Night Market (via Anfangszeit trust)                                 |
