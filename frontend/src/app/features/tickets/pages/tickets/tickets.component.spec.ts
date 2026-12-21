@@ -96,7 +96,7 @@ describe('TicketsComponent', () => {
         _id: 'E1',
         _creationTime: Date.now(),
         title: 'Test Event',
-        date: '2026-06-01',
+        date: '2099-06-01',
         resaleEnabled: true,
         resaleFeePct: 4.2,
         ticketTiers: [
@@ -383,7 +383,7 @@ describe('TicketsComponent', () => {
             _id: 'E2',
             _creationTime: Date.now(),
             title: 'Second Event',
-            date: '2026-06-02',
+            date: '2099-06-02',
             resaleEnabled: true,
           },
         }),
@@ -471,7 +471,7 @@ describe('TicketsComponent', () => {
             _id: 'E1',
             _creationTime: Date.now(),
             title: 'Test Event',
-            date: '2026-06-01',
+            date: '2099-06-01',
             resaleEnabled: false,
           },
         }),
@@ -480,6 +480,49 @@ describe('TicketsComponent', () => {
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
+    });
+  });
+
+  describe('resale - event already over', () => {
+    it('should not offer listing once the event has ended', async () => {
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: '2020-06-01T20:00:00.000Z',
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(false);
+    });
+
+    it('should keep offering listing while a multi-day event is still running', async () => {
+      const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
+      const startedYesterday = new Date(Date.now() - 86_400_000).toISOString();
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: startedYesterday,
+            endDate: inOneHour,
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(true);
     });
   });
 
