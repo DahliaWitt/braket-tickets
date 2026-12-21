@@ -7,6 +7,7 @@ import {countMatchingInQuery} from '../../lib/query_scan';
 import {canViewEvent, isPlatformAdmin} from '../../lib/access';
 import {
   canPurchaseEventForUser,
+  canPurchaseTicketTierForUser,
   type PurchaseAccess,
 } from '../../lib/access/purchase';
 import {
@@ -74,6 +75,12 @@ export const eventAvailabilityAdminValidator = v.object({
    * fills it; empty for anonymous callers, like `resaleAvailable`.
    */
   resaleTierIds: v.optional(v.array(ticketTierIdValidator)),
+  /**
+   * Vetted-only tiers the caller can see but cannot buy, decided by the tier
+   * gate checkout uses. Empty when the caller cannot buy the event at all.
+   * Only the single-event query fills it.
+   */
+  lockedTierIds: v.optional(v.array(ticketTierIdValidator)),
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -102,6 +109,12 @@ export const eventAvailabilityUserValidator = v.object({
    * fills it; empty for anonymous callers, like `resaleAvailable`.
    */
   resaleTierIds: v.optional(v.array(ticketTierIdValidator)),
+  /**
+   * Vetted-only tiers the caller can see but cannot buy, decided by the tier
+   * gate checkout uses. Empty when the caller cannot buy the event at all.
+   * Only the single-event query fills it.
+   */
+  lockedTierIds: v.optional(v.array(ticketTierIdValidator)),
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -132,6 +145,8 @@ export interface AvailabilityShape {
   resaleAvailableCapped?: boolean;
   /** Absent from batch results, which do not look up resale tiers. */
   resaleTierIds?: TicketTierId[];
+  /** Absent from batch results, which do not check tier access. */
+  lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -150,6 +165,8 @@ export interface EventAvailabilityUser {
   resaleAvailableCapped?: boolean;
   /** Absent from batch results, which do not look up resale tiers. */
   resaleTierIds?: TicketTierId[];
+  /** Absent from batch results, which do not check tier access. */
+  lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -191,6 +208,9 @@ export function buildUserAvailability(
     ...(base.resaleAvailableCapped ? {resaleAvailableCapped: true} : {}),
     ...(base.resaleTierIds !== undefined
       ? {resaleTierIds: base.resaleTierIds}
+      : {}),
+    ...(base.lockedTierIds !== undefined
+      ? {lockedTierIds: base.lockedTierIds}
       : {}),
     resaleEnabled: base.resaleEnabled,
     purchaseAccess: base.purchaseAccess,
@@ -456,6 +476,7 @@ function buildAvailabilityBase(args: {
   resaleAvailable: number;
   resaleAvailableCapped?: boolean;
   resaleTierIds?: TicketTierId[];
+  lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -470,6 +491,9 @@ function buildAvailabilityBase(args: {
     ...(args.resaleAvailableCapped ? {resaleAvailableCapped: true} : {}),
     ...(args.resaleTierIds !== undefined
       ? {resaleTierIds: args.resaleTierIds}
+      : {}),
+    ...(args.lockedTierIds !== undefined
+      ? {lockedTierIds: args.lockedTierIds}
       : {}),
     resaleEnabled: args.resaleEnabled,
     purchaseAccess: args.purchaseAccess,
@@ -491,6 +515,7 @@ function buildEventAvailabilityResult(args: {
   resaleAvailable: number;
   resaleAvailableCapped?: boolean;
   resaleTierIds?: TicketTierId[];
+  lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: PurchaseAccess;
@@ -502,6 +527,7 @@ function buildEventAvailabilityResult(args: {
     resaleAvailable: args.resaleAvailable,
     resaleAvailableCapped: args.resaleAvailableCapped,
     resaleTierIds: args.resaleTierIds,
+    lockedTierIds: args.lockedTierIds,
     resaleEnabled: args.resaleEnabled,
     isSubscribedToResaleNotifications: args.isSubscribedToResaleNotifications,
     purchaseAccess: args.purchaseAccess,
@@ -559,6 +585,32 @@ function buildBatchAvailabilityMap(args: {
 }
 
 /**
+ * Tiers of an event the caller can buy but whose tier gate refuses them:
+ * vetted-only tiers on a public event, for callers outside the trust ladder.
+ * Uses the tier gate checkout uses, so the page and checkout agree. Empty when
+ * the caller cannot buy the event at all, since the event gate already says so.
+ */
+async function listLockedTierIds(
+  ctx: EventAvailabilityCtx,
+  userId: Id<'users'> | null,
+  event: Doc<'events'>,
+  purchaseAccess: PurchaseAccess,
+): Promise<TicketTierId[]> {
+  if (!purchaseAccess.allowed) {
+    return [];
+  }
+  const tiers = resolveEventTicketTiers(event);
+  const tierAccess = await Promise.all(
+    tiers.map((tier) =>
+      canPurchaseTicketTierForUser(ctx, userId, event, tier, purchaseAccess),
+    ),
+  );
+  return tiers
+    .filter((_tier, index) => !tierAccess[index].allowed)
+    .map((tier) => tier.id);
+}
+
+/**
  * Availability of one event for the caller. Counts are computed as if the
  * caller's own unexpired open orders on the event were released, because
  * opening a new checkout releases them: a hold the caller left behind never
@@ -596,6 +648,12 @@ export async function loadEventAvailability(
   });
   const ticketSalesStatus = event.ticketSalesStatus ?? 'active';
   const purchaseAccess = await canPurchaseEventForUser(ctx, userId, event);
+  const lockedTierIds = await listLockedTierIds(
+    ctx,
+    userId,
+    event,
+    purchaseAccess,
+  );
 
   if (!userId) {
     return buildUserAvailability({
@@ -606,6 +664,7 @@ export async function loadEventAvailability(
       ticketSalesStatus,
       resaleAvailable: 0,
       resaleTierIds: [],
+      lockedTierIds,
       resaleEnabled: event.resaleEnabled ?? false,
       purchaseAccess,
     });
@@ -649,6 +708,7 @@ export async function loadEventAvailability(
     resaleAvailable: resaleCount.count,
     resaleAvailableCapped: resaleCount.capped,
     resaleTierIds,
+    lockedTierIds,
     resaleEnabled: event.resaleEnabled ?? false,
     isSubscribedToResaleNotifications,
     purchaseAccess,
