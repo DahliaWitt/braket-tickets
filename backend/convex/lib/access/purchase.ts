@@ -1,5 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
+import type {EventTicketTier} from '@shared/domain/ticket-tier';
 import type {CallerIdentity} from '../caller_identity';
 import {
   authzUserId,
@@ -110,6 +111,29 @@ export async function resolvePurchaseAccessForUser(
   }
 
   return {allowed: false};
+}
+
+/**
+ * Narrows an event purchase grant to one of the event's tiers. A tier with a
+ * `visibility` is vetted-only: on a `public` event, where the grant is
+ * `open_access`, the caller must clear the same trust ladder a private event
+ * uses, and the result names that real source. Guests are never vetted. A
+ * tier never widens its event, so any other grant comes back unchanged.
+ */
+export async function canPurchaseTicketTier(
+  ctx: AccessCtx,
+  identity: CallerIdentity,
+  event: Pick<Doc<'events'>, 'organizerId'>,
+  tier: Pick<EventTicketTier, 'visibility'> | undefined,
+  eventAccess: PurchaseAccessGranted,
+): Promise<PurchaseAccess> {
+  if (eventAccess.source !== 'open_access' || tier?.visibility === undefined) {
+    return eventAccess;
+  }
+  if (identity.type !== 'user') {
+    return {allowed: false};
+  }
+  return resolvePurchaseAccessForUser(ctx, identity.userId, event.organizerId);
 }
 
 /**

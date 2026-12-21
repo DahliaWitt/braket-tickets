@@ -25,6 +25,8 @@ const PAYMENT_ERROR_MESSAGES = {
   TIER_SOLD_OUT:
     'There are not enough tickets left in that tier. Choose fewer tickets or another tier.',
   TIER_NOT_ON_SALE: 'That tier is no longer on sale. Choose another tier.',
+  TIER_VETTED_ONLY:
+    'That tier is for vetted community members only. Choose another tier.',
   ORDER_NOT_OPEN: 'This reservation is no longer open',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',

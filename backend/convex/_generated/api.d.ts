@@ -821,6 +821,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1330,6 +1331,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1367,6 +1369,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1418,6 +1421,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1462,6 +1466,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -1526,6 +1531,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -1611,6 +1617,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -1691,6 +1698,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title?: string;
           totalTickets?: number;
@@ -1736,6 +1744,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1813,6 +1822,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -1970,6 +1980,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -2021,6 +2032,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -2072,6 +2084,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -3069,6 +3082,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -3123,6 +3137,7 @@ export declare const api: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets?: number;
@@ -3168,6 +3183,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets?: number;
@@ -3673,6 +3689,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -3745,6 +3762,7 @@ export declare const api: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -4769,6 +4787,7 @@ export declare const internal: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;
@@ -4813,6 +4832,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -4877,6 +4897,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -4962,6 +4983,7 @@ export declare const internal: {
                     minCents: number;
                   };
               salesStopped?: boolean;
+              visibility?: "public_viewable";
             }>;
             title: string;
             totalTickets: number;
@@ -5049,6 +5071,7 @@ export declare const internal: {
                   minCents: number;
                 };
             salesStopped?: boolean;
+            visibility?: "public_viewable";
           }>;
           title: string;
           totalTickets: number;

@@ -217,6 +217,7 @@ function normalizeTicketTier(
           },
     ...(tier.limit !== undefined ? {limit: tier.limit} : {}),
     ...(tier.salesStopped === true ? {salesStopped: true} : {}),
+    ...(tier.visibility !== undefined ? {visibility: tier.visibility} : {}),
   };
 }
 

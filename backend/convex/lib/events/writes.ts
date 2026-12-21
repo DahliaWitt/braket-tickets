@@ -314,6 +314,7 @@ export function areEventTicketTiersEqual(
       tierA.details === tierB.details &&
       tierA.limit === tierB.limit &&
       tierA.salesStopped === tierB.salesStopped &&
+      tierA.visibility === tierB.visibility &&
       areTicketTierPricingsEqual(tierA.pricing, tierB.pricing)
     );
   });
