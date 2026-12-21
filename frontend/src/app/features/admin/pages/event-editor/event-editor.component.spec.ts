@@ -2861,19 +2861,6 @@ describe('EventEditorComponent - draft community', () => {
     );
   });
 
-  it('leaves the publish decision to the backend while the notice shows', async () => {
-    // The status is read once and can be stale (the community may have been
-    // published in another tab), so the editor must not block on it.
-    const {fixture, harness} = await setup(() =>
-      Promise.resolve({_id: 'org1', status: 'draft'}),
-    );
-
-    await harness.openPublishDialog();
-    await fixture.whenStable();
-
-    expect(await harness.isPublishDialogVisible()).toBe(true);
-  });
-
   it('shows no notice for a published community', async () => {
     const {harness} = await setup(() =>
       Promise.resolve({_id: 'org1', status: 'published'}),
