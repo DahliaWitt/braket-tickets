@@ -177,8 +177,6 @@ jobs:
       deployment: false
     env:
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-      STRIPE_WEBHOOK_SECRET_V2_EVENTS: ${{ secrets.STRIPE_WEBHOOK_SECRET_V2_EVENTS }}
       STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID: ${{ secrets.STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID }}
     steps:
       - name: Checkout code
@@ -189,7 +187,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
-      - name: Run Stripe sandbox preflight checks and contract tests
+      - name: Run Stripe sandbox contract tests
         # Cached on the backend sources: a run whose inputs already passed
         # replays without calling Stripe.
         run: ./scripts/validate.sh run backend#test:stripe-contracts
