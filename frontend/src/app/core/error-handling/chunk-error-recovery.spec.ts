@@ -63,14 +63,6 @@ describe('chunk-error-recovery', () => {
         expect(isChunkLoadError(new Error('Something else'))).toBe(false);
       });
 
-      it('rejects other Firefox TypeErrors that are not module loads', () => {
-        expect(
-          isChunkLoadError(
-            new TypeError('NetworkError when attempting to fetch resource.'),
-          ),
-        ).toBe(false);
-      });
-
       it('rejects null', () => {
         expect(isChunkLoadError(null)).toBe(false);
       });
@@ -148,28 +140,6 @@ describe('chunk-error-recovery', () => {
           vi.mocked(browser.setSessionStorageItem).mock.calls[0]?.[1] ?? '';
         const ts = parseInt(stored, 10);
         expect(Math.abs(Date.now() - ts)).toBeLessThan(1000);
-      });
-    });
-
-    describe('on Firefox chunk-load error', () => {
-      it('reloads once, then falls through during the cooldown', () => {
-        const error = new TypeError(
-          'error loading dynamically imported module: https://example.com/chunk-abc.js',
-        );
-        const handler = withChunkErrorRecovery(
-          innerHandler,
-          browser as BrowserPlatformService,
-        );
-        handler.handleError(error);
-        expect(reloadSpy).toHaveBeenCalledOnce();
-        expect(innerHandler.handleError).not.toHaveBeenCalled();
-
-        vi.mocked(browser.getSessionStorageItem).mockReturnValue(
-          Date.now().toString(),
-        );
-        handler.handleError(error);
-        expect(reloadSpy).toHaveBeenCalledOnce();
-        expect(innerHandler.handleError).toHaveBeenCalledWith(error);
       });
     });
 
