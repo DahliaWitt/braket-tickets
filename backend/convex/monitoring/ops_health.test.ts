@@ -284,6 +284,30 @@ describe('checkOpsInvariant', () => {
     });
   });
 
+  it('counts transactional email failures behind a burst of bulk failures', async () => {
+    const t = convexTest();
+    const now = Date.now();
+    await insertEmailFailures(
+      t,
+      EMAIL_FAILURE_THRESHOLD,
+      'ticket',
+      now - 10 * MINUTE_MS,
+    );
+    // Newer than the ticket failures and more than any capped read of the
+    // whole table would return.
+    await insertEmailFailures(t, 600, 'broadcast', now - MINUTE_MS);
+
+    expect(await runSweep(t)).toEqual([
+      '[ops-health] invariant breach: email_delivery_failures',
+    ]);
+    expect(opsHealthLogs(errorSpy)).toMatchObject({
+      '[ERROR][ops-health] invariant breach: email_delivery_failures': {
+        count: EMAIL_FAILURE_THRESHOLD,
+        capped: false,
+      },
+    });
+  });
+
   it('throws one error per invariant when two are broken at once', async () => {
     const t = convexTest();
     const now = Date.now();

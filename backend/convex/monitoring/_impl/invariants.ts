@@ -1,6 +1,9 @@
 import type {QueryCtx} from '../../_generated/server';
 import {REFUND_CONFIRMATION_MAX_ATTEMPTS} from '../../lib/orders/refund_confirmation';
-import type {EmailDeliverySource} from '../../lib/validators/email_delivery';
+import {
+  EMAIL_DELIVERY_SOURCES,
+  type EmailDeliverySource,
+} from '../../lib/validators/email_delivery';
 import {
   OPS_HEALTH_SWEEP_INTERVAL_MINUTES,
   type OpsInvariantName,
@@ -46,11 +49,16 @@ const BULK_EMAIL_SOURCES: ReadonlySet<EmailDeliverySource> = new Set([
   'announcement',
 ]);
 
+/**
+ * Sources the email check counts. Each is read through its own index range,
+ * so a burst of bulk failures cannot push them out of a capped read.
+ */
+const COUNTED_EMAIL_SOURCES = EMAIL_DELIVERY_SOURCES.filter(
+  (source) => !BULK_EMAIL_SOURCES.has(source),
+);
+
 /** Per-check row cap. Counts past it are reported as `capped`. */
 export const INVARIANT_SCAN_CAP = 100;
-
-/** Email failures are read raw and then filtered, so allow more rows. */
-export const EMAIL_FAILURE_SCAN_CAP = 500;
 
 export interface OpsInvariantBreach {
   invariant: OpsInvariantName;
@@ -139,21 +147,19 @@ async function checkExhaustedRefundConfirmations(db: Db) {
 }
 
 async function checkEmailDeliveryFailures(db: Db, now: number) {
-  const rows = await db
-    .query('emailDeliveryFailures')
-    .withIndex('by_failedAt', (q) =>
-      q.gt('failedAt', now - EMAIL_FAILURE_WINDOW_MS),
-    )
-    .order('desc')
-    .take(EMAIL_FAILURE_SCAN_CAP);
-  const failures = rows.filter((row) => !BULK_EMAIL_SOURCES.has(row.source));
-  if (failures.length < EMAIL_FAILURE_THRESHOLD) return null;
-  return {
-    invariant: 'email_delivery_failures' as const,
-    count: failures.length,
-    capped: rows.length >= EMAIL_FAILURE_SCAN_CAP,
-    runbook: RUNBOOKS.email_delivery_failures,
-  };
+  let matches = 0;
+  for (const source of COUNTED_EMAIL_SOURCES) {
+    const rows = await db
+      .query('emailDeliveryFailures')
+      .withIndex('by_source_and_failedAt', (q) =>
+        q.eq('source', source).gt('failedAt', now - EMAIL_FAILURE_WINDOW_MS),
+      )
+      .take(INVARIANT_SCAN_CAP + 1 - matches);
+    matches += rows.length;
+    if (matches > INVARIANT_SCAN_CAP) break;
+  }
+  if (matches < EMAIL_FAILURE_THRESHOLD) return null;
+  return breach('email_delivery_failures', matches, INVARIANT_SCAN_CAP);
 }
 
 const CHECKS: Record<
@@ -169,7 +175,7 @@ const CHECKS: Record<
 
 /**
  * Check one business invariant whose breach persists in the database but
- * throws no error anywhere. Every check is one bounded index range read.
+ * throws no error anywhere. Every check reads bounded index ranges.
  * Returns null when the invariant holds.
  */
 export function findOpsInvariantBreach(

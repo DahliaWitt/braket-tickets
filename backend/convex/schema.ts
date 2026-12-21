@@ -1486,6 +1486,7 @@ const schemaTables = {
     failedAt: v.number(),
   })
     .index('by_source', ['source', 'sourceId'])
+    .index('by_source_and_failedAt', ['source', 'failedAt'])
     .index('by_failedAt', ['failedAt']),
 
   /**
