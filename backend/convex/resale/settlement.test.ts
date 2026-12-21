@@ -68,6 +68,29 @@ function buildInput(overrides: {
 }
 
 describe('deriveResaleSettlement', () => {
+  it.each([3_000, 15_000])(
+    'refunds $90 of the original $100 when the buyer pays %i cents',
+    (amountCents) => {
+      const sale = {
+        ...buildInput({
+          sellerOrder: buildSellerOrder({amountCents: 10_000, quantity: 1}),
+          sellerFinancial: buildSellerFinancial({
+            capturedAmountCents: 10_000,
+            quantity: 1,
+          }),
+          resaleFeePct: 10,
+        }),
+        order: {amountCents},
+      };
+      expect(deriveResaleSettlement(sale)).toMatchObject({
+        sellerPaidAmount: 10_000,
+        resaleFeeCents: 1_000,
+        sellerRefundAmount: 9_000,
+        refund: {kind: 'queued'},
+      });
+    },
+  );
+
   it("returns kind: 'none' when the seller ticket has no original order", () => {
     // Complimentary / imported seat: no seller order means nothing to refund.
     const settlement = deriveResaleSettlement(

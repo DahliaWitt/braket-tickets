@@ -13,7 +13,7 @@ Plans change. Resale lets you pass your ticket to someone who wants it, and the 
 
 ## Listing a ticket for resale
 
-If you can't make it to an event, you can list your ticket for resale from your Tickets page. The ticket goes back on sale at the original price — no markups, no scalping.
+If you can't make it to an event, you can list your ticket for resale from your Tickets page. The organizer sets the price or sliding scale.
 
 To list a ticket:
 
@@ -33,9 +33,9 @@ When someone buys a resale ticket, a few things happen:
 
 - The buyer gets a new ticket and QR code.
 - Your original ticket is deactivated.
-- You get refunded the ticket price, minus any resale fee the organizer has set.
+- You get back what you originally paid for that ticket minus the resale fee, even if the buyer pays less.
 
-Resale tickets are sold one at a time, even if the buyer would normally be able to purchase multiple. The price is always whatever the original ticket cost.
+Resale tickets are sold one at a time, even if the buyer would normally be able to purchase multiple. Buyers pay the current price or pick an amount on the current sliding scale.
 
 ## Waitlist notifications
 
@@ -47,4 +47,4 @@ Fair warning: getting notified doesn't reserve a ticket. It's first come, first 
 
 ## Limitations
 
-Guest tickets can't be resold — you need an account. You also can't set your own price; tickets always resell at face value (no scalping). And resale has to be enabled by the event organizer, so not every event supports it.
+Guest tickets can't be resold — you need an account. And resale has to be enabled by the event organizer, so not every event supports it.

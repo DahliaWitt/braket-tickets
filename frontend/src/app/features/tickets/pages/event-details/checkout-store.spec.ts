@@ -402,6 +402,27 @@ describe('CheckoutStore', () => {
       expect(store.amountError()).toBe('No tickets are on sale');
     });
 
+    it('charges the resale buyer their selection within the current sliding scale', () => {
+      event.set(
+        stubEvent({
+          ticketTiers: [
+            {
+              ...COMMUNITY,
+              pricing: {kind: 'range', minCents: 3000, maxCents: 10000},
+            },
+          ],
+        }),
+      );
+      isSoldOut.set(true);
+      resaleEnabled.set(true);
+      resaleAvailable.set(1);
+      store.updateCustomAmountFromSlider(3000);
+      expect(store.isResalePurchase()).toBe(true);
+      expect(store.totalAmount()).toBe(3000);
+      store.updateCustomAmountFromSlider(10000);
+      expect(store.totalAmount()).toBe(10000);
+    });
+
     it('refuses a $0 resale purchase, which the server cannot sell', () => {
       event.set(
         stubEvent({

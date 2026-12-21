@@ -31,7 +31,7 @@ Payment happens right on the page — you won't get redirected anywhere. Enter y
 
 Free events skip the payment step entirely. Just grab your ticket.
 
-If an event is sold out but has resale tickets available, you'll see those instead. Resale tickets are always at the original price, one at a time. See [Resale and waitlist](./resale-and-waitlist.md).
+If an event is sold out but has resale tickets available, you'll see those instead. Buy one ticket at a time at the current price or choose an amount on the current sliding scale. See [Resale and waitlist](./resale-and-waitlist.md).
 
 ## No account? No problem
 
@@ -55,4 +55,4 @@ If you bought as a guest, pull up the ticket from your confirmation email instea
 
 ## Can't make it?
 
-List your ticket for resale if your plans change. Someone on the waitlist gets notified, and if they buy it, you get your money back. See [Resale and waitlist](./resale-and-waitlist.md).
+List your ticket for resale if your plans change. Someone on the waitlist gets notified, and if they buy it, you get your original price back minus the resale fee. See [Resale and waitlist](./resale-and-waitlist.md).

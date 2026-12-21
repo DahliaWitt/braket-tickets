@@ -594,7 +594,6 @@ export type PreflightedResale = {
  * which is the regression net this narrow buys.
  */
 export type DeriveSettlementInput = {
-  order?: Pick<Doc<'ticket_orders'>, 'amountCents'>;
   sellerTicket: Pick<Doc<'tickets'>, 'orderId'>;
   event: Pick<Doc<'events'>, 'resaleFeePct'>;
   sellerOrder: Pick<
@@ -748,7 +747,7 @@ async function preflightResaleFinalization(
 export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
 ): ResaleSettlement {
-  const {order, sellerOrder, sellerFinancial, event, sellerTicket} = pre;
+  const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
   const remainingRefundableCents =
     sellerOrder && sellerFinancial
       ? Math.max(
@@ -767,7 +766,6 @@ export function deriveResaleSettlement(
     event.resaleFeePct,
     {
       remainingRefundableCents,
-      buyerPaidAmountCents: order?.amountCents,
     },
   );
 

@@ -247,6 +247,10 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
 
+### Check a resale refund
+
+Use the original per-ticket amount less the event fee, subject to the remaining refundable balance on the original order. The buyer pays the current price or selects a price on the current sliding scale. The organizer covers a shortfall and keeps any surplus. For a $100 original ticket with a 10% fee, the refund is $90 even if the buyer pays $30.
+
 ### Recover a failed resale seller payout
 
 Resale seller payouts run via Stripe refunds against the seller's original
