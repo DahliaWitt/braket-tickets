@@ -50,6 +50,13 @@ function resolveConvexSiteUrl(
   if (url === null) {
     throw new Error('[runtime-config] Invalid CONVEX_URL.');
   }
+  // The build ships CONVEX_URL to every browser, so credentials in it would
+  // be public. Error messages name the host only for the same reason.
+  if (url.username || url.password) {
+    throw new Error(
+      '[runtime-config] CONVEX_URL must not contain credentials.',
+    );
+  }
 
   if (hasEnv(env, 'CONVEX_SITE_URL')) {
     return getEnv(env, 'CONVEX_SITE_URL');
@@ -77,7 +84,7 @@ function resolveConvexSiteUrl(
   // host, so fail the build instead.
   if (url.protocol === 'https:') {
     throw new Error(
-      `[runtime-config] Cannot derive the Convex HTTP-actions URL from ${convexUrl}. Set CONVEX_SITE_URL.`,
+      `[runtime-config] Cannot derive the Convex HTTP-actions URL from host ${hostname}. Set CONVEX_SITE_URL.`,
     );
   }
 
