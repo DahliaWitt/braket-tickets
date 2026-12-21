@@ -37,6 +37,8 @@ When someone buys a resale ticket, a few things happen:
 
 Resale tickets are sold one at a time, even if the buyer would normally be able to purchase multiple. Buyers pay the current price or pick an amount on the current sliding scale.
 
+If regular tickets become available while you have a resale ticket on hold, select **Switch to regular tickets** in checkout. You can switch back until your hold expires or you start regular checkout.
+
 ## Waitlist notifications
 
 If an event is sold out, you can subscribe to resale notifications. When a ticket gets listed for resale, you'll get an email letting you know it's available.

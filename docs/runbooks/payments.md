@@ -92,6 +92,7 @@ pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}
 
 - If this is a primary order, verify `event_inventory.heldCount` decreases after release.
 - Reloading checkout resumes the buyer’s pending resale order at its original tier, amount and expiration, even after a queue cancellation or price change.
+- If regular sales reopen, the buyer can switch back and forth in checkout. The original hold keeps its deadline until a regular order opens. That order supersedes the hold and returns the listing to its queue unless the organizer cancelled it.
 - For resale, verify that `pendingOrderId` clears. The listing returns to `listed` unless the ticket is invalid or the organizer cancelled the queue. A listing created at or before `events.resaleCancelledThrough` is cancelled on release.
 - If there are no open primary orders but `event_inventory.heldCount` is still positive, check for counter drift:
 

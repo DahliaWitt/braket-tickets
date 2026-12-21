@@ -499,6 +499,8 @@
       [guestEmailSubmitting]="guestEmailSubmitting()"
       [termsAccepted]="guestTermsAccepted()"
       [isResalePurchase]="isResalePurchase()"
+      [canSwitchTickets]="checkoutStore.canSwitchTickets()"
+      (switchTickets)="checkoutStore.switchTickets()"
       (guestEmailCollected)="onGuestEmailCollected($event)"
       (termsAcceptedChange)="onGuestTermsAcceptedChange($event)"
       (closeRequested)="closePaymentSidebar()"

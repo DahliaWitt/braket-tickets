@@ -31,6 +31,7 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '@/testing/mock-types';
+import type {ResaleHold} from './checkout-store';
 import {EventDetailsHarness} from './event-details.component.harness';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {createDeferred} from '@/testing/deferred';
@@ -69,6 +70,7 @@ interface AvailabilityForEventDetails {
   userTicketCount: number;
   resaleAvailable?: number;
   resaleTierIds?: string[];
+  resaleHold?: ResaleHold;
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
   purchaseAccess: {
@@ -1918,7 +1920,7 @@ describe('EventDetailsComponent', () => {
         expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
       });
 
-      it('stays a one-ticket resale purchase when primary stock reopens', async () => {
+      it('keeps the resale price until the buyer chooses regular tickets after a restock', async () => {
         await loadTierEvent();
         const checkout = await openCheckout();
         await checkout.increaseQuantity();
@@ -1935,11 +1937,32 @@ describe('EventDetailsComponent', () => {
           mockPaymentService.startResaleCheckoutSession,
         ).toHaveBeenLastCalledWith(tierEventId, 'regular', 1000, 'light');
 
-        await pushAvailability({});
-
-        expect(await checkout.getHostText()).toContain('Resale Purchase');
-        expect(await checkout.getQuantity()).toBeNull();
+        await pushTiers(
+          editTier('regular', {pricing: {kind: 'fixed', priceCents: 800}}),
+        );
+        await pushAvailability({
+          resaleHold: {tier: 'regular', amountCents: 1000},
+          resaleTierIds: ['regular'],
+          resaleEnabled: true,
+          resaleAvailable: 1,
+        });
+        expect(await checkout.isTierVisible('supporter')).toBe(false);
         expect(await checkout.getTotalText()).toBe('$10.00');
+
+        await checkout.switchTickets();
+        expect(await checkout.getTotalText()).toBe('$8.00');
+        await checkout.switchTickets();
+        expect(await checkout.getTotalText()).toBe('$10.00');
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).not.toHaveBeenCalled();
+
+        await checkout.switchTickets();
+        await checkout.increaseQuantity();
+        await startSession(checkout);
+        expect(
+          mockPaymentService.startPrimaryCheckoutSession,
+        ).toHaveBeenCalledWith(tierEventId, 2, 'regular', 1600, 'light');
       });
 
       it('keeps the Stripe form when organizer payment setup turns incomplete', async () => {

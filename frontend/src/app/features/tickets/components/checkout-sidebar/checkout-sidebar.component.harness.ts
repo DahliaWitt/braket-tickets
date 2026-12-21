@@ -162,6 +162,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     await btn.click();
   }
 
+  async switchTickets(): Promise<void> {
+    await (
+      await this.locatorFor('[data-testid="checkout-switch-tickets"]')()
+    ).click();
+  }
+
   async increaseQuantity(): Promise<void> {
     const btn = await this._increaseQty();
     if (!btn) throw new Error('Increase quantity button not found');

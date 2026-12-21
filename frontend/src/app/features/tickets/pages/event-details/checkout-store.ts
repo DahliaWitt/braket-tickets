@@ -216,7 +216,30 @@ export class CheckoutStore {
     Readonly<Record<TicketTierId, number>>
   >(() => this.sources()?.tierRemaining() ?? this.noTierRemaining);
 
-  private readonly resaleHold = computed(() => this.sources()?.resaleHold?.());
+  private readonly hasTicketChoice = computed(
+    () => !!this.sources()?.resaleHold?.() && !this.isSoldOut(),
+  );
+  private readonly preferPrimary = linkedSignal({
+    source: this.hasTicketChoice,
+    computation: () => false,
+  });
+  private readonly resaleHold = computed(() =>
+    this.preferPrimary() ? undefined : this.sources()?.resaleHold?.(),
+  );
+  readonly canSwitchTickets = computed(
+    () =>
+      this.hasTicketChoice() &&
+      this.paymentStatus() === 'idle' &&
+      !this.sessionCreationInFlight() &&
+      this.commitment()?.isResale !== false,
+  );
+
+  switchTickets(): void {
+    if (!this.canSwitchTickets()) return;
+    // Reset the Stripe form locally. Only opening a primary order releases the hold.
+    this.preferPrimary.update((primary) => !primary);
+    this.resetPaymentForm();
+  }
 
   private readonly liveIsResalePurchase = computed(() => {
     if (this.resaleHold()) return true;
@@ -266,7 +289,12 @@ export class CheckoutStore {
 
   /** Tiers with no listed resale ticket; none when that is unknown. */
   private tiersWithoutResale(): TicketTierId[] {
-    const listed = this.sources()?.resaleTierIds?.() ?? null;
+    // Once primary sales reopen, only the existing hold can resume on resale.
+    const held = this.resaleHold();
+    const listed =
+      held && !this.isSoldOut()
+        ? [held.tier]
+        : (this.sources()?.resaleTierIds?.() ?? null);
     if (listed === null) return [];
     const withResale = new Set(listed);
     return this.ticketTiers()
@@ -643,6 +671,7 @@ export class CheckoutStore {
   }
 
   resetSidebarState(): void {
+    this.preferPrimary.set(false);
     this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
@@ -662,17 +691,7 @@ export class CheckoutStore {
    * checkout opened later.
    */
   closeCheckout(): void {
-    this.endCheckoutAttempts();
-    this.paymentStatus.set('idle');
-    this.paymentErrorMessage.set(null);
-    this.guestEmail.set(null);
-    this.guestSessionToken.set(null);
-    this.activeOrderId.set(null);
-    this.activeCheckoutSessionId.set(null);
-    this.activeConnectedAccountId.set(null);
-    this.activeSessionGuestToken.set(null);
-    this.guestTermsAccepted.set(false);
-    this.stripeResetKey.update((k) => k + 1);
+    this.resetSidebarState();
   }
 
   retryPayment(): void {
