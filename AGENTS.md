@@ -130,9 +130,9 @@ Ticketing and community vetting platform.
 
 ## Code Review Rules
 
-- Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when it was the sole guard for a high-consequence area.
+- Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when, after the PR, no remaining test fails on a high-consequence regression it caught.
 - Ask for a new test only for a finding in a high-consequence area. For any other bug, ask for the fix and proof that it works.
-- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards a one-off typo or null fix, dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Ask to delete it, fold it into an existing case or move it down a layer.
+- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into an existing case or move it down a layer.
 - Flag an assertion that passes with the behavior broken: an empty fixture behind a "returns nothing" check, an expected value computed by the code under test, or a fixture value equal to the default.
 
 ## When Stuck
