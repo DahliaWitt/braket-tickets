@@ -52,7 +52,6 @@
     "typecheck:shared": "pnpm --filter @braket/shared typecheck",
     "test": "vitest",
     "test:convex": "pnpm --filter backend test",
-    "test:convex:sandbox:preflight": "npx tsx scripts/with-env.ts env STRIPE_SANDBOX_CONTRACT_TESTS=true pnpm --filter backend test:sandbox:preflight",
     "test:convex:sandbox": "npx tsx scripts/with-env.ts env STRIPE_SANDBOX_CONTRACT_TESTS=true pnpm --filter backend test:sandbox",
     "test:eslint-rules": "node eslint-rules/no-v-any.test.js",
     "test:e2e": "tsx scripts/e2e.ts",

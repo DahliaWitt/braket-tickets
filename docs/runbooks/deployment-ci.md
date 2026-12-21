@@ -413,13 +413,13 @@ If coverage artifacts are missing in CI, start by fixing the underlying test fai
 
 ### `stripe-contracts`
 
-The Stripe contract lane is pinned to the GitHub `development` environment and runs the preflight checks and the contract tests as one Turborepo task:
+The Stripe contract lane is pinned to the GitHub `development` environment and runs the contract tests as a Turborepo task:
 
 ```bash
 ./scripts/validate.sh run backend#test:stripe-contracts
 ```
 
-The Stripe keys reach the task without changing its hash, so a pass replays until the backend sources change. To test the sandbox itself, run `TURBO_FORCE=true ./scripts/validate.sh run backend#test:stripe-contracts` locally, or the uncached `pnpm test:convex:sandbox:preflight` and `pnpm test:convex:sandbox`.
+The Stripe keys reach the task without changing its hash, so a pass replays until the backend sources change. To test the sandbox itself, run `TURBO_FORCE=true ./scripts/validate.sh run backend#test:stripe-contracts` locally, or the uncached `pnpm test:convex:sandbox`. The task needs only `STRIPE_SECRET_KEY` and `STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID`.
 
 If this job fails, treat it as a sandbox credential, fixture, or contract-drift problem, not a production payment incident.
 

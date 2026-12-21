@@ -64,10 +64,7 @@
       "dependsOn": ["^transit"],
       "passThroughEnv": [
         "STRIPE_SECRET_KEY",
-        "STRIPE_WEBHOOK_SECRET",
-        "STRIPE_WEBHOOK_SECRET_V2_EVENTS",
-        "STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID",
-        "STRIPE_CONNECTED_ACCOUNT_ID"
+        "STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID"
       ],
       "outputs": []
     },
