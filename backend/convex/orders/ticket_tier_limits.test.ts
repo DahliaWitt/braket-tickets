@@ -1182,7 +1182,7 @@ describe('stopping and resuming sales of a tier', () => {
 });
 
 describe('vetted-only tiers on a public event', () => {
-  it('sells the tier only to vetted buyers and records why they were let in', async () => {
+  it('sells the tier only to vetted buyers, records why they were let in, and shows it locked to the rest', async () => {
     const t = convexTest();
     const {eventId} = await seedTieredEvent(t, {resaleEnabled: true});
     const organizerId = await t.run(
@@ -1261,6 +1261,30 @@ describe('vetted-only tiers on a public event', () => {
       ctx.db.get('ticket_orders', memberOrder.orderId),
     );
     expect(stored?.trustSource).toBe('direct');
+
+    // The event page shows the tier locked to exactly the callers checkout
+    // refuses, anonymous visitors included.
+    const lockedTierIds = async (userId?: Id<'users'>) => {
+      const caller = userId ? t.withIdentity({subject: userId}) : t;
+      const availability = await caller.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      return availability?.lockedTierIds;
+    };
+    expect(await lockedTierIds()).toEqual([GENERAL]);
+    expect(await lockedTierIds(unvettedId)).toEqual([GENERAL]);
+    expect(await lockedTierIds(memberId)).toEqual([]);
+
+    // On a gated event the event gate already refuses the unvetted buyer, so
+    // no tier is locked on top of it.
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.update, {
+        id: eventId,
+        visibility: 'public_viewable',
+      });
+    expect(await lockedTierIds(unvettedId)).toEqual([]);
   });
 });
 
