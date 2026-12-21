@@ -1,4 +1,4 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ZardSwitchHarness extends ComponentHarness {
   static hostSelector = 'z-switch';
