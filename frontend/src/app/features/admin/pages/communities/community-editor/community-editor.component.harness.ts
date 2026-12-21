@@ -1,4 +1,5 @@
-import {ComponentHarness} from '@angular/cdk/testing';
+import {ComponentHarness, HarnessPredicate} from '@angular/cdk/testing';
+import {ZardSwitchHarness} from '@ui/components/primitives/switch/switch.harness';
 
 export class AdminCommunityEditorComponentHarness extends ComponentHarness {
   static hostSelector = 'app-admin-community-editor';
@@ -9,7 +10,9 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
   private getContactInfoInput = this.locatorFor('#contactInfo');
   private getDescriptionTextarea = this.locatorFor('#description');
   private getPublicDirectoryToggle = this.locatorFor(
-    '[data-testid="public-directory-toggle"]',
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="public-directory-toggle"]',
+    }),
   );
   private getPublishToggle = this.locatorFor(
     '[data-testid="community-publish-toggle"]',
@@ -45,8 +48,10 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
   private getPlatformOrganizerSection = this.locatorForOptional(
     '[data-testid="platform-organizer-section"]',
   );
-  private getPlatformOrganizerToggle = this.locatorForOptional(
-    '[data-testid="platform-organizer-toggle"]',
+  private getPlatformOrganizerToggle = this.locatorFor(
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="platform-organizer-toggle"]',
+    }),
   );
   private getPlatformOrganizerBadge = this.locatorForOptional(
     '[data-testid="platform-organizer-badge"]',
@@ -97,13 +102,12 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
 
   async clickPublicDirectoryToggle(): Promise<void> {
     const toggle = await this.getPublicDirectoryToggle();
-    await toggle.click();
+    await toggle.toggle();
   }
 
   async isPublicDirectoryEnabled(): Promise<boolean> {
     const toggle = await this.getPublicDirectoryToggle();
-    const checked = await toggle.getAttribute('aria-checked');
-    return checked === 'true';
+    return toggle.isChecked();
   }
 
   async clickPublishToggle(): Promise<void> {
@@ -178,15 +182,17 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
 
   async isPlatformOrganizerEnabled(): Promise<boolean> {
     const toggle = await this.getPlatformOrganizerToggle();
-    if (!toggle) return false;
-    const checked = await toggle.getAttribute('aria-checked');
-    return checked === 'true';
+    return toggle.isChecked();
+  }
+
+  async isPlatformOrganizerToggleDisabled(): Promise<boolean> {
+    const toggle = await this.getPlatformOrganizerToggle();
+    return toggle.isDisabled();
   }
 
   async clickPlatformOrganizerToggle(): Promise<void> {
     const toggle = await this.getPlatformOrganizerToggle();
-    if (!toggle) throw new Error('Platform organizer toggle not found');
-    await toggle.click();
+    await toggle.toggle();
   }
 
   async isPlatformOrganizerBadgeVisible(): Promise<boolean> {

@@ -19,6 +19,7 @@ import {PAYOUT_DELAY_DAYS} from '@shared/constants';
 import {eventEndInstantMs} from '@shared/event-time';
 import {
   AdminEventsService,
+  type ResaleSettingsUpdate,
   type TicketSalesStatus,
 } from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
@@ -493,6 +494,34 @@ export class EventManagement {
 
   /** Loading state for status update */
   readonly isUpdatingStatus = signal(false);
+
+  protected readonly isUpdatingResaleSettings = signal(false);
+
+  protected async updateResaleSettings(
+    settings: ResaleSettingsUpdate,
+  ): Promise<void> {
+    const eventId = this.eventId();
+    if (!eventId || this.isUpdatingResaleSettings()) return;
+
+    this.isUpdatingResaleSettings.set(true);
+    try {
+      await this.adminEventsService.updateResaleSettings(eventId, settings);
+      if (eventId !== this.eventId()) return;
+      if (settings.resaleEnabled !== undefined) {
+        toast.success(
+          settings.resaleEnabled ? 'resale enabled' : 'resale disabled',
+        );
+      }
+      this.reloadData();
+    } catch (error) {
+      const field = settings.resaleFeePct !== undefined ? 'fee' : 'settings';
+      logger.error(`Failed to update resale ${field}`, error);
+      if (eventId === this.eventId())
+        toast.error(`failed to update resale ${field}`);
+    } finally {
+      this.isUpdatingResaleSettings.set(false);
+    }
+  }
 
   /** Reload every management surface. */
   protected reloadData(): void {

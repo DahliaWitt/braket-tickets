@@ -6,17 +6,22 @@ import {
   forwardRef,
   input,
   model,
+  output,
   signal,
   ViewEncapsulation,
 } from '@angular/core';
-import { type ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import {type ControlValueAccessor, NG_VALUE_ACCESSOR} from '@angular/forms';
 
-import type { ClassValue } from 'clsx';
+import type {ClassValue} from 'clsx';
 
-import { mergeClasses } from '@ui/utils/merge-classes';
-import { noopFn } from '@ui/utils/noop';
-import { uniqueComponentId } from '@ui/utils/unique-id';
-import { switchVariants, type ZardSwitchSizeVariants, type ZardSwitchTypeVariants } from './switch.variants';
+import {mergeClasses} from '@ui/utils/merge-classes';
+import {noopFn} from '@ui/utils/noop';
+import {uniqueComponentId} from '@ui/utils/unique-id';
+import {
+  switchVariants,
+  type ZardSwitchSizeVariants,
+  type ZardSwitchTypeVariants,
+} from './switch.variants';
 
 type OnTouchedType = () => void;
 type OnChangeType = (value: boolean) => void;
@@ -24,7 +29,11 @@ type OnChangeType = (value: boolean) => void;
 @Component({
   selector: 'z-switch',
   template: `
-    <span class="flex items-center space-x-2">
+    <span
+      class="flex items-center gap-2"
+      [class.flex-row-reverse]="zLabelPosition() === 'before'"
+      [class.justify-between]="zLabelPosition() === 'before'"
+    >
       <button
         [id]="switchId()"
         type="button"
@@ -38,7 +47,7 @@ type OnChangeType = (value: boolean) => void;
         <span
           [attr.data-size]="zSize()"
           [attr.data-state]="status()"
-          class="bg-background pointer-events-none block h-5 w-5 rounded-full shadow-lg ring-0 transition-transform data-[size=lg]:h-6 data-[size=lg]:w-6 data-[size=sm]:h-4 data-[size=sm]:w-4 data-[state=checked]:translate-x-5 data-[size=lg]:data-[state=checked]:translate-x-6 data-[size=sm]:data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
+          class="pointer-events-none block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform data-[size=lg]:h-6 data-[size=lg]:w-6 data-[size=sm]:h-4 data-[size=sm]:w-4 data-[state=checked]:translate-x-5 data-[size=lg]:data-[state=checked]:translate-x-6 data-[size=sm]:data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
         ></span>
       </button>
       <label
@@ -63,19 +72,28 @@ type OnChangeType = (value: boolean) => void;
 export class ZardSwitchComponent implements ControlValueAccessor {
   readonly class = input<ClassValue>('');
   readonly zChecked = model<boolean>(false);
+  /** In controlled mode the parent updates zChecked after accepting a request. */
+  readonly zControlled = input(false, {transform: booleanAttribute});
+  readonly zToggleRequested = output<void>();
+  readonly zLabelPosition = input<'before' | 'after'>('after');
   readonly zId = input<string>('');
   readonly zSize = input<ZardSwitchSizeVariants>('default');
   readonly zType = input<ZardSwitchTypeVariants>('default');
-  readonly zDisabled = input(false, { transform: booleanAttribute });
+  readonly zDisabled = input(false, {transform: booleanAttribute});
 
   private onChange: OnChangeType = noopFn;
   private onTouched: OnTouchedType = noopFn;
 
   private readonly _defaultId = uniqueComponentId('z-switch');
   protected readonly switchId = computed(() => this.zId() || this._defaultId);
-  protected readonly status = computed(() => (this.zChecked() ? 'checked' : 'unchecked'));
+  protected readonly status = computed(() =>
+    this.zChecked() ? 'checked' : 'unchecked',
+  );
   protected readonly classes = computed(() =>
-    mergeClasses(switchVariants({ zType: this.zType(), zSize: this.zSize() }), this.class()),
+    mergeClasses(
+      switchVariants({zType: this.zType(), zSize: this.zSize()}),
+      this.class(),
+    ),
   );
   protected readonly formDisabled = signal(false);
 
@@ -93,6 +111,10 @@ export class ZardSwitchComponent implements ControlValueAccessor {
 
   onSwitchChange(): void {
     if (this.zDisabled() || this.formDisabled()) return;
+    if (this.zControlled()) {
+      this.zToggleRequested.emit();
+      return;
+    }
     this.zChecked.update((checked) => !checked);
     this.onTouched();
     this.onChange(this.zChecked());
