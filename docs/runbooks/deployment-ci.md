@@ -474,11 +474,20 @@ If `e2e` is skipped unexpectedly, inspect the `e2e-check` output first: it print
 
 ## Turborepo remote cache
 
-CI replays Turborepo tasks across runs from a self-hosted
-[turborepo-remote-cache](https://github.com/AdiRishi/turborepo-remote-cache)
-server (MIT, `@turborepo-remote-cache/api@5.4.0`): a Cloudflare Worker that
-stores artifacts in R2. Task inputs and the cache modes are documented in
-[Validation](../validation.md#remote-cache-in-ci).
+CI uses the Cloudflare Worker `braket-turbo-cache`, built from
+[turborepo-remote-cache 5.4.0](https://github.com/AdiRishi/turborepo-remote-cache/tree/2305ba693ae8c47482ab22c280789ca20dcd3713).
+Its `R2_STORE` binding points to the private R2 bucket `braket-turbo-cache`.
+See [Validation](../validation.md#remote-cache-in-ci) for task inputs and cache modes.
+
+When upgrading, keep the Worker name, bucket and `TURBO_TOKEN` secret.
+Before building, set the Worker name and R2 bucket name in the upstream
+`apps/api/wrangler.jsonc` to `braket-turbo-cache`. Set
+`BUCKET_OBJECT_EXPIRATION_HOURS` to `168`. Omit the optional D1 stats
+database and KV binding. The server prefers KV if both stores are bound.
+
+If a push repeats a passing queue task, compare the task hashes and
+`TURBO_CACHE` values in both job logs. CI reruns a task if it cannot
+retrieve a valid artifact.
 
 ### Secrets
 
@@ -513,8 +522,8 @@ the token and signing key from Renovate PRs.
   no commit SHA, branch name or secrets. Turborepo does not hash the commit
   or branch, and the secrets each task needs are pass-through, so they never
   change a hash.
-- **Expiry.** The Worker deletes artifacts after `BUCKET_OBJECT_EXPIRATION_HOURS`
-  (720 hours by default).
+- **Expiry.** The Worker runs its cleanup task daily at 03:00 UTC and
+  deletes artifacts at least seven days old.
 
 ### Force CI to rerun a cached task
 

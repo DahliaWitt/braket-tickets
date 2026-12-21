@@ -175,7 +175,8 @@ check the sandbox itself.
 
 CI shares one cache across runs through a self-hosted
 [turborepo-remote-cache](https://github.com/AdiRishi/turborepo-remote-cache)
-Worker on Cloudflare, with artifacts in R2. `.github/workflows/ci.yml` sets
+Worker on Cloudflare. The Worker keeps artifacts in a private R2 bucket for seven days.
+`.github/workflows/ci.yml` sets
 `TURBO_CACHE` for every job:
 
 | Run                                                 | `TURBO_CACHE`          |
@@ -186,8 +187,8 @@ Worker on Cloudflare, with artifacts in R2. `.github/workflows/ci.yml` sets
 | Fork PR, Renovate PR, or any `TURBO_*` secret unset | `local:rw` (no remote) |
 
 With no remote, every task runs on the runner's empty local cache. A missing
-secret never fails the run. The develop push after a merge-queue run has the
-same files as the queue run, so it replays every task the queue run passed.
+secret never fails the run. A push to `develop` can replay the queue's passing
+tasks when their inputs match and the stored signatures verify.
 
 The E2E job first runs the task with `E2E_REPLAY_ONLY=1`. A cache hit replays
 the passing log. Anything else reaches `scripts/e2e.ts`, which exits at once;
