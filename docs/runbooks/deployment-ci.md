@@ -612,6 +612,8 @@ Build step differences:
 - production runs `pnpm build`
 - preview runs `pnpm build:preview`
 
+Both build steps first export `SENTRY_RELEASE` as the checked-out commit's full SHA (`git rev-parse HEAD`), which becomes the frontend's Sentry release. See [Find the deploy behind an error](observability.md#find-the-deploy-behind-an-error).
+
 Common failure modes:
 
 | Symptom                         | Likely source                                                              | Resolution                                                                                                                                |
