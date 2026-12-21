@@ -93,6 +93,12 @@ export declare const api: {
   };
   communities: {
     admins: {
+      getMyAdminContext: FunctionReference<
+        "query",
+        "public",
+        {},
+        { communityIds: Array<Id<"organizers">>; userId: Id<"users"> }
+      >;
       grant: FunctionReference<
         "mutation",
         "public",

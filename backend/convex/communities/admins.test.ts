@@ -1082,6 +1082,33 @@ describe('community_admins', () => {
     });
   });
 
+  describe('getMyAdminContext', () => {
+    it('distinguishes two admins with access to the same community', async () => {
+      const {t, rootAdminId, regularUserId, orgId} = await setupTestData();
+      const root = t.withIdentity({subject: rootAdminId});
+      await root.mutation(api.communities.admins.grant, {
+        userId: regularUserId,
+        organizerId: orgId,
+      });
+      for (const userId of [rootAdminId, regularUserId]) {
+        const admin = t.withIdentity({subject: userId});
+        const result = await admin.query(
+          api.communities.admins.getMyAdminContext,
+          {},
+        );
+        expect(result.userId).toBe(userId);
+        expect(result.communityIds).toContain(orgId);
+      }
+    });
+
+    it('requires an authenticated caller', async () => {
+      const {t} = await setupTestData();
+      await expect(
+        t.query(api.communities.admins.getMyAdminContext, {}),
+      ).rejects.toThrow(ErrorMessages.UNAUTHENTICATED);
+    });
+  });
+
   describe('listMyCommunities', () => {
     it('returns community IDs for authenticated admin', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
