@@ -4,6 +4,7 @@ import {findEventTicketTier} from '../events/ticket_tiers';
 import {countUserTicketsForEvent} from '../orders/inventory';
 import {isTierResalePayable} from '../payments/pricing';
 import {isOrganizerChargeReady} from '../stripe_connect_state';
+import {acceptsResalePurchases} from './queue';
 import {sellableListingTicket} from './helpers';
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
@@ -38,7 +39,12 @@ export async function notifySubscribersForListedTicketState(
   },
 ): Promise<number> {
   const event = await ctx.db.get('events', args.eventId);
-  if (!event?.resaleEnabled || event.status !== 'published' || !args.listingId)
+  if (
+    !event ||
+    !acceptsResalePurchases(event) ||
+    event.status !== 'published' ||
+    !args.listingId
+  )
     return 0;
   const listing = await ctx.db.get('resale_listings', args.listingId);
   if (

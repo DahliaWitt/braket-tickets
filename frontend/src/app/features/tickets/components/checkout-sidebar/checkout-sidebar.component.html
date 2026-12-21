@@ -28,7 +28,7 @@
       <p class="mono-label truncate text-2xs text-muted-foreground">
         {{ event().title }}
       </p>
-      @if (isResalePurchase()) {
+      @if (isResalePurchase() && !canSwitchTickets()) {
         <span
           class="font-mono text-2xs tracking-[0.15em] text-primary uppercase"
         >
@@ -124,8 +124,54 @@
         </div>
       } @else {
         <div class="space-y-8">
-          <!-- Ticket Selection -->
-          <div class="space-y-6">
+          @let heldResale = canSwitchTickets() && isResalePurchase();
+          @if (canSwitchTickets()) {
+            <div class="space-y-2">
+              @if (heldResale) {
+                <div
+                  class="flex items-end justify-between gap-4 border-b border-border pb-4"
+                >
+                  <div class="min-w-0 space-y-1">
+                    <p class="mono-label text-2xs text-muted-foreground">
+                      Resale ticket on hold
+                    </p>
+                    <p class="text-base font-medium wrap-break-word">
+                      1 × {{ selectedTier()?.name }}
+                    </p>
+                  </div>
+                  <div class="space-y-1 text-right">
+                    <p class="mono-label text-2xs text-muted-foreground">
+                      Total
+                    </p>
+                    <p
+                      data-testid="checkout-total"
+                      class="font-mono text-xl font-bold text-secondary-text"
+                    >
+                      {{ totalAmount() / 100 | currency: 'USD' }}
+                    </p>
+                  </div>
+                </div>
+              } @else {
+                <p class="text-sm text-muted-foreground">
+                  Continuing with these tickets releases your resale hold.
+                </p>
+              }
+              <button
+                type="button"
+                data-testid="checkout-switch-tickets"
+                class="focus-ring min-h-11 cursor-pointer text-sm font-medium text-secondary-text underline underline-offset-4"
+                (click)="switchTickets.emit()"
+              >
+                {{
+                  heldResale
+                    ? 'Switch to regular tickets'
+                    : 'Back to my resale ticket'
+                }}
+              </button>
+            </div>
+          }
+          @if (!heldResale) {
+            <!-- Ticket Selection -->
             <div class="flex items-center justify-between">
               <span class="mono-label text-2xs text-muted-foreground"
                 >Quantity</span
@@ -267,56 +313,55 @@
                 </bra-ticket-tier-option>
               }
             </div>
-          </div>
 
-          <!-- Total -->
-          <div
-            class="space-y-4 rounded-lg border border-border bg-muted/30 p-6"
-          >
-            @if (checkoutLocked()) {
-              <div
-                class="rounded-lg border border-primary/30 bg-primary/10 p-3"
-              >
-                <p
-                  class="font-mono text-2xs tracking-[0.18em] text-primary uppercase"
+            <!-- Total -->
+            <div
+              class="space-y-4 rounded-lg border border-border bg-muted/30 p-6"
+            >
+              @if (checkoutLocked()) {
+                <div
+                  class="rounded-lg border border-primary/30 bg-primary/10 p-3"
                 >
-                  Reservation locked while secure checkout is active
-                </p>
+                  <p
+                    class="font-mono text-2xs tracking-[0.18em] text-primary uppercase"
+                  >
+                    Reservation locked while secure checkout is active
+                  </p>
+                </div>
+              }
+              <div class="flex items-center justify-between">
+                <span class="mono-label text-2xs text-muted-foreground"
+                  >Unit Price</span
+                >
+                <span
+                  data-testid="checkout-unit-price"
+                  class="font-mono text-sm text-card-foreground"
+                >
+                  @if (amountUnparseable()) {
+                    —
+                  } @else {
+                    {{ unitAmount() / 100 | currency: 'USD' }}
+                  }
+                </span>
               </div>
-            }
-            <div class="flex items-center justify-between">
-              <span class="mono-label text-2xs text-muted-foreground"
-                >Unit Price</span
-              >
-              <span
-                data-testid="checkout-unit-price"
-                class="font-mono text-sm text-card-foreground"
-              >
-                @if (amountUnparseable()) {
-                  —
-                } @else {
-                  {{ unitAmount() / 100 | currency: 'USD' }}
-                }
-              </span>
+              <div class="h-px w-full bg-border"></div>
+              <div class="flex items-center justify-between">
+                <span class="mono-label text-xs text-muted-foreground"
+                  >Total Due</span
+                >
+                <span
+                  data-testid="checkout-total"
+                  class="font-mono text-xl font-bold tracking-tight text-secondary-text"
+                >
+                  @if (amountUnparseable()) {
+                    —
+                  } @else {
+                    {{ totalAmount() / 100 | currency: 'USD' }}
+                  }
+                </span>
+              </div>
             </div>
-            <div class="h-px w-full bg-border"></div>
-            <div class="flex items-center justify-between">
-              <span class="mono-label text-xs text-muted-foreground"
-                >Total Due</span
-              >
-              <span
-                data-testid="checkout-total"
-                class="font-mono text-xl font-bold tracking-tight text-secondary-text"
-              >
-                @if (amountUnparseable()) {
-                  —
-                } @else {
-                  {{ totalAmount() / 100 | currency: 'USD' }}
-                }
-              </span>
-            </div>
-          </div>
-
+          }
           @if (event().organizer?.codeOfConduct; as coc) {
             <div class="flex justify-center" data-testid="checkout-coc-link">
               <bra-code-of-conduct-link [codeOfConduct]="coc" />

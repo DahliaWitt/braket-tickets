@@ -2,7 +2,11 @@ import {describe, it, expect, beforeEach} from 'vitest';
 import {signal} from '@angular/core';
 import type {WritableSignal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {CheckoutStore, type SessionCreation} from './checkout-store';
+import {
+  CheckoutStore,
+  type ResaleHold,
+  type SessionCreation,
+} from './checkout-store';
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
 import {type Id} from '@convex/_generated/dataModel';
@@ -60,6 +64,7 @@ describe('CheckoutStore', () => {
   let isSoldOut: WritableSignal<boolean>;
   let resaleEnabled: WritableSignal<boolean>;
   let resaleAvailable: WritableSignal<number>;
+  let resaleHold: WritableSignal<ResaleHold>;
   let tierRemaining: WritableSignal<Record<string, number>>;
 
   beforeEach(() => {
@@ -79,7 +84,9 @@ describe('CheckoutStore', () => {
     resaleEnabled = signal(false);
     resaleAvailable = signal(0);
     tierRemaining = signal<Record<string, number>>({});
+    resaleHold = signal<ResaleHold>(undefined);
     store.bind({
+      resaleHold,
       event,
       remainingTickets: signal<number | null>(null),
       userTicketCount: signal(0),
@@ -777,6 +784,18 @@ describe('CheckoutStore', () => {
       editTier('regular', {pricing: {kind: 'fixed', priceCents: 0}});
       expect(store.totalAmount()).toBe(4000);
       expect(store.amountError()).toBeNull();
+    });
+
+    it('reloads the held tier at its original amount after primary sales reopen', () => {
+      editTier('supporter', {pricing: {kind: 'fixed', priceCents: 4000}});
+      resaleHold.set({tier: 'supporter', amountCents: 3000});
+      store.resetPaymentForm();
+      expect(store.beginSessionCreation().commitment).toMatchObject({
+        tier: {id: 'supporter'},
+        unitAmount: 3000,
+        quantity: 1,
+        isResale: true,
+      });
     });
 
     it('stays a one-ticket resale purchase when primary stock reopens', () => {

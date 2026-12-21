@@ -222,7 +222,10 @@ export class AdminEventsService {
    */
   async updateResaleSettings(
     eventId: string,
-    settings: {resaleEnabled?: boolean; resaleFeePct?: number},
+    settings: Pick<
+      FunctionArgs<typeof api.events.management.update>,
+      'resaleEnabled' | 'resaleFeePct' | 'cancelResaleQueue'
+    >,
   ): Promise<void> {
     await this.convex.mutation(api.events.management.update, {
       id: eventId as Id<'events'>,

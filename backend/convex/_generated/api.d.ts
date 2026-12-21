@@ -1653,6 +1653,7 @@ export declare const api: {
             | { mode: "skip" }
             | { mode: "now" }
             | { mode: "scheduled"; scheduledFor: number };
+          cancelResaleQueue?: { count: number; newestCreationTime: number };
           date?: string;
           description?: string | null;
           endDate?: string | null;
@@ -1829,6 +1830,7 @@ export declare const api: {
             resaleAvailable?: number;
             resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
+            resaleHold?: { amountCents: number; tier: string };
             resaleTierIds?: Array<string>;
             soldCount: number;
             soldOutTierIds: Array<string>;
@@ -1853,6 +1855,7 @@ export declare const api: {
             resaleAvailable?: number;
             resaleAvailableCapped?: boolean;
             resaleEnabled?: boolean;
+            resaleHold?: { amountCents: number; tier: string };
             resaleTierIds?: Array<string>;
             soldCount?: number;
             soldOutTierIds: Array<string>;
@@ -1885,6 +1888,7 @@ export declare const api: {
               resaleAvailable?: number;
               resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
+              resaleHold?: { amountCents: number; tier: string };
               resaleTierIds?: Array<string>;
               soldCount: number;
               soldOutTierIds: Array<string>;
@@ -1909,6 +1913,7 @@ export declare const api: {
               resaleAvailable?: number;
               resaleAvailableCapped?: boolean;
               resaleEnabled?: boolean;
+              resaleHold?: { amountCents: number; tier: string };
               resaleTierIds?: Array<string>;
               soldCount?: number;
               soldOutTierIds: Array<string>;
@@ -5971,6 +5976,12 @@ export declare const internal: {
         "mutation",
         "internal",
         {},
+        null
+      >;
+      continueQueueCancellation: FunctionReference<
+        "mutation",
+        "internal",
+        { eventId: Id<"events"> },
         null
       >;
       notifySubscribersForListedTicket: FunctionReference<

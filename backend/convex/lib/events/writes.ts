@@ -1,3 +1,5 @@
+import type {Infer} from 'convex/values';
+import type {updateEventArgs} from './validators';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import type {
@@ -84,6 +86,7 @@ export interface UpdateEventInput extends Omit<
   ticketSalesStatus?: TicketSalesStatus;
   maxTicketsPerUser?: number | null;
   announcement?: AnnouncementInput;
+  cancelResaleQueue?: Infer<typeof updateEventArgs.cancelResaleQueue>;
   resaleEnabled?: boolean;
   resaleFeePct?: number;
   visibility?: EventVisibility;
@@ -240,6 +243,7 @@ export function toEventUpdatePatch(
     maxTicketsPerUser,
     ticketTiers: _tierInputs,
     announcement: _announcement,
+    cancelResaleQueue: _confirmation,
     ...rest
   } = args;
   const updates: Partial<Doc<'events'>> = {...rest};

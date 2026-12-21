@@ -53,13 +53,7 @@ export class EventManagementResaleTabComponent {
   readonly resaleFeePct = input<number | null>(null);
   readonly dataChanged = output<void>();
 
-  readonly resaleListingCount = computed(
-    () =>
-      this.resaleListings().filter(
-        (listing) =>
-          listing.status === 'listed' || listing.status === 'pending',
-      ).length,
-  );
+  readonly resaleListingCount = input(0);
   readonly feeLocked = computed(() => this.resaleListingCount() > 0);
   readonly lostProcessingFeesCents = computed(() => {
     const value = this.resaleMetrics()?.totalLostProcessingFeesCents ?? 0;
@@ -72,17 +66,58 @@ export class EventManagementResaleTabComponent {
   async toggleResaleEnabled(): Promise<void> {
     if (this.isUpdatingResaleSettings()) return;
 
-    const newValue = !this.resaleEnabled();
+    await this.saveResaleSettings({resaleEnabled: !this.resaleEnabled()});
+  }
+
+  confirmCancelQueue(): void {
+    const count = this.resaleListingCount();
+    if (!count || this.isUpdatingResaleSettings() || this.isCancellingListing())
+      return;
+    const newestCreationTime = this.resaleListings().reduce(
+      (newest, listing) =>
+        listing.status === 'listed' || listing.status === 'pending'
+          ? Math.max(newest, listing._creationTime)
+          : newest,
+      0,
+    );
+    this.alertDialog.confirm({
+      zTitle: `Cancel ${count} resale ${count === 1 ? 'listing' : 'listings'}?`,
+      zDescription:
+        'New listings will stop. Buyers already in checkout can finish. Everyone else keeps their ticket and gets an email when their listing is cancelled.',
+      zOkText: 'Cancel queue',
+      zCancelText: 'Keep queue',
+      zOkDestructive: true,
+      zMaskClosable: false,
+      zOnOk: () =>
+        this.saveResaleSettings({
+          resaleEnabled: false,
+          cancelResaleQueue: {count, newestCreationTime},
+        }),
+    });
+  }
+
+  private async saveResaleSettings(
+    settings: Parameters<AdminEventsService['updateResaleSettings']>[1],
+  ): Promise<void> {
+    if (this.isUpdatingResaleSettings()) return;
     this.isUpdatingResaleSettings.set(true);
     try {
-      await this.adminEventsService.updateResaleSettings(this.eventId(), {
-        resaleEnabled: newValue,
-      });
-      toast.success(newValue ? 'resale enabled' : 'resale disabled');
+      await this.adminEventsService.updateResaleSettings(
+        this.eventId(),
+        settings,
+      );
+      toast.success(
+        settings.resaleEnabled
+          ? 'New resale listings enabled'
+          : settings.cancelResaleQueue
+            ? 'Queue cancellation started'
+            : 'New resale listings stopped',
+      );
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Failed to update resale settings', error);
-      toast.error('failed to update resale settings');
+      toast.error(extractErrorMessage(error));
+      this.dataChanged.emit();
     } finally {
       this.isUpdatingResaleSettings.set(false);
     }
@@ -119,7 +154,7 @@ export class EventManagementResaleTabComponent {
    * always confirms first, naming the seller.
    */
   adminCancelListing(listing: ResaleListing): void {
-    if (this.isCancellingListing()) return;
+    if (listing.status !== 'listed' || this.isCancellingListing()) return;
 
     const seller = listing.sellerName || 'this seller';
     this.alertDialog.confirm({

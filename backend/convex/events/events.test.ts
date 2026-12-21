@@ -1,3 +1,4 @@
+import * as emailDelivery from '../lib/email_delivery_wrapper';
 import {fixedPriceTiers} from '../testing/tier_fixtures';
 import type {EventStatus} from '@shared/domain/event-status';
 import type {EventVisibility} from '@shared/domain/event-visibility';
@@ -1010,6 +1011,70 @@ describe('Event end date', () => {
 });
 
 describe('Event write validation', () => {
+  it('retries a failed cancellation batch without duplicating emails or blocking reopening', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+    const t = convexTest();
+    const sellerId = await createRootAdmin(t, 'Queue Admin');
+    const admin = t.withIdentity({subject: sellerId});
+    const {eventId} = await createEventWithInventory(t, {
+      resaleEnabled: true,
+      totalTickets: 50,
+    });
+    for (let i = 0; i < 41; i++) {
+      const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+      await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+    }
+    const listings = () =>
+      admin.query(api.resale.listings.getMyResaleListings, {eventId});
+    const newestCreationTime = Math.max(
+      ...(await listings()).map((row) => row._creationTime),
+    );
+    const cancel = (count: number) =>
+      admin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleEnabled: false,
+        cancelResaleQueue: {count, newestCreationTime},
+      });
+    await cancel(41);
+    vi.spyOn(emailDelivery, 'enqueueEmailDelivery').mockRejectedValueOnce(
+      new Error('email unavailable'),
+    );
+    await expect(
+      t.mutation(internal.resale.listings.continueQueueCancellation, {eventId}),
+    ).rejects.toThrow('email unavailable');
+    await cancel(1);
+    expect(
+      await t.query(api.testing.email.getSentEmails, {
+        to: 'queue-admin@test-events.com',
+      }),
+    ).toHaveLength(41);
+    const rows = await listings();
+    expect(rows).toHaveLength(41);
+    expect(rows.every((row) => row.status === 'cancelled')).toBe(true);
+    await admin.mutation(api.events.management.update, {
+      id: eventId,
+      resaleEnabled: true,
+      resaleFeePct: 5,
+    });
+  });
+
   it('locks fee changes through checkout but allows unrelated edits and unlocks after cancellation', async () => {
     const t = convexTest();
     const sellerId = await createRootAdmin(t, 'Fee Admin');

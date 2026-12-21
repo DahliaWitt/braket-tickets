@@ -434,6 +434,7 @@ export class EventDetailsComponent {
       soldOutTierIds: this.soldOutTierIds,
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
+      resaleHold: computed(() => this.availability()?.resaleHold),
     });
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({

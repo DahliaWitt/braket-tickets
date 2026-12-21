@@ -13,19 +13,23 @@ export async function cleanupStaleResaleListingsState(
   await Promise.all(
     pendingListings.map(async (listing) => {
       if (!listing.pendingOrderId) {
-        await reopenResaleListing(ctx.db, listing._id);
+        await reopenResaleListing(ctx, listing._id);
         return;
       }
 
       const order = await ctx.db.get('ticket_orders', listing.pendingOrderId);
       if (!order || order.state === 'released') {
-        await reopenResaleListing(ctx.db, listing._id);
+        await reopenResaleListing(ctx, listing._id);
       }
     }),
   );
 
   if (pendingListings.length === 200) {
-    await ctx.scheduler.runAfter(0, internal.resale.listings.cleanupStaleResaleListings, {});
+    await ctx.scheduler.runAfter(
+      0,
+      internal.resale.listings.cleanupStaleResaleListings,
+      {},
+    );
   }
 
   return null;

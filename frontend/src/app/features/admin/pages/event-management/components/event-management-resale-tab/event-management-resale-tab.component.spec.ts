@@ -72,16 +72,44 @@ describe('EventManagementResaleTabComponent', () => {
     await fixture.whenStable();
   });
 
-  it('locks the fee for listed and pending tickets only', () => {
-    expect(component.feeLocked()).toBe(true);
-    fixture.componentRef.setInput('resaleListings', [
-      {...mockListing, status: 'pending'},
-    ]);
-    expect(component.feeLocked()).toBe(true);
-    fixture.componentRef.setInput('resaleListings', [
-      {...mockListing, status: 'completed'},
-    ]);
-    expect(component.feeLocked()).toBe(false);
+  it('stops new listings without cancelling the queue', async () => {
+    fixture.componentRef.setInput('resaleEnabled', true);
+    await component.toggleResaleEnabled();
+    expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
+      'event-1',
+      {resaleEnabled: false},
+    );
+    expect(alertDialogMock.confirm).not.toHaveBeenCalled();
+  });
+
+  it('confirms the affected count and protects active checkouts', async () => {
+    fixture.componentRef.setInput('resaleListingCount', 2);
+    const pending = {
+      ...mockListing,
+      _creationTime: mockListing._creationTime + 1,
+      status: 'pending' as const,
+    };
+    fixture.componentRef.setInput('resaleListings', [mockListing, pending]);
+    component.adminCancelListing(pending);
+    expect(alertDialogMock.confirm).not.toHaveBeenCalled();
+    component.confirmCancelQueue();
+    await lastConfirmRun;
+    expect(alertDialogMock.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        zTitle: 'Cancel 2 resale listings?',
+        zOkDestructive: true,
+      }),
+    );
+    expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
+      'event-1',
+      {
+        resaleEnabled: false,
+        cancelResaleQueue: {
+          count: 2,
+          newestCreationTime: pending._creationTime,
+        },
+      },
+    );
   });
 
   it('confirms before cancelling a listing, naming the seller', () => {

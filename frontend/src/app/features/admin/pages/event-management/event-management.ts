@@ -549,13 +549,10 @@ export class EventManagement {
   }
 
   /** Count of active (listed/pending) resale listings for tab badge */
-  readonly resaleListingCount = computed(
-    () =>
-      this.resaleListings().filter(
-        (listing) =>
-          listing.status === 'listed' || listing.status === 'pending',
-      ).length,
-  );
+  readonly resaleListingCount = computed(() => {
+    const metrics = this.resaleMetrics();
+    return metrics ? metrics.activeListings + metrics.pendingListings : 0;
+  });
 
   /** Whether resale is currently enabled for this event */
   readonly resaleEnabled = computed(

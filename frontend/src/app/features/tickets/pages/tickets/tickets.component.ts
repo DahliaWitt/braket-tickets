@@ -275,7 +275,7 @@ interface TicketResaleInfo {
                   }
 
                   <!-- Resale section -->
-                  @if (isResaleEnabled(ticket)) {
+                  @if (isResaleEnabled(ticket) || getResaleInfo(ticket._id)) {
                     @if (getResaleInfo(ticket._id); as resale) {
                       <!-- State C/D: Listed for resale -->
                       @if (resale.status === 'listed') {
@@ -392,7 +392,7 @@ interface TicketResaleInfo {
                       }
                     } @else if (ticket.status === 'valid') {
                       <!-- State B: Eligible to list for resale -->
-                      @if (resaleConfirmationTicketId() === ticket._id) {
+                      @if (resaleConfirmation()?.ticketId === ticket._id) {
                         <div
                           class="animate-in fade-in slide-in-from-bottom-2 mt-4 w-full rounded-lg border border-primary/30 bg-primary/10 p-4 text-left duration-200"
                           data-testid="resale-confirmation-panel"
@@ -593,13 +593,10 @@ export class TicketsComponent {
   // Resale state
   readonly isListingForResale = signal<string | null>(null);
   readonly isCancellingListing = signal<string | null>(null);
-  private readonly resaleConfirmation = signal<{
+  protected readonly resaleConfirmation = signal<{
     ticketId: string;
     feePct: number;
   } | null>(null);
-  readonly resaleConfirmationTicketId = computed(
-    () => this.resaleConfirmation()?.ticketId,
-  );
   private readonly optimisticResaleMap = signal<
     ReadonlyMap<string, TicketResaleInfo>
   >(new Map());
@@ -678,8 +675,10 @@ export class TicketsComponent {
     const listings = this.resaleListingsQuery.data() ?? {};
     const hiddenListingIds = this.hiddenResaleListingIds();
     const map = new Map<string, TicketResaleInfo>();
+    const knownListings = new Set<string>();
     for (const eventListings of Object.values(listings)) {
       for (const listing of eventListings) {
+        knownListings.add(listing._id);
         if (
           !hiddenListingIds.has(listing._id) &&
           (listing.status === 'listed' || listing.status === 'pending')
@@ -692,7 +691,11 @@ export class TicketsComponent {
       }
     }
     for (const [ticketId, resale] of this.optimisticResaleMap()) {
-      if (!hiddenListingIds.has(resale.listingId) && !map.has(ticketId)) {
+      if (
+        !knownListings.has(resale.listingId) &&
+        !hiddenListingIds.has(resale.listingId) &&
+        !map.has(ticketId)
+      ) {
         map.set(ticketId, resale);
       }
     }
@@ -785,7 +788,7 @@ export class TicketsComponent {
 
   closeResaleListingFlow(ticketId: string) {
     if (this.isListingForResale() === ticketId) return;
-    if (this.resaleConfirmationTicketId() === ticketId) {
+    if (this.resaleConfirmation()?.ticketId === ticketId) {
       this.resaleConfirmation.set(null);
     }
   }
@@ -840,7 +843,7 @@ export class TicketsComponent {
     runInInjectionContext(this.injector, () => {
       afterNextRender({
         write: () => {
-          if (this.resaleConfirmationTicketId() !== ticketId) return;
+          if (this.resaleConfirmation()?.ticketId !== ticketId) return;
           this.browser.focusElementById(this.resaleConfirmButtonId(ticketId));
         },
       });

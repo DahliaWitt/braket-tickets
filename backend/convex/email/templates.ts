@@ -372,6 +372,13 @@ function formatFeePercent(pct: number): string {
   return String(Number(pct.toFixed(1)));
 }
 
+export function resaleCancelledTemplate(title: string) {
+  const subject = 'Your resale listing was cancelled';
+  const content = `<p>The organizer closed the resale queue for ${escapeHtml(title)}. Your ticket is still valid. You can use it to attend the event.</p>
+    ${ctaButton(`${resolveSiteUrl()}/tickets`, 'View my tickets')}`;
+  return {subject, html: wrapEmail(content, subject)};
+}
+
 /**
  * Sent to the seller when their resale listing sells. Goes out at settlement,
  * in the same mutation that queues the Stripe refund, so the copy says the

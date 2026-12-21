@@ -47,6 +47,7 @@ import {
 import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
+import {resaleQueuePatch, cancelQueuedListings} from '../../lib/resale/queue';
 import {releaseOrderState} from '../../lib/orders/release';
 import {ensureTicketTierCounts} from '../../lib/orders/inventory_reconciliation';
 import {loadTicketTierStats} from '../../lib/events/ticket_tier_stats';
@@ -60,11 +61,11 @@ type EventCleanupDb = MutationCtx['db'];
 const EVENT_CLEANUP_BATCH_SIZE = 200;
 
 async function releaseOpenOrdersForEvent(
-  db: EventCleanupDb,
+  ctx: MutationCtx,
   eventId: Id<'events'>,
   reason: 'cancelled',
 ): Promise<boolean> {
-  const openOrders = await db
+  const openOrders = await ctx.db
     .query('ticket_orders')
     .withIndex('by_event_and_state', (q) =>
       q.eq('eventId', eventId).eq('state', 'open'),
@@ -72,7 +73,7 @@ async function releaseOpenOrdersForEvent(
     .take(EVENT_CLEANUP_BATCH_SIZE);
 
   for (const order of openOrders) {
-    await releaseOrderState(db, {
+    await releaseOrderState(ctx, {
       orderId: order._id,
       reason,
     });
@@ -212,11 +213,12 @@ async function hasCompletedOrdersForEvent(
 }
 
 async function runEventRemovalCleanupBatch(
-  db: EventCleanupDb,
+  ctx: MutationCtx,
   eventId: Id<'events'>,
 ): Promise<boolean> {
+  const {db} = ctx;
   const hasMoreOpenOrders = await releaseOpenOrdersForEvent(
-    db,
+    ctx,
     eventId,
     'cancelled',
   );
@@ -474,14 +476,20 @@ export async function update(
     await ensureTicketTierCounts({db: ctx.db}, event);
   }
 
-  const {id, announcement, ...updateArgs} = args;
+  const {id, announcement, cancelResaleQueue, ...updateArgs} = args;
   const preparedPatch = await prepareEventUpdateFields(
     ctx.db,
     userId,
     event,
     updateArgs as UpdateEventInput,
   );
-  const patch = pruneNoopEventPatch(event, preparedPatch);
+  const queuePatch = await resaleQueuePatch(
+    ctx,
+    event,
+    args.resaleEnabled,
+    cancelResaleQueue,
+  );
+  const patch = pruneNoopEventPatch(event, {...preparedPatch, ...queuePatch});
   clearLegacyPricingFields(patch);
   // Explicit `null` on a clearable optional field removes it. This must run
   // after pruneNoopEventPatch, which drops the `undefined` sentinel that
@@ -505,11 +513,15 @@ export async function update(
     );
   }
   const hasPatch = Object.keys(patch).length > 0;
-  if (!hasPatch && announcement === undefined) {
+  if (!hasPatch && announcement === undefined && !cancelResaleQueue) {
     return await loadEditableEventDetail(ctx, event);
   }
   if (hasPatch) {
     await ctx.db.patch('events', id, patch);
+  }
+
+  if (cancelResaleQueue !== undefined) {
+    await cancelQueuedListings(ctx, {...event, ...patch});
   }
 
   const replacedPosterId = event.poster ? asStorageId(event.poster) : null;
@@ -519,7 +531,7 @@ export async function update(
 
   if (event.status !== 'cancelled' && nextStatus === 'cancelled') {
     const hasMoreOpenOrders = await releaseOpenOrdersForEvent(
-      ctx.db,
+      ctx,
       id,
       'cancelled',
     );
@@ -620,7 +632,7 @@ export async function remove(
     previousStatus: event.status,
   });
 
-  const hasMoreCleanup = await runEventRemovalCleanupBatch(ctx.db, args.id);
+  const hasMoreCleanup = await runEventRemovalCleanupBatch(ctx, args.id);
   if (hasMoreCleanup) {
     await ctx.scheduler.runAfter(
       0,
@@ -664,7 +676,7 @@ export async function continueCancelledEventOrderCleanup(
   }
 
   const hasMoreOpenOrders = await releaseOpenOrdersForEvent(
-    ctx.db,
+    ctx,
     args.eventId,
     'cancelled',
   );
@@ -695,10 +707,7 @@ export async function continueEventRemovalCleanup(
     throwInvalidState('Cannot delete event with completed orders');
   }
 
-  const hasMoreCleanup = await runEventRemovalCleanupBatch(
-    ctx.db,
-    args.eventId,
-  );
+  const hasMoreCleanup = await runEventRemovalCleanupBatch(ctx, args.eventId);
   if (hasMoreCleanup) {
     await ctx.scheduler.runAfter(
       0,

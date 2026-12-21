@@ -1071,6 +1071,8 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('0 active');
+      expect(await harness.getCancelQueueLabel()).toBeNull();
+      expect(await harness.isResaleFeeDisabled()).toBe(false);
       expect(await harness.getResaleListingRowCount()).toBe(0);
     });
 
@@ -1259,8 +1261,7 @@ describe('EventManagement', () => {
     });
 
     it('should show resale tab badge with active listing count', async () => {
-      // 1 listed + 0 pending in our mock = 1
-      expect(await harness.getResaleTabBadgeText()).toBe('1');
+      expect(await harness.getResaleTabBadgeText()).toBe('2');
     });
 
     it('should show resale toggle as on', async () => {
@@ -1268,6 +1269,14 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(await harness.isResaleToggleChecked()).toBe(true);
+    });
+
+    it('locks the fee and offers queue cancellation while tickets are listed', async () => {
+      await harness.clickTab('resale');
+      expect(await harness.isResaleFeeDisabled()).toBe(true);
+      expect(await harness.getCancelQueueLabel()).toBe(
+        'Stop listings and cancel queue',
+      );
     });
 
     it('should show listing rows in queue', async () => {
@@ -1291,7 +1300,7 @@ describe('EventManagement', () => {
       await harness.clickTab('resale');
       await fixture.whenStable();
 
-      expect(await harness.getResaleQueueCountText()).toBe('1 active');
+      expect(await harness.getResaleQueueCountText()).toBe('2 active');
     });
   });
 

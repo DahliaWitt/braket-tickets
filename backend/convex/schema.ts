@@ -326,6 +326,10 @@ const schemaTables = {
      * become purchasable only when the event is sold out.
      */
     resaleEnabled: v.optional(v.boolean()),
+    // Continue selling queued tickets after closing new listings.
+    resaleQueueOpen: v.optional(v.boolean()),
+    // Latest listing creation time covered by a confirmed queue cancellation.
+    resaleCancelledThrough: v.optional(v.number()),
     /**
      * Resale fee percentage (0-100) deducted from the seller's refund.
      * Suggested default: 4.2% (roughly covers processor fees plus platform overhead).

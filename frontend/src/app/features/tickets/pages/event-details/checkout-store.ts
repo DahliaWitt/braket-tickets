@@ -8,6 +8,8 @@ import {
   untracked,
   type Signal,
 } from '@angular/core';
+import type {FunctionReturnType} from 'convex/server';
+import type {api} from '@convex/_generated/api';
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
 import {
@@ -19,6 +21,10 @@ import {
   type EventTicketTier,
   type TicketTierId,
 } from '@shared/domain/ticket-tier';
+
+export type ResaleHold = NonNullable<
+  FunctionReturnType<typeof api.events.public.getAvailability>
+>['resaleHold'];
 
 /**
  * Availability from the server. The server already counts the buyer's own
@@ -47,6 +53,7 @@ interface CheckoutSources {
    * bought on resale.
    */
   resaleTierIds?: Signal<readonly TicketTierId[] | null>;
+  resaleHold?: Signal<ResaleHold>;
 }
 
 /**
@@ -209,7 +216,33 @@ export class CheckoutStore {
     Readonly<Record<TicketTierId, number>>
   >(() => this.sources()?.tierRemaining() ?? this.noTierRemaining);
 
+  private readonly hasTicketChoice = computed(
+    () => !!this.sources()?.resaleHold?.() && !this.isSoldOut(),
+  );
+  private readonly preferPrimary = linkedSignal({
+    source: this.hasTicketChoice,
+    computation: () => false,
+  });
+  private readonly resaleHold = computed(() =>
+    this.preferPrimary() ? undefined : this.sources()?.resaleHold?.(),
+  );
+  readonly canSwitchTickets = computed(
+    () =>
+      this.hasTicketChoice() &&
+      this.paymentStatus() === 'idle' &&
+      !this.sessionCreationInFlight() &&
+      this.commitment()?.isResale !== false,
+  );
+
+  switchTickets(): void {
+    if (!this.canSwitchTickets()) return;
+    // Reset the Stripe form locally. Only opening a primary order releases the hold.
+    this.preferPrimary.update((primary) => !primary);
+    this.resetPaymentForm();
+  }
+
   private readonly liveIsResalePurchase = computed(() => {
+    if (this.resaleHold()) return true;
     if (
       !this.isSoldOut() ||
       !(this.sources()?.resaleEnabled() ?? false) ||
@@ -256,7 +289,12 @@ export class CheckoutStore {
 
   /** Tiers with no listed resale ticket; none when that is unknown. */
   private tiersWithoutResale(): TicketTierId[] {
-    const listed = this.sources()?.resaleTierIds?.() ?? null;
+    // Once primary sales reopen, only the existing hold can resume on resale.
+    const held = this.resaleHold();
+    const listed =
+      held && !this.isSoldOut()
+        ? [held.tier]
+        : (this.sources()?.resaleTierIds?.() ?? null);
     if (listed === null) return [];
     const withResale = new Set(listed);
     return this.ticketTiers()
@@ -320,6 +358,7 @@ export class CheckoutStore {
       tiers: readonly EventTicketTier[];
       unavailable: ReadonlySet<TicketTierId>;
       pinned: boolean;
+      heldTier: TicketTierId | undefined;
     },
     TicketTierId | null
   >({
@@ -327,8 +366,11 @@ export class CheckoutStore {
       tiers: this.ticketTiers(),
       unavailable: this.unavailableTierIds(),
       pinned: this.selectionPinned(),
+      heldTier: this.resaleHold()?.tier,
     }),
-    computation: ({tiers, unavailable, pinned}, previous) => {
+    computation: ({tiers, unavailable, pinned, heldTier}, previous) => {
+      if (!pinned && heldTier && heldTier !== previous?.source.heldTier)
+        return heldTier;
       const previousId = previous?.value ?? null;
       if (
         previousId !== null &&
@@ -343,7 +385,12 @@ export class CheckoutStore {
 
   private readonly liveSelectedTier = computed<EventTicketTier | null>(() => {
     const id = this.selectedTierId();
-    return this.ticketTiers().find((tier) => tier.id === id) ?? null;
+    const tier = this.ticketTiers().find((candidate) => candidate.id === id);
+    const held = this.resaleHold();
+    if (tier && held?.tier === tier.id) {
+      return {...tier, pricing: {kind: 'fixed', priceCents: held.amountCents}};
+    }
+    return tier ?? null;
   });
 
   /** The tier being bought, as it was when checkout started if one is open. */
@@ -605,7 +652,8 @@ export class CheckoutStore {
     this.endCheckoutAttempts();
     this.ticketQuantity.set(1);
     this.selectedTierId.set(
-      firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
+      this.resaleHold()?.tier ??
+        firstAvailableTierId(this.ticketTiers(), this.unavailableTierIds()),
     );
     const tier = this.liveSelectedTier();
     this.customAmount.set(tier ? getTicketTierStartingCents(tier.pricing) : 0);
@@ -623,6 +671,7 @@ export class CheckoutStore {
   }
 
   resetSidebarState(): void {
+    this.preferPrimary.set(false);
     this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
@@ -642,17 +691,7 @@ export class CheckoutStore {
    * checkout opened later.
    */
   closeCheckout(): void {
-    this.endCheckoutAttempts();
-    this.paymentStatus.set('idle');
-    this.paymentErrorMessage.set(null);
-    this.guestEmail.set(null);
-    this.guestSessionToken.set(null);
-    this.activeOrderId.set(null);
-    this.activeCheckoutSessionId.set(null);
-    this.activeConnectedAccountId.set(null);
-    this.activeSessionGuestToken.set(null);
-    this.guestTermsAccepted.set(false);
-    this.stripeResetKey.update((k) => k + 1);
+    this.resetSidebarState();
   }
 
   retryPayment(): void {
