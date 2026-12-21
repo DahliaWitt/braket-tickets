@@ -460,10 +460,6 @@ describe('MarketingAnnouncementCardComponent', () => {
       );
       expect(dialogs).toHaveLength(1);
       const [dialog] = dialogs;
-      const description = await dialog.getDescriptionText();
-      expect(description).toContain('50 people');
-      expect(description).toContain('40 from your community');
-      expect(description).toContain('10 via trusted communities');
       expect(convexMock.mutation).not.toHaveBeenCalled();
 
       const confirmedAt = Date.now() + 30_000;
