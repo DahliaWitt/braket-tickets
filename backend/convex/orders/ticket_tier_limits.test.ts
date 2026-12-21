@@ -1286,6 +1286,135 @@ describe('vetted-only tiers on a public event', () => {
       });
     expect(await lockedTierIds(unvettedId)).toEqual([]);
   });
+
+  it('keeps resale on every tier for vetted buyers once one tier is vetted-only', async () => {
+    const t = convexTest();
+    // Capacity 2, so the seller's two Early Bird tickets sell the event out.
+    const {eventId} = await seedTieredEvent(t, {
+      resaleEnabled: true,
+      totalTickets: 2,
+    });
+    const organizerId = await t.run(
+      async (ctx) => (await ctx.db.get('events', eventId))!.organizerId,
+    );
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Vetted Resale Admin',
+      email: 'vetted-resale-admin@example.com',
+      isRootAdmin: true,
+    });
+    const sellerId = await createUser(t, 'Vetted Resale Seller');
+    const unvettedId = await createUser(t, 'Vetted Resale Outsider');
+    const memberId = await createUser(t, 'Vetted Resale Member');
+    await t.mutation(api.testing.users.makeUserVetted, {
+      userId: memberId,
+      organizerId,
+    });
+
+    const sellerOrder = await openOrder(t, sellerId, {
+      eventId,
+      tier: EARLY,
+      quantity: 2,
+      totalAmount: 3000,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: sellerOrder.orderId,
+      stripePaymentIntentId: 'pi_vetted_resale_seller',
+      stripeChargeId: 'ch_vetted_resale_seller',
+      note: 'vetted_resale_seller_settle',
+    });
+    const sellerTicketId = await t.run(async (ctx) => {
+      const ticket = await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', sellerOrder.orderId))
+        .first();
+      return ticket!._id;
+    });
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: sellerTicketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+
+    // Both sign up for alerts while every tier is public. Then General goes
+    // vetted-only, and Early Bird, the tier on resale, stays public.
+    const subscribe = (userId: Id<'users'>) =>
+      t
+        .withIdentity({subject: userId})
+        .mutation(api.resale.listings.subscribeToResaleNotifications, {
+          eventId,
+        });
+    await subscribe(unvettedId);
+    await subscribe(memberId);
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.update, {
+        id: eventId,
+        ticketTiers: [
+          ticketTiers[0],
+          {...ticketTiers[1], visibility: 'public_viewable'},
+        ],
+      });
+
+    // The event page offers resale, and the alert sign-up, only to callers
+    // who can buy it.
+    const resaleView = async (userId?: Id<'users'>) => {
+      const caller = userId ? t.withIdentity({subject: userId}) : t;
+      const availability = await caller.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      return {
+        resaleEnabled: availability?.resaleEnabled,
+        resaleAvailable: availability?.resaleAvailable,
+        resaleTierIds: availability?.resaleTierIds,
+        isSubscribed: availability?.isSubscribedToResaleNotifications,
+      };
+    };
+    expect(await resaleView(memberId)).toEqual({
+      resaleEnabled: true,
+      resaleAvailable: 1,
+      resaleTierIds: [EARLY],
+      isSubscribed: true,
+    });
+    expect(await resaleView(unvettedId)).toEqual({
+      resaleEnabled: false,
+      resaleAvailable: 0,
+      resaleTierIds: [],
+      isSubscribed: false,
+    });
+    expect((await resaleView()).resaleEnabled).toBe(false);
+
+    await t.mutation(
+      internal.resale.listings.notifySubscribersForListedTicket,
+      {
+        eventId,
+        sellerId,
+      },
+    );
+    const alertCount = async (name: string) =>
+      (
+        await t.query(api.testing.email.getSentEmails, {
+          to: `${name.toLowerCase().replaceAll(' ', '-')}@example.com`,
+        })
+      ).length;
+    expect(await alertCount('Vetted Resale Member')).toBe(1);
+    expect(await alertCount('Vetted Resale Outsider')).toBe(0);
+    await expect(subscribe(unvettedId)).rejects.toThrow(
+      'Not authorized to subscribe',
+    );
+
+    const openResale = (userId: Id<'users'>) =>
+      t.withIdentity({subject: userId}).mutation(api.orders.core.openResale, {
+        eventId,
+        tier: EARLY,
+        totalAmount: 1500,
+      });
+    await expect(openResale(unvettedId)).rejects.toThrow('RESALE_VETTED_ONLY');
+    await expect(openResale(memberId)).resolves.toMatchObject({
+      orderId: expect.any(String),
+    });
+  });
 });
 
 describe('resale holds when the organizer resumes primary sales', () => {

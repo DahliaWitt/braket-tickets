@@ -9,6 +9,11 @@ export const PAYMENT_ERROR_CODES = [
   'TIER_NOT_ON_SALE',
   /** The tier is for vetted community members only, and the buyer is not one. */
   'TIER_VETTED_ONLY',
+  /**
+   * Resale on this event is for vetted community members only, on every tier,
+   * because the event has a vetted-only tier; the buyer is not vetted.
+   */
+  'RESALE_VETTED_ONLY',
   'ORDER_NOT_OPEN',
   'RESERVATION_EXPIRED',
   'EVENT_UNAVAILABLE',

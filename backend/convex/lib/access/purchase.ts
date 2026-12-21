@@ -8,6 +8,10 @@ import {
   organizerScope,
 } from '../authz';
 import {throwUnauthorized} from '../errors';
+import {
+  resolveEventTicketTiers,
+  type EventTicketTierSource,
+} from '../events/ticket_tiers';
 import {type AccessCtx, canWithFallback} from './permissions';
 
 export type PurchaseAccess =
@@ -154,6 +158,42 @@ export async function canPurchaseTicketTierForUser(
     return {allowed: false};
   }
   return resolvePurchaseAccessForUser(ctx, userId, event.organizerId);
+}
+
+const VETTED_ONLY_TIER = {
+  visibility: EVENT_VISIBILITY.PUBLIC_VIEWABLE,
+} as const;
+
+/**
+ * Narrows an event purchase grant to the event's resale tickets. On a
+ * `public` event with at least one vetted-only tier, resale is for vetted
+ * buyers only, on every tier, so the tier gate runs as if each tier were
+ * vetted-only. A denied grant, a grant that is not `open_access`, or an event
+ * with no vetted-only tier comes back unchanged without a trust lookup.
+ * Resale checkout, resale alerts and the event page's resale fields all
+ * decide here.
+ */
+export async function canPurchaseResaleForUser(
+  ctx: AccessCtx,
+  userId: Id<'users'> | null,
+  event: Pick<Doc<'events'>, 'organizerId'> & EventTicketTierSource,
+  eventAccess: PurchaseAccess,
+): Promise<PurchaseAccess> {
+  if (
+    !eventAccess.allowed ||
+    !resolveEventTicketTiers(event).some(
+      (tier) => tier.visibility !== undefined,
+    )
+  ) {
+    return eventAccess;
+  }
+  return canPurchaseTicketTierForUser(
+    ctx,
+    userId,
+    event,
+    VETTED_ONLY_TIER,
+    eventAccess,
+  );
 }
 
 /**
