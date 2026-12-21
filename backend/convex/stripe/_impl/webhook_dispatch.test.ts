@@ -524,6 +524,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     return {
       id,
       type: 'charge.refunded',
+      request: {idempotency_key: 'braket-rsrfd-order_refunded-listing'},
       data: {
         object: {
           id: 'ch_refunded',
@@ -531,14 +532,14 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
           amount_refunded: 2500,
           payment_intent: 'pi_refunded',
           refunds: {
-            data: [{id: 're_refunded_1', amount: 2500}],
+            data: [{id: 're_refunded_1', amount: 2500, status: 'pending'}],
           },
         },
       },
     } as unknown as Stripe.Event;
   }
 
-  it('retrieves the refund balance transaction on the connected account', async () => {
+  it('matches a resale refund that succeeded after the connected account event was sent', async () => {
     const {ctx, runMutation, runQuery} = makeClaimingCtx();
     runQuery.mockResolvedValue({
       _id: 'order_refunded',
@@ -547,6 +548,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     const stripe = mockDeep<Stripe>();
     stripe.refunds.retrieve.mockResolvedValue({
       id: 're_refunded_1',
+      status: 'succeeded',
       balance_transaction: {
         amount: -2500,
         net: -2400,
@@ -575,6 +577,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       orderId: 'order_refunded',
       refundedAmountCents: 2500,
       stripeRefundId: 're_refunded_1',
+      refundRequestKey: 'braket-rsrfd-order_refunded-listing',
       ledgerRefundAmountCents: 2500,
       processorFeeCents: 0,
       platformFeeCents: -100,
@@ -591,6 +594,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     const stripe = mockDeep<Stripe>();
     stripe.refunds.retrieve.mockResolvedValue({
       id: 're_refunded_2',
+      status: 'succeeded',
       amount: 2500,
       balance_transaction: {
         amount: -2500,
@@ -633,39 +637,48 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     });
   });
 
-  it('releases the webhook claim for retry when refund balance transaction is missing', async () => {
-    const {ctx, runMutation, runQuery} = makeClaimingCtx();
-    runQuery.mockResolvedValue({
-      _id: 'order_refunded',
-      eventId: 'event_refunded',
-    });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_1',
-      balance_transaction: null,
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
+  it.each([
+    {
+      status: 'pending',
+      balance_transaction: {amount: -2500, net: -2400, fee_details: []},
+    },
+    {status: 'succeeded', balance_transaction: null},
+  ])(
+    'retries a $status refund without booking an unsettled transaction',
+    async (refund) => {
+      const {ctx, runMutation, runQuery} = makeClaimingCtx();
+      runQuery.mockResolvedValue({
+        _id: 'order_refunded',
+        eventId: 'event_refunded',
+      });
+      const stripe = mockDeep<Stripe>();
+      stripe.refunds.retrieve.mockResolvedValue({
+        id: 're_refunded_1',
+        ...refund,
+      } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
 
-    await expect(
-      dispatchStripeEvent(
-        ctx,
-        chargeRefundedEvent('evt_charge_refunded_missing_bt'),
-        stripe,
-        'acct_connect',
-      ),
-    ).rejects.toThrow('Refund balance transaction is not available yet');
+      await expect(
+        dispatchStripeEvent(
+          ctx,
+          chargeRefundedEvent('evt_charge_refunded_missing_bt'),
+          stripe,
+          'acct_connect',
+        ),
+      ).rejects.toThrow('Refund balance transaction is not available yet');
 
-    expect(mutationCalls(runMutation, isApplyExternalRefund)).toHaveLength(0);
-    expect(mutationCalls(runMutation, isFinalizeMutation)).toHaveLength(0);
-    expect(
-      runMutation.mock.calls.some(([, args]) => {
-        const mutationArgs = args as Record<string, unknown> | undefined;
-        return (
-          mutationArgs?.['claimId'] === 'claim_1' &&
-          !('outcome' in mutationArgs)
-        );
-      }),
-    ).toBe(true);
-  });
+      expect(mutationCalls(runMutation, isApplyExternalRefund)).toHaveLength(0);
+      expect(mutationCalls(runMutation, isFinalizeMutation)).toHaveLength(0);
+      expect(
+        runMutation.mock.calls.some(([, args]) => {
+          const mutationArgs = args as Record<string, unknown> | undefined;
+          return (
+            mutationArgs?.['claimId'] === 'claim_1' &&
+            !('outcome' in mutationArgs)
+          );
+        }),
+      ).toBe(true);
+    },
+  );
 });
 
 describe('dispatchStripeEvent — payout routing', () => {
