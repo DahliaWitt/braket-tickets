@@ -5,6 +5,7 @@ import {
   validateStringLength,
   validateArrayField,
   validateApplicationAnswers,
+  validateApplicationAnswersForVettingQuestions,
   MAX_NAME_LENGTH,
   MAX_ANSWER_STRING_LENGTH,
   MAX_ANSWER_ARRAY_ITEMS,
@@ -245,6 +246,48 @@ describe('validateApplicationAnswers', () => {
     expectValidationMessage(
       () => validateApplicationAnswers(answers),
       `Too many answer fields: maximum is ${MAX_ANSWER_KEYS}`,
+    );
+  });
+});
+
+describe('validateApplicationAnswersForVettingQuestions', () => {
+  // A required checkbox question saved without options, as communities saved
+  // before options were required can still hold.
+  const questions = [
+    {
+      id: 'referral',
+      question: 'Who referred you?',
+      type: 'text' as const,
+      required: true,
+    },
+    {
+      id: 'nights',
+      question: 'Which nights can you make?',
+      type: 'checkbox' as const,
+      required: true,
+    },
+  ];
+
+  it.each([
+    ['left out', {referral: 'A friend'}],
+    ['sent empty by an older form', {referral: 'A friend', nights: []}],
+  ])(
+    'accepts an application with the unanswerable question %s',
+    (_, answers) => {
+      expect(() =>
+        validateApplicationAnswersForVettingQuestions(answers, questions),
+      ).not.toThrow();
+    },
+  );
+
+  it('still rejects an answer to the unanswerable question', () => {
+    expectValidationMessage(
+      () =>
+        validateApplicationAnswersForVettingQuestions(
+          {referral: 'A friend', nights: ['Friday']},
+          questions,
+        ),
+      'Question "nights" has no valid options',
     );
   });
 });

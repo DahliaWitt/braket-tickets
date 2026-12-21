@@ -341,7 +341,9 @@
                 <legend
                   class="mb-2 block text-sm tracking-widest text-foreground uppercase"
                 >
-                  {{ q.label }}
+                  <span data-testid="vetting-question-label">{{
+                    q.label
+                  }}</span>
                   @if (q.required) {
                     <span class="ml-1 text-destructive-text" aria-hidden="true"
                       >*</span

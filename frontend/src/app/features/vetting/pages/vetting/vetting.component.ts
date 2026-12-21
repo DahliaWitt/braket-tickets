@@ -44,6 +44,7 @@ import {ConvexError} from 'convex/values';
 import {logger} from '@/utils/logger';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {isRecord} from '@shared/type-guards';
+import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -258,18 +259,22 @@ export class VettingComponent {
 
         return {
           routeId: id,
-          questions: vettingQuestions.map((q: CommunityVettingQuestion) => ({
-            id: q.id,
-            label: q.question,
-            type: q.type,
-            required: q.required,
-            options: q.options,
-            placeholder:
-              q.type === 'text' || q.type === 'long_text'
-                ? 'Enter your answer...'
-                : undefined,
-            minLength: undefined,
-          })),
+          // An unanswerable question would leave the applicant stuck behind a
+          // disabled submit button, and the backend does not require it.
+          questions: vettingQuestions
+            .filter(isAnswerableVettingQuestion)
+            .map((q: CommunityVettingQuestion) => ({
+              id: q.id,
+              label: q.question,
+              type: q.type,
+              required: q.required,
+              options: q.options,
+              placeholder:
+                q.type === 'text' || q.type === 'long_text'
+                  ? 'Enter your answer...'
+                  : undefined,
+              minLength: undefined,
+            })),
           organizerId: community._id,
           isApplicationUnavailable: false,
           codeOfConduct: community.codeOfConduct,
@@ -685,9 +690,7 @@ export class VettingComponent {
       }
       qs.forEach((q) => {
         if (q.required) {
-          // required() treats [] as answered, so checkbox lists need their
-          // own rule, with or without options, to match the backend.
-          if (q.type === 'checkbox') {
+          if (q.type === 'checkbox' && q.options) {
             validate(f[q.id], ({value}) => {
               const selected = value();
               return isStringArray(selected) && selected.length > 0

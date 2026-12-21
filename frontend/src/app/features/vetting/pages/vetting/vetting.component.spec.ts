@@ -504,10 +504,10 @@ describe('VettingComponent', () => {
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
 
-    it('blocks a required checkbox question that has no options instead of sending an empty list', async () => {
-      // Organizers could save a checkbox question without options. Signal
-      // Forms' required() treats [] as answered, so the form used to send []
-      // and the backend rejected it with "Answer ... is required".
+    it('leaves out a choice question that has no options so the applicant can still apply', async () => {
+      // Communities saved before options were required can hold a required
+      // checkbox question with none. Showing it left submit disabled with
+      // nothing the applicant could do.
       (
         communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
       ).getBySlugOrId.mockResolvedValue({
@@ -539,20 +539,14 @@ describe('VettingComponent', () => {
         VettingComponentHarness,
       );
 
+      expect(await harness.getQuestionLabels()).toEqual([
+        'How did you hear about us?',
+      ]);
+
       await harness.setReferral('Friend recommended me');
       await fixture.whenStable();
 
-      expect(await harness.isSubmitDisabled()).toBe(true);
-
-      await fixture.componentInstance.onSubmit();
-      await fixture.whenStable();
-
-      expect(
-        (appsServiceMock as {create: ReturnType<typeof vi.fn>}).create,
-      ).not.toHaveBeenCalled();
-      expect(await harness.getQuestionRequiredErrorText('genres')).toMatch(
-        /this field is required/i,
-      );
+      expect(await harness.isSubmitDisabled()).toBe(false);
     });
 
     it('should show error when referral is touched but empty', async () => {

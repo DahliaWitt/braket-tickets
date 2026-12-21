@@ -238,11 +238,12 @@ export class VettingComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
-  async getQuestionRequiredErrorText(questionId: string) {
-    const el = await this.locatorForOptional(
-      `[id="${questionId}-required-error"]`,
+  /** Question labels in display order, without the required marker. */
+  async getQuestionLabels(): Promise<string[]> {
+    const legends = await this.locatorForAll(
+      '[data-testid="vetting-question-label"]',
     )();
-    return el ? el.text() : null;
+    return Promise.all(legends.map((legend) => legend.text()));
   }
 
   async getQuestionServerErrorText(questionId: string) {
