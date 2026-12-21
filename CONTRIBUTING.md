@@ -123,7 +123,7 @@ questions, open an issue.
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
   `chore`, `ci`, `build`
 - Scopes: `frontend`, `convex`, `e2e`, `rls`, `docs`
-- Write tests for new functionality
+- Verify changed behavior. Use the [test retention criteria](AGENTS.md#test-retention) to decide which tests to keep.
 - Run validation before opening a PR: `./scripts/validate.sh all`
 
 ## Pull requests
