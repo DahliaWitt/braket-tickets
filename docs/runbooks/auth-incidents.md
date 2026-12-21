@@ -229,7 +229,7 @@ The frontend admits navigations optimistically from the persisted crossDomain cr
 - A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out. Sessions last 60 days, sliding daily on use (`session` config in `backend/convex/lib/better_auth.ts`), so this is only expected for users away longer than that.
 - In E2E/cookie mode the crossDomain plugin is disabled, so none of the optimistic behavior applies; guards always await the settled session.
 
-If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see the hostname map in [Convex Custom Domains](./convex-custom-domains.md)) rather than the guards.
+If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see [Convex Deployments](./index.md#convex-deployments)) rather than the guards.
 
 ## Complete social signup onboarding
 

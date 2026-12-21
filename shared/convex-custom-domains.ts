@@ -10,7 +10,7 @@
  * The backend reads these to recognise production and staging and to accept
  * auth tokens from either issuer; the frontend build derives the HTTP-actions
  * URL from them. Change a hostname here and deploy before pointing a dashboard
- * override at it. See docs/runbooks/convex-custom-domains.md.
+ * override at it.
  */
 export const CONVEX_CUSTOM_DOMAINS = {
   production: {

@@ -24,7 +24,7 @@ Use these base URLs when you configure provider callbacks:
 
 Append the provider name to the base URL, for example `/google` or `/discord`.
 
-Better Auth sends the provider whichever base URL matches the deployment's `CONVEX_SITE_URL` (`resolveAuthBaseUrl` in `backend/convex/lib/better_auth.ts`). Register both the default-host and custom-domain callbacks so sign-in works before and after a [custom domain cutover](./convex-custom-domains.md), and after a rollback.
+Better Auth sends the provider whichever base URL matches the deployment's `CONVEX_SITE_URL` (`resolveAuthBaseUrl` in `backend/convex/lib/better_auth.ts`). Register both the default-host and custom-domain callbacks so sign-in works whichever host `CONVEX_SITE_URL` names.
 
 If Google Cloud Console rejects a custom-domain redirect URI, add `braket.gay` under **OAuth consent screen → Authorized domains**, then add the URI again.
 
