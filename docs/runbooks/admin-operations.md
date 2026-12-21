@@ -201,7 +201,7 @@ Each surface fails closed when its own dataset would otherwise be truncated and 
 - orders: 10,000 rows (purchases)
 - order financial events: 20,000 rows (summary + purchases)
 - resale listings: 5,000 rows (resale)
-- The resale fee defaults to 0%. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.
+- The resale fee defaults to 0%. If the fee changes during confirmation, the seller must review the new quote and confirm again. Any listed ticket or pending checkout locks it, even if resale is disabled. Wait for the queue and checkouts to clear before editing the fee.
 - resale notifications: 1,000 rows (resale)
 
 When a cap is hit, the affected query throws `MANAGEMENT_DATA_TOO_LARGE` and includes the dataset name plus the limit in the error payload. Treat that as intentional protection against partial analytics, not as a transient outage.

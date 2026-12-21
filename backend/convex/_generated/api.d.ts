@@ -2418,7 +2418,7 @@ export declare const api: {
       listTicketForResale: FunctionReference<
         "mutation",
         "public",
-        { ticketId: Id<"tickets"> },
+        { confirmedFeePct: number; ticketId: Id<"tickets"> },
         Id<"resale_listings">
       >;
       subscribeToResaleNotifications: FunctionReference<
@@ -5562,6 +5562,7 @@ export declare const internal: {
           orderId: Id<"ticket_orders">;
           platformFeeCents?: number;
           processorFeeCents?: number;
+          refundRequestKey?: string;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
           stripeEventId?: string;

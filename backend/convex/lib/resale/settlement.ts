@@ -22,7 +22,10 @@ import {executeStoredProcessorRefund} from '../payments/refund_processing';
 import {generateStripeIdempotencyKey} from '../payments/refunds';
 import {appendFinancialEvent} from '../orders/financial_events';
 import {loadOrderFinancial} from '../orders/financial_reporting';
-import {calculateResaleSellerSettlement} from './helpers';
+import {
+  calculateResaleSellerSettlement,
+  outstandingSellerRefunds,
+} from './helpers';
 import {removeBuyerResaleNotificationSubscription} from './notifications';
 import {
   assertValidListingTransition,
@@ -746,13 +749,16 @@ async function preflightResaleFinalization(
  */
 export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
+  reservedCents = 0,
 ): ResaleSettlement {
   const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
   const remainingRefundableCents =
     sellerOrder && sellerFinancial
       ? Math.max(
           0,
-          sellerOrder.amountCents - sellerFinancial.refundedAmountCents,
+          sellerFinancial.capturedAmountCents -
+            sellerFinancial.refundedAmountCents -
+            reservedCents,
         )
       : undefined;
   const {
@@ -1081,7 +1087,14 @@ export async function finalizeResaleState(
   args: FinalizeResaleArgs,
 ): Promise<null> {
   const pre = await preflightResaleFinalization(ctx, args);
-  const settlement = deriveResaleSettlement(pre);
+  const outstanding = pre.sellerOrder
+    ? await outstandingSellerRefunds(ctx.db, pre.sellerOrder._id)
+    : [];
+  const reservedCents = outstanding.reduce(
+    (sum, sale) => sum + (sale.sellerRefundAmountCents ?? 0),
+    0,
+  );
+  const settlement = deriveResaleSettlement(pre, reservedCents);
   const completedAt = args.now ?? Date.now();
 
   await applyResaleTicketTransfer(ctx, pre.order, pre.sellerTicket);

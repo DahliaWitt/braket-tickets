@@ -644,6 +644,9 @@ async function handleChargeRefunded(
     refundedAmountCents,
     stripeRefundId: latestRefund.id,
     ledgerRefundAmountCents: latestRefund.amount,
+    ...(latestRefund.status === 'succeeded' && event.request?.idempotency_key
+      ? {refundRequestKey: event.request.idempotency_key}
+      : {}),
     stripeEventId: event.id,
     ...ledgerFields,
   });

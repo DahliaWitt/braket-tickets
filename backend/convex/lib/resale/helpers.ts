@@ -88,6 +88,29 @@ export async function reopenResaleListing(
   await db.patch('resale_listings', listingId, buildReopenPatch());
 }
 
+// One order has at most ten tickets. Each ticket can be sold only once.
+// Reading these rows in the sale transaction serializes concurrent refunds.
+export async function outstandingSellerRefunds(
+  db: QueryableDb,
+  orderId: Id<'ticket_orders'>,
+) {
+  const refunds: Doc<'resale_listings'>[] = [];
+  for await (const ticket of db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', orderId))) {
+    const sale = await db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'completed'),
+      )
+      .first();
+    // Failed payouts can be retried, so their money stays reserved too.
+    if (sale?.sellerRefundState && sale.sellerRefundState !== 'completed')
+      refunds.push(sale);
+  }
+  return refunds;
+}
+
 export function calculateResaleSellerSettlement(
   sellerOrder: Pick<
     Doc<'ticket_orders'>,
@@ -118,20 +141,22 @@ export function calculateResaleSellerSettlement(
     sellerOrder.amountCents,
     sellerQuantity,
   );
-  // The last ticket on a multi-ticket order can have a cent less left
-  // after rounding. The new buyer's price never changes the seller's refund.
-  const sellerPaidAmount = Math.max(
-    0,
-    Math.min(rawSellerPaid, caps?.remainingRefundableCents ?? rawSellerPaid),
-  );
   const resaleFeeCents = Math.round(
-    sellerPaidAmount * ((resaleFeePct ?? 0) / 100),
+    rawSellerPaid * ((resaleFeePct ?? 0) / 100),
   );
+  const sellerRefundAmount = Math.max(
+    0,
+    Math.min(
+      rawSellerPaid - resaleFeeCents,
+      caps?.remainingRefundableCents ?? rawSellerPaid,
+    ),
+  );
+  const sellerPaidAmount = sellerRefundAmount + resaleFeeCents;
 
   return {
     sellerPaidAmount,
     resaleFeeCents,
-    sellerRefundAmount: Math.max(0, sellerPaidAmount - resaleFeeCents),
+    sellerRefundAmount,
     lostProcessingFeeCents: calculateLostProcessingFeeCents({
       refundedAmount: sellerPaidAmount,
       totalAmount: sellerOrder.amountCents,
