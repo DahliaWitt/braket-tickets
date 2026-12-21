@@ -300,77 +300,20 @@ describe('EventEditorComponent', () => {
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledWith('evt123');
   });
 
-  it(`should block save when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
-    const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
-    component.eventModel.update((m) => ({...m, title: longTitle}));
-    await fixture.whenStable();
+  it('explains why an overlong title blocks saving', async () => {
+    await harness.setTitle('A'.repeat(MAX_EVENT_TITLE_LENGTH + 1));
 
-    expect(
-      component.eventForm
-        .title()
-        .errors()
-        .some((e) => e.kind === 'maxLength'),
-    ).toBe(true);
-    expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(harness, eventsServiceMock);
-  });
-
-  it(`should keep the form valid when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
-    const exactTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH);
-    component.eventModel.update((m) => ({...m, title: exactTitle}));
-    await fixture.whenStable();
-
-    expect(
-      component.eventForm
-        .title()
-        .errors()
-        .some((e) => e.kind === 'maxLength'),
-    ).toBe(false);
-    expect(component.isFormValid()).toBe(true);
-  });
-
-  it(`should show error message when title exceeds ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
-    const longTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH + 1);
-    component.eventModel.update((m) => ({...m, title: longTitle}));
-    await fixture.whenStable();
-
-    const errorText = await harness.getTitleTooLongErrorText();
-    expect(errorText).not.toBeNull();
-    expect(errorText).toContain(
+    expect(await harness.getTitleTooLongErrorText()).toContain(
       `Title cannot exceed ${MAX_EVENT_TITLE_LENGTH} characters`,
     );
-  });
-
-  it(`should not show title-too-long error when title is exactly ${MAX_EVENT_TITLE_LENGTH} characters`, async () => {
-    const exactTitle = 'A'.repeat(MAX_EVENT_TITLE_LENGTH);
-    component.eventModel.update((m) => ({...m, title: exactTitle}));
-    await fixture.whenStable();
-
-    const errorText = await harness.getTitleTooLongErrorText();
-    expect(errorText).toBeNull();
-  });
-
-  it('should block save when title is whitespace-only', async () => {
-    component.eventModel.update((m) => ({...m, title: '   '}));
-    await fixture.whenStable();
-
-    expect(
-      component.eventForm
-        .title()
-        .errors()
-        .some((e) => e.kind === 'required'),
-    ).toBe(true);
-    expect(component.isFormValid()).toBe(false);
     await expectSaveBlocked(harness, eventsServiceMock);
   });
 
-  it('should show blank title error message when title is whitespace-only', async () => {
-    component.eventModel.update((m) => ({...m, title: '   '}));
-    await fixture.whenStable();
+  it('accepts a title at the length limit', async () => {
+    await harness.setTitle('A'.repeat(MAX_EVENT_TITLE_LENGTH));
 
-    const errorText = await harness.getTitleBlankErrorText();
-    expect(errorText).not.toBeNull();
-    expect(errorText).toContain('Title is required');
+    expect(await harness.getTitleTooLongErrorText()).toBeNull();
+    expect(component.isFormValid()).toBe(true);
   });
 
   it('shows the blank title error as soon as a loaded title is cleared, before blur', async () => {
@@ -2336,7 +2279,7 @@ describe('EventEditorComponent - Create Mode', () => {
     );
   });
 
-  it('should block save when title is whitespace-only (create mode)', async () => {
+  it('explains why an untouched whitespace-only title blocks creating', async () => {
     component.eventModel.update((m) => ({
       ...m,
       title: '   ',
@@ -2345,13 +2288,9 @@ describe('EventEditorComponent - Create Mode', () => {
     }));
     await fixture.whenStable();
 
-    expect(
-      component.eventForm
-        .title()
-        .errors()
-        .some((e) => e.kind === 'required'),
-    ).toBe(true);
-    expect(component.isFormValid()).toBe(false);
+    expect(await harness.getTitleBlankErrorText()).toContain(
+      'Title is required',
+    );
     await expectSaveBlocked(harness, eventsServiceMock);
   });
 
