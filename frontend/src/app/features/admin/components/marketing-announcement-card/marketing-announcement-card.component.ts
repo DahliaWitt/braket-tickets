@@ -3,7 +3,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
+  inject,
   input,
   output,
   signal,
@@ -13,6 +15,7 @@ import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
+import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
@@ -415,6 +418,8 @@ export class MarketingAnnouncementCardComponent {
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
 
   private readonly convex = injectConvex();
+  private readonly alertDialog = inject(BraAlertDialogService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly eventId = input.required<string>();
   readonly organizerId = input<string | null>(null);
@@ -574,7 +579,7 @@ export class MarketingAnnouncementCardComponent {
       return;
 
     await this.scheduleAnnouncement(
-      Date.now() + 61_000,
+      'now',
       this.isScheduled()
         ? 'Marketing announcement moved to the queue.'
         : 'Marketing announcement queued.',
@@ -646,29 +651,64 @@ export class MarketingAnnouncementCardComponent {
     this.scheduledTime.set(defaultScheduleState.time);
   }
 
+  private confirmAudience(
+    scheduledFor: number | 'now',
+    description: string,
+  ): Promise<boolean> {
+    let unregister: (() => void) | undefined;
+    return new Promise<boolean>((resolve) => {
+      const dialog = this.alertDialog.confirm({
+        zTitle:
+          scheduledFor === 'now'
+            ? 'Queue announcement now?'
+            : 'Schedule announcement?',
+        zDescription: description,
+        zOkText: scheduledFor === 'now' ? 'Queue now' : 'Schedule',
+        zMaskClosable: false,
+        zOnOk: () => resolve(true),
+        zOnCancel: () => resolve(false),
+      });
+      unregister = this.destroyRef.onDestroy(() => {
+        dialog.close();
+        resolve(false);
+      });
+    }).finally(() => unregister?.());
+  }
+
   private async scheduleAnnouncement(
-    scheduledFor: number,
+    scheduledFor: number | 'now',
     successMessage: string,
   ): Promise<void> {
     const eventId = this.eventId();
     if (!eventId || this.isActionLoading()) return;
 
-    if (this.audienceScope() === 'community_and_trusted') {
-      const count = this.recipientCountState();
-      if (count && count.totalCount >= 50 && count.trustLinkedCount > 0) {
-        const confirmed = confirm(
-          `This will send to ~${count.totalCount} people (${count.directCount} from your community + ${count.trustLinkedCount} via trusted communities). Continue?`,
-        );
-        if (!confirmed) return;
-      }
-    }
-
+    const audienceScope = this.audienceScope();
+    const count = this.recipientCountState();
     this.isActionLoading.set(true);
     try {
+      if (
+        audienceScope === 'community_and_trusted' &&
+        count &&
+        count.totalCount >= 50 &&
+        count.trustLinkedCount > 0
+      ) {
+        const confirmed = await this.confirmAudience(
+          scheduledFor,
+          `About ${count.totalCount} people will receive this announcement. That includes ${count.directCount} from your community and ${count.trustLinkedCount} via trusted communities.`,
+        );
+        if (
+          !confirmed ||
+          this.destroyRef.destroyed ||
+          this.eventId() !== eventId
+        )
+          return;
+      }
+
       await this.convex.mutation(api.marketing.emails.scheduleAnnouncement, {
         eventId: eventId as Id<'events'>,
-        scheduledFor,
-        audienceScope: this.audienceScope(),
+        scheduledFor:
+          scheduledFor === 'now' ? Date.now() + 61_000 : scheduledFor,
+        audienceScope,
       });
       toast.success(successMessage);
       this.dataChanged.emit();
