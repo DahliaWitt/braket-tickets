@@ -249,11 +249,11 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 ### Check a resale match
 
-Checkout takes the oldest eligible listing for the chosen tier. It compares new listings indexed by tier with older listings whose tier comes from the original ticket. The buyer count excludes their own listings, invalid tickets and unavailable prices. Their current reservation still counts. The seller queue shows all listed tickets.
+Checkout takes the oldest eligible listing for the chosen tier. Run the [active listing backfill](convex-backend.md#resale-listing-tiers) before switching to indexed checkout. If a tier has 200 invalid or self-owned listings ahead of an eligible ticket, the search stops to protect the transaction budget. Inspect those stale listings. The buyer count excludes their own listings, invalid tickets and unavailable prices. Their current reservation still counts. The seller queue shows all listed tickets.
 
 ### Check a resale refund
 
-Use the original per-ticket amount less the event fee, subject to the remaining refundable balance on the original order. The buyer pays the current price or selects a price on the current sliding scale. The organizer covers a shortfall and keeps any surplus. For a $100 original ticket with a 10% fee, the refund is $90 even if the buyer pays $30.
+Use the original per-ticket amount less the event fee, subject to the remaining refundable balance on the original order. Pending, retrying and failed seller payouts reserve their share of the original payment until recorded. A successful refund webhook can settle that reservation before the worker by matching the Stripe request key. The buyer pays the current price or selects a price on the current sliding scale. The organizer covers a shortfall and keeps any surplus. For a $100 original ticket with a 10% fee, the refund is $90 even if the buyer pays $30.
 
 ### Recover a failed resale seller payout
 

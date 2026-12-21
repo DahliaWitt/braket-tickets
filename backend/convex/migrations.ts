@@ -1,3 +1,4 @@
+import {isActiveResaleListingStatus} from './lib/resale_listing_transitions';
 import {Migrations} from '@convex-dev/migrations';
 import {components, internal} from './_generated/api';
 import type {DataModel} from './_generated/dataModel';
@@ -8,6 +9,27 @@ import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
 
 export const migrations = new Migrations<DataModel>(components.migrations);
+
+// Only active listings need an index entry. Patching the tier in place
+// preserves queue order, buyer identity and the checkout deadline.
+export const backfillResaleListingTiers = migrations.define({
+  table: 'resale_listings',
+  batchSize: 100,
+  migrateOne: async (ctx, listing) => {
+    if (
+      listing.tier !== undefined ||
+      !isActiveResaleListingStatus(listing.status)
+    )
+      return {};
+    const ticket = await ctx.db.get('tickets', listing.ticketId);
+    if (!ticket || ticket.eventId !== listing.eventId) {
+      throw new Error(
+        `Cannot resolve the ticket for active listing ${listing._id}`,
+      );
+    }
+    return {tier: ticket.tier};
+  },
+});
 
 export const backfillMagicLinkTokenDigests = migrations.define({
   table: 'magic_links',

@@ -369,31 +369,15 @@ async function resaleForBuyer(
   buyerId: Id<'users'>,
   ownPendingTierIds: readonly TicketTierId[],
 ) {
-  const payable = new Set(
-    resolveEventTicketTiers(event)
-      .filter(isTierResalePayable)
-      .map((tier) => tier.id),
-  );
   const tiers = new Set(ownPendingTierIds);
   let count = ownPendingTierIds.length;
-  for (const tier of [undefined, ...payable]) {
-    // After the display cap, only look for tiers we haven't seen yet.
-    if (count > LISTED_RESALE_COUNT_LIMIT && tier && tiers.has(tier)) continue;
-    for await (const {sellerTicket} of eligibleResaleListings(
-      db,
-      event._id,
-      buyerId,
-      payable,
-      tier,
-    )) {
-      tiers.add(sellerTicket.tier);
-      count++;
-      if (
-        count > LISTED_RESALE_COUNT_LIMIT &&
-        (tier !== undefined || [...payable].every((id) => tiers.has(id)))
-      )
-        break;
-    }
+  for (const tier of resolveEventTicketTiers(event)) {
+    if (!isTierResalePayable(tier)) continue;
+    const matches = eligibleResaleListings(db, event._id, buyerId, tier.id);
+    const limit = Math.max(1, LISTED_RESALE_COUNT_LIMIT + 1 - count);
+    const available = await countMatchingInQuery(matches, () => true, limit);
+    if (available > 0) tiers.add(tier.id);
+    count += available;
   }
   return {
     count: Math.min(count, LISTED_RESALE_COUNT_LIMIT),

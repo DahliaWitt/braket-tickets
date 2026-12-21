@@ -19,7 +19,7 @@ import {
 } from '../../lib/validators/ticketing';
 import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
-import {findEligibleResaleListing} from '../resale/helpers';
+import {eligibleResaleListings} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
   assertPositiveInteger,
@@ -603,17 +603,16 @@ export async function openResaleOrderState(
   );
   assertTicketLimit(activeTicketCount, 1, maxPerUser);
 
-  const eligibleListing = await findEligibleResaleListing(ctx.db, {
-    eventId: args.eventId,
-    buyerUserId: args.identity.userId,
-    tier: args.tier,
-  });
-
-  if (!eligibleListing) {
+  const match = await eligibleResaleListings(
+    ctx.db,
+    args.eventId,
+    args.identity.userId,
+    args.tier,
+  ).next();
+  if (match.done) {
     throwOrderError('LISTING_UNAVAILABLE', 'No resale tickets are available');
   }
-  const listedListing = eligibleListing.listing;
-  const listingTier = eligibleListing.sellerTicket.tier;
+  const listedListing = match.value;
 
   // Any still-open orders that did not qualify for resume above (mismatched
   // args, or a listing that is no longer pending) are superseded before we
@@ -633,7 +632,7 @@ export async function openResaleOrderState(
     kind: 'resale',
     resaleListingId: listedListing._id,
     quantity: 1,
-    tier: listingTier,
+    tier: args.tier,
     tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,

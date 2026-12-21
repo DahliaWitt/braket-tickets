@@ -99,6 +99,11 @@ Verified examples from the current repo:
 | Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run                                                                                       | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                 |
 | Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run                                                                              | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`) |
 | Custom ticket tier backfill  | `pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'` and `migrations:backfillInventoryTierCounts '{"dryRun":true}'`, then `migrations:runTicketTierBackfills` | Uses `@convex-dev/migrations`; moves legacy event pricing columns into `ticketTiers`, then rebuilds `event_inventory.tierCounts`              |
+| Resale listing tiers         | `pnpm convex run --prod migrations:backfillResaleListingTiers '{"dryRun":true}'`                                                                                                        | Backfills listed and pending tickets in batches of 100.                                                                                       |
+
+### Resale listing tiers
+
+Deploy the tier writer and migration before switching checkout to the tier index. After the dry run, run `pnpm convex run --prod migrations:backfillResaleListingTiers`. Check `pnpm convex run --prod --component migrations lib:getStatus` for completion. Verify that no listed or pending rows lack a tier before deploying indexed checkout. If a ticket is missing or belongs to another event, resolve the reported listing and resume the migration. The migration preserves queue positions and open reservations.
 
 ### Custom ticket tier migration
 

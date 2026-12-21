@@ -520,7 +520,7 @@ interface TicketResaleInfo {
                           zType="outline"
                           class="mt-4 min-h-11 w-full border-primary/50 font-mono text-xs tracking-widest text-primary uppercase hover:bg-primary/10"
                           aria-label="List this ticket for resale"
-                          (click)="openResaleListingFlow(ticket._id)"
+                          (click)="openResaleListingFlow(ticket)"
                           [zDisabled]="isListingForResale() !== null"
                         >
                           <z-icon zType="repeat" class="mr-2" />
@@ -593,7 +593,13 @@ export class TicketsComponent {
   // Resale state
   readonly isListingForResale = signal<string | null>(null);
   readonly isCancellingListing = signal<string | null>(null);
-  readonly resaleConfirmationTicketId = signal<string | null>(null);
+  private readonly resaleConfirmation = signal<{
+    ticketId: string;
+    feePct: number;
+  } | null>(null);
+  readonly resaleConfirmationTicketId = computed(
+    () => this.resaleConfirmation()?.ticketId,
+  );
   private readonly optimisticResaleMap = signal<
     ReadonlyMap<string, TicketResaleInfo>
   >(new Map());
@@ -766,17 +772,21 @@ export class TicketsComponent {
     return ticket.resaleSellerSettlement !== undefined;
   }
 
-  openResaleListingFlow(ticketId: string) {
+  openResaleListingFlow(ticket: Ticket) {
+    const ticketId = ticket._id;
     if (this.isListingForResale() !== null || this.getResaleInfo(ticketId))
       return;
-    this.resaleConfirmationTicketId.set(ticketId);
+    this.resaleConfirmation.set({
+      ticketId,
+      feePct: ticket.resolvedEvent?.resaleFeePct ?? 0,
+    });
     this.focusConfirmResaleButton(ticketId);
   }
 
   closeResaleListingFlow(ticketId: string) {
     if (this.isListingForResale() === ticketId) return;
     if (this.resaleConfirmationTicketId() === ticketId) {
-      this.resaleConfirmationTicketId.set(null);
+      this.resaleConfirmation.set(null);
     }
   }
 
@@ -792,20 +802,32 @@ export class TicketsComponent {
       );
       return;
     }
+    const quote = this.resaleConfirmation();
+    if (!quote || quote.ticketId !== ticketId) return;
+    if (quote.feePct !== (ticket.resolvedEvent?.resaleFeePct ?? 0)) {
+      this.resaleConfirmation.set(null);
+      toast.error(
+        'The resale fee changed. Review your refund and confirm again.',
+      );
+      return;
+    }
     this.isListingForResale.set(ticketId);
     try {
-      const listingId = await this.resaleService.listTicketForResale(ticketId);
+      const listingId = await this.resaleService.listTicketForResale(
+        ticketId,
+        quote.feePct,
+      );
       this.optimisticResaleMap.update((current) => {
         const next = new Map(current);
         next.set(ticketId, {listingId, status: 'listed'});
         return next;
       });
-      this.resaleConfirmationTicketId.set(null);
       toast.success('Ticket listed for resale');
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to list ticket for resale', err);
     } finally {
+      this.resaleConfirmation.set(null);
       this.isListingForResale.set(null);
     }
   }

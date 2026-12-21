@@ -198,6 +198,49 @@ describe('token digest migrations', () => {
 });
 
 describe('ticket tier backfills', () => {
+  it('backfills resale tiers in place without changing an active hold', async () => {
+    const t = convexTest();
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Queue'},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      organizerId,
+      title: 'Queue',
+      price: 2000,
+      date: '2030-01-01',
+      resaleEnabled: true,
+    });
+    const sellerId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Seller',
+      email: 'seller@example.com',
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const id = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'pending',
+      legacy: true,
+    });
+    const read = () => t.run((ctx) => ctx.db.get('resale_listings', id));
+    const before = await read();
+    const migration = internal.migrations.backfillResaleListingTiers;
+    await expect(
+      t.mutation(migration, {cursor: null, dryRun: true, oneBatchOnly: true}),
+    ).rejects.toThrow('DRY RUN');
+    expect(await read()).toEqual(before);
+    await runBackfill(t, migration);
+    await runBackfill(t, migration);
+    expect(await read()).toEqual({...before, tier: 'regular'});
+  });
+
   async function seedLegacyEvent(
     t: ReturnType<typeof convexTest>,
     overrides: {slidingScaleEnabled?: boolean; soldCount?: number} = {},
