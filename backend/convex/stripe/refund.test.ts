@@ -39,6 +39,7 @@ describe('processStripeRefund', () => {
     });
     refundsCreateMock.mockResolvedValue({
       id: 're_test_123',
+      status: 'succeeded',
       balance_transaction: {
         amount: -1234,
         net: -1200,
@@ -47,6 +48,7 @@ describe('processStripeRefund', () => {
     });
     refundsRetrieveMock.mockResolvedValue({
       id: 're_test_123',
+      status: 'succeeded',
       balance_transaction: {
         amount: -1234,
         net: -1200,
@@ -180,6 +182,7 @@ describe('processStripeRefund', () => {
     const t = convexTest();
     refundsCreateMock.mockResolvedValueOnce({
       id: 're_with_balance_transaction',
+      status: 'succeeded',
       balance_transaction: {
         amount: -5000,
         net: -4800,
@@ -207,43 +210,56 @@ describe('processStripeRefund', () => {
     });
   });
 
-  it('retrieves the created refund when create omits balance transaction', async () => {
-    const t = convexTest();
-    refundsCreateMock.mockResolvedValueOnce({
-      id: 're_needs_retrieve',
-      balance_transaction: null,
-    });
-    refundsRetrieveMock.mockResolvedValueOnce({
-      id: 're_needs_retrieve',
-      balance_transaction: {
-        amount: -5000,
-        net: -4750,
-        fee_details: [
-          {type: 'stripe_fee', amount: 0},
-          {type: 'application_fee', amount: -250},
-        ],
-      },
-    });
+  it.each([
+    {
+      status: 'pending',
+      balance_transaction: {amount: -5000, net: -5000, fee_details: []},
+    },
+    {status: 'succeeded', balance_transaction: null},
+  ])(
+    'retrieves a $status refund before recording its final ledger fields',
+    async (refund) => {
+      const t = convexTest();
+      refundsCreateMock.mockResolvedValueOnce({
+        id: 're_needs_retrieve',
+        ...refund,
+      });
+      refundsRetrieveMock.mockResolvedValueOnce({
+        id: 're_needs_retrieve',
+        status: 'succeeded',
+        balance_transaction: {
+          amount: -5000,
+          net: -4750,
+          fee_details: [
+            {type: 'stripe_fee', amount: 0},
+            {type: 'application_fee', amount: -250},
+          ],
+        },
+      });
 
-    const result = await t.action(internal.stripe.actions.processStripeRefund, {
-      paymentIntentId: 'pi_connect_missing_balance',
-      amountCents: 5000,
-      idempotencyKey: 'stripe-connect-refund-missing-balance-key',
-      connectedAccountId: 'acct_connect_balance',
-      refundApplicationFee: true,
-    });
+      const result = await t.action(
+        internal.stripe.actions.processStripeRefund,
+        {
+          paymentIntentId: 'pi_connect_missing_balance',
+          amountCents: 5000,
+          idempotencyKey: 'stripe-connect-refund-missing-balance-key',
+          connectedAccountId: 'acct_connect_balance',
+          refundApplicationFee: true,
+        },
+      );
 
-    expect(refundsRetrieveMock).toHaveBeenCalledWith(
-      're_needs_retrieve',
-      {expand: ['balance_transaction']},
-      {stripeAccount: 'acct_connect_balance'},
-    );
-    expect(result).toMatchObject({
-      success: true,
-      refundId: 're_needs_retrieve',
-      processorFeeCents: 0,
-      platformFeeCents: -250,
-      connectedAccountNetCents: -4750,
-    });
-  });
+      expect(refundsRetrieveMock).toHaveBeenCalledWith(
+        're_needs_retrieve',
+        {expand: ['balance_transaction']},
+        {stripeAccount: 'acct_connect_balance'},
+      );
+      expect(result).toMatchObject({
+        success: true,
+        refundId: 're_needs_retrieve',
+        processorFeeCents: 0,
+        platformFeeCents: -250,
+        connectedAccountNetCents: -4750,
+      });
+    },
+  );
 });

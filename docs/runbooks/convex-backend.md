@@ -103,7 +103,19 @@ Verified examples from the current repo:
 
 ### Resale listing tiers
 
-Deploy the tier writer and migration before switching checkout to the tier index. After the dry run, run `pnpm convex run --prod migrations:backfillResaleListingTiers`. Check `pnpm convex run --prod --component migrations lib:getStatus` for completion. Verify that no listed or pending rows lack a tier before deploying indexed checkout. If a ticket is missing or belongs to another event, resolve the reported listing and resume the migration. The migration preserves queue positions and open reservations.
+Deploy the tier writer and migration before switching checkout to the tier index. After the dry run, run `pnpm convex run --prod migrations:backfillResaleListingTiers`. Check `pnpm convex run --prod --component migrations lib:getStatus` for completion. Before deploying indexed checkout, run this read-only check. Proceed only if it returns `null`. A listing ID means the backfill is incomplete.
+
+```bash
+pnpm convex run --prod --inline-query 'for (const status of ["listed", "pending"]) {
+  const missing = await ctx.db.query("resale_listings")
+    .withIndex("by_status", q => q.eq("status", status))
+    .filter(q => q.eq(q.field("tier"), undefined)).first();
+  if (missing) return missing._id;
+}
+return null;'
+```
+
+If a ticket is missing or belongs to another event, resolve the reported listing and resume the migration. The migration preserves queue positions and open reservations.
 
 ### Custom ticket tier migration
 
