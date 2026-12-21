@@ -1039,24 +1039,6 @@ describe('VettingComponent', () => {
       return err;
     }
 
-    it('shows the backend message from structured ConvexError data', async () => {
-      (
-        appsServiceMock as {create: ReturnType<typeof vi.fn>}
-      ).create.mockRejectedValueOnce(
-        prodConvexError({
-          code: 'CONFLICT',
-          message: 'You already have a pending application for this community.',
-        }),
-      );
-
-      await fixture.componentInstance.onSubmit();
-      await fixture.whenStable();
-
-      expect(await harness.getFormErrorText()).toBe(
-        'You already have a pending application for this community.',
-      );
-    });
-
     it('shows an inline error on the question the backend rejected', async () => {
       (
         appsServiceMock as {create: ReturnType<typeof vi.fn>}

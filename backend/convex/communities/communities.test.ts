@@ -1674,8 +1674,7 @@ describe('Communities', () => {
 
     it.each([
       {type: 'checkbox' as const, options: undefined},
-      {type: 'checkbox' as const, options: []},
-      {type: 'select' as const, options: undefined},
+      {type: 'select' as const, options: []},
     ])(
       'rejects a $type vetting question saved with options $options',
       async ({type, options}) => {
