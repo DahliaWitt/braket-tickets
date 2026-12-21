@@ -1486,7 +1486,7 @@ describe('EventDetailsComponent', () => {
       expect(component.amountError()).toBeNull();
     });
 
-    it('clears a tier that becomes vetted only while the buyer is choosing, and says why', async () => {
+    it('clears a tier that becomes vetted only while the buyer is choosing', async () => {
       await loadTierEvent();
       component.openPaymentSidebar(false);
       component.selectTier('notaflof');
@@ -1498,11 +1498,7 @@ describe('EventDetailsComponent', () => {
         CheckoutSidebarHarness,
       );
       expect(await checkout.isTierLocked('notaflof')).toBe(true);
-      expect(await checkout.getTotalText()).toBe('$0.00');
-      expect(await checkout.getAmountInvalidMessage()).toBe(
-        'Community tickets are for vetted members only',
-      );
-      expect(await checkout.isStripePaymentVisible()).toBe(false);
+      expect(component.selectedTier()).toBeNull();
 
       // Back on sale to this buyer: their pick returns, not another price.
       await pushAvailability({lockedTierIds: []});

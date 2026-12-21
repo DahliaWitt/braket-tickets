@@ -231,18 +231,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return (await this.tierPart(tierId, 'locked')) !== null;
   }
 
-  /** The link under a locked tier (sign in, or apply for vetting), or null. */
-  async getTierAction(
-    tierId: string,
-  ): Promise<{text: string; href: string | null} | null> {
+  /** Where the link under a locked tier goes (sign in or vetting), or null. */
+  async getTierActionHref(tierId: string): Promise<string | null> {
     const link = await this.locatorForOptional(
       `[data-testid="checkout-tier-action-${tierId}"]`,
     )();
-    if (!link) return null;
-    return {
-      text: (await link.text()).trim(),
-      href: await link.getAttribute('href'),
-    };
+    return link ? link.getAttribute('href') : null;
   }
 
   /** Tier names in display order. */

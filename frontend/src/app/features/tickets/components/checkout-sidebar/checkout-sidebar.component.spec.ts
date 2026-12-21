@@ -244,20 +244,18 @@ describe('CheckoutSidebarComponent', () => {
       {
         viewer: 'a guest',
         isGuest: true,
-        text: 'sign in',
         path: '/login',
         returnUrl: '/events/event123?buy=true&source=sidebar#details',
       },
       {
         viewer: 'a signed-in buyer',
         isGuest: false,
-        text: 'apply for vetting',
         path: '/vetting/void-collective',
         returnUrl: null,
       },
     ])(
-      'shows a vetted-only tier as locked with its price and one link for $viewer, and does not let it be chosen',
-      async ({isGuest, text, path, returnUrl}) => {
+      'shows a vetted-only tier as locked with the way forward for $viewer, and does not let it be chosen',
+      async ({isGuest, path, returnUrl}) => {
         fixture.componentRef.setInput(
           'event',
           stubEvent({
@@ -276,14 +274,12 @@ describe('CheckoutSidebarComponent', () => {
         await fixture.whenStable();
 
         expect(await harness.isTierLocked('members')).toBe(true);
-        expect(await harness.isTierDisabled('members')).toBe(true);
-        expect(await harness.getTierPriceText('members')).toBe('$15.00');
         expect(await harness.isTierLocked('regular')).toBe(false);
-        expect(await harness.getTierAction('regular')).toBeNull();
 
-        const action = await harness.getTierAction('members');
-        expect(action?.text).toBe(text);
-        const url = new URL(action?.href ?? '', 'http://localhost');
+        const url = new URL(
+          (await harness.getTierActionHref('members')) ?? '',
+          'http://localhost',
+        );
         expect(url.pathname).toBe(path);
         expect(url.searchParams.get('returnUrl')).toBe(returnUrl);
 

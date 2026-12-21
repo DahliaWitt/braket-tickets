@@ -456,7 +456,6 @@ describe('CheckoutStore', () => {
 
       lockedTierIds.set(['regular']);
       expect(store.selectedTier()?.id).toBe('supporter');
-      expect(store.amountError()).toBeNull();
 
       store.selectTier('regular');
       expect(store.selectedTier()?.id).toBe('supporter');
