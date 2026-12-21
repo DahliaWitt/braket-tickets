@@ -479,189 +479,65 @@
               (submit)="onUpdatePassword(); $event.preventDefault()"
               class="space-y-4"
             >
-              <div class="space-y-1">
-                <label
-                  for="oldPassword"
-                  class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-                  >Current Password</label
-                >
-                <div class="relative">
-                  <input
-                    id="oldPassword"
-                    zInput
-                    [type]="oldPasswordVisible() ? 'text' : 'password'"
-                    [formField]="f.oldPassword"
-                    [zStatus]="
-                      isFieldInvalid(f.oldPassword, submitted())
-                        ? 'error'
-                        : undefined
-                    "
-                    (input)="passwordError.set('')"
-                    autocomplete="current-password"
-                    ph-no-capture="true"
-                    class="w-full px-4 py-3 pr-10 font-mono text-sm text-foreground"
-                  />
-                  <button
-                    type="button"
-                    (click)="oldPasswordVisible.set(!oldPasswordVisible())"
-                    class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                    [attr.aria-label]="
-                      oldPasswordVisible() ? 'Hide password' : 'Show password'
-                    "
-                  >
-                    <z-icon
-                      [zType]="oldPasswordVisible() ? 'eye-off' : 'eye'"
-                      class="h-4 w-4"
-                    />
-                  </button>
-                </div>
-                <div id="oldPassword-error">
-                  @if (
-                    isFieldInvalid(f.oldPassword, submitted()) &&
-                    hasError(f.oldPassword, 'required')
-                  ) {
-                    <p
-                      data-testid="old-password-required"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      CURRENT PASSWORD IS REQUIRED
-                    </p>
-                  }
-                </div>
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="newPassword"
-                  class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-                  >New Password</label
-                >
-                <div class="relative">
-                  <input
-                    id="newPassword"
-                    zInput
-                    [type]="newPasswordVisible() ? 'text' : 'password'"
-                    [formField]="f.newPassword"
-                    [zStatus]="
-                      isFieldInvalid(f.newPassword, submitted())
-                        ? 'error'
-                        : undefined
-                    "
-                    autocomplete="new-password"
-                    ph-no-capture="true"
-                    class="w-full px-4 py-3 pr-10 font-mono text-sm text-foreground"
-                  />
-                  <button
-                    type="button"
-                    (click)="newPasswordVisible.set(!newPasswordVisible())"
-                    class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                    [attr.aria-label]="
-                      newPasswordVisible() ? 'Hide password' : 'Show password'
-                    "
-                  >
-                    <z-icon
-                      [zType]="newPasswordVisible() ? 'eye-off' : 'eye'"
-                      class="h-4 w-4"
-                    />
-                  </button>
-                </div>
-                <div id="newPassword-error">
-                  @if (
-                    isFieldInvalid(f.newPassword, submitted()) &&
-                    hasError(f.newPassword, 'required')
-                  ) {
-                    <p
-                      data-testid="new-password-required"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      NEW PASSWORD IS REQUIRED
-                    </p>
-                  }
-                  @if (
-                    isFieldInvalid(f.newPassword, submitted()) &&
-                    hasError(f.newPassword, 'minLength')
-                  ) {
-                    <p
-                      data-testid="new-password-validation"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORD MUST BE AT LEAST 8 CHARACTERS
-                    </p>
-                  }
-                  @if (
-                    isFieldInvalid(f.newPassword, submitted()) &&
-                    hasError(f.newPassword, 'maxLength')
-                  ) {
-                    <p
-                      data-testid="new-password-maxlength-validation"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORD MUST BE AT MOST 72 CHARACTERS
-                    </p>
-                  }
-                </div>
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="confirmPassword"
-                  class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-                  >Confirm New Password</label
-                >
-                <div class="relative">
-                  <input
-                    id="confirmPassword"
-                    zInput
-                    [type]="confirmPasswordVisible() ? 'text' : 'password'"
-                    [formField]="f.confirmPassword"
-                    [zStatus]="
-                      isFieldInvalid(f.confirmPassword, submitted()) ||
-                      passwordsMismatch()
-                        ? 'error'
-                        : undefined
-                    "
-                    autocomplete="new-password"
-                    ph-no-capture="true"
-                    class="w-full px-4 py-3 pr-10 font-mono text-sm text-foreground"
-                  />
-                  <button
-                    type="button"
-                    (click)="
-                      confirmPasswordVisible.set(!confirmPasswordVisible())
-                    "
-                    class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                    [attr.aria-label]="
-                      confirmPasswordVisible()
-                        ? 'Hide password'
-                        : 'Show password'
-                    "
-                  >
-                    <z-icon
-                      [zType]="confirmPasswordVisible() ? 'eye-off' : 'eye'"
-                      class="h-4 w-4"
-                    />
-                  </button>
-                </div>
-                <div id="confirmPassword-error">
-                  @if (
-                    isFieldInvalid(f.confirmPassword, submitted()) &&
-                    hasError(f.confirmPassword, 'required')
-                  ) {
-                    <p
-                      data-testid="confirm-password-required"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      CONFIRM PASSWORD IS REQUIRED
-                    </p>
-                  }
-                  @if (passwordsMismatch()) {
-                    <p
-                      data-testid="password-mismatch"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORDS DO NOT MATCH
-                    </p>
-                  }
-                </div>
-              </div>
+              <bra-password-field
+                inputId="oldPassword"
+                label="Current Password"
+                [field]="f.oldPassword"
+                autocomplete="current-password"
+                variant="compact"
+                [invalid]="isFieldInvalid(f.oldPassword, submitted())"
+                (input)="passwordError.set('')"
+              >
+                @if (hasError(f.oldPassword, 'required')) {
+                  <p data-testid="old-password-required">
+                    CURRENT PASSWORD IS REQUIRED
+                  </p>
+                }
+              </bra-password-field>
+              <bra-password-field
+                inputId="newPassword"
+                label="New Password"
+                [field]="f.newPassword"
+                autocomplete="new-password"
+                variant="compact"
+                [invalid]="isFieldInvalid(f.newPassword, submitted())"
+              >
+                @if (hasError(f.newPassword, 'required')) {
+                  <p data-testid="new-password-required">
+                    NEW PASSWORD IS REQUIRED
+                  </p>
+                }
+                @if (hasError(f.newPassword, 'minLength')) {
+                  <p data-testid="new-password-validation">
+                    PASSWORD MUST BE AT LEAST 8 CHARACTERS
+                  </p>
+                }
+                @if (hasError(f.newPassword, 'maxLength')) {
+                  <p data-testid="new-password-maxlength-validation">
+                    PASSWORD MUST BE AT MOST 72 CHARACTERS
+                  </p>
+                }
+              </bra-password-field>
+              <bra-password-field
+                inputId="confirmPassword"
+                label="Confirm New Password"
+                [field]="f.confirmPassword"
+                autocomplete="new-password"
+                variant="compact"
+                [invalid]="
+                  isFieldInvalid(f.confirmPassword, submitted()) ||
+                  passwordsMismatch()
+                "
+              >
+                @if (hasError(f.confirmPassword, 'required')) {
+                  <p data-testid="confirm-password-required">
+                    CONFIRM PASSWORD IS REQUIRED
+                  </p>
+                }
+                @if (passwordsMismatch()) {
+                  <p data-testid="password-mismatch">PASSWORDS DO NOT MATCH</p>
+                }
+              </bra-password-field>
               <button
                 z-button
                 type="submit"
@@ -705,142 +581,53 @@
                 Set a password to secure your account
               </p>
 
-              <div class="space-y-1">
-                <label
-                  for="set-password"
-                  class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-                  >Set Password</label
-                >
-                <div class="relative">
-                  <input
-                    id="set-password"
-                    zInput
-                    [type]="setPasswordVisible() ? 'text' : 'password'"
-                    [formField]="setPasswordForm.password"
-                    [zStatus]="
-                      isFieldInvalid(setPasswordForm.password)
-                        ? 'error'
-                        : undefined
-                    "
-                    autocomplete="new-password"
-                    ph-no-capture="true"
-                    class="w-full px-4 py-3 pr-10 font-mono text-sm text-foreground"
-                  />
-                  <button
-                    type="button"
-                    (click)="setPasswordVisible.set(!setPasswordVisible())"
-                    class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                    [attr.aria-label]="
-                      setPasswordVisible() ? 'Hide password' : 'Show password'
-                    "
-                  >
-                    <z-icon
-                      [zType]="setPasswordVisible() ? 'eye-off' : 'eye'"
-                      class="h-4 w-4"
-                    />
-                  </button>
-                </div>
-                <div id="set-password-error-hint">
-                  @if (
-                    isFieldInvalid(setPasswordForm.password) &&
-                    hasError(setPasswordForm.password, 'required')
-                  ) {
-                    <p
-                      data-testid="set-password-required"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORD IS REQUIRED
-                    </p>
-                  }
-                  @if (
-                    isFieldInvalid(setPasswordForm.password) &&
-                    hasError(setPasswordForm.password, 'minLength')
-                  ) {
-                    <p
-                      data-testid="set-password-minlength"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORD MUST BE AT LEAST 8 CHARACTERS
-                    </p>
-                  }
-                  @if (
-                    isFieldInvalid(setPasswordForm.password) &&
-                    hasError(setPasswordForm.password, 'maxLength')
-                  ) {
-                    <p
-                      data-testid="set-password-maxlength"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORD MUST BE AT MOST 72 CHARACTERS
-                    </p>
-                  }
-                </div>
-              </div>
+              <bra-password-field
+                inputId="set-password"
+                label="Set Password"
+                [field]="setPasswordForm.password"
+                autocomplete="new-password"
+                variant="compact"
+                [invalid]="isFieldInvalid(setPasswordForm.password)"
+              >
+                @if (hasError(setPasswordForm.password, 'required')) {
+                  <p data-testid="set-password-required">
+                    PASSWORD IS REQUIRED
+                  </p>
+                }
+                @if (hasError(setPasswordForm.password, 'minLength')) {
+                  <p data-testid="set-password-minlength">
+                    PASSWORD MUST BE AT LEAST 8 CHARACTERS
+                  </p>
+                }
+                @if (hasError(setPasswordForm.password, 'maxLength')) {
+                  <p data-testid="set-password-maxlength">
+                    PASSWORD MUST BE AT MOST 72 CHARACTERS
+                  </p>
+                }
+              </bra-password-field>
 
-              <div class="space-y-1">
-                <label
-                  for="set-password-confirm"
-                  class="font-mono text-2xs tracking-widest text-muted-foreground uppercase"
-                  >Confirm Password</label
-                >
-                <div class="relative">
-                  <input
-                    id="set-password-confirm"
-                    zInput
-                    [type]="setPasswordConfirmVisible() ? 'text' : 'password'"
-                    [formField]="setPasswordForm.confirmPassword"
-                    [zStatus]="
-                      isFieldInvalid(setPasswordForm.confirmPassword) ||
-                      setPasswordPasswordsMismatch()
-                        ? 'error'
-                        : undefined
-                    "
-                    autocomplete="new-password"
-                    ph-no-capture="true"
-                    class="w-full px-4 py-3 pr-10 font-mono text-sm text-foreground"
-                  />
-                  <button
-                    type="button"
-                    (click)="
-                      setPasswordConfirmVisible.set(
-                        !setPasswordConfirmVisible()
-                      )
-                    "
-                    class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                    [attr.aria-label]="
-                      setPasswordConfirmVisible()
-                        ? 'Hide password'
-                        : 'Show password'
-                    "
-                  >
-                    <z-icon
-                      [zType]="setPasswordConfirmVisible() ? 'eye-off' : 'eye'"
-                      class="h-4 w-4"
-                    />
-                  </button>
-                </div>
-                <div id="set-password-confirm-error">
-                  @if (
-                    isFieldInvalid(setPasswordForm.confirmPassword) &&
-                    hasError(setPasswordForm.confirmPassword, 'required')
-                  ) {
-                    <p
-                      data-testid="set-password-confirm-required"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      CONFIRM PASSWORD IS REQUIRED
-                    </p>
-                  }
-                  @if (setPasswordPasswordsMismatch()) {
-                    <p
-                      data-testid="set-password-mismatch"
-                      class="mono-label text-2xs text-destructive-text"
-                    >
-                      PASSWORDS DO NOT MATCH
-                    </p>
-                  }
-                </div>
-              </div>
+              <bra-password-field
+                inputId="set-password-confirm"
+                label="Confirm Password"
+                [field]="setPasswordForm.confirmPassword"
+                autocomplete="new-password"
+                variant="compact"
+                [invalid]="
+                  isFieldInvalid(setPasswordForm.confirmPassword) ||
+                  setPasswordPasswordsMismatch()
+                "
+              >
+                @if (hasError(setPasswordForm.confirmPassword, 'required')) {
+                  <p data-testid="set-password-confirm-required">
+                    CONFIRM PASSWORD IS REQUIRED
+                  </p>
+                }
+                @if (setPasswordPasswordsMismatch()) {
+                  <p data-testid="set-password-mismatch">
+                    PASSWORDS DO NOT MATCH
+                  </p>
+                }
+              </bra-password-field>
 
               <button
                 z-button
