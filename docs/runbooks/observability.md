@@ -133,11 +133,12 @@ In **Convex > Deployment Settings > Integrations > Axiom**, select **US East 1 (
 
 ### Triage an alert
 
-The three threshold monitors run every 5 minutes over the previous 15 minutes. Each sends email through **Braket production alerts** when the threshold is met and when the alert clears. Repeat alerts are off. A clear notification means the count dropped below the threshold. Check the affected records before closing an incident.
+The threshold monitors run every 5 minutes. The ops health monitor looks back 30 minutes, the others 15. Each sends email through **Braket production alerts** when the threshold is met and when the alert clears. Repeat alerts are off. A clear notification means the count dropped below the threshold. Check the affected records before closing an incident.
 
 | Monitor                  | Trigger                                            | First check                                                                                                                                                        |
 | ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Convex production errors | At least one ERROR                                 | Find the function and request ID. Check whether the operation completed before retrying it.                                                                        |
+| Convex production errors | At least one ERROR outside the ops health sweep    | Find the function and request ID. Check whether the operation completed before retrying it.                                                                        |
+| Convex ops health        | At least one `[ops-health]` ERROR in 30 minutes    | Follow [Respond to an ops health alert](#respond-to-an-ops-health-alert).                                                                                          |
 | Convex security warnings | At least five WARN messages containing `SECURITY:` | Compare [magic link validation](../../backend/convex/lib/magic_links/validation.ts) and [redemption](../../backend/convex/lib/magic_links/redemption.ts) failures. |
 | Convex function limits   | At least one nonempty `data.system_code`           | Inspect the Convex warning and the affected function's resource usage.                                                                                             |
 
@@ -146,8 +147,18 @@ In Axiom Query, select the alert time range. To see individual events, remove `|
 **Convex production errors**
 
 ```apl
-['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" | summarize count()
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" and column_ifexists("data.message", "") !contains_cs "[ops-health]" | summarize count()
 ```
+
+The ops health sweep has its own monitor. A breach that is not fixed logs every 15 minutes, which would hold this monitor open and hide new errors, because repeat alerts are off.
+
+**Convex ops health**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" and column_ifexists("data.message", "") contains_cs "[ops-health]" | summarize count()
+```
+
+The 30-minute range is twice the sweep interval, so a breach that is not fixed stays open instead of clearing between runs.
 
 **Convex security warnings**
 
@@ -211,19 +222,21 @@ The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code
 
 ## Respond to an ops health alert
 
-**Symptom:** Sentry opens an issue whose title contains `[ops-health] invariant breach: <name>`. The event's `func` tag is `monitoring/ops_health:checkOpsInvariant`. The Axiom **Convex production errors** monitor emails at the same time, because the failed run also logs an ERROR line. One breach produces both alerts.
+**Symptom:** the Axiom **Convex ops health** monitor emails through **Braket production alerts**. Its query matches ERROR lines that contain `[ops-health]`.
 
 Some of the costliest failures throw no error: a webhook that never finishes, an order that never releases, a refund email that gives up. The ops health sweep checks the rows those failures leave behind. It is one cron per invariant, named `ops health sweep: <name>` ([crons.ts](../../backend/convex/crons.ts)). Every 15 minutes each cron runs `monitoring/ops_health:checkOpsInvariant` for its invariant.
 
-When the invariant is broken, the run throws `[ops-health] invariant breach: <name>`. Convex's built-in exception reporting (Convex dashboard, Deployment Settings, Integrations, Sentry) sends every thrown error to Sentry, so each broken invariant produces its own event. A healthy run throws nothing, logs nothing, and sends nothing. Log lines alone never reach Sentry.
+When the invariant is broken, the run logs one line, `[ERROR][ops-health] invariant breach: <name>`, and returns normally. Convex streams the line to Axiom. A healthy run logs nothing.
 
-The error message names only the invariant and is the same on every run. For the detail, copy the event's `request_id` tag into the search bar of the Convex dashboard Logs page. The failed run has one log line, `[ERROR][ops-health] invariant breach: <name>`, followed by:
+The sweep never throws, so it sends nothing to Sentry. A thrown error would reach Sentry on every run while the breach stands, about 2,900 events a month per breach. The free Sentry plan caps errors at 5,000 a month, and other errors are dropped once the cap is reached.
+
+To see which invariant broke, run the **Convex ops health** query in Axiom without `| summarize count()`, or search the Convex dashboard Logs page for `ops-health`. The line names the invariant and carries:
 
 - `count`: matching rows, capped at the check's scan limit.
 - `capped`: `true` when the limit was hit, so `count` is a lower bound.
 - `runbook`: the runbook section that resolves it.
 
-The Convex dashboard also lists each cron's run history under Schedules, Cron jobs. A run that threw shows as failed there. That is how the alert works and needs no fix of its own: a failed run is not retried, and the cron runs again 15 minutes later. Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
+A failed run in the Convex dashboard's cron history (Schedules, Cron jobs) means a check itself crashed, not that it found a breach. Treat it as a bug. Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
 
 | Invariant                       | Fires when                                                                                                           | Resolve with                                                                                     |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -236,9 +249,7 @@ The Convex dashboard also lists each cron's run history under Schedules, Cron jo
 Two kinds of check:
 
 - `stripe_webhook_failed` and `email_delivery_failures` look at a recent window, so they stop on their own once new failures stop. Failed webhook rows stay in the table for inspection, so a standing check would never clear.
-- The other three report standing state and throw again every 15 minutes until the rows are fixed. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
-
-Resolving the Sentry issue while the rows are still broken makes the next run reopen it as a regression.
+- The other three report standing state and log again every 15 minutes until the rows are fixed. The Axiom monitor stays open and sends no repeat email. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
 
 The sweep does not check for a paid order with no ticket. Order completion writes the order state, the tickets, and the `payment_captured` ledger row in one transaction ([lib/orders/complete.ts](../../backend/convex/lib/orders/complete.ts)), so `completed` without tickets takes a code bug. An order that Stripe charged but Convex never completed usually shows up as `stripe_webhook_stuck_pending`, `stripe_webhook_failed`, or `order_stuck_open` first.
 
