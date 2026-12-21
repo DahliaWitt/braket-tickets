@@ -117,26 +117,16 @@
               <div class="space-y-4">
                 <!-- Tabs -->
                 <div
-                  role="tablist"
-                  tabindex="0"
-                  aria-label="Attendee lists"
+                  zTabList="Attendee lists"
                   class="flex rounded-lg border border-border/50 bg-muted/40 p-1 backdrop-blur-sm dark:bg-background/80"
-                  (keydown.arrowleft)="activeTab.set('tickets')"
-                  (keydown.arrowright)="activeTab.set('guests')"
                 >
                   <button
                     type="button"
                     id="tab-tickets"
-                    role="tab"
-                    [attr.aria-selected]="activeTab() === 'tickets'"
+                    [zTabTrigger]="activeTab() === 'tickets'"
                     aria-controls="tickets-panel"
-                    [attr.tabindex]="activeTab() === 'tickets' ? 0 : -1"
-                    (click)="activeTab.set('tickets')"
-                    [class.bg-muted]="activeTab() === 'tickets'"
-                    [class.text-foreground]="activeTab() === 'tickets'"
-                    [class.text-muted-foreground]="activeTab() !== 'tickets'"
-                    [class.shadow-lg]="activeTab() === 'tickets'"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest uppercase transition-all active:scale-[0.98]"
+                    (zActivate)="activeTab.set('tickets')"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Tickets ({{
                       filteredTickets().length + filteredImported().length
@@ -145,16 +135,10 @@
                   <button
                     type="button"
                     id="tab-guests"
-                    role="tab"
-                    [attr.aria-selected]="activeTab() === 'guests'"
+                    [zTabTrigger]="activeTab() === 'guests'"
                     aria-controls="guests-panel"
-                    [attr.tabindex]="activeTab() === 'guests' ? 0 : -1"
-                    (click)="activeTab.set('guests')"
-                    [class.bg-muted]="activeTab() === 'guests'"
-                    [class.text-foreground]="activeTab() === 'guests'"
-                    [class.text-muted-foreground]="activeTab() !== 'guests'"
-                    [class.shadow-lg]="activeTab() === 'guests'"
-                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest uppercase transition-all active:scale-[0.98]"
+                    (zActivate)="activeTab.set('guests')"
+                    class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Guestlist ({{ filteredGuests().length }})
                   </button>
@@ -192,34 +176,32 @@
 
             <!-- List -->
             <div
-              class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
+              id="tickets-panel"
+              role="tabpanel"
+              aria-labelledby="tab-tickets"
+              tabindex="0"
+              class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
+              [hidden]="activeTab() !== 'tickets'"
             >
               @if (activeTab() === 'tickets') {
-                <div
-                  id="tickets-panel"
-                  role="tabpanel"
-                  aria-labelledby="tab-tickets"
-                >
-                  @if (isLoadingTickets()) {
-                    <div aria-live="polite">
-                      <span class="sr-only">Loading tickets...</span>
-                    </div>
-                    <div class="animate-pulse space-y-3" aria-hidden="true">
-                      @for (i of [1, 2, 3]; track i) {
-                        <div
-                          class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
-                        >
-                          <div class="flex-1 space-y-2 pr-4">
-                            <z-skeleton class="h-4 w-1/2" />
-                            <z-skeleton class="h-3 w-1/3" />
-                          </div>
-                          <z-skeleton class="h-8 w-16 rounded-lg" />
+                @if (isLoadingTickets()) {
+                  <div aria-live="polite">
+                    <span class="sr-only">Loading tickets...</span>
+                  </div>
+                  <div class="animate-pulse space-y-3" aria-hidden="true">
+                    @for (i of [1, 2, 3]; track i) {
+                      <div
+                        class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
+                      >
+                        <div class="flex-1 space-y-2 pr-4">
+                          <z-skeleton class="h-4 w-1/2" />
+                          <z-skeleton class="h-3 w-1/3" />
                         </div>
-                      }
-                    </div>
-                  }
-                </div>
-                @if (!isLoadingTickets()) {
+                        <z-skeleton class="h-8 w-16 rounded-lg" />
+                      </div>
+                    }
+                  </div>
+                } @else {
                   @for (
                     ticket of filteredTickets();
                     track ticket._id;
@@ -512,32 +494,35 @@
                     }
                   </div>
                 }
-              } @else {
-                <div
-                  id="guests-panel"
-                  role="tabpanel"
-                  aria-labelledby="tab-guests"
-                >
-                  @if (isLoadingGuests()) {
-                    <div aria-live="polite">
-                      <span class="sr-only">Loading guests...</span>
-                    </div>
-                    <div class="animate-pulse space-y-3" aria-hidden="true">
-                      @for (i of [1, 2, 3]; track i) {
-                        <div
-                          class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
-                        >
-                          <div class="flex-1 space-y-2 pr-4">
-                            <z-skeleton class="h-4 w-1/2" />
-                            <z-skeleton class="h-3 w-1/3" />
-                          </div>
-                          <z-skeleton class="h-8 w-16 rounded-lg" />
+              }
+            </div>
+            <div
+              id="guests-panel"
+              role="tabpanel"
+              aria-labelledby="tab-guests"
+              tabindex="0"
+              class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
+              [hidden]="activeTab() !== 'guests'"
+            >
+              @if (activeTab() === 'guests') {
+                @if (isLoadingGuests()) {
+                  <div aria-live="polite">
+                    <span class="sr-only">Loading guests...</span>
+                  </div>
+                  <div class="animate-pulse space-y-3" aria-hidden="true">
+                    @for (i of [1, 2, 3]; track i) {
+                      <div
+                        class="flex items-center justify-between rounded-lg border border-border/40 bg-muted/20 p-4"
+                      >
+                        <div class="flex-1 space-y-2 pr-4">
+                          <z-skeleton class="h-4 w-1/2" />
+                          <z-skeleton class="h-3 w-1/3" />
                         </div>
-                      }
-                    </div>
-                  }
-                </div>
-                @if (!isLoadingGuests()) {
+                        <z-skeleton class="h-8 w-16 rounded-lg" />
+                      </div>
+                    }
+                  </div>
+                } @else {
                   @for (
                     guest of filteredGuests();
                     track guest._id;

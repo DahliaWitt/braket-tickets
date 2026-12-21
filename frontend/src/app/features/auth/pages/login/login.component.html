@@ -19,40 +19,27 @@
       <h1 class="sr-only">Authentication</h1>
 
       @if (!isResetMode()) {
-        <div class="flex gap-4 border-b border-border pb-0" role="tablist">
+        <div
+          class="flex gap-4 border-b border-border pb-0"
+          zTabList="Authentication"
+        >
           <button
             type="button"
             id="tab-login"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'login'"
-            [attr.aria-controls]="'login-panel'"
-            [attr.tabindex]="activeTab() === 'login' ? 0 : -1"
-            (click)="switchTab('login')"
-            (keydown)="onTabKeydown($event)"
-            class="min-h-11 border-b-4 pb-2 font-display text-sm tracking-wider uppercase transition-colors"
-            [class.text-foreground]="activeTab() === 'login'"
-            [class.border-primary]="activeTab() === 'login'"
-            [class.text-muted-foreground]="activeTab() !== 'login'"
-            [class.border-transparent]="activeTab() !== 'login'"
-            [class.hover:text-foreground]="activeTab() !== 'login'"
+            [zTabTrigger]="activeTab() === 'login'"
+            aria-controls="login-panel"
+            (zActivate)="switchTab('login')"
+            class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Login
           </button>
           <button
             type="button"
             id="tab-register"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'register'"
-            [attr.aria-controls]="'register-panel'"
-            [attr.tabindex]="activeTab() === 'register' ? 0 : -1"
-            (click)="switchTab('register')"
-            (keydown)="onTabKeydown($event)"
-            class="min-h-11 border-b-4 pb-2 font-display text-sm tracking-wider uppercase transition-colors"
-            [class.text-foreground]="activeTab() === 'register'"
-            [class.border-primary]="activeTab() === 'register'"
-            [class.text-muted-foreground]="activeTab() !== 'register'"
-            [class.border-transparent]="activeTab() !== 'register'"
-            [class.hover:text-foreground]="activeTab() !== 'register'"
+            [zTabTrigger]="activeTab() === 'register'"
+            aria-controls="register-panel"
+            (zActivate)="switchTab('register')"
+            class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Register
           </button>
@@ -64,17 +51,18 @@
       }
     </div>
 
-    <div class="space-y-6 pt-6">
+    @if (!isResetMode()) {
       <!-- LOGIN FORM -->
-      @if (activeTab() === 'login' && !isResetMode()) {
-        <div
-          id="login-panel"
-          data-testid="login-form"
-          class="ph-no-capture space-y-4"
-          role="tabpanel"
-          aria-labelledby="tab-login"
-          tabindex="-1"
-        >
+      <div
+        id="login-panel"
+        data-testid="login-form"
+        class="ph-no-capture space-y-4 pt-6"
+        role="tabpanel"
+        aria-labelledby="tab-login"
+        tabindex="-1"
+        [hidden]="activeTab() !== 'login'"
+      >
+        @if (activeTab() === 'login') {
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -235,18 +223,19 @@
               </button>
             </div>
           </form>
-        </div>
-      }
+        }
+      </div>
 
       <!-- REGISTER FORM -->
-      @if (activeTab() === 'register' && !isResetMode()) {
-        <div
-          id="register-panel"
-          class="ph-no-capture space-y-4"
-          role="tabpanel"
-          aria-labelledby="tab-register"
-          tabindex="-1"
-        >
+      <div
+        id="register-panel"
+        class="ph-no-capture space-y-4 pt-6"
+        role="tabpanel"
+        aria-labelledby="tab-register"
+        tabindex="-1"
+        [hidden]="activeTab() !== 'register'"
+      >
+        @if (activeTab() === 'register') {
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -512,11 +501,11 @@
               </button>
             </div>
           </form>
-        </div>
-      }
-
+        }
+      </div>
+    } @else {
       <!-- RESET FORM -->
-      @if (isResetMode()) {
+      <div class="space-y-6 pt-6">
         @if (resetEmailSent()) {
           <div
             id="reset-success"
@@ -626,7 +615,7 @@
             </div>
           </form>
         }
-      }
-    </div>
+      </div>
+    }
   </z-card>
 </main>

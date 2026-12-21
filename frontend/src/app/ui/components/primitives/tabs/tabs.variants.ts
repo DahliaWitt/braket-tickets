@@ -25,7 +25,7 @@ export const tabListVariants = cva('flex gap-1', {
 });
 
 export const tabVariants = cva(
-  'inline-flex cursor-pointer items-center justify-center font-display text-sm tracking-wider whitespace-nowrap uppercase transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+  'inline-flex items-center justify-center font-display text-sm tracking-wider whitespace-nowrap uppercase transition-colors',
   {
     variants: {
       zStyle: {
