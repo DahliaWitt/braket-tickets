@@ -617,7 +617,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
   return betterAuth({
     baseURL: AUTH_BASE_URL,
     logger: {
-      level: 'warn',
+      // Better Auth defaults to warn. Setting it explicitly also sends HTTP
+      // errors to a global logger that bypasses this sanitizer.
       log(level, message, ...args: unknown[]) {
         logger[level]('better-auth', message, ...args);
       },
