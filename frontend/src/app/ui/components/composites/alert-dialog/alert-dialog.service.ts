@@ -89,7 +89,9 @@ export class BraAlertDialogService {
       return this.createNoopAlertDialogRef(config);
     }
 
-    const releaseDocumentInert = this.inertManager.activate();
+    const releaseDocumentInert = this.inertManager.activate(
+      overlayRef.overlayElement,
+    );
 
     try {
       const alertDialogContainer = this.attachAlertDialogContainer<T>(
@@ -136,7 +138,6 @@ export class BraAlertDialogService {
     return createDialogOverlayRef({
       overlay: this.overlay,
       platformId: this.platformId,
-      backdropClass: 'cdk-overlay-dark-backdrop',
     });
   }
 

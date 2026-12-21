@@ -1,6 +1,11 @@
-import { isPlatformBrowser } from '@angular/common';
-import { OverlayConfig, type ComponentType, type Overlay, OverlayRef } from '@angular/cdk/overlay';
-import { ComponentPortal, TemplatePortal } from '@angular/cdk/portal';
+import {isPlatformBrowser} from '@angular/common';
+import {
+  OverlayConfig,
+  type ComponentType,
+  type Overlay,
+  OverlayRef,
+} from '@angular/cdk/overlay';
+import {ComponentPortal, TemplatePortal} from '@angular/cdk/portal';
 import {
   type ComponentRef,
   type EmbeddedViewRef,
@@ -10,7 +15,8 @@ import {
   type ViewContainerRef,
 } from '@angular/core';
 
-export type BraDialogContentType<T> = ComponentType<T> | TemplateRef<T> | string | undefined;
+export type BraDialogContentType<T> =
+  ComponentType<T> | TemplateRef<T> | string | undefined;
 
 interface PortalHost {
   attachComponentPortal: <C>(portal: ComponentPortal<C>) => ComponentRef<C>;
@@ -20,13 +26,11 @@ interface PortalHost {
 interface CreateDialogOverlayParams {
   overlay: Overlay;
   platformId: object;
-  backdropClass?: string;
 }
 
 export function createDialogOverlayRef({
   overlay,
   platformId,
-  backdropClass,
 }: CreateDialogOverlayParams): OverlayRef | undefined {
   if (!isPlatformBrowser(platformId)) {
     return undefined;
@@ -35,7 +39,7 @@ export function createDialogOverlayRef({
   return overlay.create(
     new OverlayConfig({
       hasBackdrop: true,
-      backdropClass,
+      backdropClass: ['cdk-overlay-dark-backdrop', 'bra-dialog-backdrop'],
       positionStrategy: overlay.position().global(),
     }),
   );
@@ -61,12 +65,16 @@ export function attachDialogContainerInstance<TContainer>({
   const injector = Injector.create({
     parent: parentInjector,
     providers: [
-      { provide: OverlayRef, useValue: overlayRef },
-      { provide: optionsToken, useValue: options },
+      {provide: OverlayRef, useValue: overlayRef},
+      {provide: optionsToken, useValue: options},
     ],
   });
 
-  const containerPortal = new ComponentPortal(containerComponent, viewContainerRef, injector);
+  const containerPortal = new ComponentPortal(
+    containerComponent,
+    viewContainerRef,
+    injector,
+  );
   const containerRef = overlayRef.attach(containerPortal);
 
   return containerRef.instance;
@@ -103,7 +111,11 @@ export function attachDialogContent<T, TContext>({
   }
 
   const contentRef = container.attachComponentPortal(
-    new ComponentPortal(componentOrTemplateRef, viewContainerRef, createComponentInjector()),
+    new ComponentPortal(
+      componentOrTemplateRef,
+      viewContainerRef,
+      createComponentInjector(),
+    ),
   );
   return contentRef.instance;
 }

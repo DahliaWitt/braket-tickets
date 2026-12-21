@@ -32,7 +32,7 @@ import {BraDatePickerComponent} from '@ui/components/composites/date-picker/date
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {EventPosterUploaderComponent} from '@/features/admin/components/event-poster-uploader/event-poster-uploader.component';
 import {
-  EventPublishDialogComponent,
+  injectEventPublishDialog,
   type PublishedEvent,
 } from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {
@@ -111,7 +111,6 @@ interface ResolvedCreateCommunityScope {
     BraDatePickerComponent,
     ZardSkeletonComponent,
     EventPosterUploaderComponent,
-    EventPublishDialogComponent,
     EventTicketTiersEditorComponent,
     EventBuyerPreviewComponent,
     ZardAccordionComponent,
@@ -144,6 +143,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private eventsService = inject(EventsService);
   private destroyRef = inject(DestroyRef);
   private readonly dialog = inject(BraDialogService);
+  private readonly openPublishDialog = injectEventPublishDialog();
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -427,9 +427,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
     () => safeResourceValue(this.editEventResource)?.currentPosterUrl ?? null,
   );
   readonly uploadProgress = signal<number | null>(null);
-
-  // ── Publish dialog state ────────────────────────────────────────────
-  readonly showPublishDialog = signal(false);
 
   // Own computed so form edits that leave organizerId alone do not re-run the
   // community read.
@@ -851,16 +848,21 @@ export class EventEditorComponent implements HasUnsavedChanges {
       status === 'published' &&
       (this.isCreateMode() || this.event()?.status !== 'published');
 
-    if (shouldConfirmPublish) {
-      this.showPublishDialog.set(true);
-    } else {
+    if (!shouldConfirmPublish) {
       void this.onSubmit(status);
+      return;
     }
-  }
 
-  /** Called when the publish dialog emits a published event (user confirmed). */
-  onPublished(announcement: PublishedEvent): void {
-    void this.onSubmit('published', announcement);
+    const eventId = this.event()?._id;
+    const communityId = this.eventOrganizerId();
+    this.openPublishDialog({eventId, communityId}, (announcement) => {
+      if (
+        this.event()?._id !== eventId ||
+        this.eventOrganizerId() !== communityId
+      )
+        return;
+      void this.onSubmit('published', announcement);
+    });
   }
 
   /**
