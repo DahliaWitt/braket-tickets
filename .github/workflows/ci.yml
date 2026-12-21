@@ -220,7 +220,7 @@ jobs:
       - name: Save pnpm store cache
         # Persist the store from one job on default-branch pushes only. PR runs
         # stay restore-only so PR-scoped stores do not cross GitHub's 10 GB
-        # cache cap and evict the develop baseline or Playwright cache, and
+        # cache cap and evict the develop baseline, and
         # saving from one job avoids multi-job compression races on pushes.
         if: >-
           github.event_name == 'push' &&
@@ -322,6 +322,7 @@ jobs:
     # Merge-queue PRs, PRs to main, and branch pushes run the whole suite for
     # any change that can affect the app, so the full suite gates each merge.
     outputs:
+      playwright_version: ${{ steps.pw.outputs.version }}
       should_run: ${{ steps.check.outputs.should_run }}
       grep: ${{ steps.check.outputs.grep }}
     steps:
@@ -334,13 +335,27 @@ jobs:
         id: check
         run: npx tsx scripts/run-affected-e2e.ts --check-only
 
+      - name: Resolve Playwright image version
+        if: steps.check.outputs.should_run == 'true'
+        id: pw
+        run: |
+          version=$(yq -er '.importers.frontend.devDependencies."@playwright/test".version' pnpm-lock.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   e2e:
     name: E2E Tests
     # GitHub-hosted (4 vCPU / 16 GB). Each job is isolated, which removes the
     # self-hosted contention and shared-browser-volume GC race. Keep browser
     # concurrency below the runner's full CPU count because the local Convex
     # backend also needs CPU throughout the suite.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.e2e-check.outputs.playwright_version }}-noble
+      options: --shm-size=2g
+      volumes:
+        # Convex extracts its local backend with the host's Noble unzip binary.
+        - /usr/bin/unzip:/usr/bin/unzip:ro
     # Isolated on 4 vCPU is slower than the self-hosted box; give headroom over
     # the old 15-min ceiling. Tune down once real durations are known.
     timeout-minutes: 30
@@ -394,8 +409,7 @@ jobs:
         id: replay
         # A cache hit replays the passing log without running anything. On a
         # miss (or an artifact whose signature does not match), E2E_REPLAY_ONLY
-        # makes scripts/e2e.ts exit at once, and the steps below install the
-        # browsers and run the suite.
+        # makes scripts/e2e.ts exit at once, and the steps below run the suite.
         run: |
           if E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
             echo "replayed=true" >> "$GITHUB_OUTPUT"
@@ -403,28 +417,6 @@ jobs:
             echo "No cached pass for these inputs; running the suite."
             echo "replayed=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Resolve Playwright version
-        # Cache key for the browser cache — the installed CLI version determines
-        # the browser revisions, so keying on it invalidates on a Playwright bump.
-        if: ${{ steps.replay.outputs.replayed != 'true' }}
-        id: pw
-        run: echo "version=$(pnpm --filter frontend exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Playwright browser cache
-        if: ${{ steps.replay.outputs.replayed != 'true' }}
-        id: pw-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
-      - name: Install Playwright browsers
-        if: ${{ steps.replay.outputs.replayed != 'true' }}
-        working-directory: ./frontend
-        # On a cache hit only the OS deps need (re)installing; on a miss, download
-        # the browsers too. --with-deps handles the apt packages either way.
-        run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Restore Angular build cache
         if: ${{ steps.replay.outputs.replayed != 'true' }}
