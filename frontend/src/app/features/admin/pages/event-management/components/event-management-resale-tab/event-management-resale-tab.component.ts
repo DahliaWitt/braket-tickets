@@ -60,6 +60,7 @@ export class EventManagementResaleTabComponent {
           listing.status === 'listed' || listing.status === 'pending',
       ).length,
   );
+  readonly feeLocked = computed(() => this.resaleListingCount() > 0);
   readonly lostProcessingFeesCents = computed(() => {
     const value = this.resaleMetrics()?.totalLostProcessingFeesCents ?? 0;
     return value === 0 ? 0 : -Math.abs(value);
@@ -88,6 +89,7 @@ export class EventManagementResaleTabComponent {
   }
 
   async onResaleFeeInput(event: Event): Promise<void> {
+    if (this.feeLocked() || this.isUpdatingResaleSettings()) return;
     const valueInput = readInputValue(event.target);
     if (valueInput === null) return;
 
@@ -102,7 +104,11 @@ export class EventManagementResaleTabComponent {
       this.dataChanged.emit();
     } catch (error) {
       logger.error('Failed to update resale fee', error);
-      toast.error('failed to update resale fee');
+      toast.error(extractErrorMessage(error));
+      if (event.target instanceof HTMLInputElement) {
+        event.target.value = String(this.resaleFeePct() ?? 0);
+      }
+      this.dataChanged.emit();
     } finally {
       this.isUpdatingResaleSettings.set(false);
     }

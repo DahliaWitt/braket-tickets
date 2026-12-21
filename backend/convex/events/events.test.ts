@@ -1010,6 +1010,50 @@ describe('Event end date', () => {
 });
 
 describe('Event write validation', () => {
+  it('locks fee changes through checkout but allows unrelated edits and unlocks after cancellation', async () => {
+    const t = convexTest();
+    const sellerId = await createRootAdmin(t, 'Fee Admin');
+    const admin = t.withIdentity({subject: sellerId});
+    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const list = (confirmedFeePct: number) =>
+      admin.mutation(api.resale.listings.listTicketForResale, {
+        ticketId,
+        confirmedFeePct,
+      });
+    await expect(list(5)).rejects.toThrow(/fee changed/);
+    const listingId = await list(0);
+    const change = () =>
+      admin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleFeePct: 5,
+      });
+    await expect(change()).rejects.toThrow(/fee is locked/);
+    await admin.mutation(api.events.management.update, {
+      id: eventId,
+      resaleFeePct: 0,
+      title: 'New name',
+    });
+    await t.mutation(api.testing.resale.setResaleListingStatus, {
+      listingId,
+      status: 'pending',
+    });
+    await expect(change()).rejects.toThrow(/fee is locked/);
+    await t.mutation(api.testing.resale.setResaleListingStatus, {
+      listingId,
+      status: 'cancelled',
+    });
+    await change();
+    const event = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(event).toMatchObject({title: 'New name', resaleFeePct: 5});
+  });
+
   async function setupEventWriteValidation() {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin');

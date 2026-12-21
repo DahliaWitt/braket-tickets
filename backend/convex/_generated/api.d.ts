@@ -2418,7 +2418,7 @@ export declare const api: {
       listTicketForResale: FunctionReference<
         "mutation",
         "public",
-        { ticketId: Id<"tickets"> },
+        { confirmedFeePct: number; ticketId: Id<"tickets"> },
         Id<"resale_listings">
       >;
       subscribeToResaleNotifications: FunctionReference<

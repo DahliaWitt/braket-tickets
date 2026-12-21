@@ -498,6 +498,7 @@ describe('rebuilding per-tier counts from tickets and orders', () => {
     await t
       .withIdentity({subject: args.sellerId})
       .mutation(api.resale.listings.listTicketForResale, {
+        confirmedFeePct: 0,
         ticketId: args.ticketId,
       });
     const order = await t
@@ -1321,6 +1322,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
       t
         .withIdentity({subject: sellerId})
         .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
           ticketId: freeTicketId,
         }),
     ).rejects.toThrow('Free tickets cannot be listed for resale');
@@ -1328,6 +1330,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
       t
         .withIdentity({subject: sellerId})
         .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
           ticketId: removedTicketId,
         }),
     ).rejects.toThrow('no longer available for resale');
@@ -1489,7 +1492,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
     await expect(
       t
         .withIdentity({subject: sellerId})
-        .mutation(api.resale.listings.listTicketForResale, {ticketId}),
+        .mutation(api.resale.listings.listTicketForResale, {
+          confirmedFeePct: 0,
+          ticketId,
+        }),
     ).rejects.toThrow('$0.50 minimum');
 
     // Even if a listing already existed before repricing to 25c, resaleTierIds omits it.

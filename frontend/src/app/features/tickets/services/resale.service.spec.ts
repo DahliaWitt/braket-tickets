@@ -35,7 +35,7 @@ describe('ResaleService', () => {
         .mockImplementation(() => undefined);
       convexMock.mutation.mockRejectedValue(error);
 
-      await expect(service.listTicketForResale('ticket-1')).rejects.toThrow(
+      await expect(service.listTicketForResale('ticket-1', 0)).rejects.toThrow(
         'resale failed',
       );
 

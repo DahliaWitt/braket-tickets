@@ -196,7 +196,9 @@ export function validateUpdateEventInput(args: UpdateEventInput) {
 
   if (
     args.resaleFeePct !== undefined &&
-    (args.resaleFeePct < 0 || args.resaleFeePct > 100)
+    (!Number.isFinite(args.resaleFeePct) ||
+      args.resaleFeePct < 0 ||
+      args.resaleFeePct > 100)
   ) {
     throwInvalidInput('Resale fee percentage must be between 0 and 100', {
       field: 'resaleFeePct',
@@ -332,6 +334,26 @@ export async function prepareEventUpdateFields(
   args: UpdateEventInput,
 ): Promise<EventUpdatePatch> {
   validateUpdateEventInput(args);
+
+  if (
+    args.resaleFeePct !== undefined &&
+    args.resaleFeePct !== (event.resaleFeePct ?? 0)
+  ) {
+    for (const status of ['listed', 'pending'] as const) {
+      const active = await db
+        .query('resale_listings')
+        .withIndex('by_event_status', (q) =>
+          q.eq('eventId', event._id).eq('status', status),
+        )
+        .first();
+      if (active) {
+        throwInvalidInput(
+          'The resale fee is locked until the queue and active checkouts clear.',
+          {field: 'resaleFeePct'},
+        );
+      }
+    }
+  }
 
   let ticketTiers: EventTicketTier[] | undefined;
   let effectiveTiersForValidation: ReadonlyArray<EventTicketTier> | undefined;
