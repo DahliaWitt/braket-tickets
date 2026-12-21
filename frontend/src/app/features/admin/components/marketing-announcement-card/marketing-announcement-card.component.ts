@@ -361,7 +361,6 @@ function humanizeMarketingError(
             <button
               z-button
               zType="outline"
-              zSize="sm"
               type="button"
               (click)="scheduleForLater()"
               [zDisabled]="isScheduleDisabled()"
