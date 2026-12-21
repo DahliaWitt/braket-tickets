@@ -462,8 +462,11 @@
             </div>
           }
 
+          @let showForceRefund = canForceRefundAll(purchase);
           <div
-            class="relative z-10 flex flex-wrap justify-end gap-2 border-t border-border/50 pt-2"
+            class="relative z-10 grid gap-2 border-t border-border/50 pt-2"
+            [class.grid-cols-2]="!showForceRefund"
+            [class.sm:grid-cols-3]="showForceRefund"
           >
             <button
               type="button"
@@ -480,7 +483,7 @@
               [attr.aria-label]="
                 'View ticket PDF for ' + buyerActionLabel(purchase)
               "
-              class="flex-1 border-primary/30 text-primary hover:bg-primary/10"
+              class="border-primary/30 text-primary hover:bg-primary/10"
             >
               @if (isGeneratingPdf() === purchase.id) {
                 <z-icon zType="loader-circle" class="animate-spin" />
@@ -506,14 +509,14 @@
               "
               data-testid="refund-payment-action"
               [attr.data-purchase-id]="purchase.id"
-              class="flex-1 border-destructive/30 text-destructive-text hover:bg-destructive/10"
+              class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
             >
               @if (isRefunding() === purchase.id) {
                 <z-icon zType="loader-circle" class="animate-spin" />
               }
               {{ purchase.amount === 0 ? 'Cancel' : 'Refund' }}
             </button>
-            @if (canForceRefundAll(purchase)) {
+            @if (showForceRefund) {
               <button
                 type="button"
                 z-button
