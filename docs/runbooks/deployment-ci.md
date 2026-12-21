@@ -721,12 +721,14 @@ ls -ld /mnt/user/appdata/braket-tickets/convex-backups
 
 ## Roll back with a revert commit
 
-There is no separate deployment rollback workflow in this repo. The verified recovery path is:
+If the revert removes custom-domain support and the environment has used custom hosts, **restore the default hosts before deploying the revert**. A code revert leaves the Convex overrides and Pages build secret in place. Older code can route production email to Ethereal, allow mock checkout on staging when `IS_TEST=true`, or send auth requests to the API host.
 
-1. identify the bad commit
-2. create a revert commit
-3. push to the same branch
-4. let `CI` and the normal deploy workflow redeploy the reverted code
+1. Keep the release that accepts both token issuers deployed. In the Convex dashboard, clear the `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` overrides. Verify both values against the [default hosts](./index.md#convex-deployments) for that environment.
+2. Restore the Pages build secret `CONVEX_URL` to the default HTTPS `.convex.cloud` URL in the GitHub environment, `development` for staging or `production` for production. Update the Doppler source if it supplies that secret.
+3. Start a new run of the matching deploy workflow with the dual-issuer release and `force_all=true`. In a fresh browser tab, verify that the WebSocket connects to the default `.convex.cloud` host, auth requests use `.convex.site`, and a signed-in request succeeds.
+4. On the default `.convex.site` host, check that `/api/auth/convex/.well-known/openid-configuration` returns that host's HTTPS origin as `issuer`. Wait at least 15 minutes from confirmation before deploying a single-issuer release. This covers the [current Convex JWT lifetime](../../backend/convex/lib/better_auth.ts). An earlier downgrade can reject outstanding tokens even while the Better Auth session remains valid.
+
+For any rollback, identify the bad commit, create a revert commit, and push it to the same branch. Let CI and the normal deploy workflow redeploy the reverted code.
 
 Do not force-push or bypass the existing workflows.
 
