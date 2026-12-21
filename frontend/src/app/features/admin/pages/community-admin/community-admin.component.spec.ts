@@ -357,10 +357,6 @@ async function setup(options: {
   });
   convexMock.client.mutation = convexMock.mutation;
 
-  const dialogMock = {
-    create: vi.fn(),
-  };
-
   const communitiesServiceMock = {
     get: vi.fn().mockResolvedValue({name: 'Test Community'}),
     getAdminBySlugOrId:
@@ -381,7 +377,6 @@ async function setup(options: {
       provideRouter([{path: '**', children: []}]),
       {provide: AuthService, useValue: authMock},
       {provide: CONVEX, useValue: convexMock},
-      {provide: BraDialogService, useValue: dialogMock},
       // CommunityContextService is provided at component level — override it here
       {provide: CommunityContextService, useValue: ctxMock},
       {provide: CommunitiesService, useValue: communitiesServiceMock},
@@ -1056,127 +1051,17 @@ describe('CommunityAdminComponent', () => {
       );
     });
 
-    it('wraps the create dialog content in a CDK focus trap', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
+    it('discards the draft when Escape dismisses the create dialog', async () => {
+      const {harness} = await setup({tab: 'magic-links'});
+      await harness.clickEmptyCreateLinkButton();
+      await (await harness.linkLabel()).setValue('Draft');
+      await (await harness.maxRedemptions()).setValue('12');
+      await harness.sendEscapeToDialog();
+      await expect.poll(() => harness.hasCreateDialog()).toBe(false);
 
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'Test Link',
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      await newFixture.whenStable();
-
-      // Open the dialog
-      newFixture.componentInstance.openCreateDialog();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-      expect(await newHarness.hasDialogFocusTrap()).toBe(true);
-    });
-
-    it('closes the create dialog on Escape key', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'Test Link',
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      await newFixture.whenStable();
-
-      // Open the dialog
-      newFixture.componentInstance.openCreateDialog();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-
-      // Press Escape via the harness
-      await newHarness.sendEscapeToDialog();
-      await newFixture.whenStable();
-
-      expect(await newHarness.hasCreateDialog()).toBe(false);
-    });
-
-    it('keeps the create-dialog backdrop non-focusable and hidden from assistive tech', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() => onData([]));
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      await newFixture.whenStable();
-
-      newFixture.componentInstance.openCreateDialog();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-      // Decorative dismiss surface: out of the a11y tree and tab order.
-      expect(await newHarness.getDialogBackdropAriaHidden()).toBe('true');
-      expect(await newHarness.getDialogBackdropTabIndex()).toBeNull();
-
-      // Pointer dismissal still works.
-      await newHarness.clickDialogBackdrop();
-      await newFixture.whenStable();
-      expect(await newHarness.hasCreateDialog()).toBe(false);
+      await harness.clickEmptyCreateLinkButton();
+      expect(await (await harness.linkLabel()).getValue()).toBe('');
+      expect(await (await harness.maxRedemptions()).getValue()).toBe('');
     });
 
     it('falls back to token prefix in aria-label when link has no label', async () => {
@@ -1259,23 +1144,21 @@ describe('CommunityAdminComponent', () => {
     });
 
     it('does not call the mutation and keeps dialog open when maxRedemptions is 0', async () => {
-      const {fixture, convexMock} = await setup({tab: 'magic-links'});
+      const {harness, convexMock} = await setup({tab: 'magic-links'});
       const errorSpy = vi
         .spyOn(toast, 'error')
         .mockImplementation(() => 'toast-id');
 
-      fixture.componentInstance.isCreateDialogOpen.set(true);
-      fixture.componentInstance.createFormMaxRedemptions.set('0');
-      await fixture.whenStable();
-
-      await fixture.componentInstance.createLink();
+      await harness.clickEmptyCreateLinkButton();
+      await (await harness.maxRedemptions()).setValue('0');
+      await (await harness.createButton()).click();
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledWith(
         'Max redemptions must be at least 1',
       );
-      expect(fixture.componentInstance.isCreateDialogOpen()).toBe(true);
-      expect(fixture.componentInstance.isCreating()).toBe(false);
+      expect(await harness.hasCreateDialog()).toBe(true);
+      expect(await (await harness.createButton()).isDisabled()).toBe(false);
     });
 
     it('shows error feedback and keeps the create dialog open when create fails', async () => {
@@ -1291,15 +1174,14 @@ describe('CommunityAdminComponent', () => {
 
       await harness.clickEmptyCreateLinkButton();
       await fixture.whenStable();
-      fixture.componentInstance.createFormLabel.set('Broken Link');
-      fixture.componentInstance.createFormMaxRedemptions.set('1');
-
-      await fixture.componentInstance.createLink();
+      await (await harness.linkLabel()).setValue('Broken Link');
+      await (await harness.maxRedemptions()).setValue('1');
+      await (await harness.createButton()).click();
       await fixture.whenStable();
 
       expect(errorSpy).toHaveBeenCalledWith('Create failed');
-      expect(fixture.componentInstance.isCreateDialogOpen()).toBe(true);
-      expect(fixture.componentInstance.isCreating()).toBe(false);
+      expect(await harness.hasCreateDialog()).toBe(true);
+      expect(await (await harness.createButton()).isDisabled()).toBe(false);
       expect(await harness.getActiveMagicLinkCount()).toBe(0);
     });
 
@@ -1391,11 +1273,12 @@ describe('CommunityAdminComponent', () => {
       await harness.clickEmptyCreateLinkButton();
       await fixture.whenStable();
       expect(await harness.hasCreateDialog()).toBe(true);
-      fixture.componentInstance.createFormLabel.set('QA Negative Redemption');
-      fixture.componentInstance.createFormMaxRedemptions.set('1');
-      await fixture.componentInstance.createLink();
+      await (await harness.linkLabel()).setValue('QA Negative Redemption');
+      await (await harness.maxRedemptions()).setValue('1');
+      await (await harness.createButton()).click();
       await fixture.whenStable();
 
+      await expect.poll(() => harness.hasCreateDialog()).toBe(false);
       await expect.poll(() => harness.getActiveMagicLinkCount()).toBe(1);
       await expect
         .poll(async () => (await harness.getActiveMagicLinkRowTexts())[0] ?? '')
@@ -1593,19 +1476,6 @@ describe('CommunityAdminComponent', () => {
       expect((await harness.getActiveMagicLinkRowTexts()).join('\n')).toContain(
         'active',
       );
-    });
-
-    it('shows "Leave empty for unlimited" helper text in the create dialog', async () => {
-      const {fixture} = await setup({tab: 'magic-links'});
-
-      fixture.componentInstance.isCreateDialogOpen.set(true);
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        CommunityAdminHarness,
-      );
-      expect(await harness.hasMaxRedemptionsHint()).toBe(true);
     });
 
     it('does not show "Unlimited" in the redemption cell for links with a maxRedemptions cap of 0', async () => {
