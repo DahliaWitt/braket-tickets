@@ -127,13 +127,33 @@ export async function canPurchaseTicketTier(
   tier: Pick<EventTicketTier, 'visibility'> | undefined,
   eventAccess: PurchaseAccessGranted,
 ): Promise<PurchaseAccess> {
+  return canPurchaseTicketTierForUser(
+    ctx,
+    identity.type === 'user' ? identity.userId : null,
+    event,
+    tier,
+    eventAccess,
+  );
+}
+
+/**
+ * `canPurchaseTicketTier` for read-model queries that only have an optional
+ * authenticated user id. `null` is an anonymous or guest caller.
+ */
+export async function canPurchaseTicketTierForUser(
+  ctx: AccessCtx,
+  userId: Id<'users'> | null,
+  event: Pick<Doc<'events'>, 'organizerId'>,
+  tier: Pick<EventTicketTier, 'visibility'> | undefined,
+  eventAccess: PurchaseAccessGranted,
+): Promise<PurchaseAccess> {
   if (eventAccess.source !== 'open_access' || tier?.visibility === undefined) {
     return eventAccess;
   }
-  if (identity.type !== 'user') {
+  if (userId === null) {
     return {allowed: false};
   }
-  return resolvePurchaseAccessForUser(ctx, identity.userId, event.organizerId);
+  return resolvePurchaseAccessForUser(ctx, userId, event.organizerId);
 }
 
 /**
