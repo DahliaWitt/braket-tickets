@@ -18,7 +18,7 @@ import {
 import {
   extractBalanceTransactionLedgerFields,
   recordPaymentCaptured,
-  resolveExpandedBalanceTransaction,
+  settledRefundTransaction,
 } from './settlement';
 import type {WebhookFailureReason} from './webhook_claims';
 
@@ -644,6 +644,9 @@ async function handleChargeRefunded(
     refundedAmountCents,
     stripeRefundId: latestRefund.id,
     ledgerRefundAmountCents: latestRefund.amount,
+    ...(event.request?.idempotency_key
+      ? {refundRequestKey: event.request.idempotency_key}
+      : {}),
     stripeEventId: event.id,
     ...ledgerFields,
   });
@@ -664,11 +667,10 @@ async function retrieveRefundLedgerFields(
     {expand: ['balance_transaction']},
     connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
   );
-  const balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
+  const balanceTransaction = settledRefundTransaction(refund);
   if (!balanceTransaction) {
-    logger.warn('stripe', 'refund missing balance_transaction', {
+    logger.warn('stripe', 'refund not settled or missing balance_transaction', {
+      status: refund.status,
       stripeRefundId,
     });
     throw new Error('Refund balance transaction is not available yet');

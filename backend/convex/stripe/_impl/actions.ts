@@ -67,7 +67,7 @@ import {
   extractBalanceTransactionLedgerFields,
   isChargeBalanceTransactionUnavailableError,
   recordPaymentCaptured,
-  resolveExpandedBalanceTransaction,
+  settledRefundTransaction,
 } from './settlement';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
 import {dispatchStripeEvent} from './webhook_dispatch';
@@ -841,9 +841,7 @@ export async function processStripeRefundImpl(
       },
     },
   );
-  let balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
+  let balanceTransaction = settledRefundTransaction(refund);
   if (!balanceTransaction) {
     balanceTransaction = await retrieveRefundBalanceTransaction(
       stripe,
@@ -876,9 +874,7 @@ async function retrieveRefundBalanceTransaction(
           {expand: ['balance_transaction']},
           requestOptions,
         );
-        const balanceTransaction = resolveExpandedBalanceTransaction(
-          refund.balance_transaction,
-        );
+        const balanceTransaction = settledRefundTransaction(refund);
         if (!balanceTransaction) {
           throw new Error('Refund balance transaction is not available yet');
         }

@@ -1542,6 +1542,7 @@ export declare const api: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>;
           resaleMetrics: {
             activeListings: number;
@@ -2384,6 +2385,7 @@ export declare const api: {
           sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
           status: "listed" | "pending" | "completed" | "cancelled";
           ticketId: Id<"tickets">;
+          tier?: string;
         }>
       >;
       getMyResaleListingsBatch: FunctionReference<
@@ -2412,6 +2414,7 @@ export declare const api: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>
         >
       >;
@@ -3356,6 +3359,7 @@ export declare const api: {
           cancelledAt?: number;
           completedAt?: number;
           eventId: Id<"events">;
+          legacy?: boolean;
           lostProcessingFeeCents?: number;
           resaleFeeCents?: number;
           sellerId: Id<"users">;
@@ -4892,6 +4896,7 @@ export declare const internal: {
             sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
             status: "listed" | "pending" | "completed" | "cancelled";
             ticketId: Id<"tickets">;
+            tier?: string;
           }>;
           resaleMetrics: {
             activeListings: number;
@@ -5490,6 +5495,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillResaleListingTiers: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillUserMarketingUnsubscribeTokenDigests: FunctionReference<
       "mutation",
       "internal",
@@ -5562,6 +5581,7 @@ export declare const internal: {
           orderId: Id<"ticket_orders">;
           platformFeeCents?: number;
           processorFeeCents?: number;
+          refundRequestKey?: string;
           refundedAmountCents: number;
           refundedBy?: Id<"users">;
           stripeEventId?: string;
