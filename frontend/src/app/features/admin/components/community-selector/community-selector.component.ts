@@ -75,7 +75,7 @@ interface CommunityOption {
         <select
           id="community-select"
           aria-label="Community"
-          class="native-select w-36 max-w-[50vw] rounded-lg border border-border bg-card py-1.5 pl-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary sm:w-auto sm:max-w-xs sm:min-w-44"
+          class="native-select h-11 w-36 max-w-[50vw] rounded-lg border border-border bg-card py-1.5 pl-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary sm:w-auto sm:max-w-xs sm:min-w-44"
           [value]="ctx.selectedCommunityId()"
           (change)="onSelectionChange($event)"
         >
