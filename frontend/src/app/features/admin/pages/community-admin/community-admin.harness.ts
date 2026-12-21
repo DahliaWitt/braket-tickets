@@ -3,7 +3,11 @@ import {
   type TestElement,
   TestKey,
 } from '@angular/cdk/testing';
+import {BraDialogHarness} from '@ui/components/composites/dialog/dialog.component.harness';
+import {ZardButtonComponentHarness} from '@ui/components/primitives/button/button.component.harness';
+import {ZardInputHarness} from '@ui/components/primitives/input/input.harness';
 import {CommunitySelectorHarness} from '@/features/admin/components/community-selector/community-selector.harness';
+import {BraCommunityAvatarHarness} from '@ui/components/primitives/community-avatar/community-avatar.harness';
 import {AuditLogTableHarness} from '../../components/audit-log-table/audit-log-table.harness';
 
 export class CommunityAdminHarness extends ComponentHarness {
@@ -49,9 +53,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   );
   private getOverrideBannerEl = this.locatorForOptional(
     '[data-testid="admin-override-banner"]',
-  );
-  private getCommunityLogoEl = this.locatorForOptional(
-    '[data-testid="community-logo"]',
   );
   private getSkeletonsAll = this.locatorForAll('z-skeleton');
 
@@ -178,23 +179,17 @@ export class CommunityAdminHarness extends ComponentHarness {
     return (await this.getOverrideBannerEl()) !== null;
   }
 
-  /** Returns true when the community logo image is visible. */
-  async hasCommunityLogo(): Promise<boolean> {
-    return (await this.getCommunityLogoEl()) !== null;
-  }
+  readonly getHeaderAvatar = this.locatorForOptional(
+    BraCommunityAvatarHarness.with({
+      ancestor: '[data-testid="dashboard-custom-header"]',
+    }),
+  );
 
   /** Returns the community admin custom header text, or null if not present. */
   async getCustomHeaderText(): Promise<string | null> {
     const el = await this.getCustomHeaderEl();
     if (!el) return null;
     return (await el.text()).trim();
-  }
-
-  /** Returns true when the community logo image lazy-loads. */
-  async communityLogoLazyLoads(): Promise<boolean> {
-    const logo = await this.getCommunityLogoEl();
-    if (!logo) return false;
-    return (await logo.getAttribute('loading')) === 'lazy';
   }
 
   private getMagicLinksInfoEl = this.locatorForOptional(
@@ -300,48 +295,31 @@ export class CommunityAdminHarness extends ComponentHarness {
     return Promise.all(rows.map((row) => row.text()));
   }
 
-  private getCreateDialogEl = this.locatorForOptional('[role="dialog"]');
-  private getCreateDialogFocusTrapEl = this.locatorForOptional(
-    '[role="dialog"] [cdkTrapFocus]',
+  private readonly overlay = this.documentRootLocatorFactory();
+  private readonly getCreateDialog = this.overlay.locatorFor(BraDialogHarness);
+  readonly linkLabel = this.overlay.locatorFor(
+    ZardInputHarness.with({selector: '#link-label'}),
   );
-  private getCreateDialogBackdropEl = this.locatorForOptional(
-    '[data-testid="create-link-backdrop"]',
+  readonly maxRedemptions = this.overlay.locatorFor(
+    ZardInputHarness.with({selector: '#link-max'}),
+  );
+  readonly createButton = this.overlay.locatorFor(
+    ZardButtonComponentHarness.with({
+      ancestor: 'bra-dialog',
+      text: /^create$/i,
+    }),
   );
 
-  /** Returns true when the create link dialog is open. */
   async hasCreateDialog(): Promise<boolean> {
-    return (await this.getCreateDialogEl()) !== null;
+    return (
+      (await this.overlay.locatorForOptional('bra-dialog #link-label')()) !==
+      null
+    );
   }
 
-  /** Returns true when the dialog contains a focus trap element. */
-  async hasDialogFocusTrap(): Promise<boolean> {
-    return (await this.getCreateDialogFocusTrapEl()) !== null;
-  }
-
-  /** Sends Escape key to the dialog element. */
   async sendEscapeToDialog(): Promise<void> {
-    const dialog = await this.getCreateDialogEl();
-    if (dialog) {
-      await dialog.sendKeys(TestKey.ESCAPE);
-    }
-  }
-
-  /** Returns the aria-hidden attribute of the create-dialog backdrop, or null. */
-  async getDialogBackdropAriaHidden(): Promise<string | null> {
-    const backdrop = await this.getCreateDialogBackdropEl();
-    return backdrop ? backdrop.getAttribute('aria-hidden') : null;
-  }
-
-  /** Returns the tabindex attribute of the create-dialog backdrop, or null when absent. */
-  async getDialogBackdropTabIndex(): Promise<string | null> {
-    const backdrop = await this.getCreateDialogBackdropEl();
-    return backdrop ? backdrop.getAttribute('tabindex') : null;
-  }
-
-  /** Clicks the create-dialog backdrop (dismisses the dialog). */
-  async clickDialogBackdrop(): Promise<void> {
-    const backdrop = await this.getCreateDialogBackdropEl();
-    await backdrop?.click();
+    const dialog = await this.getCreateDialog();
+    await (await dialog.host()).sendKeys(TestKey.ESCAPE);
   }
 
   private getAuditLogTableEl = this.locatorForOptional(AuditLogTableHarness);
@@ -361,15 +339,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   /** Returns true when at least one "Unlimited" cap indicator is visible in the links table. */
   async hasUnlimitedCapDisplay(): Promise<boolean> {
     return (await this.getMaxUnlimitedAll()).length > 0;
-  }
-
-  private getMaxRedemptionsHintEl = this.locatorForOptional(
-    '[data-testid="max-redemptions-hint"]',
-  );
-
-  /** Returns true when the "Leave empty for unlimited" helper text is visible in the create dialog. */
-  async hasMaxRedemptionsHint(): Promise<boolean> {
-    return (await this.getMaxRedemptionsHintEl()) !== null;
   }
 
   private getFilterActiveEl = this.locatorForOptional(

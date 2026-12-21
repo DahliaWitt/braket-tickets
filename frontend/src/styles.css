@@ -140,8 +140,8 @@
     border-radius: 0.25rem;
   }
 
-  /* Enhanced focus for interactive elements */
-  button:focus-visible,
+  /* Tabs draw their outline inside the button so scrollable lists cannot clip it. */
+  button:where(:not([role='tab'])):focus-visible,
   [role='button']:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -430,6 +430,10 @@
 }
 
 @layer components {
+  .bra-dialog-title {
+    @apply font-display text-xl tracking-widest text-balance wrap-anywhere text-foreground uppercase;
+  }
+
   [data-testid='help-article-content'] .hljs {
     display: block;
     overflow-x: auto;
@@ -540,6 +544,10 @@ html[data-nav-transition] .flex-outlet .slide-in-bottom {
   background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+}
+
+.cdk-overlay-backdrop.bra-dialog-backdrop {
+  @apply backdrop-blur-md;
 }
 
 .cdk-overlay-backdrop.cdk-overlay-backdrop-showing {

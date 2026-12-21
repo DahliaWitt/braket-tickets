@@ -23,6 +23,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 
 import {type MaybeFieldTree} from '@angular/forms/signals';
+import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
@@ -78,6 +79,7 @@ interface EmailPreferenceRollback {
     ZardButtonComponent,
     ZardCardComponent,
     ZardIconComponent,
+    BraPasswordFieldComponent,
     ZardInputDirective,
     ZardSkeletonComponent,
   ],
@@ -90,8 +92,6 @@ export class AccountComponent {
   readonly externalAuths = signal<ExternalAuth[]>([]);
   readonly providerLoading = signal(false);
   readonly providerWarning = signal('');
-  readonly setPasswordVisible = signal(false);
-  readonly setPasswordConfirmVisible = signal(false);
 
   readonly setPasswordModel = signal({
     password: '',
@@ -112,7 +112,7 @@ export class AccountComponent {
   readonly setPasswordPasswordsMismatch = computed(() => {
     const password = this.setPasswordForm.password().value();
     const confirmPassword = this.setPasswordForm.confirmPassword().value();
-    return password && confirmPassword && password !== confirmPassword;
+    return !!password && !!confirmPassword && password !== confirmPassword;
   });
   readonly setPasswordSubmitBlockerMessage = computed(() =>
     this.setPasswordPasswordsMismatch() ? 'Passwords do not match.' : '',
@@ -372,7 +372,9 @@ export class AccountComponent {
   readonly passwordsMismatch = computed(() => {
     const newPassword = this.f.newPassword().value();
     const confirmPassword = this.f.confirmPassword().value();
-    return newPassword && confirmPassword && newPassword !== confirmPassword;
+    return (
+      !!newPassword && !!confirmPassword && newPassword !== confirmPassword
+    );
   });
   readonly passwordSubmitBlockerMessage = computed(() =>
     this.passwordsMismatch() ? 'Passwords do not match.' : '',
@@ -394,11 +396,6 @@ export class AccountComponent {
 
   readonly passwordLoading = signal(false);
   readonly passwordError = signal('');
-
-  // Password visibility signals
-  readonly oldPasswordVisible = signal(false);
-  readonly newPasswordVisible = signal(false);
-  readonly confirmPasswordVisible = signal(false);
 
   readonly emailLoading = signal(false);
   readonly emailMessage = signal('');

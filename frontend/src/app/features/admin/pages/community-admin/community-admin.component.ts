@@ -4,16 +4,17 @@ import {
   ChangeDetectionStrategy,
   computed,
   effect,
+  ElementRef,
   inject,
   Injector,
   input,
   linkedSignal,
   signal,
+  type TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import {toSignal} from '@angular/core/rxjs-interop';
-import {CdkTrapFocus} from '@angular/cdk/a11y';
 import {DatePipe} from '@angular/common';
 import {ActivatedRoute, Router} from '@angular/router';
 import {toast} from 'ngx-sonner';
@@ -28,6 +29,9 @@ import {
   type DashboardTab,
 } from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
+import type {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
+import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {type HasUnsavedChanges} from '../../guards/unsaved-changes.guard';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -92,9 +96,9 @@ const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
   selector: 'app-community-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    CdkTrapFocus,
     DatePipe,
     DashboardShellComponent,
+    BraCommunityAvatarComponent,
     ZardButtonComponent,
     ZardIconComponent,
     ZardInputDirective,
@@ -277,6 +281,12 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   });
 
   constructor() {
+    // The overlay can outlive the Magic Links tab or its selected community.
+    effect((onCleanup) => {
+      if (this.createLinkContent() && this.communityCtx.selectedCommunityId()) {
+        onCleanup(() => this.createDialog?.close());
+      }
+    });
     effect(() => {
       const qp = this.queryParamMap();
       const legacyOrgId = qp.get('organizerId');
@@ -531,7 +541,14 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   );
 
   /** Create dialog state */
-  readonly isCreateDialogOpen = signal(false);
+  private readonly dialog = inject(BraDialogService);
+  private readonly createLinkContent =
+    viewChild<TemplateRef<unknown>>('createLinkContent');
+  private readonly createLinkButton = viewChild<
+    ZardButtonComponent,
+    ElementRef<HTMLButtonElement>
+  >('createLinkButton', {read: ElementRef});
+  private createDialog?: BraDialogRef;
   readonly isCreating = signal(false);
   readonly createFormLabel = signal('');
   readonly createFormMaxRedemptions = signal('');
@@ -539,18 +556,34 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly clipboardStatus = signal<string | null>(null);
   readonly createdLinkTokens = signal<Record<string, string>>({});
 
-  openCreateDialog() {
+  openCreateDialog(): void {
+    const content = this.createLinkContent();
+    if (!content || this.createDialog) return;
+
     this.createFormLabel.set('');
     this.createFormMaxRedemptions.set('');
     this.createFormExpires.set('');
-    this.isCreateDialogOpen.set(true);
+
+    this.createDialog = this.dialog.create({
+      zTitle: 'Create Link',
+      zContent: content,
+      zCustomClasses: 'ph-no-capture sm:max-w-md',
+      zHideFooter: true,
+    });
+    this.createDialog.afterClosed$.subscribe(() => {
+      this.createDialog = undefined;
+      // The first successful creation replaces the empty-state trigger.
+      const button = this.createLinkButton()?.nativeElement;
+      if (
+        button &&
+        button.ownerDocument.activeElement === button.ownerDocument.body
+      ) {
+        button.focus();
+      }
+    });
   }
 
-  closeCreateDialog() {
-    this.isCreateDialogOpen.set(false);
-  }
-
-  async createLink() {
+  async createLink(dialogRef: BraDialogRef) {
     if (this.isCreating()) return;
     this.isCreating.set(true);
 
@@ -593,7 +626,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       );
 
       toast.success('Magic link created');
-      this.closeCreateDialog();
+      dialogRef.close();
       this.createdLinkTokens.update((tokens) => ({
         ...tokens,
         [result.linkId]: result.token,

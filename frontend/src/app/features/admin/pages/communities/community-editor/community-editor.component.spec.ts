@@ -14,6 +14,7 @@ import {AdminCommunityEditorComponent} from './community-editor.component';
 import {AdminCommunityEditorComponentHarness} from './community-editor.component.harness';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {CONVEX} from 'convex-angular';
+import {createDeferred} from '@/testing/deferred';
 import {AuthService} from '@/core/services/auth.service';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -31,7 +32,7 @@ class CommunitiesRouteStubComponent {}
 describe('AdminCommunityEditorComponent', () => {
   let fixture: ComponentFixture<AdminCommunityEditorComponent>;
   let component: AdminCommunityEditorComponent;
-  let authServiceMock: MockAuthService;
+  const userRole = signal<ReturnType<AuthService['userRole']>>('user');
   let activatedRouteMock: MockActivatedRoute;
   let communitiesServiceMock: {
     get: ReturnType<typeof vi.fn>;
@@ -48,9 +49,10 @@ describe('AdminCommunityEditorComponent', () => {
   let routeQueryParamMap$: BehaviorSubject<ParamMap>;
 
   beforeEach(async () => {
-    authServiceMock = {
+    userRole.set('user');
+    const authServiceMock: MockAuthService = {
       currentUser: signal(null),
-      userRole: signal('user'),
+      userRole,
     };
 
     routeParamMap$ = new BehaviorSubject(convertToParamMap({}));
@@ -99,13 +101,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(model.description).toBe('');
     expect(model.isPublicDirectory).toBe(false);
     expect(model.status).toBe('draft');
-  });
-
-  it('togglePublicDirectory() flips isPublicDirectory back to false on second call', () => {
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(true);
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(false);
   });
 
   it('displaySlug derives slug from name in create mode', () => {
@@ -300,6 +295,13 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.organizerPaymentReady()).toBe(true);
     expect(component.isPlatformOrganizer()).toBe(true);
     expect(component.isEditMode()).toBe(true);
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+    expect(await harness.isPublicDirectoryEnabled()).toBe(true);
+    await harness.clickPublicDirectoryToggle();
+    expect(component.communityModel().isPublicDirectory).toBe(false);
   });
 
   it('canPublishCommunity() requires edit mode and payment readiness', () => {
@@ -344,6 +346,35 @@ describe('AdminCommunityEditorComponent', () => {
         vettingQuestions: undefined,
       }),
     );
+  });
+
+  it('keeps platform payouts off until a successful save, including after a failed attempt', async () => {
+    userRole.set('root_admin');
+    const save = createDeferred<void>();
+    convexClientMock.mutation.mockReturnValueOnce(save.promise);
+    component.communityId.set('org_123' as Id<'organizers'>);
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+
+    await harness.clickPlatformOrganizerToggle();
+    expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(true);
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+    expect(component.organizerPaymentReady()).toBe(false);
+    await component.togglePlatformOrganizer();
+    expect(convexClientMock.mutation).toHaveBeenCalledTimes(1);
+
+    save.reject(new Error('Save failed'));
+    await fixture.whenStable();
+    expect(await harness.getPlatformOrganizerErrorText()).toBeTruthy();
+    expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(false);
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+
+    await harness.clickPlatformOrganizerToggle();
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(true);
+    expect(await harness.isPlatformOrganizerBadgeVisible()).toBe(true);
+    expect(await harness.getPlatformOrganizerErrorText()).toBeNull();
   });
 
   it('BRA-422: platform organizer toggle immediately unblocks publish', async () => {
@@ -582,7 +613,7 @@ describe('AdminCommunityEditorComponent', () => {
     expect(await harness.isSaveDisabled()).toBe(true);
   });
 
-  it('onSubmit sends the current publication status to the service', async () => {
+  it('saves directory visibility with the other community edits only on submit', async () => {
     component.communityModel.set({
       name: 'Test Community',
       slug: 'test-community',
@@ -605,12 +636,22 @@ describe('AdminCommunityEditorComponent', () => {
     component.communityId.set('org_123' as Id<'organizers'>);
     component.organizerPaymentReady.set(true);
 
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+    await harness.setDescription('Unsaved description');
+    await harness.clickPublicDirectoryToggle();
+    expect(communitiesServiceMock.update).not.toHaveBeenCalled();
+
     await component.onSubmit();
 
     expect(communitiesServiceMock.update).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'org_123',
         status: 'published',
+        isPublicDirectory: true,
+        description: 'Unsaved description',
       }),
     );
   });

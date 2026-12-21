@@ -19,6 +19,7 @@ import {PAYOUT_DELAY_DAYS} from '@shared/constants';
 import {eventEndInstantMs} from '@shared/event-time';
 import {
   AdminEventsService,
+  type ResaleSettingsUpdate,
   type TicketSalesStatus,
 } from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
@@ -35,6 +36,10 @@ import {
   type SettlementExportInput,
 } from '../../models/event-management.model';
 import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
+import {
+  ZardTabListDirective,
+  ZardTabTriggerDirective,
+} from '@ui/components/primitives/tabs/tabs.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardProgressBarComponent} from '@ui/components/primitives/progress-bar/progress-bar.component';
@@ -124,6 +129,8 @@ function getManagementLoadErrorMessage(error: unknown): string | null {
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ZardTabListDirective,
+    ZardTabTriggerDirective,
     RouterLink,
     EventDatePipe,
     ZardAlertComponent,
@@ -408,47 +415,6 @@ export class EventManagement {
     'analytics' | 'buyers' | 'guests' | 'resale' | 'email'
   >('analytics');
 
-  /** Ordered tab list for keyboard navigation */
-  private readonly tabs = [
-    'analytics',
-    'buyers',
-    'guests',
-    'resale',
-    'email',
-  ] as const;
-
-  /** Handle keyboard navigation within the tab bar (ArrowLeft, ArrowRight, Home, End) */
-  onTabKeydown(event: KeyboardEvent): void {
-    const current = this.tabs.indexOf(this.activeTab());
-    let next: number;
-
-    switch (event.key) {
-      case 'ArrowRight':
-        next = (current + 1) % this.tabs.length;
-        break;
-      case 'ArrowLeft':
-        next = (current - 1 + this.tabs.length) % this.tabs.length;
-        break;
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = this.tabs.length - 1;
-        break;
-      default:
-        return;
-    }
-
-    event.preventDefault();
-    this.activeTab.set(this.tabs[next]);
-
-    // Move focus to the newly active tab button
-    const tabButton = (
-      event.currentTarget as HTMLElement
-    ).querySelector<HTMLElement>(`[data-testid="tab-${this.tabs[next]}"]`);
-    tabButton?.focus();
-  }
-
   readonly isGeneratingSettlement = signal<boolean>(false);
   readonly isSettlementExportReady = computed(
     () =>
@@ -493,6 +459,34 @@ export class EventManagement {
 
   /** Loading state for status update */
   readonly isUpdatingStatus = signal(false);
+
+  protected readonly isUpdatingResaleSettings = signal(false);
+
+  protected async updateResaleSettings(
+    settings: ResaleSettingsUpdate,
+  ): Promise<void> {
+    const eventId = this.eventId();
+    if (!eventId || this.isUpdatingResaleSettings()) return;
+
+    this.isUpdatingResaleSettings.set(true);
+    try {
+      await this.adminEventsService.updateResaleSettings(eventId, settings);
+      if (eventId !== this.eventId()) return;
+      if (settings.resaleEnabled !== undefined) {
+        toast.success(
+          settings.resaleEnabled ? 'resale enabled' : 'resale disabled',
+        );
+      }
+      this.reloadData();
+    } catch (error) {
+      const field = settings.resaleFeePct !== undefined ? 'fee' : 'settings';
+      logger.error(`Failed to update resale ${field}`, error);
+      if (eventId === this.eventId())
+        toast.error(`failed to update resale ${field}`);
+    } finally {
+      this.isUpdatingResaleSettings.set(false);
+    }
+  }
 
   /** Reload every management surface. */
   protected reloadData(): void {

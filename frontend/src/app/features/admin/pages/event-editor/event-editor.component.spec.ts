@@ -34,6 +34,7 @@ import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {createMockConvexClient} from '@/testing/mock-types';
 import {type EditableEvent} from '@/core/models/event.types';
 import {type Id} from '@convex/_generated/dataModel';
+import {isRecord} from '@shared/type-guards';
 import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
 import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
@@ -59,8 +60,13 @@ function makeConvexClientMock(
       if (onUpdateImpl) {
         return onUpdateImpl(queryFn, args, onData, onError);
       }
-      // Default: immediately resolve with empty recipient count
-      onData({count: 0, cappedAt500: false});
+      const count =
+        isRecord(args) && args['eventId'] === 'evt123'
+          ? 7
+          : isRecord(args) && args['organizerId'] === 'org1'
+            ? 12
+            : 0;
+      onData({count, cappedAt500: false});
       return () => undefined;
     },
   );
@@ -1783,77 +1789,81 @@ describe('EventEditorComponent', () => {
 
   // ── Publish dialog ──────────────────────────────────────────────────
 
-  it('shows publish dialog when save("published") is called', async () => {
-    expect(component.showPublishDialog()).toBe(false);
-    component.save('published');
-    await fixture.whenStable();
+  it('returns focus to Publish without saving when the dialog is dismissed', async ({
+    onTestFinished,
+  }) => {
+    // jsdom reports zero dimensions, so CDK would skip the focus target.
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(20);
+    onTestFinished(() => {
+      height.mockRestore();
+    });
+    for (const action of ['cancel', 'escape', 'backdrop']) {
+      const dialog = await harness.openPublishDialog();
+      await expect.poll(() => dialog.isCancelFocused()).toBe(true);
 
-    expect(component.showPublishDialog()).toBe(true);
-    expect(await harness.isPublishDialogVisible()).toBe(true);
+      if (action === 'cancel') {
+        await dialog.clickCancel();
+      } else if (action === 'escape') {
+        await dialog.keydownAnnouncementChoice('skip', ' ');
+        expect(await harness.isPublishDialogVisible()).toBe(true);
+        await dialog.keydownAnnouncementChoice('now', 'Escape');
+      } else {
+        await dialog.clickBackdrop();
+      }
+
+      await harness.waitForPublishDialogGone();
+      expect(await harness.isSaveButtonFocused()).toBe(true);
+      expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
+    }
   });
 
-  it('hides publish dialog on cancel and does not call onSubmit', async () => {
-    const onSubmitSpy = vi.spyOn(component, 'onSubmit');
+  it('publishes without sending an announcement when skipped', async () => {
+    const dialog = await harness.openPublishDialog();
+    await dialog.selectAnnouncementChoice('skip');
+    await dialog.clickConfirm();
+    await harness.waitForPublishDialogGone();
 
-    component.save('published');
-    await fixture.whenStable();
-
-    expect(await harness.isPublishDialogVisible()).toBe(true);
-
-    await harness.cancelPublishDialog();
-    await fixture.whenStable();
-
-    expect(component.showPublishDialog()).toBe(false);
-    expect(onSubmitSpy).not.toHaveBeenCalled();
+    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
+      expect.objectContaining({announcement: {mode: 'skip'}}),
+      undefined,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
   });
 
-  it('calls onSubmit("published") with skip announcement when confirmPublish is called with "skip"', async () => {
-    const onSubmitSpy = vi.spyOn(component, 'onSubmit');
-
-    await harness.openPublishDialog();
-    await fixture.whenStable();
-
-    await harness.setAnnouncementChoice('skip');
-    await fixture.whenStable();
-
-    await harness.confirmPublish();
-    await fixture.whenStable();
-
-    expect(onSubmitSpy).toHaveBeenCalledWith('published', {mode: 'skip'});
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
-  });
-
-  it('dialog flow: open → pick "now" → read recipient count → confirm publish', async () => {
-    const onSubmitSpy = vi.spyOn(component, 'onSubmit');
-
-    // 1. Open the publish dialog via harness
-    await harness.openPublishDialog();
-    await fixture.whenStable();
-
+  it('keeps an incomplete schedule open and publishes at the chosen local time', async () => {
+    const dialog = await harness.openPublishDialog();
+    await dialog.selectAnnouncementChoice('scheduled');
+    expect(await dialog.getRecipientCount()).toBe(7);
+    await dialog.clickConfirm();
     expect(await harness.isPublishDialogVisible()).toBe(true);
+    expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
 
-    // 2. Pick "now" announcement option via harness
-    await harness.setAnnouncementChoice('now');
-    await fixture.whenStable();
+    await dialog.setScheduleDate('2030-12-15');
+    await dialog.setScheduleTime('14:30');
+    await dialog.clickConfirm();
+    await harness.waitForPublishDialogGone();
 
-    // 3. Read recipient count text via harness
-    const countText = await harness.getRecipientCountText();
-    expect(countText).toBeTruthy();
-    expect(countText).toContain('opted-in member');
-
-    // 4. Confirm publish via harness
-    await harness.confirmPublish();
-    await fixture.whenStable();
-
-    expect(onSubmitSpy).toHaveBeenCalledWith('published', {mode: 'now'});
-    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
+    expect(eventsServiceMock.updateWithPoster).toHaveBeenCalledWith(
+      expect.objectContaining({
+        announcement: {
+          mode: 'scheduled',
+          scheduledFor: new Date(2030, 11, 15, 14, 30).getTime(),
+        },
+      }),
+      undefined,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
   });
 
   it('does not show publish dialog when save("draft") is called', async () => {
     component.save('draft');
     await fixture.whenStable();
 
-    expect(component.showPublishDialog()).toBe(false);
+    expect(await harness.isPublishDialogVisible()).toBe(false);
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
   });
 
@@ -1872,7 +1882,7 @@ describe('EventEditorComponent', () => {
     component.save('published');
     await fixture.whenStable();
 
-    expect(component.showPublishDialog()).toBe(false);
+    expect(await harness.isPublishDialogVisible()).toBe(false);
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
   });
 });
@@ -2076,26 +2086,16 @@ describe('EventEditorComponent - Create Mode', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('shows the publish dialog before creating a published event', async () => {
+  it('shows the audience and sends the announcement when publishing a new event', async () => {
     fillValidCreateForm();
     await fixture.whenStable();
 
-    component.save('published');
-    await fixture.whenStable();
-
-    expect(component.showPublishDialog()).toBe(true);
-    expect(await harness.isPublishDialogVisible()).toBe(true);
-  });
-
-  it('passes announcement settings through when creating from the publish dialog', async () => {
-    fillValidCreateForm();
-    await fixture.whenStable();
-
-    await harness.openPublishDialog();
-    await fixture.whenStable();
-
-    await harness.setAnnouncementChoice('now');
-    await harness.confirmPublish();
+    const dialog = await harness.openPublishDialog();
+    expect(await dialog.getSelectedAnnouncementChoice()).toBe('now');
+    expect(await dialog.getRecipientCount()).toBe(12);
+    expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
+    await dialog.clickConfirm();
+    await harness.waitForPublishDialogGone();
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
@@ -2122,7 +2122,7 @@ describe('EventEditorComponent - Create Mode', () => {
     component.save('draft');
     await fixture.whenStable();
 
-    expect(component.showPublishDialog()).toBe(false);
+    expect(await harness.isPublishDialogVisible()).toBe(false);
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'draft',

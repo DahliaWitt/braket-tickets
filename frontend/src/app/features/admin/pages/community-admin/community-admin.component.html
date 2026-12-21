@@ -61,18 +61,13 @@
         </div>
       } @else if (communityName(); as name) {
         @if (communityLogo(); as logo) {
-          <div
-            class="relative size-16 shrink-0 overflow-hidden rounded-lg border border-border/50"
-          >
-            <img
-              [src]="logo"
-              [alt]="name + ' logo'"
-              loading="lazy"
-              decoding="async"
-              class="absolute inset-0 h-full w-full object-cover"
-              data-testid="community-logo"
-            />
-          </div>
+          <bra-community-avatar
+            [name]="name"
+            [logoUrl]="logo"
+            size="2xl"
+            shape="rounded-lg"
+            class="border-border/50 has-[img]:border"
+          />
         }
         <div class="flex min-w-0 items-center gap-4">
           <h1
@@ -281,6 +276,7 @@
           @if (!isLoading() && (links().length > 0 || pastLinksCount() > 0)) {
             <button
               type="button"
+              #createLinkButton
               data-testid="create-link-button"
               z-button
               zType="default"
@@ -342,6 +338,7 @@
             </p>
             <button
               type="button"
+              #createLinkButton
               data-testid="empty-create-link-button"
               z-button
               zType="default"
@@ -1039,136 +1036,90 @@
           }
         }
 
-        <!-- Create Link Dialog (inline form) -->
-        @if (isCreateDialogOpen()) {
-          <div
-            class="fixed inset-0 z-50 flex items-center justify-center"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-link-title"
-            (keydown.escape)="closeCreateDialog()"
-          >
-            <!-- Backdrop: decorative click-to-dismiss surface. Keyboard
-                 dismissal is Escape on the dialog container, so this stays
-                 out of the tab order and hidden from assistive tech. -->
-            <div
-              class="absolute inset-0 bg-background/80 backdrop-blur-sm"
-              data-testid="create-link-backdrop"
-              aria-hidden="true"
-              (click)="closeCreateDialog()"
-            ></div>
-            <!-- Dialog Content -->
-            <div
-              class="ph-no-capture relative z-10 mx-4 w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-2xl"
-              cdkTrapFocus
-              [cdkTrapFocusAutoCapture]="true"
-            >
-              <button
-                type="button"
-                z-button
-                zType="ghost"
-                zSize="sm"
-                class="absolute top-2 right-2 text-muted-foreground"
-                (click)="closeCreateDialog()"
-                aria-label="Close dialog"
+        <ng-template #createLinkContent let-dialogRef="dialogRef">
+          <div class="space-y-4 p-1">
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-label"
               >
-                <z-icon zType="x" class="h-4 w-4" />
-              </button>
-
-              <p class="mono-label mb-1 text-2xs text-muted-foreground">
-                NEW MAGIC LINK
+                Label <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-label"
+                cdkFocusInitial
+                zInput
+                type="text"
+                placeholder="e.g., Instagram Bio, Flyer QR"
+                [(value)]="createFormLabel"
+                maxlength="100"
+              />
+            </div>
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-max"
+              >
+                Max Redemptions
+                <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-max"
+                zInput
+                type="number"
+                placeholder="Unlimited"
+                [(value)]="createFormMaxRedemptions"
+                min="1"
+                [attr.aria-description]="maxHint.textContent"
+              />
+              <p
+                #maxHint
+                class="mt-1.5 text-xs text-muted-foreground"
+                data-testid="max-redemptions-hint"
+              >
+                Leave empty for unlimited
               </p>
-              <h2
-                id="create-link-title"
-                class="mb-6 font-display text-xl font-bold tracking-tight text-foreground uppercase"
+            </div>
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-expires"
               >
-                Create Link
-              </h2>
-
-              <div class="space-y-4">
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-label"
-                  >
-                    Label <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-label"
-                    zInput
-                    type="text"
-                    placeholder="e.g., Instagram Bio, Flyer QR"
-                    [(value)]="createFormLabel"
-                    maxlength="100"
-                  />
-                </div>
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-max"
-                  >
-                    Max Redemptions
-                    <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-max"
-                    zInput
-                    type="number"
-                    placeholder="Unlimited"
-                    [(value)]="createFormMaxRedemptions"
-                    min="1"
-                    aria-describedby="link-max-hint"
-                  />
-                  <p
-                    id="link-max-hint"
-                    class="mt-1.5 text-xs text-muted-foreground"
-                    data-testid="max-redemptions-hint"
-                  >
-                    Leave empty for unlimited
-                  </p>
-                </div>
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-expires"
-                  >
-                    Expires
-                    <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-expires"
-                    zInput
-                    type="datetime-local"
-                    [(value)]="createFormExpires"
-                  />
-                </div>
-              </div>
-
-              <div class="mt-6 flex gap-3">
-                <button
-                  type="button"
-                  z-button
-                  zType="outline"
-                  class="flex-1"
-                  (click)="closeCreateDialog()"
-                >
-                  cancel
-                </button>
-                <button
-                  type="button"
-                  z-button
-                  zType="default"
-                  class="flex-1"
-                  [zLoading]="isCreating()"
-                  [zDisabled]="isCreating()"
-                  (click)="createLink()"
-                >
-                  create
-                </button>
-              </div>
+                Expires
+                <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-expires"
+                zInput
+                type="datetime-local"
+                [(value)]="createFormExpires"
+              />
             </div>
           </div>
-        }
+
+          <div class="flex gap-3 p-1">
+            <button
+              type="button"
+              z-button
+              zType="outline"
+              class="flex-1"
+              (click)="dialogRef.close()"
+            >
+              cancel
+            </button>
+            <button
+              type="button"
+              z-button
+              zType="default"
+              class="flex-1"
+              [zLoading]="isCreating()"
+              [zDisabled]="isCreating()"
+              (click)="createLink(dialogRef)"
+            >
+              create
+            </button>
+          </div>
+        </ng-template>
       }
     }
   }
