@@ -6,6 +6,7 @@ import {createMockConvexClient} from '../../../../../testing/mock-types';
 import {provideRouter} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {AccountComponentHarness} from './account.component.harness';
+import {BraPasswordFieldHarness} from '@ui/components/composites/password-field/password-field.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal} from '@angular/core';
 import {ConvexError} from 'convex/values';
@@ -1961,6 +1962,22 @@ describe('AccountComponent', () => {
         'Set a password to secure your account',
       );
       expect(await harness.getSetPasswordMessage()).toBeNull();
+
+      const [password, confirmation] = await TestbedHarnessEnvironment.loader(
+        fixture,
+      ).getAllHarnesses(BraPasswordFieldHarness);
+      await harness.setSetPassword('short');
+      const validation = await harness.getSetPasswordMinLengthValidation();
+      expect(validation).toBeTruthy();
+      expect(await password.getDescribedError()).toBe(validation);
+      expect(await password.isMasked()).toBe(true);
+      await password.toggleVisibility();
+      expect(await password.isMasked()).toBe(false);
+      expect(await confirmation.isMasked()).toBe(true);
+      await password.toggleVisibility();
+      expect(await password.isMasked()).toBe(true);
+      const input = await password.getInput();
+      expect(await input.getValue()).toBe('short');
     });
 
     it('should keep set-password recovery visible for social-only accounts with only error-state providers', async () => {
