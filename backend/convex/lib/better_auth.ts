@@ -409,6 +409,22 @@ export function buildFrontendCallbackUrl(
   );
 }
 
+// Better Auth awaits this trigger inside the credential write. An audit
+// failure must roll back the password so the user can retry.
+async function auditPasswordCreation(ctx: MutationCtx, authUserId: string) {
+  const appUser = await lookupUserByBetterAuthUserIdOrThrow(ctx, authUserId);
+  if (!appUser) return;
+
+  await insertAdminAuditLog(
+    {db: ctx.db, meta: ctx.meta},
+    {
+      adminId: appUser._id,
+      action: 'account.password.created',
+      source: 'better_auth_account_trigger',
+    },
+  );
+}
+
 export const authComponent = createClient<DataModel>(components.betterAuth, {
   authFunctions,
   triggers: {
@@ -494,15 +510,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           typeof account.userId === 'string' ? account.userId : null,
         );
 
-        if (!['google', 'discord'].includes(account.providerId)) {
-          return;
-        }
-
-        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
-          ctx,
-          account.userId,
-        );
-        if (!appUser) {
+        if (!['google', 'discord', 'credential'].includes(account.providerId)) {
           return;
         }
 
@@ -515,9 +523,22 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           },
         });
 
+        // The first provider belongs to signup.
         if (linkedAccounts.length <= 1) {
           return;
         }
+
+        if (account.providerId === 'credential') {
+          if (account.password)
+            await auditPasswordCreation(ctx, account.userId);
+          return;
+        }
+
+        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
+          ctx,
+          account.userId,
+        );
+        if (!appUser) return;
 
         await insertAdminAuditLog(
           {db: ctx.db, meta: ctx.meta},
@@ -528,6 +549,16 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
             reason: account.providerId,
           },
         );
+      },
+      onUpdate: async (ctx, account, previous) => {
+        // setPassword can also fill an existing passwordless credential.
+        if (
+          account.providerId === 'credential' &&
+          !previous.password &&
+          account.password
+        ) {
+          await auditPasswordCreation(ctx, account.userId);
+        }
       },
     },
     session: {
@@ -596,9 +627,9 @@ function getAuthConfig() {
  * httpActions (backend/convex/http.ts), so the plugin's outbound fetch to
  * the HIBP range API is permitted. The /change-password HTTP route is
  * disabled below; the V2 action invokes auth.api.changePassword directly and
- * intentionally keeps the existing no-HIBP policy. The mutation-context
- * /set-password flow must never appear here because Convex mutations cannot
- * fetch and the plugin fails closed.
+ * intentionally keeps the existing no-HIBP policy. /set-password is likewise
+ * left out: setPasswordV2 runs as an action that invokes auth.api.setPassword
+ * directly, and it keeps the existing no-HIBP policy.
  */
 export const HIBP_CHECKED_PATHS = [
   '/sign-up/email',
@@ -754,8 +785,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
               // HTTP route is disabled, and the rollout-only legacy mutation
               // rejects stale clients before reaching Better Auth. V2 runs as
               // an action but preserves the same screening policy.
-              // /set-password (also mutation context) was never a plugin
-              // default and remains out.
+              // /set-password was never a plugin default and remains out.
               paths: [...HIBP_CHECKED_PATHS],
               customPasswordCompromisedMessage: COMPROMISED_PASSWORD_MESSAGE,
             }),
