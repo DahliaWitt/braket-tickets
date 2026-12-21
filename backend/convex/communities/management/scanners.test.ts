@@ -1,3 +1,4 @@
+import {fixedPriceTiers} from '../../testing/tier_fixtures';
 import {convexTest} from '../../setup.testing';
 import {describe, it, expect} from 'vitest';
 import {api} from '../../_generated/api';
@@ -110,37 +111,32 @@ describe('community_scanners', () => {
   });
 
   describe('myScannerEvents', () => {
-    it('returns events from assigned communities', async () => {
+    it('shows a published event only after the scanner gets access', async () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
+      const eventId = await asAdmin.mutation(api.events.management.create, {
+        title: 'Test Event',
+        date: '2030-06-15T18:00:00.000Z',
+        ticketTiers: fixedPriceTiers(0),
+        totalTickets: 100,
+        organizerId: orgId,
+        status: 'published',
+        visibility: 'public',
+      });
 
-      // Create events for the org
-      await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        ctx.db.insert('events', {
-          title: 'Test Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        }),
-      );
+      const asScanner = t.withIdentity({subject: scannerId});
+      const listEvents = () =>
+        asScanner.query(api.communities.scanners.myScannerEvents, {});
+      expect(await listEvents()).toEqual([]);
 
-      // Grant scanner access
       await asAdmin.mutation(api.communities.scanners.grant, {
         userId: scannerId,
         organizerId: orgId,
       });
 
-      const asScanner = t.withIdentity({subject: scannerId});
-      const events = await asScanner.query(
-        api.communities.scanners.myScannerEvents,
-        {},
-      );
-      expect(events).toHaveLength(1);
-      expect(events[0].title).toBe('Test Event');
+      expect(await listEvents()).toMatchObject([
+        {_id: eventId, title: 'Test Event'},
+      ]);
     });
 
     it('only returns published events to scanners (cancelled events excluded)', async () => {
@@ -229,17 +225,6 @@ describe('community_scanners', () => {
       );
       expect(events).toHaveLength(1);
       expect(events[0].title).toBe('Org A Event');
-    });
-
-    it('returns empty array for user with no scanner assignments', async () => {
-      const {t, scannerId} = await setupTestData();
-      const asScanner = t.withIdentity({subject: scannerId});
-
-      const events = await asScanner.query(
-        api.communities.scanners.myScannerEvents,
-        {},
-      );
-      expect(events).toEqual([]);
     });
 
     it('excludes draft events (only published events are shown to scanners)', async () => {
@@ -611,6 +596,12 @@ describe('community_scanners', () => {
 
     it('returns [] for empty or whitespace-only searchTerm', async () => {
       const {t, rootAdminId, orgId} = await setupTestData();
+      const suffix = uniqueSuffix();
+      await addDirectoryMember(t, {
+        name: `Directory Member ${suffix}`,
+        email: `blank-search-${suffix}@test.com`,
+        organizerId: orgId,
+      });
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
       const empty = await asAdmin.query(
@@ -787,14 +778,12 @@ describe('community_scanners', () => {
       const suffix = uniqueSuffix();
       const term = `CapTest ${suffix}`;
 
-      const memberIds: Id<'users'>[] = [];
       for (let i = 0; i < 11; i++) {
-        const memberId = await addDirectoryMember(t, {
+        await addDirectoryMember(t, {
           name: `${term} Member ${i}`,
           email: `cap-test-${suffix}-${i}@test.com`,
           organizerId: orgId,
         });
-        memberIds.push(memberId);
       }
 
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -803,8 +792,7 @@ describe('community_scanners', () => {
         {organizerId: orgId, searchTerm: term},
       );
 
-      expect(results.length).toBeLessThanOrEqual(10);
-      expect(results.length).toBeGreaterThan(0);
+      expect(results).toHaveLength(10);
     });
   });
 });
