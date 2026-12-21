@@ -15,6 +15,7 @@ import {
 import {
   isRefundedTicketStatus,
   isValidTicketStatus,
+  type TicketTierId,
 } from '../../lib/validators/ticketing';
 
 type QueryableDb = Pick<QueryCtx['db'], 'query'>;
@@ -64,7 +65,7 @@ export async function* eligibleResaleListings(
   db: ResaleDb,
   eventId: Id<'events'>,
   buyerId: Id<'users'>,
-  tier: string,
+  tier: TicketTierId,
 ) {
   const rows = db
     .query('resale_listings')

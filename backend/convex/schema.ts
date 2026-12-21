@@ -974,7 +974,7 @@ const schemaTables = {
     eventId: v.id('events'),
     sellerId: v.id('users'),
     status: resaleListingStatusValidator,
-    // Older listings have no tier snapshot. Read their original ticket.
+    // Active listings need a tier for buyer lookup. Historical rows can omit it.
     tier: v.optional(ticketTierIdValidator),
     buyerId: v.optional(v.id('users')),
     /**

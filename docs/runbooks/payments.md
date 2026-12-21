@@ -255,7 +255,7 @@ Checkout takes the oldest eligible listing for the chosen tier. Run the [active 
 
 ### Check a resale refund
 
-Use the original per-ticket amount less the event fee, subject to the remaining refundable balance on the original order. Pending, retrying and failed seller payouts reserve their share of the original payment until recorded. A successful refund webhook can settle that reservation before the worker by matching the Stripe request key. The buyer pays the current price or selects a price on the current sliding scale. The organizer covers a shortfall and keeps any surplus. For a $100 original ticket with a 10% fee, the refund is $90 even if the buyer pays $30.
+Use the original per-ticket amount less the event fee, subject to the remaining refundable balance on the original order. Pending, retrying and failed seller payouts reserve their share of the original payment until recorded. The webhook and worker both wait for a successful refund with a balance transaction. The webhook checks the current refund status and matches the request key and amount to clear the reservation in the same transaction as the ledger entry. Before rollout, reconcile any outstanding payout that Stripe already paid using the recovery steps below. The buyer pays the current price or selects a price on the current sliding scale. The organizer covers a shortfall and keeps any surplus. For a $100 original ticket with a 10% fee, the refund is $90 even if the buyer pays $30.
 
 ### Recover a failed resale seller payout
 

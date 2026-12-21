@@ -47,10 +47,7 @@ export interface BalanceTransactionLedgerFields {
 }
 
 type ExpandableBalanceTransaction =
-  | string
-  | Stripe.BalanceTransaction
-  | null
-  | undefined;
+  string | Stripe.BalanceTransaction | null | undefined;
 
 const CHARGE_BALANCE_TRANSACTION_UNAVAILABLE =
   'Charge balance transaction is not available yet';
@@ -71,6 +68,14 @@ export function resolveExpandedBalanceTransaction(
     return null;
   }
   return balanceTransaction;
+}
+
+// A pending refund can already have a balance transaction. Both the worker
+// and the webhook must wait for success before recording the payout.
+export function settledRefundTransaction(refund: Stripe.Refund) {
+  return refund.status === 'succeeded'
+    ? resolveExpandedBalanceTransaction(refund.balance_transaction)
+    : null;
 }
 
 export function extractBalanceTransactionLedgerFields(
