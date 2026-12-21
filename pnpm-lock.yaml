@@ -356,7 +356,7 @@ importers:
         version: 19.3.1
       resend:
         specifier: ^6.43.0
-        version: 6.45.0
+        version: 6.45.1
       stripe:
         specifier: ^22.3.2
         version: 22.6.2(@types/node@26.6.12)
@@ -6536,8 +6536,8 @@ packages:
   require-main-filename@2.0.0:
     resolution: {integrity: sha512-NKN5kMDylKuldxYLSUfrbo5Tuzh4hd+2E8NPPX02mZtn1VuREQToYe/ZdlJy+J3uCpfaiGF05e7B8W0iXbQHmg==}
 
-  resend@6.45.0:
-    resolution: {integrity: sha512-OI7clrKrD868/X3AySH/VTN03H01u+5WzXpKsZ0doTsSMxGfvturMqUMS/JQvaUleIten5yupwLdnw2U7HMbGw==}
+  resend@6.45.1:
+    resolution: {integrity: sha512-nOkol38Oh2P1FFS8BsUOaW5IyiPGluJAsoDZJ6fkoBlwrT7q9iQzfzr65ilfYM7ts0UMPPL4EYInWBcAeBWVfg==}
     engines: {node: '>=20'}
     peerDependencies:
       '@react-email/render': '*'
@@ -8245,7 +8245,7 @@ snapshots:
       convex: 1.51.2(react@19.3.1)
       convex-helpers: 0.1.140(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
       remeda: 2.62.4
-      resend: 6.45.0
+      resend: 6.45.1
       svix: 1.99.1
     transitivePeerDependencies:
       - '@react-email/render'
@@ -13124,7 +13124,7 @@ snapshots:
 
   require-main-filename@2.0.0: {}
 
-  resend@6.45.0:
+  resend@6.45.1:
     dependencies:
       postal-mime: 2.7.6
       standardwebhooks: 1.1.1
