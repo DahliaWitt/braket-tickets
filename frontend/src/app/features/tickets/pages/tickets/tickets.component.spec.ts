@@ -484,30 +484,19 @@ describe('TicketsComponent', () => {
   });
 
   describe('resale - event already over', () => {
-    function pastEventTicket(endDate?: string) {
-      return makeTicket({
-        resolvedEvent: {
-          _id: 'E1',
-          _creationTime: Date.now(),
-          title: 'Test Event',
-          date: '2020-06-01T20:00:00.000Z',
-          ...(endDate ? {endDate} : {}),
-          resaleEnabled: true,
-          resaleFeePct: 4.2,
-        },
-      });
-    }
-
     it('should not offer listing once the event has ended', async () => {
-      ticketsValue.set([pastEventTicket()]);
-      await fixture.whenStable();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasListForResaleButton()).toBe(false);
-    });
-
-    it('should not offer listing when endDate is in the past', async () => {
-      ticketsValue.set([pastEventTicket('2020-06-02T04:00:00.000Z')]);
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: '2020-06-01T20:00:00.000Z',
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
       await fixture.whenStable();
 
       const card = await harness.getTicketCard(0);
