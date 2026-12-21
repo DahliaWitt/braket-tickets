@@ -583,17 +583,6 @@ export async function insertSeedDemoData(
     trustSource: 'open_access',
   });
 
-  // Pending order — mid-checkout (no ticket created)
-  await insertSeedOrder(ctx, {
-    userId: charlieId,
-    eventId: concreteWaxId,
-    amount: 2500,
-    quantity: 1,
-    status: 'pending',
-    tier: 'regular',
-    trustSource: 'direct',
-  });
-
   // Barney buys Night Market via shared trust (Anfangszeit member → Sister City trusts Anfangszeit)
   const {orderId: barneyNightMarketOrder} = await insertSeedOrder(ctx, {
     userId: barneyId,
