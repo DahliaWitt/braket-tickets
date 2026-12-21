@@ -5960,7 +5960,12 @@ export declare const internal: {
       notifySubscribersForListedTicket: FunctionReference<
         "mutation",
         "internal",
-        { eventId: Id<"events">; sellerId: Id<"users"> },
+        {
+          cursor?: string;
+          eventId: Id<"events">;
+          listingId?: Id<"resale_listings">;
+          sellerId: Id<"users">;
+        },
         number
       >;
       onSellerRefundComplete: FunctionReference<

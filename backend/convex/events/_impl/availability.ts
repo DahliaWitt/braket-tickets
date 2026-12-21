@@ -3,6 +3,7 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
+import {countUserTicketsForEvent} from '../../lib/orders/inventory';
 import {countMatchingInQuery} from '../../lib/query_scan';
 import {canViewEvent, isPlatformAdmin} from '../../lib/access';
 import {
@@ -23,7 +24,6 @@ import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../../lib/payments/pricing';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
 import {
-  isActiveTicketStatus,
   ticketTierIdValidator,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
@@ -230,21 +230,6 @@ async function resolveEventInventory(args: {
     soldOutTierIds: inventory.soldOutTierIds,
     tierRemaining: inventory.tierRemaining,
   };
-}
-
-async function countUserTicketsForEvent(
-  db: Pick<QueryCtx['db'], 'query'>,
-  userId: Id<'users'>,
-  eventId: Id<'events'>,
-): Promise<number> {
-  return countMatchingInQuery(
-    db
-      .query('tickets')
-      .withIndex('by_user_event', (q) =>
-        q.eq('userId', userId).eq('eventId', eventId),
-      ),
-    (ticket) => isActiveTicketStatus(ticket.status),
-  );
 }
 
 async function countUserTicketsForEvents(args: {

@@ -1,3 +1,9 @@
+import {internal} from '../../_generated/api';
+import {resolveEventTicketTiers} from '../events/ticket_tiers';
+import {countUserTicketsForEvent} from '../orders/inventory';
+import {isTierResalePayable} from '../payments/pricing';
+import {isOrganizerChargeReady} from '../stripe_connect_state';
+import {sellableListingTicket} from './helpers';
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {resaleAvailableTemplate} from '../../email/templates';
@@ -23,10 +29,33 @@ const NOTIFICATION_COOLDOWN_MS = 60 * 60 * 1000;
 
 export async function notifySubscribersForListedTicketState(
   ctx: ResaleNotificationMutationCtx,
-  args: {eventId: Id<'events'>; sellerId: Id<'users'>},
+  args: {
+    eventId: Id<'events'>;
+    sellerId: Id<'users'>;
+    listingId?: Id<'resale_listings'>;
+    cursor?: string;
+  },
 ): Promise<number> {
   const event = await ctx.db.get('events', args.eventId);
-  if (!event) return 0;
+  if (!event?.resaleEnabled || event.status !== 'published' || !args.listingId)
+    return 0;
+  const listing = await ctx.db.get('resale_listings', args.listingId);
+  if (
+    !listing ||
+    listing.eventId !== event._id ||
+    listing.sellerId !== args.sellerId
+  )
+    return 0;
+  const payable = new Set(
+    resolveEventTicketTiers(event)
+      .filter(isTierResalePayable)
+      .map((tier) => tier.id),
+  );
+  if (!(await sellableListingTicket(ctx.db, listing, payable))) return 0;
+  if (
+    !isOrganizerChargeReady(await ctx.db.get('organizers', event.organizerId))
+  )
+    return 0;
 
   const salesStatus = event.ticketSalesStatus ?? 'active';
   if (salesStatus !== 'active' || hasEventEnded(event)) return 0;
@@ -37,19 +66,18 @@ export async function notifySubscribersForListedTicketState(
   );
   if (remainingTickets > 0) return 0;
 
-  const hasListedTickets = await ctx.db
-    .query('resale_listings')
-    .withIndex('by_event_status', (q) =>
-      q.eq('eventId', args.eventId).eq('status', 'listed'),
-    )
-    .first();
-  if (!hasListedTickets) return 0;
-
-  const subscribers = await ctx.db
+  const batch = await ctx.db
     .query('resale_notifications')
     .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-    .take(500);
-  if (subscribers.length === 0) return 0;
+    .paginate({numItems: 50, cursor: args.cursor ?? null});
+  if (!batch.isDone) {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.resale.listings.notifySubscribersForListedTicket,
+      {...args, cursor: batch.continueCursor},
+    );
+  }
+  const subscribers = batch.page;
 
   const notifiedAt = Date.now();
   const eligibleSubscribers = subscribers.filter(
@@ -82,7 +110,15 @@ export async function notifySubscribersForListedTicketState(
         return 0;
       }
 
+      const owned = await countUserTicketsForEvent(
+        ctx.db,
+        subscription.userId,
+        event._id,
+      );
+      if (owned >= (event.maxTicketsPerUser ?? 4)) return 0;
+
       const user = await ctx.db.get('users', subscription.userId);
+      if (!user) return 0;
       const canonicalEmail = user?.email?.trim();
       const deliveryEmail = canonicalEmail || subscription.email;
 

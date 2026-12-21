@@ -9,6 +9,24 @@ import {
 import {canTierReachMinPaidOrder} from '../payments/pricing';
 import {assertPositiveInteger, throwOrderError} from './access';
 
+import {countMatchingInQuery} from '../query_scan';
+import {isActiveTicketStatus} from '../validators/ticketing';
+
+export async function countUserTicketsForEvent(
+  db: Pick<QueryCtx['db'], 'query'>,
+  userId: Id<'users'>,
+  eventId: Id<'events'>,
+): Promise<number> {
+  return countMatchingInQuery(
+    db
+      .query('tickets')
+      .withIndex('by_user_event', (q) =>
+        q.eq('userId', userId).eq('eventId', eventId),
+      ),
+    (ticket) => isActiveTicketStatus(ticket.status),
+  );
+}
+
 const DEFAULT_MAX_TICKETS_PER_USER = 4;
 
 type InventoryReadCtx = {

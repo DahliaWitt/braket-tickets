@@ -15,6 +15,7 @@ async function setupSoldOutEventWithSubscriber(options: {
 
   const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
     name: 'Resale Community',
+    isPlatformOrganizer: true,
   });
 
   const sellerId = await t.mutation(api.testing.users.createUserDirectly, {
@@ -39,6 +40,7 @@ async function setupSoldOutEventWithSubscriber(options: {
     price: 1000,
     organizerId: orgId,
     totalTickets: 1,
+    maxTicketsPerUser: 4,
     visibility: options.visibility ?? 'public',
     soldCount: 1,
     resaleEnabled: true,
@@ -56,7 +58,7 @@ async function setupSoldOutEventWithSubscriber(options: {
     trustSource: 'open_access',
   });
 
-  await t.mutation(api.testing.resale.seedResaleListing, {
+  const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
     ticketId,
     eventId,
     sellerId,
@@ -72,12 +74,74 @@ async function setupSoldOutEventWithSubscriber(options: {
     }),
   );
 
-  return {t, eventId, sellerId, subscriberId, subscriptionId};
+  return {t, eventId, sellerId, subscriberId, subscriptionId, listingId};
 }
 
 describe('notifySubscribersForListedTicketState', () => {
+  it('skips a cancelled listing even if the same seller lists another ticket', async () => {
+    const {t, eventId, sellerId, listingId, subscriptionId} =
+      await setupSoldOutEventWithSubscriber({
+        subscriptionEmail: 'buyer@example.com',
+        userEmail: 'buyer@example.com',
+      });
+    await t
+      .withIdentity({subject: sellerId})
+      .mutation(api.resale.listings.cancelResaleListing, {listingId});
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    expect(
+      await t.mutation(
+        internal.resale.listings.notifySubscribersForListedTicket,
+        {eventId, sellerId, listingId},
+      ),
+    ).toBe(0);
+    expect(
+      (await t.run((ctx) => ctx.db.get('resale_notifications', subscriptionId)))
+        ?.notifiedAt,
+    ).toBeUndefined();
+  });
+
+  it('keeps the subscription and cooldown intact at the ticket limit', async () => {
+    const {t, eventId, sellerId, listingId, subscriberId, subscriptionId} =
+      await setupSoldOutEventWithSubscriber({
+        subscriptionEmail: 'buyer@example.com',
+        userEmail: 'buyer@example.com',
+      });
+    for (let i = 0; i < 4; i++) {
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId: subscriberId,
+        eventId,
+        status: 'valid',
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+    }
+    expect(
+      await t.mutation(
+        internal.resale.listings.notifySubscribersForListedTicket,
+        {eventId, sellerId, listingId},
+      ),
+    ).toBe(0);
+    const sub = await t.run((ctx) =>
+      ctx.db.get('resale_notifications', subscriptionId),
+    );
+    expect(sub).not.toBeNull();
+    expect(sub?.notifiedAt).toBeUndefined();
+  });
+
   it('uses the canonical users.email when it differs from stored subscription email', async () => {
-    const {t, eventId, sellerId, subscriptionId} =
+    const {t, eventId, sellerId, subscriptionId, listingId} =
       await setupSoldOutEventWithSubscriber({
         subscriptionEmail: 'stale-email@example.com',
         userEmail: 'fresh-email@example.com',
@@ -85,7 +149,7 @@ describe('notifySubscribersForListedTicketState', () => {
 
     const count = await t.mutation(
       internal.resale.listings.notifySubscribersForListedTicket,
-      {eventId, sellerId},
+      {eventId, sellerId, listingId},
     );
     expect(count).toBe(1);
 
@@ -98,7 +162,7 @@ describe('notifySubscribersForListedTicketState', () => {
   });
 
   it('falls back to the stored subscription email when users.email is unavailable', async () => {
-    const {t, eventId, sellerId, subscriptionId} =
+    const {t, eventId, sellerId, subscriptionId, listingId} =
       await setupSoldOutEventWithSubscriber({
         subscriptionEmail: 'stored-email@example.com',
         userEmail: null,
@@ -106,7 +170,7 @@ describe('notifySubscribersForListedTicketState', () => {
 
     const count = await t.mutation(
       internal.resale.listings.notifySubscribersForListedTicket,
-      {eventId, sellerId},
+      {eventId, sellerId, listingId},
     );
     expect(count).toBe(1);
 
@@ -120,7 +184,7 @@ describe('notifySubscribersForListedTicketState', () => {
   });
 
   it('removes and skips subscribers who no longer have purchase access', async () => {
-    const {t, eventId, sellerId, subscriptionId} =
+    const {t, eventId, sellerId, subscriptionId, listingId} =
       await setupSoldOutEventWithSubscriber({
         subscriptionEmail: 'private-subscriber@example.com',
         userEmail: 'private-subscriber@example.com',
@@ -129,7 +193,7 @@ describe('notifySubscribersForListedTicketState', () => {
 
     const count = await t.mutation(
       internal.resale.listings.notifySubscribersForListedTicket,
-      {eventId, sellerId},
+      {eventId, sellerId, listingId},
     );
     expect(count).toBe(0);
 

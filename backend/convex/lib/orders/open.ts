@@ -28,6 +28,7 @@ import {
   throwOrderError,
 } from './access';
 import {
+  countUserTicketsForEvent,
   getRemainingPrimaryInventory,
   reservePrimaryInventoryHold,
   requireEventWithInventory,
@@ -131,14 +132,7 @@ async function countActiveOwnedTicketsForEvent(
   eventId: Id<'events'>,
 ): Promise<number> {
   if (owner.type === 'user') {
-    const tickets = await db
-      .query('tickets')
-      .withIndex('by_user_event', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId),
-      )
-      .take(200);
-    return tickets.filter((ticket) => isActiveTicketStatus(ticket.status))
-      .length;
+    return countUserTicketsForEvent(db, owner.userId, eventId);
   }
 
   // Guests: enforce maxTicketsPerUser per EMAIL, not per session. Re-entering
