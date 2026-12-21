@@ -23,7 +23,7 @@ import {
   ensureDopplerEnv,
 } from '../../scripts/lib/shared.ts';
 import {
-  assertDeployKeyMatches,
+  assertDeployKeyTargets,
   describeCanonicalUrlPlan,
   planCanonicalUrls,
   PRODUCTION_DEPLOYMENT,
@@ -32,7 +32,6 @@ import {
 } from './canonical-urls.ts';
 import {
   describeProductionSource,
-  describeProductionTarget,
   parseSyncEnvArgs,
   validateProductionSyncEnvironment,
 } from './sync-env-safety.ts';
@@ -175,17 +174,20 @@ if (isProd) {
 
 // ── Canonical URLs ─────────────────────────────────────────────────────────────
 
-function resolveCanonicalUrlPlan(): CanonicalUrlPlan | null {
-  const convexUrl = process.env['CONVEX_URL'] ?? '';
-  if (!convexUrl) {
-    return null;
-  }
+// Runs before the first `convex env set`: it checks that CONVEX_URL and the
+// deploy key name the same deployment of the expected type.
+function resolveCanonicalUrlPlan(): CanonicalUrlPlan {
   try {
-    const plan = planCanonicalUrls(convexUrl);
-    if (!process.env['CONVEX_DEPLOY_KEY']) {
-      throw new Error('CONVEX_DEPLOY_KEY is required to set canonical URLs.');
+    const convexUrl = process.env['CONVEX_URL'] ?? '';
+    if (!convexUrl) {
+      throw new Error('CONVEX_URL is required.');
     }
-    assertDeployKeyMatches(process.env['CONVEX_DEPLOY_KEY'], plan.deployment);
+    const plan = planCanonicalUrls(convexUrl);
+    assertDeployKeyTargets(
+      process.env['CONVEX_DEPLOY_KEY'],
+      plan.deployment,
+      isProd ? 'prod' : 'dev',
+    );
     if ((plan.deployment === PRODUCTION_DEPLOYMENT) !== isProd) {
       throw new Error(
         `CONVEX_URL points at ${plan.deployment}, which is ${isProd ? 'not ' : ''}the production deployment.`,
@@ -201,10 +203,7 @@ function resolveCanonicalUrlPlan(): CanonicalUrlPlan | null {
 }
 
 const canonicalUrlPlan = resolveCanonicalUrlPlan();
-const canonicalUrlLines =
-  canonicalUrlPlan === null
-    ? ['CONVEX_URL is not set; canonical URLs stay unchanged.']
-    : describeCanonicalUrlPlan(canonicalUrlPlan);
+const canonicalUrlLines = describeCanonicalUrlPlan(canonicalUrlPlan);
 
 // ── Build list of keys to sync ─────────────────────────────────────────────────
 
@@ -223,9 +222,8 @@ if (keysToSync.length === 0) {
   process.exit(1);
 }
 
-const targetLabel = isProd
-  ? describeProductionTarget(process.env)
-  : (process.env['CONVEX_URL'] ?? '(not set)');
+// Built from the validated plan, never from the raw CONVEX_URL.
+const targetLabel = `${canonicalUrlPlan.deployment} via CONVEX_DEPLOY_KEY`;
 
 // ── Display preview for prod ───────────────────────────────────────────────────
 
@@ -333,26 +331,22 @@ function runSync(): void {
 
 runSync();
 
-if (canonicalUrlPlan === null) {
-  console.log(`${YELLOW}${canonicalUrlLines[0]}${RESET}`);
-} else {
-  syncCanonicalUrls(
-    canonicalUrlPlan,
-    process.env['CONVEX_DEPLOY_KEY'] ?? '',
-  ).then(
-    (changes) => {
-      if (changes.length === 0) {
-        console.log('Canonical URLs already match CONVEX_URL.');
-      }
-      for (const change of changes) {
-        console.log(`Canonical URL updated: ${change}`);
-      }
-    },
-    (error: unknown) => {
-      console.error(
-        `${RED}Failed to set canonical URLs: ${error instanceof Error ? error.message : String(error)}${RESET}`,
-      );
-      process.exit(1);
-    },
-  );
-}
+syncCanonicalUrls(
+  canonicalUrlPlan,
+  process.env['CONVEX_DEPLOY_KEY'] ?? '',
+).then(
+  (changes) => {
+    if (changes.length === 0) {
+      console.log('Canonical URLs already match CONVEX_URL.');
+    }
+    for (const change of changes) {
+      console.log(`Canonical URL updated: ${change}`);
+    }
+  },
+  (error: unknown) => {
+    console.error(
+      `${RED}Failed to set canonical URLs: ${error instanceof Error ? error.message : String(error)}${RESET}`,
+    );
+    process.exit(1);
+  },
+);

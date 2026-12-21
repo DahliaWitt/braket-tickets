@@ -51,12 +51,18 @@ function defaultUrlsFor(deployment: string): CanonicalUrls {
  * the default pair, which clears any override.
  */
 export function planCanonicalUrls(convexUrl: string): CanonicalUrlPlan {
+  // Error messages never echo CONVEX_URL: a malformed value could carry
+  // credentials, and CI logs keep whatever the sync prints.
   let url: URL;
   try {
     url = new URL(convexUrl);
   } catch {
-    throw new Error(`CONVEX_URL is not a valid URL: ${convexUrl}`);
+    throw new Error('CONVEX_URL is not a valid URL.');
   }
+  if (url.username || url.password) {
+    throw new Error('CONVEX_URL must not contain credentials.');
+  }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/u, '');
   if (
     url.protocol !== 'https:' ||
     url.port ||
@@ -65,11 +71,10 @@ export function planCanonicalUrls(convexUrl: string): CanonicalUrlPlan {
     url.hash
   ) {
     throw new Error(
-      `CONVEX_URL must be a bare https:// origin to set canonical URLs: ${convexUrl}`,
+      `CONVEX_URL must be a bare https:// origin to set canonical URLs (host ${hostname}).`,
     );
   }
 
-  const hostname = url.hostname.toLowerCase().replace(/\.$/u, '');
   const custom = Object.values(CONVEX_CUSTOM_DOMAINS).find(
     (domain) => domain.apiHostname === hostname,
   );
@@ -98,18 +103,31 @@ export function planCanonicalUrls(convexUrl: string): CanonicalUrlPlan {
 }
 
 /**
- * Refuse a deploy key that names a different deployment than `CONVEX_URL`.
- * Keys without an encoded deployment pass: the deployment API itself rejects
- * a key that does not belong to it.
+ * Check that the deploy key targets the deployment `CONVEX_URL` names, with
+ * the key type the sync mode expects. Every `convex env set` in the sync goes
+ * wherever the key points, so this must pass before the first write. Keys
+ * that do not encode their deployment (project keys, legacy keys) are
+ * refused: their target cannot be checked.
  */
-export function assertDeployKeyMatches(
+export function assertDeployKeyTargets(
   deployKey: string | undefined,
   deployment: string,
+  mode: 'dev' | 'prod',
 ): void {
   const identity = getDeploymentKeyIdentity(deployKey);
-  if (identity && identity.deployment !== deployment) {
+  if (!identity) {
     throw new Error(
-      `CONVEX_DEPLOY_KEY is for ${identity.deployment}, but CONVEX_URL points at ${deployment}`,
+      'CONVEX_DEPLOY_KEY must be a deployment key of the form <type>:<deployment>|<token>.',
+    );
+  }
+  if (identity.deployment !== deployment) {
+    throw new Error(
+      `CONVEX_DEPLOY_KEY is for ${identity.deployment}, but CONVEX_URL points at ${deployment}.`,
+    );
+  }
+  if (identity.type !== mode) {
+    throw new Error(
+      `CONVEX_DEPLOY_KEY is a ${identity.type} key, but this is a ${mode} sync.`,
     );
   }
 }

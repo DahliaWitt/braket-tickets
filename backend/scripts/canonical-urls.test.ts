@@ -3,7 +3,7 @@
 import {describe, expect, it, vi} from 'vitest';
 
 import {
-  assertDeployKeyMatches,
+  assertDeployKeyTargets,
   describeCanonicalUrlPlan,
   planCanonicalUrls,
   PRODUCTION_DEPLOYMENT,
@@ -77,6 +77,21 @@ describe('planCanonicalUrls', () => {
     expect(() => planCanonicalUrls(convexUrl)).toThrow(/bare https/);
   });
 
+  it.each([
+    'https://user:secret@data.dev.community.braket.gay',
+    'https://:secret@bright-swordfish-194.convex.cloud',
+  ])('refuses a URL with credentials without echoing it: %s', (convexUrl) => {
+    expect(() => planCanonicalUrls(convexUrl)).toThrow(
+      'CONVEX_URL must not contain credentials.',
+    );
+  });
+
+  it('does not echo the URL when it is not a bare origin', () => {
+    expect(() =>
+      planCanonicalUrls('https://data.dev.community.braket.gay/?token=secret'),
+    ).toThrow(/^(?!.*secret).*host data\.dev\.community\.braket\.gay/u);
+  });
+
   it('refuses a value that is not a URL', () => {
     expect(() => planCanonicalUrls('data.dev.community.braket.gay')).toThrow(
       /not a valid URL/,
@@ -95,30 +110,55 @@ describe('planCanonicalUrls', () => {
   });
 });
 
-describe('assertDeployKeyMatches', () => {
-  it('accepts a key for the same deployment', () => {
+describe('assertDeployKeyTargets', () => {
+  it('accepts a dev key for the staging deployment', () => {
     expect(() =>
-      assertDeployKeyMatches(
+      assertDeployKeyTargets(
         'dev:bright-swordfish-194|token',
         'bright-swordfish-194',
+        'dev',
+      ),
+    ).not.toThrow();
+  });
+
+  it('accepts a prod key for the production deployment', () => {
+    expect(() =>
+      assertDeployKeyTargets(
+        'prod:modest-impala-722|token',
+        'modest-impala-722',
+        'prod',
       ),
     ).not.toThrow();
   });
 
   it('refuses a key for another deployment', () => {
     expect(() =>
-      assertDeployKeyMatches(
+      assertDeployKeyTargets(
         'prod:modest-impala-722|token',
         'bright-swordfish-194',
+        'dev',
       ),
     ).toThrow(/is for modest-impala-722/);
   });
 
-  it('leaves keys without an encoded deployment to the API', () => {
+  it('refuses a key whose type does not match the sync mode', () => {
     expect(() =>
-      assertDeployKeyMatches('project-key', 'bright-swordfish-194'),
-    ).not.toThrow();
+      assertDeployKeyTargets(
+        'prod:modest-impala-722|token',
+        'modest-impala-722',
+        'dev',
+      ),
+    ).toThrow(/prod key, but this is a dev sync/);
   });
+
+  it.each(['project-key', 'modest-impala-722|token', '', undefined])(
+    'refuses a key that does not name its deployment: %s',
+    (deployKey) => {
+      expect(() =>
+        assertDeployKeyTargets(deployKey, 'bright-swordfish-194', 'dev'),
+      ).toThrow(/must be a deployment key/);
+    },
+  );
 });
 
 function fakeDeploymentApi(current: {
