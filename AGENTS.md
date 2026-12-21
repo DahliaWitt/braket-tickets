@@ -75,10 +75,9 @@ Ticketing and community vetting platform.
 - Typecheck convex: `pnpm typecheck:convex`
 - Typecheck scripts: `pnpm typecheck:scripts`
 - Typecheck shared: `pnpm typecheck:shared`
-- Typecheck ops: `pnpm typecheck:ops`
 - Repo validation: `pnpm validate` (replays checks whose inputs are unchanged)
 - Repo validation, no cache: `TURBO_FORCE=true pnpm validate`
-- Root Vitest suites (`scripts/`, `shared/`, `ops/`): `pnpm test:root`
+- Root Vitest suites (`scripts/`, `shared/`): `pnpm test:root`
 - E2E-inclusive validation: `./scripts/validate.sh all`
 - Full E2E suite: `./scripts/validate.sh full` (replays a cached pass; prefix `TURBO_FORCE=true` to rerun)
 - Coupling check: `pnpm check:ifttt-diff` (set `BASE_SHA` to check committed changes)
@@ -88,7 +87,7 @@ Ticketing and community vetting platform.
 - `frontend/`: Angular app, Playwright specs, component harnesses, generated runtime typing.
 - `backend/convex/`: Convex functions, schema, migrations, email helpers, generated API/types.
 - `shared/`: Domain types shared between frontend and backend (contracts, domain models, validators).
-- `ops/`: Operational tooling (log forwarder, infrastructure helpers).
+- `ops/`: Docker Compose service for the scheduled Convex production backup.
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
 - `turbo.json`: task inputs and env for `scripts/validate.sh`. Update it when a check starts reading new files or env vars.
 - `docs/plans/`: implementation plans that should stay aligned with current module boundaries.

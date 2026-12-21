@@ -98,7 +98,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
-      - name: Unit tests (scripts, shared, ops, ESLint rules)
+      - name: Unit tests (scripts, shared, ESLint rules)
         run: ./scripts/validate.sh run '//#test:root' '//#test:eslint-rules'
       - name: Unit tests (frontend)
         id: frontend_tests
