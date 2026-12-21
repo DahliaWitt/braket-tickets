@@ -322,7 +322,7 @@ jobs:
     # Merge-queue PRs, PRs to main, and branch pushes run the whole suite for
     # any change that can affect the app, so the full suite gates each merge.
     outputs:
-      playwright_version: ${{ steps.pw.outputs.version }}
+      playwright_image: ${{ steps.pw.outputs.image }}
       should_run: ${{ steps.check.outputs.should_run }}
       grep: ${{ steps.check.outputs.grep }}
     steps:
@@ -339,9 +339,10 @@ jobs:
         if: steps.check.outputs.should_run == 'true'
         id: pw
         run: |
-          version=$(yq -er '.importers.frontend.devDependencies."@playwright/test".version' pnpm-lock.yaml)
+          # pnpm writes separate YAML documents for its own dependencies and the workspace.
+          version=$(yq -er '.importers.frontend.devDependencies."@playwright/test".version | select(. != null)' pnpm-lock.yaml)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=mcr.microsoft.com/playwright:v$version-noble" >> "$GITHUB_OUTPUT"
 
   e2e-shards:
     name: E2E shard ${{ matrix.shard }}
@@ -352,13 +353,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v${{ needs.e2e-check.outputs.playwright_version }}-noble
+      image: ${{ needs.e2e-check.outputs.playwright_image }}
       options: --shm-size=2g
-      volumes:
-        &e2e-volumes # Convex extracts its local backend with the host's Noble unzip binary.
-        - /usr/bin/unzip:/usr/bin/unzip:ro
     timeout-minutes: 30
     # Never expose production environment secrets to pull_request workflows.
     # PR E2E runs always use development secrets; production is only for direct main pushes.
@@ -397,12 +395,11 @@ jobs:
     name: E2E Tests
     needs: [e2e-check, e2e-shards]
     if: ${{ always() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.should_run == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
       # An empty image keeps the shard status check on the host.
-      image: ${{ needs.e2e-check.outputs.grep != '' && format('mcr.microsoft.com/playwright:v{0}-noble', needs.e2e-check.outputs.playwright_version) || '' }}
+      image: ${{ needs.e2e-check.outputs.grep != '' && needs.e2e-check.outputs.playwright_image || '' }}
       options: --shm-size=2g
-      volumes: *e2e-volumes
     timeout-minutes: 30
     environment: *e2e-environment
     env: *e2e-env

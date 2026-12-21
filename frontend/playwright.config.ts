@@ -25,7 +25,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   maxFailures: 0, // Run all tests to see flakiness patterns
   retries: process.env.CI ? 2 : 0,
-  // CI sets PW_WORKERS explicitly to leave CPU for the local Convex backend.
+  // Each CI shard leaves CPU for its own local Convex backend via PW_WORKERS.
   // Local runs use half the available logical CPUs.
   workers: process.env.PW_WORKERS
     ? parseInt(process.env.PW_WORKERS, 10)

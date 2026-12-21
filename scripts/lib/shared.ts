@@ -7,6 +7,7 @@ import {execSync, execFile, execFileSync, spawn} from 'child_process';
 import type {ChildProcess} from 'child_process';
 import {generateKeyPairSync} from 'crypto';
 import {fileURLToPath} from 'url';
+import {unzipSync} from 'fflate';
 import treeKillLib from 'tree-kill';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -518,6 +519,15 @@ function detectBackendPackage(): string | null {
   return null;
 }
 
+export function extractBackendBinary(archive: Uint8Array): Uint8Array {
+  const name = 'convex-local-backend';
+  const binary = unzipSync(archive, {filter: (entry) => entry.name === name})[
+    name
+  ];
+  if (!binary?.length) throw new Error(`Missing ${name} in backend archive`);
+  return binary;
+}
+
 /**
  * Downloads the convex-local-backend binary into targetDir.
  * Skips download if the pinned binary already exists and is executable.
@@ -574,7 +584,7 @@ async function downloadBackendBinary(targetDir: string): Promise<string> {
     {stdio: 'inherit'},
   );
 
-  execFileSync('unzip', ['-o', zipPath, '-d', targetDir], {stdio: 'inherit'});
+  fs.writeFileSync(binaryPath, extractBackendBinary(fs.readFileSync(zipPath)));
   fs.chmodSync(binaryPath, 0o755);
   fs.writeFileSync(releaseMarkerPath, `${CONVEX_LOCAL_BACKEND_RELEASE}\n`);
 
