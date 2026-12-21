@@ -73,7 +73,16 @@ vi.mock('convex-angular', async () => {
 
 describe('AuthService', () => {
   let service: AuthService;
-  let routerSpy: {navigate: Mock; navigateByUrl: Mock; url: string};
+  const routerState = {
+    snapshot: {root: {data: {requiresAuth: true}, firstChild: null}},
+  };
+  let routerSpy: {
+    navigate: Mock;
+    navigateByUrl: Mock;
+    url: string;
+    routerState: typeof routerState;
+    currentNavigation: () => null;
+  };
   let toastSpy: {error: Mock; success: Mock};
   let convexClientMock: MockConvexClient;
   let mutationMock: ReturnType<typeof vi.fn>;
@@ -179,6 +188,8 @@ describe('AuthService', () => {
     convexAuthState.error.set(undefined);
 
     routerSpy = {
+      routerState,
+      currentNavigation: () => null,
       navigate: vi.fn().mockResolvedValue(true),
       navigateByUrl: vi.fn().mockResolvedValue(true),
       url: '/',

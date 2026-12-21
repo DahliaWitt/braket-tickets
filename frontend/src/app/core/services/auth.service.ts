@@ -11,7 +11,7 @@ import {
 import {toObservable} from '@angular/core/rxjs-interop';
 import {firstValueFrom, TimeoutError} from 'rxjs';
 import {filter, timeout} from 'rxjs/operators';
-import {Router} from '@angular/router';
+import {type ActivatedRouteSnapshot, Router} from '@angular/router';
 import {
   injectConvex,
   injectQuery,
@@ -36,6 +36,7 @@ import {
   extractErrorMessage,
   isRetryableAuthBackendError,
 } from '@/core/utils/auth.utils';
+import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
@@ -446,6 +447,7 @@ export class AuthService implements ConvexAuthProvider {
           return this.redirectExpiredSession();
         }
 
+        if (!this.activeRouteRequiresAuth()) return;
         // Re-run the current URL's guards; replaceUrl keeps the stale optimistic
         // entry out of history so Back does not re-trigger the optimistic cycle.
         return this.router.navigateByUrl(this.router.url, {replaceUrl: true});
@@ -464,6 +466,7 @@ export class AuthService implements ConvexAuthProvider {
           '[AuthService] Auth did not settle within the budget; recovering off the optimistic route',
         );
         this.authSettleTimedOut.set(true);
+        if (!this.activeRouteRequiresAuth()) return;
         this.toast.error('could not confirm your session. please try again.');
         return this.router.navigateByUrl(this.router.url, {replaceUrl: true});
       })
@@ -472,7 +475,26 @@ export class AuthService implements ConvexAuthProvider {
       });
   }
 
-  private redirectExpiredSession(): Promise<boolean> {
+  // A session check can finish after the user has navigated elsewhere.
+  // Lazy admin sections declare their requirement on the parent route.
+  private activeRouteRequiresAuth(): boolean {
+    let route: ActivatedRouteSnapshot | null =
+      this.router.routerState.snapshot.root;
+    while (route) {
+      if (route.data['requiresAuth'] === true) return true;
+      route = route.firstChild;
+    }
+    return false;
+  }
+
+  private async redirectExpiredSession(): Promise<boolean> {
+    // A lazy page may have passed the guard but not yet replaced the old page.
+    if (this.router.currentNavigation()) {
+      await firstValueFrom(
+        this.router.events.pipe(filter(isNavigationTerminalEvent)),
+      );
+    }
+    if (this.isAuthenticated() || !this.activeRouteRequiresAuth()) return false;
     this.toast.error('session expired. please log in again.');
     return this.router.navigateByUrl('/login', {replaceUrl: true});
   }
@@ -660,10 +682,8 @@ export class AuthService implements ConvexAuthProvider {
   }
 
   /**
-   * Re-checks the Better Auth session while Convex has no accepted token. If
-   * the session is gone, signs out locally and redirects to login.
-   * If it is still valid, bumps `reauthVersion` so convex-angular
-   * calls `setAuth` and fetches a fresh token.
+   * Reconcile the Better Auth session before asking Convex for a new token.
+   * Another tab can change accounts while this tab is offline.
    */
   private async recoverConvexAuth(trigger: 'retry' | 'resume'): Promise<void> {
     const sessionVersion = this.sessionStateVersion;
@@ -692,10 +712,21 @@ export class AuthService implements ConvexAuthProvider {
         await this.redirectExpiredSession();
         return;
       }
+      const current = this.session();
+      if (
+        current?.user.id !== data.user.id ||
+        current?.session?.id !== data.session?.id
+      ) {
+        this.adoptSession(data);
+        return;
+      }
+      // Manual retry can finish while getSession() is pending.
+      if (this.convexAuthReady()) return;
       logger.info(`[AuthService] Restoring Convex auth (${trigger})`);
       this.notifyConvexAuthChanged();
     } catch (err) {
-      if (sessionVersion !== this.sessionStateVersion) return;
+      if (sessionVersion !== this.sessionStateVersion || this.convexAuthReady())
+        return;
       logger.warn(
         '[AuthService] Could not check the session to restore Convex auth',
         err,
@@ -706,6 +737,12 @@ export class AuthService implements ConvexAuthProvider {
         this.recoverySessionVersion = null;
       }
     }
+  }
+
+  private adoptSession(session: BetterAuthSession): void {
+    this.setSessionState(session);
+    this.notifyConvexAuthChanged();
+    this.scheduleMissingUserRepair(session);
   }
 
   private scheduleMissingUserRepair(session: BetterAuthSession): void {
@@ -907,9 +944,7 @@ export class AuthService implements ConvexAuthProvider {
       const session = await this.loadSessionAfterAuth('cross-tab login', [
         0, 100, 250, 500, 1000, 2000, 4000,
       ] as const);
-      this.setSessionState(session);
-      this.notifyConvexAuthChanged();
-      this.scheduleMissingUserRepair(session);
+      this.adoptSession(session);
     } catch (err) {
       logger.warn('[AuthService] Failed to refresh session from storage:', err);
     }
@@ -924,18 +959,17 @@ export class AuthService implements ConvexAuthProvider {
       throw new Error(error.message || 'Failed to refresh session');
     }
 
-    this.setSessionState(data);
     if (!data) {
+      this.setSessionState(null);
       return;
     }
-
+    if (!syncUser) {
+      this.adoptSession(data);
+      return;
+    }
+    this.setSessionState(data);
     this.notifyConvexAuthChanged();
-    if (syncUser) {
-      await this.syncUserToApp();
-      return;
-    }
-
-    this.scheduleMissingUserRepair(data);
+    await this.syncUserToApp();
   }
 
   private async handleBlockedSocialAuth(
@@ -1065,11 +1099,7 @@ export class AuthService implements ConvexAuthProvider {
 
       const session = await this.loadSessionAfterAuth('password sign-in');
 
-      this.setSessionState(session);
-
-      // Configure Convex client with Better Auth token
-      this.notifyConvexAuthChanged();
-      this.scheduleMissingUserRepair(session);
+      this.adoptSession(session);
       // Notify other tabs about login
       this.broadcastSessionChange('LOGIN');
 
@@ -1173,9 +1203,7 @@ export class AuthService implements ConvexAuthProvider {
         if (data?.user.emailVerified) {
           try {
             const session = await this.loadSessionAfterAuth('post-signup');
-            this.setSessionState(session);
-            this.notifyConvexAuthChanged();
-            this.scheduleMissingUserRepair(session);
+            this.adoptSession(session);
           } catch (syncErr) {
             logger.warn('Post-signup session refresh failed:', syncErr);
           }

@@ -144,9 +144,11 @@ export const routes: Routes = [
         (m) => m.VettingComponent,
       ),
     canActivate: [authGuard],
+    data: {requiresAuth: true},
   },
   {
     path: 'scanner',
+    data: {requiresAuth: true},
     loadChildren: () =>
       import('./features/admin/scanner.routes').then((m) => m.SCANNER_ROUTES),
   },
@@ -179,6 +181,7 @@ export const routes: Routes = [
             (m) => m.DashboardComponent,
           ),
         canActivate: [authGuard],
+        data: {requiresAuth: true},
       },
       // Unauthenticated users see landing page at /
       {
@@ -261,10 +264,12 @@ export const routes: Routes = [
             (m) => m.TicketsComponent,
           ),
         canActivate: [authGuard],
+        data: {requiresAuth: true},
       },
       ...HELP_CENTER_ROUTES,
       {
         path: 'admin',
+        data: {requiresAuth: true},
         loadChildren: () =>
           import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),
       },
@@ -275,9 +280,11 @@ export const routes: Routes = [
             (m) => m.AccountComponent,
           ),
         canActivate: [authGuard],
+        data: {requiresAuth: true},
       },
       {
         path: 'community-admin',
+        data: {requiresAuth: true},
         loadChildren: () =>
           import('./features/admin/community-admin.routes').then(
             (m) => m.COMMUNITY_ADMIN_ROUTES,

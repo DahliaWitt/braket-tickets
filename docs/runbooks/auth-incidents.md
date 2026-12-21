@@ -229,8 +229,8 @@ Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex clien
 
 - After a token fetch returns no token for a live session, it re-checks the Better Auth session after 2, 10 and 30 seconds (`CONVEX_AUTH_RECOVERY_DELAYS_MS` in `auth.service.helpers.ts`), then stops.
 - While Convex auth is unconfirmed, it also re-checks when the tab becomes visible or the browser comes back online, at most once every 5 seconds (`CONVEX_AUTH_RESUME_MIN_INTERVAL_MS`).
-- Each check calls Better Auth `getSession()`. A valid session triggers a fresh Convex token request. A new login gets its own recovery attempts, even if the previous session still has a pending request.
-- If Better Auth confirms the session has ended, the tab signs out locally and redirects to `/login`. The browser replaces the protected page in its history. Unsaved admin edits cannot block this redirect.
+- Each check compares the Better Auth user and session IDs with the local session. If either ID changed, the tab adopts the new session before requesting a Convex token. If both match and Convex already accepted a token during the check, the tab keeps that connection.
+- If the session expired, the tab clears local authentication. Once navigation settles, only routes marked `requiresAuth` in [app.routes.ts](../../frontend/src/app/app.routes.ts) redirect to `/login`. Public pages such as `/invite/:token` keep their URL and sign-in options. Unsaved admin edits cannot block the redirect from a protected route.
 
 Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
 

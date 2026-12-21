@@ -35,7 +35,7 @@ import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 describe('AuthService Convex auth recovery', () => {
   const session = {
     session: {id: 'session-1'},
-    user: {email: 'member@example.com'},
+    user: {id: 'user-1', email: 'member@example.com'},
   };
   const currentUserQueryName = getFunctionName(api.users.profile['current']);
 
@@ -56,6 +56,13 @@ describe('AuthService Convex auth recovery', () => {
 
   @Component({template: ''})
   class LoginPage {}
+
+  let lazyPage: ReturnType<typeof createDeferred<typeof ProtectedPage>>;
+
+  @Component({template: ''})
+  class InvitePage {
+    readonly destroyRef = inject(DestroyRef);
+  }
   let toastSpy: {error: ReturnType<typeof vi.fn>};
   let mutation: Mock<
     (fn: FunctionReference<'mutation'>, args: unknown) => Promise<unknown>
@@ -64,6 +71,7 @@ describe('AuthService Convex auth recovery', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    lazyPage = createDeferred<typeof ProtectedPage>();
     for (const level of ['info', 'warn', 'error', 'debug'] as const) {
       vi.spyOn(logger, level).mockImplementation(() => undefined);
     }
@@ -107,19 +115,34 @@ describe('AuthService Convex auth recovery', () => {
               path: 'account',
               component: ProtectedPage,
               canActivate: [authGuard],
+              data: {requiresAuth: true},
             },
             {
               path: 'tickets',
               component: ProtectedPage,
               canActivate: [authGuard],
+              data: {requiresAuth: true},
             },
             {
               path: 'admin',
-              component: ProtectedPage,
               canActivate: [authGuard],
-              canDeactivate: [unsavedChangesGuard],
+              data: {requiresAuth: true},
+              children: [
+                {
+                  path: 'edit',
+                  component: ProtectedPage,
+                  canDeactivate: [unsavedChangesGuard],
+                },
+              ],
+            },
+            {
+              path: 'protected-lazy',
+              canActivate: [authGuard],
+              data: {requiresAuth: true},
+              loadComponent: () => lazyPage.promise,
             },
             {path: 'login', component: LoginPage},
+            {path: 'invite/:token', component: InvitePage},
           ],
           withRouterConfig({onSameUrlNavigation: 'reload'}),
         ),
@@ -218,7 +241,7 @@ describe('AuthService Convex auth recovery', () => {
     expect(auth.status()).toBe('authenticated');
   });
 
-  it.each(['/account', '/tickets', '/admin'])(
+  it.each(['/account', '/tickets', '/admin/edit'])(
     'unmounts %s when the session expires',
     async (url) => {
       const service = TestBed.inject(AuthService);
@@ -244,6 +267,122 @@ describe('AuthService Convex auth recovery', () => {
       );
       expect(TestBed.inject(Router).url).toBe('/login');
       expect(page.destroyRef.destroyed).toBe(true);
+    },
+  );
+
+  it('clears an expired session without navigating away from a public invitation', async () => {
+    const service = await startWithFailedTokenFetch();
+    const harness = await RouterTestingHarness.create();
+    const url = '/invite/demo-token?source=email#join';
+    const page = await harness.navigateByUrl(url, InvitePage);
+    authClient.getSession.mockResolvedValue({data: null, error: null});
+    await settle(2_010);
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(TestBed.inject(Router).url).toBe(url);
+    expect(page.destroyRef.destroyed).toBe(false);
+    expect(toastSpy.error).not.toHaveBeenCalled();
+  });
+
+  it('checks the active route when an optimistic admission settles after navigation', async () => {
+    const pending = createDeferred<{data: null; error: null}>();
+    authClient.getSession.mockReturnValueOnce(pending.promise);
+    const service = TestBed.inject(AuthService);
+    vi.spyOn(service, 'peekCachedSession').mockReturnValue({
+      known: true,
+      hasCredential: true,
+      session,
+    });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/account', ProtectedPage);
+    const page = await harness.navigateByUrl('/invite/demo-token', InvitePage);
+    pending.resolve({data: null, error: null});
+    await settle(10);
+
+    expect(service.authSettled()).toBe(true);
+    expect(TestBed.inject(Router).url).toBe('/invite/demo-token');
+    expect(page.destroyRef.destroyed).toBe(false);
+    expect(toastSpy.error).not.toHaveBeenCalled();
+  });
+
+  it('redirects when the session expires during a protected page load', async () => {
+    const pending = createDeferred<{data: null; error: null}>();
+    authClient.getSession.mockReturnValueOnce(pending.promise);
+    const service = TestBed.inject(AuthService);
+    vi.spyOn(service, 'peekCachedSession').mockReturnValue({
+      known: true,
+      hasCredential: true,
+      session,
+    });
+    await RouterTestingHarness.create('/invite/demo-token');
+    const router = TestBed.inject(Router);
+    const navigation = router.navigateByUrl('/protected-lazy');
+    await settle();
+    pending.resolve({data: null, error: null});
+    await settle();
+    expect(router.url).toBe('/invite/demo-token');
+    lazyPage.resolve(ProtectedPage);
+    await settle(10);
+    await navigation;
+    expect(router.url).toBe('/login');
+  });
+
+  it.each([
+    ['user-2', 'session-2'],
+    ['user-2', 'session-1'],
+    ['user-1', 'session-2'],
+  ])(
+    'adopts %s and %s after a missed login broadcast',
+    async (userId, sessionId) => {
+      const service = await startWithFailedTokenFetch();
+      const replacement = {
+        user: {id: userId, email: 'updated@example.com'},
+        session: {id: sessionId},
+      };
+      authClient.getSession.mockResolvedValue({data: replacement, error: null});
+      await settle(2_000);
+
+      expect(service.sessionUserId()).toBe(userId);
+      expect(service.email()).toBe(replacement.user.email);
+      expect(client.authRegistrations).toHaveLength(2);
+    },
+  );
+
+  it.each([false, true])(
+    'rechecks identity after a manual retry succeeds, account changed = %s',
+    async (changed) => {
+      const service = await startWithFailedTokenFetch();
+      const pending = createDeferred<{data: typeof session; error: null}>();
+      authClient.getSession.mockReturnValueOnce(pending.promise);
+      await settle(2_000);
+      expect(authClient.getSession).toHaveBeenCalledTimes(2);
+
+      service.retryConvexAuth();
+      await settle();
+      const confirmed = client.requireLastAuthRegistration();
+      await confirmed.fetchToken({forceRefreshToken: false});
+      confirmed.setAuthenticated(true);
+      await settle();
+      const version = service.reauthVersion();
+      const auth = TestBed.runInInjectionContext(() => injectAuth());
+      expect(auth.isAuthenticated()).toBe(true);
+
+      const replacement = {
+        session: {id: 'session-2'},
+        user: {id: 'user-2', email: 'new@example.com'},
+      };
+      pending.resolve({data: changed ? replacement : session, error: null});
+      await settle();
+
+      if (changed) {
+        expect(service.sessionUserId()).toBe('user-2');
+        expect(service.reauthVersion()).toBe(version + 1);
+        expect(client.requireLastAuthRegistration()).not.toBe(confirmed);
+      } else {
+        expect(service.reauthVersion()).toBe(version);
+        expect(client.requireLastAuthRegistration()).toBe(confirmed);
+        expect(auth.isAuthenticated()).toBe(true);
+      }
     },
   );
 

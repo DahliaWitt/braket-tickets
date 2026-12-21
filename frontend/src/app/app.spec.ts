@@ -8,7 +8,8 @@ import {
   provideRouter,
   Router,
 } from '@angular/router';
-import {App, isInitialNavigationTerminalEvent} from './app';
+import {App} from './app';
+import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {AppHarness} from './app.harness';
 import {SeoService} from '@/core/services/seo.service';
 
@@ -48,7 +49,7 @@ describe('App', () => {
 
   it('does not treat redirect or superseded cancellations as initial navigation completion', () => {
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           1,
           '/community-admin/pending',
@@ -58,7 +59,7 @@ describe('App', () => {
       ),
     ).toBe(false);
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           2,
           '/community-admin/pending',
@@ -68,7 +69,7 @@ describe('App', () => {
       ),
     ).toBe(false);
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           3,
           '/community-admin/pending',
@@ -78,9 +79,7 @@ describe('App', () => {
       ),
     ).toBe(true);
     expect(
-      isInitialNavigationTerminalEvent(
-        new NavigationEnd(4, '/login', '/login'),
-      ),
+      isNavigationTerminalEvent(new NavigationEnd(4, '/login', '/login')),
     ).toBe(true);
   });
 });
