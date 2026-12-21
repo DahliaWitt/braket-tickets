@@ -62,7 +62,8 @@ test.describe('Admin Member Removal Controls', () => {
     const dialog = await env.getHarness(BraDialogHarness);
     await expect
       .poll(() => dialog.getTitleText(), {timeout: 5000})
-      .toBe('Revoke Membership');
+      .toMatch(/^Revoke Membership$/i);
+    expect(await dialog.getDescriptionText()).toContain(memberName);
     await expect(
       adminPage.locator(
         '[role="dialog"]:visible [data-testid="reason-textarea"]',

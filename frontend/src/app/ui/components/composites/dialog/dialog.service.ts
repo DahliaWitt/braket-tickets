@@ -48,7 +48,9 @@ export class BraDialogService {
       return this.createNoopDialogRef(config);
     }
 
-    const releaseDocumentInert = this.inertManager.activate();
+    const releaseDocumentInert = this.inertManager.activate(
+      overlayRef.overlayElement,
+    );
 
     try {
       const dialogContainer = this.attachDialogContainer<T, U>(
