@@ -2,7 +2,12 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal, type WritableSignal} from '@angular/core';
 import {By} from '@angular/platform-browser';
-import {Router, ActivatedRoute, convertToParamMap} from '@angular/router';
+import {
+  Router,
+  ActivatedRoute,
+  convertToParamMap,
+  provideRouter,
+} from '@angular/router';
 
 import {EventEditorComponent} from './event-editor.component';
 import {EventEditorHarness} from './event-editor.component.harness';
@@ -85,6 +90,7 @@ interface MockEventsService {
 }
 interface MockCommunitiesService {
   list: ReturnType<typeof vi.fn>;
+  get: ReturnType<typeof vi.fn>;
   getAdminBySlugOrId: ReturnType<typeof vi.fn>;
 }
 interface MockRouter {
@@ -207,6 +213,7 @@ describe('EventEditorComponent', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
+      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -1938,6 +1945,7 @@ describe('EventEditorComponent - Create Mode', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
+      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -2574,6 +2582,7 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn().mockResolvedValue([]),
+      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue(resolvedCommunity),
     };
 
@@ -2766,5 +2775,106 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
     expect(component.submitError()).toContain('no longer available');
+  });
+});
+
+describe('EventEditorComponent - draft community', () => {
+  const draftEvent: EditableEvent = {
+    _id: 'evt123' as Id<'events'>,
+    _creationTime: Date.now(),
+    title: 'Test Event',
+    date: '2026-06-05T06:30:00.000Z',
+    ticketTiers: [
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+    ],
+    ticketTierStats: {regular: {soldCount: 0, canRemove: true}},
+    totalTickets: 100,
+    posterUrl: null,
+    organizerId: 'org1' as Id<'organizers'>,
+    organizerPaymentReady: true,
+    isPlatformOrganizer: false,
+    visibility: 'private',
+    status: 'draft',
+  };
+
+  async function setup(readCommunity: () => Promise<unknown>) {
+    await TestBed.resetTestingModule();
+
+    const eventsServiceMock: MockEventsService = {
+      getOne: vi.fn().mockResolvedValue(draftEvent),
+      getOneForEdit: vi.fn().mockResolvedValue(draftEvent),
+      updateWithPoster: vi.fn().mockResolvedValue(draftEvent),
+      createWithPoster: vi.fn(),
+      getPosterUrl: vi.fn().mockReturnValue('mock-url'),
+    };
+    const communitiesServiceMock: MockCommunitiesService = {
+      list: vi.fn(),
+      get: vi.fn(readCommunity),
+      getAdminBySlugOrId: vi.fn(),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [EventEditorComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: {currentUser: signal(null), userRole: signal('user')},
+        },
+        {provide: EventsService, useValue: eventsServiceMock},
+        {provide: CommunitiesService, useValue: communitiesServiceMock},
+        {provide: CONVEX, useValue: makeConvexClientMock()},
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(EventEditorComponent);
+    fixture.componentRef.setInput('id', 'evt123');
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      EventEditorHarness,
+    );
+    await fixture.whenStable();
+    fixture.componentInstance.eventModel.update((m) => ({
+      ...m,
+      date: getFutureDate(31),
+    }));
+    await fixture.whenStable();
+
+    return {fixture, harness, communitiesServiceMock};
+  }
+
+  it('tells the organizer the community is a draft and links to its settings', async () => {
+    const {harness, communitiesServiceMock} = await setup(() =>
+      Promise.resolve({_id: 'org1', status: 'draft'}),
+    );
+
+    expect(communitiesServiceMock.get).toHaveBeenCalledWith('org1');
+    expect(await harness.getCommunityDraftNoticeText()).toContain(
+      'this community is still a draft',
+    );
+    expect(await harness.getCommunityDraftSettingsHref()).toBe(
+      '/community-admin/settings?community=org1',
+    );
+  });
+
+  it('shows no notice for a published community', async () => {
+    const {harness} = await setup(() =>
+      Promise.resolve({_id: 'org1', status: 'published'}),
+    );
+
+    expect(await harness.getCommunityDraftNoticeText()).toBeNull();
+  });
+
+  it('shows no notice and keeps the form usable when the community read fails', async () => {
+    const {harness} = await setup(() =>
+      Promise.reject(new Error('Server Error')),
+    );
+
+    expect(await harness.getCommunityDraftNoticeText()).toBeNull();
+    expect(await harness.getTitle()).toBe('Test Event');
   });
 });

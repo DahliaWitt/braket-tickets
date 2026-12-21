@@ -431,6 +431,42 @@ export class EventEditorComponent implements HasUnsavedChanges {
   // ── Publish dialog state ────────────────────────────────────────────
   readonly showPublishDialog = signal(false);
 
+  // Own computed so form edits that leave organizerId alone do not re-run the
+  // community read.
+  private readonly eventOrganizerId = computed(
+    () => this.eventModel().organizerId,
+  );
+
+  /**
+   * The event's community, read once like the editor's other data. The backend
+   * refuses to publish events while the community is a draft
+   * (lib/events/community_guards.ts). This read only drives the notice that
+   * tells the organizer where to fix that; it never blocks a save, so a stale
+   * or failed read leaves the backend's own error as the fallback.
+   */
+  private readonly communityResource = resource({
+    params: () => {
+      const organizerId = this.eventOrganizerId();
+      return organizerId ? {id: organizerId as Id<'organizers'>} : undefined;
+    },
+    loader: async ({params}) => {
+      try {
+        return await this.communitiesService.get(params.id);
+      } catch (error) {
+        logger.warn('Could not read community status for the editor', error);
+        throw error;
+      }
+    },
+  });
+
+  readonly isCommunityDraft = computed(
+    () => safeResourceValue(this.communityResource)?.status === 'draft',
+  );
+
+  readonly communitySettingsQueryParams = computed(() => ({
+    community: this.eventOrganizerId(),
+  }));
+
   // ── Poster state ────────────────────────────────────────────────────
   readonly posterFile = signal<File | null>(null);
   readonly hasPosterChange = signal(false);
