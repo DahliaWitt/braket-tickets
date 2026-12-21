@@ -182,7 +182,6 @@
             >
             @if (row.tier.vettedOnly) {
               <span
-                data-testid="ticket-tier-row-vetted"
                 class="flex items-center gap-1 text-2xs text-muted-foreground"
                 ><z-icon
                   zType="shield-check"
@@ -255,7 +254,6 @@
 
   @if (allOnSaleVettedOnly()) {
     <p
-      data-testid="ticket-tiers-vetted-warning"
       class="border-l-2 border-warning pl-2.5 font-mono text-2xs text-foreground dark:text-warning"
     >
       every tier on sale is for vetted members only, so nobody else can buy a
