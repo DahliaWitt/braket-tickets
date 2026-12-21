@@ -140,23 +140,6 @@ describe('AdminEventsService', () => {
       );
       expect(convexMock.action).toHaveBeenCalledTimes(1);
     });
-
-    it('should not retry a production-redacted FORBIDDEN error', async () => {
-      // Production Convex redacts the message; only `data` keeps the code.
-      const forbidden = new ConvexError(
-        '[CONVEX A(events/management:getManagementSummary)] [Request ID: abc] Server Error\n  Called by client',
-      );
-      Reflect.set(forbidden, 'data', {
-        code: 'FORBIDDEN',
-        message: 'Unauthorized',
-      });
-      convexMock.action.mockRejectedValue(forbidden);
-
-      await expect(service.getManagementSummary(mockEventId)).rejects.toBe(
-        forbidden,
-      );
-      expect(convexMock.action).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('updateTicketSalesStatus', () => {

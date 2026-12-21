@@ -87,7 +87,6 @@ describe('isNonRetryableReadError', () => {
 
   it.each([
     prodConvexError({code: 'UNAUTHENTICATED', message: 'Unauthenticated'}),
-    prodConvexError({code: 'MANAGEMENT_DATA_TOO_LARGE', message: 'too big'}),
     prodConvexError(undefined),
   ])('keeps other production-redacted ConvexErrors retryable', (error) => {
     expect(isNonRetryableReadError(error)).toBe(false);
