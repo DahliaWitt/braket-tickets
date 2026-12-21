@@ -302,9 +302,13 @@ export function validateApplicationAnswersForVettingQuestions(
       throwInvalidInput(`Unknown answer field "${key}"`, {fieldName: key});
     }
     // Forms loaded before the question became unanswerable still send an
-    // empty answer for it. Any other answer fails the option check below.
-    if (!isAnswerableVettingQuestion(question) && isAnswerEmpty(value)) {
-      continue;
+    // empty answer for it. Any other answer is refused here: a stored
+    // whitespace-only option would otherwise match it in the option check.
+    if (!isAnswerableVettingQuestion(question)) {
+      if (isAnswerEmpty(value)) continue;
+      throwInvalidInput(`Question "${question.id}" has no valid options`, {
+        fieldName: question.id,
+      });
     }
     validateAnswerForQuestion(question, value);
   }

@@ -280,16 +280,22 @@ describe('validateApplicationAnswersForVettingQuestions', () => {
     },
   );
 
-  it('still rejects an answer to the unanswerable question', () => {
-    expectValidationMessage(
-      () =>
-        validateApplicationAnswersForVettingQuestions(
-          {referral: 'A friend', nights: ['Friday']},
-          questions,
-        ),
-      'Question "nights" has no valid options',
-    );
-  });
+  it.each([
+    ['no options', undefined, ['Friday']],
+    ['only a whitespace option', ['  '], ['  ']],
+  ])(
+    'still rejects an answer to an unanswerable question with %s',
+    (_, options, nights) => {
+      expectValidationMessage(
+        () =>
+          validateApplicationAnswersForVettingQuestions(
+            {referral: 'A friend', nights},
+            [questions[0]!, {...questions[1]!, options}],
+          ),
+        'Question "nights" has no valid options',
+      );
+    },
+  );
 });
 
 describe('Edge Cases and Security', () => {
