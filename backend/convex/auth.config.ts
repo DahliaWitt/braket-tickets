@@ -1,6 +1,13 @@
-import {getAuthConfigProvider} from '@convex-dev/better-auth/auth-config';
 import type {AuthConfig} from 'convex/server';
 
+import {
+  betterAuthSigningProvider,
+  pairedIssuerProviders,
+} from './lib/auth_issuers';
+
 export default {
-  providers: [getAuthConfigProvider()],
+  providers: [
+    betterAuthSigningProvider(),
+    ...pairedIssuerProviders(process.env.CONVEX_SITE_URL),
+  ],
 } satisfies AuthConfig;

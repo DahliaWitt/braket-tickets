@@ -158,7 +158,7 @@ Frontend values are resolved from `process.env` by `frontend/scripts/runtime-con
 
 Common frontend-exposed variables:
 
-- `CONVEX_URL`
+- `CONVEX_URL` — the build derives the HTTP-actions URL from it (`.convex.cloud` → `.convex.site`, or `data.` → `api.` on the `community.braket.gay` custom domains). The build rejects an invalid `CONVEX_URL`. For an unrecognized HTTPS host, set `CONVEX_SITE_URL` explicitly.
 - `STRIPE_PUBLISHABLE_KEY`
 - `SENTRY_DSN`
 

@@ -92,7 +92,7 @@ Common causes:
 The current CSP lives in `frontend/public/_headers`. These directives matter most during incident response:
 
 - `style-src 'unsafe-inline'` is required due to Angular/Tailwind runtime styles
-- `connect-src` must include the Convex deployment URL and Stripe/Sentry endpoints
+- `connect-src` must include the Convex deployment URL and Stripe/Sentry endpoints. It allows the default `*.convex.cloud` / `*.convex.site` hosts and the `*.community.braket.gay` custom domains; `img-src` allows `*.convex.cloud` and `*.community.braket.gay` for storage URLs
 - Stripe Embedded Checkout requires `script-src` entries for `https://js.stripe.com` and `https://*.js.stripe.com`
 - Stripe Connect embedded components require `script-src` and `frame-src` entries for `https://connect-js.stripe.com` (distinct hostname; not covered by `*.js.stripe.com`). See BRA-433.
 - Stripe Embedded Checkout requires `frame-src` entries for `https://js.stripe.com`, `https://*.js.stripe.com`, and `https://hooks.stripe.com`
@@ -193,6 +193,8 @@ Required dashboard config on the `braket.gay` zone. Cloudflare reorganizes its d
 2. **Allow the Convex source origins.** Same screen → **Sources** → select **Specified origins** → add the production and staging Convex deployment hostnames:
    - `modest-impala-722.convex.cloud` (prod, behind `community.braket.gay`)
    - `bright-swordfish-194.convex.cloud` (staging, behind `dev.community.braket.gay`)
+   - `data.community.braket.gay` (prod custom domain; storage URLs use it once `CONVEX_CLOUD_URL` is overridden)
+   - `data.dev.community.braket.gay` (staging custom domain)
 
    Use the specific hostnames rather than `*.convex.cloud` — the wildcard would let any third-party Convex deployment burn the free-tier quota by routing transforms through this zone. If the Convex deployment is ever recreated (rare), update both this list and the curl example below.
 
@@ -249,7 +251,7 @@ The account-wide free tier has been exceeded. Behavior:
 
 Cloudflare community has documented intermittent `9524` failures on properly-allowlisted external origins ([Feb 2026 thread](https://community.cloudflare.com/t/image-transformations-cdn-cgi-image-returns-9524-for-all-external-images-on-zone/889637)). If this happens at scale:
 
-1. Verify the source allowlist includes both `modest-impala-722.convex.cloud` (prod) and `bright-swordfish-194.convex.cloud` (staging) under **Specified origins**.
+1. Verify the source allowlist under **Specified origins** includes the host in the failing source URL: `modest-impala-722.convex.cloud` or `data.community.braket.gay` (prod), `bright-swordfish-194.convex.cloud` or `data.dev.community.braket.gay` (staging).
 2. Open a Cloudflare support ticket; this is a known reliability issue.
 3. Temporary mitigation: the `onerror=redirect` param means images degrade to original URLs rather than break.
 

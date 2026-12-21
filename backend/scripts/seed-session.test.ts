@@ -40,37 +40,61 @@ describe('convexEnvTargetArgs', () => {
 
 describe('resolveSeedEnvTarget', () => {
   const stagingUrl = 'https://bright-swordfish-194.convex.cloud';
+  const stagingCustomUrl = 'https://data.dev.community.braket.gay';
   const allowedRemoteDeployments = ['bright-swordfish-194'] as const;
 
-  it('accepts a matching current dev deployment key', () => {
-    expect(
+  it.each([stagingUrl, stagingCustomUrl])(
+    'accepts a matching dev key for %s',
+    (convexUrl) => {
+      expect(
+        resolveSeedEnvTarget({
+          convexUrl,
+          isLocal: false,
+          deployKey: 'dev:bright-swordfish-194|not-a-real-token',
+          allowedRemoteDeployments,
+        }),
+      ).toEqual({kind: 'remote', deployment: 'bright-swordfish-194'});
+    },
+  );
+
+  it.each([
+    'https://data.community.braket.gay',
+    'https://api.dev.community.braket.gay',
+    'https://data.dev.community.braket.gay.example.com',
+    'http://data.dev.community.braket.gay',
+    'https://data.dev.community.braket.gay/unexpected',
+  ])('rejects %s even with the staging key', (convexUrl) => {
+    expect(() =>
       resolveSeedEnvTarget({
-        convexUrl: stagingUrl,
+        convexUrl,
         isLocal: false,
         deployKey: 'dev:bright-swordfish-194|not-a-real-token',
         allowedRemoteDeployments,
       }),
-    ).toEqual({kind: 'remote', deployment: 'bright-swordfish-194'});
+    ).toThrow('not a recognized Convex cloud deployment');
   });
 
-  it('rejects a deployment key for a different deployment without exposing its token', () => {
-    const secretToken = 'do-not-print-this-token';
-    let message = '';
+  it.each([stagingUrl, stagingCustomUrl])(
+    'rejects a mismatched key for %s without exposing its token',
+    (convexUrl) => {
+      const secretToken = 'do-not-print-this-token';
+      let message = '';
 
-    try {
-      resolveSeedEnvTarget({
-        convexUrl: stagingUrl,
-        isLocal: false,
-        deployKey: `dev:wrong-deployment-123|${secretToken}`,
-        allowedRemoteDeployments,
-      });
-    } catch (error: unknown) {
-      message = error instanceof Error ? error.message : String(error);
-    }
+      try {
+        resolveSeedEnvTarget({
+          convexUrl,
+          isLocal: false,
+          deployKey: `dev:wrong-deployment-123|${secretToken}`,
+          allowedRemoteDeployments,
+        });
+      } catch (error: unknown) {
+        message = error instanceof Error ? error.message : String(error);
+      }
 
-    expect(message).toContain('does not match target URL deployment');
-    expect(message).not.toContain(secretToken);
-  });
+      expect(message).toContain('does not match target URL deployment');
+      expect(message).not.toContain(secretToken);
+    },
+  );
 
   it('rejects production and preview deployment keys', () => {
     for (const deployKey of [

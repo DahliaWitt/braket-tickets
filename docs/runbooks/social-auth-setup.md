@@ -14,13 +14,19 @@ This guide is for engineers who create or rotate Google and Discord OAuth creden
 
 Use these base URLs when you configure provider callbacks:
 
-| Environment | Callback base URL                                            |
-| ----------- | ------------------------------------------------------------ |
-| Production  | `https://modest-impala-722.convex.site/api/auth/callback`    |
-| Staging     | `https://bright-swordfish-194.convex.site/api/auth/callback` |
-| Local       | `http://127.0.0.1:3211/api/auth/callback`                    |
+| Environment                | Callback base URL                                            |
+| -------------------------- | ------------------------------------------------------------ |
+| Production (default host)  | `https://modest-impala-722.convex.site/api/auth/callback`    |
+| Production (custom domain) | `https://api.community.braket.gay/api/auth/callback`         |
+| Staging (default host)     | `https://bright-swordfish-194.convex.site/api/auth/callback` |
+| Staging (custom domain)    | `https://api.dev.community.braket.gay/api/auth/callback`     |
+| Local                      | `http://127.0.0.1:3211/api/auth/callback`                    |
 
 Append the provider name to the base URL, for example `/google` or `/discord`.
+
+Better Auth sends the provider whichever base URL matches the deployment's `CONVEX_SITE_URL` (`resolveAuthBaseUrl` in `backend/convex/lib/better_auth.ts`). Register both the default-host and custom-domain callbacks so sign-in works whichever host `CONVEX_SITE_URL` names.
+
+If Google Cloud Console rejects a custom-domain redirect URI, add `braket.gay` under **OAuth consent screen → Authorized domains**, then add the URI again.
 
 ## Set up Google sign-in
 
@@ -35,7 +41,9 @@ Before you start, confirm that you can access Google Cloud Console and create or
 
 ```text
 https://modest-impala-722.convex.site/api/auth/callback/google
+https://api.community.braket.gay/api/auth/callback/google
 https://bright-swordfish-194.convex.site/api/auth/callback/google
+https://api.dev.community.braket.gay/api/auth/callback/google
 http://127.0.0.1:3211/api/auth/callback/google
 http://localhost:3211/api/auth/callback/google
 ```
@@ -54,7 +62,9 @@ Before you start, confirm that you can access Discord Developer Portal and creat
 
 ```text
 https://modest-impala-722.convex.site/api/auth/callback/discord
+https://api.community.braket.gay/api/auth/callback/discord
 https://bright-swordfish-194.convex.site/api/auth/callback/discord
+https://api.dev.community.braket.gay/api/auth/callback/discord
 http://127.0.0.1:3211/api/auth/callback/discord
 http://localhost:3211/api/auth/callback/discord
 ```

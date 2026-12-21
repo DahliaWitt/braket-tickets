@@ -73,6 +73,8 @@ Single source of truth for deployment hostnames. Source: `doppler secrets get CO
 
 The `.convex.cloud` host serves the API and storage URLs (e.g., poster `posterUrl` strings). The `.convex.site` host serves HTTP actions (auth callbacks, marketing tracking endpoints). When configuring third-party integrations against a deployment, pick the variant that matches what the integration calls — see [Social Auth Setup](./social-auth-setup.md) for OAuth callback URLs and [Frontend & CDN](./frontend-cdn.md) for image transformation source allowlists.
 
+Each deployment also has a custom-domain pair under `community.braket.gay` (`data.` for the API, `api.` for HTTP actions), listed in `shared/convex-custom-domains.ts`. The Convex dashboard overrides for `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` select the custom pair; the default hosts keep serving either way.
+
 ## Related Documentation
 
 - [Deployment Guide](../deployment.md) — how deployments work
