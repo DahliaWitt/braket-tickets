@@ -151,6 +151,7 @@ Common frontend-exposed variables:
 - `CONVEX_URL` — the build derives the HTTP-actions URL from it (`.convex.cloud` → `.convex.site`, or `data.` → `api.` on the `community.braket.gay` custom domains). The build rejects an invalid `CONVEX_URL`. For an unrecognized HTTPS host, set `CONVEX_SITE_URL` explicitly. `pnpm sync:env:*` also sets the deployment's `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` from it (`backend/scripts/canonical-urls.ts`).
 - `STRIPE_PUBLISHABLE_KEY`
 - `SENTRY_DSN`
+- `SENTRY_RELEASE`: set by the deploy workflows to the deployed commit's full SHA, not by Doppler. Read only for `preview` and `production` builds. See [Find the deploy behind an error](runbooks/observability.md#find-the-deploy-behind-an-error).
 
 ## Authentication Provider Variables (Convex Backend)
 
