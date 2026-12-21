@@ -160,6 +160,18 @@ function getBuildMeta(env: NodeJS.ProcessEnv): AppEnvironment['build'] {
   };
 }
 
+/**
+ * Reads SENTRY_RELEASE for the deployed builds (preview and production). The
+ * deploy workflows set it to the deployed commit's full SHA. Returns an empty
+ * object when unset so the runtime config has no `sentryRelease` key at all.
+ */
+function getSentryRelease(
+  env: NodeJS.ProcessEnv,
+): Pick<AppEnvironment, 'sentryRelease'> {
+  const release = getEnv(env, 'SENTRY_RELEASE').trim();
+  return release === '' ? {} : {sentryRelease: release};
+}
+
 export function createFrontendRuntimeConfig(
   mode: FrontendRuntimeMode,
   env: NodeJS.ProcessEnv = process.env,
@@ -216,6 +228,7 @@ export function createFrontendRuntimeConfig(
         },
         sentryDsn,
         sentryEnvironment: 'preview',
+        ...getSentryRelease(env),
         enableSentry: sentryDsn !== '',
         enableSentryReplay: sentryDsn !== '',
         sentryReplaySessionSampleRate: sentryDsn !== '' ? 0.05 : 0,
@@ -238,6 +251,7 @@ export function createFrontendRuntimeConfig(
         },
         sentryDsn,
         sentryEnvironment: 'production',
+        ...getSentryRelease(env),
         enableSentry: sentryDsn !== '',
         enableSentryReplay: sentryDsn !== '',
         sentryReplaySessionSampleRate: sentryDsn !== '' ? 0.05 : 0,

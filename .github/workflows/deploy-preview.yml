@@ -269,7 +269,13 @@ jobs:
 
       - name: Build frontend (preview)
         working-directory: ./frontend
-        run: pnpm build:preview
+        # SENTRY_RELEASE is the checked-out commit, so Sentry ties frontend
+        # events to this deploy. GITHUB_SHA is not usable: on workflow_run
+        # it is the default branch head, not the deployed ref.
+        run: |
+          SENTRY_RELEASE="$(git rev-parse HEAD)"
+          export SENTRY_RELEASE
+          pnpm build:preview
         env:
           CONVEX_URL: ${{ secrets.CONVEX_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}

@@ -22,6 +22,7 @@ export type SentryRuntimeConfig = Pick<
   | 'sentryDsn'
   | 'enableSentryReplay'
   | 'sentryEnvironment'
+  | 'sentryRelease'
   | 'sentryReplaySessionSampleRate'
   | 'sentryReplayOnErrorSampleRate'
 >;
@@ -78,6 +79,9 @@ export async function initializeSentry(
     Sentry.init({
       dsn: config.sentryDsn,
       environment: config.sentryEnvironment,
+      // The deployed commit SHA, so an error spike can be tied to one deploy.
+      // Undefined outside deploys.
+      release: config.sentryRelease,
       tunnel: '/monitor',
       ignoreErrors: [...INJECTED_SCRIPT_ERRORS],
       integrations: [Sentry.browserTracingIntegration()],
