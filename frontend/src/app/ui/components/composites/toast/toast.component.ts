@@ -20,8 +20,6 @@ import {NgxSonnerToaster, toast} from 'ngx-sonner';
 import {BraDialogDocumentInertManager} from '../dialog-core/dialog-document-inert-manager';
 import {toastVariants, type BraToastVariants} from './toast.variants';
 
-import {mergeClasses} from '@ui/utils/merge-classes';
-
 @Component({
   selector: 'bra-toast, bra-toaster',
   imports: [NgxSonnerToaster],
@@ -120,10 +118,6 @@ export class BraToastComponent {
   }
 
   protected readonly classes = computed(() =>
-    mergeClasses(
-      'toaster group',
-      toastVariants({variant: this.variant()}),
-      this.class(),
-    ),
+    toastVariants({variant: this.variant(), class: this.class()}),
   );
 }
