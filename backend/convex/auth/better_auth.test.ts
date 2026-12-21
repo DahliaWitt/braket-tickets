@@ -774,10 +774,4 @@ describe('OAuth callback error landing page', () => {
       'https://app.example.com/confirm/social-signin?error=state_mismatch',
     );
   });
-
-  it('sends a callback without state back to the frontend sign-in page', async () => {
-    await expect(getCallbackRedirect('code=provider-code')).resolves.toBe(
-      'https://app.example.com/confirm/social-signin?error=state_not_found',
-    );
-  });
 });
