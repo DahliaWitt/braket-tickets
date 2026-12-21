@@ -69,6 +69,7 @@ export {
   canPurchaseEvent,
   canPurchaseEventForUser,
   canPurchaseTicketTier,
+  canPurchaseTicketTierForUser,
   isOpenAccess,
   requireEventPurchase,
   resolvePurchaseAccessForUser,
