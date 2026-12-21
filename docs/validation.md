@@ -118,8 +118,8 @@ with the same hash, it replays the stored log instead of running again.
 - **Mostly pass/fail and logs.** Most tasks cache only their result and log.
   Three CI tasks also cache a small report (see [CI tasks](#ci-tasks)). No
   task caches the app bundle, so a cache hit never restores `dist/browser`.
-- **Packages.** `frontend`, `backend`, `shared` (`@braket/shared`), `ops`
-  (`@braket/ops`) and `scripts` (`@braket/scripts`) are workspace packages.
+- **Packages.** `frontend`, `backend`, `shared` (`@braket/shared`) and
+  `scripts` (`@braket/scripts`) are workspace packages.
   Their `package.json` dependencies record which packages read which. The
   frontend reads `backend` only through `backend/convex/_generated`.
 - **Strict env.** A task sees only the env vars `turbo.json` declares for it,

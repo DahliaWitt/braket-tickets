@@ -8,10 +8,11 @@ access: public
 
 # Observability Incidents
 
-This runbook is for engineers who troubleshoot monitoring, logging, backups, and error collection. It assumes access to the NAS host and Sentry. Use it when Convex logs stop forwarding, alerts stop arriving, backups stop running, or frontend error reporting disappears.
+This runbook is for engineers who troubleshoot error reporting and backups. It assumes access to Sentry, the Convex dashboard, and the NAS host. Use it when backend errors stop reaching Sentry, backups stop running, or frontend error reporting disappears.
 
 Source of truth:
 
+- [Convex exception reporting](https://docs.convex.dev/production/integrations/exception-reporting) (configured in the Convex dashboard, not in this repo)
 - `ops/docker-compose.yml`
 - `frontend/scripts/runtime-config.ts`
 - `frontend/public/_headers`
@@ -19,62 +20,51 @@ Source of truth:
 
 Jump to:
 
-- [Restore the log forwarder](#restore-the-log-forwarder)
+- [Backend error reporting](#backend-error-reporting)
 - [Restore backups](#restore-backups)
 - [Investigate Convex alerts in Axiom](#investigate-convex-alerts-in-axiom)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
 - [Replay QA checklist](#replay-qa-checklist)
 
-## Restore the log forwarder
+## Backend error reporting
 
-**Symptom:** Sentry stops receiving forwarded Convex logs even though users report backend failures.
+Convex reports backend errors to Sentry itself, through its built-in exception reporting. Nothing in this repo runs, deploys or configures it: the Sentry DSN and the extra tag are set per deployment in the Convex dashboard under Deployment Settings → Integrations → Sentry. Convex offers exception reporting only on the Pro plan.
 
-The `convex-log-forwarder` Docker service streams Convex logs to the provider selected by `CONVEX_LOG_SINK`. Supported values are `sentry` and `none`; compose defaults to `none` when no sink is set. The profile service reads `CONVEX_DEV_LOG_SINK` for preview/dev and maps it to runtime sink config in the same container.
+| Convex deployment                | Sentry project      | `environment` tag |
+| -------------------------------- | ------------------- | ----------------- |
+| `modest-impala-722` (production) | `community`         | `prod`            |
+| `bright-swordfish-194` (staging) | `community-preview` | `dev`             |
 
-Before delivery, the forwarder sanitizes the log message, raw Convex line, and structured Convex payload with `shared/log-sanitizer.mjs`. This is defense-in-depth for runtime or third-party log lines that bypass the backend `logger` wrapper.
+Convex adds these tags to every event:
 
-Set `CONVEX_LOG_SINK=sentry` or `CONVEX_DEV_LOG_SINK=sentry` only when the matching Sentry DSN is configured. Use `none` to keep the forwarder connected without sending events to Sentry.
+- `func`: the function that threw, for example `orders/core:open`
+- `func_type`: `query`, `mutation`, `action` or `http_action`
+- `func_runtime`: `default` or `node`
+- `request_id`: the Convex request id. Search the Convex dashboard logs for it to see the log lines from the same request.
+- `server_name`: the deployment name
+- `environment`: see the table above
+- `service`: `convex-backend`, a static tag added in the integration settings
 
-### Check the forwarder
+For a signed-in caller, the Sentry user id is the caller's Convex `tokenIdentifier`. For a signed-out caller, Convex sets the caller's IP address as the Sentry user.
 
-```bash
-# Check container status
-docker ps | grep convex-log-forwarder
+### What is reported
 
-# Check logs for errors
-docker logs convex-log-forwarder --tail 50
+Only errors thrown out of a Convex function are reported. That includes expected application errors thrown with `throwAppError` (for example `UNAUTHENTICATED`), which arrive at level `error` like any other exception. Grouping and alert rules are configured in Sentry.
 
-# Check if the process is connected to Convex
-docker logs convex-log-forwarder 2>&1 | grep -i "connect\|error\|disconnect"
-```
+Convex streams console logs to [Axiom](#investigate-convex-alerts-in-axiom). When a function logs an error and continues, look in Axiom or the Convex dashboard. Sentry receives an exception only if the function throws.
 
-### Match the failure to the cause
+### Backend errors are missing from Sentry
 
-| Cause                     | Fix                                                                                                                                                                           |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing Sentry DSN        | Set `SENTRY_DSN` in the target Doppler config when the selected sink is `sentry`                                                                                              |
-| Sink misconfigured        | Confirm `CONVEX_LOG_SINK` / `CONVEX_DEV_LOG_SINK` is one of `sentry` or `none`                                                                                                |
-| Forwarding paused         | Set `CONVEX_LOG_SINK=sentry` and rerun production deploy, or set `CONVEX_DEV_LOG_SINK=sentry` and rerun preview deploy                                                        |
-| Container crashed         | `docker compose -f ops/docker-compose.yml up -d convex-log-forwarder` (prod) or `docker compose -f ops/docker-compose.yml up -d convex-log-forwarder-dev` (dev-observability) |
-| Convex deploy key expired | Rotate `CONVEX_DEPLOY_KEY` and restart the service                                                                                                                            |
-| Network connectivity      | Check the NAS can reach Convex and your chosen sink endpoint                                                                                                                  |
+**Symptom:** Users report backend failures, or the Convex dashboard logs show failed functions, but Sentry shows no matching issue.
 
-### Restart the forwarder
-
-```bash
-# Restart the production forwarder
-docker compose -f ops/docker-compose.yml restart convex-log-forwarder
-
-# Restart the preview/dev forwarder
-docker compose -f ops/docker-compose.yml restart convex-log-forwarder-dev
-
-# If it keeps crashing, check the full logs:
-docker logs convex-log-forwarder --since 1h
-
-# Verify the next reproduced backend error reaches the configured sink
-```
-
-The forwarder keeps a 5000-entry in-memory dedup cache. A restart clears that cache, so the configured sink can receive a short spike of repeated errors after the service comes back.
+| Cause                                     | Fix                                                                                                                                                                                 |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The failure was logged, not thrown        | Expected. Read the line in the Convex dashboard logs. See [What is reported](#what-is-reported)                                                                                     |
+| Event not there yet                       | Convex can take a minute or two to deliver an exception to Sentry                                                                                                                   |
+| Looking in the wrong Sentry project       | Match the deployment to its project in the table above, then filter by `service:convex-backend`                                                                                     |
+| Integration removed or DSN wrong          | In the Convex dashboard, open the deployment's Settings → Integrations → Sentry and compare the DSN with the Sentry project's Client Keys page. Each deployment has its own setting |
+| Convex team no longer on the Pro plan     | Exception reporting is a Pro feature. Check the team's plan in the Convex dashboard                                                                                                 |
+| Sentry quota exceeded or key rate-limited | Check Sentry billing and quota, and the project's Client Keys page for rate limits or a disabled key                                                                                |
 
 ---
 

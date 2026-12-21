@@ -12,9 +12,7 @@ RUN npm install --global "convex@$(node -p 'const d=require("/app/package.json")
 # Create non-root user for runtime
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY convex.json /app/convex.json
-COPY ops/convex-log-forwarder.mjs /app/scripts/convex-log-forwarder.mjs
 COPY ops/convex-backup.sh /app/scripts/convex-backup.sh
-COPY shared/log-sanitizer.mjs /app/shared/log-sanitizer.mjs
 
 RUN chmod +x /app/scripts/convex-backup.sh && \
     chown -R appuser:appgroup /app
