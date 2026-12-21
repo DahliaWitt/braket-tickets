@@ -2436,6 +2436,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     let adminUserId = 'admin-1';
     let failAccess = false;
     let hasAccess = true;
+    let heldContext: (() => void)[] | null = null;
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
     const sessionUserId = signal<string | null>('user-1');
@@ -2465,14 +2466,16 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
               api.communities.admins.getMyAdminContext,
             )
           ) {
-            emitAsync(() => {
+            const emit = () => {
               if (failAccess) onError(new Error('offline'));
               else
                 onData({
                   userId: adminUserId,
                   communityIds: hasAccess ? [communityId] : [],
                 });
-            });
+            };
+            if (heldContext) heldContext.push(emit);
+            else emitAsync(emit);
             return track('getMyAdminContext');
           }
           if (
@@ -2591,6 +2594,14 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       revokeAccess: () => {
         hasAccess = false;
       },
+      holdContext: () => {
+        heldContext = [];
+      },
+      releaseContext: () => {
+        const pending = heldContext ?? [];
+        heldContext = null;
+        pending.forEach((emit) => emit());
+      },
       getAdminBySlugOrId,
       pin: (community: string) =>
         queryParamMap$.next(convertToParamMap({community})),
@@ -2678,6 +2689,14 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     await fixture.whenStable();
     pin('latest');
     await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    fixture.componentRef.setInput('tab', 'events');
+    await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
     expect(getAdminBySlugOrId).not.toHaveBeenCalled();
     getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
     convexAuthReady.set(true);
@@ -2685,6 +2704,35 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(getAdminBySlugOrId).toHaveBeenCalledExactlyOnceWith('latest');
     expect(await harness.getCommunitiesLoadError()).toBeNull();
     expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+  });
+
+  it('keeps the pinned community in tab links when the lookup resolves before the admin context', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      holdContext,
+      releaseContext,
+      ctx,
+    } = await setupAuthGate();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    pin('latest');
+    await fixture.whenStable();
+    holdContext();
+    getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId).toHaveBeenCalledExactlyOnceWith('latest');
+    expect(ctx.isLoaded()).toBe(false);
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    releaseContext();
+    await fixture.whenStable();
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+    expect(fixture.componentInstance.tabQueryParams()).not.toBeNull();
   });
 
   it('discards a stale lookup failure and checks the same pinned URL again after reconnection', async () => {
@@ -2714,6 +2762,34 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(getAdminBySlugOrId.mock.calls).toEqual([['same'], ['same']]);
     expect(await harness.getCommunitiesLoadError()).toBeNull();
     expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it('drops the dirty guard on confirmed revocation even when the pinned lookup fails', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      revokeAccess,
+      ctx,
+      harness,
+    } = await setupAuthGate('settings');
+    await (await settings()).setProfileName('Private draft');
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+    pin('test');
+    revokeAccess();
+    getAdminBySlugOrId.mockRejectedValue(new Error('Lookup failed'));
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(ctx.isLoaded()).toBe(true);
+    expect(ctx.communities()).toEqual([]);
+    expect(await harness.getCommunitiesLoadError()).toContain(
+      'UNABLE TO LOAD COMMUNITIES',
+    );
+    expect(fixture.componentInstance.isDirty()).toBe(false);
   });
 
   it.each(['restored', 'revoked'])(
