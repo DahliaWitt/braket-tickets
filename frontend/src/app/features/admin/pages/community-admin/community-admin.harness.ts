@@ -440,6 +440,13 @@ export class CommunityAdminHarness extends ComponentHarness {
     return (await this.getLoadingStateEl()) !== null;
   }
 
+  async retryCommunityLoad(): Promise<void> {
+    const button = await this.locatorFor(
+      '[data-testid="retry-community-load"]',
+    )();
+    await button.click();
+  }
+
   /** Returns the text content of the communities load error card, or null if not visible. */
   async getCommunitiesLoadError(): Promise<string | null> {
     const el = await this.getCommunitiesLoadErrorEl();

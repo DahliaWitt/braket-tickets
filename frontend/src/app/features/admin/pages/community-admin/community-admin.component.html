@@ -26,7 +26,7 @@
 
     <!-- Community identity: logo + name + status -->
     <div class="flex min-w-0 items-center gap-5">
-      @if (communityCtx.isLoading() || isResolvingCommunityParam()) {
+      @if (showLoading()) {
         <div class="flex items-center gap-4">
           <z-skeleton class="h-10 w-48 rounded sm:h-12 sm:w-64" />
           <z-skeleton class="h-5 w-20 rounded" />
@@ -108,7 +108,7 @@
 
   <!-- CREATE LINK button moved inline with info alert inside the magic-links tab -->
 
-  @if (communityCtx.isLoading() || isResolvingCommunityParam()) {
+  @if (showLoading()) {
     <!-- Loading State -->
     <div
       data-testid="loading-state"
@@ -152,9 +152,20 @@
         UNABLE TO LOAD COMMUNITIES
       </p>
       <p class="max-w-md text-center text-muted-foreground">
-        We couldn't load your communities right now. Refresh the page to try
-        again.
+        @if (communityCtx.authFailed()) {
+          We couldn't verify your session. Try again to reconnect.
+        } @else {
+          We couldn't load your communities right now.
+        }
       </p>
+      <button
+        type="button"
+        z-button
+        data-testid="retry-community-load"
+        (click)="retryCommunityLoad()"
+      >
+        Try again
+      </button>
     </div>
   } @else if (unresolvedCommunitySlug()) {
     <!-- Unresolved community slug error card -->
@@ -244,9 +255,6 @@
         <app-audit-log-table
           [organizerId]="communityCtx.selectedCommunityId() ?? undefined"
         />
-      }
-      @case ('settings') {
-        <app-community-admin-settings />
       }
       @case ('shared-vetting') {
         <app-shared-vetting-table
@@ -1163,5 +1171,8 @@
         }
       }
     }
+  }
+  @for (view of settingsViews(); track view) {
+    <app-community-admin-settings [suspended]="settingsSuspended()" />
   }
 </app-dashboard-shell>

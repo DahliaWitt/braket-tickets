@@ -1,10 +1,11 @@
-import {ChangeDetectionStrategy, Component} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {describe, it, expect, vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {CommunityContextService} from './community-context.service';
 import type {Id} from '@convex/_generated/dataModel';
 import {type MockConvexClient} from '../../../../testing/mock-types';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 
 // Host component to satisfy injectConvexQuery's injection context requirement.
 // The service is provided at this component level (not root) to mirror the
@@ -58,7 +59,7 @@ function createConvexMock(
           if (options?.error) {
             onError?.(options.error);
           } else {
-            onData(communities);
+            onData({userId: 'user-1', communityIds: communities});
           }
         }
         return () => void 0;
@@ -67,7 +68,8 @@ function createConvexMock(
 
   return {
     onUpdate,
-    emitCommunities: (next: Id<'organizers'>[]) => latestOnData?.(next),
+    emitCommunities: (next: Id<'organizers'>[]) =>
+      latestOnData?.({userId: 'user-1', communityIds: next}),
     emitError: (err: Error) => latestOnError?.(err),
     onPaginatedUpdate_experimental: vi.fn(),
     localQueryResult: vi.fn().mockReturnValue(undefined),
@@ -114,7 +116,11 @@ describe('CommunityContextService', () => {
 
   function setup(
     communities: Id<'organizers'>[] = [],
-    options?: {defer?: boolean; error?: Error},
+    options?: {
+      defer?: boolean;
+      error?: Error;
+      convexAuthReady?: ReturnType<typeof signal<boolean>>;
+    },
   ) {
     const convexMock = createConvexMock(communities, options);
 
@@ -123,6 +129,9 @@ describe('CommunityContextService', () => {
       providers: [
         CommunityContextService,
         {provide: CONVEX, useValue: convexMock as unknown as MockConvexClient},
+        ...(options?.convexAuthReady
+          ? [{provide: CONVEX_AUTH_READY, useValue: options.convexAuthReady}]
+          : []),
       ],
     });
 
@@ -194,7 +203,7 @@ describe('CommunityContextService', () => {
       expect(service.isAdminOverride()).toBe(false);
     });
 
-    it('returns null while listMyCommunities is still loading, then honors an explicit selection once loaded', () => {
+    it('returns null while getMyAdminContext is still loading, then honors an explicit selection once loaded', () => {
       const {convexMock} = setup([], {defer: true});
       service.selectCommunity(communityB);
       expect(service.isLoading()).toBe(true);
@@ -242,7 +251,7 @@ describe('CommunityContextService', () => {
       expect(freshService.selectedCommunityId()).toBeNull();
     });
 
-    it('exposes hasError and returns null selectedCommunityId when listMyCommunities fails before loading', () => {
+    it('exposes hasError and returns null selectedCommunityId when getMyAdminContext fails before loading', () => {
       setup([], {error: new Error('network failed')});
       service.selectCommunity(communityA);
       expect(service.hasError()).toBe(true);
@@ -250,7 +259,7 @@ describe('CommunityContextService', () => {
       expect(service.selectedCommunityId()).toBeNull();
     });
 
-    it('keeps the last loaded community list and avoids hasError on a transient error after initial load', () => {
+    it('withholds cached access and identity on an error until the next successful response', () => {
       const {convexMock} = setup([communityA, communityB]);
       service.selectCommunity(communityB);
       expect(service.selectedCommunityId()).toBe(communityB);
@@ -258,8 +267,64 @@ describe('CommunityContextService', () => {
       convexMock.emitError(new Error('transient reconnect blip'));
       TestBed.tick();
 
-      expect(service.isLoaded()).toBe(true);
+      expect(service.isLoaded()).toBe(false);
+      expect(service.hasError()).toBe(true);
+      expect(service.adminUserId()).toBeNull();
+      expect(service.selectedCommunityId()).toBeNull();
+      convexMock.emitCommunities([communityA, communityB]);
+      TestBed.tick();
+      expect(service.adminUserId()).toBe('user-1');
+      expect(service.selectedCommunityId()).toBe(communityB);
+    });
+  });
+
+  describe('Convex auth gate', () => {
+    it('does not subscribe to getMyAdminContext until Convex confirms auth, and stays loading', () => {
+      const convexAuthReady = signal(false);
+      const {convexMock} = setup([communityA], {convexAuthReady});
+
+      expect(convexMock.onUpdate).not.toHaveBeenCalled();
+      expect(service.isLoading()).toBe(true);
       expect(service.hasError()).toBe(false);
+      expect(service.selectedCommunityId()).toBeNull();
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+
+      expect(convexMock.onUpdate).toHaveBeenCalledTimes(1);
+      expect(service.isLoading()).toBe(false);
+      expect(service.selectedCommunityId()).toBe(communityA);
+    });
+
+    it('drops the selection and unsubscribes when Convex auth is lost, then restores the explicit selection', () => {
+      const convexAuthReady = signal(false);
+      const {convexMock} = setup([], {convexAuthReady});
+      const unsubscribe = vi.fn();
+      convexMock.onUpdate.mockImplementation(
+        (_q: unknown, _args: unknown, onData: (v: unknown) => void) => {
+          onData({userId: 'user-1', communityIds: [communityA, communityB]});
+          return unsubscribe;
+        },
+      );
+      convexAuthReady.set(true);
+      TestBed.tick();
+      service.selectCommunity(communityB);
+      expect(service.selectedCommunityId()).toBe(communityB);
+
+      convexAuthReady.set(false);
+      // Null before the query effect runs, so downstream args skip in the
+      // same pass that drops auth.
+      expect(service.selectedCommunityId()).toBeNull();
+      TestBed.tick();
+
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(service.isLoading()).toBe(true);
+      expect(service.communities()).toEqual([]);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+
+      expect(convexMock.onUpdate).toHaveBeenCalledTimes(2);
       expect(service.selectedCommunityId()).toBe(communityB);
     });
   });
