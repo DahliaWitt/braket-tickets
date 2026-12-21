@@ -56,6 +56,11 @@ cd "$PROJECT_ROOT"
 export TURBO_TELEMETRY_DISABLED=1
 export TURBO_NO_UPDATE_NOTIFIER=1
 
+# Local validation builds need a URL even when no deployment is configured.
+if [[ -z "${CI:-}" && -z "${CONVEX_URL:-}" && -z "${PROD_CONVEX_URL:-}" ]]; then
+  export PROD_CONVEX_URL=https://placeholder.convex.cloud
+fi
+
 get_timeout_cmd() {
   if command_exists timeout; then
     echo "timeout"
