@@ -20,21 +20,10 @@ describe('extractPaymentErrorMessage', () => {
     );
   });
 
-  it('distinguishes the ticket limit from a hold elsewhere or a generic checkout failure', () => {
-    const limit = extractPaymentErrorMessage(
+  it('maps every known payment code to its friendly copy, never the raw message or code', () => {
+    const ticketLimit = extractPaymentErrorMessage(
       new ConvexError({code: 'TICKET_LIMIT_EXCEEDED'}),
     );
-    expect(limit).not.toBe(
-      extractPaymentErrorMessage(
-        new ConvexError({code: 'HELD_IN_OTHER_CHECKOUT'}),
-      ),
-    );
-    expect(limit).not.toBe(
-      extractPaymentErrorMessage(new ConvexError({code: 'INVALID_STATE'})),
-    );
-  });
-
-  it('maps every known payment code to its friendly copy, never the raw message or code', () => {
     for (const code of PAYMENT_ERROR_CODES) {
       const err = new ConvexError({
         code,
@@ -47,6 +36,9 @@ describe('extractPaymentErrorMessage', () => {
       expect(resolved).not.toBe(code);
       expect(resolved).not.toBe(GENERIC_FALLBACK);
       expect(resolved.length).toBeGreaterThan(0);
+      if (code === 'INVALID_STATE' || code === 'HELD_IN_OTHER_CHECKOUT') {
+        expect(resolved).not.toBe(ticketLimit);
+      }
     }
   });
 
