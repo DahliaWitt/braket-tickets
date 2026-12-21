@@ -84,7 +84,8 @@ export class BraDialogOptions<T, U> {
             <h4
               data-testid="z-title"
               [id]="titleId()"
-              class="text-lg leading-none font-semibold tracking-tight"
+              class="bra-dialog-title sm:pl-0"
+              [class.px-5]="config.zClosable !== false"
             >
               {{ config.zTitle }}
             </h4>
