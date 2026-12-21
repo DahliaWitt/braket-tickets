@@ -18,6 +18,7 @@ import {
 } from '../../../testing/mock-types';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 
@@ -83,7 +84,7 @@ describe('AuthService', () => {
   const scannerStaffLoadingSignal = signal(false);
 
   type TestSession = {
-    user: {email: string; name?: string; image?: string | null};
+    user: {id?: string; email: string; name?: string; image?: string | null};
     session?: {id?: string | null} | null;
   } | null;
   interface AuthServiceInternals {
@@ -402,6 +403,18 @@ describe('AuthService', () => {
   });
 
   describe('fetchAccessToken', () => {
+    it('restarts the Convex handshake without dropping the session owner', () => {
+      setSession({user: {id: 'user-1', email: 'test@example.com'}});
+      const version = service.reauthVersion();
+      service.error.set(new Error('Token fetch failed'));
+      service.retryConvexAuth();
+      expect(service.reauthVersion()).toBe(version + 1);
+      expect(service.error()).toBeUndefined();
+      expect(service.sessionUserId()).toBe('user-1');
+      setSession(null);
+      expect(service.sessionUserId()).toBeNull();
+    });
+
     it('retries transient Better Auth token fetch failures', async () => {
       setSession({user: {email: 'test@example.com', name: 'Test User'}});
       vi.mocked(authClient.convex.token)
@@ -1772,6 +1785,80 @@ describe('AuthService', () => {
       TestBed.tick();
       await Promise.resolve();
       expect(realService.isScannerStaff()).toBe(true);
+    });
+  });
+
+  describe('scannerStaffQuery Convex auth gate', () => {
+    it('subscribes to hasAnyAssignment only while Convex has accepted the token', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const scannerUnsubscribe = vi.fn();
+      let onUserData: ((value: unknown) => void) | undefined;
+      let scannerSubscribeCount = 0;
+      const userQueryName = getFunctionName(api.users.profile['current']);
+      const scannerQueryName = getFunctionName(
+        api.communities.scanners.hasAnyAssignment,
+      );
+
+      localConvexMock.onUpdate.mockImplementation(
+        (
+          queryRef: FunctionReference<'query'>,
+          _args: unknown,
+          onData: (value: unknown) => void,
+        ) => {
+          const name = getFunctionName(queryRef);
+          if (name === userQueryName) {
+            onUserData = onData;
+          } else if (name === scannerQueryName) {
+            scannerSubscribeCount += 1;
+            return scannerUnsubscribe;
+          }
+          return vi.fn();
+        },
+      );
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      const convexAuthReady = signal(false);
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: Router, useValue: routerSpy},
+          {provide: BraToastService, useValue: toastSpy},
+          {
+            provide: AUTH_CLIENT,
+            useValue: authClient as unknown as AuthClient,
+          },
+          {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
+        ],
+      });
+
+      const realService = TestBed.inject(AuthService);
+      const internals = realService as unknown as AuthServiceInternals;
+      internals.setSessionState?.({user: {email: 'u1@example.com'}});
+      TestBed.tick();
+      await Promise.resolve();
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
+      TestBed.tick();
+      await Promise.resolve();
+
+      // Better Auth session and synced user exist, but Convex has not
+      // confirmed the token yet.
+      expect(scannerSubscribeCount).toBe(0);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+      expect(scannerSubscribeCount).toBe(1);
+
+      // Convex drops auth while the session and user are still present.
+      convexAuthReady.set(false);
+      TestBed.tick();
+      expect(scannerUnsubscribe).toHaveBeenCalledTimes(1);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+      expect(scannerSubscribeCount).toBe(2);
     });
   });
 });

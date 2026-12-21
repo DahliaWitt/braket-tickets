@@ -1,7 +1,11 @@
-import {Injectable, computed, signal} from '@angular/core';
-import {injectQuery} from 'convex-angular';
+import {Injectable, computed, inject, signal} from '@angular/core';
+import {injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
+import {
+  CONVEX_AUTH_FAILED,
+  injectConvexAuthReady,
+} from '@/core/utils/convex-auth-ready';
 
 /**
  * Tracks which community the current user is administering.
@@ -10,40 +14,46 @@ import type {Id} from '@convex/_generated/dataModel';
  * shell instance owns its own community scope. Components inside the shell use
  * inject(CommunityContextService) to read and update selection.
  *
- * Reactive query: listMyCommunities — auto-updates when the backend changes.
+ * Reactive query: getMyAdminContext — auto-updates when the backend changes.
+ * It subscribes only while Convex has accepted the auth token, and
+ * `selectedCommunityId` is null otherwise, so every shell query keyed on the
+ * selection skips instead of running with no identity.
  * Auto-selection: if exactly one community exists, it is selected without user
  * interaction. If multiple exist, the first is pre-selected until the user
  * explicitly calls selectCommunity().
  */
 @Injectable()
 export class CommunityContextService {
-  /** Real-time query for all communities the authenticated user can administer. */
-  private readonly communitiesQuery = injectQuery(
-    api.communities.admins.listMyCommunities,
-    () => ({}),
+  private readonly convexAuthReady = injectConvexAuthReady();
+
+  readonly authFailed = inject(CONVEX_AUTH_FAILED);
+
+  /** Real-time query for the current user and their communities. */
+  private readonly contextQuery = injectQuery(
+    api.communities.admins.getMyAdminContext,
+    () => (this.convexAuthReady() ? {} : skipToken),
   );
 
-  /** All administerable community IDs, or empty array while loading. */
-  readonly communities = computed(() => this.communitiesQuery.data() ?? []);
-
-  /** True once `listMyCommunities` has produced a result (retained across transient errors). */
-  readonly isLoaded = computed(
-    () => this.communitiesQuery.data() !== undefined,
+  // A pending or failed subscription can still expose cached data. Only a
+  // successful result verifies both the caller and their current access.
+  private readonly context = computed(() =>
+    this.convexAuthReady() && this.contextQuery.status() === 'success'
+      ? this.contextQuery.data()
+      : undefined,
   );
-
-  /** True when `listMyCommunities` failed with no previously loaded data to fall back on. */
-  readonly hasError = computed(
-    () =>
-      this.communitiesQuery.status() === 'error' &&
-      this.communitiesQuery.data() === undefined,
+  readonly adminUserId = computed(() => this.context()?.userId ?? null);
+  readonly communities = computed(() => this.context()?.communityIds ?? []);
+  readonly isLoaded = computed(() => this.context() !== undefined);
+  readonly hasError = computed(() =>
+    this.convexAuthReady()
+      ? this.contextQuery.status() === 'error'
+      : this.authFailed(),
   );
+  readonly isLoading = computed(() => !this.isLoaded() && !this.hasError());
 
-  /** True while the initial query result has not yet arrived and has not errored. */
-  readonly isLoading = computed(
-    () =>
-      this.communitiesQuery.isLoading() ||
-      (!this.isLoaded() && !this.hasError()),
-  );
+  retry(): void {
+    this.contextQuery.refetch();
+  }
 
   /** True when the user administers more than one community (drives selector UI visibility). */
   readonly hasMultipleCommunities = computed(
@@ -58,9 +68,12 @@ export class CommunityContextService {
    *
    * Enforces the authorization invariant at the service boundary: only IDs
    * present in `communities()` (which already includes every organizer for
-   * platform admins via `listMyCommunities`) can become active. Returns null
-   * until `listMyCommunities` has loaded so child views never query an
-   * unverified or revoked organizer.
+   * platform admins via `getMyAdminContext`) can become active. Returns null
+   * until `getMyAdminContext` has loaded so child views never query an
+   * unverified or revoked organizer. Also null while Convex auth is not
+   * confirmed, so downstream queries skip in the same change-detection pass
+   * that drops auth instead of waiting for `getMyAdminContext` to clear.
+   * The explicit selection is kept and comes back once auth is confirmed.
    */
   readonly selectedCommunityId = computed<Id<'organizers'> | null>(() => {
     if (!this.isLoaded()) return null;
@@ -72,7 +85,7 @@ export class CommunityContextService {
 
   /**
    * Kept for backwards compatibility with components/mocks. Because
-   * `listMyCommunities` returns all organizers for platform admins and
+   * `getMyAdminContext` returns all organizers for platform admins and
    * `selectedCommunityId` enforces membership in that list, an unauthorized
    * selection can no longer enter override mode.
    */
