@@ -185,7 +185,9 @@ export default query({
 });
 ```
 
-[Convex log streams](https://docs.convex.dev/production/integrations/log-streams) can drop events under load. A silent monitor cannot prove that a payout succeeded. The direct stream bypasses the NAS sanitizer. Keep personal data and secrets out of log messages, including library output and exception text.
+[Convex log streams](https://docs.convex.dev/production/integrations/log-streams) can drop events under load. A silent monitor cannot prove that a payout succeeded.
+
+The direct stream sends console output straight to Axiom. [Better Auth](../../backend/convex/lib/better_auth.ts) routes warnings and errors through the [shared sanitizer](../../shared/log-sanitizer.mjs) before logging them. Other libraries can still write directly to the console. Keep personal data and secrets out of log messages and exception text.
 
 ## Restore frontend error reporting
 

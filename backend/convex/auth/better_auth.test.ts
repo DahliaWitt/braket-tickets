@@ -1,3 +1,4 @@
+import type {BetterAuthOptions} from 'better-auth';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
 import {buildFrontendCallbackUrl, resolveAuthBaseUrl} from '../lib/better_auth';
@@ -43,6 +44,40 @@ vi.mock('better-auth/api', () => ({
 vi.mock('better-auth/crypto', () => ({
   generateRandomString: () => 'mock-token',
 }));
+
+describe('Better Auth logging', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['warn', 'error'] as const)(
+    'redacts messages and details while preserving %s severity',
+    async (level) => {
+      vi.stubEnv('AUTH_BASE_URL', 'http://127.0.0.1:3210');
+      const {createAuth} =
+        await vi.importActual<typeof import('../lib/better_auth')>(
+          '../lib/better_auth',
+        );
+      createAuth({runAction: runActionMock} as never);
+      const config = betterAuthMock.mock.lastCall?.[0] as BetterAuthOptions;
+      const output = vi.spyOn(console, level).mockImplementation(() => {});
+
+      config.logger?.log?.(
+        level,
+        'Failed for user@example.com',
+        new Error('Contact admin@example.com'),
+        {token: 'private'},
+      );
+
+      expect(output).toHaveBeenCalledWith(
+        `[${level.toUpperCase()}][better-auth] Failed for [REDACTED]`,
+        expect.objectContaining({message: 'Contact [REDACTED]'}),
+        {token: '[REDACTED]'},
+      );
+    },
+  );
+});
 
 describe('auth password reset callback', () => {
   let originalIsTest: string | undefined;
