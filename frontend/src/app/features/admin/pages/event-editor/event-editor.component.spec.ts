@@ -1101,7 +1101,7 @@ describe('EventEditorComponent', () => {
       expect(sent.map((tier) => tier.id)).toEqual(['supporter', 'regular']);
     });
 
-    it('offers vetted members only once the event is public, and sends it', async () => {
+    it('offers vetted members only once the event is public, says who can buy, and sends it', async () => {
       const regular = await (await harness.getTicketTiersEditor()).getTier(0);
       expect(await regular.isVettedOnlyDisabled()).toBe(true);
 
@@ -1111,6 +1111,24 @@ describe('EventEditorComponent', () => {
       ).getTier(0);
       expect(await publicRegular.isVettedOnlyDisabled()).toBe(false);
       await publicRegular.setVettedOnly(true);
+      expect(await harness.getVisibilityHelperText('public')).toContain(
+        'Buy: anyone, but vetted-only tiers need vetting',
+      );
+
+      // Every tier vetted only, then the event goes private and back to
+      // public: "who can buy" says so without reopening tickets.
+      await (
+        await (await harness.getTicketTiersEditor()).getTier(1)
+      ).setVettedOnly(true);
+      await harness.selectVisibility('private');
+      await harness.selectVisibility('public');
+      expect(await harness.getVisibilityInfoText()).toContain(
+        'nobody else can buy a ticket',
+      );
+      expect(await harness.getVisibilityHelperText('public')).toContain(
+        'Buy: signed-in vetted users',
+      );
+      expect(await harness.getOpenSection()).toBe('access');
 
       await component.onSubmit('draft');
       await fixture.whenStable();
@@ -1127,6 +1145,7 @@ describe('EventEditorComponent', () => {
           name: 'Supporter',
           description: 'Pay more to support the event.',
           pricing: {kind: 'range', minCents: 2500},
+          visibility: 'public_viewable',
         },
       ]);
     });

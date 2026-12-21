@@ -782,6 +782,19 @@ export function unsellableTicketCount(
     : null;
 }
 
+/**
+ * How many tiers on sale only vetted members can buy. On a public event,
+ * `all` means nobody else can buy a ticket.
+ */
+export function vettedOnlyTierShare(
+  tiers: readonly Pick<TicketTierDraft, 'salesStopped' | 'vettedOnly'>[],
+): 'none' | 'some' | 'all' {
+  const onSale = tiers.filter((tier) => !tier.salesStopped);
+  const vettedOnly = onSale.filter((tier) => tier.vettedOnly).length;
+  if (vettedOnly === 0) return 'none';
+  return vettedOnly === onSale.length ? 'all' : 'some';
+}
+
 export const UNTITLED_TICKET_TIER_NAME = 'untitled tier';
 
 function previewCents(value: string): number {
