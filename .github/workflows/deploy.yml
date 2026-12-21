@@ -189,7 +189,6 @@ jobs:
       BRAKET_DEPLOY_ENV: production
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-      CONVEX_SITE_URL: ${{ secrets.CONVEX_SITE_URL }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
@@ -241,6 +240,10 @@ jobs:
 
       - name: Sync Convex environment
         working-directory: ./backend
+        env:
+          # Also sets the deployment's CONVEX_CLOUD_URL and CONVEX_SITE_URL to
+          # match (backend/scripts/canonical-urls.ts).
+          CONVEX_URL: ${{ secrets.CONVEX_URL }}
         run: pnpm sync:env:prod
 
       - name: Deploy to Convex

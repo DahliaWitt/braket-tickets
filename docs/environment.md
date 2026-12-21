@@ -158,7 +158,7 @@ Frontend values are resolved from `process.env` by `frontend/scripts/runtime-con
 
 Common frontend-exposed variables:
 
-- `CONVEX_URL` — the build derives the HTTP-actions URL from it (`.convex.cloud` → `.convex.site`, or `data.` → `api.` on the `community.braket.gay` custom domains). The build rejects an invalid `CONVEX_URL`. For an unrecognized HTTPS host, set `CONVEX_SITE_URL` explicitly.
+- `CONVEX_URL` — the build derives the HTTP-actions URL from it (`.convex.cloud` → `.convex.site`, or `data.` → `api.` on the `community.braket.gay` custom domains). The build rejects an invalid `CONVEX_URL`. For an unrecognized HTTPS host, set `CONVEX_SITE_URL` explicitly. `pnpm sync:env:*` also sets the deployment's `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` from it (`backend/scripts/canonical-urls.ts`).
 - `STRIPE_PUBLISHABLE_KEY`
 - `SENTRY_DSN`
 
@@ -168,7 +168,7 @@ Social OAuth providers require these backend variables:
 
 - **`AUTH_BASE_URL`**: root URL used for social callback handling
 - **`BETTER_AUTH_SECRET`**: Better Auth signing secret
-- **`CONVEX_SITE_URL`**: URL for Convex integration
+- **`CONVEX_SITE_URL`**: built-in Convex variable for the HTTP-actions host. Do not set it in Doppler: `pnpm sync:env:*` derives it from `CONVEX_URL`.
 - **`SITE_URL`**: canonical public origin for this deployment (e.g., `https://community.braket.gay`). Used by `backend/convex/lib/site_url.ts` to build all server-constructed frontend links: auth callbacks, email templates (magic links, invites, broadcasts, reminders, vetting), and Stripe Connect onboarding `return_url` / `refresh_url`. Required in every non-test Convex deployment — Convex actions that build redirect URLs throw when it is unset. Set alongside `AUTH_BASE_URL` when provisioning a new deployment.
 - **`TOKEN_DIGEST_SECRET`**: high-entropy Convex backend secret used only to HMAC app-owned bearer tokens before storing them in Convex. Required before deploying token digest hardening code to any non-test deployment. Generate independently per environment and keep it stable; digest-only tokens cannot be re-HMACed without the original raw token.
 - **`DISCORD_CLIENT_ID`**
