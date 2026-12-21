@@ -6,6 +6,7 @@ import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {toast} from 'ngx-sonner';
+import {BraAlertDialogComponentHarness} from '@ui/components/composites/alert-dialog/alert-dialog.component.harness';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -423,7 +424,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       expect(await harness.getRecipientBreakdownText()).toBeNull();
     });
 
-    it('shows confirmation dialog when totalCount >= 50 and trustLinkedCount > 0', async () => {
+    async function selectLargeAudience() {
       trustLinks = [
         {
           direction: 'outgoing',
@@ -435,83 +436,90 @@ describe('MarketingAnnouncementCardComponent', () => {
         },
       ];
       recipientCount = {
-        count: 55,
+        count: 50,
         cappedAt500: false,
         directCount: 40,
-        trustLinkedCount: 15,
-        totalCount: 55,
+        trustLinkedCount: 10,
+        totalCount: 50,
       };
 
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-
       await createComponent();
-      component.audienceScope.set('community_and_trusted');
-      await fixture.whenStable();
-      await component.queueNow();
+      await harness.clickCommunityAndTrustedRadio();
+      return TestbedHarnessEnvironment.documentRootLoader(fixture);
+    }
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        expect.stringContaining('55 people'),
+    it('queues once after confirmation even if the admin retries while waiting', async () => {
+      const loader = await selectLargeAudience();
+      const request = createDeferred<string>();
+      convexMock.mutation.mockReturnValue(request.promise);
+
+      const queued = component.queueNow();
+      await component.scheduleForLater();
+      const dialogs = await loader.getAllHarnesses(
+        BraAlertDialogComponentHarness,
       );
-      expect(convexMock.mutation).toHaveBeenCalled();
-    });
-
-    it('does not schedule when confirmation dialog is dismissed', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
-      recipientCount = {
-        count: 55,
-        cappedAt500: false,
-        directCount: 40,
-        trustLinkedCount: 15,
-        totalCount: 55,
-      };
-
-      vi.spyOn(window, 'confirm').mockReturnValue(false);
-
-      await createComponent();
-      component.audienceScope.set('community_and_trusted');
-      await fixture.whenStable();
-      await component.queueNow();
-
+      expect(dialogs).toHaveLength(1);
+      const [dialog] = dialogs;
+      const description = await dialog.getDescriptionText();
+      expect(description).toContain('50 people');
+      expect(description).toContain('40 from your community');
+      expect(description).toContain('10 via trusted communities');
       expect(convexMock.mutation).not.toHaveBeenCalled();
+
+      const confirmedAt = Date.now() + 30_000;
+      vi.spyOn(Date, 'now').mockReturnValue(confirmedAt);
+      await dialog.clickOk();
+      await component.queueNow();
+      request.resolve('record-1');
+      await queued;
+
+      expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+      expect(convexMock.mutation).toHaveBeenCalledWith(
+        api.marketing.emails.scheduleAnnouncement,
+        {
+          eventId: 'event1',
+          scheduledFor: confirmedAt + 61_000,
+          audienceScope: 'community_and_trusted',
+        },
+      );
     });
 
-    it('skips confirmation dialog when totalCount < 50', async () => {
-      trustLinks = [
-        {
-          direction: 'outgoing',
-          trustingOrganizerId: 'org-a',
-          trustedOrganizerId: 'org-b',
-          trustingOrganizerName: 'Org A',
-          trustedOrganizerName: 'Org B',
-          trustedMemberCount: 12,
-        },
-      ];
-      recipientCount = {
-        count: 10,
-        cappedAt500: false,
-        directCount: 8,
-        trustLinkedCount: 2,
-        totalCount: 10,
-      };
+    it('cancels without scheduling and allows another attempt', async () => {
+      const loader = await selectLargeAudience();
+      const pending = component.scheduleForLater();
+      const dialog = await loader.getHarness(BraAlertDialogComponentHarness);
+      await dialog.clickCancel();
+      await pending;
+      expect(convexMock.mutation).not.toHaveBeenCalled();
 
-      const confirmSpy = vi.spyOn(window, 'confirm');
-
-      await createComponent();
-      component.audienceScope.set('community_and_trusted');
+      component.audienceScope.set('community');
       await fixture.whenStable();
       await component.queueNow();
+      expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+    });
 
-      expect(confirmSpy).not.toHaveBeenCalled();
-      expect(convexMock.mutation).toHaveBeenCalled();
+    it('schedules the original time and audience after confirmation', async () => {
+      const loader = await selectLargeAudience();
+      const date = new Date(Date.now() + 86_400_000);
+      date.setHours(13, 30, 0, 0);
+      component.scheduledDate.set(date);
+      component.scheduledTime.set('13:30');
+      const pending = component.scheduleForLater();
+      const dialog = await loader.getHarness(BraAlertDialogComponentHarness);
+      component.scheduledTime.set('14:00');
+      component.audienceScope.set('community');
+      await dialog.clickOk();
+      await pending;
+
+      expect(convexMock.mutation).toHaveBeenCalledTimes(1);
+      expect(convexMock.mutation).toHaveBeenCalledWith(
+        api.marketing.emails.scheduleAnnouncement,
+        {
+          eventId: 'event1',
+          scheduledFor: date.getTime(),
+          audienceScope: 'community_and_trusted',
+        },
+      );
     });
   });
 });
