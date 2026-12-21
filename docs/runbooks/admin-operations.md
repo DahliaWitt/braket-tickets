@@ -97,6 +97,8 @@ The repo does not include a dedicated checked-in counter rebuild task. If `event
 
 ## Fix a roster mismatch
 
+Clear **Filter attendees** before comparing the Tickets and Guestlist counts. Both counts reflect the filter. On the scanner and event management pages, press Tab to focus the selected tab. Left and Right Arrow switch sections. Home and End select the first and last sections.
+
 The current roster and analytics entrypoints are:
 
 - `events/analytics.getEventCheckInSummary`
