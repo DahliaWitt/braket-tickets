@@ -34,7 +34,7 @@ import {toast} from 'ngx-sonner';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
-import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
+import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-conduct-link/code-of-conduct-link.component';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
 import {skipToken} from 'convex-angular';
@@ -48,6 +48,7 @@ import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {readInputChecked} from '@ui/utils/dom-event';
+import {generateId} from '@ui/utils/merge-classes';
 import {
   castSignalFormField,
   isSignalFormFieldInvalid,
@@ -159,6 +160,7 @@ const MAX_ANSWER_STRING_LENGTH = 10000;
   imports: [
     FormField,
     RouterLink,
+    BraCodeOfConductLinkComponent,
     ZardButtonComponent,
     ZardInputDirective,
     ZardSkeletonComponent,
@@ -174,7 +176,6 @@ export class VettingComponent {
   private router = inject(Router);
   private injector = inject(Injector);
   private destroyRef = inject(DestroyRef);
-  private dialogService = inject(BraDialogService);
 
   readonly MAX_ANSWER_STRING_LENGTH = MAX_ANSWER_STRING_LENGTH;
 
@@ -312,6 +313,7 @@ export class VettingComponent {
       safeResourceValue(this.questionsResource)?.unavailableMessage ??
       "This community isn't accepting applications right now.",
   );
+  protected readonly conductId = generateId('conduct');
   readonly codeOfConduct = computed(() =>
     normalizeCodeOfConduct(
       safeResourceValue(this.questionsResource)?.codeOfConduct,
@@ -371,20 +373,6 @@ export class VettingComponent {
       ? "We couldn't check your application status right now. Refresh and try again."
       : null;
   });
-
-  showCodeOfConduct(): void {
-    const content = this.codeOfConduct();
-    if (!content) return;
-
-    this.dialogService.create({
-      zTitle: 'Code of Conduct',
-      zContent: content,
-      zOkText: 'Close',
-      zCancelText: null,
-      zWidth: 'min(600px, calc(100vw - 2rem))',
-      zCustomClasses: 'max-h-[70vh] overflow-y-auto whitespace-pre-wrap',
-    });
-  }
 
   /**
    * The organizerId captured when questions were loaded - use this for submission,

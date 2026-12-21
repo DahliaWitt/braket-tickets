@@ -196,10 +196,10 @@ crons.interval(
  * webhook claims, open orders past their hold expiry, refund confirmations
  * that exhausted their retries, and a spike in email delivery failures.
  *
- * A run throws `[ops-health] invariant breach: <name>` when its invariant is
- * broken, and Convex's exception reporting sends that error to Sentry. Each
- * invariant has its own cron because a run can throw only once. A failed run
- * does not stop the schedule.
+ * A run logs `[ERROR][ops-health] invariant breach: <name>` when its
+ * invariant is broken. Convex streams the line to Axiom, which emails the
+ * alert. Each invariant has its own cron so one failing check cannot stop the
+ * others.
  *
  * @see convex/monitoring/ops_health.ts - checkOpsInvariant
  * @see convex/monitoring/_impl/invariants.ts - thresholds per invariant

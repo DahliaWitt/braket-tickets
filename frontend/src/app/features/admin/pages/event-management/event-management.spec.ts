@@ -1,5 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {parallel} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {By} from '@angular/platform-browser';
 import {ActivatedRoute, convertToParamMap} from '@angular/router';
@@ -22,6 +23,7 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '../../../../testing/mock-types';
+import {createDeferred} from '@/testing/deferred';
 import {logger} from '@/utils/logger';
 import {
   type EventManagementPurchases,
@@ -705,28 +707,32 @@ describe('EventManagement', () => {
     expect(errorAlertText).not.toContain('try refreshing');
   });
 
-  it('should default to analytics tab', async () => {
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('true');
-    expect(await harness.getActiveTabAttribute('buyers')).toBe('false');
-    expect(await harness.getActiveTabAttribute('guests')).toBe('false');
-    expect(await harness.getActiveTabAttribute('resale')).toBe('false');
-    expect(await harness.getActiveTabAttribute('email')).toBe('false');
+  it('links each section to its panel and opens only Analytics by default', async () => {
+    for (const tab of [
+      'analytics',
+      'buyers',
+      'guests',
+      'resale',
+      'email',
+    ] as const) {
+      const selected = tab === 'analytics';
+      expect(await harness.getTabState(tab)).toEqual({
+        controls: `panel-${tab}`,
+        selected: String(selected),
+        tabIndex: selected ? 0 : -1,
+        labelledBy: `tab-${tab}`,
+        panelIndex: 0,
+        hidden: !selected,
+      });
+    }
   });
 
-  it('should switch to buyers tab', async () => {
-    await harness.clickTab('buyers');
-    await fixture.whenStable();
-
-    expect(await harness.getActiveTabAttribute('buyers')).toBe('true');
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-  });
-
-  it('should switch to guests tab', async () => {
+  it('keeps Analytics mounted when switching sections', async () => {
     await harness.clickTab('guests');
-    await fixture.whenStable();
-
-    expect(await harness.getActiveTabAttribute('guests')).toBe('true');
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
+    expect((await harness.getTabState('analytics')).hidden).toBe(true);
+    expect(await harness.getAnalyticsTabHarness()).not.toBeNull();
+    await harness.clickTab('analytics');
+    expect((await harness.getTabState('analytics')).hidden).toBe(false);
   });
 
   it('should show count badges on buyers and guests tabs', async () => {
@@ -986,99 +992,9 @@ describe('EventManagement', () => {
     });
   });
 
-  describe('a11y: ARIA tab pattern', () => {
-    it('should set aria-controls on each tab', async () => {
-      expect(await harness.getTabAriaControls('analytics')).toBe(
-        'panel-analytics',
-      );
-      expect(await harness.getTabAriaControls('buyers')).toBe('panel-buyers');
-      expect(await harness.getTabAriaControls('guests')).toBe('panel-guests');
-      expect(await harness.getTabAriaControls('resale')).toBe('panel-resale');
-      expect(await harness.getTabAriaControls('email')).toBe('panel-email');
-    });
-
-    it('should set tabindex 0 on active tab and -1 on inactive tabs', async () => {
-      expect(await harness.getTabTabindex('analytics')).toBe('0');
-      expect(await harness.getTabTabindex('buyers')).toBe('-1');
-      expect(await harness.getTabTabindex('guests')).toBe('-1');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
-      expect(await harness.getTabTabindex('email')).toBe('-1');
-
-      await harness.clickTab('guests');
-      await fixture.whenStable();
-
-      expect(await harness.getTabTabindex('analytics')).toBe('-1');
-      expect(await harness.getTabTabindex('buyers')).toBe('-1');
-      expect(await harness.getTabTabindex('guests')).toBe('0');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
-      expect(await harness.getTabTabindex('email')).toBe('-1');
-    });
-
-    it('should link panel to tab via aria-labelledby and id', async () => {
-      const panel = await harness.getPanelAttributes('analytics');
-      expect(panel.id).toBe('panel-analytics');
-      expect(panel.labelledby).toBe('tab-analytics');
-      expect(panel.tabindex).toBe('0');
-    });
-
-    it('should update panel linkage when switching tabs', async () => {
-      await harness.clickTab('buyers');
-      await fixture.whenStable();
-
-      const panel = await harness.getPanelAttributes('buyers');
-      expect(panel.id).toBe('panel-buyers');
-      expect(panel.labelledby).toBe('tab-buyers');
-    });
-
-    it('should keep analytics panel in DOM but hidden when switching tabs', async () => {
-      // Analytics panel visible by default
-      const analyticsDefault = await harness.getPanelAttributes('analytics');
-      expect(analyticsDefault.hidden).toBeNull();
-
-      // Switch to buyers -- analytics should be hidden, not destroyed
-      await harness.clickTab('buyers');
-      await fixture.whenStable();
-
-      const analyticsHidden = await harness.getPanelAttributes('analytics');
-      expect(analyticsHidden.hidden).not.toBeNull();
-
-      // Switch back -- analytics should be visible again
-      await harness.clickTab('analytics');
-      await fixture.whenStable();
-
-      const analyticsVisible = await harness.getPanelAttributes('analytics');
-      expect(analyticsVisible.hidden).toBeNull();
-    });
-  });
-
   describe('resale tab', () => {
-    it('should switch to resale tab', async () => {
-      await harness.clickTab('resale');
-      await fixture.whenStable();
-
-      expect(await harness.getActiveTabAttribute('resale')).toBe('true');
-      expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-    });
-
     it('should not show resale badge when no active listings', async () => {
       expect(await harness.getResaleTabBadgeText()).toBeNull();
-    });
-
-    it('should show resale toggle as off by default', async () => {
-      await harness.clickTab('resale');
-      await fixture.whenStable();
-
-      expect(await harness.isResaleToggleChecked()).toBe(false);
-    });
-
-    it('should render resale panel with correct ARIA attributes', async () => {
-      await harness.clickTab('resale');
-      await fixture.whenStable();
-
-      const panel = await harness.getPanelAttributes('resale');
-      expect(panel.id).toBe('panel-resale');
-      expect(panel.labelledby).toBe('tab-resale');
-      expect(panel.tabindex).toBe('0');
     });
 
     it('should show empty state in queue when no listings', async () => {
@@ -1104,40 +1020,56 @@ describe('EventManagement', () => {
       expect(await harness.getResaleLostProcessingFeesText()).toBe('$0.00');
     });
 
-    it('should call toggleResaleEnabled when toggle is clicked', async () => {
+    it('keeps resale off after failure and tracks the retry across tab changes', async () => {
+      const update = adminEventsServiceMock.updateResaleSettings;
+      const save = createDeferred<void>();
+      const retry = createDeferred<void>();
+      update
+        .mockReturnValueOnce(save.promise)
+        .mockReturnValueOnce(retry.promise);
       await harness.clickTab('resale');
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      // Both clicks reach the handler before Angular disables the switch.
+      await parallel(() => [
+        harness.clickResaleToggle(),
+        harness.clickResaleToggle(),
+      ]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenNthCalledWith(1, 'event1', {
+        resaleEnabled: true,
+      });
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      save.reject(new Error('Save failed'));
       await fixture.whenStable();
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
       await harness.clickResaleToggle();
+      expect(update).toHaveBeenNthCalledWith(2, 'event1', {
+        resaleEnabled: true,
+      });
+      await harness.clickTab('analytics');
+      await harness.clickTab('resale');
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
-      expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
-        'event1',
-        {
-          resaleEnabled: true,
-        },
+      adminEventsServiceMock.getManagementSummary.mockResolvedValue(
+        summaryOf({
+          ...mockData,
+          event: {...mockData.event, resaleEnabled: true},
+        }),
       );
+      retry.resolve();
+      await fixture.whenStable();
+      expect(await harness.isResaleToggleChecked()).toBe(true);
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
     });
   });
 
   describe('email tab', () => {
-    it('should switch to email tab', async () => {
-      await harness.clickTab('email');
-      await fixture.whenStable();
-
-      expect(await harness.getActiveTabAttribute('email')).toBe('true');
-      expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-    });
-
-    it('should render email panel with correct ARIA attributes', async () => {
-      await harness.clickTab('email');
-      await fixture.whenStable();
-
-      const panel = await harness.getPanelAttributes('email');
-      expect(panel.id).toBe('panel-email');
-      expect(panel.labelledby).toBe('tab-email');
-      expect(panel.tabindex).toBe('0');
-    });
-
     it('should disable send when form is empty', async () => {
       await harness.clickTab('email');
       await fixture.whenStable();

@@ -22,6 +22,7 @@ import {
   type ExportDialogData,
 } from '../export-dialog/export-dialog.component';
 import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
+import type {BraStatusBadgeVariants} from '@ui/components/primitives/status-badge/status-badge.variants';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -67,6 +68,16 @@ export class EventManagementPurchasesPanelComponent {
 
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+
+  protected readonly ticketStatusVariants = {
+    valid: 'success',
+    used: 'muted',
+    refunded: 'destructive',
+    expired: 'warning',
+  } satisfies Record<
+    EventManagementPurchase['tickets'][number]['status'],
+    NonNullable<BraStatusBadgeVariants['status']>
+  >;
 
   readonly eventTitle = input.required<string>();
   readonly eventDate = input.required<string>();

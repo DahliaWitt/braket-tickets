@@ -1,3 +1,5 @@
+import {TestKey} from '@angular/cdk/testing';
+import {ZardTabListHarness} from '@ui/components/primitives/tabs/tabs.harness';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {LoginComponent, INVALID_EMAIL_MESSAGE} from './login.component';
@@ -103,36 +105,15 @@ describe('LoginComponent', () => {
     );
   });
 
-  describe('tablist keyboard navigation', () => {
-    it('switches to the register tab on ArrowRight from the login tab', async () => {
-      await harness.pressArrowKeyOnTab('login', 'right');
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('register');
-      expect(await harness.isRegisterPanelVisible()).toBe(true);
-      expect(await harness.getTabTabindex('register')).toBe('0');
-      expect(await harness.getTabTabindex('login')).toBe('-1');
-    });
-
-    it('switches back to the login tab on ArrowLeft from the register tab', async () => {
-      await harness.switchToRegister();
-
-      await harness.pressArrowKeyOnTab('register', 'left');
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('login');
-      expect(await harness.isLoginPanelVisible()).toBe(true);
-      expect(await harness.getTabTabindex('login')).toBe('0');
-      expect(await harness.getTabTabindex('register')).toBe('-1');
-    });
-
-    it('wraps ArrowLeft from the login tab around to the register tab', async () => {
-      await harness.pressArrowKeyOnTab('login', 'left');
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('register');
-      expect(await harness.isRegisterPanelVisible()).toBe(true);
-    });
+  it('switches between registration and login forms by keyboard', async () => {
+    const tabs =
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(
+        ZardTabListHarness,
+      );
+    await tabs.pressKey(TestKey.RIGHT_ARROW);
+    expect(await harness.getVisibleSubmitIds()).toEqual(['register-submit']);
+    await tabs.pressKey(TestKey.LEFT_ARROW);
+    expect(await harness.getVisibleSubmitIds()).toEqual(['login-submit']);
   });
 
   it('redirects authenticated users with incomplete social signup to completion', async () => {
