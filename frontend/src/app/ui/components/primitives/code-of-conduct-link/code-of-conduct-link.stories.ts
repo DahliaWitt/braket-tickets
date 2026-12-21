@@ -42,6 +42,10 @@ export const Default: Story = {
   },
 };
 
+export const Inline: Story = {
+  args: {...Default.args, inline: true},
+};
+
 export const ShortContent: Story = {
   args: {
     codeOfConduct: 'Be kind. Have fun. Stay safe.',
