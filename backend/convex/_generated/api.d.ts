@@ -1831,6 +1831,7 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            lockedTierIds?: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1855,6 +1856,7 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            lockedTierIds?: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
               | { allowed: true; source: "direct" }
@@ -1887,6 +1889,7 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              lockedTierIds?: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
@@ -1911,6 +1914,7 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              lockedTierIds?: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
                 | { allowed: true; source: "direct" }
