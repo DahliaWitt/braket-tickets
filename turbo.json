@@ -185,6 +185,7 @@
         "STRIPE_PUBLISHABLE_KEY",
         "SENTRY_DSN",
         "E2E_GREP",
+        "E2E_SHARD",
         "ALL_BROWSERS",
         "AUDIT_SUITE",
         "AUDIT_LLM_PROVIDER",

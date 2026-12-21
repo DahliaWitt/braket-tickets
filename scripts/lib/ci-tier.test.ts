@@ -6,6 +6,22 @@ describe('e2eTierPlaywrightArgs', () => {
   it('runs the whole suite when no pattern is set', () => {
     expect(e2eTierPlaywrightArgs(undefined, true)).toEqual([]);
     expect(e2eTierPlaywrightArgs('', true)).toEqual([]);
+    expect(e2eTierPlaywrightArgs('', true, '')).toEqual([]);
+  });
+
+  it.each(['1/2', '2/2'])(
+    'runs full-suite shard %s across projects',
+    (shard) => {
+      expect(e2eTierPlaywrightArgs('', true, shard)).toEqual([
+        `--shard=${shard}`,
+      ]);
+    },
+  );
+
+  it('rejects a shard that would split a filtered run', () => {
+    expect(() => e2eTierPlaywrightArgs('@smoke', true, '1/2')).toThrow(
+      /E2E_GREP/,
+    );
   });
 
   it('narrows a CI PR-tier run to Chromium and Mobile Chrome', () => {
