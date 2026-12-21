@@ -845,12 +845,3 @@
     </button>
   </div>
 </ng-template>
-
-@if (showPublishDialog()) {
-  <app-event-publish-dialog
-    [eventId]="event()?._id"
-    [communityId]="eventModel().organizerId"
-    [(isOpen)]="showPublishDialog"
-    (published)="onPublished($event)"
-  />
-}

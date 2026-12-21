@@ -9,6 +9,7 @@ import {BraDatePickerComponentHarness} from '@/ui/components/composites/date-pic
 import {ZardAccordionItemHarness} from '@ui/components/composites/accordion/accordion.component.harness';
 import {EventTicketTiersEditorHarness} from './ticket-tiers-editor/ticket-tiers-editor.component.harness';
 import {EventBuyerPreviewHarness} from './buyer-preview/event-buyer-preview.component.harness';
+import {EventPublishDialogComponentHarness} from '../../components/event-publish-dialog/event-publish-dialog.component.harness';
 import {EventPosterUploaderHarness} from '../../components/event-poster-uploader/event-poster-uploader.component.harness';
 
 /** Replaces an input's text; an empty value just clears it. */
@@ -188,68 +189,35 @@ export class EventEditorHarness extends ComponentHarness {
 
   // ── Publish dialog ────────────────────────────────────────────────
 
-  private getPublishSaveBtn = this.locatorFor(
-    '[data-testid="publish-save-btn"]',
-  );
-  private getPublishDialogEl = this.locatorForOptional(
-    '[data-testid="publish-dialog"]',
-  );
-  private getPublishDialogConfirmBtn = this.locatorFor(
-    '[data-testid="publish-dialog-confirm"]',
-  );
-  private getPublishDialogCancelBtn = this.locatorFor(
-    '[data-testid="publish-dialog-cancel"]',
-  );
-  private getRecipientCountEl = this.locatorForOptional(
-    '[data-testid="recipient-count"]',
-  );
-
-  async openPublishDialog(): Promise<void> {
-    const btn = await this.getPublishSaveBtn();
-    await btn.click();
+  async openPublishDialog(): Promise<EventPublishDialogComponentHarness> {
+    await (await this.getSaveButton()).focus();
+    await this.clickSave();
+    return this.documentRootLocatorFactory().locatorFor(
+      EventPublishDialogComponentHarness,
+    )();
   }
 
   async isPublishDialogVisible(): Promise<boolean> {
-    const el = await this.getPublishDialogEl();
-    return el !== null;
+    return (
+      (await this.documentRootLocatorFactory().locatorForOptional(
+        new HarnessPredicate(EventPublishDialogComponentHarness, {
+          ancestor: 'bra-dialog:not(.dialog-leave)',
+        }),
+      )()) !== null
+    );
   }
 
-  async getAnnouncementChoice(): Promise<'skip' | 'now' | 'scheduled' | null> {
-    for (const choice of ['skip', 'now', 'scheduled'] as const) {
-      const radio = await this.locatorForOptional(
-        `input[name="announcement"][value="${choice}"]`,
-      )();
-      // The template uses [checked] binding not value attr — check via property
-      if (radio) {
-        const checked = await radio.getProperty<boolean>('checked');
-        if (checked) return choice;
-      }
-    }
-    return null;
+  async waitForPublishDialogGone(): Promise<void> {
+    const findDialog = this.documentRootLocatorFactory().locatorForOptional(
+      EventPublishDialogComponentHarness,
+    );
+    await waitForHarnessCondition(async () => (await findDialog()) === null, {
+      description: 'publish dialog to leave the DOM',
+    });
   }
 
-  async setAnnouncementChoice(
-    choice: 'skip' | 'now' | 'scheduled',
-  ): Promise<void> {
-    const radio = await this.locatorFor(
-      `input[type="radio"][value="${choice}"]`,
-    )();
-    await radio.click();
-  }
-
-  async getRecipientCountText(): Promise<string | null> {
-    const el = await this.getRecipientCountEl();
-    return el ? (await el.text()).trim() : null;
-  }
-
-  async confirmPublish(): Promise<void> {
-    const btn = await this.getPublishDialogConfirmBtn();
-    await btn.click();
-  }
-
-  async cancelPublishDialog(): Promise<void> {
-    const btn = await this.getPublishDialogCancelBtn();
-    await btn.click();
+  async isSaveButtonFocused(): Promise<boolean> {
+    return (await this.getSaveButton()).isFocused();
   }
 
   private getTitleInput = this.locatorFor('input#title');

@@ -1,5 +1,13 @@
 import {isPlatformBrowser} from '@angular/common';
-import {DOCUMENT, inject, Injectable, PLATFORM_ID} from '@angular/core';
+import {
+  computed,
+  DOCUMENT,
+  inject,
+  Injectable,
+  PLATFORM_ID,
+  signal,
+  untracked,
+} from '@angular/core';
 
 import {noopFn} from '@ui/utils/noop';
 
@@ -14,10 +22,11 @@ interface InertRestoreState {
 export class BraDialogDocumentInertManager {
   private readonly document = inject(DOCUMENT);
   private readonly platformId = inject(PLATFORM_ID);
-  private activeModalCount = 0;
+  private readonly panes = signal<HTMLElement[]>([]);
+  readonly activePane = computed(() => this.panes().at(-1));
   private restoreStates: InertRestoreState[] = [];
 
-  activate(): () => void {
+  activate(pane: HTMLElement): () => void {
     if (!isPlatformBrowser(this.platformId)) {
       return noopFn;
     }
@@ -30,11 +39,11 @@ export class BraDialogDocumentInertManager {
         ? this.document.activeElement
         : null;
 
-    this.activeModalCount += 1;
-
-    if (this.activeModalCount === 1) {
+    const previousPanes = untracked(this.panes);
+    if (previousPanes.length === 0) {
       this.applyInert();
     }
+    this.panes.set([...previousPanes, pane]);
 
     let released = false;
     return () => {
@@ -43,9 +52,9 @@ export class BraDialogDocumentInertManager {
       }
 
       released = true;
-      this.activeModalCount = Math.max(0, this.activeModalCount - 1);
-
-      if (this.activeModalCount === 0) {
+      const remaining = untracked(this.panes).filter((item) => item !== pane);
+      this.panes.set(remaining);
+      if (remaining.length === 0) {
         this.restoreInert();
       }
 
