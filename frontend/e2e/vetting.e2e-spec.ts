@@ -108,8 +108,8 @@ test.describe('Vetting Application Flow', () => {
       .toContain('Be excellent to each other.');
     await dialog.clickOk();
     await expect.poll(() => env.hasHarness(BraDialogHarness)).toBe(false);
-    expect(await harness.isConductChecked()).toBe(false);
-    expect(await harness.isSubmitDisabled()).toBe(true);
+    await expect.poll(() => harness.isConductChecked()).toBe(false);
+    await expect.poll(() => harness.isSubmitDisabled()).toBe(true);
     await harness.toggleConduct();
 
     // Assert submit is enabled before clicking
