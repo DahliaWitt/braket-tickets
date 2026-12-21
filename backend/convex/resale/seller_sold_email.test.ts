@@ -39,7 +39,10 @@ async function createSoldOutEvent(
   });
   return await t.mutation(api.testing.events.seedEvent, {
     title: 'Sold Email Event',
-    price: 2500,
+    // A range tier lets the resale buyer pay less than the seller did.
+    ticketTiers: [
+      {id: 'regular', name: 'Regular', pricing: {kind: 'range', minCents: 500}},
+    ],
     totalTickets: 1,
     maxTicketsPerUser: 4,
     date: '2030-12-15',
@@ -117,7 +120,7 @@ async function buyResaleTicket(
     .mutation(api.orders.core.openResale, {
       eventId,
       tier: 'regular',
-      totalAmount: 2500,
+      totalAmount: 1000,
     });
   await t.action(internal.orders.core.settlePaidOrderFromStripe, {
     orderId: order.orderId,
@@ -175,7 +178,8 @@ describe('resale seller sold email', () => {
     );
     expect(listing?.status).toBe('completed');
     expect(listing?.sellerRefundState).toBe('pending');
-    // $25.00 paid, 4.2% fee rounds to $1.05, $23.95 back.
+    // Seller paid $25.00 and the buyer $10.00: the refund still comes from
+    // the seller's $25.00. A 4.2% fee rounds to $1.05, so $23.95 back.
     expect(listing?.resaleFeeCents).toBe(105);
     expect(listing?.sellerRefundAmountCents).toBe(2395);
 
