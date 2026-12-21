@@ -68,6 +68,7 @@ export {derivePublicationStatus, isPublishedCommunity};
 export {
   canPurchaseEvent,
   canPurchaseEventForUser,
+  canPurchaseTicketTier,
   isOpenAccess,
   requireEventPurchase,
   resolvePurchaseAccessForUser,
