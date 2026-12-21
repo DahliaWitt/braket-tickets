@@ -33,10 +33,14 @@ export class ResaleService {
    * @param ticketId - The ticket to list
    * @returns The created listing ID
    */
-  listTicketForResale(ticketId: string): Promise<ListTicketForResaleResult> {
+  listTicketForResale(
+    ticketId: string,
+    confirmedFeePct: number,
+  ): Promise<ListTicketForResaleResult> {
     return this.runResaleOperation('list ticket for resale', () =>
       this.convex.mutation(api.resale.listings.listTicketForResale, {
         ticketId: this.toTicketId(ticketId),
+        confirmedFeePct,
       }),
     );
   }

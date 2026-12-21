@@ -9,6 +9,7 @@ const convexTest = createAutoDrainConvexTest();
 async function setupSoldOutEventWithSubscriber(options: {
   subscriptionEmail: string;
   userEmail: string | null;
+  totalTickets?: number;
   visibility?: 'public' | 'public_viewable' | 'private';
 }) {
   const t = convexTest();
@@ -32,17 +33,14 @@ async function setupSoldOutEventWithSubscriber(options: {
           email: options.userEmail,
         });
 
-  // Sold-out event (totalTickets=1, soldCount=1 → remaining=0 so
-  // notifySubscribersForListedTicket proceeds past the inventory gate).
   const eventId = await t.mutation(api.testing.events.seedEvent, {
     title: 'Sold Out Event',
     date: '2099-01-01T00:00:00.000Z',
     price: 1000,
     organizerId: orgId,
-    totalTickets: 1,
+    totalTickets: options.totalTickets ?? 1,
     maxTicketsPerUser: 4,
     visibility: options.visibility ?? 'public',
-    soldCount: 1,
     resaleEnabled: true,
   });
 
@@ -112,33 +110,48 @@ describe('notifySubscribersForListedTicketState', () => {
     ).toBeUndefined();
   });
 
-  it('keeps the subscription and cooldown intact at the ticket limit', async () => {
-    const {t, eventId, sellerId, listingId, subscriberId, subscriptionId} =
-      await setupSoldOutEventWithSubscriber({
-        subscriptionEmail: 'buyer@example.com',
-        userEmail: 'buyer@example.com',
-      });
-    for (let i = 0; i < 4; i++) {
-      await t.mutation(api.testing.tickets.seedTicket, {
-        userId: subscriberId,
-        eventId,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-    }
-    expect(
-      await t.mutation(
-        internal.resale.listings.notifySubscribersForListedTicket,
-        {eventId, sellerId, listingId},
-      ),
-    ).toBe(0);
-    const sub = await t.run((ctx) =>
-      ctx.db.get('resale_notifications', subscriptionId),
-    );
-    expect(sub).not.toBeNull();
-    expect(sub?.notifiedAt).toBeUndefined();
-  });
+  it.each(['ticket limit', 'last primary ticket on hold'])(
+    'keeps the subscription and cooldown intact with the %s',
+    async (reason) => {
+      const {t, eventId, sellerId, listingId, subscriberId, subscriptionId} =
+        await setupSoldOutEventWithSubscriber({
+          totalTickets: reason === 'ticket limit' ? 1 : 2,
+          subscriptionEmail: 'buyer@example.com',
+          userEmail: 'buyer@example.com',
+        });
+      if (reason === 'last primary ticket on hold') {
+        await t
+          .withIdentity({subject: subscriberId})
+          .mutation(api.orders.core.open, {
+            eventId,
+            tier: 'regular',
+            quantity: 1,
+            totalAmount: 1000,
+          });
+      } else {
+        for (let i = 0; i < 4; i++) {
+          await t.mutation(api.testing.tickets.seedTicket, {
+            userId: subscriberId,
+            eventId,
+            status: 'valid',
+            tier: 'regular',
+            trustSource: 'open_access',
+          });
+        }
+      }
+      expect(
+        await t.mutation(
+          internal.resale.listings.notifySubscribersForListedTicket,
+          {eventId, sellerId, listingId},
+        ),
+      ).toBe(0);
+      const sub = await t.run((ctx) =>
+        ctx.db.get('resale_notifications', subscriptionId),
+      );
+      expect(sub).not.toBeNull();
+      expect(sub?.notifiedAt).toBeUndefined();
+    },
+  );
 
   it('uses the canonical users.email when it differs from stored subscription email', async () => {
     const {t, eventId, sellerId, subscriptionId, listingId} =

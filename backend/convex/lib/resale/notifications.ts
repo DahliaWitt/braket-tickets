@@ -1,5 +1,6 @@
 import {internal} from '../../_generated/api';
-import {resolveEventTicketTiers} from '../events/ticket_tiers';
+import {listOwnUnexpiredOpenOrders} from '../orders/release';
+import {findEventTicketTier} from '../events/ticket_tiers';
 import {countUserTicketsForEvent} from '../orders/inventory';
 import {isTierResalePayable} from '../payments/pricing';
 import {isOrganizerChargeReady} from '../stripe_connect_state';
@@ -46,12 +47,9 @@ export async function notifySubscribersForListedTicketState(
     listing.sellerId !== args.sellerId
   )
     return 0;
-  const payable = new Set(
-    resolveEventTicketTiers(event)
-      .filter(isTierResalePayable)
-      .map((tier) => tier.id),
-  );
-  if (!(await sellableListingTicket(ctx.db, listing, payable))) return 0;
+  const ticket = await sellableListingTicket(ctx.db, listing);
+  const tier = ticket && findEventTicketTier(event, ticket.tier);
+  if (!tier || !isTierResalePayable(tier)) return 0;
   if (
     !isOrganizerChargeReady(await ctx.db.get('organizers', event.organizerId))
   )
@@ -116,6 +114,18 @@ export async function notifySubscribersForListedTicketState(
         event._id,
       );
       if (owned >= (event.maxTicketsPerUser ?? 4)) return 0;
+
+      const holds = await listOwnUnexpiredOpenOrders(
+        ctx.db,
+        {type: 'user', userId: subscription.userId},
+        event._id,
+        notifiedAt,
+      );
+      if (
+        holds.length &&
+        (await calculateEventInventory(ctx.db, event._id, holds)).remaining > 0
+      )
+        return 0;
 
       const user = await ctx.db.get('users', subscription.userId);
       if (!user) return 0;
