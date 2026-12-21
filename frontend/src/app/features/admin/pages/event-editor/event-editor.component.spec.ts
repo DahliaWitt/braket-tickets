@@ -1101,6 +1101,36 @@ describe('EventEditorComponent', () => {
       expect(sent.map((tier) => tier.id)).toEqual(['supporter', 'regular']);
     });
 
+    it('offers vetted members only once the event is public, and sends it', async () => {
+      const regular = await (await harness.getTicketTiersEditor()).getTier(0);
+      expect(await regular.isVettedOnlyDisabled()).toBe(true);
+
+      await harness.selectVisibility('public');
+      const publicRegular = await (
+        await harness.getTicketTiersEditor()
+      ).getTier(0);
+      expect(await publicRegular.isVettedOnlyDisabled()).toBe(false);
+      await publicRegular.setVettedOnly(true);
+
+      await component.onSubmit('draft');
+      await fixture.whenStable();
+
+      expect(lastUpdateArgs()['ticketTiers']).toEqual([
+        {
+          id: 'regular',
+          name: 'Regular',
+          pricing: {kind: 'fixed', priceCents: 2000},
+          visibility: 'public_viewable',
+        },
+        {
+          id: 'supporter',
+          name: 'Supporter',
+          description: 'Pay more to support the event.',
+          pricing: {kind: 'range', minCents: 2500},
+        },
+      ]);
+    });
+
     it('shows the backend message and puts the tier back when its removal is refused', async () => {
       const message =
         'The "Supporter" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.';
