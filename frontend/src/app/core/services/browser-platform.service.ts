@@ -104,6 +104,31 @@ export class BrowserPlatformService {
     this.windowRef?.location.reload();
   }
 
+  /**
+   * Calls `listener` when the page becomes visible again or the browser comes
+   * back online: the moments a tab returns from sleep, a background throttle,
+   * or a dropped connection. Returns a function that removes both listeners.
+   * Outside the browser it registers nothing.
+   */
+  onResume(listener: () => void): () => void {
+    const windowRef = this.windowRef;
+    if (!windowRef) {
+      return () => undefined;
+    }
+
+    const onVisibilityChange = () => {
+      if (this.document.visibilityState === 'visible') {
+        listener();
+      }
+    };
+    this.document.addEventListener('visibilitychange', onVisibilityChange);
+    windowRef.addEventListener('online', listener);
+    return () => {
+      this.document.removeEventListener('visibilitychange', onVisibilityChange);
+      windowRef.removeEventListener('online', listener);
+    };
+  }
+
   assign(url: string): void {
     this.windowRef?.location.assign(url);
   }
