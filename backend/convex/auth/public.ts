@@ -15,7 +15,6 @@ import {
   linkSocialAccountHandler,
   requestEmailChangeHandler,
   prepareSetPasswordHandler,
-  recordPasswordCreatedHandler,
   setPasswordHandler,
   setPasswordV2Handler,
   syncCurrentUserHandler,
@@ -133,14 +132,8 @@ export const setPasswordV2 = action({
 
 export const prepareSetPassword = internalMutation({
   args: {},
-  returns: v.id('users'),
-  handler: prepareSetPasswordHandler,
-});
-
-export const recordPasswordCreated = internalMutation({
-  args: {userId: v.id('users')},
   returns: v.null(),
-  handler: recordPasswordCreatedHandler,
+  handler: prepareSetPasswordHandler,
 });
 
 export const cancelEmailChange = mutation({

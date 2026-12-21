@@ -1,6 +1,5 @@
 import type {ActionCtx, MutationCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
-import type {Id} from '../../_generated/dataModel';
 import {
   authComponent,
   buildFrontendCallbackUrl,
@@ -368,18 +367,15 @@ export async function setPasswordHandler(
 /**
  * Runs the transactional preconditions for setPasswordV2: resolves the
  * caller, charges the per-user rate limit, and enforces the social-signup
- * terms gate. Returns the app user id for the audit log.
+ * terms gate.
  */
 export async function prepareSetPasswordHandler(
   ctx: MutationCtx,
-): Promise<Id<'users'>> {
+): Promise<null> {
   const {_id: userId, socialSignupCompletionRequired} = await requireUser(ctx);
   await rateLimiter.limit(ctx, 'setPassword', {key: userId, throws: true});
 
-  // Adding a credential account fires the Better Auth account.onCreate
-  // trigger, whose sync treats "credential account exists" as onboarding
-  // complete. Refuse until completeSocialSignupOnboarding has stamped terms
-  // acceptance, so a direct API call cannot skip the terms gate.
+  // Require terms acceptance even when a caller bypasses the onboarding UI.
   if (socialSignupCompletionRequired === true) {
     throwAppError(
       'AUTH_SET_PASSWORD_FAILED',
@@ -387,19 +383,6 @@ export async function prepareSetPasswordHandler(
     );
   }
 
-  return userId;
-}
-
-export async function recordPasswordCreatedHandler(
-  ctx: MutationCtx,
-  args: {userId: Id<'users'>},
-): Promise<null> {
-  await insertAuthAuditLog(
-    {db: ctx.db},
-    args.userId,
-    'account.password.created',
-    'account_settings',
-  );
   return null;
 }
 
@@ -413,10 +396,7 @@ export async function setPasswordV2Handler(
 
   // Commits before the hash runs, so a failed Better Auth call still counts
   // against the limit. The limit exists to cap scrypt work per user.
-  const userId = await ctx.runMutation(
-    internal.auth.public.prepareSetPassword,
-    {},
-  );
+  await ctx.runMutation(internal.auth.public.prepareSetPassword, {});
 
   try {
     const {auth, headers} = await authComponent.getAuth(createAuth, ctx);
@@ -434,7 +414,6 @@ export async function setPasswordV2Handler(
     mapAndThrowAuthError('AUTH_SET_PASSWORD_FAILED', mapSetPasswordError, err);
   }
 
-  await ctx.runMutation(internal.auth.public.recordPasswordCreated, {userId});
   return null;
 }
 

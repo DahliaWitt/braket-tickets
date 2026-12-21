@@ -409,6 +409,22 @@ export function buildFrontendCallbackUrl(
   );
 }
 
+// Better Auth awaits this trigger inside the credential write. An audit
+// failure must roll back the password so the user can retry.
+async function auditPasswordCreation(ctx: MutationCtx, authUserId: string) {
+  const appUser = await lookupUserByBetterAuthUserIdOrThrow(ctx, authUserId);
+  if (!appUser) return;
+
+  await insertAdminAuditLog(
+    {db: ctx.db, meta: ctx.meta},
+    {
+      adminId: appUser._id,
+      action: 'account.password.created',
+      source: 'better_auth_account_trigger',
+    },
+  );
+}
+
 export const authComponent = createClient<DataModel>(components.betterAuth, {
   authFunctions,
   triggers: {
@@ -494,15 +510,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           typeof account.userId === 'string' ? account.userId : null,
         );
 
-        if (!['google', 'discord'].includes(account.providerId)) {
-          return;
-        }
-
-        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
-          ctx,
-          account.userId,
-        );
-        if (!appUser) {
+        if (!['google', 'discord', 'credential'].includes(account.providerId)) {
           return;
         }
 
@@ -515,9 +523,22 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           },
         });
 
+        // The first provider belongs to signup.
         if (linkedAccounts.length <= 1) {
           return;
         }
+
+        if (account.providerId === 'credential') {
+          if (account.password)
+            await auditPasswordCreation(ctx, account.userId);
+          return;
+        }
+
+        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
+          ctx,
+          account.userId,
+        );
+        if (!appUser) return;
 
         await insertAdminAuditLog(
           {db: ctx.db, meta: ctx.meta},
@@ -528,6 +549,16 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
             reason: account.providerId,
           },
         );
+      },
+      onUpdate: async (ctx, account, previous) => {
+        // setPassword can also fill an existing passwordless credential.
+        if (
+          account.providerId === 'credential' &&
+          !previous.password &&
+          account.password
+        ) {
+          await auditPasswordCreation(ctx, account.userId);
+        }
       },
     },
     session: {

@@ -3719,18 +3719,7 @@ export declare const internal: {
         { userId: Id<"users"> },
         null
       >;
-      prepareSetPassword: FunctionReference<
-        "mutation",
-        "internal",
-        {},
-        Id<"users">
-      >;
-      recordPasswordCreated: FunctionReference<
-        "mutation",
-        "internal",
-        { userId: Id<"users"> },
-        null
-      >;
+      prepareSetPassword: FunctionReference<"mutation", "internal", {}, null>;
     };
     sync: {
       backfillAuthUserLinks: FunctionReference<

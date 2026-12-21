@@ -103,7 +103,9 @@ Use this checklist:
 3. Check whether the UI mapped the backend failure to `Current password is incorrect`.
 4. Check Convex logs for `changePasswordV2` or `setPasswordV2` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
 
-`changePasswordV2` and `setPasswordV2` charge their per-user rate limits in a committed internal mutation before calling Better Auth, so failed attempts count toward each three-per-hour limit. `setPasswordV2` writes the `account.password.created` audit entry in a second internal mutation after Better Auth succeeds. `changePasswordV2` currently passes `revokeOtherSessions: true`, so session churn after a successful password change is expected.
+`changePasswordV2` and `setPasswordV2` charge their per-user rate limits before calling Better Auth. Failed attempts count toward each three-per-hour limit. `changePasswordV2` passes `revokeOtherSessions: true`, so a successful change signs the user out of other sessions.
+
+When a social user adds a password, the Better Auth account trigger writes `account.password.created` with source `better_auth_account_trigger` in the same transaction as the credential. This covers both a new credential and an existing one without a password. If the audit write fails, Convex rolls back the password too. The user can retry once the audit issue is resolved.
 
 The direct Better Auth HTTP endpoint `/api/auth/change-password` is disabled and returns 404. This is intentional: browser clients must use `auth.public.changePasswordV2`, while that server action continues to call Better Auth's `auth.api.changePassword` method internally.
 

@@ -1,9 +1,14 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {APIError} from 'better-auth/api';
-import {api} from '../_generated/api';
+import {register as registerBetterAuth} from '@convex-dev/better-auth/test';
+import {api, components} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import * as audit from '../lib/admin_audit_log';
 import {authComponent} from '../lib/better_auth';
+import {adapterFindOne} from '../lib/better_auth_adapter';
 import {convexTest} from '../setup.testing';
+
+vi.unmock('../lib/better_auth');
 
 async function createUser(
   t: ReturnType<typeof convexTest>,
@@ -36,10 +41,131 @@ async function passwordCreatedAuditCount(
   });
 }
 
+async function createSocialSession(
+  t: ReturnType<typeof convexTest>,
+  operation: 'create' | 'update',
+) {
+  registerBetterAuth(t);
+  const email = 'social@example.com';
+  const name = 'Social User';
+  const now = Date.now();
+  const timestamps = {createdAt: now, updatedAt: now};
+  const adapter = components.betterAuth.adapter;
+  const {authId, sessionId} = await t.run(async (ctx) => {
+    const user = await ctx.runMutation(adapter.create, {
+      input: {
+        model: 'user',
+        data: {...timestamps, email, name, emailVerified: true},
+      },
+    });
+    const authId = String(user._id);
+    await ctx.runMutation(adapter.create, {
+      input: {
+        model: 'account',
+        data: {
+          ...timestamps,
+          userId: authId,
+          providerId: 'google',
+          accountId: 'social-id',
+        },
+      },
+    });
+    if (operation === 'update') {
+      await ctx.runMutation(adapter.create, {
+        input: {
+          model: 'account',
+          data: {
+            ...timestamps,
+            userId: authId,
+            providerId: 'credential',
+            accountId: authId,
+          },
+        },
+      });
+    }
+    const session = await ctx.runMutation(adapter.create, {
+      input: {
+        model: 'session',
+        data: {
+          ...timestamps,
+          userId: authId,
+          token: 'test-session',
+          expiresAt: now + 60_000,
+        },
+      },
+    });
+    return {authId, sessionId: String(session._id)};
+  });
+  const userId = await t.mutation(api.testing.users.createUserDirectly, {
+    email,
+    name,
+    betterAuthUserId: authId,
+    authEmailVerified: true,
+    termsAcceptedAt: now,
+  });
+  const asUser = t.withIdentity({subject: userId, sessionId});
+  return {authId, userId, asUser};
+}
+
 describe('set password rollout', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
+
+  it.each(['create', 'update'] as const)(
+    'rolls back the credential %s when the password audit fails',
+    async (operation) => {
+      vi.stubEnv('CONVEX_SITE_URL', 'http://127.0.0.1:3210');
+      const t = convexTest();
+      const {authId, userId, asUser} = await createSocialSession(t, operation);
+      const setPassword = () =>
+        asUser.action(api.auth.public.setPasswordV2, {
+          newPassword: 'new-password-456',
+        });
+      const credentialState = () =>
+        t.run(async (ctx) => {
+          const account = await adapterFindOne(ctx, {
+            model: 'account',
+            where: [
+              {field: 'userId', value: authId},
+              {field: 'providerId', value: 'credential'},
+            ],
+          });
+          return {exists: !!account, hasPassword: !!account?.['password']};
+        });
+      const write = vi
+        .spyOn(audit, 'insertAdminAuditLog')
+        .mockRejectedValueOnce(new Error('audit unavailable'));
+      await expect(setPassword()).rejects.toThrow(
+        'Unable to set password right now.',
+      );
+      expect(write).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'account.password.created',
+          adminId: userId,
+        }),
+      );
+      expect(await credentialState()).toEqual({
+        exists: operation === 'update',
+        hasPassword: false,
+      });
+      expect(await passwordCreatedAuditCount(t, userId)).toBe(0);
+
+      await expect(setPassword()).resolves.toBeNull();
+      expect(await credentialState()).toEqual({
+        exists: true,
+        hasPassword: true,
+      });
+      expect(await passwordCreatedAuditCount(t, userId)).toBe(1);
+      await asUser.action(api.auth.public.changePasswordV2, {
+        currentPassword: 'new-password-456',
+        newPassword: 'replacement-password-789',
+      });
+      expect(await passwordCreatedAuditCount(t, userId)).toBe(1);
+    },
+  );
 
   it('keeps the legacy mutation addressable but fails closed for stale clients', async () => {
     const t = convexTest();
@@ -55,7 +181,7 @@ describe('set password rollout', () => {
     expect(setPassword).not.toHaveBeenCalled();
   });
 
-  it('sets the password through the V2 action and records the audit entry', async () => {
+  it('passes the new password and session headers to Better Auth', async () => {
     const t = convexTest();
     const userId = await createUser(t, 'action-set-password@example.com');
     const setPassword = vi.fn().mockResolvedValue({status: true});
@@ -72,7 +198,6 @@ describe('set password rollout', () => {
       body: {newPassword: 'new-password-456'},
       headers: expect.any(Headers),
     });
-    expect(await passwordCreatedAuditCount(t, userId)).toBe(1);
   });
 
   it('rejects unauthenticated V2 calls before invoking Better Auth', async () => {
