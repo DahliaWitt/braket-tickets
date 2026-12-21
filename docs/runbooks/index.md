@@ -73,7 +73,7 @@ Single source of truth for deployment hostnames. Source: `doppler secrets get CO
 
 The `.convex.cloud` host serves the API and storage URLs (e.g., poster `posterUrl` strings). The `.convex.site` host serves HTTP actions (auth callbacks, marketing tracking endpoints). When configuring third-party integrations against a deployment, pick the variant that matches what the integration calls — see [Social Auth Setup](./social-auth-setup.md) for OAuth callback URLs and [Frontend & CDN](./frontend-cdn.md) for image transformation source allowlists.
 
-Each deployment also has a custom-domain pair under `community.braket.gay` (`data.` for the API, `api.` for HTTP actions), listed in `shared/convex-custom-domains.ts`. The Convex dashboard overrides for `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` select the custom pair; the default hosts keep serving either way.
+Each deployment also has a custom-domain pair under `community.braket.gay` (`data.` for the API, `api.` for HTTP actions), listed in `shared/convex-custom-domains.ts`. `CONVEX_URL` in Doppler picks the pair: `pnpm sync:env:dev` and `pnpm sync:env:prod` set the deployment's `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` to the custom pair when `CONVEX_URL` names the `data.` host, and back to the defaults when it names the `.convex.cloud` host. Do not change those two values in the Convex dashboard: the next sync overwrites them. After changing `CONVEX_URL`, run the deploy workflow with `force_all=true` so the backend sync and the frontend build both pick it up. The default hosts keep serving either way.
 
 ## Related Documentation
 

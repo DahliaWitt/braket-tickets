@@ -191,6 +191,8 @@ export default query({
 
 The direct stream sends console output straight to Axiom. [Better Auth](../../backend/convex/lib/better_auth.ts) routes warnings and errors through the [shared sanitizer](../../shared/log-sanitizer.mjs) before logging them. Other libraries can still write directly to the console. Keep personal data and secrets out of log messages and exception text.
 
+Keep Better Auth's `logger.level` unset. Version 1.7.30 defaults to `warn`, but setting it explicitly also enables a global HTTP error logger that can expose request headers. If malformed JSON or unsupported content types trigger production error alerts, run `pnpm test:convex convex/auth/better_auth_router.test.ts` to check the 400 and 415 responses.
+
 ## Restore frontend error reporting
 
 **Symptom:** Production users reporting frontend errors but Sentry shows no matching issues.
@@ -204,12 +206,13 @@ The direct stream sends console output straight to Axiom. [Better Auth](../../ba
 
 ### Match the failure to the cause
 
-| Cause                             | Fix                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `enableSentry: false` in prod env | Check `frontend/scripts/runtime-config.ts` and the production build env vars. `enableSentry` becomes `true` when `SENTRY_DSN` is set      |
-| Ad blocker blocking Sentry        | Reproduce without the ad blocker before you change code. The frontend already sends every non-blocked error because `sampleRate` is `1.0` |
-| Sentry quota exceeded             | Check Sentry billing/quota; errors are dropped when quota is hit                                                                          |
-| Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                        |
+| Cause                             | Fix                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enableSentry: false` in prod env | Check `frontend/scripts/runtime-config.ts` and the production build env vars. `enableSentry` becomes `true` when `SENTRY_DSN` is set                                                                                                                                                                                                             |
+| Ad blocker blocking Sentry        | Reproduce without the ad blocker before you change code. The frontend already sends every non-blocked error because `sampleRate` is `1.0`                                                                                                                                                                                                        |
+| Error dropped by a client filter  | `Sentry.init` drops messages that match [`INJECTED_SCRIPT_ERRORS`](../../frontend/src/app/core/services/sentry-ignore-errors.ts) (scripts that Brave on iOS and the Instagram in-app browser inject) or the SDK's default list in `eventFiltersIntegration` (`Script error.`, `Java object is gone`, and others). Check the message against both |
+| Sentry quota exceeded             | Check Sentry billing/quota; errors are dropped when quota is hit                                                                                                                                                                                                                                                                                 |
+| Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                                                                                                                                                                                                                               |
 
 The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code controls (`cf-connecting-ip`, `cf-connecting-ipv6`, `true-client-ip`, `x-forwarded-for`, and `x-real-ip`). Cloudflare may still attach network-level client IP metadata on Worker subrequests to non-Cloudflare origins, so a strict no-forwarding guarantee requires either provider-side IP discard or a non-Worker intermediary that you control.
 

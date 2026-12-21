@@ -84,6 +84,15 @@ describe('runtime-config', () => {
     expect(environment.convexSiteUrl).toBe('https://actions.example.com');
   });
 
+  it('fails the build when CONVEX_URL carries credentials', () => {
+    expect(() =>
+      createFrontendRuntimeConfig('production', {
+        CONVEX_URL: 'https://user:secret@data.community.braket.gay',
+        ...GIT_ENV,
+      }),
+    ).toThrow(/^\[runtime-config\] CONVEX_URL must not contain credentials\.$/);
+  });
+
   it('fails the build for an unknown custom domain without CONVEX_SITE_URL', () => {
     expect(() =>
       createFrontendRuntimeConfig('production', {

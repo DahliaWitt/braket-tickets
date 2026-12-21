@@ -148,6 +148,17 @@ describe('sentry-loader', () => {
     expect(propagates('https://datadcommunity.braket.gay/')).toBe(false);
   });
 
+  it('passes the injected-script error list to Sentry.init', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    const {INJECTED_SCRIPT_ERRORS} = await import('./sentry-ignore-errors');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({ignoreErrors: [...INJECTED_SCRIPT_ERRORS]}),
+    );
+  });
+
   it('tags events with the deployed release when one is configured', async () => {
     const {initializeSentry} = await import('./sentry-loader');
 
