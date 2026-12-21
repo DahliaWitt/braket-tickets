@@ -9,7 +9,10 @@ import {
   resetMockAuthClient,
   sharedMockAuthClient,
 } from './testing/mock-auth-client';
-import {CONVEX_AUTH_READY} from './app/core/utils/convex-auth-ready';
+import {
+  CONVEX_AUTH_FAILED,
+  CONVEX_AUTH_READY,
+} from './app/core/utils/convex-auth-ready';
 
 vi.mock('./lib/auth.client', () => ({
   authClient: sharedMockAuthClient,
@@ -150,6 +153,7 @@ if (typeof globalThis.BroadcastChannel === 'undefined') {
  */
 @NgModule({
   providers: [
+    {provide: CONVEX_AUTH_FAILED, useValue: signal(false).asReadonly()},
     {provide: CONVEX_AUTH_READY, useValue: signal(true).asReadonly()},
   ],
 })

@@ -84,7 +84,7 @@ describe('AuthService', () => {
   const scannerStaffLoadingSignal = signal(false);
 
   type TestSession = {
-    user: {email: string; name?: string; image?: string | null};
+    user: {id?: string; email: string; name?: string; image?: string | null};
     session?: {id?: string | null} | null;
   } | null;
   interface AuthServiceInternals {
@@ -403,6 +403,18 @@ describe('AuthService', () => {
   });
 
   describe('fetchAccessToken', () => {
+    it('restarts the Convex handshake without dropping the session owner', () => {
+      setSession({user: {id: 'user-1', email: 'test@example.com'}});
+      const version = service.reauthVersion();
+      service.error.set(new Error('Token fetch failed'));
+      service.retryConvexAuth();
+      expect(service.reauthVersion()).toBe(version + 1);
+      expect(service.error()).toBeUndefined();
+      expect(service.sessionUserId()).toBe('user-1');
+      setSession(null);
+      expect(service.sessionUserId()).toBeNull();
+    });
+
     it('retries transient Better Auth token fetch failures', async () => {
       setSession({user: {email: 'test@example.com', name: 'Test User'}});
       vi.mocked(authClient.convex.token)

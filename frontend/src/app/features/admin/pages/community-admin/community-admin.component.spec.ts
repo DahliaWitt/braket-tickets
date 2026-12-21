@@ -29,7 +29,11 @@ import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {createDeferred} from '@/testing/deferred';
-import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
+import {CommunityAdminSettingsHarness} from '../community-admin-settings/community-admin-settings.component.harness';
+import {
+  CONVEX_AUTH_FAILED,
+  CONVEX_AUTH_READY,
+} from '@/core/utils/convex-auth-ready';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,6 +66,7 @@ function makeCommunityContextMock(options: {
     isLoading: vi.fn(() => options.isLoading ?? false),
     isLoaded: vi.fn(() => options.isLoaded ?? !(options.isLoading ?? false)),
     hasError: vi.fn(() => options.hasError ?? false),
+    authFailed: signal(false),
     selectedCommunityId: vi.fn(() => options.selectedId ?? null),
     selectedCommunityName: vi.fn(() => options.selectedName ?? null),
     hasMultipleCommunities: vi.fn(() => options.hasMultiple ?? false),
@@ -208,6 +213,7 @@ async function setup(options: {
   const authMock = {
     userRole: vi.fn(() => options.userRole ?? 'community_admin'),
     logout: vi.fn(),
+    sessionUserId: signal('user-1'),
     currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
   };
 
@@ -2423,7 +2429,11 @@ describe('CommunityAdminComponent', () => {
 });
 
 describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
-  it('drops isMemberOf and public.get when Convex auth is lost with a community selected, and resumes once confirmed', async () => {
+  async function setupAuthGate(tab = 'pending') {
+    let communityId = FAKE_ORG_ID;
+    const sessionUserId = signal<string | null>('user-1');
+    const authFailed = signal(false);
+    const retryConvexAuth = vi.fn(() => authFailed.set(false));
     const active = new Map<string, number>();
     const subscribeCount = new Map<string, number>();
     const track = (name: string) => {
@@ -2443,7 +2453,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
               api.communities.admins.listMyCommunities,
             )
           ) {
-            emitAsync(() => onData([FAKE_ORG_ID]));
+            emitAsync(() => onData([communityId]));
             return track('listMyCommunities');
           }
           if (
@@ -2452,9 +2462,23 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
             emitAsync(() => onData(true));
             return track('isMemberOf');
           }
+          if (
+            functionReferenceMatches(query, api.communities.profile.getAdmin)
+          ) {
+            emitAsync(() =>
+              onData({
+                _id: communityId,
+                name: 'Test Community',
+                email: 'test@example.com',
+                logoUrl: 'https://example.com/logo.png',
+                vettingQuestions: [],
+              }),
+            );
+            return track('profile.getAdmin');
+          }
           if (functionReferenceMatches(query, api.communities.public.get)) {
             emitAsync(() =>
-              onData({_id: FAKE_ORG_ID, name: 'Test Community', slug: 'test'}),
+              onData({_id: communityId, name: 'Test Community', slug: 'test'}),
             );
             return track('public.get');
           }
@@ -2492,6 +2516,8 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
         {
           provide: AuthService,
           useValue: {
+            sessionUserId,
+            retryConvexAuth,
             userRole: vi.fn(() => 'community_admin'),
             logout: vi.fn(),
             currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
@@ -2508,15 +2534,111 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
           },
         },
         {provide: ActivatedRoute, useValue: createActivatedRouteMock({})},
+        {provide: CONVEX_AUTH_FAILED, useValue: authFailed},
         {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
       ],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(CommunityAdminComponent);
+    fixture.componentRef.setInput('tab', tab);
     await fixture.whenStable();
     await fixture.whenStable();
 
     const ctx = TestBed.inject(CommunityContextService);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    return {
+      fixture,
+      ctx,
+      active,
+      subscribeCount,
+      convexAuthReady,
+      sessionUserId,
+      authFailed,
+      retryConvexAuth,
+      harness: await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CommunityAdminHarness,
+      ),
+      settings: () => loader.getHarness(CommunityAdminSettingsHarness),
+      setCommunity: (id: Id<'organizers'>) => {
+        communityId = id;
+      },
+    };
+  }
+
+  it('keeps profile, logo and vetting edits guarded through a failed refresh and retry', async () => {
+    const {
+      fixture,
+      ctx,
+      active,
+      convexAuthReady,
+      authFailed,
+      retryConvexAuth,
+      harness,
+      settings,
+    } = await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Unsaved edits');
+    expect(await form.isLogoVisible()).toBe(true);
+    await form.removeLogo();
+    await form.clickAddQuestion();
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(await harness.hasLoadingState()).toBe(true);
+    expect(ctx.selectedCommunityId()).toBeNull();
+    expect(active.get('profile.getAdmin')).toBe(0);
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+
+    authFailed.set(true);
+    await fixture.whenStable();
+    expect(await harness.hasLoadingState()).toBe(false);
+    expect(await harness.getCommunitiesLoadError()).toContain(
+      "couldn't verify your session",
+    );
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+    await harness.retryConvexAuth();
+    expect(retryConvexAuth).toHaveBeenCalledOnce();
+    expect(await harness.hasLoadingState()).toBe(true);
+    expect(active.get('profile.getAdmin')).toBe(0);
+
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    const restored = await settings();
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(active.get('profile.getAdmin')).toBe(1);
+    expect(await restored.getProfileName()).toBe('Unsaved edits');
+    expect(await restored.isLogoVisible()).toBe(false);
+    expect(await restored.getVettingQuestionCount()).toBe(1);
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+  });
+
+  it.each(['user', 'community'])(
+    'discards settings drafts when the %s changes during reconnection',
+    async (change) => {
+      const {fixture, convexAuthReady, sessionUserId, setCommunity, settings} =
+        await setupAuthGate('settings');
+      const form = await settings();
+      await form.setProfileName('Private edit');
+      await form.removeLogo();
+      await form.clickAddQuestion();
+      convexAuthReady.set(false);
+      await fixture.whenStable();
+      if (change === 'user') sessionUserId.set('user-2');
+      else setCommunity('org-other' as Id<'organizers'>);
+      convexAuthReady.set(true);
+      await fixture.whenStable();
+      const fresh = await settings();
+      expect(await fresh.getProfileName()).toBe('Test Community');
+      expect(await fresh.isLogoVisible()).toBe(true);
+      expect(await fresh.getVettingQuestionCount()).toBe(0);
+      expect(fixture.componentInstance.isDirty()).toBe(false);
+    },
+  );
+
+  it('drops isMemberOf and public.get when Convex auth is lost with a community selected, and resumes once confirmed', async () => {
+    const {fixture, ctx, active, subscribeCount, convexAuthReady} =
+      await setupAuthGate();
     expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
     expect(active.get('isMemberOf')).toBe(1);
     expect(active.get('public.get')).toBeGreaterThanOrEqual(1);

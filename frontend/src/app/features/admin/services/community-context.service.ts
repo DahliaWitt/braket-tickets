@@ -1,8 +1,11 @@
-import {Injectable, computed, signal} from '@angular/core';
+import {Injectable, computed, inject, signal} from '@angular/core';
 import {injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
+import {
+  CONVEX_AUTH_FAILED,
+  injectConvexAuthReady,
+} from '@/core/utils/convex-auth-ready';
 
 /**
  * Tracks which community the current user is administering.
@@ -23,6 +26,8 @@ import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 export class CommunityContextService {
   private readonly convexAuthReady = injectConvexAuthReady();
 
+  readonly authFailed = inject(CONVEX_AUTH_FAILED);
+
   /** Real-time query for all communities the authenticated user can administer. */
   private readonly communitiesQuery = injectQuery(
     api.communities.admins.listMyCommunities,
@@ -30,26 +35,22 @@ export class CommunityContextService {
   );
 
   /** All administerable community IDs, or empty array while loading. */
-  readonly communities = computed(() => this.communitiesQuery.data() ?? []);
+  readonly communities = computed(() =>
+    this.convexAuthReady() ? (this.communitiesQuery.data() ?? []) : [],
+  );
 
   /** True once `listMyCommunities` has produced a result (retained across transient errors). */
   readonly isLoaded = computed(
-    () => this.communitiesQuery.data() !== undefined,
+    () => this.convexAuthReady() && this.communitiesQuery.data() !== undefined,
   );
 
-  /** True when `listMyCommunities` failed with no previously loaded data to fall back on. */
-  readonly hasError = computed(
-    () =>
-      this.communitiesQuery.status() === 'error' &&
-      this.communitiesQuery.data() === undefined,
+  readonly hasError = computed(() =>
+    this.convexAuthReady()
+      ? this.communitiesQuery.status() === 'error' && !this.isLoaded()
+      : this.authFailed(),
   );
 
-  /** True while the initial query result has not yet arrived and has not errored. */
-  readonly isLoading = computed(
-    () =>
-      this.communitiesQuery.isLoading() ||
-      (!this.isLoaded() && !this.hasError()),
-  );
+  readonly isLoading = computed(() => !this.isLoaded() && !this.hasError());
 
   /** True when the user administers more than one community (drives selector UI visibility). */
   readonly hasMultipleCommunities = computed(
@@ -72,7 +73,7 @@ export class CommunityContextService {
    * The explicit selection is kept and comes back once auth is confirmed.
    */
   readonly selectedCommunityId = computed<Id<'organizers'> | null>(() => {
-    if (!this.convexAuthReady() || !this.isLoaded()) return null;
+    if (!this.isLoaded()) return null;
     const list = this.communities();
     const explicit = this._selectedId();
     if (explicit !== null && list.includes(explicit)) return explicit;
