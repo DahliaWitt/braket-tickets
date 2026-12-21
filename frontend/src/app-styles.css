@@ -1,0 +1,7 @@
+@import './styles.css';
+
+/* Storybook loads styles.css directly and needs the classes in its examples. */
+@source not './**/*.spec.ts';
+@source not './**/*.stories.ts';
+@source not './stories/**/*';
+@source not './storybook/**/*';

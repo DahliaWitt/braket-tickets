@@ -13,6 +13,10 @@ import {FormField, form} from '@angular/forms/signals';
 import {AuthService} from '@/core/services/auth.service';
 import {injectQueries, injectQuery, skipToken} from 'convex-angular';
 import {toast} from 'ngx-sonner';
+import {
+  ZardTabListDirective,
+  ZardTabTriggerDirective,
+} from '@ui/components/primitives/tabs/tabs.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {api} from '@convex/_generated/api';
@@ -56,6 +60,8 @@ interface ManualFeedback {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [CheckInService],
   imports: [
+    ZardTabListDirective,
+    ZardTabTriggerDirective,
     EventDatePipe,
     RouterLink,
     FormField,

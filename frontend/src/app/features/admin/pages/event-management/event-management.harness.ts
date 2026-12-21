@@ -229,7 +229,7 @@ export class EventManagementHarness extends ComponentHarness {
   async clickTab(tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email') {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    const panel = this.locatorForOptional(`#panel-${tab}`);
+    const panel = this.locatorForOptional(`#panel-${tab}:not([hidden])`);
     await button.click();
     await waitForHarnessCondition(
       async () =>
@@ -239,12 +239,19 @@ export class EventManagementHarness extends ComponentHarness {
     );
   }
 
-  async getActiveTabAttribute(
+  async getTabState(
     tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('aria-selected');
+  ) {
+    const button = await this.locatorFor(`#tab-${tab}[role="tab"]`)();
+    const panel = await this.locatorFor(`#panel-${tab}[role="tabpanel"]`)();
+    return {
+      controls: await button.getAttribute('aria-controls'),
+      selected: await button.getAttribute('aria-selected'),
+      tabIndex: await button.getProperty<number>('tabIndex'),
+      labelledBy: await panel.getAttribute('aria-labelledby'),
+      panelIndex: await panel.getProperty<number>('tabIndex'),
+      hidden: await panel.getProperty<boolean>('hidden'),
+    };
   }
 
   async getTabBadgeText(tab: 'buyers' | 'guests'): Promise<string> {
@@ -256,22 +263,6 @@ export class EventManagementHarness extends ComponentHarness {
     const badge = await this.getResaleTabCount();
     if (!badge) return null;
     return (await badge.text()).trim();
-  }
-
-  async getTabAriaControls(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('aria-controls');
-  }
-
-  async getTabTabindex(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('tabindex');
   }
 
   /**
@@ -346,23 +337,6 @@ export class EventManagementHarness extends ComponentHarness {
     return buyersTab.getPurchaseStatusText(purchaseId);
   }
 
-  async getPanelAttributes(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<{
-    id: string | null;
-    labelledby: string | null;
-    tabindex: string | null;
-    hidden: string | null;
-  }> {
-    const panel = await this.locatorFor(`#panel-${tab}`)();
-    return {
-      id: await panel.getAttribute('id'),
-      labelledby: await panel.getAttribute('aria-labelledby'),
-      tabindex: await panel.getAttribute('tabindex'),
-      hidden: await panel.getAttribute('hidden'),
-    };
-  }
-
   async isResaleToggleChecked(): Promise<boolean> {
     const toggle = await this.getResaleToggle();
     return toggle.isChecked();
@@ -404,11 +378,6 @@ export class EventManagementHarness extends ComponentHarness {
       if (listingId) listingIds.add(listingId);
     }
     return listingIds.size;
-  }
-
-  async sendTablistKey(key: string): Promise<void> {
-    const tablist = await this.locatorFor('[role="tablist"]')();
-    await tablist.sendKeys(key);
   }
 
   // ── Broadcast Email Harness Methods ──────────────────────────────
