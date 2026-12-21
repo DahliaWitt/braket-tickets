@@ -237,11 +237,12 @@ export async function listCommunityAdmins(
   );
 }
 
-export async function listMyCommunityIds(
-  ctx: QueryCtx,
-): Promise<Id<'organizers'>[]> {
-  const {_id: callerId} = await requireUser(ctx);
+export async function getCommunityAdminContext(ctx: QueryCtx) {
+  const {_id: userId} = await requireUser(ctx);
+  return {userId, communityIds: await listCommunityIdsForUser(ctx, userId)};
+}
 
+async function listCommunityIdsForUser(ctx: QueryCtx, callerId: Id<'users'>) {
   if (await isPlatformAdmin(ctx, callerId)) {
     // Platform admins need the exact organizer id set for the admin picker.
     const all = await collectAllQueryUnsafe(ctx.db.query('organizers'));

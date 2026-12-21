@@ -5,6 +5,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   signal,
   untracked,
 } from '@angular/core';
@@ -107,6 +108,7 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
   ],
   templateUrl: './community-admin-settings.component.html',
   host: {
+    '[hidden]': 'suspended()',
     '(window:beforeunload)': 'onBeforeUnload($event)',
   },
 })
@@ -119,7 +121,11 @@ export class CommunityAdminSettingsComponent {
 
   private convex = injectConvex();
   private dialog = inject(BraDialogService);
-  private communityCtx = inject(CommunityContextService);
+  private readonly communityCtx = inject(CommunityContextService);
+  readonly suspended = input(false);
+  private readonly selectedCommunityId = computed(() =>
+    this.suspended() ? null : this.communityCtx.selectedCommunityId(),
+  );
   private destroyRef = inject(DestroyRef);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
@@ -149,17 +155,7 @@ export class CommunityAdminSettingsComponent {
   readonly vettingModel = signal<VettingQuestionFormValue[]>([]);
   readonly isSaving = signal(false);
   readonly isSavingVetting = signal(false);
-  private readonly pristineProfile = signal<CommunityProfileFormValue>({
-    name: '',
-    email: '',
-    contactInfo: '',
-    description: '',
-    website: '',
-    slug: '',
-    status: 'draft',
-    isPublicDirectory: false,
-    codeOfConduct: '',
-  });
+  private readonly pristineProfile = signal(this.profileModel());
   readonly profileDirty = computed(() => {
     return isProfileDirty(
       this.profileModel(),
@@ -175,10 +171,9 @@ export class CommunityAdminSettingsComponent {
   /** Combined dirty state — used by the navigation guard */
   readonly isDirty = computed(
     () =>
-      (this.organizer() !== null ||
-        this.communityCtx.selectedCommunityId() === null ||
-        this.isLoading()) &&
-      !this.organizerLoadError() &&
+      (this.suspended() ||
+        (!this.organizerLoadError() &&
+          (this.organizer() !== null || this.isLoading()))) &&
       (this.profileDirty() || this.vettingDirty()),
   );
 
@@ -212,7 +207,7 @@ export class CommunityAdminSettingsComponent {
   readonly isLoading = computed(() =>
     isOrganizerQueryLoading(
       this.queries.statuses().organizer,
-      this.communityCtx.selectedCommunityId(),
+      this.selectedCommunityId(),
       this.queries.results().organizer,
     ),
   );
@@ -221,7 +216,7 @@ export class CommunityAdminSettingsComponent {
   );
   readonly organizer = computed(() =>
     getMatchedOrganizer(
-      this.communityCtx.selectedCommunityId(),
+      this.selectedCommunityId(),
       this.queries.results().organizer,
     ),
   );
@@ -249,7 +244,7 @@ export class CommunityAdminSettingsComponent {
   // results() entry across an args change and exposes a per-key status()
   // ('pending' on subscribe, 'success' on settle, 'skipped' for skipToken).
   private readonly queries = injectQueries(() => {
-    const id = this.communityCtx.selectedCommunityId();
+    const id = this.selectedCommunityId();
     const searchTerm = this.debouncedScannerSearchTerm();
     return {
       organizer: id
@@ -303,7 +298,7 @@ export class CommunityAdminSettingsComponent {
   /** True only when the query data matches the visible term AND selected org. */
   private readonly scannerResultsAreCurrent = computed(() => {
     const term = this.debouncedScannerSearchTerm().trim();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     // Belt-and-suspenders gate; each conjunct closes a distinct stale window:
     //   - term non-empty: an empty/skip-token query is never "current".
     //     skipToken yields status 'skipped' (never 'success'), so the skip
@@ -392,7 +387,7 @@ export class CommunityAdminSettingsComponent {
         untracked(this.debouncedScannerSearchTerm).trim(),
       );
       this.loadedScannerOrganizerId.set(
-        untracked(() => this.communityCtx.selectedCommunityId()),
+        untracked(() => this.selectedCommunityId()),
       );
     });
 
@@ -487,7 +482,7 @@ export class CommunityAdminSettingsComponent {
         void this.refreshStripeStatus({
           organizerId: communityParam
             ? (communityParam as Id<'organizers'>)
-            : (this.communityCtx.selectedCommunityId() ?? undefined),
+            : (this.selectedCommunityId() ?? undefined),
           cleanupQueryParams: true,
         });
       } else if (isRefresh) {
@@ -561,7 +556,7 @@ export class CommunityAdminSettingsComponent {
 
   async saveProfile(): Promise<void> {
     if (this.profileForm().invalid()) return;
-    const communityId = this.communityCtx.selectedCommunityId();
+    const communityId = this.selectedCommunityId();
     if (!communityId) return;
     if (
       this.profileModel().status === 'published' &&
@@ -594,7 +589,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   async saveVettingQuestions(): Promise<void> {
-    const communityId = this.communityCtx.selectedCommunityId();
+    const communityId = this.selectedCommunityId();
     if (!communityId) return;
     if (this.hasUnsavedStatusChange()) {
       toast.error('Save profile status changes before saving questions.');
@@ -699,7 +694,7 @@ export class CommunityAdminSettingsComponent {
 
   async grantAdmin(): Promise<void> {
     const emailInput = this.newAdminEmail().trim();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!emailInput || !organizerId) return;
 
     this.isGrantingAdmin.set(true);
@@ -731,7 +726,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   private async revokeAdmin(userId: Id<'users'>): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     try {
@@ -764,7 +759,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   async grantScannerByRow(candidate: ScannerGrantCandidate): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     // Hard guard, path-independent: never grant a stale/in-flight row.
     // `canGrantResult` requires results to be current (matching the visible
     // term + selected organizer) and the row not already an admin/scanner —
@@ -777,7 +772,7 @@ export class CommunityAdminSettingsComponent {
 
   async grantScannerByExactEmail(): Promise<void> {
     const emailInput = this.scanner.trimmedSearch();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!emailInput || !organizerId) return;
     await this.runGrantScanner(() =>
       grantCommunityScanner(this.convex, emailInput, organizerId),
@@ -819,7 +814,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   private async revokeScanner(userId: Id<'users'>): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     try {
@@ -840,7 +835,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   async saveNotificationPreference(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.notifSaving.set(true);
@@ -872,7 +867,7 @@ export class CommunityAdminSettingsComponent {
    * management components take over.
    */
   async connectWithStripe(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isStripeActionLoading.set(true);
@@ -933,7 +928,7 @@ export class CommunityAdminSettingsComponent {
    */
   readonly stripeEmbedOrganizerId = computed<Id<'organizers'> | null>(() => {
     if (!this.stripeConnectedAccountId()) return null;
-    return this.communityCtx.selectedCommunityId();
+    return this.selectedCommunityId();
   });
 
   /**
@@ -942,7 +937,7 @@ export class CommunityAdminSettingsComponent {
    * that are connected but not yet fully onboarded.
    */
   async openStripeOnboarding(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isStripeActionLoading.set(true);
@@ -983,8 +978,7 @@ export class CommunityAdminSettingsComponent {
     organizerId?: Id<'organizers'>;
     cleanupQueryParams?: boolean;
   }): Promise<void> {
-    const organizerId =
-      opts?.organizerId ?? this.communityCtx.selectedCommunityId();
+    const organizerId = opts?.organizerId ?? this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isCheckingStripeStatus.set(true);

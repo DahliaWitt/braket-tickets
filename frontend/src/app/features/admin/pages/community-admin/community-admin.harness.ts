@@ -440,8 +440,10 @@ export class CommunityAdminHarness extends ComponentHarness {
     return (await this.getLoadingStateEl()) !== null;
   }
 
-  async retryConvexAuth(): Promise<void> {
-    const button = await this.locatorFor('[data-testid="retry-convex-auth"]')();
+  async retryCommunityLoad(): Promise<void> {
+    const button = await this.locatorFor(
+      '[data-testid="retry-community-load"]',
+    )();
     await button.click();
   }
 
