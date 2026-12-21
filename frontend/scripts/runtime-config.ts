@@ -42,17 +42,29 @@ function hostnameOf(value: string): string {
   return parseUrl(value)?.hostname.replace(/\.$/, '') ?? '';
 }
 
-function deriveConvexSiteUrl(convexUrl: string): string {
-  if (convexUrl.includes('127.0.0.1:3210')) {
+function resolveConvexSiteUrl(
+  env: NodeJS.ProcessEnv,
+  convexUrl: string,
+): string {
+  const url = parseUrl(convexUrl);
+  if (url === null) {
+    throw new Error('[runtime-config] Invalid CONVEX_URL.');
+  }
+
+  if (hasEnv(env, 'CONVEX_SITE_URL')) {
+    return getEnv(env, 'CONVEX_SITE_URL');
+  }
+
+  if (url.host === '127.0.0.1:3210') {
     return DEFAULT_LOCAL_CONVEX_SITE_URL;
   }
 
-  const url = parseUrl(convexUrl);
-  if (url === null || url.hostname.endsWith('.convex.cloud')) {
-    return convexUrl.replace('.convex.cloud', '.convex.site');
+  const hostname = hostnameOf(convexUrl);
+  if (hostname.endsWith('.convex.cloud')) {
+    url.hostname = hostname.replace(/\.convex\.cloud$/, '.convex.site');
+    return url.origin;
   }
 
-  const hostname = hostnameOf(convexUrl);
   const customDomain = Object.values(CONVEX_CUSTOM_DOMAINS).find(
     (domain) => domain.apiHostname === hostname,
   );
@@ -70,15 +82,6 @@ function deriveConvexSiteUrl(convexUrl: string): string {
   }
 
   return convexUrl;
-}
-
-function resolveConvexSiteUrl(
-  env: NodeJS.ProcessEnv,
-  convexUrl: string,
-): string {
-  return hasEnv(env, 'CONVEX_SITE_URL')
-    ? getEnv(env, 'CONVEX_SITE_URL')
-    : deriveConvexSiteUrl(convexUrl);
 }
 
 function assertNotProd(

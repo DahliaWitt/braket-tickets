@@ -653,7 +653,11 @@ doppler run --project braket-tickets --config stg -- pnpm convex deploy
 pnpm seed:dev:fresh
 ```
 
-Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting. Before setting any seed env var, it requires an exact HTTPS Convex cloud RPC URL and a current `dev:<deployment-name>|<token>` deployment key whose deployment matches both `CONVEX_URL` and the staging allowlist; other key types, URL forms, and mismatches fail closed without exposing the token. If the script reports failed env cleanup, run the printed Doppler cleanup commands before retrying or deploying; the validated deployment-scoped `CONVEX_DEPLOY_KEY` selects the target, so those commands intentionally omit `--deployment`.
+Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting.
+
+Set `CONVEX_URL` to either `https://bright-swordfish-194.convex.cloud` or `https://data.dev.community.braket.gay`. Both identify the staging deployment. Before setting any seed variable, the script checks the deployment against the staging allowlist and requires a matching `dev:<deployment-name>|<token>` key.
+
+If cleanup fails, run the Doppler commands the script prints before retrying or deploying. They omit `--deployment` because the validated `CONVEX_DEPLOY_KEY` selects the target.
 
 ### Manually deploy Angular preview
 
