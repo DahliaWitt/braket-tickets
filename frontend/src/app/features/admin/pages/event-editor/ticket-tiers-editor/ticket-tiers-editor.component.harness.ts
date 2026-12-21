@@ -166,6 +166,14 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     await (await this.form()).setSalesStopped(stopped);
   }
 
+  async isVettedOnlyDisabled(): Promise<boolean> {
+    return (await this.form()).isVettedOnlyDisabled();
+  }
+
+  async setVettedOnly(vettedOnly: boolean): Promise<void> {
+    await (await this.form()).setVettedOnly(vettedOnly);
+  }
+
   async getSoldText(): Promise<string> {
     return (await this.form()).getSoldText();
   }

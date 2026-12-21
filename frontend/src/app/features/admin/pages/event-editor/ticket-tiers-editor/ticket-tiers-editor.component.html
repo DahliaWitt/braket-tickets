@@ -180,6 +180,16 @@
               [class.text-muted-foreground]="!row.soldOut"
               >{{ row.soldText }}</span
             >
+            @if (row.tier.vettedOnly) {
+              <span
+                class="flex items-center gap-1 text-2xs text-muted-foreground"
+                ><z-icon
+                  zType="shield-check"
+                  class="size-3 shrink-0"
+                  aria-hidden="true"
+                />vetted only</span
+              >
+            }
           </span>
           <ng-template zAccordionContent>
             <app-event-ticket-tier-form
@@ -191,6 +201,7 @@
               [deleteBlockedReason]="row.deleteBlockedReason"
               [nameSuggestions]="nameSuggestions(row.tier.key)"
               [totalTickets]="capacity()"
+              [eventIsPublic]="eventIsPublic()"
               [touched]="row.touched"
               [revealErrors]="row.revealErrors"
               [inputClasses]="inputClasses()"
@@ -238,6 +249,15 @@
       class="border-l-2 border-warning pl-2.5 font-mono text-2xs text-foreground dark:text-warning"
     >
       {{ warning }}
+    </p>
+  }
+
+  @if (allOnSaleVettedOnly()) {
+    <p
+      class="border-l-2 border-warning pl-2.5 font-mono text-2xs text-foreground dark:text-warning"
+    >
+      every tier on sale is for vetted members only, so nobody else can buy a
+      ticket.
     </p>
   }
 

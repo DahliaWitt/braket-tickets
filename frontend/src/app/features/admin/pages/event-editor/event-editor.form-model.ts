@@ -6,7 +6,10 @@ import {
 } from '@/features/admin/utils/event-date.utils';
 import {type PublishedEvent} from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {type EditableEvent} from '@/core/models/event.types';
-import {type EventVisibility} from '@shared/domain/event-visibility';
+import {
+  EVENT_VISIBILITY,
+  type EventVisibility,
+} from '@shared/domain/event-visibility';
 import {logger} from '@/utils/logger';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
 import {
@@ -271,12 +274,22 @@ export interface TicketTierDraft {
   limit: string;
   /** The organizer stopped sales of this tier. Saved only when true. */
   salesStopped: boolean;
+  /**
+   * Only vetted members can buy this tier. Saved as `visibility:
+   * 'public_viewable'` and only when true; it narrows a public event only.
+   */
+  vettedOnly: boolean;
 }
 
 /** Text fields of a draft the tier list edits in place. */
 export type TicketTierDraftTextField = Exclude<
   keyof TicketTierDraft,
-  'key' | 'id' | 'pricingKind' | 'showDescription' | 'salesStopped'
+  | 'key'
+  | 'id'
+  | 'pricingKind'
+  | 'showDescription'
+  | 'salesStopped'
+  | 'vettedOnly'
 >;
 
 let ticketTierDraftKeySeq = 0;
@@ -319,6 +332,7 @@ export function ticketTierToDraft(
         : '',
     limit: tier.limit !== undefined ? String(tier.limit) : '',
     salesStopped: tier.salesStopped === true,
+    vettedOnly: tier.visibility === EVENT_VISIBILITY.PUBLIC_VIEWABLE,
   };
 }
 
@@ -346,6 +360,7 @@ export function createBlankTicketTierDraft(): TicketTierDraft {
     defaultPrice: '',
     limit: '',
     salesStopped: false,
+    vettedOnly: false,
   };
 }
 
@@ -406,6 +421,7 @@ function ticketTierDraftSignature(draft: TicketTierDraft): string {
     draft.pricingKind === 'fixed' ? null : amountSignature(draft.defaultPrice),
     limitSignature(draft.limit),
     draft.salesStopped,
+    draft.vettedOnly,
   ]);
 }
 
@@ -611,6 +627,9 @@ export function resolveTicketTierDrafts(
         ? {limit: limit.limit}
         : {}),
       ...(draft.salesStopped ? {salesStopped: true} : {}),
+      ...(draft.vettedOnly
+        ? {visibility: EVENT_VISIBILITY.PUBLIC_VIEWABLE}
+        : {}),
     };
   });
 
@@ -763,6 +782,19 @@ export function unsellableTicketCount(
     : null;
 }
 
+/**
+ * How many tiers on sale only vetted members can buy. On a public event,
+ * `all` means nobody else can buy a ticket.
+ */
+export function vettedOnlyTierShare(
+  tiers: readonly Pick<TicketTierDraft, 'salesStopped' | 'vettedOnly'>[],
+): 'none' | 'some' | 'all' {
+  const onSale = tiers.filter((tier) => !tier.salesStopped);
+  const vettedOnly = onSale.filter((tier) => tier.vettedOnly).length;
+  if (vettedOnly === 0) return 'none';
+  return vettedOnly === onSale.length ? 'all' : 'some';
+}
+
 export const UNTITLED_TICKET_TIER_NAME = 'untitled tier';
 
 function previewCents(value: string): number {
@@ -810,6 +842,9 @@ export function toPreviewTicketTiers(
         pricing,
         ...(limit !== null ? {limit} : {}),
         ...(draft.salesStopped ? {salesStopped: true} : {}),
+        ...(draft.vettedOnly
+          ? {visibility: EVENT_VISIBILITY.PUBLIC_VIEWABLE}
+          : {}),
       },
     };
   });

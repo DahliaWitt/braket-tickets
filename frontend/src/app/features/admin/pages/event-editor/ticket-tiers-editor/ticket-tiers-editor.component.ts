@@ -24,6 +24,10 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {type EditableEvent} from '@/core/models/event.types';
 import {
+  EVENT_VISIBILITY,
+  type EventVisibility,
+} from '@shared/domain/event-visibility';
+import {
   getTicketTierNameKey,
   MAX_TICKET_TIERS_PER_EVENT,
   TICKET_TIER_PRESETS,
@@ -40,6 +44,7 @@ import {
   SALES_NOT_COUNTED,
   unsellableTicketCount,
   UNTITLED_TICKET_TIER_NAME,
+  vettedOnlyTierShare,
   type TicketTierDraft,
 } from '../event-editor.form-model';
 import {
@@ -139,6 +144,8 @@ export class EventTicketTiersEditorComponent {
   readonly presets = input<readonly TicketTierPreset[]>(TICKET_TIER_PRESETS);
   /** The event's total tickets field, for non-blocking tier limit warnings. */
   readonly totalTickets = input<string | number | null>(null);
+  /** The event's visibility as picked in the editor, saved or not. */
+  readonly eventVisibility = input<EventVisibility>(EVENT_VISIBILITY.PRIVATE);
   /** The page tried to save, so every tier error shows. */
   readonly saveAttempted = input(false);
 
@@ -187,6 +194,19 @@ export class EventTicketTiersEditorComponent {
 
   protected readonly capacity = computed(() =>
     parseTotalTickets(this.totalTickets()),
+  );
+
+  /** Vetted-only tiers narrow who can buy only on a public event. */
+  protected readonly eventIsPublic = computed(
+    () => this.eventVisibility() === EVENT_VISIBILITY.PUBLIC,
+  );
+
+  /**
+   * A public event whose every on-sale tier is vetted only sells to nobody
+   * else. A warning only; the organizer may mean it.
+   */
+  protected readonly allOnSaleVettedOnly = computed(
+    () => this.eventIsPublic() && vettedOnlyTierShare(this.tiers()) === 'all',
   );
 
   readonly canAddTier = computed(
