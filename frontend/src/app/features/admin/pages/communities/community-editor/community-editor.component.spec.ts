@@ -316,7 +316,7 @@ describe('AdminCommunityEditorComponent', () => {
     // A checkbox question saved before options were required. Sending it back
     // unchanged would fail the backend's question check.
     communitiesServiceMock.getAdmin.mockResolvedValueOnce({
-      _id: 'org_123' as Id<'organizers'>,
+      _id: 'org_123',
       _creationTime: Date.now(),
       name: 'Loaded Community',
       slug: 'loaded-community',
@@ -331,7 +331,7 @@ describe('AdminCommunityEditorComponent', () => {
       ],
       organizerPaymentReady: true,
       isPlatformOrganizer: true,
-    } as NonNullable<Awaited<ReturnType<CommunitiesService['getAdmin']>>>);
+    });
 
     fixture.componentRef.setInput('id', 'org_123');
     await fixture.whenStable();
@@ -339,11 +339,11 @@ describe('AdminCommunityEditorComponent', () => {
     await component.onSubmit();
 
     expect(communitiesServiceMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({name: 'Renamed Community'}),
+      expect.objectContaining({
+        name: 'Renamed Community',
+        vettingQuestions: undefined,
+      }),
     );
-    expect(
-      communitiesServiceMock.update.mock.calls[0]?.[0]?.vettingQuestions,
-    ).toBeUndefined();
   });
 
   it('BRA-422: platform organizer toggle immediately unblocks publish', async () => {
