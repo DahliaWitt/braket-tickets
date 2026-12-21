@@ -231,4 +231,28 @@ describe('BrowserPlatformService', () => {
       ),
     ).toBe(false);
   });
+
+  it('notifies on visible visibilitychange and online until the listener is removed', () => {
+    TestBed.configureTestingModule({providers: [BrowserPlatformService]});
+    const service = TestBed.inject(BrowserPlatformService);
+    const listener = vi.fn();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+
+    const stop = service.onResume(listener);
+
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(listener).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    stop();
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    expect(listener).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();
+  });
 });

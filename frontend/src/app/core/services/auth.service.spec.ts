@@ -73,7 +73,16 @@ vi.mock('convex-angular', async () => {
 
 describe('AuthService', () => {
   let service: AuthService;
-  let routerSpy: {navigate: Mock; navigateByUrl: Mock; url: string};
+  const routerState = {
+    snapshot: {root: {data: {requiresAuth: true}, firstChild: null}},
+  };
+  let routerSpy: {
+    navigate: Mock;
+    navigateByUrl: Mock;
+    url: string;
+    routerState: typeof routerState;
+    currentNavigation: () => null;
+  };
   let toastSpy: {error: Mock; success: Mock};
   let convexClientMock: MockConvexClient;
   let mutationMock: ReturnType<typeof vi.fn>;
@@ -179,6 +188,8 @@ describe('AuthService', () => {
     convexAuthState.error.set(undefined);
 
     routerSpy = {
+      routerState,
+      currentNavigation: () => null,
       navigate: vi.fn().mockResolvedValue(true),
       navigateByUrl: vi.fn().mockResolvedValue(true),
       url: '/',
@@ -1575,7 +1586,7 @@ describe('AuthService', () => {
       expect(toastSpy.error).not.toHaveBeenCalled();
     });
 
-    it('re-runs guards and toasts when the session turned out stale', async () => {
+    it('redirects to login and toasts when the session turned out stale', async () => {
       routerSpy.url = '/tickets';
       service.scheduleOptimisticReconciliation();
 
@@ -1584,31 +1595,14 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'], {
+          queryParams: {returnUrl: '/tickets'},
           replaceUrl: true,
         });
       });
       expect(toastSpy.error).toHaveBeenCalledWith(
         'session expired. please log in again.',
       );
-    });
-
-    it('re-runs guards without a toast when social signup completion is required', async () => {
-      service.scheduleOptimisticReconciliation();
-
-      setSession({user: {email: 'buyer@example.com'}});
-      userSignal.set({
-        _id: 'u1' as unknown,
-        _creationTime: 1,
-        socialSignupCompletionRequired: true,
-      } as unknown as UserModel);
-      setAuthInitialized(true);
-      await settleAndFlush();
-
-      await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
-      });
-      expect(toastSpy.error).not.toHaveBeenCalled();
     });
 
     it('is idempotent within one settle window', async () => {
@@ -1622,9 +1616,9 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalled();
+        expect(routerSpy.navigate).toHaveBeenCalled();
       });
-      expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
+      expect(routerSpy.navigate).toHaveBeenCalledTimes(1);
     });
 
     it('recovers off the optimistic route when auth never settles', async () => {
@@ -1643,10 +1637,10 @@ describe('AuthService', () => {
 
         await vi.advanceTimersByTimeAsync(AUTH_SETTLE_TIMEOUT_MS + 100);
 
-        // The give-up latch forces settle and the guards are re-run, so the user
+        // The give-up latch forces settle and redirects home, so the user
         // is recovered off the skeleton rather than stranded on it.
         expect(service.authSettled()).toBe(true);
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/', {
           replaceUrl: true,
         });
         expect(toastSpy.error).toHaveBeenCalledWith(

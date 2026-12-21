@@ -226,7 +226,9 @@ If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/socia
 
 ## Repair auth sync after sign-in
 
-The frontend retries `syncCurrentUser` on a bounded schedule. If sign-in succeeds but `authSyncFailed` becomes true:
+OAuth and email verification wait up to 15 seconds (`AUTH_SETTLE_TIMEOUT_MS`) for Convex to accept the token. Only then does the retry schedule for `syncCurrentUser` start. If confirmation times out, the callback fails without sending the mutation. Missing-user repair also waits for confirmation because `users.profile.current` returns `null` when Convex has no identity.
+
+If sign-in succeeds but `authSyncFailed` becomes true:
 
 1. Check Convex logs for auth-sync failures.
 2. Look for verified-email failures such as:
@@ -238,12 +240,26 @@ While `authSyncFailed` is true and no app `users` profile is loaded, protected r
 
 `backend/convex/auth/sync.ts` can link an existing app user by normalized email. `backend/convex/auth/sync.ts` throws if another user already owns that normalized email. Treat that case as a data-repair problem, not as a provider outage.
 
+## Recover a tab that lost Convex auth
+
+Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex client refetches them shortly before expiry. If `AuthService.fetchAccessToken` returns no token, the Convex client clears its auth. That happens when the token request fails, for example when the device wakes from sleep before its network is back. convex-angular does not call `setAuth` again until `reauthVersion` changes. `AuthService` restores auth itself (`frontend/src/app/core/services/auth.service.ts`):
+
+- After a token fetch returns no token for a live session, it re-checks the Better Auth session after 2, 10 and 30 seconds (`CONVEX_AUTH_RECOVERY_DELAYS_MS` in `auth.service.helpers.ts`), then stops. Each check has a 15-second deadline. A timeout uses the next scheduled retry.
+- While Convex auth is unconfirmed, it also re-checks when the tab becomes visible or the browser comes back online, at most once every 5 seconds (`CONVEX_AUTH_RESUME_MIN_INTERVAL_MS`).
+- Each check compares the Better Auth user and session IDs with the local session. If the user changed on a protected page, the tab closes the old editor and returns through login and the route guards with the new profile. A session change for the same user keeps the editor open. If both match and Convex already accepted a token during the check, the tab keeps that connection.
+- If the session expired, the tab clears local authentication. Once navigation settles, only routes marked `requiresAuth` in [app.routes.ts](../../frontend/src/app/app.routes.ts) redirect to `/login`. Public pages such as `/invite/:token` keep their URL and sign-in options. Unsaved admin edits cannot block the redirect from a protected route.
+
+Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
+
+If community admin shows a session error, choose **Try again** to keep drafts in memory. On other pages, switch away from the tab and back to trigger a new check. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
+
 ## Understand optimistic route activation (expected behaviors)
 
 The frontend admits navigations optimistically from the persisted crossDomain credential in localStorage (`braket-tickets_cookie` / `braket-tickets_session_data`) before the Better Auth session settles. See `frontend/src/app/core/guards/auth.guards.ts` and `AuthService.scheduleOptimisticReconciliation` in `frontend/src/app/core/services/auth.service.ts`. Expected symptoms that are NOT bugs:
 
 - A user whose session was revoked server-side (password change elsewhere, admin revocation) briefly sees the dashboard skeleton, then a "session expired. please log in again." toast and a redirect. This is the reconciliation path working as designed.
 - A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out. Sessions last 60 days, sliding daily on use (`session` config in `backend/convex/lib/better_auth.ts`), so this is only expected for users away longer than that.
+- If the profile requires signup completion, the tab waits for navigation to finish and redirects protected pages to `/confirm/social-signup-complete` with the requested URL.
 - In E2E/cookie mode the crossDomain plugin is disabled, so none of the optimistic behavior applies; guards always await the settled session.
 
 If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see [Convex Deployments](./index.md#convex-deployments)) rather than the guards.

@@ -104,6 +104,22 @@ describe('app.routes', () => {
   });
 
   describe('routes configuration', () => {
+    it('marks guarded pages and lazy admin sections for session expiry redirects', () => {
+      const marked = [...routes, ...layoutChildren].filter(
+        (route) => route.data?.['requiresAuth'] === true,
+      );
+      expect(marked.map((route) => route.path).sort()).toEqual([
+        '',
+        'account',
+        'admin',
+        'community-admin',
+        'scanner',
+        'tickets',
+        'vetting/:id',
+      ]);
+      expect(marked.find((route) => route.path === '')?.canMatch).toBeDefined();
+    });
+
     it('should have a redirect tombstone for /dashboard to /', () => {
       const dashboardRoute = layoutChildren.find((r) => r.path === 'dashboard');
       expect(dashboardRoute).toBeDefined();

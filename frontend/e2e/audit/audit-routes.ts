@@ -79,7 +79,8 @@ export const AUDIT_ROUTES: AuditRoute[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // User routes — authGuard
+  // The authenticated dashboard, tickets and account routes require login.
+  // The public landing page shares the dashboard URL after the redirect.
   // ---------------------------------------------------------------------------
   {
     label: 'Dashboard',
