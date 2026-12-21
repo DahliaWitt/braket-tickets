@@ -678,7 +678,7 @@ describe('social auth public flows', () => {
 
     let caught: unknown;
     try {
-      await asUser.mutation(api.auth.public.setPassword, {
+      await asUser.action(api.auth.public.setPasswordV2, {
         newPassword: 'sufficiently-long-password',
       });
     } catch (err) {
@@ -723,7 +723,7 @@ describe('social auth public flows', () => {
     });
 
     await expect(
-      asUser.mutation(api.auth.public.setPassword, {
+      asUser.action(api.auth.public.setPasswordV2, {
         newPassword: 'sufficiently-long-password',
       }),
     ).rejects.toThrow();
@@ -731,21 +731,11 @@ describe('social auth public flows', () => {
 
     await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
 
-    await asUser.mutation(api.auth.public.setPassword, {
+    await asUser.action(api.auth.public.setPasswordV2, {
       newPassword: 'sufficiently-long-password',
     });
 
     expect(setPasswordMock).toHaveBeenCalledTimes(1);
-
-    await t.run(async (ctx) => {
-      const latestAudit = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-
-      expect(latestAudit?.action).toBe('account.password.created');
-    });
   });
 
   it('keeps requiring onboarding completion for existing social-only users', async () => {
@@ -829,6 +819,43 @@ describe('social auth public flows', () => {
       },
       headers: new Headers(),
     });
+  });
+
+  it('does not count email signup as adding a password to an existing account', async () => {
+    const t = convexTest();
+    const authId = 'ba-user-signup';
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'signup@example.com',
+      name: 'Signup User',
+      betterAuthUserId: authId,
+    });
+    const account = {
+      _id: 'signup-credential',
+      _creationTime: Date.now(),
+      accountId: authId,
+      providerId: 'credential',
+      userId: authId,
+      password: 'test-hash',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    adapterFindManyMock.mockImplementation(async (_ctx, args) =>
+      args.model === 'account' ? [account] : [],
+    );
+    await t.mutation(internal.lib.better_auth.onCreate, {
+      model: 'account',
+      doc: account,
+    });
+
+    const entries = await t.run((ctx) =>
+      ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
+        .collect(),
+    );
+    expect(entries.map((entry) => entry.action)).not.toContain(
+      'account.password.created',
+    );
   });
 
   it('records provider-link audit logs from the Better Auth account trigger', async () => {

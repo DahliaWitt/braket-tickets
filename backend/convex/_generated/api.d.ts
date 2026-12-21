@@ -67,6 +67,12 @@ export declare const api: {
         { newPassword: string },
         null
       >;
+      setPasswordV2: FunctionReference<
+        "action",
+        "public",
+        { newPassword: string },
+        null
+      >;
       syncCurrentUser: FunctionReference<
         "mutation",
         "public",
@@ -3997,6 +4003,7 @@ export declare const internal: {
         { userId: Id<"users"> },
         null
       >;
+      prepareSetPassword: FunctionReference<"mutation", "internal", {}, null>;
     };
     sync: {
       backfillAuthUserLinks: FunctionReference<
