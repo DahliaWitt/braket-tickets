@@ -24,6 +24,7 @@ Jump to:
 - [Restore backups](#restore-backups)
 - [Investigate Convex alerts in Axiom](#investigate-convex-alerts-in-axiom)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
+- [Respond to an ops health alert](#respond-to-an-ops-health-alert)
 - [Replay QA checklist](#replay-qa-checklist)
 
 ## Backend error reporting
@@ -203,6 +204,43 @@ Keep Better Auth's `logger.level` unset. Version 1.7.30 defaults to `warn`, but 
 | Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                                                                                                                                                                                                                               |
 
 The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code controls (`cf-connecting-ip`, `cf-connecting-ipv6`, `true-client-ip`, `x-forwarded-for`, and `x-real-ip`). Cloudflare may still attach network-level client IP metadata on Worker subrequests to non-Cloudflare origins, so a strict no-forwarding guarantee requires either provider-side IP discard or a non-Worker intermediary that you control.
+
+---
+
+## Respond to an ops health alert
+
+**Symptom:** Sentry opens an issue whose title contains `[ops-health] invariant breach: <name>`. The event's `func` tag is `monitoring/ops_health:checkOpsInvariant`. The Axiom **Convex production errors** monitor emails at the same time, because the failed run also logs an ERROR line. One breach produces both alerts.
+
+Some of the costliest failures throw no error: a webhook that never finishes, an order that never releases, a refund email that gives up. The ops health sweep checks the rows those failures leave behind. It is one cron per invariant, named `ops health sweep: <name>` ([crons.ts](../../backend/convex/crons.ts)). Every 15 minutes each cron runs `monitoring/ops_health:checkOpsInvariant` for its invariant.
+
+When the invariant is broken, the run throws `[ops-health] invariant breach: <name>`. Convex's built-in exception reporting (Convex dashboard, Deployment Settings, Integrations, Sentry) sends every thrown error to Sentry, so each broken invariant produces its own event. A healthy run throws nothing, logs nothing, and sends nothing. Log lines alone never reach Sentry.
+
+The error message names only the invariant and is the same on every run. For the detail, copy the event's `request_id` tag into the search bar of the Convex dashboard Logs page. The failed run has one log line, `[ERROR][ops-health] invariant breach: <name>`, followed by:
+
+- `count`: matching rows, capped at the check's scan limit.
+- `capped`: `true` when the limit was hit, so `count` is a lower bound.
+- `runbook`: the runbook section that resolves it.
+
+The Convex dashboard also lists each cron's run history under Schedules, Cron jobs. A run that threw shows as failed there. That is how the alert works and needs no fix of its own: a failed run is not retried, and the cron runs again 15 minutes later. Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
+
+| Invariant                       | Fires when                                                                                                           | Resolve with                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `stripe_webhook_failed`         | A `stripe_webhook_events` row reached `status = failed` in the last 30 minutes (terminal failure or the 96h reaper)  | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `stripe_webhook_stuck_pending`  | A `stripe_webhook_events` row has been `pending` with `claimedAt` more than 1 hour old                               | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `order_stuck_open`              | A `ticket_orders` row is `open` more than 15 minutes past `expiresAt` (the scheduled expiry runs 2 minutes after it) | [Release a stuck open order](./payments.md#release-a-stuck-open-order)                           |
+| `refund_confirmation_exhausted` | A `refundConfirmationRetries` row has `attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS`                                 | [Buyer refund confirmation email](./payments.md#buyer-refund-confirmation-email)                 |
+| `email_delivery_failures`       | 10 or more `emailDeliveryFailures` rows in the last hour, not counting `broadcast` and `announcement` sends          | [Restore transactional email delivery](./email-delivery.md#restore-transactional-email-delivery) |
+
+Two kinds of check:
+
+- `stripe_webhook_failed` and `email_delivery_failures` look at a recent window, so they stop on their own once new failures stop. Failed webhook rows stay in the table for inspection, so a standing check would never clear.
+- The other three report standing state and throw again every 15 minutes until the rows are fixed. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
+
+Resolving the Sentry issue while the rows are still broken makes the next run reopen it as a regression.
+
+The sweep does not check for a paid order with no ticket. Order completion writes the order state, the tickets, and the `payment_captured` ledger row in one transaction ([lib/orders/complete.ts](../../backend/convex/lib/orders/complete.ts)), so `completed` without tickets takes a code bug. An order that Stripe charged but Convex never completed usually shows up as `stripe_webhook_stuck_pending`, `stripe_webhook_failed`, or `order_stuck_open` first.
+
+One case raises no alert. If the buyer leaves before the checkout return page loads and the Stripe webhook never reaches Convex, Convex has no webhook claim row. The scheduled `orders/core:expire` then releases the order 2 minutes after `expiresAt` without asking Stripe. The return page fetches the session from Stripe and completes the order, so this needs both failures at once. When a buyer reports a charge with no ticket, check the payment in the Stripe dashboard even if no alert fired. Use [Resolve a paid order with no ticket](./payments.md#resolve-a-paid-order-with-no-ticket) for buyer reports.
 
 ---
 

@@ -1413,5 +1413,3 @@ describe('exportEventRosterCsv', () => {
     ).rejects.toThrow();
   });
 });
-
-

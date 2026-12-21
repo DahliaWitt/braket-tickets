@@ -433,6 +433,7 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_failedAt: ["failedAt", "_creationTime"];
       by_source: ["source", "sourceId", "_creationTime"];
+      by_source_and_failedAt: ["source", "failedAt", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1582,6 +1583,7 @@ export type DataModel = {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_status_and_claimedAt: ["status", "claimedAt", "_creationTime"];
+      by_status_and_failedAt: ["status", "failedAt", "_creationTime"];
       by_status_and_failureReason: ["status", "failureReason", "_creationTime"];
       by_stripeEventId: ["stripeEventId", "_creationTime"];
     };
@@ -1719,6 +1721,7 @@ export type DataModel = {
         "idempotencyKey",
         "_creationTime",
       ];
+      by_state_and_expiresAt: ["state", "expiresAt", "_creationTime"];
       by_stripeCheckoutSessionId: ["stripeCheckoutSessionId", "_creationTime"];
       by_stripePaymentIntentId: ["stripePaymentIntentId", "_creationTime"];
     };

@@ -5554,6 +5554,23 @@ export declare const internal: {
       any
     >;
   };
+  monitoring: {
+    ops_health: {
+      checkOpsInvariant: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          invariant:
+            | "stripe_webhook_failed"
+            | "stripe_webhook_stuck_pending"
+            | "order_stuck_open"
+            | "refund_confirmation_exhausted"
+            | "email_delivery_failures";
+        },
+        null
+      >;
+    };
+  };
   orders: {
     core: {
       applyExternalRefund: FunctionReference<

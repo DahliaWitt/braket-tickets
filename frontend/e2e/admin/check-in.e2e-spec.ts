@@ -25,88 +25,89 @@ test.describe('Check-In Flow', () => {
       'guest types are displayed correctly',
       {tag: '@smoke'},
       async ({adminPage, convexHelper}) => {
-      const eventTitle = uniqueName('Guest Types Event');
-      const guestTypesOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Guest Types Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-08-03',
-          price: 2000,
-          totalTickets: 100,
-          status: 'published',
-          organizerId: guestTypesOrgId,
-        },
-      );
+        const eventTitle = uniqueName('Guest Types Event');
+        const guestTypesOrgId = await convexHelper.mutation(
+          api.testing.communities.seedOrganizer,
+          {
+            name: uniqueName('Guest Types Org'),
+          },
+        );
+        const eventId = await convexHelper.mutation(
+          api.testing.events.seedEvent,
+          {
+            title: eventTitle,
+            date: '2030-08-03',
+            price: 2000,
+            totalTickets: 100,
+            status: 'published',
+            organizerId: guestTypesOrgId,
+          },
+        );
 
-      // Seed different guest types
-      await convexHelper.mutation(api.testing.guests.seedGuest, {
-        eventId: eventId as Id<'events'>,
-        name: 'Regular Guest',
-        type: 'guest',
-      });
+        // Seed different guest types
+        await convexHelper.mutation(api.testing.guests.seedGuest, {
+          eventId: eventId as Id<'events'>,
+          name: 'Regular Guest',
+          type: 'guest',
+        });
 
-      await convexHelper.mutation(api.testing.guests.seedGuest, {
-        eventId: eventId as Id<'events'>,
-        name: 'Artist Guest Person',
-        type: 'artist guest',
-      });
+        await convexHelper.mutation(api.testing.guests.seedGuest, {
+          eventId: eventId as Id<'events'>,
+          name: 'Artist Guest Person',
+          type: 'artist guest',
+        });
 
-      await convexHelper.mutation(api.testing.guests.seedGuest, {
-        eventId: eventId as Id<'events'>,
-        name: 'Staff Member',
-        type: 'staff',
-      });
+        await convexHelper.mutation(api.testing.guests.seedGuest, {
+          eventId: eventId as Id<'events'>,
+          name: 'Staff Member',
+          type: 'staff',
+        });
 
-      // Note: /admin/check-in redirects to /scanner, so navigate directly to /scanner
-      await adminPage.goto('/scanner');
-      await expect(
-        adminPage.getByRole('heading', {name: 'Check-In'}),
-      ).toBeVisible();
-      const guestTypesHarness = await createEnvironment(adminPage).getHarness(
-        CheckInComponentHarness,
-      );
-      await expect(
-        adminPage.locator('select[aria-label="Select event"] option', {
-          hasText: eventTitle,
-        }),
-      ).toBeAttached({timeout: 10000});
-      await guestTypesHarness.selectEventByLabel(eventTitle);
-      // Switch to Guestlist tab via native Playwright click (CDK tab.click() unreliable in zoneless)
-      await adminPage.getByRole('tab', {name: /Guestlist/i}).click();
-      await expect(
-        adminPage.getByRole('tab', {name: /Guestlist/i}),
-      ).toHaveAttribute('aria-selected', 'true', {timeout: 10000});
+        // Note: /admin/check-in redirects to /scanner, so navigate directly to /scanner
+        await adminPage.goto('/scanner');
+        await expect(
+          adminPage.getByRole('heading', {name: 'Check-In'}),
+        ).toBeVisible();
+        const guestTypesHarness = await createEnvironment(adminPage).getHarness(
+          CheckInComponentHarness,
+        );
+        await expect(
+          adminPage.locator('select[aria-label="Select event"] option', {
+            hasText: eventTitle,
+          }),
+        ).toBeAttached({timeout: 10000});
+        await guestTypesHarness.selectEventByLabel(eventTitle);
+        // Switch to Guestlist tab via native Playwright click (CDK tab.click() unreliable in zoneless)
+        await adminPage.getByRole('tab', {name: /Guestlist/i}).click();
+        await expect(
+          adminPage.getByRole('tab', {name: /Guestlist/i}),
+        ).toHaveAttribute('aria-selected', 'true', {timeout: 10000});
 
-      // Wait for guestlist data to load — guest entries are rendered outside the loading-state panel div
-      await expect(
-        adminPage.locator('[data-testid="buyer-entry"]').first(),
-      ).toBeVisible({
-        timeout: 20000,
-      });
+        // Wait for guestlist data to load — guest entries are rendered outside the loading-state panel div
+        await expect(
+          adminPage.locator('[data-testid="buyer-entry"]').first(),
+        ).toBeVisible({
+          timeout: 20000,
+        });
 
-      // Verify each guest type badge is shown (filter to exact matches)
-      await expect(
-        adminPage.locator('span').filter({hasText: /^guest$/}),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(
-        adminPage.locator('span').filter({hasText: /^artist guest$/}),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(
-        adminPage.locator('span').filter({hasText: /^staff$/}),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-    });
+        // Verify each guest type badge is shown (filter to exact matches)
+        await expect(
+          adminPage.locator('span').filter({hasText: /^guest$/}),
+        ).toBeVisible({
+          timeout: 15000,
+        });
+        await expect(
+          adminPage.locator('span').filter({hasText: /^artist guest$/}),
+        ).toBeVisible({
+          timeout: 15000,
+        });
+        await expect(
+          adminPage.locator('span').filter({hasText: /^staff$/}),
+        ).toBeVisible({
+          timeout: 15000,
+        });
+      },
+    );
 
     test('different ticket tiers are displayed correctly', async ({
       adminPage,
