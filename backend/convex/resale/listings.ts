@@ -140,6 +140,7 @@ export const listTicketForResale = mutation({
       0,
       internal.resale.listings.notifySubscribersForListedTicket,
       {
+        listingId,
         eventId: ticket.eventId,
         sellerId: userId,
       },
@@ -336,6 +337,9 @@ export const notifySubscribersForListedTicket = internalMutation({
   args: {
     eventId: v.id('events'),
     sellerId: v.id('users'),
+    // Jobs scheduled by an older deployment lack an exact listing to verify.
+    listingId: v.optional(v.id('resale_listings')),
+    cursor: v.optional(v.string()),
   },
   returns: v.number(),
   handler: async (ctx, args) =>
