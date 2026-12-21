@@ -52,6 +52,8 @@ export class EventManagementResaleTabComponent {
   readonly resaleListings = input<ResaleListing[]>([]);
   readonly resaleMetrics = input<ResaleMetrics | null>(null);
   readonly resaleEnabled = input(false);
+  /** Only vetted members may buy this event's resale tickets. */
+  readonly resaleVettedOnly = input(false);
   readonly resaleFeePct = input<number | null>(null);
   readonly dataChanged = output<void>();
 

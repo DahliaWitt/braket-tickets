@@ -1,7 +1,10 @@
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {resaleAvailableTemplate} from '../../email/templates';
-import {canPurchaseEventForUser} from '../../lib/access/purchase';
+import {
+  canPurchaseEventForUser,
+  canPurchaseResaleForUser,
+} from '../../lib/access/purchase';
 import {calculateEventInventory} from '../../lib/inventory';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {hasEventEnded} from '../../lib/timezone';
@@ -72,10 +75,11 @@ export async function notifySubscribersForListedTicketState(
   const results = await Promise.all(
     eligibleSubscribers.map(async (subscription) => {
       if (subscription.userId === args.sellerId) return 0;
-      const access = await canPurchaseEventForUser(
+      const access = await canPurchaseResaleForUser(
         ctx,
         subscription.userId,
         event,
+        await canPurchaseEventForUser(ctx, subscription.userId, event),
       );
       if (!access.allowed) {
         await ctx.db.delete('resale_notifications', subscription._id);
@@ -116,7 +120,12 @@ export async function subscribeToResaleNotificationsState(
   const event = await ctx.db.get('events', args.eventId);
   if (!event) throwNotFound('Event');
 
-  const access = await canPurchaseEventForUser(ctx, args.userId, event);
+  const access = await canPurchaseResaleForUser(
+    ctx,
+    args.userId,
+    event,
+    await canPurchaseEventForUser(ctx, args.userId, event),
+  );
   if (!access.allowed) {
     throwForbidden('Not authorized to subscribe to this event');
   }

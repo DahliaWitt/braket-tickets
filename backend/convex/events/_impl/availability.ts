@@ -7,6 +7,7 @@ import {countMatchingInQuery} from '../../lib/query_scan';
 import {canViewEvent, isPlatformAdmin} from '../../lib/access';
 import {
   canPurchaseEventForUser,
+  canPurchaseResaleForUser,
   canPurchaseTicketTierForUser,
   type PurchaseAccess,
 } from '../../lib/access/purchase';
@@ -81,6 +82,11 @@ export const eventAvailabilityAdminValidator = v.object({
    * Only the single-event query fills it.
    */
   lockedTierIds: v.optional(v.array(ticketTierIdValidator)),
+  /**
+   * The event's resale setting, except that the single-event query reports
+   * it off, with no resale count, tiers or alert subscription, to a caller
+   * the resale gate refuses (`canPurchaseResaleForUser`).
+   */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -115,6 +121,11 @@ export const eventAvailabilityUserValidator = v.object({
    * Only the single-event query fills it.
    */
   lockedTierIds: v.optional(v.array(ticketTierIdValidator)),
+  /**
+   * The event's resale setting, except that the single-event query reports
+   * it off, with no resale count, tiers or alert subscription, to a caller
+   * the resale gate refuses (`canPurchaseResaleForUser`).
+   */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
   purchaseAccess: purchaseAccessValidator,
@@ -611,6 +622,32 @@ async function listLockedTierIds(
 }
 
 /**
+ * Whether the resale gate checkout uses refuses a caller who can buy the
+ * event: on a public event with a vetted-only tier, anyone outside the trust
+ * ladder. Such a caller sees resale as off, so the page offers no resale
+ * ticket, alert sign-up or subscription they could never use. False when
+ * resale is off or the caller cannot buy the event at all, since the event
+ * gate already hides resale from them.
+ */
+async function isResaleRefused(
+  ctx: EventAvailabilityCtx,
+  userId: Id<'users'> | null,
+  event: Doc<'events'>,
+  purchaseAccess: PurchaseAccess,
+): Promise<boolean> {
+  if (!event.resaleEnabled || !purchaseAccess.allowed) {
+    return false;
+  }
+  const resaleAccess = await canPurchaseResaleForUser(
+    ctx,
+    userId,
+    event,
+    purchaseAccess,
+  );
+  return !resaleAccess.allowed;
+}
+
+/**
  * Availability of one event for the caller. Counts are computed as if the
  * caller's own unexpired open orders on the event were released, because
  * opening a new checkout releases them: a hold the caller left behind never
@@ -654,6 +691,13 @@ export async function loadEventAvailability(
     event,
     purchaseAccess,
   );
+  const resaleRefused = await isResaleRefused(
+    ctx,
+    userId,
+    event,
+    purchaseAccess,
+  );
+  const resaleEnabled = (event.resaleEnabled ?? false) && !resaleRefused;
 
   if (!userId) {
     return buildUserAvailability({
@@ -665,12 +709,11 @@ export async function loadEventAvailability(
       resaleAvailable: 0,
       resaleTierIds: [],
       lockedTierIds,
-      resaleEnabled: event.resaleEnabled ?? false,
+      resaleEnabled,
       purchaseAccess,
     });
   }
 
-  const resaleEnabled = event.resaleEnabled ?? false;
   const ownPendingResaleTierIds = resaleEnabled
     ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
     : [];
@@ -692,7 +735,9 @@ export async function loadEventAvailability(
           ownPendingResaleTierIds,
         )
       : Promise.resolve([]),
-    hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
+    resaleRefused
+      ? Promise.resolve(false)
+      : hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
   ]);
   const resaleCount = withOwnPendingResale(
     listedResaleCount,
@@ -709,7 +754,7 @@ export async function loadEventAvailability(
     resaleAvailableCapped: resaleCount.capped,
     resaleTierIds,
     lockedTierIds,
-    resaleEnabled: event.resaleEnabled ?? false,
+    resaleEnabled,
     isSubscribedToResaleNotifications,
     purchaseAccess,
   });

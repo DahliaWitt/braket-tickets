@@ -3,6 +3,7 @@ import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {
   canPurchaseEvent,
+  canPurchaseResaleForUser,
   canPurchaseTicketTier,
 } from '../../lib/access/purchase';
 import type {CallerIdentity} from '../../lib/caller_identity';
@@ -18,6 +19,7 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {
   isActiveTicketStatus,
+  type TicketOrderKind,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {findEventTicketTier} from '../events/ticket_tiers';
@@ -259,14 +261,17 @@ function assertTicketLimit(
 
 /**
  * Event and tier gate for every open, including one that hands back an
- * existing hold. Returns the trust to record on the order: on a vetted-only
- * tier of a public event, the buyer's real source instead of `open_access`.
+ * existing hold, plus the resale gate for a resale open. Returns the trust to
+ * record on the order: where a public event narrows to vetted buyers (a
+ * vetted-only tier, or any resale on an event that has one), the buyer's real
+ * source instead of `open_access`.
  */
 async function requirePrimaryPurchaseAccessForOrder(
   ctx: MutationCtx,
   identity: CallerIdentity,
   event: Doc<'events'>,
   tierId: TicketTierId,
+  kind: TicketOrderKind,
 ): Promise<{
   trustSource: Doc<'ticket_orders'>['trustSource'];
   trustViaOrganizerId?: Id<'organizers'>;
@@ -286,17 +291,32 @@ async function requirePrimaryPurchaseAccessForOrder(
   }
 
   const tier = findEventTicketTier(event, tierId);
-  const access = await canPurchaseTicketTier(
+  const tierAccess = await canPurchaseTicketTier(
     ctx,
     identity,
     event,
     tier,
     eventAccess,
   );
-  if (!access.allowed) {
+  if (!tierAccess.allowed) {
     throwOrderError(
       'TIER_VETTED_ONLY',
       'This tier is for vetted community members only',
+    );
+  }
+  const access =
+    kind === 'resale'
+      ? await canPurchaseResaleForUser(
+          ctx,
+          identity.type === 'user' ? identity.userId : null,
+          event,
+          tierAccess,
+        )
+      : tierAccess;
+  if (!access.allowed) {
+    throwOrderError(
+      'RESALE_VETTED_ONLY',
+      'Resale tickets for this event are for vetted community members only',
     );
   }
 
@@ -446,6 +466,7 @@ export async function openPrimaryOrderState(
     args.identity,
     event,
     args.tier,
+    'primary',
   );
   assertOrderTrustMetadata(trust);
 
@@ -630,6 +651,7 @@ export async function openResaleOrderState(
     args.identity,
     event,
     args.tier,
+    'resale',
   );
   assertOrderTrustMetadata(trust);
 
