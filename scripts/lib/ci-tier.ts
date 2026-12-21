@@ -33,9 +33,7 @@ export function fullSuiteReason(context: CiEventContext): string | null {
 }
 
 /**
- * Playwright arguments for an E2E run narrowed by `E2E_GREP`, the `--grep`
- * pattern `scripts/run-affected-e2e.ts --check-only` prints for the reduced
- * PR tier. An empty pattern means the whole suite on every project.
+ * Full runs use every configured project. CI splits them with `E2E_SHARD`.
  *
  * The reduced tier runs on Chromium, plus Mobile Chrome when the Playwright
  * config defines it (`CI` or `ALL_BROWSERS`, see `frontend/playwright.config.ts`).
@@ -44,9 +42,13 @@ export function fullSuiteReason(context: CiEventContext): string | null {
 export function e2eTierPlaywrightArgs(
   grep: string | undefined,
   allBrowsers: boolean,
+  shard?: string,
 ): string[] {
-  if (grep === undefined || grep === '') {
-    return [];
+  if (grep && shard) {
+    throw new Error('E2E_SHARD cannot be combined with E2E_GREP');
+  }
+  if (!grep) {
+    return shard ? [`--shard=${shard}`] : [];
   }
   return [
     '--project=chromium',

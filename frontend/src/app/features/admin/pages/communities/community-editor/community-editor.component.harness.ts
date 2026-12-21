@@ -113,8 +113,7 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
 
   async isPublished(): Promise<boolean> {
     const toggle = await this.getPublishToggle();
-    const pressed = await toggle.getAttribute('aria-pressed');
-    return pressed === 'true';
+    return (await toggle.getAttribute('aria-checked')) === 'true';
   }
 
   async isSaveDisabled(): Promise<boolean> {

@@ -96,9 +96,16 @@ describe('TicketsComponent', () => {
         _id: 'E1',
         _creationTime: Date.now(),
         title: 'Test Event',
-        date: '2026-06-01',
+        date: '2099-06-01',
         resaleEnabled: true,
         resaleFeePct: 4.2,
+        ticketTiers: [
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 2500},
+          },
+        ],
       },
       resaleSellerSettlement: {
         sellerPaidAmount: 2500,
@@ -376,7 +383,7 @@ describe('TicketsComponent', () => {
             _id: 'E2',
             _creationTime: Date.now(),
             title: 'Second Event',
-            date: '2026-06-02',
+            date: '2099-06-02',
             resaleEnabled: true,
           },
         }),
@@ -397,6 +404,65 @@ describe('TicketsComponent', () => {
     });
   });
 
+  describe('tier name', () => {
+    function eventWithTiers(
+      ticketTiers: {id: string; name: string}[],
+    ): Record<string, unknown> {
+      return {
+        _id: 'E1',
+        _creationTime: Date.now(),
+        title: 'Test Event',
+        date: '2026-06-01',
+        resaleEnabled: false,
+        ticketTiers: ticketTiers.map((tier) => ({
+          ...tier,
+          pricing: {kind: 'fixed', priceCents: 1000},
+        })),
+      };
+    }
+
+    it("shows the organizer's name for the ticket's tier", async () => {
+      ticketsValue.set([
+        makeTicket({
+          tier: 'tier_8f3a2c1d9e7b',
+          resolvedEvent: eventWithTiers([
+            {id: 'tier_1a2b3c4d5e6f', name: 'Early bird'},
+            {id: 'tier_8f3a2c1d9e7b', name: 'Late night'},
+          ]),
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('Late night');
+    });
+
+    it('shows a tier name that already says admission once', async () => {
+      ticketsValue.set([
+        makeTicket({
+          tier: 'tier_1a2b3c4d5e6f',
+          resolvedEvent: eventWithTiers([
+            {id: 'tier_1a2b3c4d5e6f', name: 'General Admission'},
+          ]),
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('General Admission');
+    });
+
+    it('falls back to a generic name when the tier cannot be resolved', async () => {
+      ticketsValue.set([
+        makeTicket({tier: 'tier_unknown', resolvedEvent: null}),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('Ticket');
+    });
+  });
+
   describe('resale - State A: resale not enabled', () => {
     it('should not show resale button when event has resale disabled', async () => {
       ticketsValue.set([
@@ -405,7 +471,7 @@ describe('TicketsComponent', () => {
             _id: 'E1',
             _creationTime: Date.now(),
             title: 'Test Event',
-            date: '2026-06-01',
+            date: '2099-06-01',
             resaleEnabled: false,
           },
         }),
@@ -414,6 +480,49 @@ describe('TicketsComponent', () => {
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
+    });
+  });
+
+  describe('resale - event already over', () => {
+    it('should not offer listing once the event has ended', async () => {
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: '2020-06-01T20:00:00.000Z',
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(false);
+    });
+
+    it('should keep offering listing while a multi-day event is still running', async () => {
+      const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
+      const startedYesterday = new Date(Date.now() - 86_400_000).toISOString();
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: startedYesterday,
+            endDate: inOneHour,
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(true);
     });
   });
 

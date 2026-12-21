@@ -161,35 +161,16 @@
                 </div>
 
                 <!-- Search -->
-                <div class="group relative">
-                  <div
-                    class="pointer-events-none absolute inset-y-0 left-3 flex items-center"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      class="text-muted-foreground transition-colors group-focus-within:text-primary"
-                    >
-                      <circle cx="11" cy="11" r="8" />
-                      <path d="m21 21-4.3-4.3" />
-                    </svg>
-                  </div>
+                <bra-input-affix leadingIcon="search">
                   <input
                     zInput
                     type="text"
                     [formField]="f.filter"
                     aria-label="Filter attendees"
                     placeholder="SEARCH..."
-                    class="w-full py-3 pr-4 pl-10 font-mono text-sm tracking-wider text-foreground uppercase"
+                    class="w-full py-3 pr-4 font-mono text-sm tracking-wider text-foreground uppercase"
                   />
-                </div>
+                </bra-input-affix>
               </div>
             </div>
 
@@ -261,8 +242,10 @@
                             }}
                           </p>
                           <span
-                            class="shrink-0 rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground uppercase"
-                            >{{ ticket.tier }}</span
+                            class="max-w-24 shrink-0 truncate rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-mono text-2xs font-bold text-foreground uppercase"
+                            data-testid="ticket-tier"
+                            [attr.title]="ticketTierName(ticket)"
+                            >{{ ticketTierName(ticket) }}</span
                           >
                         </div>
                         <div class="flex flex-col gap-0.5">

@@ -76,7 +76,7 @@ function purchaseFieldValue(
     case 'userEmail':
       return purchase.userEmail ?? '—';
     case 'tier':
-      return purchase.tier.toUpperCase();
+      return purchase.tierName.toUpperCase();
     case 'source':
       return NATIVE_SOURCE_LABEL;
     case 'id':
@@ -87,6 +87,7 @@ function purchaseFieldValue(
     case 'quantity':
     case 'createdAt':
     case 'userName':
+    case 'tierName':
       return String(purchase[field.key] ?? '');
     default:
       throw new Error('Unsupported export field');
@@ -115,6 +116,7 @@ function guestFieldValue(guest: Guest, field: ExportField): string {
     case 'amount':
     case 'refundedAmountCents':
     case 'createdAt':
+    case 'tierName':
       return '—';
     default:
       throw new Error('Unsupported export field');
@@ -144,6 +146,7 @@ function importedFieldValue(
       return entry.sourceLabel;
     // Financial columns are intentionally blank for imported entries.
     case 'tier':
+    case 'tierName':
     case 'quantity':
     case 'formattedAmount':
     case 'status':

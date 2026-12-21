@@ -7,10 +7,8 @@ packages:
   - 'frontend'
   # Scripts utilities
   - 'scripts'
-  # Domain types shared by frontend, backend and ops
+  # Domain types shared by frontend and backend
   - 'shared'
-  # Operational tooling (log forwarder, backups)
-  - 'ops'
 
 # Single-source version pins for lockstep packages:
 # - better-auth (frontend/backend) and @convex-dev/better-auth speak the same

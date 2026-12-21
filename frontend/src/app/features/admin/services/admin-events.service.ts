@@ -139,7 +139,7 @@ export class AdminEventsService {
   }
 
   /**
-   * Fetches exact tier pricing stats for a sliding-scale event.
+   * Fetches exact tier pricing stats for an event's pay-what-you-choose tiers.
    *
    * This is loaded on demand via `resource()` rather than a live subscription
    * because the backend computes it from the canonical order ledger.

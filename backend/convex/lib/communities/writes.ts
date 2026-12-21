@@ -87,6 +87,24 @@ function validateCommunityVettingQuestions(
       'Question',
       MAX_VETTING_QUESTION_LENGTH,
     );
+    if (question.type === 'select' || question.type === 'checkbox') {
+      const options = question.options ?? [];
+      // Applicants cannot answer a choice question with no choices, and the
+      // submit validator rejects any answer to it.
+      if (options.length === 0) {
+        throwInvalidInput(`Add at least one option to "${question.question}"`, {
+          fieldName: question.id,
+        });
+      }
+      // The editor trims and drops blank options before saving. Hold direct
+      // callers to the same rule so applicants never get an unlabeled choice.
+      if (options.some((option) => option.trim() === '')) {
+        throwInvalidInput(
+          `Remove the blank option from "${question.question}"`,
+          {fieldName: question.id},
+        );
+      }
+    }
     if (question.options) {
       validateArrayField(
         question.options,

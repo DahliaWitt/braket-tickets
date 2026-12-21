@@ -39,6 +39,7 @@ describe('reservePrimaryInventoryHold', () => {
             {db: ctx.db},
             {
               event,
+              tierId: 'regular',
               quantity,
             },
           ),

@@ -17,7 +17,11 @@ import {
   escapeCsvValue,
   generateDatedExportFilename,
 } from '../utils/export-formatting';
-import {addPdfPageNumbers, getLastAutoTableFinalY} from './pdf-export-document';
+import {
+  addPdfPageNumbers,
+  ensurePdfSpace,
+  getLastAutoTableFinalY,
+} from './pdf-export-document';
 import {
   getPurchaseRefundAmountCents,
   getPurchaseRefundedTicketCount,
@@ -297,17 +301,10 @@ export class AttendeeExportService {
       config.eventDate ? 42 : 36,
     );
 
-    // Note about refunds if there are any
+    // Reserve space for the refund appendix note (stamped after active table
+    // renders so the page number stays accurate when active rows span pages).
     const hasRefunds = refundedPurchases.length > 0;
-    if (hasRefunds && includeRefunded) {
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'italic');
-      doc.text(
-        '* Refunded tickets shown on Page 2',
-        14,
-        config.eventDate ? 48 : 42,
-      );
-    }
+    const refundNoteY = config.eventDate ? 48 : 42;
 
     // Active attendees table — imported external entries join the active list.
     const activeData = prepareAttendeeExportData(
@@ -356,9 +353,10 @@ export class AttendeeExportService {
       columnStyles: this.getColumnStyles(fields),
     });
 
-    // --- PAGE 2: Refunded Attendees (if any and included) ---
+    // --- Refunded Attendees Appendix (if any and included) ---
     if (hasRefunds && includeRefunded) {
       doc.addPage();
+      const refundAppendixPage = doc.getNumberOfPages();
 
       // Header with warning styling
       doc.setFontSize(20);
@@ -418,7 +416,11 @@ export class AttendeeExportService {
       });
 
       // Summary box
-      const summaryY = getLastAutoTableFinalY(doc, 50) + 15;
+      const summaryY = ensurePdfSpace(
+        doc,
+        getLastAutoTableFinalY(doc, 50) + 15,
+        15,
+      );
 
       doc.setFillColor(BRAND_PALETTE.destructiveTint);
       doc.rect(120, summaryY, 76, 15, 'F');
@@ -439,6 +441,16 @@ export class AttendeeExportService {
         {
           align: 'right',
         },
+      );
+
+      doc.setPage(1);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'italic');
+      doc.setTextColor(BRAND_PALETTE.mutedForeground);
+      doc.text(
+        `* Refunded tickets shown on Page ${refundAppendixPage}`,
+        14,
+        refundNoteY,
       );
     }
 

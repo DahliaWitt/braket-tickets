@@ -38,7 +38,13 @@ const mockEvent: UpcomingEvent = {
   date: '2024-12-25',
   location: 'Cyber City',
   description: 'A test event',
-  price: 5000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 5000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_A,
   visibility: 'private',
@@ -52,7 +58,13 @@ const mockPublicEvent: UpcomingEvent = {
   date: '2024-12-30',
   location: 'Open Square',
   description: 'A public event',
-  price: 3000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 3000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_B,
   visibility: 'public',
@@ -66,7 +78,13 @@ const mockViewableEvent: UpcomingEvent = {
   date: '2024-12-31',
   location: 'Gallery',
   description: 'A viewable event',
-  price: 4000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 4000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_B,
   visibility: 'public_viewable',
@@ -1145,6 +1163,39 @@ describe('DashboardComponent', () => {
   // -----------------------------------------------------------------------
   // Loading state
   // -----------------------------------------------------------------------
+  describe('price headline', () => {
+    it('skips tiers the batch availability reports sold out', async () => {
+      const event = {
+        ...mockEvent,
+        ticketTiers: [
+          {
+            id: 'early',
+            name: 'Early',
+            pricing: {kind: 'fixed', priceCents: 2000},
+          },
+          {
+            id: 'door',
+            name: 'Door',
+            pricing: {kind: 'fixed', priceCents: 3500},
+          },
+        ],
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        eventAvailability: {
+          [event._id]: {...availability[event._id], soldOutTierIds: ['early']},
+        },
+      });
+      await createComponent();
+
+      expect(
+        fixture.componentInstance.priceSummary(event).unitAmountCents,
+      ).toBe(3500);
+    });
+  });
+
   describe('loading state', () => {
     it('should show skeleton when approvals are loading', async () => {
       setup();

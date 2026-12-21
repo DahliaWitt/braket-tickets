@@ -39,3 +39,19 @@ export function getManagementDataTooLargeMessage(
 
   return typeof data['message'] === 'string' ? data['message'] : null;
 }
+
+const MANAGEMENT_ACCESS_DENIED_MESSAGE =
+  "you don't have access to manage this event";
+
+/**
+ * Copy for a FORBIDDEN refusal from a management read. The generic load error
+ * says "try refreshing", which cannot help when the account lacks access.
+ */
+export function getManagementAccessDeniedMessage(
+  error: unknown,
+): string | null {
+  const data = getStructuredConvexErrorData(error);
+  return data?.['code'] === 'FORBIDDEN'
+    ? MANAGEMENT_ACCESS_DENIED_MESSAGE
+    : null;
+}

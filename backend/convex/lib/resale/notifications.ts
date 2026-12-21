@@ -34,7 +34,6 @@ export async function notifySubscribersForListedTicketState(
   const {remaining: remainingTickets} = await calculateEventInventory(
     ctx.db,
     args.eventId,
-    event.totalTickets,
   );
   if (remainingTickets > 0) return 0;
 

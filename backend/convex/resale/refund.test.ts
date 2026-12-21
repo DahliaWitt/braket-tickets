@@ -2,7 +2,13 @@ import {describe, expect, it} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
-import {markSellerOrderRefundedState} from '../lib/resale/settlement';
+import {
+  handleSellerRefundCompletionState,
+  markSellerOrderRefundedState,
+  reconcileCompletedSellerRefundState,
+  retryFailedSellerRefundState,
+} from '../lib/resale/settlement';
+import {calculateResaleSellerSettlement} from '../lib/resale/helpers';
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
@@ -224,5 +230,130 @@ describe('resale seller refunds', () => {
       processorFeeCents: 30,
       note: 'resale_seller_refund_lost_fee:88',
     });
+  });
+
+  it('caps resale seller settlement by the remaining refundable amount', () => {
+    // 3-for-$20 order ($6.67 per ticket rounded): 3rd resale only has 666 cents left.
+    const roundingCapped = calculateResaleSellerSettlement(
+      {amountCents: 2_000, quantity: 3, stripePaymentIntentId: 'pi_2'},
+      undefined,
+      0,
+      {remainingRefundableCents: 666},
+    );
+    expect(roundingCapped.sellerPaidAmount).toBe(666);
+    expect(roundingCapped.sellerRefundAmount).toBe(666);
+  });
+
+  it('marks permanent Stripe refund errors as failed instead of retrying forever', async () => {
+    const t = convexTest();
+    const sellerId = await seedUser(t, 'seller-perm-err@example.com');
+    const eventId = await seedEvent(t);
+    const sellerOrderId = await t.mutation(api.testing.orders.seedPayment, {
+      userId: sellerId,
+      eventId,
+      amount: 2500,
+      quantity: 1,
+      status: 'completed',
+      tier: 'regular',
+      stripePaymentIntentId: 'pi_perm_err',
+      trustSource: 'open_access',
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: sellerId,
+      eventId,
+      orderId: sellerOrderId,
+      status: 'refunded',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'completed',
+    });
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: set listing into retrying refund state.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundState: 'retrying',
+        sellerRefundAttempts: 1,
+      });
+    });
+
+    await t.run(async (ctx) =>
+      handleSellerRefundCompletionState(ctx, {
+        context: {
+          listingId,
+          sellerOrderId,
+          eventId,
+          idempotencyKey: `resale_seller_refund_${listingId}`,
+          refundAmountCents: 2500,
+          lostProcessingFeeCents: 0,
+          retryCount: 1,
+        },
+        result: {
+          kind: 'failed',
+          error:
+            'Refund amount exceeds remaining charge amount (amount_greater_than_remaining)',
+        },
+      }),
+    );
+
+    const updated = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(updated?.sellerRefundState).toBe('failed');
+
+    // Operator recovery mutation resets failed payout state and re-enqueues it.
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: record seller refund amount on completed listing.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundAmountCents: 2500,
+      });
+    });
+    await t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId}));
+    const recovered = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(recovered?.sellerRefundState).toBe('pending');
+    expect(recovered?.sellerRefundAttempts).toBe(0);
+    expect(recovered?.sellerRefundLastError).toBeNull();
+
+    // Non-failed listings cannot be re-enqueued.
+    await expect(
+      t.run(async (ctx) => retryFailedSellerRefundState(ctx, {listingId})),
+    ).rejects.toThrow('not in failed state');
+
+    // Reconcile-only recovery completes both the ledger and listing state
+    // when Stripe already issued the refund.
+    await t.run(async (ctx) => {
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: move listing back to failed state to test reconciliation.
+      await ctx.db.patch('resale_listings', listingId, {
+        sellerRefundState: 'failed',
+      });
+    });
+    await t.run(async (ctx) =>
+      reconcileCompletedSellerRefundState(ctx, {
+        listingId,
+        stripeRefundId: 're_reconcile_1',
+      }),
+    );
+    const reconciled = await t.run(async (ctx) =>
+      ctx.db.get('resale_listings', listingId),
+    );
+    expect(reconciled?.sellerRefundState).toBe('completed');
+    const ledgerRows = await t.run(async (ctx) =>
+      ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', sellerOrderId))
+        .collect(),
+    );
+    expect(
+      ledgerRows.some(
+        (row) =>
+          row.kind === 'payment_refunded' &&
+          row.stripeRefundId === 're_reconcile_1',
+      ),
+    ).toBe(true);
   });
 });

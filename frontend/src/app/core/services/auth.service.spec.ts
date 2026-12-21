@@ -1346,6 +1346,23 @@ describe('AuthService', () => {
     });
   });
 
+  describe('setPassword', () => {
+    // AuthService wraps convex.action at construction; client.action is the
+    // same underlying spy the wrapper delegates to.
+    it('sets the password through the V2 action, not the legacy mutation', async () => {
+      const actionMock = convexClientMock.client.action;
+      actionMock.mockResolvedValue(null);
+      mutationMock.mockClear();
+
+      await service.setPassword('new-password-456', 'new-password-456');
+
+      expect(actionMock).toHaveBeenCalledWith(api.auth.public.setPasswordV2, {
+        newPassword: 'new-password-456',
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('isScannerStaff', () => {
     it('should return false when not authenticated', () => {
       userSignal.set(null);

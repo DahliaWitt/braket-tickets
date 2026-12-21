@@ -36,7 +36,7 @@ This index is for engineers and admins who respond to Braket Tickets incidents o
 | [Community Access Ops](./community-access-ops.md)     | Magic link failures, invite redemption, shared vetting, trust-link lifecycle                       | SEV-2               |
 | [Email Delivery](./email-delivery.md)                 | Provider failures, bounces, missing transactional emails                                           | SEV-2               |
 | [Admin Operations](./admin-operations.md)             | Check-in failures, roster mismatches, audit log gaps                                               | SEV-2 / SEV-3       |
-| [Observability](./observability.md)                   | Sentry log forwarding, frontend error reporting, and backup failures                               | SEV-2 / SEV-3       |
+| [Observability](./observability.md)                   | Axiom log alerts, Sentry exceptions, and backup failures                                           | SEV-2 / SEV-3       |
 | [Secret Rotation](./secret-rotation.md)               | Rotating Stripe keys, email credentials, Convex deploy keys, CI cache credentials                  | Planned maintenance |
 | [Social Auth Setup](./social-auth-setup.md)           | Obtaining Google and Discord OAuth credentials                                                     | Initial setup       |
 
@@ -72,6 +72,8 @@ Single source of truth for deployment hostnames. Source: `doppler secrets get CO
 | Staging     | `bright-swordfish-194.convex.cloud` | `bright-swordfish-194.convex.site` | `dev.community.braket.gay` |
 
 The `.convex.cloud` host serves the API and storage URLs (e.g., poster `posterUrl` strings). The `.convex.site` host serves HTTP actions (auth callbacks, marketing tracking endpoints). When configuring third-party integrations against a deployment, pick the variant that matches what the integration calls — see [Social Auth Setup](./social-auth-setup.md) for OAuth callback URLs and [Frontend & CDN](./frontend-cdn.md) for image transformation source allowlists.
+
+Each deployment also has a custom-domain pair under `community.braket.gay` (`data.` for the API, `api.` for HTTP actions), listed in `shared/convex-custom-domains.ts`. `CONVEX_URL` in Doppler picks the pair: `pnpm sync:env:dev` and `pnpm sync:env:prod` set the deployment's `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` to the custom pair when `CONVEX_URL` names the `data.` host, and back to the defaults when it names the `.convex.cloud` host. Do not change those two values in the Convex dashboard: the next sync overwrites them. After changing `CONVEX_URL`, run the deploy workflow with `force_all=true` so the backend sync and the frontend build both pick it up. The default hosts keep serving either way.
 
 ## Related Documentation
 

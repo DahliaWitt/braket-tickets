@@ -1,4 +1,4 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ZardSwitchHarness extends ComponentHarness {
   static hostSelector = 'z-switch';
@@ -20,8 +20,18 @@ export class ZardSwitchHarness extends ComponentHarness {
     return btn.click();
   }
 
+  /**
+   * Text of the `<label>` whose `for` points at the switch button, which is
+   * the button's accessible name. Throws when no label is tied to the button,
+   * so a broken `for` binding fails instead of reading a detached label.
+   */
   async getLabel(): Promise<string> {
-    const label = await this.locatorFor('label')();
-    return label.text();
+    const id = await (await this.getButton()).getAttribute('id');
+    if (id) {
+      for (const label of await this.locatorForAll('label')()) {
+        if ((await label.getAttribute('for')) === id) return label.text();
+      }
+    }
+    throw new Error('No <label for> is tied to the switch button');
   }
 }

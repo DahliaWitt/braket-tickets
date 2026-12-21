@@ -1472,7 +1472,9 @@ export class AuthService implements ConvexAuthProvider {
       throw new Error('Passwords do not match.');
     }
 
-    await this.convex.mutation(api.auth.public.setPassword, {
+    // An action, not a mutation: the password hash exceeds the one-second
+    // mutation budget.
+    await this.convex.action(api.auth.public.setPasswordV2, {
       newPassword: password,
     });
   }

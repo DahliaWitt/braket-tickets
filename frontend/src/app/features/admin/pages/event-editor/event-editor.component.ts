@@ -4,22 +4,22 @@ import {
   signal,
   computed,
   effect,
-  untracked,
   linkedSignal,
   resource,
   ChangeDetectionStrategy,
   input,
   DestroyRef,
+  DOCUMENT,
+  ElementRef,
+  Injector,
+  type TemplateRef,
+  afterNextRender,
+  viewChild,
+  viewChildren,
 } from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
-import {
-  form,
-  FormField,
-  required,
-  maxLength,
-  validate,
-  type MaybeFieldTree,
-} from '@angular/forms/signals';
+import {form, FormField, type MaybeFieldTree} from '@angular/forms/signals';
 import {ConvexError} from 'convex/values';
 import {type HasUnsavedChanges} from '../../guards/unsaved-changes.guard';
 import {AuthService} from '@/core/services/auth.service';
@@ -36,22 +36,24 @@ import {
   type PublishedEvent,
 } from '@/features/admin/components/event-publish-dialog/event-publish-dialog.component';
 import {
-  formatDateYmd,
-  isDateDirty,
-  combineLocalEventDateTime,
-  isLocalEventDateTimeValid,
-} from '@/features/admin/utils/event-date.utils';
+  ZardAccordionComponent,
+  ZardAccordionContentDirective,
+  ZardAccordionItemComponent,
+} from '@ui/components/composites/accordion/accordion.component';
+import {BraRuleHeadingComponent} from '@ui/components/primitives/rule-heading/rule-heading.component';
+import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
+import {type BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
+import {isDateDirty} from '@/features/admin/utils/event-date.utils';
 import {type Id} from '@convex/_generated/dataModel';
+import {type EditableEvent} from '@/core/models/event.types';
 import {
   EVENT_VISIBILITY,
   type EventVisibility,
 } from '@shared/domain/event-visibility';
-import {
-  MAX_EVENT_TITLE_LENGTH,
-  MAX_EVENT_DURATION_DAYS,
-  MAX_EVENT_DURATION_MS,
-} from '@shared/constants';
+import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
 import {extractConvexErrorMessage} from '@/core/utils/error-message.utils';
+import {isRecord} from '@shared/type-guards';
+import {TICKET_TIER_IN_USE_REASON} from '@shared/domain/ticket-tier';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
@@ -59,24 +61,39 @@ import {
   isSignalFormFieldInvalid,
   signalFormFieldHasError,
   signalFormFieldErrorMessage,
-  notBlank,
 } from '@/utils/signal-form';
+import {eventFormSchema} from './event-editor.form-schema';
+import {
+  type EditorSectionFlags,
+  type EditorSectionId,
+  accessSummary,
+  descriptionSummary,
+  detailsSummary,
+  firstFlaggedSection,
+  ticketsSummary,
+  needsEndDateField,
+  revealTierRow,
+  whenHelpText,
+  withImpliedEndDate,
+} from './event-editor.sections';
+import {EventBuyerPreviewComponent} from './buyer-preview/event-buyer-preview.component';
 import {
   type EventFormModel,
   type LoadedEventState,
   type EventEditorSourceState,
-  DEFAULT_NOTAFLOF_MAX_AMOUNT,
+  type TicketTierDraft,
   startOfToday,
-  parseStrictUsdCents,
-  parseOptionalStrictUsdCents,
-  requireStrictUsdCents,
-  parseOptionalWholeNumber,
-  invalidUsdAmountError,
-  invalidOptionalUsdAmountError,
   buildEventFormModel,
+  createTicketTierDrafts,
   resolveFormModelFromSource,
+  resolveTicketTierDraftsFromSource,
+  resolveTicketTierDrafts,
+  ticketTierDraftsEqual,
+  toPreviewTicketTiers,
   humanizeSaveError,
+  eventSaveArgs,
 } from './event-editor.form-model';
+import {EventTicketTiersEditorComponent} from './ticket-tiers-editor/ticket-tiers-editor.component';
 
 interface ResolvedCreateCommunityScope {
   id: Id<'organizers'>;
@@ -95,8 +112,17 @@ interface ResolvedCreateCommunityScope {
     ZardSkeletonComponent,
     EventPosterUploaderComponent,
     EventPublishDialogComponent,
+    EventTicketTiersEditorComponent,
+    EventBuyerPreviewComponent,
+    ZardAccordionComponent,
+    ZardAccordionItemComponent,
+    ZardAccordionContentDirective,
+    BraRuleHeadingComponent,
   ],
   templateUrl: './event-editor.component.html',
+  host: {
+    '(window:beforeunload)': 'onBeforeUnload($event)',
+  },
   styles: [
     `
       :host {
@@ -117,6 +143,10 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private communitiesService = inject(CommunitiesService);
   private eventsService = inject(EventsService);
   private destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(BraDialogService);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** Tracks the current upload's AbortController for cancellation on file change or destroy */
   private readonly uploadAbortController = signal<AbortController | null>(null);
@@ -156,6 +186,19 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   readonly isCreateMode = computed(() => !this.id());
 
+  private toLoadedState(event: EditableEvent): LoadedEventState {
+    return {
+      event,
+      currentPosterUrl: event.poster
+        ? this.eventsService.getPosterUrl(event, event.poster, {
+            thumb: '400x400',
+          })
+        : null,
+      eventModel: buildEventFormModel(event),
+      ticketTiers: createTicketTierDrafts(event.ticketTiers),
+    };
+  }
+
   private readonly editEventResource = resource({
     params: () => {
       const id = this.id();
@@ -163,16 +206,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
     },
     loader: async ({params}): Promise<LoadedEventState> => {
       try {
-        const event = await this.eventsService.getOneForEdit(params.id);
-        return {
-          event,
-          currentPosterUrl: event.poster
-            ? this.eventsService.getPosterUrl(event, event.poster, {
-                thumb: '400x400',
-              })
-            : null,
-          eventModel: buildEventFormModel(event),
-        };
+        return this.toLoadedState(
+          await this.eventsService.getOneForEdit(params.id),
+        );
       } catch (error) {
         logger.error('Error loading event', error);
         throw error;
@@ -243,6 +279,14 @@ export class EventEditorComponent implements HasUnsavedChanges {
     return null;
   });
 
+  /** The `?community=` scope is still being looked up. */
+  private readonly isCommunityScopeResolving = computed(
+    () =>
+      this.createCommunityScopeParam() !== undefined &&
+      !this.createCommunityScopeResource.error() &&
+      this.resolvedCreateCommunityScope() === null,
+  );
+
   readonly isCreateCommunityScopeBlocking = computed(() => {
     if (this.isCreateOrganizerRevoked()) {
       return true;
@@ -278,177 +322,58 @@ export class EventEditorComponent implements HasUnsavedChanges {
       resolveFormModelFromSource(source, previous),
   });
 
-  // Pure Signal Form
-  readonly eventForm = form(this.eventModel, (f) => {
-    required(f.title);
-    notBlank(f.title);
-    maxLength(f.title, MAX_EVENT_TITLE_LENGTH, {
-      message: `Title cannot exceed ${MAX_EVENT_TITLE_LENGTH} characters`,
-    });
-
-    required(f.date);
-    required(f.time);
-    validate(f.time, (ctx) => {
-      const date = ctx.valueOf(f.date);
-      const time = ctx.value();
-      if (!date || !time) return null;
-
-      return isLocalEventDateTimeValid(date, time)
-        ? null
-        : {
-            kind: 'invalidEventTime',
-            message: 'Choose a valid time for this date',
-          };
-    });
-    validate(f.date, ({value}) => {
-      const date = value();
-      if (!date) return null;
-
-      const isPast = date.getTime() < this.minimumEventDate().getTime();
-      if (!isPast) return null;
-
-      if (this.isCreateMode()) {
-        return {
-          kind: 'pastDate',
-          message: 'Date cannot be in the past',
-        };
-      }
-
-      return isDateDirty(date, this.pristineModel().date)
-        ? {
-            kind: 'pastDate',
-            message: 'Date cannot be in the past',
-          }
-        : null;
-    });
-
-    validate(f.endTime, (ctx) => {
-      const endDate = ctx.valueOf(f.endDate);
-      const endTime = ctx.value();
-      if (!endDate && !endTime) return null;
-      if (!endDate || !endTime) {
-        return {
-          kind: 'endDateTimePair',
-          message: 'Set both end date and time, or clear both',
-        };
-      }
-      if (!isLocalEventDateTimeValid(endDate, endTime)) {
-        return {
-          kind: 'invalidEventTime',
-          message: 'Choose a valid time for this date',
-        };
-      }
-
-      const startDate = ctx.valueOf(f.date);
-      const startTime = ctx.valueOf(f.time);
-      if (
-        !startDate ||
-        !startTime ||
-        !isLocalEventDateTimeValid(startDate, startTime)
-      ) {
-        return null;
-      }
-
-      const start = combineLocalEventDateTime(startDate, startTime);
-      const end = combineLocalEventDateTime(endDate, endTime);
-      if (end.getTime() <= start.getTime()) {
-        return {
-          kind: 'endBeforeStart',
-          message: 'End date must be after the event start',
-        };
-      }
-      // Mirror the backend cap (and its wording) so an over-long span is caught
-      // before submit.
-      if (end.getTime() - start.getTime() > MAX_EVENT_DURATION_MS) {
-        return {
-          kind: 'endTooFar',
-          message: `End date must be within ${MAX_EVENT_DURATION_DAYS} days of the event start`,
-        };
-      }
-      return null;
-    });
-
-    required(f.price);
-    validate(f.price, ({value}) => {
-      return invalidUsdAmountError(value());
-    });
-
-    validate(f.totalTickets, ({value}) => {
-      const tickets = value().trim();
-      if (tickets === '') {
-        return {
-          kind: 'minTickets',
-          message: 'Must have at least 1 ticket',
-        };
-      }
-
-      const num = Number(tickets);
-      if (Number.isNaN(num) || !Number.isInteger(num)) {
-        return {
-          kind: 'wholeNumber',
-          message: 'Must be a whole number',
-        };
-      }
-
-      return num < 1
-        ? {
-            kind: 'minTickets',
-            message: 'Must have at least 1 ticket',
-          }
-        : null;
-    });
-
-    validate(f.maxTicketsPerUser, ({value}) => {
-      const maxTicketsPerUser = value().trim();
-      if (maxTicketsPerUser === '') return null;
-
-      const num = Number(maxTicketsPerUser);
-      return Number.isNaN(num) || !Number.isInteger(num)
-        ? {
-            kind: 'wholeNumber',
-            message: 'Must be a whole number',
-          }
-        : null;
-    });
-
-    validate(f.maxTicketsPerUser, ({value}) => {
-      const v = value().trim();
-      if (v === '') return null;
-      const num = Number(v);
-      if (Number.isNaN(num) || !Number.isInteger(num)) return null;
-      return num < 1 ? {kind: 'minValue', message: 'Must be at least 1'} : null;
-    });
-
-    validate(f.supporterDefaultPrice, (ctx) => {
-      const supporterError = invalidOptionalUsdAmountError(ctx.value());
-      if (supporterError) return supporterError;
-
-      const supporter = parseStrictUsdCents(ctx.value());
-      const price = parseStrictUsdCents(ctx.valueOf(f.price));
-      if (!supporter.valid || !price.valid) return null;
-
-      return supporter.cents > 0 && supporter.cents <= price.cents
-        ? {
-            kind: 'supporterPrice',
-            message: 'Must be greater than base price',
-          }
-        : null;
-    });
-
-    validate(f.slidingScaleMin, (ctx) => {
-      return ctx.valueOf(f.slidingScaleEnabled)
-        ? invalidOptionalUsdAmountError(ctx.value())
-        : null;
-    });
-
-    validate(f.slidingScaleMax, (ctx) => {
-      return ctx.valueOf(f.slidingScaleEnabled)
-        ? invalidOptionalUsdAmountError(ctx.value())
-        : null;
-    });
-
-    required(f.organizerId, {when: () => this.isCreateMode()});
+  /**
+   * Ticket tiers, kept outside the Signal Form because `form()` cannot follow
+   * removals from an array (see TicketTierDraft).
+   */
+  readonly ticketTiers = linkedSignal<
+    EventEditorSourceState,
+    TicketTierDraft[]
+  >({
+    source: this.editorSourceState,
+    computation: (source, previous) =>
+      resolveTicketTierDraftsFromSource(source, previous),
   });
+
+  /** Tiers as loaded (or the create defaults), for dirty tracking. */
+  private readonly pristineTicketTiers = linkedSignal<
+    EventEditorSourceState,
+    TicketTierDraft[]
+  >({
+    source: this.editorSourceState,
+    computation: (source, previous) =>
+      resolveTicketTierDraftsFromSource(source, previous),
+  });
+
+  readonly ticketTiersChanged = computed(
+    () =>
+      !ticketTierDraftsEqual(this.ticketTiers(), this.pristineTicketTiers()),
+  );
+
+  private readonly resolvedTicketTiers = computed(() =>
+    resolveTicketTierDrafts(this.ticketTiers()),
+  );
+
+  /** First tier problem; blocks save, and a blocked save opens its tier. */
+  readonly ticketTierError = computed(() => {
+    const resolved = this.resolvedTicketTiers();
+    return resolved.valid ? null : resolved.error;
+  });
+
+  /** Every tier's first problem, so the tier list marks each row. */
+  readonly ticketTierErrors = computed(() => {
+    const resolved = this.resolvedTicketTiers();
+    return resolved.valid ? [] : resolved.errors;
+  });
+
+  readonly eventForm = form(
+    this.eventModel,
+    eventFormSchema({
+      minimumEventDate: () => this.minimumEventDate(),
+      isCreateMode: () => this.isCreateMode(),
+      pristineDate: () => this.pristineModel().date,
+    }),
+  );
 
   readonly isLoading = computed(
     () => this.editEventResource.status() === 'loading',
@@ -478,21 +403,13 @@ export class EventEditorComponent implements HasUnsavedChanges {
     if (this.justSaved()) return false;
     const current = this.eventModel();
     const pristine = this.pristineModel();
-    const compareSlidingScaleAmounts =
-      current.slidingScaleEnabled || pristine.slidingScaleEnabled;
     return (
       current.title !== pristine.title ||
       current.location !== pristine.location ||
       current.description !== pristine.description ||
       current.time !== pristine.time ||
-      current.price !== pristine.price ||
       current.totalTickets !== pristine.totalTickets ||
-      current.slidingScaleEnabled !== pristine.slidingScaleEnabled ||
-      (compareSlidingScaleAmounts &&
-        current.slidingScaleMin !== pristine.slidingScaleMin) ||
-      (compareSlidingScaleAmounts &&
-        current.slidingScaleMax !== pristine.slidingScaleMax) ||
-      current.supporterDefaultPrice !== pristine.supporterDefaultPrice ||
+      this.ticketTiersChanged() ||
       current.maxTicketsPerUser !== pristine.maxTicketsPerUser ||
       current.organizerId !== pristine.organizerId ||
       current.visibility !== pristine.visibility ||
@@ -513,6 +430,42 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   // ── Publish dialog state ────────────────────────────────────────────
   readonly showPublishDialog = signal(false);
+
+  // Own computed so form edits that leave organizerId alone do not re-run the
+  // community read.
+  private readonly eventOrganizerId = computed(
+    () => this.eventModel().organizerId,
+  );
+
+  /**
+   * The event's community, read once like the editor's other data. The backend
+   * refuses to publish events while the community is a draft
+   * (lib/events/community_guards.ts). This read only drives the notice that
+   * tells the organizer where to fix that; it never blocks a save, so a stale
+   * or failed read leaves the backend's own error as the fallback.
+   */
+  private readonly communityResource = resource({
+    params: () => {
+      const organizerId = this.eventOrganizerId();
+      return organizerId ? {id: organizerId as Id<'organizers'>} : undefined;
+    },
+    loader: async ({params}) => {
+      try {
+        return await this.communitiesService.get(params.id);
+      } catch (error) {
+        logger.warn('Could not read community status for the editor', error);
+        throw error;
+      }
+    },
+  });
+
+  readonly isCommunityDraft = computed(
+    () => safeResourceValue(this.communityResource)?.status === 'draft',
+  );
+
+  readonly communitySettingsQueryParams = computed(() => ({
+    community: this.eventOrganizerId(),
+  }));
 
   // ── Poster state ────────────────────────────────────────────────────
   readonly posterFile = signal<File | null>(null);
@@ -540,62 +493,20 @@ export class EventEditorComponent implements HasUnsavedChanges {
   // Form validity computed
   readonly isFormValid = computed(() => {
     return (
-      !this.isCreateCommunityScopeBlocking() && !this.eventForm().invalid()
+      !this.isCreateCommunityScopeBlocking() &&
+      !this.eventForm().invalid() &&
+      this.ticketTierError() === null
     );
   });
 
   /**
-   * Set once the user edits the supporter-price field, so the create-mode
-   * auto-fill effect stops overwriting their in-progress input. Bound to the
-   * input's native `(input)` event alongside the Signal Forms field directive.
+   * Save buttons are unavailable while a save runs or the community scope is
+   * still resolving. An invalid form keeps them enabled so pressing one shows
+   * what is wrong and opens it.
    */
-  private readonly supporterPriceTouched = signal(false);
-
-  /** Marks the supporter-price field as user-edited (see field above). */
-  onSupporterPriceInput(): void {
-    this.supporterPriceTouched.set(true);
-  }
-
-  constructor() {
-    // Auto-fill the supporter default price from the base price in create mode,
-    // but only until the user starts editing the supporter field themselves.
-    // Reacting to a memoized `price` computed (not the whole eventModel) keeps
-    // supporter-field keystrokes from re-running this effect, and the touched
-    // guard prevents it from clobbering in-progress input. Edit mode never
-    // auto-fills.
-    const basePriceInput = computed(() => this.eventModel().price);
-    effect(() => {
-      const price = basePriceInput();
-      if (!this.isCreateMode()) return;
-      if (this.supporterPriceTouched()) return;
-      const priceResult = parseStrictUsdCents(price);
-      if (!priceResult.valid) return;
-      const supporterResult = parseStrictUsdCents(
-        untracked(() => this.eventModel().supporterDefaultPrice),
-      );
-      if (!supporterResult.valid && supporterResult.reason !== 'blank') return;
-
-      const supporterCents = supporterResult.valid ? supporterResult.cents : 0;
-      if (supporterCents === 0 || supporterCents <= priceResult.cents) {
-        this.eventModel.update((m) => ({
-          ...m,
-          supporterDefaultPrice: String(priceResult.cents / 100 + 5),
-        }));
-      }
-    });
-
-    // Re-enable supporter-price auto-fill whenever a fresh create form appears,
-    // including an in-place edit -> create reset (the route id being cleared),
-    // which would otherwise inherit a stale "touched" flag.
-    let wasCreateMode = false;
-    effect(() => {
-      const isCreate = this.isCreateMode();
-      if (isCreate && !wasCreateMode) {
-        untracked(() => this.supporterPriceTouched.set(false));
-      }
-      wasCreateMode = isCreate;
-    });
-  }
+  readonly saveUnavailable = computed(
+    () => this.isSubmitting() || this.isCommunityScopeResolving(),
+  );
 
   isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
     return isSignalFormFieldInvalid(field, this.submitted());
@@ -626,6 +537,260 @@ export class EventEditorComponent implements HasUnsavedChanges {
     ]);
   }
 
+  // ── Visible field errors (one rule each, shared by template and headers) ──
+  // A pristine empty create form stays quiet until the title is edited,
+  // touched, or a save is attempted.
+  readonly titleErrorShown = computed(
+    () =>
+      this.isFieldInvalidOrDirty(this.eventForm.title) ||
+      this.hasError(this.eventForm.title, 'maxLength') ||
+      (this.hasError(this.eventForm.title, 'required') &&
+        this.eventModel().title.length > 0),
+  );
+  readonly dateErrorShown = computed(
+    () =>
+      this.isFieldInvalid(this.eventForm.date) ||
+      this.hasError(this.eventForm.date, 'pastDate'),
+  );
+  readonly timeErrorShown = computed(
+    () =>
+      this.isFieldInvalid(this.eventForm.time) ||
+      this.hasError(this.eventForm.time, 'invalidEventTime'),
+  );
+  readonly totalTicketsErrorShown = computed(
+    () =>
+      this.isFieldInvalid(this.eventForm.totalTickets) ||
+      this.hasError(this.eventForm.totalTickets, 'minTickets') ||
+      this.hasError(this.eventForm.totalTickets, 'wholeNumber'),
+  );
+  readonly maxTicketsErrorShown = computed(
+    () =>
+      this.hasError(this.eventForm.maxTicketsPerUser, 'wholeNumber') ||
+      this.hasError(this.eventForm.maxTicketsPerUser, 'minValue'),
+  );
+  private readonly communityScopeFailed = computed(
+    () =>
+      this.isCreateOrganizerRevoked() ||
+      (this.createCommunityScopeParam() !== undefined &&
+        !!this.createCommunityScopeResource.error()),
+  );
+
+  // ── Sections ────────────────────────────────────────────────────────
+  /** Open section. Both modes arrive on details: it holds what identifies the event. */
+  readonly openSection = signal<string | null>('details');
+
+  /** Sections holding a field that currently shows an error. */
+  readonly sectionProblems = computed<EditorSectionFlags>(() => ({
+    details:
+      this.titleErrorShown() ||
+      this.dateErrorShown() ||
+      this.timeErrorShown() ||
+      this.endWindowError() !== null,
+    tickets:
+      this.totalTicketsErrorShown() ||
+      this.maxTicketsErrorShown() ||
+      this.ticketTierError() !== null,
+    access:
+      this.communityScopeFailed() ||
+      (this.submitted() && this.eventForm.organizerId().invalid()),
+    description: false,
+  }));
+
+  readonly sectionSummaries = computed<Record<EditorSectionId, string>>(() => {
+    const model = this.eventModel();
+    return {
+      details: detailsSummary(model),
+      tickets: ticketsSummary(this.ticketTiers().length, model.totalTickets),
+      access: accessSummary(model.visibility),
+      description: descriptionSummary(model.description),
+    };
+  });
+
+  private readonly sectionHosts = viewChildren<
+    ZardAccordionItemComponent,
+    ElementRef<HTMLElement>
+  >(ZardAccordionItemComponent, {read: ElementRef});
+
+  /**
+   * Opens the first section with a problem and focuses its first invalid
+   * field (or its header). A tier problem also opens that tier's row.
+   */
+  private revealFirstProblem(): void {
+    const section = firstFlaggedSection(this.sectionProblems());
+    if (!section) return;
+    this.openSection.set(section);
+    const tierKey = section === 'tickets' ? this.invalidTierKey() : null;
+    if (tierKey !== null) this.openTierKey.set(tierKey);
+    afterNextRender(() => this.focusSection(section, tierKey), {
+      injector: this.injector,
+    });
+  }
+
+  /**
+   * Key of the tier to open for a blocked save: the first tier with a
+   * problem, unless a tickets field above the list needs fixing first.
+   */
+  private invalidTierKey(): string | null {
+    if (this.totalTicketsErrorShown() || this.maxTicketsErrorShown()) {
+      return null;
+    }
+    const index = this.ticketTierError()?.index;
+    if (index === null || index === undefined) return null;
+    return this.ticketTiers().at(index)?.key ?? null;
+  }
+
+  private focusSection(
+    section: EditorSectionId,
+    tierKey: string | null = null,
+  ): void {
+    if (tierKey !== null && this.revealTierRow(tierKey)) return;
+    const host = this.sectionHosts()
+      .map((ref) => ref.nativeElement)
+      .find((el) => el.getAttribute('data-value') === section);
+    if (!host) return;
+    const fields: Record<
+      EditorSectionId,
+      {invalid(): boolean; focusBoundControl(): void}[]
+    > = {
+      details: [
+        this.eventForm.title(),
+        this.eventForm.date(),
+        this.eventForm.time(),
+        this.eventForm.endTime(),
+      ],
+      tickets: [
+        this.eventForm.totalTickets(),
+        this.eventForm.maxTicketsPerUser(),
+      ],
+      access: [],
+      description: [],
+    };
+    fields[section].find((field) => field.invalid())?.focusBoundControl();
+    if (host.contains(this.document.activeElement)) return;
+    host.querySelector<HTMLElement>('[data-slot="accordion-trigger"]')?.focus();
+  }
+
+  // ── When band: the end date follows the times until revealed ─────────
+  private readonly endDayRevealed = linkedSignal<
+    EventEditorSourceState,
+    boolean
+  >({
+    source: this.editorSourceState,
+    computation: (source, previous) =>
+      source.loadedState
+        ? needsEndDateField(source.loadedState.eventModel)
+        : (previous?.value ?? false),
+  });
+  readonly endDayShown = this.endDayRevealed.asReadonly();
+  readonly whenHelp = computed(() =>
+    whenHelpText(this.eventModel(), this.endDayShown()),
+  );
+
+  private readonly endPicker = viewChild<BraDatePickerComponent>('endPicker');
+
+  /**
+   * Shows the end-date field and focuses it: the reveal button leaves the
+   * DOM, so keyboard focus would otherwise drop to the page.
+   */
+  revealEndDay(): void {
+    this.endDayRevealed.set(true);
+    afterNextRender(() => this.endPicker()?.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  onStartDateChange(date: Date | null): void {
+    this.followStartDay({date});
+  }
+
+  onStartTimeInput(time: string): void {
+    this.followStartDay({time});
+  }
+
+  onEndTimeInput(endTime: string): void {
+    this.followStartDay({endTime});
+  }
+
+  /** While the end date is hidden, keeps it on the day the times imply. */
+  private followStartDay(patch: Partial<EventFormModel>): void {
+    if (this.endDayShown()) return;
+    this.eventModel.update((m) => withImpliedEndDate({...m, ...patch}));
+  }
+
+  // ── Ticket tiers and the buyer view ─────────────────────────────────
+  /** Key of the tier row open in the tier editor (and selected in the buyer view). */
+  readonly openTierKey = signal<string | null>(null);
+  readonly tierStats = computed(() => this.event()?.ticketTierStats ?? {});
+  readonly previewTiers = computed(() =>
+    toPreviewTicketTiers(this.ticketTiers()),
+  );
+  readonly buyerViewShown = computed(() => this.openSection() === 'tickets');
+
+  private readonly tiersEditor = viewChild(EventTicketTiersEditorComponent);
+
+  private readonly buyerSheetTemplate =
+    viewChild<TemplateRef<unknown>>('buyerSheet');
+  private buyerSheetRef: BraDialogRef<unknown> | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.closeBuyerSheet());
+  }
+
+  /** Opens a tier's row from the buyer view, scrolls to it, and focuses its header. */
+  openTier(key: string): void {
+    this.showTier(key);
+    afterNextRender(() => this.revealTierRow(key), {injector: this.injector});
+  }
+
+  private showTier(key: string): void {
+    this.openSection.set('tickets');
+    this.openTierKey.set(key);
+  }
+
+  private revealTierRow(key: string): boolean {
+    return revealTierRow(this.host.nativeElement, key);
+  }
+
+  openBuyerSheet(): void {
+    const template = this.buyerSheetTemplate();
+    if (!template) return;
+    this.buyerSheetRef = this.dialog.create({
+      zTitle: 'what buyers see',
+      zContent: template,
+      zHideFooter: true,
+      zVariant: 'sheet',
+    });
+  }
+
+  closeBuyerSheet(): void {
+    this.buyerSheetRef?.close();
+    this.buyerSheetRef = null;
+  }
+
+  /**
+   * Opens a tier picked in the sheet. The row is revealed once the sheet has
+   * gone, since closing it returns focus to "[ see buyer view ]".
+   */
+  openTierFromSheet(key: string): void {
+    const sheet = this.buyerSheetRef;
+    this.showTier(key);
+    this.closeBuyerSheet();
+    if (!sheet) {
+      afterNextRender(() => this.revealTierRow(key), {
+        injector: this.injector,
+      });
+      return;
+    }
+    sheet.afterClosed$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.revealTierRow(key));
+  }
+
+  /** Asks the browser to confirm a reload or tab close while edits are unsaved. */
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.isDirty()) event.preventDefault();
+  }
+
   /**
    * Clearing the end date from the picker must also drop the paired end time —
    * otherwise the leftover time trips the endDateTimePair validator and the
@@ -634,21 +799,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
   onEndDateChange(date: Date | null): void {
     if (date !== null) return;
     this.eventModel.update((m) => (m.endTime === '' ? m : {...m, endTime: ''}));
-  }
-
-  toggleSlidingScale(event: Event) {
-    const target = event.target;
-    if (!target || typeof target !== 'object' || !('checked' in target)) return;
-    const {checked} = target;
-    if (typeof checked !== 'boolean') return;
-    this.eventModel.update((m) => ({
-      ...m,
-      slidingScaleEnabled: checked,
-      slidingScaleMax:
-        checked && (parseOptionalStrictUsdCents(m.slidingScaleMax) ?? 0) <= 0
-          ? DEFAULT_NOTAFLOF_MAX_AMOUNT
-          : m.slidingScaleMax,
-    }));
   }
 
   setVisibility(visibility: EventVisibility): void {
@@ -665,15 +815,37 @@ export class EventEditorComponent implements HasUnsavedChanges {
     }
   }
 
-  save(status: 'draft' | 'published') {
+  /**
+   * Marks the form submitted so every error shows. When it cannot be saved,
+   * says why and opens the first section with a problem.
+   */
+  private readyToSave(): boolean {
+    this.submitted.set(true);
+    this.submitError.set(null);
+
     if (this.isCreateCommunityScopeBlocking()) {
-      this.submitted.set(true);
       this.submitError.set(
         this.createCommunityScopeMessage() ??
           'Resolve the community scope before saving.',
       );
-      return;
+      this.revealFirstProblem();
+      return false;
     }
+
+    if (!this.isFormValid()) {
+      this.submitError.set(
+        firstFlaggedSection(this.sectionProblems()) === 'access'
+          ? 'Choose a community for this event before saving. Go back to events and pick one.'
+          : 'Fix the highlighted fields before saving.',
+      );
+      this.revealFirstProblem();
+      return false;
+    }
+    return true;
+  }
+
+  save(status: 'draft' | 'published') {
+    if (this.isSubmitting() || !this.readyToSave()) return;
 
     const shouldConfirmPublish =
       status === 'published' &&
@@ -691,27 +863,16 @@ export class EventEditorComponent implements HasUnsavedChanges {
     void this.onSubmit('published', announcement);
   }
 
+  /**
+   * Saves the form. Editing stays locked (`isSubmitting`) from the snapshot
+   * below until the saved event is installed, so the save result can replace
+   * the form wholesale: it holds the ids this write gave new tiers.
+   */
   async onSubmit(
     targetStatus: 'draft' | 'published' = 'published',
     announcement?: PublishedEvent,
   ) {
-    if (this.isSubmitting()) return;
-
-    this.submitted.set(true);
-    this.submitError.set(null);
-
-    if (this.isCreateCommunityScopeBlocking()) {
-      this.submitError.set(
-        this.createCommunityScopeMessage() ??
-          'Resolve the community scope before saving.',
-      );
-      return;
-    }
-
-    if (!this.isFormValid()) {
-      this.submitError.set('Fix the highlighted fields before saving.');
-      return;
-    }
+    if (this.isSubmitting() || !this.readyToSave()) return;
 
     // Edit mode requires existing event
     if (!this.isCreateMode() && !this.event()) {
@@ -722,6 +883,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
     }
 
     this.isSubmitting.set(true);
+    const submittedId = this.id();
 
     // Create AbortController for upload cancellation on destroy or file change
     const abortController = new AbortController();
@@ -730,6 +892,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
       abortController.abort(),
     );
 
+    // The tier list as sent, for matching a tier the server names by index.
+    // Null when the save leaves the stored list (and its order) alone.
+    let sentTiers: TicketTierDraft[] | null = null;
     try {
       const formValue = this.eventModel();
       const date = formValue.date;
@@ -739,65 +904,28 @@ export class EventEditorComponent implements HasUnsavedChanges {
         return;
       }
 
-      const priceCents = requireStrictUsdCents(formValue.price, 'price');
-      const supporterDefaultPrice = parseOptionalStrictUsdCents(
-        formValue.supporterDefaultPrice,
+      const tierDrafts = this.ticketTiers();
+      const resolvedTiers = resolveTicketTierDrafts(tierDrafts);
+      if (!resolvedTiers.valid) {
+        this.submitError.set('Fix the highlighted fields before saving.');
+        return;
+      }
+      const {base: baseArgs, clears} = eventSaveArgs(
+        formValue,
+        date,
+        targetStatus,
+        announcement,
       );
-      const maxTicketsPerUser = parseOptionalWholeNumber(
-        formValue.maxTicketsPerUser,
-      );
-      const slidingScaleMin = parseOptionalStrictUsdCents(
-        formValue.slidingScaleMin,
-      );
-      const slidingScaleMax = parseOptionalStrictUsdCents(
-        formValue.slidingScaleMax,
-      );
-
-      // Always send an explicit slider config so disabling sliding scale
-      // persists. Sending `undefined` when the toggle is off is a silent no-op
-      // on the backend (lib/events/writes.ts skips the slidingScale* fields when
-      // `sliderConfig === undefined`), which would flip NOTAFLOF back on after a
-      // seemingly successful save.
-      const sliderConfig = formValue.slidingScaleEnabled
-        ? {
-            enabled: true,
-            ...(slidingScaleMin !== undefined ? {min: slidingScaleMin} : {}),
-            ...(slidingScaleMax !== undefined ? {max: slidingScaleMax} : {}),
-          }
-        : {enabled: false};
-
-      const endDateArg =
-        formValue.endDate && formValue.endTime
-          ? formatDateYmd(
-              combineLocalEventDateTime(formValue.endDate, formValue.endTime),
-            )
-          : undefined;
-
-      const trimmedLocation = formValue.location.trim();
-      const trimmedDescription = formValue.description.trim();
-
-      const baseArgs = {
-        title: formValue.title,
-        date: formatDateYmd(combineLocalEventDateTime(date, formValue.time)),
-        ...(endDateArg !== undefined ? {endDate: endDateArg} : {}),
-        // Present values only; the edit path re-adds an explicit `null` clear
-        // for emptied fields (create omits them entirely).
-        ...(trimmedLocation ? {location: trimmedLocation} : {}),
-        ...(trimmedDescription ? {description: trimmedDescription} : {}),
-        price: priceCents,
-        totalTickets: Math.trunc(Number(formValue.totalTickets)),
-        ...(supporterDefaultPrice !== undefined ? {supporterDefaultPrice} : {}),
-        ...(maxTicketsPerUser !== undefined ? {maxTicketsPerUser} : {}),
-        status: targetStatus,
-        sliderConfig,
-        visibility: formValue.visibility,
-        announcement: targetStatus === 'published' ? announcement : undefined,
-      };
 
       if (this.isCreateMode()) {
+        sentTiers = tierDrafts;
         this.uploadProgress.set(0);
         const createdEventId = await this.eventsService.createWithPoster(
-          {...baseArgs, organizerId: formValue.organizerId as Id<'organizers'>},
+          {
+            ...baseArgs,
+            ticketTiers: resolvedTiers.tiers,
+            organizerId: formValue.organizerId as Id<'organizers'>,
+          },
           this.posterFile() || undefined,
           (pct) => this.uploadProgress.set(pct),
           abortController.signal,
@@ -810,22 +938,17 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.justSaved.set(true);
         await this.navigateToEventManagementAfterCreate(createdEventId);
       } else {
+        // The tier list is a full replacement keyed by tier id, so send it
+        // only when the organizer changed it. Resending an untouched list
+        // could undo tier edits saved elsewhere since this page loaded.
+        sentTiers = this.ticketTiersChanged() ? tierDrafts : null;
         this.uploadProgress.set(0);
-        await this.eventsService.updateWithPoster(
+        const saved = await this.eventsService.updateWithPoster(
           {
             id: this.event()!._id,
             ...baseArgs,
-            // Explicit null clears a previously stored value; baseArgs omits
-            // emptied optional fields, so the update path re-adds the clear.
-            ...(endDateArg === undefined ? {endDate: null} : {}),
-            ...(trimmedLocation ? {} : {location: null}),
-            ...(trimmedDescription ? {} : {description: null}),
-            ...(supporterDefaultPrice === undefined
-              ? {supporterDefaultPrice: null}
-              : {}),
-            ...(maxTicketsPerUser === undefined
-              ? {maxTicketsPerUser: null}
-              : {}),
+            ...clears,
+            ...(sentTiers ? {ticketTiers: resolvedTiers.tiers} : {}),
             organizerId: (formValue.organizerId || undefined) as
               Id<'organizers'> | undefined,
           },
@@ -840,11 +963,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
         );
         this.posterFile.set(null);
         this.hasPosterChange.set(false);
-        this.pristineModel.set(formValue);
-        this.editEventResource.reload();
+        // The page may be gone or show another event by now; leave it alone.
+        if (!this.destroyRef.destroyed && this.id() === submittedId) {
+          this.editEventResource.set(this.toLoadedState(saved));
+        }
       }
     } catch (err) {
-      // Don't show error toast for aborted uploads (file changed or component destroyed)
       if (err instanceof DOMException && err.name === 'AbortError') {
         logger.debug(
           'Upload aborted due to file change or component destruction',
@@ -852,22 +976,63 @@ export class EventEditorComponent implements HasUnsavedChanges {
         return;
       }
       logger.error('Error saving event', err);
-      let message = this.isCreateMode()
-        ? 'Failed to create event'
-        : 'Failed to update event';
-      if (err instanceof ConvexError) {
-        const convexMessage = extractConvexErrorMessage(err);
-        if (convexMessage) {
-          message = humanizeSaveError(convexMessage) ?? convexMessage;
-        }
-      }
-      this.submitError.set(message);
+      const convexMessage =
+        err instanceof ConvexError ? extractConvexErrorMessage(err) : null;
+      const message = convexMessage
+        ? (humanizeSaveError(convexMessage) ?? convexMessage)
+        : submittedId === undefined
+          ? 'Failed to create event'
+          : 'Failed to update event';
       toast.error(message);
+      // The page may show another event by now; the error is not about it.
+      if (this.id() !== submittedId) return;
+      this.submitError.set(message);
+      if (err instanceof ConvexError) {
+        this.restoreRefusedTierRemovals(err.data);
+        this.revealTierSaveError(err.data, sentTiers);
+      }
     } finally {
       abortOnDestroy();
       this.uploadAbortController.set(null);
       this.isSubmitting.set(false);
       this.uploadProgress.set(null);
+    }
+  }
+
+  /**
+   * The server refuses to drop a tier that has tickets or open checkouts
+   * ("…cannot be removed. Stop its sales instead."), with reason
+   * `tier_in_use` and the refused `tierIds`. Those tiers come back, and the
+   * first one opens, for the organizer to stop instead.
+   */
+  private restoreRefusedTierRemovals(data: unknown): void {
+    if (!isRecord(data) || data['reason'] !== TICKET_TIER_IN_USE_REASON) return;
+    const tierIds = data['tierIds'];
+    if (!Array.isArray(tierIds)) return;
+    const [firstKey] =
+      this.tiersEditor()?.restoreRemovedTiers(
+        tierIds.filter((id): id is string => typeof id === 'string'),
+      ) ?? [];
+    if (firstKey !== undefined) this.openTier(firstKey);
+  }
+
+  /**
+   * A save error about the tier list opens tickets. When it names a tier by
+   * its index in the list the save sent, that tier's row opens, scrolls into
+   * view, and takes focus. A save that sent no tiers was checked against the
+   * stored list, whose order this page may not know, so only tickets opens.
+   */
+  private revealTierSaveError(
+    data: unknown,
+    sentTiers: readonly TicketTierDraft[] | null,
+  ): void {
+    if (!isRecord(data) || data['field'] !== 'ticketTiers') return;
+    this.openSection.set('tickets');
+    const index = data['tierIndex'];
+    if (typeof index !== 'number' || index < 0 || !sentTiers) return;
+    const key = sentTiers.at(index)?.key;
+    if (key !== undefined && this.ticketTiers().some((t) => t.key === key)) {
+      this.openTier(key);
     }
   }
 
@@ -894,12 +1059,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   /** Called by the poster uploader child when a file is selected or cleared. */
   onPosterFileChanged(file: File | null): void {
-    // Abort any in-progress upload when file selection changes
-    const currentController = this.uploadAbortController();
-    if (currentController) {
-      currentController.abort();
-    }
-
+    this.uploadAbortController()?.abort();
     this.posterFile.set(file);
     this.hasPosterChange.set(file !== null);
   }

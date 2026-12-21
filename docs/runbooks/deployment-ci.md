@@ -35,25 +35,25 @@ Jump to:
 - [Restore a failed Convex deploy](#restore-a-failed-convex-deploy)
 - [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy)
 - [Run a manual deploy](#run-a-manual-deploy)
-- [Restore observability services](#restore-observability-services)
+- [Restore the backup service](#restore-the-backup-service)
 - [Roll back with a revert commit](#roll-back-with-a-revert-commit)
 - [Run CI workflows locally with act](#run-ci-workflows-locally-with-act)
 
 ## Pipeline Map
 
-| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e`                                        |
-| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                                  |
-| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-observability`, `record-deployment`, `publish-release` |
-| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `deploy-observability-dev`, `record-deployment`    |
-| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                        |
+| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e-shards` and `e2e`                |
+| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                           |
+| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-backup`, `record-deployment`, `publish-release` |
+| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `record-deployment`                         |
+| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                 |
 
 PRs do not deploy. Automatic deploys use `workflow_run` and only pass `deploy-context` after a successful branch-push CI run on `main` or `develop`. Pull request CI completions cannot pass the deploy-context event guard.
 
 The production deploy workflow uses `concurrency.queue: max` so production deploy runs wait behind any active production deploy instead of canceling it. GitHub announced this syntax on May 7, 2026, but `actionlint` v1.7.12 does not recognize it yet. Until `rhysd/actionlint#654` lands in an `actionlint` release, ignore only the `unexpected key "queue" for "concurrency" section` warning for `.github/workflows/deploy.yml`.
 
-GitHub Actions jobs that need environment-scoped secrets use the selected GitHub environment. CI and component deploy jobs set `deployment: false` so they can read those secrets without adding entries to the repository Deployments sidebar. Only the final `record-deployment` job in each deploy workflow creates the GitHub Deployment record. That job runs after backend, frontend, and observability work and exits with the deploy result, so the Deployment record is successful only when the deploy workflow succeeds.
+GitHub Actions jobs that need environment-scoped secrets use the selected GitHub environment. CI and component deploy jobs set `deployment: false` so they can read those secrets without adding entries to the repository Deployments sidebar. Only the final `record-deployment` job in each deploy workflow creates the GitHub Deployment record. That job runs after the backend, frontend and (production only) backup jobs and exits with the deploy result, so the Deployment record is successful only when the deploy workflow succeeds.
 
 When troubleshooting automatic deploys, start from the parent `CI` run on the branch push, confirm it completed successfully, then open the separate `Deploy Preview (develop)` or `Deploy to Production` workflow run for deploy logs.
 
@@ -70,7 +70,7 @@ CI on `develop` is split so the same work does not run three times (on the PR, i
 
 The rule that picks the reduced PR tier lives in [`scripts/lib/ci-tier.ts`](../../scripts/lib/ci-tier.ts) and is shared by both test selectors.
 
-Every job except `e2e-check` and `merge-queue-gate` runs its checks as Turborepo tasks. A merge-queue run writes each passing task to the [remote cache](#turborepo-remote-cache). The squash commit that lands on `develop` has the same files, so its push run computes the same task hashes and replays those results instead of running them again. Each job still checks out and installs dependencies, so a fully replayed `develop` run takes a few minutes instead of seconds. It concludes `success`, so `Deploy Preview (develop)` starts as usual.
+CI runs lint, tests, builds and each E2E shard as Turborepo tasks. A merge-queue run writes each passing task to the [remote cache](#turborepo-remote-cache). The squash commit that lands on `develop` has the same files, so its push run computes the same task hashes and replays those results instead of running them again. Each runner executing a Turbo task still checks out and installs dependencies, so a fully replayed `develop` run takes a few minutes instead of seconds. It concludes `success`, so `Deploy Preview (develop)` starts as usual.
 
 A task runs in full on the `develop` push when the queue run did not pass it with the same inputs: a direct merge that bypassed the queue, an intermediate commit of a batch, a queue run that skipped E2E, a remote cache outage, or missing `TURBO_*` secrets. Merge through the queue so the full suites run before the merge instead.
 
@@ -82,11 +82,11 @@ A replayed `test` job restores the coverage files from the cache, so every `deve
 
 **All `CI` jobs run on GitHub-hosted `ubuntu-latest` runners** (free with unlimited minutes for public repositories; 4 vCPU / 16 GB), including `e2e`. Only the deploy/release workflows still run on the self-hosted Whiterose pool.
 
-`e2e` moved to hosted runners (2026-07-08) because the shared 16-core Whiterose host could fit only ~2 concurrent E2E jobs before saturating: each job draws ~9 cores (Convex local backend ~3, browsers ~5 with WebKit heaviest, node ~1), so a batch of PRs oversubscribed the host and the app-under-test returned `503`s, plus the pool's shared `PLAYWRIGHT_BROWSERS_PATH` volume caused a browser-GC race across Playwright versions. Hosted runners give each E2E job an isolated 4 vCPU / 16 GB with up to 20 in parallel — slower per run than the idle self-hosted box, but no cross-job contention and no shared-volume race. On 4 vCPU the job runs `PW_WORKERS=2`, leaving CPU for the local Convex backend; four browser workers caused backend function timeouts, `503`s, and session-initialization retries under load.
+`e2e` moved to hosted runners (2026-07-08) because the shared 16-core Whiterose host could fit only ~2 concurrent E2E jobs before saturating: each job draws ~9 cores (Convex local backend ~3, browsers ~5 with WebKit heaviest, node ~1), so a batch of PRs oversubscribed the host and the app-under-test returned `503`s, plus the pool's shared `PLAYWRIGHT_BROWSERS_PATH` volume caused a browser-GC race across Playwright versions. Hosted runners give each E2E job an isolated 4 vCPU / 16 GB with up to 20 in parallel — slower per run than the idle self-hosted box, but no cross-job contention and no shared-volume race. Each shard uses `PW_WORKERS=2` to leave CPU for the local Convex backend. Four browser workers per runner caused backend timeouts, `503`s and session retries.
 
-Hosted runners are ephemeral, so jobs restore caches explicitly. The shared composite action [`.github/actions/setup-node-pnpm`](../../.github/actions/setup-node-pnpm/action.yml) installs pnpm plus the `.nvmrc` Node version, resolves the pnpm store path and pnpm major version dynamically, and restores the store via `actions/cache/restore` without saving it, using the key `pnpm-store-<os>-v<major>-<lockfile-hash>`. Only the `build` job persists the pnpm store with `actions/cache/save` after `pnpm install --frozen-lockfile`, gated on `push` events to `develop` or `main` when the primary key misses. Keeping PR runs restore-only stops PR-scoped pnpm stores from crossing GitHub's 10 GB cache cap and evicting the `develop` baseline or Playwright browser cache, and saving from one job removes the multi-job cache save race on pushes. The `build` and `e2e` jobs also restore the Angular build cache at `frontend/.angular/cache` via `actions/cache`, and `e2e` caches Playwright browsers at `~/.cache/ms-playwright` keyed on the resolved Playwright version. `e2e` skips the browser install and both caches when it replays a cached pass. Because the Angular CLI disables its build cache under CI, `build` and `e2e` enable it at runtime with `ng config cli.cache.environment all`, keeping that setting scoped to hosted CI jobs so self-hosted deploy builds on Whiterose do not switch to persistent incremental caching.
+Hosted runners are ephemeral, so jobs restore caches explicitly. The shared composite action [`.github/actions/setup-node-pnpm`](../../.github/actions/setup-node-pnpm/action.yml) installs pnpm plus the `.nvmrc` Node version, resolves the pnpm store path and pnpm major version dynamically, and restores the store via `actions/cache/restore` without saving it, using the key `pnpm-store-<os>-v<major>-<lockfile-hash>`. Only the `build` job persists the pnpm store with `actions/cache/save` after `pnpm install --frozen-lockfile`, gated on `push` events to `develop` or `main` when the primary key misses. Keeping PR runs restore-only stops PR-scoped pnpm stores from crossing GitHub's 10 GB cache cap and evicting the `develop` baseline or Playwright browser cache, and saving from one job removes the multi-job cache save race on pushes. The `build` job and each Playwright runner also restore the Angular build cache at `frontend/.angular/cache` via `actions/cache`, and each Playwright runner caches browsers at `~/.cache/ms-playwright` keyed on the resolved Playwright version. On a replay, that runner skips browser installation and both cache restores. Because the Angular CLI disables its build cache under CI, `build` and the Playwright runners enable it at runtime with `ng config cli.cache.environment all`, keeping that setting scoped to hosted CI jobs so self-hosted deploy builds on Whiterose do not switch to persistent incremental caching.
 
-The `e2e-check` gate intentionally has no `needs:` on `lint`/`test`/`build`: E2E starts in parallel with the fan-out, so wall-clock is `max(fan-out, e2e)` instead of their sum. A run that fails lint can waste one hosted E2E run, bounded on PRs by the `cancel-in-progress` concurrency group on re-push (`cancel-in-progress` applies to `pull_request` events only, not branch pushes). `stripe-contracts` keeps `needs: [lint]` to conserve Stripe sandbox API quota.
+The `e2e-check` gate intentionally has no `needs:` on `lint`/`test`/`build`: E2E starts in parallel with the fan-out, so wall-clock is `max(fan-out, e2e)` instead of their sum. A run that fails lint can waste both shards of a full run, bounded on PRs by the `cancel-in-progress` concurrency group on re-push (`cancel-in-progress` applies to `pull_request` events only, not branch pushes). `stripe-contracts` keeps `needs: [lint]` to conserve Stripe sandbox API quota.
 
 Branch protection on both `develop` and `main` requires these checks before merge:
 
@@ -147,7 +147,7 @@ How PRs enter the `develop` merge queue:
 
 1. Open the PR against `develop`. Human and agent PRs stay idle until a maintainer signs off.
 2. Sign off by ticking the checkbox in Mergify's PR comment or commenting `@mergifyio queue`. Renovate's five safe minor/patch groups enter the queue automatically via `auto_merge_conditions` matching their `renovate/*` branch names.
-3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`), tests queued PRs against the latest `develop` with up to 2 parallel speculative checks (`max_parallel_checks: 2`; each queue draft runs up to 7 CI jobs, so 5 drafts could need up to 35, over the 20-job hosted-runner cap), and routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
+3. Mergify injects `develop`'s GitHub required status checks (`branch_protection_injection_mode: queue`) and tests queued PRs against the latest `develop` with up to two parallel speculative checks (`max_parallel_checks: 2`). Two full drafts can occupy four of the 20 hosted runner slots for E2E alone. Mergify routes the PR to the first matching queue rule in `.github/mergify.yml` (`deps` first, then `develop`), bisecting failed batches automatically.
 
 Two ordered `queue_rules` lanes handle `develop`:
 
@@ -383,7 +383,7 @@ The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs the root Vitest suite (`//#test:root`: every `scripts/`, `shared/` and `ops/` test, including the CI test selectors' own tests, the generated-asset mirror tests in `scripts/lib/mirror-directory.test.ts`, and the coupling-check tests in `scripts/check-ifttt-diff.test.ts`), the ESLint rule tests, frontend unit tests, Convex unit tests (`backend#test:coverage`), and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
+The `test` job runs the root Vitest suite (`//#test:root`: every `scripts/` and `shared/` test, including the CI test selectors' own tests, the generated-asset mirror tests in `scripts/lib/mirror-directory.test.ts`, and the coupling-check tests in `scripts/check-ifttt-diff.test.ts`), the ESLint rule tests, frontend unit tests, Convex unit tests (`backend#test:coverage`), and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
 
 Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
 
@@ -438,7 +438,7 @@ The size-limit report has two entries. Angular CLI budgets in `frontend/angular.
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, docs, scanner, payment, and export flows.
 
-This CI build job only injects a placeholder `CONVEX_URL`. It is a build validation step, not the production deploy build. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
+CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
 ### `e2e-check` and `e2e`
 
@@ -466,19 +466,33 @@ GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=develop GITHUB_HEAD_REF=your-bran
   npx tsx scripts/run-affected-e2e.ts --check-only
 ```
 
-The `e2e` job passes the tier to `scripts/e2e.ts` through `E2E_GREP`, and `frontend#test:e2e:full` hashes it, so a smoke pass never replays for a full run. The job first runs `E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e`. If that replays a cached pass, the job ends there without installing browsers. Otherwise `scripts/e2e.ts` exits at once, and the job installs browsers and runs `./scripts/validate.sh e2e 1680`. A `Replay a cached E2E result` step that prints `No cached pass for these inputs` is the normal miss path, not a failure.
+When `should_run=true`, the selector's `grep` output determines how many runners start Playwright.
 
-To reproduce a PR-tier run locally: `E2E_GREP=@smoke ./scripts/validate.sh e2e`. Locally Playwright defines only the `chromium` project unless `ALL_BROWSERS` is set.
+- A nonempty pattern runs one filtered suite in `E2E Tests` (`e2e`).
+- An empty pattern starts `e2e-shards` with `E2E_SHARD=1/2` and `2/2`. Each runner starts its own Convex backend and runs Playwright setup. Both shards finish even if one fails. The required `E2E Tests` job then needs a runner briefly to check the matrix result. It skips checkout and dependency installation. A failed, cancelled or skipped matrix blocks a full run.
+
+[The shared E2E action](../../.github/actions/run-e2e/action.yml) first runs `E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e`. Turbo hashes both `E2E_GREP` and `E2E_SHARD`, so each shard can replay independently. If replay fails, that runner installs browsers and runs `./scripts/validate.sh e2e 1680`. Each shard that runs Playwright uploads its own report (`playwright-report-1` or `playwright-report-2`). Failure logs use the same suffix on `e2e-logs`. Filtered runs keep the unsuffixed artifact names.
+
+To reproduce a shard locally, use `ALL_BROWSERS=1 PW_WORKERS=2 E2E_SHARD=1/2 ./scripts/validate.sh e2e`. Substitute `2/2` for the second shard. Leave `E2E_SHARD` unset for an unsharded run or a smoke run (`ALL_BROWSERS=1 E2E_GREP=@smoke ./scripts/validate.sh e2e`).
 
 If `e2e` is skipped unexpectedly, inspect the `e2e-check` output first: it prints the tier and the reason for each changed file. The deploy path is not blocked by a skipped `e2e` job when the gate decides nothing relevant changed.
 
 ## Turborepo remote cache
 
-CI replays Turborepo tasks across runs from a self-hosted
-[turborepo-remote-cache](https://github.com/AdiRishi/turborepo-remote-cache)
-server (MIT, `@turborepo-remote-cache/api@5.4.0`): a Cloudflare Worker that
-stores artifacts in R2. Task inputs and the cache modes are documented in
-[Validation](../validation.md#remote-cache-in-ci).
+CI uses the Cloudflare Worker `braket-turbo-cache`, built from
+[turborepo-remote-cache 5.4.0](https://github.com/AdiRishi/turborepo-remote-cache/tree/2305ba693ae8c47482ab22c280789ca20dcd3713).
+Its `R2_STORE` binding points to the private R2 bucket `braket-turbo-cache`.
+See [Validation](../validation.md#remote-cache-in-ci) for task inputs and cache modes.
+
+When upgrading, keep the Worker name, bucket and `TURBO_TOKEN` secret.
+Before building, set the Worker name and R2 bucket name in the upstream
+`apps/api/wrangler.jsonc` to `braket-turbo-cache`. Set
+`BUCKET_OBJECT_EXPIRATION_HOURS` to `168`. Omit the optional D1 stats
+database and KV binding. The server prefers KV if both stores are bound.
+
+If a push repeats a passing queue task, compare the task hashes and
+`TURBO_CACHE` values in both job logs. CI reruns a task if it cannot
+retrieve a valid artifact.
 
 ### Secrets
 
@@ -513,8 +527,8 @@ the token and signing key from Renovate PRs.
   no commit SHA, branch name or secrets. Turborepo does not hash the commit
   or branch, and the secrets each task needs are pass-through, so they never
   change a hash.
-- **Expiry.** The Worker deletes artifacts after `BUCKET_OBJECT_EXPIRATION_HOURS`
-  (720 hours by default).
+- **Expiry.** The Worker runs its cleanup task daily at 03:00 UTC and
+  deletes artifacts at least seven days old.
 
 ### Force CI to rerun a cached task
 
@@ -562,11 +576,11 @@ If an automatic deploy never started or the expected job is marked `skipped`, ch
 
 Automatic deploys force every deploy slice after CI succeeds. The slice detector is only relevant for manual recovery runs with `force_all=false`:
 
-| Slice           | Files that trigger it                                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `backend`       | `backend/convex/**`, `convex.json`, `backend/package.json`, `backend/scripts/**`, `shared/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` |
-| `frontend`      | `frontend/**`, `shared/**`, `package.json`, `pnpm-lock.yaml`                                                                                           |
-| `observability` | `ops/**`, `shared/log-sanitizer.mjs`                                                                                                                   |
+| Slice      | Files that trigger it                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend`  | `backend/convex/**`, `convex.json`, `backend/package.json`, `backend/scripts/**`, `shared/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` |
+| `frontend` | `frontend/**`, `shared/**`, `package.json`, `pnpm-lock.yaml`                                                                                           |
+| `backup`   | `ops/**` (production only)                                                                                                                             |
 
 Manual targeted deploys also force all slices when their own orchestration changes:
 
@@ -612,6 +626,8 @@ Build step differences:
 - production runs `pnpm build`
 - preview runs `pnpm build:preview`
 
+Both build steps first export `SENTRY_RELEASE` as the checked-out commit's full SHA (`git rev-parse HEAD`), which becomes the frontend's Sentry release. See [Find the deploy behind an error](observability.md#find-the-deploy-behind-an-error).
+
 Common failure modes:
 
 | Symptom                         | Likely source                                                              | Resolution                                                                                                                                |
@@ -653,7 +669,11 @@ doppler run --project braket-tickets --config stg -- pnpm convex deploy
 pnpm seed:dev:fresh
 ```
 
-Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting. Before setting any seed env var, it requires an exact HTTPS Convex cloud RPC URL and a current `dev:<deployment-name>|<token>` deployment key whose deployment matches both `CONVEX_URL` and the staging allowlist; other key types, URL forms, and mismatches fail closed without exposing the token. If the script reports failed env cleanup, run the printed Doppler cleanup commands before retrying or deploying; the validated deployment-scoped `CONVEX_DEPLOY_KEY` selects the target, so those commands intentionally omit `--deployment`.
+Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting.
+
+Set `CONVEX_URL` to either `https://bright-swordfish-194.convex.cloud` or `https://data.dev.community.braket.gay`. Both identify the staging deployment. Before setting any seed variable, the script checks the deployment against the staging allowlist and requires a matching `dev:<deployment-name>|<token>` key.
+
+If cleanup fails, run the Doppler commands the script prints before retrying or deploying. They omit `--deployment` because the validated `CONVEX_DEPLOY_KEY` selects the target.
 
 ### Manually deploy Angular preview
 
@@ -687,42 +707,51 @@ pnpm wrangler pages deploy dist/frontend/browser --project-name=braket-tickets-f
 
 Use the same Cloudflare credential rules as preview: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must come from an approved secret source before the `wrangler pages deploy` command runs.
 
-## Restore observability services
+## Restore the backup service
 
-Production deploy uses `ops/docker-compose.yml` and manages:
+The production deploy job `deploy-backup` runs `ops/docker-compose.yml` on the Whiterose host. The compose project is named `braket-ops` and has one service, `convex-backup`, which writes the scheduled Convex production export. The preview deploy does not touch this compose project.
 
-- `convex-log-forwarder`
-- `convex-backup`
+The job passes the compose-consumed values from the Doppler-synced GitHub `production` environment into `docker compose`: `CONVEX_DEPLOY_KEY` and the backup interval, retention and file-storage settings.
 
-Preview/dev observability uses the same compose file with profile `dev-observability` and manages:
-
-- `convex-log-forwarder-dev`
-
-The observability deploy jobs pass the compose-consumed values from the Doppler-synced GitHub environment into `docker compose`, including Sentry DSNs, sink settings, and production backup retention settings.
-
-Manual status checks:
+Manual status check:
 
 ```bash
 docker compose -f ops/docker-compose.yml ps
-docker compose -f ops/docker-compose.yml --profile dev-observability ps
 ```
 
-The workflows use `up -d --build` when observability files changed, and `up -d` when a service is merely missing or offline.
+The job runs `up -d --build --remove-orphans convex-backup` when `ops/**` changes or the deploy forces all slices. It runs `up -d --remove-orphans convex-backup` to restore a missing or offline backup. Automatic deploys always rebuild.
 
-If production observability is degraded, confirm the backup directory exists first:
+Both commands target `convex-backup` so a manual deploy of an older commit cannot restart the retired log forwarder. If that commit still declares the forwarder, `--remove-orphans` leaves any existing forwarder container in place. The next backup deploy using a Compose file without that service removes it.
+
+To remove a leftover container sooner, list the project's containers and remove it by name.
+
+```bash
+# Lists every container in the project, including ones the compose file no longer declares
+docker compose -f ops/docker-compose.yml ps --all
+
+docker rm --force <container-name>
+```
+
+Do not remove the `convex-backup` container this way: it is the only production database backup.
+
+If backups are degraded, confirm the backup directory exists first:
 
 ```bash
 ls -ld /mnt/user/appdata/braket-tickets/convex-backups
 ```
 
+For backup failures, see [Restore backups](./observability.md#restore-backups).
+
 ## Roll back with a revert commit
 
-There is no separate deployment rollback workflow in this repo. The verified recovery path is:
+If the revert removes custom-domain support and the environment has used custom hosts, **restore the default hosts before deploying the revert**. A code revert leaves the Convex canonical URLs and the Pages build secret in place. Older code can route production email to Ethereal, allow mock checkout on staging when `IS_TEST=true`, or send auth requests to the API host.
 
-1. identify the bad commit
-2. create a revert commit
-3. push to the same branch
-4. let `CI` and the normal deploy workflow redeploy the reverted code
+1. Keep the release that accepts both token issuers deployed. Set `CONVEX_URL` in Doppler (`stg` for staging, `prd` for production) back to the default HTTPS `.convex.cloud` URL and let Doppler sync it to the GitHub environment.
+2. Start a new run of the matching deploy workflow with the dual-issuer release and `force_all=true`. Its env sync resets `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` to the [default hosts](./index.md#convex-deployments); confirm both on the deployment's settings page in the Convex dashboard.
+3. In a fresh browser tab, verify that the WebSocket connects to the default `.convex.cloud` host, auth requests use `.convex.site`, and a signed-in request succeeds.
+4. On the default `.convex.site` host, check that `/api/auth/convex/.well-known/openid-configuration` returns that host's HTTPS origin as `issuer`. Wait at least 15 minutes from confirmation before deploying a single-issuer release. This covers the [current Convex JWT lifetime](../../backend/convex/lib/better_auth.ts). An earlier downgrade can reject outstanding tokens even while the Better Auth session remains valid.
+
+For any rollback, identify the bad commit, create a revert commit, and push it to the same branch. Let CI and the normal deploy workflow redeploy the reverted code.
 
 Do not force-push or bypass the existing workflows.
 
@@ -787,7 +816,7 @@ act is best suited for validating individual jobs (especially `lint`). Heavier j
 
 - **Apple Silicon OOM**: x86_64 emulation consumes significantly more memory. The Angular build (`build` job) is OOM-killed (exit 137) under default Docker Desktop memory limits. Increase Docker Desktop memory to 8+ GB or validate builds natively.
 - **Codecov upload**: The `test` job's Codecov upload fails because act copies files instead of running `git clone`, so the container has no `.git` directory. The tests themselves pass — the failure is cosmetic.
-- **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also runs `e2e-check` first — but not `lint`/`test`/`build`, which are no longer dependencies of the E2E lane. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
+- **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `e2e-check` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
 - **WebKit system deps**: The Playwright install step (`playwright install --with-deps`) installs OS packages via apt; this works but adds ~60s to startup.
 - **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are fallback-only.
 

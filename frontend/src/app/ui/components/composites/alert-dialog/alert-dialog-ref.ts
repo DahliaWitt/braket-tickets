@@ -109,12 +109,12 @@ export class BraAlertDialogRef<T = unknown> {
   }
 
   private dispose(): void {
-    this.releaseDocumentInert();
-
     try {
       this.overlayRef?.dispose();
     } catch {
       // Overlay already destroyed or SSR
+    } finally {
+      this.releaseDocumentInert();
     }
 
     if (!this.destroy$.closed) {

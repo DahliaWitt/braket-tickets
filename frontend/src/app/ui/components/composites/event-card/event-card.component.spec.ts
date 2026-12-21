@@ -18,7 +18,6 @@ class TestHostComponent {
     _id: 'test-id-123',
     title: 'Test Event',
     date: '2030-06-15',
-    price: 2500,
     totalTickets: 100,
     soldCount: 10,
     isSoldOut: false,
@@ -128,14 +127,6 @@ describe('EventCardComponent', () => {
   });
 
   it('renders action-only ticket button text', async () => {
-    host.event.set({
-      ...host.event(),
-      slidingScaleEnabled: true,
-      slidingScaleMin: 0,
-      slidingScaleMax: 2500,
-      supporterDefaultPrice: 4000,
-    });
-
     const harness = await loader.getHarness(EventCardHarness);
     expect((await harness.getBuyText()).trim()).toBe('tickets');
   });

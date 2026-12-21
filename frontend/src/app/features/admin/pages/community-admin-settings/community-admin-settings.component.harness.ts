@@ -125,14 +125,16 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     await btn.click();
   }
 
+  /** Selected state of the draft option ('true' / 'false'); the control is a radio group. */
   async getDraftAriaPressed(): Promise<string | null> {
     const btn = await this._statusDraft();
-    return btn.getAttribute('aria-pressed');
+    return btn.getAttribute('aria-checked');
   }
 
+  /** Selected state of the published option ('true' / 'false'). */
   async getPublishedAriaPressed(): Promise<string | null> {
     const btn = await this._statusPublished();
-    return btn.getAttribute('aria-pressed');
+    return btn.getAttribute('aria-checked');
   }
 
   async isLogoVisible(): Promise<boolean> {

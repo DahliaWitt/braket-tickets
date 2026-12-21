@@ -147,21 +147,18 @@ export const getManagementResale = action({
  * Create a new event.
  *
  * Admin-only mutation to create events. Validates input lengths and
- * logs creation to adminAuditLogs. Supports sliding scale pricing
- * via sliderConfig.
+ * logs creation to adminAuditLogs.
  *
  * @param title - Event title (max 200 chars)
  * @param description - Optional event description (max 5000 chars)
  * @param date - Event date as ISO string
  * @param location - Optional venue/location (max 500 chars)
- * @param price - Base ticket price in cents
+ * @param ticketTiers - Ticket tiers to sell (fixed price or range, optional limit)
  * @param totalTickets - Total ticket inventory
  * @param status - Event visibility status
  * @param poster - Optional storage ID for event poster image
  * @param organizerId - Community reference
- * @param supporterDefaultPrice - Optional default price for supporter tier
  * @param maxTicketsPerUser - Optional limit on tickets per user
- * @param sliderConfig - Optional sliding scale pricing configuration
  * @throws Error if not authenticated, not admin, or validation fails
  * @returns Created event document ID
  */
@@ -186,22 +183,18 @@ export const create = mutation({
  * @param date - Optional new event date
  * @param status - Optional new visibility status (draft/published/cancelled)
  * @param totalTickets - Optional new inventory count
- * @param price - Optional new base price in cents
+ * @param ticketTiers - Optional full replacement list of ticket tiers
  * @param location - Optional new location (max 500 chars)
  * @param poster - Optional new poster storage ID
  * @param organizerId - Optional community to reassign
  * @param ticketSalesStatus - Optional sales status (active/paused/ended)
- * @param supporterDefaultPrice - Optional supporter tier default price
  * @param maxTicketsPerUser - Optional per-user ticket limit
- * @param slidingScaleEnabled - Optional sliding scale toggle
- * @param slidingScaleMin - Optional sliding scale minimum
- * @param slidingScaleMax - Optional sliding scale maximum
- * @param sliderConfig - Optional combined slider configuration
  * @throws Error if not authenticated, unauthorized, or validation fails
+ * @returns The event as `getForEdit` serves it, read after the write
  */
 export const update = mutation({
   args: updateEventArgs,
-  returns: v.null(),
+  returns: eventEditDetailValidator,
   handler: updateImpl,
 });
 

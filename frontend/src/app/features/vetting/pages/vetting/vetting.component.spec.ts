@@ -504,6 +504,85 @@ describe('VettingComponent', () => {
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
 
+    it('leaves out a choice question that has no options so the applicant can still apply', async () => {
+      // Communities saved before options were required can hold a required
+      // checkbox question with none. Showing it left submit disabled with
+      // nothing the applicant could do.
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'org-123',
+        name: 'Checkbox Community',
+        status: 'published',
+        vettingQuestions: [
+          {
+            id: 'referral',
+            question: 'How did you hear about us?',
+            type: 'text',
+            required: true,
+          },
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: true,
+          },
+        ],
+      });
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      expect(await harness.getQuestionLabels()).toEqual([
+        'How did you hear about us?',
+      ]);
+
+      await harness.setReferral('Friend recommended me');
+      await fixture.whenStable();
+
+      expect(await harness.isSubmitDisabled()).toBe(false);
+    });
+
+    it('still offers the code of conduct and submit when no question can be answered', async () => {
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'org-123',
+        name: 'Checkbox Community',
+        status: 'published',
+        codeOfConduct:
+          'Be excellent to each other. Consent is mandatory and harassment is not tolerated.',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: true,
+          },
+        ],
+      });
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      await harness.toggleConduct();
+      await fixture.whenStable();
+
+      expect(await harness.isSubmitDisabled()).toBe(false);
+    });
+
     it('should show error when referral is touched but empty', async () => {
       await harness.setReferral('temp');
       await fixture.whenStable();
@@ -673,6 +752,54 @@ describe('VettingComponent', () => {
       );
       expect(await harness.isCheckboxOptionSelected('genres', 0)).toBe(true);
       expect(await harness.isCheckboxOptionSelected('genres', 1)).toBe(false);
+    });
+
+    it('drops restored choices the community no longer offers', async () => {
+      // Hidden picks could never be cleared, and the backend rejects them on
+      // every submit, so refreshing would not help.
+      fixture.destroy();
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'restore-community',
+        name: 'Restore Community',
+        status: 'published',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: false,
+            options: ['Techno', 'Noise'],
+          },
+          {
+            id: 'night',
+            question: 'Which night?',
+            type: 'select',
+            required: false,
+            options: ['Friday'],
+          },
+        ],
+      });
+      sessionStorage.setItem(
+        'vetting-form-restore-community',
+        JSON.stringify({
+          genres: ['Techno', 'Gabber'],
+          night: 'Saturday',
+          conduct: false,
+          timestamp: Date.now(),
+        }),
+      );
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'restore-community');
+      await fixture.whenStable();
+      await waitForVettingResource();
+
+      expect(fixture.componentInstance.getField('genres')?.().value()).toEqual([
+        'Techno',
+      ]);
+      expect(fixture.componentInstance.getField('night')?.().value()).toBe('');
     });
 
     it('keeps drafts isolated when switching between vetting communities on the same route', async () => {
@@ -976,6 +1103,108 @@ describe('VettingComponent', () => {
       expect(fixture.componentInstance.errorMsg()).toBe(
         'You already have a pending application.',
       );
+    });
+
+    // Production redacts the message to "Server Error"; only `data` survives.
+    function prodConvexError(
+      data: Record<string, string>,
+    ): ConvexError<Record<string, string>> {
+      const err = new ConvexError(data);
+      err.message =
+        '[CONVEX M(communities/applications:submit)] Server Error\n  Called by client';
+      return err;
+    }
+
+    it('shows an inline error on the question the backend rejected', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'whyJoin',
+          message: 'Answer "whyJoin" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toMatch(
+        /refresh the page/i,
+      );
+      expect(await harness.getQuestionServerErrorText('referral')).toBeNull();
+      // Screen readers reach the message through the control it describes.
+      expect(await harness.getWhyJoinDescribedBy()).toContain(
+        'whyJoin-server-error',
+      );
+      const formError = await harness.getFormErrorText();
+      expect(formError).toMatch(/highlighted question/i);
+      expect(formError).not.toContain('CONVEX');
+      expect(formError).not.toContain('whyJoin');
+    });
+
+    it('asks for a refresh when the backend rejects a question the form does not show', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'added-after-load',
+          message: 'Answer "added-after-load" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      const formError = await harness.getFormErrorText();
+      expect(formError).toMatch(/refresh the page/i);
+      expect(formError).not.toContain('added-after-load');
+    });
+
+    it('shows the backend message when a non-validation error names a field', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'CONFLICT',
+          fieldName: 'whyJoin',
+          message: 'You already have a pending application for this community.',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getFormErrorText()).toBe(
+        'You already have a pending application for this community.',
+      );
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toBeNull();
+    });
+
+    it('clears an inline server error when the applicant submits again', async () => {
+      const createMock = (appsServiceMock as {create: ReturnType<typeof vi.fn>})
+        .create;
+      createMock.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'whyJoin',
+          message: 'Answer "whyJoin" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+      expect(
+        await harness.getQuestionServerErrorText('whyJoin'),
+      ).not.toBeNull();
+
+      createMock.mockReturnValueOnce(createPendingPromise());
+      void fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toBeNull();
+      expect(await harness.getFormErrorText()).toBeNull();
     });
   });
 

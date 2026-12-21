@@ -95,6 +95,20 @@ type FinalizeResaleArgs = {
 
 const SELLER_REFUND_RETRY_BASE_DELAY_MS = 1_000;
 const SELLER_REFUND_RETRY_MAX_DELAY_MS = 60 * 60 * 1000;
+const MAX_SELLER_REFUND_ATTEMPTS = 10;
+
+const PERMANENT_SELLER_REFUND_ERROR_PATTERNS = [
+  /amount_greater_than_remaining/i,
+  /charge_already_refunded/i,
+  /resource_missing/i,
+  /invalid_request_error/i,
+];
+
+function isPermanentSellerRefundError(errorMessage: string): boolean {
+  return PERMANENT_SELLER_REFUND_ERROR_PATTERNS.some((pattern) =>
+    pattern.test(errorMessage),
+  );
+}
 
 function buildSellerRefundActionArgs(
   context: SellerRefundWorkContext,
@@ -257,16 +271,37 @@ export async function handleSellerRefundCompletionState(
     args.result.kind === 'failed'
       ? args.result.error
       : 'Seller refund work item was canceled before completion';
+  const nextAttempts = args.context.retryCount + 1;
+  const isPermanentFailure =
+    nextAttempts >= MAX_SELLER_REFUND_ATTEMPTS ||
+    isPermanentSellerRefundError(errorMessage);
+
+  if (isPermanentFailure) {
+    await ctx.db.patch('resale_listings', listing._id, {
+      sellerRefundState: 'failed',
+      sellerRefundAttempts: nextAttempts,
+      sellerRefundFailedAt: Date.now(),
+      sellerRefundNextRetryAt: null,
+      sellerRefundLastError: errorMessage,
+    });
+    logger.error(
+      'resale',
+      `Seller refund permanently failed for listing ${listing._id} after ${nextAttempts} attempt(s)`,
+      errorMessage,
+    );
+    return null;
+  }
+
   const delayMs = getSellerRefundRetryDelayMs(args.context.retryCount);
   const nextRetryAt = Date.now() + delayMs;
   const nextContext: SellerRefundWorkContext = {
     ...args.context,
-    retryCount: args.context.retryCount + 1,
+    retryCount: nextAttempts,
   };
 
   await ctx.db.patch('resale_listings', listing._id, {
     sellerRefundState: 'retrying',
-    sellerRefundAttempts: args.context.retryCount + 1,
+    sellerRefundAttempts: nextAttempts,
     sellerRefundFailedAt: Date.now(),
     sellerRefundNextRetryAt: nextRetryAt,
     sellerRefundLastError: errorMessage,
@@ -296,6 +331,148 @@ export async function handleSellerRefundCompletionState(
       enqueueError,
     );
   }
+  return null;
+}
+
+/**
+ * Operator recovery path for a completed resale listing whose seller payout
+ * stopped in `sellerRefundState: 'failed'`. Reuses the original deterministic
+ * Stripe idempotency key so resuming after verifying Stripe cannot issue a
+ * duplicate refund.
+ */
+export async function retryFailedSellerRefundState(
+  ctx: ResaleSettlementMutationCtx,
+  args: {listingId: Id<'resale_listings'>},
+): Promise<null> {
+  const listing = await ctx.db.get('resale_listings', args.listingId);
+  if (!listing) {
+    throwNotFound('Resale listing');
+  }
+  if (listing.status !== 'completed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing is not completed'),
+    );
+  }
+  if (listing.sellerRefundState !== 'failed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller refund is not in failed state'),
+    );
+  }
+  const refundAmountCents = listing.sellerRefundAmountCents ?? 0;
+  if (refundAmountCents <= 0) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing has no seller refund amount'),
+    );
+  }
+
+  const sellerTicket = await ctx.db.get('tickets', listing.ticketId);
+  if (!sellerTicket?.orderId) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller ticket order could not be resolved'),
+    );
+  }
+  const sellerOrder = await ctx.db.get('ticket_orders', sellerTicket.orderId);
+  if (
+    !sellerOrder ||
+    sellerOrder.state !== 'completed' ||
+    !sellerOrder.stripePaymentIntentId
+  ) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller order cannot be refunded'),
+    );
+  }
+
+  const workContext: SellerRefundWorkContext = {
+    sellerOrderId: sellerOrder._id,
+    sellerOrderStripePaymentIntentId: sellerOrder.stripePaymentIntentId,
+    listingId: listing._id,
+    eventId: listing.eventId,
+    refundAmountCents,
+    lostProcessingFeeCents: listing.lostProcessingFeeCents ?? 0,
+    idempotencyKey: generateStripeIdempotencyKey(
+      sellerOrder._id,
+      'rsrfd',
+      listing._id,
+    ),
+    retryCount: 0,
+  };
+
+  await ctx.db.patch('resale_listings', listing._id, {
+    sellerRefundState: 'pending',
+    sellerRefundAttempts: 0,
+    sellerRefundFailedAt: null,
+    sellerRefundNextRetryAt: null,
+    sellerRefundLastError: null,
+  });
+  await enqueueSellerRefund(ctx, workContext);
+  return null;
+}
+
+/**
+ * Operator reconciliation path for a completed resale listing whose Stripe
+ * refund was already issued outside the worker (or landed before the worker
+ * stopped in `failed`). Records the `payment_refunded` ledger row (idempotent
+ * on `(orderId, stripeRefundId)`) and marks the listing's `sellerRefundState`
+ * completed without issuing a new Stripe refund.
+ */
+export async function reconcileCompletedSellerRefundState(
+  ctx: ResaleSettlementMutationCtx,
+  args: {
+    listingId: Id<'resale_listings'>;
+    stripeRefundId: string;
+    processorFeeCents?: number;
+    platformFeeCents?: number;
+    connectedAccountNetCents?: number;
+  },
+): Promise<null> {
+  const listing = await ctx.db.get('resale_listings', args.listingId);
+  if (!listing) {
+    throwNotFound('Resale listing');
+  }
+  if (listing.status !== 'completed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing is not completed'),
+    );
+  }
+  if (listing.sellerRefundState === 'completed') {
+    return null;
+  }
+  if (listing.sellerRefundState !== 'failed') {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller refund is not in failed state'),
+    );
+  }
+  const refundAmountCents = listing.sellerRefundAmountCents ?? 0;
+  if (refundAmountCents <= 0) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('resale listing has no seller refund amount'),
+    );
+  }
+
+  const sellerTicket = await ctx.db.get('tickets', listing.ticketId);
+  if (!sellerTicket?.orderId) {
+    throwInvalidState(
+      ErrorMessages.INVALID_STATE('seller ticket order could not be resolved'),
+    );
+  }
+
+  await markSellerOrderRefundedState(ctx, {
+    orderId: sellerTicket.orderId,
+    refundedAmountCents: refundAmountCents,
+    lostProcessingFeeCents: listing.lostProcessingFeeCents ?? 0,
+    stripeRefundId: args.stripeRefundId,
+    processorFeeCents: args.processorFeeCents,
+    platformFeeCents: args.platformFeeCents,
+    connectedAccountNetCents: args.connectedAccountNetCents,
+  });
+
+  await ctx.db.patch('resale_listings', listing._id, {
+    sellerRefundState: 'completed',
+    sellerRefundCompletedAt: Date.now(),
+    sellerRefundFailedAt: null,
+    sellerRefundNextRetryAt: null,
+    sellerRefundLastError: null,
+  });
   return null;
 }
 
@@ -571,6 +748,13 @@ export function deriveResaleSettlement(
   pre: DeriveSettlementInput,
 ): ResaleSettlement {
   const {sellerOrder, sellerFinancial, event, sellerTicket} = pre;
+  const remainingRefundableCents =
+    sellerOrder && sellerFinancial
+      ? Math.max(
+          0,
+          sellerOrder.amountCents - sellerFinancial.refundedAmountCents,
+        )
+      : undefined;
   const {
     sellerPaidAmount,
     resaleFeeCents,
@@ -580,6 +764,7 @@ export function deriveResaleSettlement(
     sellerOrder,
     sellerFinancial?.originalProcessorFeeCents,
     event.resaleFeePct,
+    {remainingRefundableCents},
   );
 
   // `loadOrderFinancial` already returns null unless the seller order is

@@ -90,7 +90,8 @@
             </td>
             <td class="px-6 py-4">
               <span
-                class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
+                class="inline-block max-w-40 truncate rounded border px-2 py-0.5 align-middle font-mono text-2xs tracking-widest uppercase"
+                [attr.title]="purchase.tierName"
                 [class.bg-muted]="purchase.status === 'completed'"
                 [class.text-muted-foreground]="purchase.status === 'completed'"
                 [class.border-border]="purchase.status === 'completed'"
@@ -101,7 +102,9 @@
                 [attr.data-purchase-id]="purchase.id"
               >
                 {{
-                  purchase.status === 'refunded' ? 'REFUNDED' : purchase.tier
+                  purchase.status === 'refunded'
+                    ? 'REFUNDED'
+                    : purchase.tierName
                 }}
               </span>
             </td>
@@ -259,9 +262,10 @@
                           {{ ticket.status }}
                         </span>
                         <span
-                          class="font-mono text-xs text-muted-foreground uppercase"
+                          class="max-w-40 truncate font-mono text-xs text-muted-foreground uppercase"
+                          [attr.title]="ticket.tierName"
                         >
-                          {{ ticket.tier }}
+                          {{ ticket.tierName }}
                         </span>
                       </div>
                       @if (ticket.status === 'valid') {
@@ -321,19 +325,21 @@
           <div
             class="grid grid-cols-2 gap-3 overflow-hidden font-mono text-xs text-foreground/80"
           >
-            <div>
+            <div class="min-w-0">
               <div class="mb-1 text-muted-foreground uppercase">
                 Tier / Status
               </div>
               <div
-                class="uppercase"
+                class="break-words uppercase"
                 [class.text-destructive-text]="purchase.status === 'refunded'"
                 [class.font-bold]="purchase.status === 'refunded'"
                 data-testid="purchase-status"
                 [attr.data-purchase-id]="purchase.id"
               >
                 {{
-                  purchase.status === 'refunded' ? 'REFUNDED' : purchase.tier
+                  purchase.status === 'refunded'
+                    ? 'REFUNDED'
+                    : purchase.tierName
                 }}
               </div>
             </div>

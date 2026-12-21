@@ -248,10 +248,13 @@ test.describe('RBAC Community Admin Scoping', () => {
       // Navigate directly to foreign event's manage page
       await page.goto(`/community-admin/events/${eventB}/manage`);
 
-      // Should show error alert (backend throws unauthorized via _isEventAdmin)
+      // The backend refuses with FORBIDDEN, which the page reports as an
+      // access problem instead of a load failure to retry.
       const alert = page.getByRole('alert');
       await expect(alert).toBeVisible({timeout: 15000});
-      await expect(alert).toContainText(/couldn't load event data/i);
+      await expect(alert).toContainText(
+        /you don't have access to manage this event/i,
+      );
       await expect(
         alert.getByRole('link', {name: /Back to Events/i}),
       ).toBeVisible();

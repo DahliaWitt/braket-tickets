@@ -12,7 +12,7 @@ import {
   type OrderFinancialEventKind,
   type TicketOrderKind,
   type TicketOrderState,
-  type TicketTier,
+  type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
@@ -33,7 +33,14 @@ import {
   openResaleOrderState,
 } from '../../lib/orders/open';
 import {getPrimaryHeldInventoryReconciliation} from '../../lib/orders/inventory_reconciliation';
-import {releaseOrderState} from '../../lib/orders/release';
+import {releaseOpenOrder, releaseOrderState} from '../../lib/orders/release';
+import {
+  assertValidListingTransition,
+  buildCancellationPatch,
+} from '../../lib/resale_listing_transitions';
+import {reopenResaleListing} from '../../lib/resale/helpers';
+import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
+import {withTicketTierCountDelta} from '../../lib/orders/inventory';
 import {
   assertValidIdempotencyKey,
   getOrderForCaller,
@@ -61,7 +68,7 @@ type CheckoutFailureStage =
 type OpenArgs = {
   eventId: Id<'events'>;
   quantity: number;
-  tier: TicketTier;
+  tier: TicketTierId;
   totalAmount: number;
 };
 
@@ -378,6 +385,7 @@ export async function openHandler(ctx: MutationCtx, args: OpenArgs) {
   if (identity.type !== 'user') {
     throwOrderError('FORBIDDEN', 'Authentication is required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   await rateLimiter.limit(ctx, 'orderOpen', {
     key: `${identity.userId}:${args.eventId}`,
@@ -403,6 +411,7 @@ export async function openForGuestHandler(
   if (identity.type !== 'guest') {
     throwOrderError('FORBIDDEN', 'Guest session required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   const termsEvidence = getGuestTermsEvidence(args.termsAccepted);
 
@@ -431,6 +440,7 @@ export async function openResaleHandler(
   if (identity.type !== 'user') {
     throwOrderError('FORBIDDEN', 'Authentication is required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   await rateLimiter.limit(ctx, 'orderOpenResale', {
     key: `${identity.userId}:${args.eventId}`,
@@ -795,27 +805,31 @@ export async function prepareStripeOrderSettlementHandler(
     throwOrderError('INVALID_STATE', 'Order not found');
   }
 
-  // An open order completes inline. A failure aborts this mutation, so
-  // nothing here may catch it.
-  if (order.state !== 'released') {
-    const result =
-      order.kind === 'resale'
-        ? await completeResaleOrderState(ctx, args)
-        : await completePrimaryOrderState(ctx, args);
+  if (order.state === 'completed') {
     return {
-      ...toCheckoutStatus(result),
+      ...toCheckoutStatus(order),
       outcome: 'completed' as const,
     };
   }
 
-  // A released order that cannot complete is refunded, and that refund must
-  // commit. Completion therefore runs as a nested mutation: a throw rolls
-  // back every completion write (listing hold, tickets, inventory, queued
-  // seller refund) and leaves only the refund below. Keep this `try` around
-  // the nested call alone; inline writes inside it would survive a failure.
+  // Run completion inside a nested mutation so any throw rolls back every
+  // completion write (listing hold, tickets, inventory, queued seller refund)
+  // before we release the order and commit the refund path below.
+  // For an open order, only known non-fulfillable app errors (e.g. event
+  // paused/cancelled/ended or seller ticket refunded) fall back to auto-refund;
+  // unexpected errors still throw so Stripe can retry transiently.
   try {
     await ctx.runMutation(internal.orders.core.completeReleasedOrder, args);
   } catch (error: unknown) {
+    const appErrorCode = getAppErrorCode(error);
+    if (order.state === 'open' && appErrorCode === null) {
+      throw error;
+    }
+
+    if (order.state === 'open') {
+      await releaseOpenOrder(ctx.db, order, 'late_invalid', Date.now());
+    }
+
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
       orderId: args.orderId,
       stripePaymentIntentId: args.stripePaymentIntentId,
@@ -826,12 +840,8 @@ export async function prepareStripeOrderSettlementHandler(
       ? ('already_refunded' as const)
       : ('refund_required' as const);
 
-    // Every failure ends in a refund, including an unexpected one. A known
-    // rejection (an app error such as "listing no longer available") is a
-    // warning. Anything else is a fault in completion and is logged as an
-    // error so it is not lost among ordinary late payments.
-    const logMessage = `Late payment for ${order.kind} order ${args.orderId} could not be completed (${outcome})`;
-    if (getAppErrorCode(error) === null) {
+    const logMessage = `${order.state === 'open' ? 'Open' : 'Late'} payment for ${order.kind} order ${args.orderId} could not be completed (${outcome})`;
+    if (appErrorCode === null) {
       logger.error('orders', logMessage, error);
     } else {
       logger.warn('orders', logMessage, error);
@@ -1055,6 +1065,56 @@ export async function applyExternalRefundHandler(
         checkedInByName: ticket.rosterCheckedInByName ?? null,
       }),
     });
+
+    // Cancel any open resale listings for the refunded ticket so they cannot
+    // linger as zombie rows in availability or the 50-row listing scan.
+    const now = Date.now();
+    const listedResaleRows = ctx.db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'listed'),
+      );
+    for await (const listing of listedResaleRows) {
+      assertValidListingTransition(listing.status, 'cancelled');
+      await ctx.db.patch(
+        'resale_listings',
+        listing._id,
+        buildCancellationPatch({now}),
+      );
+    }
+
+    // If a resale buyer acquired this ticket concurrently (e.g. an external
+    // Stripe-dashboard refund webhook or narrow race across the Stripe call),
+    // release their open buyer order so the pending listing is cancelled too
+    // and any captured buyer payment auto-refunds through late settlement.
+    const pendingResaleRows = await ctx.db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'pending'),
+      )
+      .take(20);
+    const pendingBuyerOrders = await Promise.all(
+      pendingResaleRows.map((listing) =>
+        listing.pendingOrderId
+          ? ctx.db.get('ticket_orders', listing.pendingOrderId)
+          : Promise.resolve(null),
+      ),
+    );
+    for (let i = 0; i < pendingResaleRows.length; i += 1) {
+      const listing = pendingResaleRows[i];
+      const buyerOrder = pendingBuyerOrders[i];
+      if (buyerOrder && buyerOrder.state === 'open') {
+        await releaseOpenOrder(ctx.db, buyerOrder, 'cancelled', now);
+      } else {
+        await reopenResaleListing(ctx.db, listing._id);
+        assertValidListingTransition('listed', 'cancelled');
+        await ctx.db.patch(
+          'resale_listings',
+          listing._id,
+          buildCancellationPatch({now}),
+        );
+      }
+    }
   }
 
   let event =
@@ -1066,8 +1126,12 @@ export async function applyExternalRefundHandler(
     if (event && inventoryId) {
       const inventory = await ctx.db.get('event_inventory', inventoryId);
       if (inventory && inventory.eventId === event._id) {
+        // Every ticket of an order shares the order's tier.
         await ctx.db.patch('event_inventory', inventory._id, {
           soldCount: Math.max(0, inventory.soldCount - ticketsToRefund.length),
+          tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+            sold: -ticketsToRefund.length,
+          }),
         });
       }
     }

@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   model,
   runInInjectionContext,
@@ -28,7 +29,16 @@ import {ZardSliderComponent} from '@ui/components/primitives/slider/slider.compo
 import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-conduct-link/code-of-conduct-link.component';
 import {readInputValue} from '@ui/utils/dom-event';
 import {StripePaymentComponent} from '../stripe-payment/stripe-payment.component';
-import type {TicketTier} from '@shared/domain/ticket-tier';
+import {
+  amountToSliderValue,
+  getSliderControlBounds,
+  getTierAmountSlider,
+  sliderValueToAmount,
+} from './tier-amount-slider';
+import type {EventTicketTier, TicketTierId} from '@shared/domain/ticket-tier';
+import {BraTicketTierOptionComponent} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component';
+import {BraInputAffixComponent} from '@ui/components/primitives/input-affix/input-affix.component';
+import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {type EventDetail} from '@/core/models/event.types';
 
@@ -47,6 +57,8 @@ import {type EventDetail} from '@/core/models/event.types';
     ZardSliderComponent,
     BraCodeOfConductLinkComponent,
     StripePaymentComponent,
+    BraTicketTierOptionComponent,
+    BraInputAffixComponent,
   ],
   templateUrl: './checkout-sidebar.component.html',
 })
@@ -60,6 +72,7 @@ export class CheckoutSidebarComponent {
   // Guest inputs/outputs
   readonly isGuest = input(false);
   readonly guestEmail = input<string | null>(null);
+  readonly guestEmailSubmitting = input(false);
   readonly guestEmailCollected = output<string>();
 
   // Guest terms-of-service assent (BRA-455) — parent owns the state
@@ -83,20 +96,35 @@ export class CheckoutSidebarComponent {
   >();
   readonly paymentErrorMessage = input.required<string | null>();
   readonly ticketQuantity = input.required<number>();
-  readonly selectedTier = input.required<TicketTier>();
+  /** Tier being bought; `null` only when no tier can be chosen. */
+  readonly selectedTier = input.required<EventTicketTier | null>();
+  /** Tiers shown as sold out and not selectable. */
+  readonly soldOutTierIds = input<ReadonlySet<TicketTierId>>(new Set());
+  /** Tiers whose sales the organizer stopped, shown as ended and not selectable. */
+  readonly salesStoppedTierIds = input<ReadonlySet<TicketTierId>>(new Set());
   readonly purchaseBlockedByVetting = input(false);
+  /** Amount chosen for a range tier, in cents. */
   readonly customAmount = input.required<number>();
-  readonly slidingScaleError = input.required<string | null>();
+  /** Why the selection cannot be submitted, or `null`. */
+  readonly amountError = input.required<string | null>();
+  /**
+   * The typed amount is not a number, so `unitAmount` and `totalAmount` are
+   * stale and the totals show a dash instead.
+   */
+  readonly amountUnparseable = input(false);
+  readonly unitAmount = input.required<number>();
   readonly totalAmount = input.required<number>();
   readonly maxTickets = input.required<number>();
   readonly isAtMaxTickets = input.required<boolean>();
+  /** The selected tier when its own limit, not the per-person maximum, caps the quantity. */
+  readonly maxTicketsLimitingTier = input<EventTicketTier | null>(null);
   readonly checkoutLocked = input<boolean>(false);
   readonly checkoutSessionFetcher = input.required<
     () => Promise<{
       clientSecret: string;
       connectedAccountId?: string | null;
       orderId?: string | null;
-    }>
+    } | null>
   >();
   /**
    * Connected account id when the active order is a direct charge. Null
@@ -114,7 +142,8 @@ export class CheckoutSidebarComponent {
   // Action outputs — child notifies parent of user actions
   closeRequested = output();
   quantityChanged = output<number>();
-  tierSelected = output<TicketTier>();
+  tierSelected = output<TicketTierId>();
+  /** Amount picked on the range-tier slider, in cents. */
   sliderChanged = output<number>();
   customAmountInput = output<string>();
   paymentConfirmed = output();
@@ -153,6 +182,7 @@ export class CheckoutSidebarComponent {
   }
 
   protected submitGuestEmail(): void {
+    if (this.guestEmailSubmitting()) return;
     this.guestEmailSubmitted.set(true);
     const formState = this.guestEmailForm();
     if (formState.invalid()) return;
@@ -197,6 +227,16 @@ export class CheckoutSidebarComponent {
 
   readonly maxTicketsNotice = computed(() => {
     const remaining = this.maxTickets();
+    const limitingTier = this.maxTicketsLimitingTier();
+    if (remaining <= 0) {
+      if (limitingTier) {
+        return `No tickets left in the ${limitingTier.name} tier.`;
+      }
+      return `You've reached the ticket limit for this event.`;
+    }
+    if (limitingTier) {
+      return `Only ${remaining} left in the ${limitingTier.name} tier.`;
+    }
     const base =
       remaining === 1
         ? `You can buy 1 more ticket for this event.`
@@ -206,60 +246,111 @@ export class CheckoutSidebarComponent {
       : `${base} Have your friends complete the vetting process.`;
   });
 
-  // Supporter slider min in dollars (reusable)
-  readonly supporterMinDollars = computed(() => {
-    const evt = this.event();
-    const base =
-      evt?.supporterDefaultPrice != null
-        ? evt.supporterDefaultPrice
-        : (evt?.price ?? 0) + 100;
-    return base / 100;
+  /**
+   * The event's tiers in display order, with what the list needs to render.
+   * The selected tier's card is drawn from `selectedTier`, which during an
+   * open checkout is the tier as it was when checkout started, so an
+   * organizer's edit cannot change the price shown on it.
+   */
+  readonly tierOptions = computed(() => {
+    const selectedTier = this.selectedTier();
+    const soldOut = this.soldOutTierIds();
+    const stopped = this.salesStoppedTierIds();
+    return this.event().ticketTiers.map((liveTier) => {
+      const selected = selectedTier !== null && liveTier.id === selectedTier.id;
+      const tier = selected ? selectedTier : liveTier;
+      return {
+        tier,
+        selected,
+        soldOut: soldOut.has(tier.id),
+        salesStopped: stopped.has(tier.id),
+      };
+    });
   });
 
-  // Number of discrete positions on the log slider
-  private readonly LOG_SLIDER_STEPS = 100;
+  /**
+   * Highest amount the buyer has had on the selected tier, so the slider of
+   * an open-ended range keeps reaching a typed amount after the buyer slides
+   * back down. Starts over when the tier changes.
+   */
+  private readonly sliderReach = linkedSignal<
+    {tierId: TicketTierId | null; amount: number},
+    number
+  >({
+    source: () => ({
+      tierId: this.selectedTier()?.id ?? null,
+      amount: this.customAmount(),
+    }),
+    computation: (source, previous) =>
+      previous && previous.source.tierId === source.tierId
+        ? Math.max(previous.value, source.amount)
+        : source.amount,
+  });
 
-  // Convert customAmount (cents) to a logarithmic slider position (0–100)
-  readonly supporterSliderPosition = computed(() => {
-    const dollars = this.customAmount() / 100;
-    const min = this.supporterMinDollars();
-    const max = this.supporterSliderMax();
-    if (min <= 0 || max <= min || dollars <= min) return 0;
-    if (dollars >= max) return this.LOG_SLIDER_STEPS;
-    return Math.round(
-      (this.LOG_SLIDER_STEPS * Math.log(dollars / min)) / Math.log(max / min),
+  /** Slider for the selected range tier, or `null` for a fixed-price tier. */
+  readonly amountSlider = computed(() => {
+    const tier = this.selectedTier();
+    if (tier?.pricing.kind !== 'range') return null;
+    const slider = getTierAmountSlider(tier.pricing, this.sliderReach());
+    return {
+      slider,
+      bounds: getSliderControlBounds(slider),
+      value: amountToSliderValue(slider, this.customAmount()),
+      // The control's own value is a dollar or a log position; say the amount.
+      valueText: (value: number) =>
+        formatUsdCents(sliderValueToAmount(slider, value)),
+      label: `Amount for ${tier.name}`,
+    };
+  });
+
+  /**
+   * Paid checkout is blocked because the organizer has not finished payment
+   * setup. Not while a checkout is open: its session already exists, and
+   * swapping the form out would strand the buyer mid-payment.
+   */
+  readonly paidCheckoutUnavailable = computed(
+    () =>
+      !this.checkoutLocked() &&
+      this.event().organizerPaymentReady === false &&
+      this.totalAmount() > 0 &&
+      !this.amountUnparseable(),
+  );
+
+  /**
+   * The selected tier lets the buyer pay $0, so a free ticket stays possible
+   * while paid checkout is unavailable. Resale is never free: there is no
+   * free resale path on the server.
+   */
+  readonly canChooseFreeAmount = computed(() => {
+    const tier = this.selectedTier();
+    return (
+      !this.isResalePurchase() &&
+      tier?.pricing.kind === 'range' &&
+      tier.pricing.minCents === 0
     );
   });
 
-  // Convert a log slider position (0–100) back to dollars
-  supporterPositionToDollars(position: number): number {
-    const min = this.supporterMinDollars();
-    const max = this.supporterSliderMax();
-    if (position <= 0) return min;
-    if (position >= this.LOG_SLIDER_STEPS) return max;
-    return Math.round(
-      min * Math.pow(max / min, position / this.LOG_SLIDER_STEPS),
-    );
+  /** Lowest amount the typed input should suggest, in dollars. */
+  readonly customAmountMinDollars = computed(() => {
+    const tier = this.selectedTier();
+    return tier?.pricing.kind === 'range' ? tier.pricing.minCents / 100 : 0;
+  });
+
+  /** Highest amount the typed input should suggest, in dollars, if bounded. */
+  readonly customAmountMaxDollars = computed(() => {
+    const tier = this.selectedTier();
+    return tier?.pricing.kind === 'range' && tier.pricing.maxCents !== undefined
+      ? tier.pricing.maxCents / 100
+      : null;
+  });
+
+  protected chooseFreeAmount(): void {
+    this.sliderChanged.emit(0);
   }
 
-  // Slider max for supporter tier: 3x the default price, or at least $200
-  readonly supporterSliderMax = computed(() => {
-    const evt = this.event();
-    if (!evt) return 200;
-    const base = (evt.supporterDefaultPrice || evt.price || 4000) / 100;
-    return Math.max(base * 3, 200);
-  });
-
-  // Slider max for community tier: the regular price (ensures users pick "less
-  // than regular"), capped at slidingScaleMax so the slider never offers an
-  // amount the backend (validateTierPricing) rejects. slidingScaleMax is
-  // optional — undefined means no ceiling, mirroring the backend guard.
-  readonly communitySliderMax = computed(() => {
-    const evt = this.event();
-    if (!evt) return 100;
-    const priceDollars = (evt.price || 0) / 100;
-    const maxCents = evt.slidingScaleMax;
-    if (maxCents === undefined) return priceDollars;
-    return Math.min(priceDollars, maxCents / 100);
-  });
+  protected onSliderChange(value: number): void {
+    const amountSlider = this.amountSlider();
+    if (!amountSlider) return;
+    this.sliderChanged.emit(sliderValueToAmount(amountSlider.slider, value));
+  }
 }

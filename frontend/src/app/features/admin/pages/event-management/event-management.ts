@@ -22,7 +22,10 @@ import {
   type TicketSalesStatus,
 } from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
-import {getManagementDataTooLargeMessage} from '@/features/admin/utils/management-data-errors';
+import {
+  getManagementAccessDeniedMessage,
+  getManagementDataTooLargeMessage,
+} from '@/features/admin/utils/management-data-errors';
 import {
   type EventManagementPurchases,
   type EventManagementResale,
@@ -49,6 +52,7 @@ import {logger} from '@/utils/logger';
 import {safeResourceValue} from '@/utils/resource';
 import {toast} from 'ngx-sonner';
 import {EventDatePipe} from '@/utils/event-date.pipe';
+import {areAllTicketTierSalesStopped} from '@shared/domain/ticket-tier';
 
 const TIER_PRICING_STATS_ERROR_MESSAGE =
   'Pricing cards are temporarily unavailable. Try refreshing the page.';
@@ -110,7 +114,10 @@ function getManagementLoadErrorMessage(error: unknown): string | null {
     return null;
   }
 
-  return getManagementDataTooLargeMessage(error);
+  return (
+    getManagementDataTooLargeMessage(error) ??
+    getManagementAccessDeniedMessage(error)
+  );
 }
 
 @Component({
@@ -258,19 +265,12 @@ export class EventManagement {
     },
   });
 
+  // Fetched whatever the tiers' current pricing: a tier switched from range to
+  // fixed still has its buyer-chosen sales, and the backend decides per order.
   readonly tierPricingStatsResource = resource({
-    params: () => {
-      const summary = this.summary();
-      const event = summary?.event;
-      return {
-        eventId: event?._id ?? null,
-        hasVariableTierSales:
-          event?.slidingScaleEnabled === true ||
-          (summary?.tierCounts.supporter ?? 0) > 0,
-      };
-    },
+    params: () => ({eventId: this.summary()?.event._id ?? null}),
     loader: ({params}): Promise<EventTierPricingStats> => {
-      if (!params.eventId || !params.hasVariableTierSales) {
+      if (!params.eventId) {
         return Promise.resolve({tiers: []});
       }
       return this.adminEventsService.getTierPricingStats(params.eventId);
@@ -373,8 +373,8 @@ export class EventManagement {
   /**
    * Combined error state: action errors + load errors from any of the four
    * management resources. The first structured `MANAGEMENT_DATA_TOO_LARGE`
-   * message wins because the backend exposes a dataset-specific message
-   * that is more actionable than the generic fallback. Load errors are
+   * or `FORBIDDEN` message wins because it is more actionable than the
+   * generic "try refreshing" fallback. Load errors are
    * logged once each by the constructor effect, not here.
    */
   readonly errorMessage = computed(() => {
@@ -483,6 +483,14 @@ export class EventManagement {
    */
   readonly isSoldOut = computed(() => this.summary()?.isSoldOut ?? false);
 
+  /**
+   * Every tier has sales stopped. The backend then reports the event sold out,
+   * so the banner and the resume note say the tiers are stopped instead.
+   */
+  readonly allTiersSalesStopped = computed(() =>
+    areAllTicketTierSalesStopped(this.summary()?.event?.ticketTiers ?? []),
+  );
+
   /** Loading state for status update */
   readonly isUpdatingStatus = signal(false);
 
@@ -531,7 +539,7 @@ export class EventManagement {
           location: summary.event.location,
         },
         revenue: summary.revenue,
-        revenueByTier: summary.revenueByTier,
+        tierBreakdown: summary.tierBreakdown,
         purchases: purchasesPayload.purchases,
         resaleMetrics: resalePayload.resaleMetrics,
         resaleListings: resalePayload.resaleListings,

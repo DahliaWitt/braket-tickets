@@ -121,7 +121,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -141,7 +142,8 @@
         "CONVEX_SITE_URL",
         "PROD_CONVEX_URL",
         "STRIPE_PUBLISHABLE_KEY",
-        "SENTRY_DSN"
+        "SENTRY_DSN",
+        "SENTRY_RELEASE"
       ],
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
@@ -183,6 +185,7 @@
         "STRIPE_PUBLISHABLE_KEY",
         "SENTRY_DSN",
         "E2E_GREP",
+        "E2E_SHARD",
         "ALL_BROWSERS",
         "AUDIT_SUITE",
         "AUDIT_LLM_PROVIDER",
@@ -272,7 +275,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []
@@ -285,7 +287,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []
@@ -312,7 +313,6 @@
         "frontend#sources",
         "backend#sources",
         "@braket/shared#sources",
-        "@braket/ops#sources",
         "@braket/scripts#sources"
       ],
       "outputs": []

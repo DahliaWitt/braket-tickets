@@ -1,3 +1,4 @@
+import type {BetterAuthOptions} from 'better-auth';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
 import {buildFrontendCallbackUrl, resolveAuthBaseUrl} from '../lib/better_auth';
@@ -43,6 +44,40 @@ vi.mock('better-auth/api', () => ({
 vi.mock('better-auth/crypto', () => ({
   generateRandomString: () => 'mock-token',
 }));
+
+describe('Better Auth logging', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['warn', 'error'] as const)(
+    'redacts messages and details while preserving %s severity',
+    async (level) => {
+      vi.stubEnv('AUTH_BASE_URL', 'http://127.0.0.1:3210');
+      const {createAuth} =
+        await vi.importActual<typeof import('../lib/better_auth')>(
+          '../lib/better_auth',
+        );
+      createAuth({runAction: runActionMock} as never);
+      const config = betterAuthMock.mock.lastCall?.[0] as BetterAuthOptions;
+      const output = vi.spyOn(console, level).mockImplementation(() => {});
+
+      config.logger?.log?.(
+        level,
+        'Failed for user@example.com',
+        new Error('Contact admin@example.com'),
+        {token: 'private'},
+      );
+
+      expect(output).toHaveBeenCalledWith(
+        `[${level.toUpperCase()}][better-auth] Failed for [REDACTED]`,
+        expect.objectContaining({message: 'Contact [REDACTED]'}),
+        {token: '[REDACTED]'},
+      );
+    },
+  );
+});
 
 describe('auth password reset callback', () => {
   let originalIsTest: string | undefined;
@@ -679,5 +714,64 @@ describe('verifyEmailOttPlugin and session config (Better Auth 1.7 / Convex 0.13
     expect(createVerificationValue).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OAuth callback error landing page', () => {
+  const originalEnv = {...process.env};
+
+  beforeEach(() => {
+    process.env.AUTH_BASE_URL = 'https://auth.example.com';
+    process.env.SITE_URL = 'https://app.example.com';
+    process.env.GOOGLE_CLIENT_ID = 'google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret';
+    process.env.IS_TEST = 'true';
+  });
+
+  afterEach(() => {
+    process.env = {...originalEnv};
+  });
+
+  // Runs the real installed Better Auth handler on this app's config, so a
+  // library upgrade that changes where failed callbacks land fails here.
+  async function getCallbackRedirect(query: string): Promise<string | null> {
+    const [{createAuth}, {betterAuth}, {memoryAdapter}] = await Promise.all([
+      vi.importActual<typeof import('../lib/better_auth')>(
+        '../lib/better_auth',
+      ),
+      vi.importActual<typeof import('better-auth')>('better-auth'),
+      vi.importActual<typeof import('better-auth/adapters/memory')>(
+        'better-auth/adapters/memory',
+      ),
+    ]);
+    const config = createAuth({runAction: runActionMock} as never) as Omit<
+      Parameters<typeof betterAuth>[0],
+      'database'
+    >;
+    const auth = betterAuth({
+      ...config,
+      secret: 'test-secret-at-least-32-characters-long',
+      database: memoryAdapter({
+        user: [],
+        session: [],
+        account: [],
+        verification: [],
+      }),
+      logger: {disabled: true},
+    });
+
+    const response = await auth.handler(
+      new Request(`https://auth.example.com/api/auth/callback/google?${query}`),
+    );
+    expect(response.status).toBe(302);
+    return response.headers.get('location');
+  }
+
+  it('sends an already-used or expired state back to the frontend sign-in page', async () => {
+    await expect(
+      getCallbackRedirect('state=no-such-state&code=provider-code'),
+    ).resolves.toBe(
+      'https://app.example.com/confirm/social-signin?error=state_mismatch',
+    );
   });
 });

@@ -37,6 +37,21 @@ describe('looksLikeStaging', () => {
     process.env['CONVEX_CLOUD_URL'] = 'http://localhost:3210';
     expect(looksLikeStaging()).toBe(false);
   });
+
+  it('returns true for the staging custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
+    expect(looksLikeStaging()).toBe(true);
+  });
+
+  it('returns false for the production custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
+    expect(looksLikeStaging()).toBe(false);
+  });
+
+  it('ignores a trailing DNS dot on the staging custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay.';
+    expect(looksLikeStaging()).toBe(true);
+  });
 });
 
 describe('looksLikeProduction', () => {
@@ -82,6 +97,31 @@ describe('looksLikeProduction', () => {
     process.env['CONVEX_CLOUD_URL'] = '';
     expect(looksLikeProduction()).toBe(false);
   });
+
+  it('returns true for the production custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
+    expect(looksLikeProduction()).toBe(true);
+  });
+
+  it('returns false for the staging custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
+    expect(looksLikeProduction()).toBe(false);
+  });
+
+  it('returns false for a custom domain that is not allowlisted', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.example.com';
+    expect(looksLikeProduction()).toBe(false);
+  });
+
+  it('ignores a trailing DNS dot on the production custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay.';
+    expect(looksLikeProduction()).toBe(true);
+  });
+
+  it('does not match hostnames that merely end with the production custom domain', () => {
+    process.env['CONVEX_CLOUD_URL'] = 'https://evil-data.community.braket.gay';
+    expect(looksLikeProduction()).toBe(false);
+  });
 });
 
 describe('isTestEnvironment', () => {
@@ -124,6 +164,18 @@ describe('isTestEnvironment', () => {
     process.env['IS_TEST'] = 'true';
     process.env['CONVEX_CLOUD_URL'] =
       'https://bright-swordfish-194.convex.cloud';
+    expect(isTestEnvironment()).toBe(false);
+  });
+
+  it('returns false when IS_TEST=true on the production custom domain', () => {
+    process.env['IS_TEST'] = 'true';
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
+    expect(isTestEnvironment()).toBe(false);
+  });
+
+  it('returns false when IS_TEST=true on the staging custom domain', () => {
+    process.env['IS_TEST'] = 'true';
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
     expect(isTestEnvironment()).toBe(false);
   });
 
@@ -183,6 +235,18 @@ describe('isDevSeedEnvironment', () => {
     process.env['CONVEX_CLOUD_URL'] =
       'https://bright-swordfish-194.convex.cloud';
     expect(isDevSeedEnvironment()).toBe(true);
+  });
+
+  it('returns true when DEV_SEED=true on the staging custom domain', () => {
+    process.env['DEV_SEED'] = 'true';
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.dev.community.braket.gay';
+    expect(isDevSeedEnvironment()).toBe(true);
+  });
+
+  it('returns false when DEV_SEED=true on the production custom domain', () => {
+    process.env['DEV_SEED'] = 'true';
+    process.env['CONVEX_CLOUD_URL'] = 'https://data.community.braket.gay';
+    expect(isDevSeedEnvironment()).toBe(false);
   });
 
   it('returns false when DEV_SEED=true on unallowlisted dev cloud', () => {
