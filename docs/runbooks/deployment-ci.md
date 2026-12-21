@@ -435,6 +435,8 @@ The task runs `pnpm build --stats-json`, then `size-limit --json > reports/bundl
 
 The size-limit report has two entries. Angular CLI budgets in `frontend/angular.json` still enforce the complete initial chunk set.
 
+For CSS size regressions, check the Tailwind sources in [the app stylesheet](../../frontend/src/app-styles.css). The app excludes unit specs and Storybook examples. Storybook loads [the shared stylesheet](../../frontend/src/styles.css) directly.
+
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, docs, scanner, payment, and export flows.
 

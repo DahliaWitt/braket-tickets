@@ -36,6 +36,10 @@ import {
   type SettlementExportInput,
 } from '../../models/event-management.model';
 import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
+import {
+  ZardTabListDirective,
+  ZardTabTriggerDirective,
+} from '@ui/components/primitives/tabs/tabs.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardProgressBarComponent} from '@ui/components/primitives/progress-bar/progress-bar.component';
@@ -125,6 +129,8 @@ function getManagementLoadErrorMessage(error: unknown): string | null {
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ZardTabListDirective,
+    ZardTabTriggerDirective,
     RouterLink,
     EventDatePipe,
     ZardAlertComponent,
@@ -408,47 +414,6 @@ export class EventManagement {
   readonly activeTab = signal<
     'analytics' | 'buyers' | 'guests' | 'resale' | 'email'
   >('analytics');
-
-  /** Ordered tab list for keyboard navigation */
-  private readonly tabs = [
-    'analytics',
-    'buyers',
-    'guests',
-    'resale',
-    'email',
-  ] as const;
-
-  /** Handle keyboard navigation within the tab bar (ArrowLeft, ArrowRight, Home, End) */
-  onTabKeydown(event: KeyboardEvent): void {
-    const current = this.tabs.indexOf(this.activeTab());
-    let next: number;
-
-    switch (event.key) {
-      case 'ArrowRight':
-        next = (current + 1) % this.tabs.length;
-        break;
-      case 'ArrowLeft':
-        next = (current - 1 + this.tabs.length) % this.tabs.length;
-        break;
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = this.tabs.length - 1;
-        break;
-      default:
-        return;
-    }
-
-    event.preventDefault();
-    this.activeTab.set(this.tabs[next]);
-
-    // Move focus to the newly active tab button
-    const tabButton = (
-      event.currentTarget as HTMLElement
-    ).querySelector<HTMLElement>(`[data-testid="tab-${this.tabs[next]}"]`);
-    tabButton?.focus();
-  }
 
   readonly isGeneratingSettlement = signal<boolean>(false);
   readonly isSettlementExportReady = computed(

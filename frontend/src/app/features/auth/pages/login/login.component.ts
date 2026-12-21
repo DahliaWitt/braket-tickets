@@ -33,7 +33,10 @@ import {
   signalFormFieldHasError,
   notBlank,
 } from '@/utils/signal-form';
-import {BrowserPlatformService} from '@/core/services/browser-platform.service';
+import {
+  ZardTabListDirective,
+  ZardTabTriggerDirective,
+} from '@ui/components/primitives/tabs/tabs.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
@@ -62,6 +65,8 @@ interface LoginRouteState {
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ZardTabListDirective,
+    ZardTabTriggerDirective,
     RouterLink,
     ZardButtonComponent,
     ZardCardComponent,
@@ -81,7 +86,6 @@ export class LoginComponent {
   router = inject(Router);
   route = inject(ActivatedRoute);
   private destroyRef = inject(DestroyRef);
-  private readonly browser = inject(BrowserPlatformService);
   private readonly routeQueryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
   });
@@ -370,27 +374,6 @@ export class LoginComponent {
     timer(100)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.clearQueryParams(['registered']));
-  }
-
-  onTabKeydown(event: KeyboardEvent) {
-    const tabs: Tab[] = ['login', 'register'];
-    const currentIndex = tabs.indexOf(this.activeTab());
-    let nextIndex: number;
-
-    if (event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % tabs.length;
-    } else if (event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-    } else {
-      return;
-    }
-
-    event.preventDefault();
-    const nextTab = tabs[nextIndex];
-    this.switchTab(nextTab);
-
-    // Move focus to the newly active tab button
-    this.browser.focusElementById(`tab-${nextTab}`);
   }
 
   switchTab(tab: Tab) {
