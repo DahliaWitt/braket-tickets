@@ -1587,24 +1587,6 @@ describe('AuthService', () => {
       );
     });
 
-    it('re-runs guards without a toast when social signup completion is required', async () => {
-      service.scheduleOptimisticReconciliation();
-
-      setSession({user: {email: 'buyer@example.com'}});
-      userSignal.set({
-        _id: 'u1' as unknown,
-        _creationTime: 1,
-        socialSignupCompletionRequired: true,
-      } as unknown as UserModel);
-      setAuthInitialized(true);
-      await settleAndFlush();
-
-      await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
-      });
-      expect(toastSpy.error).not.toHaveBeenCalled();
-    });
-
     it('is idempotent within one settle window', async () => {
       routerSpy.url = '/tickets';
       service.scheduleOptimisticReconciliation();
@@ -1637,10 +1619,10 @@ describe('AuthService', () => {
 
         await vi.advanceTimersByTimeAsync(AUTH_SETTLE_TIMEOUT_MS + 100);
 
-        // The give-up latch forces settle and the guards are re-run, so the user
+        // The give-up latch forces settle and redirects home, so the user
         // is recovered off the skeleton rather than stranded on it.
         expect(service.authSettled()).toBe(true);
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/', {
           replaceUrl: true,
         });
         expect(toastSpy.error).toHaveBeenCalledWith(

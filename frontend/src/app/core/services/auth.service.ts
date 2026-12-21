@@ -9,7 +9,7 @@ import {
   type Signal,
 } from '@angular/core';
 import {toObservable} from '@angular/core/rxjs-interop';
-import {firstValueFrom, TimeoutError} from 'rxjs';
+import {firstValueFrom, from, TimeoutError} from 'rxjs';
 import {filter, timeout} from 'rxjs/operators';
 import {type ActivatedRouteSnapshot, Router} from '@angular/router';
 import {
@@ -411,15 +411,8 @@ export class AuthService implements ConvexAuthProvider {
    * Idempotent per settle window: canMatch and canActivate both firing
    * optimistically in one navigation schedule a single reconciliation.
    *
-   * Bounded by `AUTH_SETTLE_TIMEOUT_MS` (parity with `waitForAuthSettled$`): if
-   * auth never settles — init hung, or a session was reported but its profile
-   * query never resolved — we must not strand the user on the optimistic
-   * page's skeleton (the pages gate on `authSettled`). On timeout we latch
-   * `authSettleTimedOut`, which forces `authSettled` true, then re-run the
-   * guards: they leave the optimistic path and take their authoritative failure
-   * branch (login when unauthenticated, public home when authenticated without a
-   * profile) — the same recovery the non-optimistic guards gave before this
-   * feature.
+   * If auth times out, stop admitting optimistically and leave the protected
+   * page unless the profile arrives while navigation is still settling.
    */
   scheduleOptimisticReconciliation(): void {
     if (this.optimisticReconciliationScheduled) {
@@ -433,42 +426,32 @@ export class AuthService implements ConvexAuthProvider {
         timeout({first: AUTH_SETTLE_TIMEOUT_MS}),
       ),
     )
-      .then(() => {
-        const user = this.user();
-        const guessWasCorrect =
-          this.isAuthenticated() &&
-          !!user &&
-          !requiresSocialSignupCompletion(user);
-        if (guessWasCorrect) {
-          return;
-        }
-
-        if (!this.isAuthenticated()) {
-          return this.redirectExpiredSession();
-        }
-
+      .catch((err: unknown) => {
+        if (!(err instanceof TimeoutError)) throw err;
+        this.authSettleTimedOut.set(true);
+      })
+      .then(async () => {
+        await this.waitForNavigation();
         if (!this.activeRouteRequiresAuth()) return;
-        // Re-run the current URL's guards; replaceUrl keeps the stale optimistic
-        // entry out of history so Back does not re-trigger the optimistic cycle.
-        return this.router.navigateByUrl(this.router.url, {replaceUrl: true});
+        if (!this.isAuthenticated()) return this.redirectExpiredSession();
+
+        const user = this.user();
+        if (!user) {
+          if (this.authSettleTimedOut()) {
+            this.toast.error(
+              'could not confirm your session. please try again.',
+            );
+          }
+          return this.router.navigateByUrl('/', {replaceUrl: true});
+        }
+        if (!requiresSocialSignupCompletion(user)) return;
+        return this.router.navigate(['/confirm/social-signup-complete'], {
+          queryParams: {returnUrl: this.router.url},
+          replaceUrl: true,
+        });
       })
       .catch((err: unknown) => {
-        if (!(err instanceof TimeoutError)) {
-          logger.error('[AuthService] Optimistic reconciliation failed', err);
-          return;
-        }
-
-        // Auth never reached a decidable state. Latch the give-up so the guards
-        // stop admitting optimistically, then re-run them: authSettled is now
-        // true, so they take the authoritative failure branch instead of
-        // leaving the user on an indefinite skeleton.
-        logger.warn(
-          '[AuthService] Auth did not settle within the budget; recovering off the optimistic route',
-        );
-        this.authSettleTimedOut.set(true);
-        if (!this.activeRouteRequiresAuth()) return;
-        this.toast.error('could not confirm your session. please try again.');
-        return this.router.navigateByUrl(this.router.url, {replaceUrl: true});
+        logger.error('[AuthService] Optimistic reconciliation failed', err);
       })
       .finally(() => {
         this.optimisticReconciliationScheduled = false;
@@ -487,13 +470,17 @@ export class AuthService implements ConvexAuthProvider {
     return false;
   }
 
-  private async redirectExpiredSession(): Promise<boolean> {
+  private async waitForNavigation(): Promise<void> {
     // A lazy page may have passed the guard but not yet replaced the old page.
     if (this.router.currentNavigation()) {
       await firstValueFrom(
         this.router.events.pipe(filter(isNavigationTerminalEvent)),
       );
     }
+  }
+
+  private async redirectExpiredSession(): Promise<boolean> {
+    await this.waitForNavigation();
     if (this.isAuthenticated() || !this.activeRouteRequiresAuth()) return false;
     this.toast.error('session expired. please log in again.');
     return this.router.navigateByUrl('/login', {replaceUrl: true});
@@ -696,7 +683,17 @@ export class AuthService implements ConvexAuthProvider {
     }
     this.recoverySessionVersion = sessionVersion;
     try {
-      const {data, error} = await this.authClient.getSession();
+      const controller = new AbortController();
+      const {data, error} = await firstValueFrom(
+        from(
+          this.authClient.getSession({
+            fetchOptions: {signal: controller.signal},
+          }),
+        ).pipe(timeout({first: AUTH_SETTLE_TIMEOUT_MS})),
+      ).catch((err: unknown) => {
+        controller.abort();
+        throw err;
+      });
       if (sessionVersion !== this.sessionStateVersion) {
         // A login, logout, or refresh replaced the session meanwhile.
         return;
@@ -717,7 +714,7 @@ export class AuthService implements ConvexAuthProvider {
         current?.user.id !== data.user.id ||
         current?.session?.id !== data.session?.id
       ) {
-        this.adoptSession(data);
+        await this.adoptRecoveredSession(data);
         return;
       }
       // Manual retry can finish while getSession() is pending.
@@ -737,6 +734,30 @@ export class AuthService implements ConvexAuthProvider {
         this.recoverySessionVersion = null;
       }
     }
+  }
+
+  private async adoptRecoveredSession(
+    session: BetterAuthSession,
+  ): Promise<void> {
+    const version = this.sessionStateVersion;
+    if (this.sessionUserId() && this.sessionUserId() !== session.user.id) {
+      await this.waitForNavigation();
+      if (version !== this.sessionStateVersion) return;
+      if (this.activeRouteRequiresAuth()) {
+        // Destroy the old editor before exposing the new identity. Login sends
+        // the new user back through the guards once their profile is available.
+        this.clearLocalAuthState({broadcast: false});
+        const clearedVersion = this.sessionStateVersion;
+        const left = await this.router.navigateByUrl(
+          this.router.createUrlTree(['/login'], {
+            queryParams: {returnUrl: this.router.url},
+          }),
+          {replaceUrl: true},
+        );
+        if (!left || clearedVersion !== this.sessionStateVersion) return;
+      }
+    }
+    this.adoptSession(session);
   }
 
   private adoptSession(session: BetterAuthSession): void {
@@ -944,7 +965,7 @@ export class AuthService implements ConvexAuthProvider {
       const session = await this.loadSessionAfterAuth('cross-tab login', [
         0, 100, 250, 500, 1000, 2000, 4000,
       ] as const);
-      this.adoptSession(session);
+      await this.adoptRecoveredSession(session);
     } catch (err) {
       logger.warn('[AuthService] Failed to refresh session from storage:', err);
     }

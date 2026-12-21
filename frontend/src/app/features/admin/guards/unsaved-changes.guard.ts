@@ -21,7 +21,8 @@ export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (
   // A signed-out user cannot keep a protected editor open by cancelling.
   if (
     !component.isDirty() ||
-    (nextState.url === '/login' && !inject(AuthService).isAuthenticated())
+    (/^\/login(?:\?|$)/.test(nextState.url) &&
+      !inject(AuthService).isAuthenticated())
   ) {
     return true;
   }

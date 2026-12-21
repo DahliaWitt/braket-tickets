@@ -2,6 +2,7 @@ import {Component, DestroyRef, inject} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter, Router, withRouterConfig} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
+import {LoginComponent} from '@/features/auth/pages/login/login.component';
 import {authGuard} from '@/core/guards/auth.guards';
 import {unsavedChangesGuard} from '@/features/admin/guards/unsaved-changes.guard';
 import {createDeferred} from '@/testing/deferred';
@@ -55,7 +56,7 @@ describe('AuthService Convex auth recovery', () => {
   }
 
   @Component({template: ''})
-  class LoginPage {}
+  class CompletionPage {}
 
   let lazyPage: ReturnType<typeof createDeferred<typeof ProtectedPage>>;
 
@@ -141,7 +142,8 @@ describe('AuthService Convex auth recovery', () => {
               data: {requiresAuth: true},
               loadComponent: () => lazyPage.promise,
             },
-            {path: 'login', component: LoginPage},
+            {path: 'login', component: LoginComponent},
+            {path: 'confirm/social-signup-complete', component: CompletionPage},
             {path: 'invite/:token', component: InvitePage},
           ],
           withRouterConfig({onSameUrlNavigation: 'reload'}),
@@ -303,6 +305,91 @@ describe('AuthService Convex auth recovery', () => {
     expect(TestBed.inject(Router).url).toBe('/invite/demo-token');
     expect(page.destroyRef.destroyed).toBe(false);
     expect(toastSpy.error).not.toHaveBeenCalled();
+  });
+
+  it('leaves a delayed protected page for signup completion with its return URL', async () => {
+    const pending = createDeferred<{data: typeof session; error: null}>();
+    authClient.getSession.mockReturnValueOnce(pending.promise);
+    const service = TestBed.inject(AuthService);
+    vi.spyOn(service, 'peekCachedSession').mockReturnValue({
+      known: true,
+      hasCredential: true,
+      session,
+    });
+    await RouterTestingHarness.create('/invite/demo-token');
+    const router = TestBed.inject(Router);
+    const navigation = router.navigateByUrl('/protected-lazy');
+    await settle();
+    pending.resolve({data: session, error: null});
+    await settle();
+    emitCurrentUser({_id: 'user-1', socialSignupCompletionRequired: true});
+    await settle();
+    expect(service.authSettled()).toBe(true);
+    expect(router.url).toBe('/invite/demo-token');
+    lazyPage.resolve(ProtectedPage);
+    await settle(10);
+    await navigation;
+    expect(router.url).toBe(
+      '/confirm/social-signup-complete?returnUrl=%2Fprotected-lazy',
+    );
+  });
+
+  it.each([
+    ['/account', true],
+    ['/account', false],
+    ['/admin/edit', true],
+  ] as const)(
+    'preserves the editor at %s only for the same user, changed = %s',
+    async (url, changed) => {
+      const service = TestBed.inject(AuthService);
+      await settle();
+      const registration = client.requireLastAuthRegistration();
+      registration.setAuthenticated(true);
+      emitCurrentUser({_id: 'user-1'});
+      await settle();
+      const harness = await RouterTestingHarness.create();
+      const navigation = harness.navigateByUrl(url, ProtectedPage);
+      await settle(5);
+      const page = await navigation;
+      const id = changed ? 'user-2' : 'user-1';
+      authClient.convex.token.mockResolvedValue({data: null, error: null});
+      authClient.getSession.mockResolvedValue({
+        data: {user: {...session.user, id}, session: {id: 'new'}},
+        error: null,
+      });
+      await registration.fetchToken({forceRefreshToken: true});
+      await settle(2010);
+      expect(service.sessionUserId()).toBe(id);
+      expect(page.destroyRef.destroyed).toBe(changed);
+      client.requireLastAuthRegistration().setAuthenticated(true);
+      await settle();
+      emitCurrentUser({_id: id});
+      await settle(10);
+      expect(TestBed.inject(Router).url).toBe(url);
+      expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(
+        ProtectedPage,
+      );
+    },
+  );
+
+  it('recovers past a hung session check and ignores its late sign-out', async () => {
+    const service = await startWithFailedTokenFetch();
+    const pending = createDeferred<{data: null; error: null}>();
+    authClient.getSession.mockReturnValueOnce(pending.promise);
+    const original = client.requireLastAuthRegistration();
+    await settle(30_000);
+    const retry = client.requireLastAuthRegistration();
+    expect(retry).not.toBe(original);
+    expect(await retry.fetchToken({forceRefreshToken: false})).toBe(
+      'fresh-token',
+    );
+    retry.setAuthenticated(true);
+    pending.resolve({data: null, error: null});
+    await settle();
+    expect(service.sessionUserId()).toBe('user-1');
+    expect(
+      TestBed.runInInjectionContext(() => injectAuth()).isAuthenticated(),
+    ).toBe(true);
   });
 
   it('redirects when the session expires during a protected page load', async () => {
