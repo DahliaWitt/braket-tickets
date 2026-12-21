@@ -1,6 +1,6 @@
 import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
-import {throwNotFound} from '../../lib/errors';
+import {throwInvalidState, throwNotFound} from '../../lib/errors';
 import {
   calculateRefundableAmountFromTicketCount,
   estimateRefundedAmountForTicketCount,
@@ -43,6 +43,35 @@ async function getOrderTickets(
     .collect();
 }
 
+export async function hasPendingResaleListing(
+  ctx: RefundQueryCtx,
+  ticketId: Id<'tickets'>,
+): Promise<boolean> {
+  const pending = await ctx.db
+    .query('resale_listings')
+    .withIndex('by_ticket_status', (q) =>
+      q.eq('ticketId', ticketId).eq('status', 'pending'),
+    )
+    .first();
+  return pending !== null;
+}
+
+export async function assertNoPendingResaleListingsForOrder(
+  ctx: RefundQueryCtx,
+  orderId: Id<'ticket_orders'>,
+): Promise<void> {
+  const tickets = await getOrderTickets(ctx, orderId);
+  for (const ticket of tickets) {
+    if (!isRefundedTicketStatus(ticket.status)) {
+      if (await hasPendingResaleListing(ctx, ticket._id)) {
+        throwInvalidState(
+          'Cannot refund while a ticket in this order has a resale checkout in progress',
+        );
+      }
+    }
+  }
+}
+
 export async function getSingleTicketRefundInfo(
   ctx: RefundQueryCtx,
   ticketId: Id<'tickets'>,
@@ -71,6 +100,14 @@ export async function getSingleTicketRefundInfo(
       refundAmount: 0,
       canRefund: false,
       reason: 'Ticket cannot be refunded',
+    };
+  }
+
+  if (await hasPendingResaleListing(ctx, ticket._id)) {
+    return {
+      refundAmount: 0,
+      canRefund: false,
+      reason: 'Ticket has a resale checkout in progress',
     };
   }
 
@@ -145,9 +182,17 @@ export async function getRefundableAmountForOrder(
 
   const tickets = await getOrderTickets(ctx, orderId);
   const totalTicketCount = tickets.length;
-  const validTicketCount = tickets.filter((ticket) =>
+  const validTickets = tickets.filter((ticket) =>
     isValidTicketStatus(ticket.status),
-  ).length;
+  );
+  for (const ticket of validTickets) {
+    if (await hasPendingResaleListing(ctx, ticket._id)) {
+      throwInvalidState(
+        'Cannot refund while a ticket in this order has a resale checkout in progress',
+      );
+    }
+  }
+  const validTicketCount = validTickets.length;
 
   return {
     refundableAmount: calculateRefundableAmountFromTicketCount({

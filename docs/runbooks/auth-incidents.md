@@ -30,6 +30,7 @@ Jump to:
 - [Handle breached-password rejections or an HIBP outage](#handle-breached-password-rejections-or-an-hibp-outage)
 - [Repair email-change requests or confirmation](#repair-email-change-requests-or-confirmation)
 - [Handle blocked social sign-in](#handle-blocked-social-sign-in)
+- [Triage failed social sign-in callbacks](#triage-failed-social-sign-in-callbacks)
 - [Repair auth sync after sign-in](#repair-auth-sync-after-sign-in)
 - [Complete social signup onboarding](#complete-social-signup-onboarding)
 - [Repair verification email links](#repair-verification-email-links)
@@ -91,19 +92,21 @@ If the user reports a generic reset failure after clicking the link, inspect the
 
 The current password operations are:
 
-- `auth.public.setPassword`
+- `auth.public.setPasswordV2` (action)
 - `auth.public.changePasswordV2` (action)
 
-Use `setPassword` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. The legacy `auth.public.changePassword` mutation remains addressable only for stale generated clients, but it fails closed with `Refresh this page before changing your password` and never verifies or changes a password. This avoids both Convex's one-second mutation budget and a transactional rate-limit rollback on wrong-current-password failures.
+Use `setPasswordV2` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. Both run as actions because Better Auth hashes passwords with scrypt, and in a query or mutation that hash exceeds Convex's one-second execution budget (`Function execution timed out (maximum duration: 1s)`). The legacy `auth.public.setPassword` and `auth.public.changePassword` mutations remain addressable only for stale generated clients. They fail closed with `Refresh this page before adding a password` and `Refresh this page before changing your password`, and never set, verify, or change a password. For `changePasswordV2`, the action also avoids a transactional rate-limit rollback on wrong-current-password failures.
 
 Use this checklist:
 
 1. Confirm that the user is authenticated before you troubleshoot either operation.
 2. Confirm that the client and server both treat mismatched new passwords as a local validation error.
 3. Check whether the UI mapped the backend failure to `Current password is incorrect`.
-4. Check Convex logs for `changePasswordV2` or `setPassword` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
+4. Check Convex logs for `changePasswordV2` or `setPasswordV2` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
 
-`changePasswordV2` charges the per-user rate limit in a committed internal mutation before calling Better Auth, so failed current-password attempts count toward the three-per-hour limit. It currently passes `revokeOtherSessions: true`, so session churn after a successful password change is expected.
+`changePasswordV2` and `setPasswordV2` charge their per-user rate limits before calling Better Auth. Failed attempts count toward each three-per-hour limit. `changePasswordV2` passes `revokeOtherSessions: true`, so a successful change signs the user out of other sessions.
+
+When a social user adds a password, the Better Auth account trigger writes `account.password.created` with source `better_auth_account_trigger` in the same transaction as the credential. This covers both a new credential and an existing one without a password. If the audit write fails, Convex rolls back the password too. The user can retry once the audit issue is resolved.
 
 The direct Better Auth HTTP endpoint `/api/auth/change-password` is disabled and returns 404. This is intentional: browser clients must use `auth.public.changePasswordV2`, while that server action continues to call Better Auth's `auth.api.changePassword` method internally.
 
@@ -119,8 +122,9 @@ Scope:
 
 - Checked: `/sign-up/email` and `/reset-password` (Better Auth HTTP routes,
   which run as Convex httpActions where outbound fetch is permitted).
-- Not checked: `auth.public.changePasswordV2`, its rollout-only legacy
-  `auth.public.changePassword` mutation, and `auth.public.setPassword`. These
+- Not checked: `auth.public.changePasswordV2`, `auth.public.setPasswordV2`,
+  and their rollout-only legacy `auth.public.changePassword` and
+  `auth.public.setPassword` mutations. These
   operations are deliberately excluded from `HIBP_CHECKED_PATHS`; only the
   Better Auth HTTP routes listed above invoke the external breach check.
 - Disabled entirely when `IS_TEST=true` (E2E and local test runs never call
@@ -187,7 +191,7 @@ Use this checklist:
 1. Confirm that the request path used `/confirm/email-change?flow=email-change` as the callback URL.
 2. Confirm that the `users` row sets `pendingEmail` during the request.
 3. Confirm that `auth.public.requestEmailChange` queued the verification email instead of returning a validation failure.
-4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no `.convex.site` session cookie is present) can arrive with `flow=email-change` and no `ott`.
+4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no session cookie is present on the deployment's HTTP-actions host) can arrive with `flow=email-change` and no `ott`.
 5. If `flow=email-change` arrives without `ott`, the page waits for auth state to resolve: unauthenticated visitors see neutral pending guidance for both steps, authenticated users with `pendingEmail` set see the "Almost Done" new-inbox prompt, and authenticated users whose `pendingEmail` is already cleared are sent to `/account` without claiming success from the query marker alone.
 6. If the callback succeeds but the UI stays in the pending state, inspect the authenticated user payload and confirm whether `pendingEmail` still remains on the user.
 
@@ -206,6 +210,19 @@ The frontend maps those reasons to these user-facing outcomes:
 - unverified email: verify the provider email first, or sign in with the existing account and link the provider manually
 
 This state is not a generic outage. The provider did not supply a usable verified email, and `backend/convex/auth/sync.ts` refuses to create or link the app user without one.
+
+## Triage failed social sign-in callbacks
+
+Better Auth stores each OAuth `state` as a row in its `verification` table. The `crossDomain` plugin from `@convex-dev/better-auth` forces this database strategy and skips the state cookie check, so browser cookie policy (in-app browsers, third-party cookie blocking) plays no part. The row lasts 10 minutes and is deleted by the first callback that uses it.
+
+Log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
+
+- `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Isolated events need no action.
+- `No session found`: logged by the `crossDomain` plugin after any `/callback` or `/magic-link/verify` request that does not create a new session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
+
+Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account linking passes its own `errorCallbackURL` (`backend/convex/auth/_impl/public.ts`), so a link failure with a readable `state` returns to `/confirm/social-link` instead. A link callback whose `state` row is gone also lands on `/confirm/social-signin`: without the row, Better Auth cannot tell which flow the callback belonged to.
+
+If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/social` is not failing to write `verification` rows (`Unable to create verification`) before suspecting the providers.
 
 ## Repair auth sync after sign-in
 
@@ -229,7 +246,7 @@ The frontend admits navigations optimistically from the persisted crossDomain cr
 - A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out. Sessions last 60 days, sliding daily on use (`session` config in `backend/convex/lib/better_auth.ts`), so this is only expected for users away longer than that.
 - In E2E/cookie mode the crossDomain plugin is disabled, so none of the optimistic behavior applies; guards always await the settled session.
 
-If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability (`*.convex.site`) rather than the guards.
+If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see [Convex Deployments](./index.md#convex-deployments)) rather than the guards.
 
 ## Complete social signup onboarding
 
@@ -246,7 +263,7 @@ The gate is enforced server-side, not just by the frontend redirect:
   `socialSignupCompletionRequired` for an existing user when `termsAcceptedAt`
   is already set. A credential account appearing on the Better Auth side (for
   example through a password reset) no longer ends the gate on its own.
-- `auth.public.setPassword` refuses with `AUTH_SET_PASSWORD_FAILED` while
+- `auth.public.setPasswordV2` refuses with `AUTH_SET_PASSWORD_FAILED` while
   `socialSignupCompletionRequired` is `true`, so a direct API call cannot
   create a credential account to skip terms acceptance.
 

@@ -4,6 +4,8 @@ import {
   type StorageUrlContext,
 } from '../../lib/storage_urls';
 import {isOrganizerChargeReady} from '../../lib/stripe_connect_state';
+import {resolveEventTicketTiers} from './ticket_tiers';
+import type {TicketTierStats} from './ticket_tier_stats';
 
 type EventDoc = Doc<'events'>;
 type OrganizerDoc = Doc<'organizers'>;
@@ -11,6 +13,7 @@ type OrganizerDoc = Doc<'organizers'>;
 export interface PublicEventAvailabilitySummary {
   soldCount: number;
   isSoldOut: boolean;
+  soldOutTierIds?: string[];
 }
 
 export function toEventDocShape(event: EventDoc) {
@@ -23,12 +26,8 @@ export function toEventDocShape(event: EventDoc) {
     endDate: event.endDate,
     location: event.location,
     poster: event.poster,
-    price: event.price,
-    slidingScaleEnabled: event.slidingScaleEnabled,
-    slidingScaleMin: event.slidingScaleMin,
-    slidingScaleMax: event.slidingScaleMax,
+    ticketTiers: resolveEventTicketTiers(event),
     totalTickets: event.totalTickets,
-    supporterDefaultPrice: event.supporterDefaultPrice,
     maxTicketsPerUser: event.maxTicketsPerUser,
     organizerId: event.organizerId,
     ticketSalesStatus: event.ticketSalesStatus,
@@ -88,14 +87,13 @@ export function toPublicEventCard(
     date: event.date,
     endDate: event.endDate,
     location: event.location,
-    price: event.price,
-    slidingScaleEnabled: event.slidingScaleEnabled,
-    slidingScaleMin: event.slidingScaleMin,
-    slidingScaleMax: event.slidingScaleMax,
-    supporterDefaultPrice: event.supporterDefaultPrice,
+    ticketTiers: resolveEventTicketTiers(event),
     totalTickets: event.totalTickets,
     soldCount: availability.soldCount,
     isSoldOut: availability.isSoldOut,
+    ...(availability.soldOutTierIds !== undefined
+      ? {soldOutTierIds: availability.soldOutTierIds}
+      : {}),
     ticketSalesStatus: event.ticketSalesStatus,
     visibility: event.visibility,
     posterUrl: event.poster ? (posterUrlMap.get(event.poster) ?? null) : null,
@@ -189,6 +187,7 @@ export function toEditableEventDetail(
   args: {
     posterUrl: string | null;
     organizer: OrganizerDoc | null | undefined;
+    ticketTierStats: TicketTierStats;
   },
 ) {
   const eventData = toEventDocShape(event);
@@ -197,5 +196,6 @@ export function toEditableEventDetail(
     ...eventData,
     posterUrl: args.posterUrl,
     ...buildOrganizerPaymentState(args.organizer),
+    ticketTierStats: args.ticketTierStats,
   };
 }

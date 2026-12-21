@@ -8,6 +8,13 @@ import {Router} from '@angular/router';
 import {logger} from '@/utils/logger';
 import type {AppEnvironment} from '../../../environments/environment.model';
 import type * as SentryAngular from '@sentry/angular';
+import {CONVEX_CUSTOM_DOMAINS} from '@shared/convex-custom-domains';
+import {INJECTED_SCRIPT_ERRORS} from './sentry-ignore-errors';
+
+const CONVEX_API_HOST_PATTERNS = Object.values(CONVEX_CUSTOM_DOMAINS).map(
+  ({apiHostname}) =>
+    new RegExp(`^https://${apiHostname.replaceAll('.', String.raw`\.`)}(/|$)`),
+);
 
 export type SentryRuntimeConfig = Pick<
   AppEnvironment,
@@ -72,12 +79,17 @@ export async function initializeSentry(
       dsn: config.sentryDsn,
       environment: config.sentryEnvironment,
       tunnel: '/monitor',
+      ignoreErrors: [...INJECTED_SCRIPT_ERRORS],
       integrations: [Sentry.browserTracingIntegration()],
       // Restrict trace header propagation to our own backend origins only.
       // Without this, Sentry would add sentry-trace/baggage headers to ALL
       // outbound requests, potentially leaking trace context to third parties.
       tracePropagationTargets: [
         /^https:\/\/.*\.convex\.cloud/,
+        // Custom Convex API hosts (data.*), the equivalent of .convex.cloud.
+        // HTTP-actions hosts (api.*, .convex.site) stay out: trace headers on
+        // cross-origin auth calls would have to pass the CORS preflight.
+        ...CONVEX_API_HOST_PATTERNS,
         /^https?:\/\/localhost/,
         /^https?:\/\/127\.0\.0\.1/,
       ],

@@ -126,6 +126,39 @@ describe('sentry-loader', () => {
     expect(browserTracingIntegrationMock).toHaveBeenCalledOnce();
   });
 
+  it('propagates trace headers to Convex API hosts only', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    await initializeSentry(runtimeConfig);
+
+    const targets = initMock.mock.calls[0]?.[0]['tracePropagationTargets'];
+    expect(Array.isArray(targets)).toBe(true);
+    const propagates = (url: string): boolean =>
+      (targets as RegExp[]).some((target) => target.test(url));
+
+    expect(propagates('https://modest-impala-722.convex.cloud/api')).toBe(true);
+    expect(propagates('https://data.community.braket.gay/api')).toBe(true);
+    expect(propagates('https://data.dev.community.braket.gay/api')).toBe(true);
+    expect(propagates('https://api.community.braket.gay/api/auth')).toBe(false);
+    expect(propagates('https://api.dev.community.braket.gay/api/auth')).toBe(
+      false,
+    );
+    expect(propagates('https://data.community.braket.gay.evil.com/')).toBe(
+      false,
+    );
+    expect(propagates('https://datadcommunity.braket.gay/')).toBe(false);
+  });
+
+  it('passes the injected-script error list to Sentry.init', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    const {INJECTED_SCRIPT_ERRORS} = await import('./sentry-ignore-errors');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({ignoreErrors: [...INJECTED_SCRIPT_ERRORS]}),
+    );
+  });
+
   it('starts Angular route tracing through TraceService injection', async () => {
     const {initializeSentryAngularTracing} = await import('./sentry-loader');
     const router = {};

@@ -1,0 +1,241 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+  output,
+} from '@angular/core';
+import {
+  getTicketTierStartingCents,
+  validateTicketTierPricing,
+  type TicketTierInput,
+} from '@shared/domain/ticket-tier';
+import {
+  amountToSliderValue,
+  getSliderControlBounds,
+  getTierAmountSlider,
+} from '@/features/tickets/components/checkout-sidebar/tier-amount-slider';
+import {BraTicketTierOptionComponent} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component';
+import {type EditableEvent} from '@/core/models/event.types';
+
+export interface BuyerPreviewTier {
+  /** Draft key; the editor opens this tier when the card is clicked. */
+  key: string;
+  tier: TicketTierInput;
+}
+
+/** Sold counts by saved tier id; a null count is not known yet. */
+export type BuyerPreviewTierStats = EditableEvent['ticketTierStats'];
+
+const USD = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+});
+
+/** Where the slider thumb sits at checkout's starting amount, as a percent. */
+export function startingThumbPercent(tier: TicketTierInput): number {
+  if (tier.pricing.kind !== 'range') return 0;
+  const slider = getTierAmountSlider(tier.pricing);
+  const bounds = getSliderControlBounds(slider);
+  const value = amountToSliderValue(
+    slider,
+    getTicketTierStartingCents(tier.pricing),
+  );
+  const span = bounds.max - bounds.min;
+  return span > 0
+    ? Math.min(100, Math.max(0, ((value - bounds.min) / span) * 100))
+    : 0;
+}
+
+/**
+ * "What buyers see": the checkout's tier list, drawn from the editor's drafts
+ * with the same card checkout uses. Presentational; nothing here submits or
+ * pays. Clicking a tier asks the editor to open it.
+ */
+@Component({
+  selector: 'app-event-buyer-preview',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [BraTicketTierOptionComponent],
+  host: {class: 'block'},
+  template: `
+    <div
+      class="rounded-sm border border-border bg-background p-5"
+      data-testid="buyer-preview"
+    >
+      <div class="mb-5 flex items-baseline justify-between gap-3">
+        <span
+          class="font-display text-sm tracking-[0.2em] text-secondary-text uppercase"
+          >checkout</span
+        >
+        <span
+          class="min-w-0 truncate font-mono text-2xs text-muted-foreground"
+          data-testid="buyer-preview-event-title"
+          >{{ displayTitle() }}</span
+        >
+      </div>
+      <p class="mono-label mb-3 text-2xs text-muted-foreground">select rate</p>
+      <div class="space-y-3">
+        @for (option of options(); track option.key) {
+          <bra-ticket-tier-option
+            testIdPrefix="buyer-preview-tier"
+            [attr.data-key]="option.key"
+            [tier]="option.tier"
+            [selected]="option.selected"
+            [soldOut]="option.soldOut"
+            [salesStopped]="option.salesStopped"
+            [activatableWhenUnavailable]="true"
+            [priceOverride]="option.priceInvalid ? 'fix price' : undefined"
+            (selectTier)="openTier.emit(option.key)"
+          >
+            @if (option.selected && option.priceInvalid) {
+              <p
+                class="font-mono text-2xs text-destructive-text"
+                data-testid="buyer-preview-price-note"
+              >
+                this price needs fixing in the editor before buyers can pick it.
+              </p>
+            } @else if (
+              option.selected &&
+              option.available &&
+              option.tier.pricing.kind === 'range'
+            ) {
+              <div class="space-y-3" data-testid="buyer-preview-amount">
+                <div aria-hidden="true" class="relative h-4">
+                  <span
+                    class="absolute inset-x-0 top-1.5 h-1 rounded-sm bg-muted"
+                  ></span>
+                  <span
+                    data-testid="buyer-preview-amount-thumb"
+                    class="absolute top-0 size-4 -translate-x-1/2 rounded-full border border-secondary bg-background"
+                    [style.left]="
+                      'clamp(0.5rem, ' +
+                      startingThumbPercent(option.tier) +
+                      '%, calc(100% - 0.5rem))'
+                    "
+                  ></span>
+                </div>
+                <p
+                  class="rounded-sm border border-border px-3 py-2.5 font-mono text-sm text-foreground"
+                >
+                  <span class="sr-only"
+                    >{{ amountRangeText(option.tier) }}, starting at </span
+                  >{{ formatCents(startingCents(option.tier.pricing)) }}
+                </p>
+              </div>
+            }
+          </bra-ticket-tier-option>
+        } @empty {
+          <p class="font-mono text-2xs text-muted-foreground">no tiers yet.</p>
+        }
+      </div>
+      <div
+        class="mt-4 flex items-baseline justify-between gap-3 rounded-sm bg-muted/50 p-4"
+      >
+        <span class="mono-label text-2xs text-muted-foreground">total due</span>
+        <span
+          class="font-mono text-xl font-bold tracking-tight text-secondary-text"
+          data-testid="buyer-preview-total"
+          >{{ total() }}</span
+        >
+      </div>
+    </div>
+    @if (hint()) {
+      <p class="mt-2.5 font-mono text-2xs text-muted-foreground">
+        {{ hint() }}
+      </p>
+    }
+    @if (hasStoppedTier()) {
+      <p
+        class="mt-1.5 font-mono text-2xs text-muted-foreground"
+        data-testid="buyer-preview-stopped-note"
+      >
+        buyers see a tier with sales stopped as "sales ended".
+      </p>
+    }
+  `,
+})
+export class EventBuyerPreviewComponent {
+  readonly tiers = input.required<readonly BuyerPreviewTier[]>();
+  /** Key of the tier open in the editor; it shows as the buyer's pick. */
+  readonly selectedKey = input<string | null>(null);
+  readonly eventTitle = input('');
+  /** Sold counts keyed by saved tier id, for the sold-out state. */
+  readonly tierStats = input<BuyerPreviewTierStats>({});
+  readonly hint = input('');
+
+  /** Emits the draft key of the tier the organizer clicked. */
+  readonly openTier = output<string>();
+
+  protected readonly startingCents = getTicketTierStartingCents;
+  protected readonly startingThumbPercent = startingThumbPercent;
+
+  protected readonly displayTitle = computed(
+    () => this.eventTitle().trim() || 'untitled event',
+  );
+
+  private readonly availability = computed(() =>
+    this.tiers().map(({key, tier}) => {
+      const sold = tier.id ? (this.tierStats()[tier.id]?.soldCount ?? 0) : 0;
+      const salesStopped = tier.salesStopped === true;
+      const soldOut = tier.limit !== undefined && sold >= tier.limit;
+      return {
+        key,
+        tier,
+        salesStopped,
+        soldOut,
+        available: !salesStopped && !soldOut,
+        /** A draft price checkout could not offer, such as a reversed range. */
+        priceInvalid: validateTicketTierPricing(tier.pricing) !== null,
+      };
+    }),
+  );
+
+  /**
+   * The open tier, or, with none open, the first one a buyer could pick (as
+   * checkout preselects it).
+   */
+  private readonly effectiveKey = computed(() => {
+    const tiers = this.availability();
+    const key = this.selectedKey();
+    if (key !== null && tiers.some((option) => option.key === key)) return key;
+    return tiers.find((option) => option.available)?.key ?? null;
+  });
+
+  protected readonly options = computed(() =>
+    this.availability().map((option) => ({
+      ...option,
+      selected: option.key === this.effectiveKey(),
+    })),
+  );
+
+  /** The card says "sales ended" where the editor says "sales stopped". */
+  protected readonly hasStoppedTier = computed(() =>
+    this.availability().some((option) => option.salesStopped),
+  );
+
+  /**
+   * What the buyer would pay for the selected tier. An open tier that buyers
+   * cannot pick, or whose price is not valid yet, shows why instead of an
+   * amount, so the preview never shows it as payable.
+   */
+  protected readonly total = computed(() => {
+    const selected = this.options().find((option) => option.selected);
+    if (!selected) return this.formatCents(0);
+    if (selected.priceInvalid) return 'fix the price';
+    if (!selected.available) return 'not for sale';
+    return this.formatCents(getTicketTierStartingCents(selected.tier.pricing));
+  });
+
+  protected formatCents(cents: number): string {
+    return USD.format(cents / 100);
+  }
+
+  /** Screen-reader range for a pay-what-you-want tier, e.g. "buyers choose $25.00 to $100.00". */
+  protected amountRangeText(tier: TicketTierInput): string {
+    if (tier.pricing.kind !== 'range') return '';
+    const min = this.formatCents(tier.pricing.minCents);
+    return tier.pricing.maxCents === undefined
+      ? `buyers choose ${min} or more`
+      : `buyers choose ${min} to ${this.formatCents(tier.pricing.maxCents)}`;
+  }
+}

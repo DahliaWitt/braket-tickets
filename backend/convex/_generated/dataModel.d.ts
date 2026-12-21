@@ -433,6 +433,7 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_failedAt: ["failedAt", "_creationTime"];
       by_source: ["source", "sourceId", "_creationTime"];
+      by_source_and_failedAt: ["source", "failedAt", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -468,10 +469,18 @@ export type DataModel = {
       eventId: Id<"events">;
       heldCount: number;
       soldCount: number;
+      tierCounts?: Record<string, { heldCount: number; soldCount: number }>;
       _id: Id<"event_inventory">;
       _creationTime: number;
     };
-    fieldPaths: "_creationTime" | "_id" | "eventId" | "heldCount" | "soldCount";
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "eventId"
+      | "heldCount"
+      | "soldCount"
+      | "tierCounts"
+      | `tierCounts.${string}`;
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
@@ -593,7 +602,7 @@ export type DataModel = {
       organizerId: Id<"organizers">;
       paidOutAt?: number;
       poster?: string;
-      price: number;
+      price?: number;
       resaleEnabled?: boolean;
       resaleFeePct?: number;
       slidingScaleEnabled?: boolean;
@@ -602,6 +611,22 @@ export type DataModel = {
       status: "draft" | "published" | "cancelled";
       supporterDefaultPrice?: number;
       ticketSalesStatus?: "active" | "paused" | "ended";
+      ticketTiers?: Array<{
+        description?: string;
+        details?: string;
+        id: string;
+        limit?: number;
+        name: string;
+        pricing:
+          | { kind: "fixed"; priceCents: number }
+          | {
+              defaultCents?: number;
+              kind: "range";
+              maxCents?: number;
+              minCents: number;
+            };
+        salesStopped?: boolean;
+      }>;
       title: string;
       totalTickets: number;
       visibility: "private" | "public_viewable" | "public";
@@ -631,6 +656,7 @@ export type DataModel = {
       | "status"
       | "supporterDefaultPrice"
       | "ticketSalesStatus"
+      | "ticketTiers"
       | "title"
       | "totalTickets"
       | "visibility";
@@ -1486,6 +1512,7 @@ export type DataModel = {
       by_seller_event: ["sellerId", "eventId", "_creationTime"];
       by_status: ["status", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];
+      by_ticket_status: ["ticketId", "status", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1624,7 +1651,8 @@ export type DataModel = {
       stripeChargeId?: string;
       stripeCheckoutSessionId?: string;
       stripePaymentIntentId?: string;
-      tier: "regular" | "notaflof" | "supporter";
+      tier: string;
+      tierPricingKind?: "fixed" | "range";
       tosAcceptedAt?: number;
       tosVersion?: string;
       trustSource: "direct" | "shared" | "open_access";
@@ -1655,6 +1683,7 @@ export type DataModel = {
       | "stripeCheckoutSessionId"
       | "stripePaymentIntentId"
       | "tier"
+      | "tierPricingKind"
       | "tosAcceptedAt"
       | "tosVersion"
       | "trustSource"
@@ -1748,7 +1777,7 @@ export type DataModel = {
       rosterSortKey?: string;
       rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
       status: "valid" | "used" | "refunded" | "expired";
-      tier: "regular" | "notaflof" | "supporter";
+      tier: string;
       userId?: Id<"users">;
       _id: Id<"tickets">;
       _creationTime: number;
@@ -1784,6 +1813,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_event_and_roster_sort: ["eventId", "rosterSortKey", "_creationTime"];
+      by_event_and_tier: ["eventId", "tier", "_creationTime"];
       by_event_checkedInAt: ["eventId", "checkedInAt", "_creationTime"];
       by_event_status: ["eventId", "status", "_creationTime"];
       by_guestEmail_event: ["guestEmailLower", "eventId", "_creationTime"];

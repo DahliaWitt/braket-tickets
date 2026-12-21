@@ -109,7 +109,7 @@ jobs:
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
       frontend: ${{ steps.detect.outputs.frontend }}
-      observability: ${{ steps.detect.outputs.observability }}
+      backup: ${{ steps.detect.outputs.backup }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,12 +126,12 @@ jobs:
 
           backend=false
           frontend=false
-          observability=false
+          backup=false
 
           if [ "${FORCE_ALL}" = 'true' ]; then
             backend=true
             frontend=true
-            observability=true
+            backup=true
           else
             changed_file_list="$(mktemp)"
             if [ -n "${EVENT_BEFORE}" ] && [ "${EVENT_BEFORE}" != '0000000000000000000000000000000000000000' ]; then
@@ -146,7 +146,7 @@ jobs:
                 .github/workflows/ci.yml|.github/workflows/deploy.yml)
                   backend=true
                   frontend=true
-                  observability=true
+                  backup=true
                   continue
                   ;;
               esac
@@ -161,8 +161,8 @@ jobs:
                   ;;
               esac
               case "${path}" in
-                ops/*|shared/log-sanitizer.mjs)
-                  observability=true
+                ops/*)
+                  backup=true
                   ;;
               esac
             done < "${changed_file_list}"
@@ -170,7 +170,7 @@ jobs:
 
           echo "backend=${backend}" >> "${GITHUB_OUTPUT}"
           echo "frontend=${frontend}" >> "${GITHUB_OUTPUT}"
-          echo "observability=${observability}" >> "${GITHUB_OUTPUT}"
+          echo "backup=${backup}" >> "${GITHUB_OUTPUT}"
 
   deploy-convex:
     name: Deploy Backend to Convex
@@ -189,7 +189,6 @@ jobs:
       BRAKET_DEPLOY_ENV: production
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-      CONVEX_SITE_URL: ${{ secrets.CONVEX_SITE_URL }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
@@ -241,6 +240,10 @@ jobs:
 
       - name: Sync Convex environment
         working-directory: ./backend
+        env:
+          # Also sets the deployment's CONVEX_CLOUD_URL and CONVEX_SITE_URL to
+          # match (backend/scripts/canonical-urls.ts).
+          CONVEX_URL: ${{ secrets.CONVEX_URL }}
         run: pnpm sync:env:prod
 
       - name: Deploy to Convex
@@ -291,8 +294,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-  deploy-observability:
-    name: Deploy Observability Stack (Whiterose)
+  deploy-backup:
+    name: Deploy Convex Backup Service (Whiterose)
     runs-on: self-hosted
     environment:
       name: production
@@ -301,7 +304,7 @@ jobs:
     outputs:
       deployed: ${{ steps.status.outputs.needs_deploy }}
     concurrency:
-      group: deploy-observability-production
+      group: deploy-backup-production
       cancel-in-progress: false
 
     steps:
@@ -316,13 +319,13 @@ jobs:
           chown 100:101 /mnt/user/appdata/braket-tickets/convex-backups
           chmod 0770 /mnt/user/appdata/braket-tickets/convex-backups
 
-      - name: Check observability status
+      - name: Check backup service status
         id: status
         shell: bash
         run: |
           set -euo pipefail
 
-          changed='${{ needs.changes.outputs.observability }}'
+          changed='${{ needs.changes.outputs.backup }}'
           needs_deploy='false'
           reason='none'
 
@@ -331,7 +334,7 @@ jobs:
             reason='config_changed'
           fi
 
-          for service in convex-log-forwarder convex-backup; do
+          for service in convex-backup; do
             container_id="$(docker compose -f ops/docker-compose.yml ps -q "${service}" 2>/dev/null || true)"
             if [ -z "${container_id}" ]; then
               needs_deploy='true'
@@ -357,63 +360,32 @@ jobs:
           echo "needs_deploy=${needs_deploy}" >> "${GITHUB_OUTPUT}"
           echo "reason=${reason}" >> "${GITHUB_OUTPUT}"
 
-      - name: Validate CONVEX_LOG_SINK
-        if: ${{ steps.status.outputs.needs_deploy == 'true' }}
-        env:
-          CONVEX_LOG_SINK: ${{ secrets.CONVEX_LOG_SINK || 'none' }}
-        run: |
-          case "${CONVEX_LOG_SINK}" in
-            sentry|none)
-              ;;
-            *)
-              echo "::error::CONVEX_LOG_SINK must be exactly 'sentry' or 'none'; got '${CONVEX_LOG_SINK:-<unset>}'"
-              exit 1
-              ;;
-          esac
-
-      - name: Deploy observability services (changed)
-        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.observability == 'true' }}
-        run: docker compose -f ops/docker-compose.yml up -d --build
+      # Older deploy refs also declare the log forwarder. Start only the backup.
+      - name: Deploy backup service (changed)
+        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.backup == 'true' }}
+        run: docker compose -f ops/docker-compose.yml up -d --build --remove-orphans convex-backup
         env:
           BACKUP_INCLUDE_FILE_STORAGE: ${{ secrets.BACKUP_INCLUDE_FILE_STORAGE }}
           BACKUP_INTERVAL_SECONDS: ${{ secrets.BACKUP_INTERVAL_SECONDS }}
           BACKUP_RETENTION_DAYS: ${{ secrets.BACKUP_RETENTION_DAYS }}
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          CONVEX_LOG_DEDUP_CACHE_SIZE: ${{ secrets.CONVEX_LOG_DEDUP_CACHE_SIZE }}
-          CONVEX_LOG_FORWARD_ALL: ${{ secrets.CONVEX_LOG_FORWARD_ALL }}
-          CONVEX_LOG_INCLUDE_SUCCESS: ${{ secrets.CONVEX_LOG_INCLUDE_SUCCESS }}
-          CONVEX_LOG_RECONNECT_MS: ${{ secrets.CONVEX_LOG_RECONNECT_MS }}
-          CONVEX_LOG_SINK: ${{ secrets.CONVEX_LOG_SINK || 'none' }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           BRAKET_APPDATA_ROOT: /mnt/user/appdata/braket-tickets
 
-      - name: Restore observability services (offline or missing)
-        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.observability != 'true' }}
-        run: docker compose -f ops/docker-compose.yml up -d
+      - name: Restore backup service (offline or missing)
+        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.backup != 'true' }}
+        run: docker compose -f ops/docker-compose.yml up -d --remove-orphans convex-backup
         env:
           BACKUP_INCLUDE_FILE_STORAGE: ${{ secrets.BACKUP_INCLUDE_FILE_STORAGE }}
           BACKUP_INTERVAL_SECONDS: ${{ secrets.BACKUP_INTERVAL_SECONDS }}
           BACKUP_RETENTION_DAYS: ${{ secrets.BACKUP_RETENTION_DAYS }}
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          CONVEX_LOG_DEDUP_CACHE_SIZE: ${{ secrets.CONVEX_LOG_DEDUP_CACHE_SIZE }}
-          CONVEX_LOG_FORWARD_ALL: ${{ secrets.CONVEX_LOG_FORWARD_ALL }}
-          CONVEX_LOG_INCLUDE_SUCCESS: ${{ secrets.CONVEX_LOG_INCLUDE_SUCCESS }}
-          CONVEX_LOG_RECONNECT_MS: ${{ secrets.CONVEX_LOG_RECONNECT_MS }}
-          CONVEX_LOG_SINK: ${{ secrets.CONVEX_LOG_SINK || 'none' }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           BRAKET_APPDATA_ROOT: /mnt/user/appdata/braket-tickets
 
   record-deployment:
     name: Record Production Deployment
     runs-on: self-hosted
     needs:
-      [
-        deploy-context,
-        changes,
-        deploy-convex,
-        deploy-frontend,
-        deploy-observability,
-      ]
+      [deploy-context, changes, deploy-convex, deploy-frontend, deploy-backup]
     if: >-
       ${{
         always() &&
@@ -422,8 +394,8 @@ jobs:
           needs.changes.result != 'success' ||
           needs.changes.outputs.backend == 'true' ||
           needs.changes.outputs.frontend == 'true' ||
-          needs.changes.outputs.observability == 'true' ||
-          needs.deploy-observability.outputs.deployed == 'true'
+          needs.changes.outputs.backup == 'true' ||
+          needs.deploy-backup.outputs.deployed == 'true'
         )
       }}
     environment: production
@@ -437,7 +409,7 @@ jobs:
             "${{ needs.changes.result }}" \
             "${{ needs.deploy-convex.result }}" \
             "${{ needs.deploy-frontend.result }}" \
-            "${{ needs.deploy-observability.result }}"
+            "${{ needs.deploy-backup.result }}"
           do
             if [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
               failed=true

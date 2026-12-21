@@ -13,7 +13,7 @@ import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {components, internal} from '../_generated/api';
 import type {DataModel, Doc} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import authConfig from '../auth.config';
+import {betterAuthSigningProvider} from './auth_issuers';
 import {adapterFindMany} from './better_auth_adapter';
 import {insertAdminAuditLog} from './admin_audit_log';
 import {
@@ -409,6 +409,22 @@ export function buildFrontendCallbackUrl(
   );
 }
 
+// Better Auth awaits this trigger inside the credential write. An audit
+// failure must roll back the password so the user can retry.
+async function auditPasswordCreation(ctx: MutationCtx, authUserId: string) {
+  const appUser = await lookupUserByBetterAuthUserIdOrThrow(ctx, authUserId);
+  if (!appUser) return;
+
+  await insertAdminAuditLog(
+    {db: ctx.db, meta: ctx.meta},
+    {
+      adminId: appUser._id,
+      action: 'account.password.created',
+      source: 'better_auth_account_trigger',
+    },
+  );
+}
+
 export const authComponent = createClient<DataModel>(components.betterAuth, {
   authFunctions,
   triggers: {
@@ -494,15 +510,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           typeof account.userId === 'string' ? account.userId : null,
         );
 
-        if (!['google', 'discord'].includes(account.providerId)) {
-          return;
-        }
-
-        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
-          ctx,
-          account.userId,
-        );
-        if (!appUser) {
+        if (!['google', 'discord', 'credential'].includes(account.providerId)) {
           return;
         }
 
@@ -515,9 +523,22 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           },
         });
 
+        // The first provider belongs to signup.
         if (linkedAccounts.length <= 1) {
           return;
         }
+
+        if (account.providerId === 'credential') {
+          if (account.password)
+            await auditPasswordCreation(ctx, account.userId);
+          return;
+        }
+
+        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
+          ctx,
+          account.userId,
+        );
+        if (!appUser) return;
 
         await insertAdminAuditLog(
           {db: ctx.db, meta: ctx.meta},
@@ -528,6 +549,16 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
             reason: account.providerId,
           },
         );
+      },
+      onUpdate: async (ctx, account, previous) => {
+        // setPassword can also fill an existing passwordless credential.
+        if (
+          account.providerId === 'credential' &&
+          !previous.password &&
+          account.password
+        ) {
+          await auditPasswordCreation(ctx, account.userId);
+        }
       },
     },
     session: {
@@ -596,9 +627,9 @@ function getAuthConfig() {
  * httpActions (backend/convex/http.ts), so the plugin's outbound fetch to
  * the HIBP range API is permitted. The /change-password HTTP route is
  * disabled below; the V2 action invokes auth.api.changePassword directly and
- * intentionally keeps the existing no-HIBP policy. The mutation-context
- * /set-password flow must never appear here because Convex mutations cannot
- * fetch and the plugin fails closed.
+ * intentionally keeps the existing no-HIBP policy. /set-password is likewise
+ * left out: setPasswordV2 runs as an action that invokes auth.api.setPassword
+ * directly, and it keeps the existing no-HIBP policy.
  */
 export const HIBP_CHECKED_PATHS = [
   '/sign-up/email',
@@ -616,6 +647,13 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 
   return betterAuth({
     baseURL: AUTH_BASE_URL,
+    logger: {
+      // Better Auth defaults to warn. Setting it explicitly also sends HTTP
+      // errors to a global logger that bypasses this sanitizer.
+      log(level, message, ...args: unknown[]) {
+        logger[level]('better-auth', message, ...args);
+      },
+    },
     database: authComponent.adapter(ctx),
     trustedOrigins,
     // Password changes must pass through auth.public.changePasswordV2 so the
@@ -623,6 +661,15 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     // disabledPaths affects only Better Auth's HTTP router; the V2 action can
     // still invoke auth.api.changePassword directly on the server.
     disabledPaths: ['/change-password'],
+    // Where a failed OAuth callback lands when the flow carries no
+    // errorCallbackURL: every social sign-in, and any callback whose `state`
+    // row is gone (already used, or expired and swept). The default,
+    // `${AUTH_BASE_URL}/error`, is a generic page on the Convex site domain
+    // whose only link, to that domain's root, returns 404. The frontend page
+    // already shows a retry message for any `?error=` code.
+    onAPIError: {
+      errorURL: `${FRONTEND_URL}/confirm/social-signin`,
+    },
     advanced: {
       useSecureCookies: !isLocalDevelopment,
     },
@@ -713,8 +760,10 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       updateAge: 60 * 60 * 24,
     },
     plugins: [
+      // The plugin takes only the provider it signs for; auth.config.ts
+      // also accepts the deployment's other issuer (see auth_issuers.ts).
       convex({
-        authConfig,
+        authConfig: {providers: [betterAuthSigningProvider()]},
         jwksRotateOnTokenGenerationError: true,
       }),
       ...(isE2ETest ? [] : [crossDomain({siteUrl: FRONTEND_URL})]),
@@ -736,8 +785,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
               // HTTP route is disabled, and the rollout-only legacy mutation
               // rejects stale clients before reaching Better Auth. V2 runs as
               // an action but preserves the same screening policy.
-              // /set-password (also mutation context) was never a plugin
-              // default and remains out.
+              // /set-password was never a plugin default and remains out.
               paths: [...HIBP_CHECKED_PATHS],
               customPasswordCompromisedMessage: COMPROMISED_PASSWORD_MESSAGE,
             }),

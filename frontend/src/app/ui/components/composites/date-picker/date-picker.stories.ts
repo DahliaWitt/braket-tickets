@@ -48,6 +48,7 @@ const datePickerStoryState: DatePickerStoryState = {
           </span>
           <bra-date-picker
             [formField]="eventForm.date"
+            label="date"
             placeholder="Pick a date"
             zFormat="yyyy-MM-dd"
             zSize="sm"
@@ -157,6 +158,11 @@ const meta: Meta<BraDatePickerComponent> = {
       options: ['sm', 'default', 'lg'],
       description: 'Trigger sizing used by the surrounding form layout.',
     },
+    label: {
+      control: 'text',
+      description:
+        'Field name that starts the trigger accessible name, e.g. "end date".',
+    },
     placeholder: {
       control: 'text',
       description: 'Text shown before a date has been selected.',
@@ -190,6 +196,7 @@ const meta: Meta<BraDatePickerComponent> = {
   args: {
     zType: 'outline',
     zSize: 'default',
+    label: null,
     placeholder: 'Pick a date',
     zFormat: 'MMMM d, yyyy',
     value: null,
@@ -210,6 +217,7 @@ const meta: Meta<BraDatePickerComponent> = {
         <bra-date-picker
           [zType]="zType"
           [zSize]="zSize"
+          [label]="label"
           [placeholder]="placeholder"
           [zFormat]="zFormat"
           [value]="value"

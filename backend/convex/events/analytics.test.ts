@@ -11,7 +11,7 @@
  * - tickets.by_event_checkedInAt index works under convex-test
  */
 
-import type {TicketTier} from '@shared/domain/ticket-tier';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
 import type {TicketStatus} from '@shared/domain/ticket-status';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {describe, it, expect, vi} from 'vitest';
@@ -114,7 +114,7 @@ async function insertTicket(
     name?: string;
     email?: string;
     status?: TicketStatus;
-    tier?: TicketTier;
+    tier?: TicketTierId;
     checkedInAt?: number;
     checkedInBy?: Id<'users'>;
   } = {},
@@ -1413,5 +1413,3 @@ describe('exportEventRosterCsv', () => {
     ).rejects.toThrow();
   });
 });
-
-

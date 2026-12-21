@@ -80,14 +80,6 @@ export function describeProductionSource(env: EnvMap): string {
   return 'unverified environment';
 }
 
-export function describeProductionTarget(env: EnvMap): string {
-  const deploymentUrl = env['PROD_CONVEX_URL'] ?? env['CONVEX_URL'];
-  if (deploymentUrl) {
-    return `${deploymentUrl} via CONVEX_DEPLOY_KEY`;
-  }
-  return 'production deployment selected by CONVEX_DEPLOY_KEY';
-}
-
 export function validateProductionSyncEnvironment(env: EnvMap): string[] {
   const errors: string[] = [];
   const isGithubActions =

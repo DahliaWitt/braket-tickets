@@ -44,11 +44,11 @@ When investigating a ticketing incident, check these in order:
 ### Quick invariants
 
 - Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
-- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`
+- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`, capped by the sum of remaining capacity across on-sale (`salesStopped !== true`) tiers when every on-sale tier has a `limit` (see `getRemainingPrimaryInventory` in [backend/convex/lib/orders/inventory.ts](../../backend/convex/lib/orders/inventory.ts))
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing
 - `ticket_orders.state = completed` means tickets were issued or resale completed
 - `ticket_orders.state = released` means the hold is gone and the order no longer blocks inventory
-- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event
+- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event, and when `event_inventory.tierCounts` is present each tier's `heldCount` should equal that tier's open primary `ticket_orders.quantity`
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
 
 ---
@@ -246,6 +246,42 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Retry or issue the refund in Stripe Dashboard if Stripe-side processing failed
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
+
+### Recover a failed resale seller payout
+
+Resale seller payouts run via Stripe refunds against the seller's original
+order (`resale/listings:processSellerRefund`) and retry with exponential
+backoff up to `MAX_SELLER_REFUND_ATTEMPTS` (10) in
+[lib/resale/settlement.ts](../../backend/convex/lib/resale/settlement.ts). When
+retries are exhausted or Stripe returns a permanent error, the listing moves to
+`sellerRefundState = 'failed'`, `sellerRefundNextRetryAt` is cleared, and
+automatic retries stop (the buyer keeps their valid ticket).
+
+To reconcile and resume a failed seller payout:
+
+1. Inspect the `resale_listings` row (`sellerRefundState`, `sellerRefundLastError`,
+   `sellerRefundAmountCents`, `ticketId`) and look up the seller's original
+   `ticket_orders` row and `order_financial_events`.
+2. In Stripe Dashboard (on the order's connected account, if any), verify
+   whether a refund already exists for the seller's PaymentIntent/Charge.
+   - If Stripe already refunded the amount, reconcile both the order ledger
+     and the listing's `sellerRefundState` without issuing another refund
+     (pass `connectedAccountNetCents` from the Stripe BalanceTransaction when
+     reconciling a Connect order, or also replay the `charge.refunded` webhook
+     so `applyExternalRefund` enriches the ledger row):
+
+```bash
+pnpm convex run --prod resale/listings:reconcileCompletedSellerRefund '{"listingId":"<resale_listing_id>","stripeRefundId":"<re_...>"}'
+```
+
+3. If Stripe has not issued the refund and the underlying error is resolved,
+   resume the payout through the internal recovery mutation (it reuses the
+   original deterministic Stripe idempotency key so Stripe cannot
+   double-refund):
+
+```bash
+pnpm convex run --prod resale/listings:retryFailedSellerRefund '{"listingId":"<resale_listing_id>"}'
+```
 
 ### Buyer refund confirmation email
 

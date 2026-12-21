@@ -22,12 +22,17 @@ const PAYMENT_ERROR_MESSAGES = {
   SESSION_RESUME_REQUIRED:
     'We found an existing guest checkout for this email. Check your email for a resume link.',
   SOLD_OUT: 'This event is sold out',
+  TIER_SOLD_OUT:
+    'There are not enough tickets left in that tier. Choose fewer tickets or another tier.',
+  TIER_NOT_ON_SALE: 'That tier is no longer on sale. Choose another tier.',
   ORDER_NOT_OPEN: 'This reservation is no longer open',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
   LISTING_UNAVAILABLE: 'This resale listing is no longer available',
   INVALID_STATE: 'This checkout could not be completed',
   PRICE_MISMATCH: 'Price has changed, please refresh',
+  ORDER_TOTAL_TOO_HIGH:
+    'That order is too large for one payment. Choose fewer tickets or a lower amount.',
   RATE_LIMITED: 'Too many attempts, try again later',
   ORGANIZER_STRIPE_NOT_CONNECTED:
     'Tickets are unavailable — the organizer has not connected their payment account. Please contact the organizer.',

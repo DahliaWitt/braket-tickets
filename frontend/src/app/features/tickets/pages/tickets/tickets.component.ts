@@ -34,6 +34,7 @@ import {type BatchAvailability} from '@/features/admin/services/events.service';
 import type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
+import {getTicketTierName} from '@shared/domain/ticket-tier';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 import {MAX_EVENT_IDS_PER_BATCH} from '@/core/models/event.types';
@@ -177,7 +178,7 @@ interface TicketResaleInfo {
                         class="mono-label mt-0.5 text-2xs text-muted-foreground"
                         data-testid="ticket-tier"
                       >
-                        {{ ticket.tier || 'REGULAR' }} ADMISSION
+                        {{ tierName(ticket) }}
                       </p>
                     </div>
                     <!-- Status badge: shows resale status when listed/pending, otherwise normal ticket status -->
@@ -691,6 +692,14 @@ export class TicketsComponent {
     }
     return map;
   });
+
+  /** Display name of the ticket's tier, read from its event's tier list. */
+  tierName(ticket: Ticket): string {
+    return getTicketTierName(
+      ticket.resolvedEvent?.ticketTiers ?? [],
+      ticket.tier,
+    );
+  }
 
   /** Get resale info for a specific ticket */
   getResaleInfo(ticketId: string): TicketResaleInfo | undefined {

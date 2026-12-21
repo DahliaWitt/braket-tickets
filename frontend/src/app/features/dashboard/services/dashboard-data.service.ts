@@ -15,10 +15,13 @@ import {
   type UpcomingEvent,
 } from '@/core/models/event.types';
 import {logger} from '@/utils/logger';
+import {type TicketTierId} from '@shared/domain/ticket-tier';
 import {safeResourceValue} from '@/utils/resource';
 
 export interface EventAvailability {
   isSoldOut: boolean;
+  /** Tiers that reached their own limit, for the price headline. */
+  soldOutTierIds?: readonly TicketTierId[];
   userTicketCount?: number;
   ticketSalesStatus?: 'active' | 'paused' | 'ended';
   purchaseAccess: {
@@ -207,6 +210,7 @@ export class DashboardDataService {
           if (!availability) continue;
           merged[eventId] = {
             isSoldOut: availability.isSoldOut,
+            soldOutTierIds: availability.soldOutTierIds,
             userTicketCount: availability.userTicketCount ?? 0,
             ticketSalesStatus: availability.ticketSalesStatus ?? 'active',
             purchaseAccess: availability.purchaseAccess,

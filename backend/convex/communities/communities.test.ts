@@ -1672,6 +1672,93 @@ describe('Communities', () => {
       ).rejects.toThrow('Website must be a valid HTTP or HTTPS URL');
     });
 
+    it.each([
+      {type: 'checkbox' as const, options: undefined},
+      {type: 'select' as const, options: []},
+    ])(
+      'rejects a $type vetting question saved with options $options',
+      async ({type, options}) => {
+        // An applicant cannot answer a choice question with no choices, so a
+        // required one blocks every application to the community.
+        const {t, rootAdminId, orgId} = await setupDirectoryData();
+        const asAdmin = t.withIdentity({subject: rootAdminId});
+
+        await expect(
+          asAdmin.mutation(api.communities.profile.update, {
+            id: orgId,
+            vettingQuestions: [
+              {
+                id: 'q-choice',
+                question: 'Which nights work?',
+                type,
+                required: true,
+                options,
+              },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          data: {
+            code: 'INVALID_INPUT',
+            fieldName: 'q-choice',
+            message: 'Add at least one option to "Which nights work?"',
+          },
+        });
+
+        const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+        expect(organizer?.vettingQuestions).toBeUndefined();
+      },
+    );
+
+    it('rejects a choice vetting question with a blank option', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const asAdmin = t.withIdentity({subject: rootAdminId});
+
+      await expect(
+        asAdmin.mutation(api.communities.profile.update, {
+          id: orgId,
+          vettingQuestions: [
+            {
+              id: 'q-choice',
+              question: 'Which nights work?',
+              type: 'select',
+              required: true,
+              options: ['Friday', '   '],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        data: {
+          code: 'INVALID_INPUT',
+          fieldName: 'q-choice',
+          message: 'Remove the blank option from "Which nights work?"',
+        },
+      });
+
+      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+      expect(organizer?.vettingQuestions).toBeUndefined();
+    });
+
+    it('accepts choice vetting questions that have options', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const asAdmin = t.withIdentity({subject: rootAdminId});
+
+      await asAdmin.mutation(api.communities.profile.update, {
+        id: orgId,
+        vettingQuestions: [
+          {
+            id: 'q-choice',
+            question: 'Which nights work?',
+            type: 'checkbox',
+            required: true,
+            options: ['Friday'],
+          },
+        ],
+      });
+
+      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+      expect(organizer?.vettingQuestions?.[0]?.options).toEqual(['Friday']);
+    });
+
     it('update with oversized description throws ConvexError', async () => {
       const {t, rootAdminId, orgId} = await setupDirectoryData();
       const asAdmin = t.withIdentity({subject: rootAdminId});

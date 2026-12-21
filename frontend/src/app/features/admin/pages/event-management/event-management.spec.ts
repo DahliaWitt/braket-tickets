@@ -80,11 +80,10 @@ interface FullMockData {
   remainingCount: number;
   isSoldOut: boolean;
   totalTickets: number;
-  tierCounts: EventManagementSummary['tierCounts'];
+  tierBreakdown: EventManagementSummary['tierBreakdown'];
   purchases: EventManagementPurchases['purchases'];
   salesByDay: EventManagementSummary['salesByDay'];
   revenue: EventManagementSummary['revenue'];
-  revenueByTier: EventManagementSummary['revenueByTier'];
   checkInStats: EventManagementSummary['checkInStats'];
   resaleMetrics: EventManagementResale['resaleMetrics'];
   resaleListings: EventManagementResale['resaleListings'];
@@ -99,10 +98,9 @@ function summaryOf(data: FullMockData): EventManagementSummary {
     isSoldOut: data.isSoldOut,
     totalTickets: data.totalTickets,
     imported: {total: 0, checkedIn: 0, bySource: []},
-    tierCounts: data.tierCounts,
+    tierBreakdown: data.tierBreakdown,
     salesByDay: data.salesByDay,
     revenue: data.revenue,
-    revenueByTier: data.revenueByTier,
     checkInStats: data.checkInStats,
   };
 }
@@ -162,7 +160,8 @@ describe('EventManagement', () => {
   const defaultTierPricingStats: EventTierPricingStats = {
     tiers: [
       {
-        tier: 'notaflof',
+        tier: 'sliding',
+        tierName: 'Pay what you can',
         count: 4,
         min: 500,
         max: 1500,
@@ -171,7 +170,8 @@ describe('EventManagement', () => {
         mode: [1000],
       },
       {
-        tier: 'supporter',
+        tier: 'patron',
+        tierName: 'Patron',
         count: 2,
         min: 3000,
         max: 5000,
@@ -195,7 +195,24 @@ describe('EventManagement', () => {
       title: 'Neon Night',
       date: '2026-01-14',
       location: 'Underground',
-      price: 2500,
+      ticketTiers: [
+        {
+          id: 'general',
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2500},
+          limit: 50,
+        },
+        {
+          id: 'sliding',
+          name: 'Pay what you can',
+          pricing: {kind: 'range', minCents: 0, maxCents: 1500},
+        },
+        {
+          id: 'patron',
+          name: 'Patron',
+          pricing: {kind: 'range', minCents: 3000},
+        },
+      ],
       totalTickets: 10,
       status: 'published',
       ticketSalesStatus: 'active',
@@ -210,11 +227,33 @@ describe('EventManagement', () => {
     remainingCount: 7,
     isSoldOut: false,
     totalTickets: 10,
-    tierCounts: {
-      regular: 1,
-      notaflof: 1,
-      supporter: 1,
-    },
+    tierBreakdown: [
+      {
+        tierId: 'general',
+        name: 'General',
+        limit: 50,
+        ticketCount: 37,
+        grossCents: 5000,
+        netCents: 4725,
+        quantity: 2,
+      },
+      {
+        tierId: 'sliding',
+        name: 'Pay what you can',
+        ticketCount: 1,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+      {
+        tierId: 'patron',
+        name: 'Patron',
+        ticketCount: 1,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+    ],
     purchases: [
       {
         id: purchaseId,
@@ -223,19 +262,22 @@ describe('EventManagement', () => {
         userEmail: 'test@example.com',
         quantity: 2,
         amount: 5000,
-        tier: 'regular',
+        tier: 'general',
+        tierName: 'General',
         status: 'completed',
         createdAt: 1700000000000,
         tickets: [
           {
             id: 'ticket-1' as Id<'tickets'>,
             status: 'valid',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
           {
             id: 'ticket-2' as Id<'tickets'>,
             status: 'used',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
         ],
       },
@@ -251,11 +293,6 @@ describe('EventManagement', () => {
       refundedCents: 0,
       lostProcessingFeeCents: 0,
       netCents: 4725,
-    },
-    revenueByTier: {
-      regular: {grossCents: 5000, netCents: 4725, quantity: 2},
-      notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-      supporter: {grossCents: 0, netCents: 0, quantity: 0},
     },
     checkInStats: {
       checkedIn: 1,
@@ -568,6 +605,67 @@ describe('EventManagement', () => {
     );
     expect(await harness.getTicketsSoldText()).toContain('3 / 10');
     expect(await harness.getPurchaseCountText()).toBe('1');
+  });
+
+  describe('ticket tiers summary', () => {
+    it('renders one row per tier in the order given, with the limit when set', async () => {
+      expect(await harness.getTicketTierNames()).toEqual([
+        'General',
+        'Pay what you can',
+        'Patron',
+      ]);
+      expect(await harness.getTicketTierSoldText('General')).toBe('37 / 50');
+      expect(await harness.getTicketTierSoldText('Patron')).toBe('1');
+    });
+
+    it('shows revenue for each tier in the analytics tab', async () => {
+      const generalRevenue = await harness.getRevenueTierText('General');
+      expect(generalRevenue).toContain('Qty 2');
+      expect(generalRevenue).toContain('$50.00');
+      expect(await harness.getRevenueTierText('Patron')).toContain('Qty 0');
+    });
+
+    it('shows the tier name, not the tier id, on the purchase row', async () => {
+      const named = structuredClone(mockData);
+      named.purchases[0].tier = 'tier-7f2c';
+      named.purchases[0].tierName = 'Early bird';
+
+      await reloadManagementData(named);
+
+      expect(await harness.getPurchaseStatusText(purchaseId)).toBe(
+        'Early bird',
+      );
+    });
+  });
+
+  describe('sales status banner', () => {
+    it('says sales are stopped, not sold out, when every tier is stopped', async () => {
+      const stopped = structuredClone(mockData);
+      stopped.event.ticketTiers = stopped.event.ticketTiers.map((tier) => ({
+        ...tier,
+        salesStopped: true,
+      }));
+      stopped.remainingCount = 0;
+      stopped.isSoldOut = true;
+
+      await reloadManagementData(stopped);
+
+      expect(await harness.getAllTiersStoppedBannerText()).toContain(
+        'Every ticket tier has sales stopped',
+      );
+      expect(await harness.getInventoryStatusText()).toContain('7 remaining');
+    });
+
+    it('shows no stopped banner while any tier is on sale', async () => {
+      const partly = structuredClone(mockData);
+      partly.event.ticketTiers = partly.event.ticketTiers.map((tier, i) =>
+        i === 0 ? {...tier, salesStopped: true} : tier,
+      );
+
+      await reloadManagementData(partly);
+
+      expect(await harness.getAllTiersStoppedBannerText()).toBeNull();
+    });
   });
 
   it('should surface explicit large-event limits instead of the generic load error', async () => {
@@ -1232,7 +1330,7 @@ describe('EventManagement', () => {
   });
 
   describe('tier pricing stats', () => {
-    it('should show pricing cards when stats exist and slidingScaleEnabled is false', async () => {
+    it('should show pricing cards when stats exist', async () => {
       await fixture.whenStable();
 
       expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
@@ -1241,52 +1339,23 @@ describe('EventManagement', () => {
       expect(await harness.getTierPricingCardCount()).toBe(2);
     });
 
-    it('should not fetch pricing stats for regular-only flat events', async () => {
-      const regularOnlyData = structuredClone(mockData);
-      regularOnlyData.tierCounts = {
-        regular: 3,
-        notaflof: 0,
-        supporter: 0,
-      };
-      regularOnlyData.revenueByTier = {
-        regular: {grossCents: 5000, netCents: 4725, quantity: 2},
-        notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-        supporter: {grossCents: 0, netCents: 0, quantity: 0},
-      };
+    it('should still fetch pricing stats when every tier is now fixed', async () => {
+      const fixedOnlyData = structuredClone(mockData);
+      fixedOnlyData.event.ticketTiers = [
+        {
+          id: 'general',
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2500},
+        },
+      ];
+      fixedOnlyData.tierBreakdown = [fixedOnlyData.tierBreakdown[0]];
 
       adminEventsServiceMock.getTierPricingStats.mockClear();
-      await reloadManagementData(regularOnlyData);
+      await reloadManagementData(fixedOnlyData);
       await fixture.whenStable();
 
-      expect(adminEventsServiceMock.getTierPricingStats).not.toHaveBeenCalled();
-      expect(await harness.getTierPricingCardCount()).toBe(0);
-    });
-
-    it('should fetch and show pricing cards when slidingScaleEnabled is true even with regular-only sales', async () => {
-      const mockDataWithSliding: FullMockData = {
-        ...structuredClone(mockData),
-        event: {
-          ...mockData.event,
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 3000,
-        },
-        tierCounts: {
-          regular: 3,
-          notaflof: 0,
-          supporter: 0,
-        },
-        revenueByTier: {
-          regular: {grossCents: 5000, netCents: 4725, quantity: 2},
-          notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-          supporter: {grossCents: 0, netCents: 0, quantity: 0},
-        },
-      };
-
-      adminEventsServiceMock.getTierPricingStats.mockClear();
-      await reloadManagementData(mockDataWithSliding);
-      await fixture.whenStable();
-
+      // A tier switched from range to fixed keeps its buyer-chosen sales, so
+      // the page asks the backend instead of judging by current pricing.
       expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
         eventId,
       );
@@ -1296,17 +1365,12 @@ describe('EventManagement', () => {
     it('should show no pricing cards when no tiers have data', async () => {
       tierPricingStatsData = {tiers: []};
 
-      const mockDataWithSlidingNoSales: FullMockData = {
+      const mockDataWithRangeTiersNoSales: FullMockData = {
         ...mockData,
-        event: {
-          ...mockData.event,
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 3000,
-        },
+        event: mockData.event,
       };
 
-      await reloadManagementData(mockDataWithSlidingNoSales);
+      await reloadManagementData(mockDataWithRangeTiersNoSales);
       await fixture.whenStable();
 
       expect(await harness.getTierPricingCardCount()).toBe(0);
