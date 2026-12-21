@@ -185,12 +185,3 @@ export function findOpsInvariantBreach(
 ): Promise<OpsInvariantBreach | null> {
   return CHECKS[invariant](db, now);
 }
-
-/**
- * Error message for a breached invariant. It names only the invariant, so it
- * is identical on every run and Sentry can group on it. Counts and ids belong
- * in the log line, never here.
- */
-export function opsInvariantBreachMessage(invariant: OpsInvariantName): string {
-  return `[ops-health] invariant breach: ${invariant}`;
-}
