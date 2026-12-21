@@ -24,6 +24,7 @@ import {api} from '@convex/_generated/api';
 import {AuthService} from '@/core/services/auth.service';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {logger} from '@/utils/logger';
+import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 
@@ -267,7 +268,9 @@ describe('AuthService Convex auth recovery', () => {
       expect(toastSpy.error).toHaveBeenCalledWith(
         'session expired. please log in again.',
       );
-      expect(TestBed.inject(Router).url).toBe('/login');
+      expect(TestBed.inject(Router).url).toBe(
+        `/login?returnUrl=${encodeURIComponent(url)}`,
+      );
       expect(page.destroyRef.destroyed).toBe(true);
     },
   );
@@ -411,7 +414,59 @@ describe('AuthService Convex auth recovery', () => {
     lazyPage.resolve(ProtectedPage);
     await settle(10);
     await navigation;
-    expect(router.url).toBe('/login');
+    expect(router.url).toBe('/login?returnUrl=%2Fprotected-lazy');
+  });
+
+  it('unmounts an editor kept open after a cross-tab logout when another user logs in', async () => {
+    let broadcast: ((event: MessageEvent) => void) | null = null;
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        set onmessage(handler: ((event: MessageEvent) => void) | null) {
+          broadcast = handler;
+        }
+        postMessage = vi.fn();
+        close = vi.fn();
+      },
+    );
+    // "Keep Editing" on the unsaved-changes prompt.
+    TestBed.overrideProvider(BraAlertDialogService, {
+      useValue: {
+        confirm: (options: {zOnCancel: () => void}) => options.zOnCancel(),
+      },
+    });
+    const service = TestBed.inject(AuthService);
+    await settle();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    emitCurrentUser({_id: 'user-1'});
+    await settle();
+    const router = TestBed.inject(Router);
+    router.resetConfig([...router.config, {path: '', component: InvitePage}]);
+    const harness = await RouterTestingHarness.create();
+    const navigation = harness.navigateByUrl('/admin/edit', ProtectedPage);
+    await settle(5);
+    const page = await navigation;
+
+    broadcast!(new MessageEvent('message', {data: {type: 'LOGOUT'}}));
+    await settle();
+    expect(service.sessionUserId()).toBeNull();
+    expect(router.url).toBe('/admin/edit');
+    expect(page.destroyRef.destroyed).toBe(false);
+
+    authClient.getSession.mockResolvedValue({
+      data: {
+        session: {id: 'session-2'},
+        user: {id: 'user-2', email: 'b@example.com'},
+      },
+      error: null,
+    });
+    broadcast!(new MessageEvent('message', {data: {type: 'LOGIN'}}));
+    await settle(10);
+
+    expect(page.destroyRef.destroyed).toBe(true);
+    expect(router.url).toBe('/login?returnUrl=%2Fadmin%2Fedit');
+    expect(service.sessionUserId()).toBe('user-2');
+    vi.unstubAllGlobals();
   });
 
   it.each([

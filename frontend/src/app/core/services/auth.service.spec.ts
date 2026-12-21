@@ -1578,7 +1578,8 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/login', {
+        expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'], {
+          queryParams: {returnUrl: '/tickets'},
           replaceUrl: true,
         });
       });
@@ -1598,9 +1599,9 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalled();
+        expect(routerSpy.navigate).toHaveBeenCalled();
       });
-      expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
+      expect(routerSpy.navigate).toHaveBeenCalledTimes(1);
     });
 
     it('recovers off the optimistic route when auth never settles', async () => {

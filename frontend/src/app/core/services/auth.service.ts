@@ -483,7 +483,10 @@ export class AuthService implements ConvexAuthProvider {
     await this.waitForNavigation();
     if (this.isAuthenticated() || !this.activeRouteRequiresAuth()) return false;
     this.toast.error('session expired. please log in again.');
-    return this.router.navigateByUrl('/login', {replaceUrl: true});
+    return this.router.navigate(['/login'], {
+      queryParams: {returnUrl: this.router.url},
+      replaceUrl: true,
+    });
   }
 
   private installConvexErrorHandling(): void {
@@ -740,7 +743,10 @@ export class AuthService implements ConvexAuthProvider {
     session: BetterAuthSession,
   ): Promise<void> {
     const version = this.sessionStateVersion;
-    if (this.sessionUserId() && this.sessionUserId() !== session.user.id) {
+    // No previous session also counts: after a cross-tab logout, "keep
+    // editing" leaves a protected page mounted with no session.
+    const current = this.session();
+    if (!current || current.user.id !== session.user.id) {
       await this.waitForNavigation();
       if (version !== this.sessionStateVersion) return;
       if (this.activeRouteRequiresAuth()) {
