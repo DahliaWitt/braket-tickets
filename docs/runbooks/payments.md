@@ -43,6 +43,7 @@ When investigating a ticketing incident, check these in order:
 
 ### Quick invariants
 
+- `TICKET_LIMIT_EXCEEDED` means the buyer's active tickets plus the requested quantity exceed the event's per-person limit. Check `events.maxTicketsPerUser` and count guest tickets across sessions for the same email. If another guest checkout's hold alone puts the buyer over the limit, [`assertTicketLimit`](../../backend/convex/lib/orders/open.ts) returns `HELD_IN_OTHER_CHECKOUT` instead.
 - Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
 - Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`, capped by the sum of remaining capacity across on-sale (`salesStopped !== true`) tiers when every on-sale tier has a `limit` (see `getRemainingPrimaryInventory` in [backend/convex/lib/orders/inventory.ts](../../backend/convex/lib/orders/inventory.ts))
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing

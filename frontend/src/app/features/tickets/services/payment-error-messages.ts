@@ -22,6 +22,8 @@ const PAYMENT_ERROR_MESSAGES = {
   SESSION_RESUME_REQUIRED:
     'We found an existing guest checkout for this email. Check your email for a resume link.',
   SOLD_OUT: 'This event is sold out',
+  TICKET_LIMIT_EXCEEDED:
+    'This order would put you over the ticket limit for this event. Check your tickets or choose fewer.',
   TIER_SOLD_OUT:
     'There are not enough tickets left in that tier. Choose fewer tickets or another tier.',
   TIER_NOT_ON_SALE: 'That tier is no longer on sale. Choose another tier.',
