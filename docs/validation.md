@@ -136,8 +136,8 @@ with the same hash, it replays the stored log instead of running again.
   harness scripts and the hashed env vars are unchanged. Three things follow:
   - A flaky pass stays cached until an input changes. Run
     `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
-  - `E2E_GREP` narrows the run to the reduced PR tier, and the task hashes it.
-    A smoke run and a full run never share a cached result.
+  - Turbo hashes `E2E_GREP` and `E2E_SHARD` separately. Filtered runs, each
+    full-suite shard and unsharded runs have distinct cache entries.
   - Secrets in its `passThroughEnv` list, such as SMTP credentials, reach the
     run but do not change the hash. Changing one does not rerun the suite.
   - The cached log holds no commit SHA or branch name, but it does hold
@@ -190,11 +190,10 @@ With no remote, every task runs on the runner's empty local cache. A missing
 secret never fails the run. A push to `develop` can replay the queue's passing
 tasks when their inputs match and the stored signatures verify.
 
-The E2E job first runs the task with `E2E_REPLAY_ONLY=1`. A cache hit replays
-the passing log. Anything else reaches `scripts/e2e.ts`, which exits at once;
-the job then installs Playwright browsers and runs the suite. A dry run is not
-enough here: `turbo run --dry=json` reports a remote `HIT` without checking
-the artifact's signature.
+Each Playwright runner first runs the task with `E2E_REPLAY_ONLY=1`. A cache
+hit replays the passing log. On a miss, `scripts/e2e.ts` exits immediately.
+That runner installs browsers and runs its selection. A dry run can report
+a remote `HIT` without checking the artifact's signature.
 
 Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#turborepo-remote-cache).
 
@@ -234,11 +233,12 @@ ci.yml
 ├── build (frontend production build with stats + size-limit)
 ├── storybook (Storybook build)
 ├── e2e-check (affected test detector)
-│   └── e2e (conditional on e2e-check output)
+│   ├── e2e-shards (two parallel jobs for a full run)
+│   └── e2e (checks both shards or runs the filtered suite)
 └── merge-queue-gate (merge-queue drafts only; needs every job above)
 ```
 
-Every job except `e2e-check` and `merge-queue-gate` runs its checks as Turborepo tasks through
+CI runs lint, tests, builds and each E2E shard as Turborepo tasks through
 `./scripts/validate.sh`, so a task whose inputs already passed replays from the
 [remote cache](#remote-cache-in-ci).
 
@@ -248,7 +248,8 @@ Every job except `e2e-check` and `merge-queue-gate` runs its checks as Turborepo
 - `test`: Runs `//#test:root` and `//#test:eslint-rules`, frontend tests through `scripts/run-affected-frontend-tests.ts` (`frontend#test:coverage` in `full` mode), and `backend#test:coverage`.
 - `stripe-contracts`: Runs `backend#test:stripe-contracts`; needs `lint` to pass
 - `e2e-check`: Detects affected E2E tests and the tier; starts in parallel with the other jobs
-- `e2e`: Runs only if `e2e-check` determines tests are needed. Skips the browser install when it replays a cached pass.
+- `e2e-shards`: Splits the full suite across two runners with two workers and a separate Convex backend on each.
+- `e2e`: Reports the required `E2E Tests` check. It requires both shards to pass for a full run, runs filtered tests itself or skips when no tests apply.
 - `merge-queue-gate`: Runs only on `mergify/merge-queue/*` drafts and fails if any other job failed or was cancelled. The `develop` queue rule requires it, so no PR merges on its own reduced-tier checks (see [Two-step CI](runbooks/deployment-ci.md#two-step-ci-and-the-remote-cache)).
 
 ## Troubleshooting
