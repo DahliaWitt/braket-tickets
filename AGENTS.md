@@ -106,9 +106,7 @@ Ticketing and community vetting platform.
   - Readiness detection uses port files plus `curl -sf`; never log-parsing loops or sleep polling.
   - Runtime Convex URLs are injected by the E2E harness at run time; treat generated runtime env files as ephemeral outputs.
   - For visual frontend changes, prefer `pnpm run screenshot:frontend -- /route --auth admin|user|none` over reporting that screenshot tooling is unavailable.
-- Testing:
-  - Missing unit coverage for new code means the task is not done.
-  - Pipe expensive commands to `/tmp/*.log` and inspect the log instead of re-running the suite.
+- Pipe expensive commands to `/tmp/*.log` and inspect the log instead of re-running the suite.
 - Refactoring:
   - Do not replace a stable legacy pattern with a more complex modern pattern unless the replacement is verified and clearly better in this repo.
 - Runbook maintenance:
@@ -122,6 +120,20 @@ Ticketing and community vetting platform.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
   - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
+
+## Test retention
+
+- Verify every behavior change. For fixes, reproduce the failure before the fix and confirm it passes afterward when feasible. Existing tests, temporary checks and before/after observations count. A test written to reproduce a fix stays temporary unless it meets the next rule. Keeping no new tests is valid.
+- Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
+- When a change alters a high-consequence area (authorization or community isolation, payments and refunds, ticket inventory and check-in, migrations or irreversible writes), confirm a test fails if that rule regresses. Remove or weaken a test in these areas only when another check fails on the same fault. Never weaken an assertion just to pass.
+- To check that a test can fail, plant the bug in a temporary copy of the code and confirm the test fails. Leave the shared working tree untouched.
+
+## Code Review Rules
+
+- Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when it was the sole guard for a high-consequence area.
+- Ask for a new test only for a finding in a high-consequence area. For any other bug, ask for the fix and proof that it works.
+- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards a one-off typo or null fix, dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Ask to delete it, fold it into an existing case or move it down a layer.
+- Flag an assertion that passes with the behavior broken: an empty fixture behind a "returns nothing" check, an expected value computed by the code under test, or a fixture value equal to the default.
 
 ## When Stuck
 
@@ -146,7 +158,7 @@ Ticketing and community vetting platform.
 
 ## PR/Change Checklist
 
-- Targeted tests passed.
+- Run targeted checks and report the evidence.
 - `pnpm validate` passed when the change scope required it, or the PR explicitly states why a narrower verification was sufficient.
 - Affected runbooks were updated, or the PR explicitly states why no runbook changed.
 - No temp debug files remain.
