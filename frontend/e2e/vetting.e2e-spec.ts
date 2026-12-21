@@ -11,6 +11,7 @@ import {
 import {api} from '@convex/_generated/api';
 import {VettingComponentHarness} from '../src/app/features/vetting/pages/vetting/vetting.component.harness';
 import {DashboardComponentHarness} from '../src/app/features/dashboard/pages/dashboard/dashboard.component.harness';
+import {BraDialogHarness} from '../src/app/ui/components/composites/dialog/dialog.component.harness';
 import type {Page} from '@playwright/test';
 
 /**
@@ -86,21 +87,29 @@ test.describe('Vetting Application Flow', () => {
       timeout: 10000,
     });
 
-    // Get harness - helper waits for component to be visible
     const harness = await getVettingHarness(page);
-    // Vetting questions are loaded from Convex — wait for the first input to be rendered
-    await expect(page.locator('input[id="referral"]')).toBeVisible({
-      timeout: 15000,
-    });
     await expect
-      .poll(() => harness.isCodeOfConductButtonVisible(), {timeout: 10000})
+      .poll(() => harness.isCodeOfConductButtonVisible(), {timeout: 15000})
       .toBe(true);
 
-    // Fill form using harness methods
     await harness.setReferral('My friend Alice referred me');
     await harness.setWhyJoin(
       'I am passionate about this community and want to contribute to its growth and success!',
     );
+
+    // Reading the policy must leave consent unchecked.
+    const env = createEnvironment(page);
+    const link = await harness.getConductLink();
+    await link.click();
+    await expect.poll(() => env.hasHarness(BraDialogHarness)).toBe(true);
+    const dialog = await env.getHarness(BraDialogHarness);
+    await expect
+      .poll(() => dialog.getContentText())
+      .toContain('Be excellent to each other.');
+    await dialog.clickOk();
+    await expect.poll(() => env.hasHarness(BraDialogHarness)).toBe(false);
+    await expect.poll(() => harness.isConductChecked()).toBe(false);
+    await expect.poll(() => harness.isSubmitDisabled()).toBe(true);
     await harness.toggleConduct();
 
     // Assert submit is enabled before clicking
