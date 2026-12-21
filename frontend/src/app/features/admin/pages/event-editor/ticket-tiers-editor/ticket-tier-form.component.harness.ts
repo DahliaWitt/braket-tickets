@@ -94,6 +94,11 @@ export class EventTicketTierFormHarness extends ComponentHarness {
   private readonly salesHelp = this.locatorForOptional(
     '[data-testid="ticket-tier-sales-help"]',
   );
+  private readonly vettedToggle = this.locatorFor(
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="ticket-tier-vetted-toggle"]',
+    }),
+  );
   private readonly descriptionToggle = this.locatorFor(
     new HarnessPredicate(ZardSwitchHarness, {
       selector: '[data-testid="ticket-tier-description-toggle"]',
@@ -301,6 +306,22 @@ export class EventTicketTierFormHarness extends ComponentHarness {
       await waitForHarnessCondition(
         async () => (await this.isSalesStopped()) === stopped,
         {description: 'tier sales switch to change'},
+      );
+    }
+  }
+
+  /** Whether "vetted members only" is off because the event is not public. */
+  async isVettedOnlyDisabled(): Promise<boolean> {
+    return (await this.vettedToggle()).isDisabled();
+  }
+
+  async setVettedOnly(vettedOnly: boolean): Promise<void> {
+    const toggle = await this.vettedToggle();
+    if ((await toggle.isChecked()) !== vettedOnly) {
+      await toggle.toggle();
+      await waitForHarnessCondition(
+        async () => (await toggle.isChecked()) === vettedOnly,
+        {description: 'tier vetted-only switch to change'},
       );
     }
   }
