@@ -4,7 +4,7 @@ const CENTERED =
   'top-[50%] left-[50%] max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] rounded-lg sm:max-w-[425px]';
 
 export const dialogVariants = cva(
-  'fixed z-50 grid w-full gap-4 border bg-background p-6 shadow-lg',
+  'fixed z-50 grid w-full gap-4 border border-border bg-background p-6 shadow-lg',
   {
     variants: {
       zVariant: {
