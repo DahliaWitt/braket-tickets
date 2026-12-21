@@ -1,5 +1,6 @@
 import {inject} from '@angular/core';
 import {type CanDeactivateFn} from '@angular/router';
+import {AuthService} from '@/core/services/auth.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 
 export interface HasUnsavedChanges {
@@ -13,8 +14,16 @@ export interface HasUnsavedChanges {
  */
 export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (
   component,
+  _route,
+  _state,
+  nextState,
 ) => {
-  if (!component.isDirty()) {
+  // A signed-out user cannot keep a protected editor open by cancelling.
+  if (
+    !component.isDirty() ||
+    (/^\/login(?:\?|$)/.test(nextState.url) &&
+      !inject(AuthService).isAuthenticated())
+  ) {
     return true;
   }
 
