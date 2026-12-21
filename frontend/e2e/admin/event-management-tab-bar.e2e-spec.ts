@@ -12,7 +12,10 @@ import {getHarnessWhenVisible} from '../helpers/harness-helpers';
  * this check lives here rather than in the jsdom unit spec.
  */
 test.describe('Event management tab bar', () => {
-  test('does not scroll vertically', async ({adminPage, convexHelper}) => {
+  test('keeps keyboard selections visible without vertical overflow', async ({
+    adminPage,
+    convexHelper,
+  }) => {
     const orgId = await convexHelper.mutation(
       api.testing.communities.seedOrganizer,
       {name: uniqueName('Tab Bar Org')},
@@ -33,6 +36,19 @@ test.describe('Event management tab bar', () => {
       15000,
       'attached',
     );
+    await expect.poll(() => harness.getTabBarVerticalOverflow()).toBe(0);
+
+    await adminPage.setViewportSize({width: 360, height: 740});
+    await harness.clickTab('analytics');
+    await adminPage.keyboard.press('ArrowRight');
+    await adminPage.keyboard.press('ArrowRight');
+    const guests = adminPage.getByRole('tab', {
+      name: /Guests/i,
+      selected: true,
+    });
+    await expect(guests).toBeFocused();
+    // Allow for fractional pixels at the scroll boundary.
+    await expect(guests).toBeInViewport({ratio: 0.99});
     await expect.poll(() => harness.getTabBarVerticalOverflow()).toBe(0);
   });
 });

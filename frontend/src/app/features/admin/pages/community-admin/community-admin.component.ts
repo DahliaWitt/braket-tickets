@@ -29,6 +29,7 @@ import {
   type DashboardTab,
 } from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
 import type {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
@@ -97,6 +98,7 @@ const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
   imports: [
     DatePipe,
     DashboardShellComponent,
+    BraCommunityAvatarComponent,
     ZardButtonComponent,
     ZardIconComponent,
     ZardInputDirective,

@@ -140,8 +140,8 @@
     border-radius: 0.25rem;
   }
 
-  /* Enhanced focus for interactive elements */
-  button:focus-visible,
+  /* Tabs draw their outline inside the button so scrollable lists cannot clip it. */
+  button:where(:not([role='tab'])):focus-visible,
   [role='button']:focus-visible,
   a:focus-visible,
   input:focus-visible,

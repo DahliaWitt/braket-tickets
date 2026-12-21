@@ -1,3 +1,5 @@
+import {TestKey} from '@angular/cdk/testing';
+import {ZardTabListHarness} from '@ui/components/primitives/tabs/tabs.harness';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal, computed} from '@angular/core';
@@ -413,20 +415,6 @@ describe('CheckInComponent', () => {
     await fixture.whenStable();
 
     expect(await harness.hasEnableSoundButton()).toBe(true);
-  });
-
-  it('should switch tabs correctly', async () => {
-    fixture.componentInstance.checkInModel.update((m) => ({
-      ...m,
-      eventId: 'event-1',
-    }));
-    await fixture.whenStable();
-
-    await harness.switchTab('Guestlist');
-    expect(fixture.componentInstance.activeTab()).toBe('guests');
-
-    await harness.switchTab('Tickets');
-    expect(fixture.componentInstance.activeTab()).toBe('tickets');
   });
 
   it('should filter tickets based on search term', async () => {
@@ -1069,10 +1057,16 @@ describe('CheckInComponent', () => {
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
 
-      await harness.switchTab('Guestlist');
-      await fixture.whenStable();
+      const tabs =
+        await TestbedHarnessEnvironment.loader(fixture).getHarness(
+          ZardTabListHarness,
+        );
+      expect(await tabs.getTabStopCount()).toBe(1);
+      await tabs.pressKey(TestKey.RIGHT_ARROW);
+      expect(await tabs.getFocusedTabIndex()).toBe(1);
+      expect(fixture.componentInstance.activeTab()).toBe('guests');
       await harness.switchTab('Tickets');
-      await fixture.whenStable();
+      expect(fixture.componentInstance.activeTab()).toBe('tickets');
 
       expect(fixture.componentInstance.tickets()).toHaveLength(1);
       expect(fixture.componentInstance.tickets()[0]._id).toBe('t1');

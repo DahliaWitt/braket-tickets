@@ -413,13 +413,13 @@ If coverage artifacts are missing in CI, start by fixing the underlying test fai
 
 ### `stripe-contracts`
 
-The Stripe contract lane is pinned to the GitHub `development` environment and runs the preflight checks and the contract tests as one Turborepo task:
+The Stripe contract lane is pinned to the GitHub `development` environment and runs the contract tests as a Turborepo task:
 
 ```bash
 ./scripts/validate.sh run backend#test:stripe-contracts
 ```
 
-The Stripe keys reach the task without changing its hash, so a pass replays until the backend sources change. To test the sandbox itself, run `TURBO_FORCE=true ./scripts/validate.sh run backend#test:stripe-contracts` locally, or the uncached `pnpm test:convex:sandbox:preflight` and `pnpm test:convex:sandbox`.
+The Stripe keys reach the task without changing its hash, so a pass replays until the backend sources change. To test the sandbox itself, run `TURBO_FORCE=true ./scripts/validate.sh run backend#test:stripe-contracts` locally, or the uncached `pnpm test:convex:sandbox`. The task needs only `STRIPE_SECRET_KEY` and `STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID`.
 
 If this job fails, treat it as a sandbox credential, fixture, or contract-drift problem, not a production payment incident.
 
@@ -434,6 +434,8 @@ The frontend build job runs the `frontend#build:ci` Turborepo task:
 The task runs `pnpm build --stats-json`, then `size-limit --json > reports/bundle-size.json`, in `frontend/`. The `bundle-analysis` artifact holds `frontend/dist/frontend/browser-stats.json` and `frontend/reports/bundle-size.json`; a cache hit restores both.
 
 The size-limit report has two entries. Angular CLI budgets in `frontend/angular.json` still enforce the complete initial chunk set.
+
+For CSS size regressions, check the Tailwind sources in [the app stylesheet](../../frontend/src/app-styles.css). The app excludes unit specs and Storybook examples. Storybook loads [the shared stylesheet](../../frontend/src/styles.css) directly.
 
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, docs, scanner, payment, and export flows.

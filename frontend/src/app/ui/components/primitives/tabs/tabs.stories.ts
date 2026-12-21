@@ -11,7 +11,7 @@ const meta: Meta<ZardTabGroupComponent> = {
     docs: {
       description: {
         component:
-          'Library-level primitive. Current app usage is limited, so this story documents the canonical tab-group and tab composition API.',
+          'Use z-tab-group for standard panels. Use zTabList and zTabTrigger when the page controls panel rendering.',
       },
     },
   },
@@ -27,6 +27,7 @@ const meta: Meta<ZardTabGroupComponent> = {
     },
   },
   args: {
+    ariaLabel: 'Account settings',
     zStyle: 'underline',
     activeIndex: 0,
   },
@@ -59,7 +60,7 @@ export const Underline: Story = {
 };
 
 export const Pill: Story = {
-  args: {zStyle: 'pill', activeIndex: 0},
+  args: {ariaLabel: 'Event sections', zStyle: 'pill', activeIndex: 0},
   render: (args) => ({
     props: args,
     template: `
