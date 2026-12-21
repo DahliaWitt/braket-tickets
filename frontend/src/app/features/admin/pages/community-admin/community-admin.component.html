@@ -61,18 +61,13 @@
         </div>
       } @else if (communityName(); as name) {
         @if (communityLogo(); as logo) {
-          <div
-            class="relative size-16 shrink-0 overflow-hidden rounded-lg border border-border/50"
-          >
-            <img
-              [src]="logo"
-              [alt]="name + ' logo'"
-              loading="lazy"
-              decoding="async"
-              class="absolute inset-0 h-full w-full object-cover"
-              data-testid="community-logo"
-            />
-          </div>
+          <bra-community-avatar
+            [name]="name"
+            [logoUrl]="logo"
+            size="2xl"
+            shape="rounded-lg"
+            class="border-border/50 has-[img]:border"
+          />
         }
         <div class="flex min-w-0 items-center gap-4">
           <h1

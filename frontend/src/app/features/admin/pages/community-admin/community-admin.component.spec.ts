@@ -727,14 +727,25 @@ describe('CommunityAdminComponent', () => {
   });
 
   describe('community identity header', () => {
-    it('renders the community logo as a native lazy-loaded image so user-uploaded logos with arbitrary aspect ratios do not trigger NG02952 warnings', async () => {
+    it('shows the selected community logo in the header', async () => {
       const {harness} = await setup({
-        selectedName: 'Lot 45',
         communityLogo: 'https://example.com/lot45-logo.png',
       });
 
-      expect(await harness.hasCommunityLogo()).toBe(true);
-      expect(await harness.communityLogoLazyLoads()).toBe(true);
+      const avatar = await harness.getHeaderAvatar();
+      expect(await avatar?.getImageSrc()).toBe(
+        'https://example.com/lot45-logo.png',
+      );
+    });
+
+    it('omits the avatar when the community has no logo', async () => {
+      const {harness} = await setup({
+        selectedName: 'Lot 45',
+        communityLogo: null,
+      });
+
+      expect(await harness.getCustomHeaderText()).toContain('Lot 45');
+      expect(await harness.getHeaderAvatar()).toBeNull();
     });
   });
 
