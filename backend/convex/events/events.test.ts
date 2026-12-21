@@ -1022,12 +1022,13 @@ describe('Event write validation', () => {
       tier: 'regular',
       trustSource: 'open_access',
     });
-    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
-      ticketId,
-      eventId,
-      sellerId,
-      status: 'listed',
-    });
+    const list = (confirmedFeePct: number) =>
+      admin.mutation(api.resale.listings.listTicketForResale, {
+        ticketId,
+        confirmedFeePct,
+      });
+    await expect(list(5)).rejects.toThrow(/fee changed/);
+    const listingId = await list(0);
     const change = () =>
       admin.mutation(api.events.management.update, {
         id: eventId,
