@@ -132,6 +132,40 @@ describe('withRetry', () => {
       expect(fn).toHaveBeenCalledTimes(2);
     });
 
+    it('retries errors with statusCode 429 (rate limit)', async () => {
+      const rateLimitError = Object.assign(new Error('Too Many Requests'), {
+        statusCode: 429,
+      });
+      const fn = vi
+        .fn()
+        .mockRejectedValueOnce(rateLimitError)
+        .mockResolvedValue('recovered');
+
+      mockSyncSetTimeout();
+
+      const result = await withRetry(fn);
+
+      expect(result).toBe('recovered');
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries errors with statusCode 408 (request timeout)', async () => {
+      const timeoutError = Object.assign(new Error('Request Timeout'), {
+        statusCode: 408,
+      });
+      const fn = vi
+        .fn()
+        .mockRejectedValueOnce(timeoutError)
+        .mockResolvedValue('recovered');
+
+      mockSyncSetTimeout();
+
+      const result = await withRetry(fn);
+
+      expect(result).toBe('recovered');
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
     it('retries errors with statusCode 500+', async () => {
       const serverError = Object.assign(new Error('Internal Server Error'), {
         statusCode: 500,

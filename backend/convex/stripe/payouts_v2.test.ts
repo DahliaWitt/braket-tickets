@@ -1,7 +1,8 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {convexTest} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
+import {updateOrganizerFromStripeAccountImpl} from './_impl/connect';
 
 /**
  * End-to-end coverage for the V2 payout mutations added in Tasks 2 + 6 + 7:
@@ -951,5 +952,47 @@ describe('updateOrganizerFromStripeAccount', () => {
     expect(updated?.stripeChargesEnabled).toBe(true);
     expect(updated?.stripePayoutsEnabled).toBe(true);
     expect(updated?.stripeCurrentlyDue).toStrictEqual([]);
+  });
+
+  it('skips db.patch when projected V2 status is unchanged', async () => {
+    const t = convexTest();
+    await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'No-Op Status Org',
+      slug: 'noop-status-org',
+      stripeConnectedAccountId: 'acct_noop_status',
+      stripeOnboardingStatus: 'complete',
+      stripeChargesEnabled: true,
+      stripePayoutsEnabled: true,
+      status: 'published',
+    });
+
+    const statusArgs = {
+      stripeConnectedAccountId: 'acct_noop_status',
+      onboardingStatus: 'complete' as const,
+      chargesEnabled: true,
+      payoutsEnabled: true,
+      currentlyDue: [],
+    };
+
+    // First sync populates stripeCurrentlyDue from undefined -> [].
+    await t.mutation(
+      internal.stripe.connect.updateOrganizerFromStripeAccount,
+      statusArgs,
+    );
+
+    // Second sync with identical status must not issue a redundant db.patch.
+    await t.run(async (ctx) => {
+      const patchSpy = vi.spyOn(ctx.db, 'patch');
+      await updateOrganizerFromStripeAccountImpl(ctx, statusArgs);
+      expect(patchSpy).not.toHaveBeenCalled();
+
+      // Any real change (e.g. a new currentlyDue requirement) still patches.
+      await updateOrganizerFromStripeAccountImpl(ctx, {
+        ...statusArgs,
+        onboardingStatus: 'restricted',
+        currentlyDue: ['individual.verification.document'],
+      });
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

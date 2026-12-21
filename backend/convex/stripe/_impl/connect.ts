@@ -13,7 +13,10 @@ import {formatEmailUsdCents} from '../../lib/email/format_usd';
 import {enqueueEmailDelivery} from '../../lib/email_delivery_wrapper';
 import {payoutSentTemplate} from '../../email/templates';
 import type {OnboardingStatus} from '../../lib/validators/stripe_connect';
-import {isOrganizerPayoutReady} from '../../lib/stripe_connect_state';
+import {
+  hasOrganizerStripeAccountStatusChanged,
+  isOrganizerPayoutReady,
+} from '../../lib/stripe_connect_state';
 import {computeEventSettlements} from './payouts';
 import {eventEndInstantMs} from '@shared/event-time';
 
@@ -209,6 +212,10 @@ export async function updateOrganizerFromStripeAccountImpl(
       'No organizer found for Stripe account (V2 sync path)',
       {stripeConnectedAccountId: args.stripeConnectedAccountId},
     );
+    return null;
+  }
+
+  if (!hasOrganizerStripeAccountStatusChanged(organizer, args)) {
     return null;
   }
 

@@ -957,4 +957,142 @@ describe('Stripe checkout creation and recovery', () => {
       expect(organizer?.stripeOnboardingStatus).toBe('in_progress');
     });
   });
+
+  it('fails closed without disabling the organizer when checkout status refresh fails', async () => {
+    const t = convexTest();
+    const firstBuyerId = await createUser(
+      t,
+      'Transient Failure Buyer 1',
+      'transient-buyer-1@example.com',
+    );
+    const secondBuyerId = await createUser(
+      t,
+      'Transient Failure Buyer 2',
+      'transient-buyer-2@example.com',
+    );
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Transient Failure Organizer',
+        isPlatformOrganizer: false,
+        stripeConnectedAccountId: 'acct_TRANSIENT_FAILURE',
+        stripeOnboardingStatus: 'complete',
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+      },
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Transient Failure Event',
+      price: 2500,
+      totalTickets: 10,
+      date: '2030-12-15',
+      visibility: 'public',
+      organizerId,
+    });
+    const asFirstBuyer = t.withIdentity({subject: firstBuyerId});
+    const asSecondBuyer = t.withIdentity({subject: secondBuyerId});
+
+    const firstOrder = await asFirstBuyer.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+
+    checkoutSessionsCreateMock.mockClear();
+    const stripeOutage = Object.assign(
+      new Error('Stripe service unavailable'),
+      {
+        statusCode: 503,
+      },
+    );
+    v2AccountsRetrieveMock
+      .mockRejectedValueOnce(stripeOutage)
+      .mockRejectedValueOnce(stripeOutage)
+      .mockRejectedValueOnce(stripeOutage);
+
+    await expect(
+      asFirstBuyer.action(api.orders.core.startCheckout, {
+        orderId: firstOrder.orderId,
+      }),
+    ).rejects.toThrow('Stripe service unavailable');
+
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+
+    await t.run(async (ctx) => {
+      const organizer = await ctx.db.get(organizerId);
+      expect(organizer?.stripeChargesEnabled).toBe(true);
+      expect(organizer?.stripeOnboardingStatus).toBe('complete');
+      expect(organizer?.stripePayoutsEnabled).toBe(true);
+      expect(organizer?.stripeCurrentlyDue).not.toEqual([
+        'Unable to verify Stripe account status',
+      ]);
+
+      const order = await ctx.db.get(firstOrder.orderId);
+      expect(order?.state).toBe('open');
+    });
+
+    // Once Stripe recovers, subsequent buyers can still open orders and check out.
+    const secondOrder = await asSecondBuyer.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    const session = await asSecondBuyer.action(api.orders.core.startCheckout, {
+      orderId: secondOrder.orderId,
+    });
+    expect(session.clientSecret).toBe('cs_secret_checkout_123');
+    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries transient 429 rate-limit errors during checkout status refresh', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Rate Limit Retry Buyer',
+      'rate-limit-retry-buyer@example.com',
+    );
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Rate Limit Retry Organizer',
+        isPlatformOrganizer: false,
+        stripeConnectedAccountId: 'acct_RATE_LIMIT_RETRY',
+        stripeOnboardingStatus: 'complete',
+        stripeChargesEnabled: true,
+        stripePayoutsEnabled: true,
+      },
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Rate Limit Retry Event',
+      price: 2500,
+      totalTickets: 10,
+      date: '2030-12-15',
+      visibility: 'public',
+      organizerId,
+    });
+    const asUser = t.withIdentity({subject: userId});
+
+    const order = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+
+    v2AccountsRetrieveMock.mockClear();
+    checkoutSessionsCreateMock.mockClear();
+    v2AccountsRetrieveMock.mockRejectedValueOnce(
+      Object.assign(new Error('Rate limit exceeded'), {statusCode: 429}),
+    );
+
+    const session = await asUser.action(api.orders.core.startCheckout, {
+      orderId: order.orderId,
+    });
+
+    expect(session.clientSecret).toBe('cs_secret_checkout_123');
+    expect(v2AccountsRetrieveMock).toHaveBeenCalledTimes(2);
+    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+  });
 });

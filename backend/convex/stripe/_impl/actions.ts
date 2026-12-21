@@ -41,6 +41,7 @@ import {
 } from '../../lib/stripe_node';
 import {
   getOrganizerChargeReadiness,
+  hasOrganizerStripeAccountStatusChanged,
   isOrganizerChargeReady,
   isOrganizerPayoutReady,
 } from '../../lib/stripe_connect_state';
@@ -282,35 +283,25 @@ async function refreshConnectedOrganizerForCheckout(
       summarizeStripeError(error),
       {stripeConnectedAccountId},
     );
+    // Fail closed for this checkout without overwriting cached organizer state:
+    // a transient Stripe error (timeout, 429, 5xx) says nothing about whether
+    // charges are enabled, and persisting false would block all later buyers
+    // before checkout can call Stripe again.
+    throw error;
+  }
+
+  if (hasOrganizerStripeAccountStatusChanged(organizer, status)) {
     await ctx.runMutation(
       internal.stripe.connect.updateOrganizerFromStripeAccount,
       {
         stripeConnectedAccountId,
-        onboardingStatus: 'in_progress',
-        chargesEnabled: false,
-        payoutsEnabled: false,
-        currentlyDue: ['Unable to verify Stripe account status'],
+        onboardingStatus: status.onboardingStatus,
+        chargesEnabled: status.chargesEnabled,
+        payoutsEnabled: status.payoutsEnabled,
+        currentlyDue: status.currentlyDue,
       },
     );
-    return {
-      ...organizer,
-      stripeOnboardingStatus: 'in_progress',
-      stripeChargesEnabled: false,
-      stripePayoutsEnabled: false,
-      stripeCurrentlyDue: ['Unable to verify Stripe account status'],
-    };
   }
-
-  await ctx.runMutation(
-    internal.stripe.connect.updateOrganizerFromStripeAccount,
-    {
-      stripeConnectedAccountId,
-      onboardingStatus: status.onboardingStatus,
-      chargesEnabled: status.chargesEnabled,
-      payoutsEnabled: status.payoutsEnabled,
-      currentlyDue: status.currentlyDue,
-    },
-  );
 
   return {
     ...organizer,
