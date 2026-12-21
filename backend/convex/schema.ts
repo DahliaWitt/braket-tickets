@@ -970,6 +970,8 @@ const schemaTables = {
     eventId: v.id('events'),
     sellerId: v.id('users'),
     status: resaleListingStatusValidator,
+    // Older listings have no tier snapshot. Read their original ticket.
+    tier: v.optional(ticketTierIdValidator),
     buyerId: v.optional(v.id('users')),
     /**
      * Canonical open resale order holding this listing, if any.
@@ -989,6 +991,7 @@ const schemaTables = {
   })
     .index('by_event_status', ['eventId', 'status'])
     .index('by_ticket', ['ticketId'])
+    .index('by_event_status_tier', ['eventId', 'status', 'tier'])
     .index('by_ticket_status', ['ticketId', 'status'])
     .index('by_status', ['status'])
     .index('by_seller_event', ['sellerId', 'eventId']),

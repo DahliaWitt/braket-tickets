@@ -13,6 +13,7 @@ interface InsertSeedResaleListingArgs {
   eventId: Id<'events'>;
   sellerId: Id<'users'>;
   status: ResaleListingStatus;
+  legacy?: boolean;
   buyerId?: Id<'users'>;
   pendingOrderId?: Id<'ticket_orders'>;
   sellerRefundAmountCents?: number;
@@ -32,9 +33,11 @@ export async function insertSeedResaleListing(
   ctx: MutationCtx,
   args: InsertSeedResaleListingArgs,
 ): Promise<Id<'resale_listings'>> {
+  let tier: string | undefined;
   if (args.status === 'listed' || args.status === 'pending') {
     const ticket = await ctx.db.get('tickets', args.ticketId);
     if (!ticket) throw new Error('Ticket not found');
+    if (!args.legacy) tier = ticket.tier;
     if (ticket.status !== 'valid') {
       throw new Error(
         `Cannot list ticket with status "${ticket.status}" for resale. Only "valid" tickets can be listed.`,
@@ -52,6 +55,7 @@ export async function insertSeedResaleListing(
   // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed helper for direct resale listing states.
   const listingId = await ctx.db.insert('resale_listings', {
     ticketId: args.ticketId,
+    tier,
     eventId: args.eventId,
     sellerId: args.sellerId,
     status: args.status,
@@ -112,6 +116,7 @@ export const setResaleListingStatus = testingMutation({
 export const seedResaleListing = testingMutation({
   args: {
     ticketId: v.id('tickets'),
+    legacy: v.optional(v.boolean()),
     eventId: v.id('events'),
     sellerId: v.id('users'),
     status: resaleListingStatusValidator,
