@@ -9,6 +9,7 @@ import {logger} from '@/utils/logger';
 import type {AppEnvironment} from '../../../environments/environment.model';
 import type * as SentryAngular from '@sentry/angular';
 import {CONVEX_CUSTOM_DOMAINS} from '@shared/convex-custom-domains';
+import {INJECTED_SCRIPT_ERRORS} from './sentry-ignore-errors';
 
 const CONVEX_API_HOST_PATTERNS = Object.values(CONVEX_CUSTOM_DOMAINS).map(
   ({apiHostname}) =>
@@ -78,6 +79,7 @@ export async function initializeSentry(
       dsn: config.sentryDsn,
       environment: config.sentryEnvironment,
       tunnel: '/monitor',
+      ignoreErrors: [...INJECTED_SCRIPT_ERRORS],
       integrations: [Sentry.browserTracingIntegration()],
       // Restrict trace header propagation to our own backend origins only.
       // Without this, Sentry would add sentry-trace/baggage headers to ALL
