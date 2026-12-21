@@ -335,7 +335,11 @@ export class DashboardComponent {
     void this.auth.logout();
   }
 
-  priceSummary(event: BuyerPricingInput) {
-    return getBuyerPricingSummary(event);
+  /** Price headline, skipping tiers the batch availability says sold out. */
+  priceSummary(event: BuyerPricingInput & {_id: string}) {
+    return getBuyerPricingSummary({
+      ...event,
+      soldOutTierIds: this.eventAvailability()[event._id]?.soldOutTierIds,
+    });
   }
 }

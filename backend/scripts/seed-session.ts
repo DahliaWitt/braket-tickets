@@ -1,3 +1,5 @@
+import {CONVEX_CUSTOM_DOMAINS} from '../../shared/convex-custom-domains.ts';
+
 export const DEV_SEED_ENV_VARS = [
   'DEV_SEED',
   'DEV_SEED_TOKEN',
@@ -119,7 +121,12 @@ export function getConvexCloudDeploymentName(convexUrl: string): string | null {
       return null;
     }
 
-    const match = /^([a-z0-9-]+)\.convex\.cloud$/u.exec(url.hostname);
+    const {staging} = CONVEX_CUSTOM_DOMAINS;
+    const hostname =
+      url.hostname === staging.apiHostname
+        ? staging.defaultApiHostname
+        : url.hostname;
+    const match = /^([a-z0-9-]+)\.convex\.cloud$/u.exec(hostname);
     return match?.[1] ?? null;
   } catch {
     return null;

@@ -6,13 +6,20 @@ import {
   ticketSalesStatusValidator,
 } from '../../lib/validators/events';
 import {
+  eventTicketTierValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierIdValidator,
+  ticketTierInputValidator,
 } from '../../lib/validators/ticketing';
 import {guestTypeValidator} from '../../lib/validators/guests';
 import {resaleListingFields} from '../../lib/resale/validators';
 export {publicEventCardValidator} from '@shared/contracts/public-event';
 
+/**
+ * Event as returned to clients: the stored document with its pricing exposed
+ * as resolved `ticketTiers` (see `toEventDocShape`), never the raw legacy
+ * pricing columns.
+ */
 export const eventDocFields = {
   _id: v.id('events'),
   _creationTime: v.number(),
@@ -22,12 +29,8 @@ export const eventDocFields = {
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
   poster: v.optional(v.string()),
-  price: v.number(),
-  slidingScaleEnabled: v.optional(v.boolean()),
-  slidingScaleMin: v.optional(v.number()),
-  slidingScaleMax: v.optional(v.number()),
+  ticketTiers: v.array(eventTicketTierValidator),
   totalTickets: v.number(),
-  supporterDefaultPrice: v.optional(v.number()),
   maxTicketsPerUser: v.optional(v.number()),
   organizerId: v.id('organizers'),
   ticketSalesStatus: ticketSalesStatusValidator,
@@ -85,11 +88,35 @@ export const eventGetDetailValidator = v.object({
   isPlatformOrganizer: v.boolean(),
 });
 
+/**
+ * Per-tier sales shown in the event editor, keyed by tier id, one entry per
+ * tier on the event. Organizer-only and advisory; the tier-list mutation
+ * decides.
+ *
+ * - `soldCount`: the tier's sold count from `event_inventory.tierCounts`
+ *   (defined on `calculateTicketTierCounts`), or `null` while the event's
+ *   per-tier counts are not built yet (an event that sold before per-tier
+ *   counting, before its backfill or first tier edit). Read `null` as
+ *   "unknown", not as zero.
+ * - `canRemove`: no ticket and no open checkout references the tier, so a
+ *   save may leave it out. `false` whenever `soldCount` is `null`. It says
+ *   nothing about the tier being the last one: a save may replace the only
+ *   tier, as long as the submitted list still has at least one.
+ */
+export const ticketTierStatsValidator = v.record(
+  ticketTierIdValidator,
+  v.object({
+    soldCount: v.union(v.number(), v.null()),
+    canRemove: v.boolean(),
+  }),
+);
+
 export const eventEditDetailValidator = v.object({
   ...canonicalEventFields,
   posterUrl: v.union(v.string(), v.null()),
   organizerPaymentReady: v.boolean(),
   isPlatformOrganizer: v.boolean(),
+  ticketTierStats: ticketTierStatsValidator,
 });
 
 export const guestFields = {
@@ -117,22 +144,21 @@ const revenueObject = v.object({
   netCents: v.number(),
 });
 
-const revenueByTierObject = v.object({
-  regular: v.object({
-    grossCents: v.number(),
-    netCents: v.number(),
-    quantity: v.number(),
-  }),
-  notaflof: v.object({
-    grossCents: v.number(),
-    netCents: v.number(),
-    quantity: v.number(),
-  }),
-  supporter: v.object({
-    grossCents: v.number(),
-    netCents: v.number(),
-    quantity: v.number(),
-  }),
+/**
+ * Sales for one ticket tier. One row per tier on the event, in tier order,
+ * followed by any tier that still has tickets but is no longer on the event.
+ */
+const tierBreakdownObject = v.object({
+  tierId: ticketTierIdValidator,
+  name: v.string(),
+  /** The tier's own ticket limit, when it has one. */
+  limit: v.optional(v.number()),
+  /** Active (valid or used) tickets in this tier. */
+  ticketCount: v.number(),
+  grossCents: v.number(),
+  netCents: v.number(),
+  /** Tickets recognized as revenue (excludes refunded). */
+  quantity: v.number(),
 });
 
 const checkInStatsObject = v.object({
@@ -154,14 +180,16 @@ const purchaseObject = v.object({
   quantity: v.number(),
   amount: v.number(),
   refundedAmountCents: v.optional(v.number()),
-  tier: tierValidator,
+  tier: ticketTierIdValidator,
+  tierName: v.string(),
   status: v.union(v.literal('completed'), v.literal('refunded')),
   createdAt: v.number(),
   tickets: v.array(
     v.object({
       id: v.id('tickets'),
       status: ticketStatusValidator,
-      tier: tierValidator,
+      tier: ticketTierIdValidator,
+      tierName: v.string(),
     }),
   ),
 });
@@ -193,13 +221,8 @@ export const managementSummaryValidator = v.object({
   remainingCount: v.number(),
   isSoldOut: v.boolean(),
   totalTickets: v.number(),
-  tierCounts: v.object({
-    regular: v.number(),
-    notaflof: v.number(),
-    supporter: v.number(),
-  }),
+  tierBreakdown: v.array(tierBreakdownObject),
   revenue: revenueObject,
-  revenueByTier: revenueByTierObject,
   salesByDay: v.array(
     v.object({
       date: v.string(),
@@ -251,12 +274,6 @@ export const ticketReminderSendResultValidator = v.object({
   recipientCount: v.number(),
 });
 
-export const sliderConfigValidator = v.object({
-  enabled: v.boolean(),
-  min: v.optional(v.number()),
-  max: v.optional(v.number()),
-});
-
 export const announcementOptionsValidator = v.union(
   v.object({
     mode: v.literal('skip'),
@@ -276,15 +293,14 @@ export const createEventArgs = {
   date: v.string(),
   endDate: v.optional(v.string()),
   location: v.optional(v.string()),
-  price: v.number(),
+  /** Tiers to sell, in display order. At least one is required. */
+  ticketTiers: v.array(ticketTierInputValidator),
   totalTickets: v.number(),
   status: eventStatusValidator,
   poster: v.optional(v.string()),
   organizerId: v.id('organizers'),
-  supporterDefaultPrice: v.optional(v.number()),
   maxTicketsPerUser: v.optional(v.number()),
   visibility: eventVisibilityValueValidator,
-  sliderConfig: v.optional(sliderConfigValidator),
   announcement: v.optional(announcementOptionsValidator),
 };
 
@@ -298,20 +314,18 @@ export const updateEventArgs = {
   endDate: v.optional(v.union(v.string(), v.null())),
   status: v.optional(eventStatusValidator),
   totalTickets: v.optional(v.number()),
-  price: v.optional(v.number()),
+  /**
+   * Full replacement tier list. Tiers keep their `id`; tiers without one are
+   * new; existing tiers left out are removed (rejected once they have tickets).
+   */
+  ticketTiers: v.optional(v.array(ticketTierInputValidator)),
   /** New location; `null` clears the stored location. */
   location: v.optional(v.union(v.string(), v.null())),
   poster: v.optional(v.string()),
   organizerId: v.optional(v.id('organizers')),
   ticketSalesStatus: ticketSalesStatusValidator,
-  /** New supporter default price; `null` clears the stored value. */
-  supporterDefaultPrice: v.optional(v.union(v.number(), v.null())),
   /** New max tickets per user; `null` clears the stored value. */
   maxTicketsPerUser: v.optional(v.union(v.number(), v.null())),
-  slidingScaleEnabled: v.optional(v.boolean()),
-  slidingScaleMin: v.optional(v.number()),
-  slidingScaleMax: v.optional(v.number()),
-  sliderConfig: v.optional(sliderConfigValidator),
   announcement: v.optional(announcementOptionsValidator),
   resaleEnabled: v.optional(v.boolean()),
   resaleFeePct: v.optional(v.number()),

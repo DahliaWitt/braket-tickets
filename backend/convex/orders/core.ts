@@ -11,7 +11,7 @@ import {
   orderFinancialEventKindValidator,
   ticketOrderKindValidator,
   ticketOrderStateValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {
   checkoutThemeModeValidator,
@@ -60,7 +60,7 @@ export const open = mutation({
   args: {
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
   },
   returns: openOrderResultValidator,
@@ -72,7 +72,7 @@ export const openForGuest = mutation({
     sessionToken: v.string(),
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
     termsAccepted: v.boolean(),
   },
@@ -83,7 +83,7 @@ export const openForGuest = mutation({
 export const openResale = mutation({
   args: {
     eventId: v.id('events'),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
   },
   returns: openOrderResultValidator,
@@ -94,7 +94,7 @@ export const claimFreeTicket = mutation({
   args: {
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     // Optional for rollout backward-compat: Convex deploys the backend before
     // the frontend, so already-open old tabs keep calling without this arg
     // until refreshed. An absent key behaves as a fresh claim (Convex still
@@ -110,7 +110,7 @@ export const claimFreeTicketAsGuest = mutation({
     sessionToken: v.string(),
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     termsAccepted: v.boolean(),
     // Optional for rollout backward-compat (see claimFreeTicket above).
     idempotencyKey: v.optional(v.string()),

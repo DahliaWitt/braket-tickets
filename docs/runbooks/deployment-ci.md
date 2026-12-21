@@ -438,7 +438,7 @@ The size-limit report has two entries. Angular CLI budgets in `frontend/angular.
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
 - `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, docs, scanner, payment, and export flows.
 
-This CI build job only injects a placeholder `CONVEX_URL`. It is a build validation step, not the production deploy build. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
+CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
 ### `e2e-check` and `e2e`
 
@@ -655,7 +655,11 @@ doppler run --project braket-tickets --config stg -- pnpm convex deploy
 pnpm seed:dev:fresh
 ```
 
-Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting. Before setting any seed env var, it requires an exact HTTPS Convex cloud RPC URL and a current `dev:<deployment-name>|<token>` deployment key whose deployment matches both `CONVEX_URL` and the staging allowlist; other key types, URL forms, and mismatches fail closed without exposing the token. If the script reports failed env cleanup, run the printed Doppler cleanup commands before retrying or deploying; the validated deployment-scoped `CONVEX_DEPLOY_KEY` selects the target, so those commands intentionally omit `--deployment`.
+Use `pnpm seed:dev:clear` for this recovery path. The script creates a short-lived token-gated seed session, clears the dev deployment through `backend/convex/seed/`, and removes `DEV_SEED`, `DEV_SEED_TOKEN`, and `DEV_SEED_EXPIRES_AT` before exiting.
+
+Set `CONVEX_URL` to either `https://bright-swordfish-194.convex.cloud` or `https://data.dev.community.braket.gay`. Both identify the staging deployment. Before setting any seed variable, the script checks the deployment against the staging allowlist and requires a matching `dev:<deployment-name>|<token>` key.
+
+If cleanup fails, run the Doppler commands the script prints before retrying or deploying. They omit `--deployment` because the validated `CONVEX_DEPLOY_KEY` selects the target.
 
 ### Manually deploy Angular preview
 
@@ -719,12 +723,14 @@ ls -ld /mnt/user/appdata/braket-tickets/convex-backups
 
 ## Roll back with a revert commit
 
-There is no separate deployment rollback workflow in this repo. The verified recovery path is:
+If the revert removes custom-domain support and the environment has used custom hosts, **restore the default hosts before deploying the revert**. A code revert leaves the Convex overrides and Pages build secret in place. Older code can route production email to Ethereal, allow mock checkout on staging when `IS_TEST=true`, or send auth requests to the API host.
 
-1. identify the bad commit
-2. create a revert commit
-3. push to the same branch
-4. let `CI` and the normal deploy workflow redeploy the reverted code
+1. Keep the release that accepts both token issuers deployed. In the Convex dashboard, clear the `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` overrides. Verify both values against the [default hosts](./index.md#convex-deployments) for that environment.
+2. Restore the Pages build secret `CONVEX_URL` to the default HTTPS `.convex.cloud` URL in the GitHub environment, `development` for staging or `production` for production. Update the Doppler source if it supplies that secret.
+3. Start a new run of the matching deploy workflow with the dual-issuer release and `force_all=true`. In a fresh browser tab, verify that the WebSocket connects to the default `.convex.cloud` host, auth requests use `.convex.site`, and a signed-in request succeeds.
+4. On the default `.convex.site` host, check that `/api/auth/convex/.well-known/openid-configuration` returns that host's HTTPS origin as `issuer`. Wait at least 15 minutes from confirmation before deploying a single-issuer release. This covers the [current Convex JWT lifetime](../../backend/convex/lib/better_auth.ts). An earlier downgrade can reject outstanding tokens even while the Better Auth session remains valid.
+
+For any rollback, identify the bad commit, create a revert commit, and push it to the same branch. Let CI and the normal deploy workflow redeploy the reverted code.
 
 Do not force-push or bypass the existing workflows.
 

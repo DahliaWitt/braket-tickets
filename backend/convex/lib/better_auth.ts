@@ -13,7 +13,7 @@ import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {components, internal} from '../_generated/api';
 import type {DataModel, Doc} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import authConfig from '../auth.config';
+import {betterAuthSigningProvider} from './auth_issuers';
 import {adapterFindMany} from './better_auth_adapter';
 import {insertAdminAuditLog} from './admin_audit_log';
 import {
@@ -616,6 +616,12 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 
   return betterAuth({
     baseURL: AUTH_BASE_URL,
+    logger: {
+      level: 'warn',
+      log(level, message, ...args: unknown[]) {
+        logger[level]('better-auth', message, ...args);
+      },
+    },
     database: authComponent.adapter(ctx),
     trustedOrigins,
     // Password changes must pass through auth.public.changePasswordV2 so the
@@ -713,8 +719,10 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       updateAge: 60 * 60 * 24,
     },
     plugins: [
+      // The plugin takes only the provider it signs for; auth.config.ts
+      // also accepts the deployment's other issuer (see auth_issuers.ts).
       convex({
-        authConfig,
+        authConfig: {providers: [betterAuthSigningProvider()]},
         jwksRotateOnTokenGenerationError: true,
       }),
       ...(isE2ETest ? [] : [crossDomain({siteUrl: FRONTEND_URL})]),

@@ -22,6 +22,7 @@ Jump to:
 
 - [Restore the log forwarder](#restore-the-log-forwarder)
 - [Restore backups](#restore-backups)
+- [Investigate Convex alerts in Axiom](#investigate-convex-alerts-in-axiom)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
 - [Replay QA checklist](#replay-qa-checklist)
 - [Find the deploy behind an error](#find-the-deploy-behind-an-error)
@@ -127,6 +128,68 @@ unzip -t /mnt/user/appdata/braket-tickets/convex-backups/convex-prod-TIMESTAMP.z
 ```
 
 ---
+
+## Investigate Convex alerts in Axiom
+
+A payout can fail while the function continues processing other accounts. Convex sends the [console error](../../backend/convex/lib/logger.ts) to Axiom even when the function returns successfully. Convex also sends uncaught exceptions to Sentry. Check both services when investigating a failed payment.
+
+In **Convex > Deployment Settings > Integrations > Axiom**, select **US East 1 (AWS)**. The default endpoint returned HTTP 400 for this organization. Use a Custom events dataset and an API token with ingest access to that dataset. Keep the console and function execution topics enabled.
+
+| Deployment                     | Axiom dataset           | Email alerts |
+| ------------------------------ | ----------------------- | ------------ |
+| Production `modest-impala-722` | `braket_community_prod` | Enabled      |
+| Staging `bright-swordfish-194` | `braket_community_dev`  | Off          |
+
+### Triage an alert
+
+The three threshold monitors run every 5 minutes over the previous 15 minutes. Each sends email through **Braket production alerts** when the threshold is met and when the alert clears. Repeat alerts are off. A clear notification means the count dropped below the threshold. Check the affected records before closing an incident.
+
+| Monitor                  | Trigger                                            | First check                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Convex production errors | At least one ERROR                                 | Find the function and request ID. Check whether the operation completed before retrying it.                                                                        |
+| Convex security warnings | At least five WARN messages containing `SECURITY:` | Compare [magic link validation](../../backend/convex/lib/magic_links/validation.ts) and [redemption](../../backend/convex/lib/magic_links/redemption.ts) failures. |
+| Convex function limits   | At least one nonempty `data.system_code`           | Inspect the Convex warning and the affected function's resource usage.                                                                                             |
+
+In Axiom Query, select the alert time range. To see individual events, remove `| summarize count()` from the relevant query. Axiom stores [Convex event fields](https://docs.convex.dev/production/integrations/log-streams#console-events) under `data`. The empty fallback handles fields that have not appeared in the dataset yet.
+
+**Convex production errors**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" | summarize count()
+```
+
+**Convex security warnings**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "WARN" and column_ifexists("data.message", "") contains_cs "SECURITY:" | summarize count()
+```
+
+**Convex function limits**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and isnotempty(column_ifexists("data.system_code", "")) | summarize count()
+```
+
+### Check delivery
+
+1. Confirm the integration is **Active** in Convex. In Axiom Stream, check the dataset for recent `function_execution` events from the expected deployment.
+2. On staging, use **Run functions > Custom test query** to run the query below. It reads and writes no records.
+3. In Axiom Query, run the production error query against `braket_community_dev` over the last 15 minutes. Remove the count and find the test message.
+4. In Axiom Notifiers, open **Braket production alerts** and select **Send test**. Verify both emails arrive. This checks the email destination separately from the staging query.
+
+```ts
+export default query({
+  handler: async () => {
+    console.error('[ERROR][ops] Axiom staging delivery test');
+    console.warn('[SECURITY:AXIOM_TEST] staging delivery test');
+    return 'Test complete';
+  },
+});
+```
+
+[Convex log streams](https://docs.convex.dev/production/integrations/log-streams) can drop events under load. A silent monitor cannot prove that a payout succeeded.
+
+The direct stream sends console output straight to Axiom. [Better Auth](../../backend/convex/lib/better_auth.ts) routes warnings and errors through the [shared sanitizer](../../shared/log-sanitizer.mjs) before logging them. Other libraries can still write directly to the console. Keep personal data and secrets out of log messages and exception text.
 
 ## Restore frontend error reporting
 

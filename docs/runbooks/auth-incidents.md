@@ -187,7 +187,7 @@ Use this checklist:
 1. Confirm that the request path used `/confirm/email-change?flow=email-change` as the callback URL.
 2. Confirm that the `users` row sets `pendingEmail` during the request.
 3. Confirm that `auth.public.requestEmailChange` queued the verification email instead of returning a validation failure.
-4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no `.convex.site` session cookie is present) can arrive with `flow=email-change` and no `ott`.
+4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no session cookie is present on the deployment's HTTP-actions host) can arrive with `flow=email-change` and no `ott`.
 5. If `flow=email-change` arrives without `ott`, the page waits for auth state to resolve: unauthenticated visitors see neutral pending guidance for both steps, authenticated users with `pendingEmail` set see the "Almost Done" new-inbox prompt, and authenticated users whose `pendingEmail` is already cleared are sent to `/account` without claiming success from the query marker alone.
 6. If the callback succeeds but the UI stays in the pending state, inspect the authenticated user payload and confirm whether `pendingEmail` still remains on the user.
 
@@ -229,7 +229,7 @@ The frontend admits navigations optimistically from the persisted crossDomain cr
 - A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out. Sessions last 60 days, sliding daily on use (`session` config in `backend/convex/lib/better_auth.ts`), so this is only expected for users away longer than that.
 - In E2E/cookie mode the crossDomain plugin is disabled, so none of the optimistic behavior applies; guards always await the settled session.
 
-If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability (`*.convex.site`) rather than the guards.
+If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see [Convex Deployments](./index.md#convex-deployments)) rather than the guards.
 
 ## Complete social signup onboarding
 

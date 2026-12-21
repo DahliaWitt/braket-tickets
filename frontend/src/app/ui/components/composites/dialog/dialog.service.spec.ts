@@ -387,4 +387,49 @@ describe('BraDialogService', () => {
     host?.dispatchEvent(new Event('transitionend'));
     await fixture.whenStable();
   });
+
+  it('restores trigger focus even when setting inert blurs activeElement before the focus trap mounts', async () => {
+    mockFocusableElementGeometry();
+
+    await TestBed.configureTestingModule({
+      imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
+      providers: [BraDialogService],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(DialogServiceHostComponent);
+    await fixture.whenStable();
+
+    const hostRoot = fixture.nativeElement as HTMLElement;
+    const backgroundControl = hostRoot.querySelector<HTMLElement>(
+      '[data-testid="background-control"]',
+    );
+    if (!backgroundControl) {
+      throw new Error('Background control not found');
+    }
+    backgroundControl.focus();
+    expect(document.activeElement).toBe(backgroundControl);
+
+    // Simulate real browser behavior where setting `inert` blurs focused descendants.
+    const originalSetAttribute = hostRoot.setAttribute.bind(hostRoot);
+    vi.spyOn(hostRoot, 'setAttribute').mockImplementation((name, value) => {
+      originalSetAttribute(name, value);
+      if (name === 'inert' && hostRoot.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement).blur();
+      }
+    });
+
+    const dialogRef = fixture.componentInstance.dialogService.create({
+      zTitle: 'Focus restore test',
+      zContent: 'Body',
+      zOkText: 'Confirm',
+    });
+    await fixture.whenStable();
+
+    const host = document.querySelector<HTMLElement>('bra-dialog');
+    dialogRef.close();
+    host?.dispatchEvent(new Event('transitionend'));
+    await fixture.whenStable();
+
+    await expect.poll(() => document.activeElement).toBe(backgroundControl);
+  });
 });

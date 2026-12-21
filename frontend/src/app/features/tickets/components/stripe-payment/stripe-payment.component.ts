@@ -106,7 +106,7 @@ export class StripePaymentComponent implements AfterViewInit {
    */
   readonly resetKey = input<number>(0);
   readonly checkoutSessionFetcher =
-    input.required<() => Promise<EmbeddedCheckoutSession>>();
+    input.required<() => Promise<EmbeddedCheckoutSession | null>>();
   /**
    * Connected account id when the active order is a direct charge on a
    * promoter's Stripe account. Null / undefined for platform-owned
@@ -138,9 +138,13 @@ export class StripePaymentComponent implements AfterViewInit {
   private embeddedCheckout: StripeEmbeddedCheckout | null = null;
   private paymentLock = createClickLock();
   private beforeUnloadHandler: ((e: BeforeUnloadEvent) => void) | null = null;
+  private mountGeneration = 0;
+  private destroyed = false;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.mountGeneration += 1;
       if (this.beforeUnloadHandler) {
         window.removeEventListener(
           'beforeunload',
@@ -150,6 +154,7 @@ export class StripePaymentComponent implements AfterViewInit {
         this.beforeUnloadHandler = null;
       }
       this.embeddedCheckout?.destroy();
+      this.embeddedCheckout = null;
     });
 
     effect(() => {
@@ -161,6 +166,7 @@ export class StripePaymentComponent implements AfterViewInit {
   }
 
   private destroyEmbeddedCheckout(): void {
+    this.mountGeneration += 1;
     if (this.beforeUnloadHandler) {
       window.removeEventListener(
         'beforeunload',
@@ -253,7 +259,11 @@ export class StripePaymentComponent implements AfterViewInit {
     return stripe;
   }
 
-  private async mountEmbeddedCheckout() {
+  private isMountStale(generation: number): boolean {
+    return this.destroyed || generation !== this.mountGeneration;
+  }
+
+  private async mountEmbeddedCheckout(generation: number) {
     if (this.embeddedCheckout) {
       return;
     }
@@ -264,20 +274,33 @@ export class StripePaymentComponent implements AfterViewInit {
     }
 
     const session = await this.checkoutSessionFetcher()();
+    if (!session || this.isMountStale(generation)) {
+      return;
+    }
+
     const sessionConnectedAccountId =
       session.connectedAccountId === undefined
         ? this.connectedAccountId()
         : session.connectedAccountId;
     const stripe = await this.loadStripeForSession(sessionConnectedAccountId);
+    if (this.isMountStale(generation)) {
+      return;
+    }
 
-    this.embeddedCheckout = await stripe.createEmbeddedCheckoutPage({
+    const embeddedCheckout = await stripe.createEmbeddedCheckoutPage({
       fetchClientSecret: () => Promise.resolve(session.clientSecret),
       onComplete: () => {
+        if (this.isMountStale(generation)) return;
         this.processing.set(true);
         this.paymentConfirmed.emit();
       },
     });
+    if (this.isMountStale(generation)) {
+      embeddedCheckout.destroy();
+      return;
+    }
 
+    this.embeddedCheckout = embeddedCheckout;
     this.embeddedCheckout.mount(container.nativeElement);
 
     // Stripe registers a bubble-phase beforeunload listener that shows a dialog when
@@ -314,12 +337,16 @@ export class StripePaymentComponent implements AfterViewInit {
         return;
       }
 
+      const generation = this.mountGeneration;
       this.processing.set(true);
       this.error.set(null);
 
       try {
-        await this.mountEmbeddedCheckout();
+        await this.mountEmbeddedCheckout(generation);
       } catch (error: unknown) {
+        if (this.isMountStale(generation)) {
+          return;
+        }
         logger.error('Embedded checkout failed to start', error);
         const message =
           error instanceof Error
@@ -328,7 +355,7 @@ export class StripePaymentComponent implements AfterViewInit {
         this.error.set(message);
         this.paymentError.emit(message);
       } finally {
-        if (!this.checkoutMounted() || this.isMockMode()) {
+        if (!this.destroyed && (!this.checkoutMounted() || this.isMockMode())) {
           this.processing.set(false);
         }
       }

@@ -19,7 +19,13 @@ describe('EventsService', () => {
       _id: '1',
       title: 'Event 1',
       date: '2023-01-01',
-      price: 100,
+      ticketTiers: [
+        {
+          id: 'regular',
+          name: 'Regular',
+          pricing: {kind: 'fixed', priceCents: 100},
+        },
+      ],
       totalTickets: 100,
       status: 'published',
       _creationTime: 123,
@@ -121,7 +127,12 @@ describe('EventsService', () => {
       const eventData = {
         title: 'Test Event',
         date: '2024-01-01',
-        price: 1000,
+        ticketTiers: [
+          {
+            name: 'Regular',
+            pricing: {kind: 'fixed' as const, priceCents: 1000},
+          },
+        ],
         totalTickets: 50,
         status: 'published' as const,
         visibility: 'public' as const,
@@ -140,16 +151,21 @@ describe('EventsService', () => {
   });
 
   describe('updateWithPoster', () => {
-    it('should include organizerId when provided', async () => {
+    it('sends organizerId and returns the updated event', async () => {
       const eventData = {
         title: 'Updated Event',
         organizerId: 'org-id' as Id<'organizers'>,
       };
 
-      await service.updateWithPoster({
-        id: 'event-id' as Id<'events'>,
-        ...eventData,
-      });
+      const updated = {_id: 'event-id', ticketTiers: []};
+      convexClientMock.mutation.mockResolvedValueOnce(updated);
+
+      await expect(
+        service.updateWithPoster({
+          id: 'event-id' as Id<'events'>,
+          ...eventData,
+        }),
+      ).resolves.toBe(updated);
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
         api.events.management.update,
@@ -174,7 +190,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,
@@ -288,7 +306,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,

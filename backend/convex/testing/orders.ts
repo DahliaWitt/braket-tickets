@@ -3,9 +3,15 @@ import type {Doc, Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {ORDER_HOLD_EXPIRATION_MS} from '../lib/constants';
 import {assertOrderTrustMetadata} from '../lib/orders/trust';
+import {withTicketTierCountDelta} from '../lib/orders/inventory';
+import {
+  deriveLegacyTicketTiers,
+  findEventTicketTier,
+} from '../lib/events/ticket_tiers';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
 import {
   callerTrustSourceValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {eventVisibilityValidator} from '../lib/validators/events';
 import {seedOrderStatusValidator, testingMutation} from './wrappers';
@@ -18,7 +24,7 @@ interface InsertSeedOrderArgs {
   amount: number;
   quantity: number;
   status: 'pending' | 'completed' | 'refunded';
-  tier: 'regular' | 'notaflof' | 'supporter';
+  tier: TicketTierId;
   guestSessionId?: Id<'guest_sessions'>;
   stripePaymentIntentId?: string;
   trustSource: 'direct' | 'shared' | 'open_access';
@@ -68,6 +74,8 @@ export async function insertSeedOrder(
   if (args.guestSessionId && !guestSession) {
     throw new Error(`Guest session ${args.guestSessionId} not found`);
   }
+  // Mirrors `lib/orders/open.ts`, which records the tier's pricing kind.
+  const tierPricingKind = findEventTicketTier(event, args.tier)?.pricing.kind;
   const orderId = await ctx.db.insert('ticket_orders', {
     userId,
     guestSessionId: args.guestSessionId,
@@ -78,6 +86,7 @@ export async function insertSeedOrder(
     kind: 'primary',
     quantity: args.quantity,
     tier: args.tier,
+    ...(tierPricingKind !== undefined ? {tierPricingKind} : {}),
     amountCents: args.amount,
     currency: 'USD',
     state: orderState,
@@ -94,6 +103,9 @@ export async function insertSeedOrder(
     if (inventory && inventory.eventId === args.eventId) {
       await ctx.db.patch('event_inventory', inventory._id, {
         heldCount: inventory.heldCount + args.quantity,
+        tierCounts: withTicketTierCountDelta(inventory, args.tier, {
+          held: args.quantity,
+        }),
       });
     }
   }
@@ -136,7 +148,7 @@ export const seedPayment = testingMutation({
     status: seedOrderStatusValidator,
     stripePaymentIntentId: v.optional(v.string()),
     quantity: v.optional(v.number()),
-    tier: v.optional(tierValidator),
+    tier: v.optional(ticketTierIdValidator),
     guestSessionId: v.optional(v.id('guest_sessions')),
     trustSource: callerTrustSourceValidator,
     trustViaOrganizerId: v.optional(v.id('organizers')),
@@ -308,7 +320,12 @@ export async function seedSandboxPurchaseFixtureImpl(
       description: 'Automated Stripe sandbox purchase fixture event.',
       date: eventDate,
       location: 'Sandbox Fixture Venue',
-      price: eventPrice,
+      ticketTiers: deriveLegacyTicketTiers({price: eventPrice}),
+      price: undefined,
+      slidingScaleEnabled: undefined,
+      slidingScaleMin: undefined,
+      slidingScaleMax: undefined,
+      supporterDefaultPrice: undefined,
       totalTickets,
       status: 'published',
       visibility,
@@ -321,6 +338,7 @@ export async function seedSandboxPurchaseFixtureImpl(
         eventId,
         soldCount: 0,
         heldCount: 0,
+        tierCounts: {},
       });
       await db.patch('events', eventId, {inventoryId});
     }

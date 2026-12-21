@@ -29,15 +29,21 @@ export type EventTicketSalesStatus = 'active' | 'paused' | 'ended' | null;
         <z-icon zType="repeat" />
         <div>
           <span class="font-display tracking-wide"
-            >{{ resaleAvailable() }} Resale Ticket{{
-              resaleAvailable() > 1 ? 's' : ''
+            >{{ resaleAvailable()
+            }}{{ resaleAvailableCapped() ? '+' : '' }} Resale Ticket{{
+              resaleAvailable() > 1 || resaleAvailableCapped() ? 's' : ''
             }}
             Available</span
           >
         </div>
       </div>
     } @else if (isSoldOut()) {
-      <div data-testid="sold-out-banner" class="sold-out-status-stack">
+      <div
+        [attr.data-testid]="
+          salesEnded() ? 'sales-ended-banner' : 'sold-out-banner'
+        "
+        class="sold-out-status-stack"
+      >
         <div
           role="status"
           aria-live="polite"
@@ -46,12 +52,21 @@ export type EventTicketSalesStatus = 'active' | 'paused' | 'ended' | null;
           <div class="flex items-start gap-3">
             <z-icon zType="circle-alert" class="mt-0.5 h-4 w-4 shrink-0" />
             <div class="min-w-0 flex-1">
-              <p class="font-mono text-xs tracking-widest uppercase">
-                Sold Out
-              </p>
-              <p class="mt-1 text-sm leading-relaxed text-foreground/75">
-                No tickets are available right now.
-              </p>
+              @if (salesEnded()) {
+                <p class="font-mono text-xs tracking-widest uppercase">
+                  Sales Ended
+                </p>
+                <p class="mt-1 text-sm leading-relaxed text-foreground/75">
+                  The organizer stopped ticket sales.
+                </p>
+              } @else {
+                <p class="font-mono text-xs tracking-widest uppercase">
+                  Sold Out
+                </p>
+                <p class="mt-1 text-sm leading-relaxed text-foreground/75">
+                  No tickets are available right now.
+                </p>
+              }
             </div>
           </div>
         </div>
@@ -153,8 +168,14 @@ export type EventTicketSalesStatus = 'active' | 'paused' | 'ended' | null;
 export class EventTicketStatusComponent {
   readonly ticketSalesStatus = input.required<EventTicketSalesStatus>();
   readonly isSoldOut = input.required<boolean>();
+  /**
+   * Every tier's sales are stopped. The server reports that as sold out, so
+   * resale can open, but the banner says sales ended.
+   */
+  readonly salesEnded = input(false);
   readonly resaleEnabled = input.required<boolean>();
   readonly resaleAvailable = input.required<number>();
+  readonly resaleAvailableCapped = input(false);
   readonly canSeeResale = input.required<boolean>();
   readonly isSubscribedToResale = input.required<boolean>();
   readonly isSubscribing = input.required<boolean>();
