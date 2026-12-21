@@ -126,6 +126,10 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
   });
+  private readonly pinnedCommunity = computed(() => {
+    const params = this.queryParamMap();
+    return params.get('community') ?? params.get('organizerId');
+  });
   private readonly routeParamMap = toSignal(this.route.paramMap, {
     requireSync: true,
   });
@@ -228,7 +232,10 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     () => this.communityDoc()?.status ?? 'draft',
   );
   readonly tabQueryParams = computed(() => {
-    if (this.hasLoadError()) return null;
+    if (!this.convexAuthReady() || this.hasLoadError()) {
+      const community = this.pinnedCommunity();
+      return community ? {community} : null;
+    }
     const unresolved = this.unresolvedCommunitySlug();
     if (unresolved) return {community: unresolved};
     if (this.isResolvingCommunityParam()) {
@@ -267,7 +274,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     effect(() => {
       const qp = this.queryParamMap();
       const legacyOrgId = qp.get('organizerId');
-      const communityParam = qp.get('community') ?? legacyOrgId;
+      const communityParam = this.pinnedCommunity();
 
       // Invalidate in-flight lookups on auth loss. The next confirmation
       // resolves only the current URL, even if the parameter stayed the same.
@@ -391,7 +398,10 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         previous?.source === sessionUserId ? previous.value[0] : undefined;
       const userId = this.communityCtx.adminUserId();
       if (this.settingsSuspended()) {
-        return current && (!userId || current.userId === userId)
+        if (!current) return [];
+        if (!this.communityCtx.isLoaded()) return [current];
+        return current.userId === userId &&
+          this.communityCtx.communities().includes(current.communityId)
           ? [current]
           : [];
       }

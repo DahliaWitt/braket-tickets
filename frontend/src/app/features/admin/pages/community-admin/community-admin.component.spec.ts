@@ -2678,6 +2678,14 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     await fixture.whenStable();
     pin('latest');
     await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    fixture.componentRef.setInput('tab', 'events');
+    await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
     expect(getAdminBySlugOrId).not.toHaveBeenCalled();
     getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
     convexAuthReady.set(true);
@@ -2714,6 +2722,34 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(getAdminBySlugOrId.mock.calls).toEqual([['same'], ['same']]);
     expect(await harness.getCommunitiesLoadError()).toBeNull();
     expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it('drops the dirty guard on confirmed revocation even when the pinned lookup fails', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      revokeAccess,
+      ctx,
+      harness,
+    } = await setupAuthGate('settings');
+    await (await settings()).setProfileName('Private draft');
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+    pin('test');
+    revokeAccess();
+    getAdminBySlugOrId.mockRejectedValue(new Error('Lookup failed'));
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(ctx.isLoaded()).toBe(true);
+    expect(ctx.communities()).toEqual([]);
+    expect(await harness.getCommunitiesLoadError()).toContain(
+      'UNABLE TO LOAD COMMUNITIES',
+    );
+    expect(fixture.componentInstance.isDirty()).toBe(false);
   });
 
   it.each(['restored', 'revoked'])(
