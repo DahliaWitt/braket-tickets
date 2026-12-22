@@ -156,7 +156,6 @@ export const SocialSigninSuccess: Story = {
       <app-confirmation-state
         icon="check"
         title="You're signed in"
-        description="Taking you to Braket Tickets."
         variant="success"
       >
         <button
