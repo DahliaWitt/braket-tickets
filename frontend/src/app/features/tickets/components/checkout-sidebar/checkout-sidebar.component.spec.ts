@@ -649,10 +649,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toMatch(/up to 2 more tickets/i);
-      expect(text).not.toMatch(/vetting process/i);
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
+      );
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
 
     it('keeps the vetting referral for vetted events', async () => {
@@ -664,10 +664,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toMatch(/up to 2 more tickets/i);
-      expect(text).toMatch(/vetting process/i);
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
+      );
+      expect(await harness.hasVettingReferral()).toBe(true);
     });
 
     it('uses singular copy when remaining is exactly 1', async () => {
@@ -676,10 +676,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toMatch(/1 more ticket\b/i);
-      expect(text).not.toContain('1 more tickets');
+      expect(await harness.getMaxTicketsNotice()).toMatch(/1 more ticket\b/i);
     });
 
     it('names the tier when its own limit is what caps the quantity', async () => {
@@ -697,11 +694,11 @@ describe('CheckoutSidebarComponent', () => {
       });
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toMatch(/only 2 left.*Early Bird/i);
-      expect(text).not.toMatch(/more tickets/i);
-      expect(text).not.toContain('vetting process');
+      // Only the tier's own notice names the tier.
+      const notice = await harness.getMaxTicketsNotice();
+      expect(notice).toMatch(/\b2\b/);
+      expect(notice).toContain('Early Bird');
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
   });
 

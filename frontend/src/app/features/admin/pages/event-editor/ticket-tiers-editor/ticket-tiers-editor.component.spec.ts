@@ -14,11 +14,11 @@ import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/aler
 import {
   CLASSIC_TICKET_TIER_PRESET,
   type TicketTierPreset,
-  type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
   createTicketTierDrafts,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTiersEditorComponent,
@@ -86,7 +86,7 @@ class HostComponent {
     regular: {soldCount: 0, canRemove: true},
     community: {soldCount: 20, canRemove: false},
   });
-  readonly errors = signal<readonly TicketTierValidationError[]>([]);
+  readonly errors = signal<readonly TicketTierDraftError[]>([]);
   readonly hasUnsavedChanges = signal(false);
   readonly presets = signal<readonly TicketTierPreset[]>(PRESETS);
   readonly totalTickets = signal<string | number | null>('100');
@@ -372,7 +372,14 @@ describe('EventTicketTiersEditorComponent', () => {
     });
 
     it('shows its pricing problem', async () => {
-      host.errors.set([{index: 0, field: 'pricing', message: 'Enter a price'}]);
+      host.errors.set([
+        {
+          index: 0,
+          field: 'pricing',
+          code: 'price_blank',
+          message: 'Enter a price',
+        },
+      ]);
       const regular = await harness.getTier(0);
       await regular.setPrice('');
 
@@ -553,6 +560,7 @@ describe('EventTicketTiersEditorComponent', () => {
         {
           index: 1,
           field: 'name',
+          code: 'name_required',
           message: 'Tier name is required',
         },
       ]);
@@ -575,6 +583,7 @@ describe('EventTicketTiersEditorComponent', () => {
         {
           index: 1,
           field: 'name',
+          code: 'name_required',
           message: 'Tier name is required',
         },
       ]);
@@ -600,9 +609,24 @@ describe('EventTicketTiersEditorComponent', () => {
       ]);
       host.saveAttempted.set(true);
       host.errors.set([
-        {index: null, field: 'tiers', message: 'List problem'},
-        {index: 0, field: 'name', message: 'Tier names must be unique'},
-        {index: 2, field: 'pricing', message: 'Enter a price'},
+        {
+          index: null,
+          field: 'tiers',
+          code: 'no_tiers',
+          message: 'List problem',
+        },
+        {
+          index: 0,
+          field: 'name',
+          code: 'duplicate_name',
+          message: 'Tier names must be unique',
+        },
+        {
+          index: 2,
+          field: 'pricing',
+          code: 'price_blank',
+          message: 'Enter a price',
+        },
       ]);
       await fixture.whenStable();
 
@@ -908,7 +932,12 @@ describe('EventTicketTiersEditorComponent', () => {
     await first.setName('Community');
     await first.done();
     host.errors.set([
-      {index: 1, field: 'name', message: 'Tier names must be unique'},
+      {
+        index: 1,
+        field: 'name',
+        code: 'duplicate_name',
+        message: 'Tier names must be unique',
+      },
     ]);
     await fixture.whenStable();
 
