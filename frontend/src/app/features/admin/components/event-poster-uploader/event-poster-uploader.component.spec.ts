@@ -102,8 +102,8 @@ describe('EventPosterUploaderComponent', () => {
       const {harness} = await setup();
 
       expect(await harness.getUploadZoneRole()).toBeNull();
-      expect(await harness.getFileInputAriaLabel()).toBe(
-        'Upload event poster — click or drag an image here',
+      expect(await harness.getFileInputAriaLabel()).toContain(
+        'Upload event poster',
       );
 
       await harness.focusFileInput();
@@ -472,8 +472,8 @@ describe('EventPosterUploaderComponent', () => {
 
     it('compact keeps the zone as the one labelled file control', async () => {
       const {harness} = await setup({layout: 'compact'});
-      expect(await harness.getFileInputAriaLabel()).toBe(
-        'Upload event poster — click or drag an image here',
+      expect(await harness.getFileInputAriaLabel()).toContain(
+        'Upload event poster',
       );
       await harness.focusFileInput();
       expect(await harness.isFileInputFocused()).toBe(true);

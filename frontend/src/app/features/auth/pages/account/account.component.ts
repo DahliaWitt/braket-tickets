@@ -743,7 +743,7 @@ export class AccountComponent {
         newPassword: '',
         confirmPassword: '',
       });
-      toast.success('password updated — log in again');
+      toast.success('password updated. log in again');
       // Do not await logout/navigation here. If routing stalls, keep UI responsive.
       void this.auth.logout();
     } catch (err: unknown) {

@@ -368,11 +368,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
-  async getVettingRequiredText(): Promise<string | null> {
-    const el = await this._vettingRequired();
-    return el ? (await el.text()).trim() : null;
-  }
-
   async hasApplyForVettingLink(): Promise<boolean> {
     const link = await this._applyForVetting();
     return link !== null;
@@ -423,11 +418,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isPaymentSetupIncomplete(): Promise<boolean> {
     const el = await this._paymentIncomplete();
     return el !== null;
-  }
-
-  async getPaymentSetupIncompleteText(): Promise<string | null> {
-    const el = await this._paymentIncomplete();
-    return el ? (await el.text()).trim() : null;
   }
 
   async canChooseFreeAmount(): Promise<boolean> {

@@ -117,10 +117,10 @@ interface TicketResaleInfo {
             <h2
               class="mb-4 font-display text-2xl font-bold tracking-tight text-destructive-text uppercase md:text-3xl"
             >
-              hit a snag
+              couldn't load your tickets
             </h2>
             <p class="mb-8 font-sans text-lg text-muted-foreground">
-              couldn't load your tickets — try again later
+              try again in a bit
             </p>
             <a
               routerLink="/"

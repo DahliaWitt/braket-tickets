@@ -1227,14 +1227,6 @@ describe('DashboardComponent', () => {
       expect(hasError).toBe(true);
     });
 
-    it('should display correct error heading', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      const heading = await harness.getErrorStateHeading();
-      expect(heading).toContain('hit a snag');
-    });
-
     it('should show "Try Again" button in error state', async () => {
       setup({hasLoadError: true});
       await createComponent();

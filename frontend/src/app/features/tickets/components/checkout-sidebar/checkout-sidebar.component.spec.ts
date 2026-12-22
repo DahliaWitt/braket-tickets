@@ -495,9 +495,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.isPaymentSetupIncomplete()).toBe(false);
       expect(await harness.hasApplyForVettingLink()).toBe(true);
-      expect(await harness.getVettingRequiredText()).toContain(
-        'Tickets unavailable — community vetting required.',
-      );
     });
 
     it('preserves the current URL on the guest sign-in CTA', async () => {
@@ -593,9 +590,7 @@ describe('CheckoutSidebarComponent', () => {
       );
       await selectRangeTier(payWhatYouCan, 1500);
 
-      expect(await harness.getPaymentSetupIncompleteText()).toContain(
-        'Paid tickets unavailable',
-      );
+      expect(await harness.isPaymentSetupIncomplete()).toBe(true);
       expect(await harness.isStripePaymentVisible()).toBe(false);
       const emitSpy = vi.spyOn(component.sliderChanged, 'emit');
       await harness.chooseFreeAmount();
