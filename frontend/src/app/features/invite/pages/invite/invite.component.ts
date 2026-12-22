@@ -93,7 +93,7 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
                 for this community.
               }
               <span class="font-bold text-foreground"
-                >Only share it with people you'd vouch for.</span
+                >Only share with trusted comrades.</span
               >
             </p>
             <p class="mono-label text-2xs text-muted-foreground">
