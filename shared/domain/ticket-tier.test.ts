@@ -21,6 +21,7 @@ import {
   validateTicketTierPricing,
   validateTicketTiers,
   type TicketTierInput,
+  type TicketTierPricing,
 } from './ticket-tier';
 
 const fixed = (priceCents: number, name = 'General'): TicketTierInput => ({
@@ -451,6 +452,23 @@ describe('ticket price cap', () => {
     expect(
       validateTicketTierPricing({kind: 'range', minCents: cap}),
     ).toBeNull();
+  });
+
+  it.each<[TicketTierPricing, string | null]>([
+    [{kind: 'fixed', priceCents: 0}, null],
+    [{kind: 'fixed', priceCents: 50}, null],
+    [{kind: 'fixed', priceCents: 49}, 'Price must be $0 or at least $0.50'],
+    [{kind: 'range', minCents: 1}, 'Minimum must be $0 or at least $0.50'],
+    [
+      {kind: 'range', minCents: 0, maxCents: 49},
+      'Maximum must be at least $0.50',
+    ],
+    [
+      {kind: 'range', minCents: 0, defaultCents: 49},
+      'Default must be $0 or at least $0.50',
+    ],
+  ])('requires paid amounts a card can be charged: %o', (pricing, message) => {
+    expect(validateTicketTierPricing(pricing)).toBe(message);
   });
 
   it('rejects each pricing amount above the cap', () => {
