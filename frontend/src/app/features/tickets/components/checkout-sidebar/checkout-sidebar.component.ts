@@ -242,14 +242,18 @@ export class CheckoutSidebarComponent {
     if (limitingTier) {
       return `Only ${remaining} left in the ${limitingTier.name} tier.`;
     }
-    const base =
-      remaining === 1
-        ? `You can buy 1 more ticket for this event.`
-        : `You can buy up to ${remaining} more tickets for this event.`;
-    return this.event().visibility === EVENT_VISIBILITY.PUBLIC
-      ? base
-      : `${base} Have your friends complete the vetting process.`;
+    return remaining === 1
+      ? `You can buy 1 more ticket for this event.`
+      : `You can buy up to ${remaining} more tickets for this event.`;
   });
+
+  /** Past the per-person maximum, friends can buy; a non-public event needs them vetted. */
+  protected readonly showVettingReferral = computed(
+    () =>
+      this.maxTickets() > 0 &&
+      this.maxTicketsLimitingTier() === null &&
+      this.event().visibility !== EVENT_VISIBILITY.PUBLIC,
+  );
 
   /**
    * The event's tiers in display order, with what the list needs to render.

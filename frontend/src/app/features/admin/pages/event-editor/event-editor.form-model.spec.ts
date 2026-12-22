@@ -370,14 +370,16 @@ describe('ticket tier drafts', () => {
     });
 
     it.each([
-      ['', 'Enter a price'],
-      ['-1', expect.stringMatching(/negative/i) as string],
-      ['20.505', expect.stringMatching(/dollar amount/i) as string],
-    ])('reports fixed price %j as a pricing error', (price, message) => {
-      expect(resolveTicketTierDrafts([draft({name: 'A', price})])).toEqual({
+      ['', 'price_blank'],
+      ['-1', 'price_negative'],
+      ['20.505', 'price_unreadable'],
+    ])('reports fixed price %j as a pricing error', (price, code) => {
+      expect(
+        resolveTicketTierDrafts([draft({name: 'A', price})]),
+      ).toMatchObject({
         valid: false,
-        error: {index: 0, field: 'pricing', message},
-        errors: [{index: 0, field: 'pricing', message}],
+        error: {index: 0, field: 'pricing', code},
+        errors: [{index: 0, field: 'pricing', code}],
       });
     });
 
@@ -386,10 +388,10 @@ describe('ticket tier drafts', () => {
         resolveTicketTierDrafts([
           draft({name: 'A', pricingKind: 'range', minPrice: ''}),
         ]),
-      ).toEqual({
+      ).toMatchObject({
         valid: false,
-        error: {index: 0, field: 'pricing', message: 'Enter a minimum'},
-        errors: [{index: 0, field: 'pricing', message: 'Enter a minimum'}],
+        error: {index: 0, field: 'pricing', code: 'min_blank'},
+        errors: [{index: 0, field: 'pricing', code: 'min_blank'}],
       });
       expect(
         resolveTicketTierDrafts([
@@ -400,18 +402,18 @@ describe('ticket tier drafts', () => {
             maxPrice: 'abc',
           }),
         ]),
-      ).toEqual({
+      ).toMatchObject({
         valid: false,
         error: {
           index: 0,
           field: 'pricing',
-          message: expect.stringMatching(/dollar amount/i) as string,
+          code: 'max_unreadable',
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: expect.stringMatching(/dollar amount/i) as string,
+            code: 'max_unreadable',
           },
         ],
       });
@@ -438,47 +440,47 @@ describe('ticket tier drafts', () => {
         valid: true,
         tiers: [{pricing: {defaultCents: 2500}}],
       });
-      expect(range('5')).toEqual({
+      expect(range('5')).toMatchObject({
         valid: false,
         error: {
           index: 0,
           field: 'pricing',
-          message: expect.stringMatching(/at least the minimum/i) as string,
+          code: 'default_below_min',
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: expect.stringMatching(/at least the minimum/i) as string,
+            code: 'default_below_min',
           },
         ],
       });
-      expect(range('abc')).toEqual({
+      expect(range('abc')).toMatchObject({
         valid: false,
         error: {
           index: 0,
           field: 'pricing',
-          message: expect.stringMatching(/dollar amount/i) as string,
+          code: 'default_unreadable',
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: expect.stringMatching(/dollar amount/i) as string,
+            code: 'default_unreadable',
           },
         ],
       });
     });
 
     it('rejects non-numeric limits and defers numeric ones to the shared rules', () => {
-      const message = expect.stringMatching(/limit.*whole number/i) as string;
+      const code = 'limit_invalid';
       for (const limit of ['ten', '2.5', '0', '1e2']) {
         expect(
           resolveTicketTierDrafts([draft({name: 'A', price: '1', limit})]),
-        ).toEqual({
+        ).toMatchObject({
           valid: false,
-          error: {index: 0, field: 'limit', message},
-          errors: [{index: 0, field: 'limit', message}],
+          error: {index: 0, field: 'limit', code},
+          errors: [{index: 0, field: 'limit', code}],
         });
       }
     });
@@ -510,46 +512,46 @@ describe('ticket tier drafts', () => {
         draft({name: 'C', price: '1', limit: 'y'}),
         draft({name: 'a', price: '1'}),
       ]);
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         valid: false,
         error: {
           index: 1,
           field: 'name',
-          message: expect.stringMatching(/name is required/i) as string,
+          code: 'name_required',
         },
         errors: [
           {
             index: 1,
             field: 'name',
-            message: expect.stringMatching(/name is required/i) as string,
+            code: 'name_required',
           },
           {
             index: 2,
             field: 'limit',
-            message: expect.stringMatching(/limit.*whole number/i) as string,
+            code: 'limit_invalid',
           },
           {
             index: 3,
             field: 'name',
-            message: expect.stringMatching(/must be unique/i) as string,
+            code: 'duplicate_name',
           },
         ],
       });
     });
 
     it('reports list-level problems with no index', () => {
-      expect(resolveTicketTierDrafts([])).toEqual({
+      expect(resolveTicketTierDrafts([])).toMatchObject({
         valid: false,
         error: {
           index: null,
           field: 'tiers',
-          message: expect.stringMatching(/at least one/i) as string,
+          code: 'no_tiers',
         },
         errors: [
           {
             index: null,
             field: 'tiers',
-            message: expect.stringMatching(/at least one/i) as string,
+            code: 'no_tiers',
           },
         ],
       });
@@ -683,9 +685,9 @@ describe('ticket tier drafts', () => {
     });
 
     it('checks amounts in the order the form shows them', () => {
-      expect(ticketTierPricingProblem(range('10', 'x', 'y'))).toEqual({
+      expect(ticketTierPricingProblem(range('10', 'x', 'y'))).toMatchObject({
         field: 'default',
-        message: expect.stringMatching(/dollar amount/i) as string,
+        code: 'default_unreadable',
         incomplete: false,
       });
     });

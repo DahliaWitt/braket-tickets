@@ -190,6 +190,7 @@
               </div>
             } @else if (isAtMaxTickets()) {
               <div
+                data-testid="checkout-max-tickets-notice"
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >
                 <span
@@ -197,6 +198,11 @@
                   >Notice:</span
                 >
                 {{ maxTicketsNotice() }}
+                @if (showVettingReferral()) {
+                  <span data-testid="checkout-vetting-referral"
+                    >Have your friends complete the vetting process.</span
+                  >
+                }
               </div>
             }
 
