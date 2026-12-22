@@ -11,7 +11,7 @@ access: public
 
 ## Create your account
 
-Head to the login page and sign up with your email, or connect with Google or Discord. Google and Discord skip the email verification step, so you're in right away. Email signup sends a verification link to your inbox first.
+Head to the login page and sign up with your email, or connect with Google or Discord. Google and Discord skip the email verification step — you're in right away. Email signup sends a verification link to your inbox first.
 
 You can update your display name, email, password, or linked accounts later from [Account Settings](./your-account.md).
 
@@ -33,7 +33,7 @@ To apply:
 
 You can check your status from your dashboard anytime. If you're approved, you get access to that community's private events. If you're rejected, the admins can include a reason.
 
-Some communities also share vetting through trust links. If you're already vetted in one community, a linked community might accept you automatically. More on that in the [Vetting](./vetting.md) guide.
+Some communities also share vetting through trust links — if you're already vetted in one community, a linked community might accept you automatically. More on that in the [Vetting](./vetting.md) guide.
 
 ## Buy tickets
 

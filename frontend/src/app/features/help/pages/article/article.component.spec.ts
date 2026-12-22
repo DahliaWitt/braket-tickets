@@ -324,6 +324,16 @@ describe('ArticleComponent — markdown fetch error', () => {
     TestBed.resetTestingModule();
   });
 
+  it('error state contains error heading', async () => {
+    await setupWithError('users', 'getting-started', false);
+    const errorEl = fixture.debugElement.query(
+      By.css('[data-testid="article-error-state"]'),
+    );
+    expect((errorEl.nativeElement as HTMLElement).textContent).toContain(
+      'hit a snag',
+    );
+  });
+
   it('error state contains link back to help center', async () => {
     await setupWithError('users', 'getting-started', false);
     const backLink = fixture.debugElement.query(

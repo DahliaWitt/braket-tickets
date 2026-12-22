@@ -636,7 +636,7 @@ export class ImportSurfaceComponent {
       case 'no-name-column':
         return 'we need a name column. map one before continuing';
       case 'duplicate-headers':
-        return 'some column names repeat. map them by hand to continue';
+        return 'some column names repeat — map them by hand to continue';
     }
   }
 

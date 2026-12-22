@@ -9,7 +9,7 @@ access: public
 
 # Vetting applications
 
-The admin side of vetting: reviewing incoming applications and making decisions. For what applicants see on their end, see [Vetting](../users/vetting.md).
+The admin side of vetting — reviewing incoming applications and making decisions. For what applicants see on their end, see [Vetting](../users/vetting.md).
 
 ## Pending Apps tab
 
@@ -17,12 +17,12 @@ When someone applies to join your community, their application shows up in the *
 
 Read through the answers, then make a call:
 
-- **Approve**: the applicant becomes a vetted member and can access your community's private events.
-- **Deny**: the applicant is rejected. You can (and should) include a reason so they understand why.
+- **Approve** — the applicant becomes a vetted member and can access your community's private events.
+- **Deny** — the applicant is rejected. You can (and should) include a reason so they understand why.
 
 ## Denial reasons
 
-When you deny someone, you can include a reason. The applicant sees it on their dashboard and in their notification email. A clear, honest reason is better than silence. It lets people know where they stand and whether reapplying makes sense.
+When you deny someone, you can include a reason. The applicant sees it on their dashboard and in their notification email. A clear, honest reason is better than silence — it lets people know where they stand and whether reapplying makes sense.
 
 ## App History tab
 

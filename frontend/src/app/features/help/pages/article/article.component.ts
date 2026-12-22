@@ -72,10 +72,10 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
         <h2
           class="mb-4 font-display text-2xl font-bold tracking-tight text-destructive-text uppercase md:text-3xl"
         >
-          couldn't load this article
+          hit a snag
         </h2>
         <p class="mb-8 font-sans text-lg text-muted-foreground">
-          try again in a bit
+          couldn't load this article — try again later
         </p>
         <a
           routerLink="/help"

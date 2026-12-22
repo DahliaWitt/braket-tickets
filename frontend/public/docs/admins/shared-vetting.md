@@ -13,7 +13,7 @@ Shared vetting lets communities trust each other's vetting decisions. If your co
 
 ## Why use it
 
-The underground music scene is full of overlapping communities. Someone vetted into one collective is probably fine in a sister collective too. Shared vetting saves everyone the time of re-answering the same kinds of questions while still giving you control over which communities you trust.
+The underground music scene is full of overlapping communities. Someone vetted into one collective is probably fine in a sister collective too. Shared vetting saves everyone the time of re-answering the same kinds of questions — while still giving you control over which communities you trust.
 
 ## How trust links work
 
@@ -36,6 +36,6 @@ Removing a trust link stops future auto-approvals. People who were already auto-
 
 Applicants don't see trust links directly. They just apply normally, and if they happen to be vetted in a trusted community, the approval happens instantly. From their perspective, the admin just reviewed their application really fast.
 
-Trust links are about vetting decisions, not membership, but approving someone through shared vetting makes them a full member of your community. Worth reviewing your links occasionally, too. Communities change, and a link you set up a year ago might not reflect your current standards.
+Trust links are about vetting decisions, not membership — approving someone through shared vetting makes them a full member of your community. Worth reviewing your links occasionally, too. Communities change, and a link you set up a year ago might not reflect your current standards.
 
 Auto-approved applications still show up in App History, so you can always see who came in through shared vetting.
