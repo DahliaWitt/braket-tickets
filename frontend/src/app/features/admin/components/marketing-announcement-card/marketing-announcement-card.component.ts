@@ -489,19 +489,15 @@ export class MarketingAnnouncementCardComponent {
   });
 
   readonly recipientCountError = computed(() => {
-    const error = this.queries.errors().recipientCount;
-    if (!error) return null;
-    return error instanceof Error && error.message
-      ? `couldn't load marketing audience: ${error.message}`
-      : "couldn't load marketing audience";
+    return this.queries.errors().recipientCount
+      ? "couldn't load the marketing audience. refresh to try again"
+      : null;
   });
 
   readonly statusError = computed(() => {
-    const error = this.queries.errors().announcementStatus;
-    if (!error) return null;
-    return error instanceof Error && error.message
-      ? `couldn't load announcement status: ${error.message}`
-      : "couldn't load announcement status";
+    return this.queries.errors().announcementStatus
+      ? "couldn't load the announcement status. refresh to try again"
+      : null;
   });
 
   readonly hasResolvedAnnouncementStatus = computed(

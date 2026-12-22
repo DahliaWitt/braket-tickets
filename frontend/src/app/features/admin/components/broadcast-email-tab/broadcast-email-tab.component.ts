@@ -164,12 +164,9 @@ export class BroadcastEmailTabComponent {
     () => this.broadcastAudience()?.importedUnreachableCount ?? 0,
   );
   readonly broadcastAudienceError = computed(() => {
-    const error = this.queries.errors().audience;
-    if (!error) return null;
-    const message = extractErrorMessage(error);
-    return message
-      ? `couldn't load audience: ${message}`
-      : "couldn't load audience";
+    return this.queries.errors().audience
+      ? "couldn't load the audience. refresh to try again"
+      : null;
   });
 
   readonly broadcastHistory = computed(
@@ -179,12 +176,9 @@ export class BroadcastEmailTabComponent {
     () => this.queries.statuses().history === 'pending',
   );
   readonly broadcastHistoryError = computed(() => {
-    const error = this.queries.errors().history;
-    if (!error) return null;
-    const message = extractErrorMessage(error);
-    return message
-      ? `couldn't load broadcast history: ${message}`
-      : "couldn't load broadcast history";
+    return this.queries.errors().history
+      ? "couldn't load your send history. refresh to try again"
+      : null;
   });
 
   readonly broadcastSubjectLength = computed(

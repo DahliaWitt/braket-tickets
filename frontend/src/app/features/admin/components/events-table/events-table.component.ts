@@ -362,7 +362,7 @@ export class AdminEventsTableComponent {
   /** A failed query also yields no rows, so say so instead of "no events yet". */
   protected readonly emptyStateTitle = computed(() =>
     this.eventsQuery.error()
-      ? "couldn't load events. try again later"
+      ? "couldn't load events. refresh to try again"
       : 'no events yet. go make some noise',
   );
 

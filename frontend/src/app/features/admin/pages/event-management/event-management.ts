@@ -408,7 +408,7 @@ export class EventManagement {
     }
 
     if (resourceErrors.some((error) => error != null)) {
-      return "couldn't load event data. try refreshing";
+      return "couldn't load this event. refresh to try again";
     }
 
     return null;

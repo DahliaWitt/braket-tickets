@@ -689,7 +689,7 @@ describe('EventManagement', () => {
       'Event management tickets exceed the supported limit of 10000 records. Admin metrics would be incomplete, so loading has been blocked.',
     );
     expect(errorAlertText).toContain('10000');
-    expect(errorAlertText).not.toContain("couldn't load event data");
+    expect(errorAlertText).not.toContain("couldn't load this event");
   });
 
   it('should tell a signed-in user without manage access that they lack access', async () => {
@@ -704,7 +704,7 @@ describe('EventManagement', () => {
     expect(errorAlertText).toContain(
       "you don't have access to manage this event",
     );
-    expect(errorAlertText).not.toContain('try refreshing');
+    expect(errorAlertText).not.toContain('refresh to try again');
   });
 
   it('links each section to its panel and opens only Analytics by default', async () => {
@@ -897,7 +897,7 @@ describe('EventManagement', () => {
     await errorFixture.whenStable();
 
     expect(await errorHarness.getReminderAudienceErrorText()).toContain(
-      "couldn't load reminder audience",
+      'reminder audience',
     );
     expect(await errorHarness.isReminderSendDisabled()).toBe(true);
   });
