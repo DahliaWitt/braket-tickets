@@ -35,6 +35,11 @@ export class DashboardComponentHarness extends ComponentHarness {
     return !!el;
   }
 
+  /** Whether the "no events" message shows in place of the events section. */
+  async hasEventsEmptyState(): Promise<boolean> {
+    return (await this.countByTestId('dashboard-events-empty')) > 0;
+  }
+
   /** Get the number of aspect-ratio poster frames in the events section. */
   async getPosterFrameCount(): Promise<number> {
     return this.countByTestId('dashboard-poster-frame');

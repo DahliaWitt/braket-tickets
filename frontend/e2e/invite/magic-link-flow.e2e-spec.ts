@@ -122,7 +122,7 @@ test.describe('Magic Link Invite Flow', () => {
     // Navigate to the invite page as authenticated user
     await page.goto(`/invite/${token}`);
 
-    // Should show "verifying access" briefly then transition to success
+    // Should show "checking your invite" briefly then transition to success
     await expect(page.getByTestId('invite-success')).toBeVisible({
       timeout: 15000,
     });

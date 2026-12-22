@@ -133,13 +133,13 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
               zType="loader-circle"
               class="h-8 w-8 animate-spin text-primary"
             />
-            <span class="sr-only">Verifying access...</span>
+            <span class="sr-only">checking your invite...</span>
           </div>
           <p
             class="mono-label text-xs text-muted-foreground"
             aria-hidden="true"
           >
-            verifying access
+            checking your invite
           </p>
         </div>
       }

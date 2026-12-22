@@ -1660,8 +1660,7 @@ describe('EventDetailsComponent', () => {
           expect(await checkout.isTierSelected('regular')).toBe(true);
           expect(await checkout.isStripePayButtonVisible()).toBe(true);
           const text = await checkout.getHostText();
-          expect(text).not.toMatch(/tickets confirmed/i);
-          expect(text).not.toMatch(/payment went through/i);
+          expect(text).not.toContain('your tickets are ready');
         });
 
         it('does not show its failure in the new checkout', async () => {
@@ -1929,7 +1928,7 @@ describe('EventDetailsComponent', () => {
         // Completing the mock payment still confirms a paid order.
         await checkout.clickStripePayButton();
         await fixture.whenStable();
-        expect(await checkout.getHostText()).toMatch(/payment went through/i);
+        expect(await checkout.getHostText()).toContain('payment went through');
         expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
       });
 
@@ -1982,7 +1981,9 @@ describe('EventDetailsComponent', () => {
         });
         expect(await checkout.isTierSoldOut('regular')).toBe(false);
         expect(await checkout.isTierSelected('regular')).toBe(true);
-        expect(await checkout.getHostText()).toMatch(/only 2 left.*Regular/i);
+        const notice = await checkout.getMaxTicketsNotice();
+        expect(notice).toMatch(/\b2\b/);
+        expect(notice).toContain('Regular');
         expect(await checkout.getTotalText()).toBe('$20.00');
 
         await pushTiers(stopTier('regular'));
@@ -2066,8 +2067,8 @@ describe('EventDetailsComponent', () => {
           'tier_doors',
         );
         const text = await checkout.getHostText();
-        expect(text).toMatch(/tickets confirmed/i);
-        expect(text).not.toMatch(/payment went through/i);
+        expect(text).toContain('your tickets are ready');
+        expect(text).not.toContain('payment went through');
       });
     });
   });

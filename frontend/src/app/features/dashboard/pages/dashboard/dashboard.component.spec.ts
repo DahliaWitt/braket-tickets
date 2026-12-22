@@ -1366,8 +1366,7 @@ describe('DashboardComponent', () => {
       setup({approvals: mockApprovals, events: []});
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.textContent).toMatch(/nothing on the calendar/i);
+      expect(await harness.hasEventsEmptyState()).toBe(true);
     });
 
     it('should NOT show empty message when vetted user has exactly one accessible event', async () => {
@@ -1378,9 +1377,8 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
       expect(await harness.hasEventsSection()).toBe(true);
-      expect(el.textContent).not.toMatch(/nothing on the calendar/i);
+      expect(await harness.hasEventsEmptyState()).toBe(false);
     });
 
     it('should show empty message when events exist but none are accessible', async () => {
@@ -1391,8 +1389,7 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.textContent).toMatch(/nothing on the calendar/i);
+      expect(await harness.hasEventsEmptyState()).toBe(true);
     });
   });
 });

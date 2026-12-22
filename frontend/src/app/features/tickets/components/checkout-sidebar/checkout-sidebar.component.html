@@ -190,6 +190,7 @@
               </div>
             } @else if (isAtMaxTickets()) {
               <div
+                data-testid="checkout-max-tickets-notice"
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >
                 <span
@@ -197,6 +198,11 @@
                   >Notice:</span
                 >
                 {{ maxTicketsNotice() }}
+                @if (showVettingReferral()) {
+                  <span data-testid="checkout-vetting-referral"
+                    >Have your friends complete the vetting process.</span
+                  >
+                }
               </div>
             }
 
@@ -489,7 +495,7 @@
         <p
           class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
         >
-          Processing Transaction...<br />
+          processing your payment...<br />
           <span
             class="mt-2 block text-2xs text-muted-foreground normal-case opacity-70"
             >Please do not refresh the page</span
@@ -509,7 +515,8 @@
           <h3
             class="font-display text-2xl tracking-tight text-success uppercase"
           >
-            tickets confirmed
+            see you there
+            <span class="normal-case" aria-hidden="true">\o/</span>
           </h3>
           @if (isGuest()) {
             <p
@@ -523,8 +530,8 @@
             >
               {{
                 totalAmount() === 0
-                  ? 'you can find them in my tickets'
-                  : 'your payment went through. you can find them in my tickets'
+                  ? 'your tickets are ready'
+                  : 'payment went through. your tickets are ready'
               }}
             </p>
           }
