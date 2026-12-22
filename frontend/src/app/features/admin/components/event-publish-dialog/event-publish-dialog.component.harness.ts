@@ -112,6 +112,7 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
       );
     await input.setInputValue(time);
     await input.dispatchEvent('input');
+    await input.blur();
   }
 
   async getRecipientCount(): Promise<number | null> {
