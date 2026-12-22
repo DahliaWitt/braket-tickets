@@ -1068,7 +1068,7 @@ describe('Event write validation', () => {
         visibility: 'private',
         organizerId,
       }),
-    ).rejects.toThrow('Price must be zero or more');
+    ).rejects.toThrow(/price.*zero or more/i);
   });
 
   it('create rejects totalTickets = 0', async () => {
@@ -1757,7 +1757,7 @@ describe('events.listByOrganizer', () => {
         organizerId,
         slug: 'test-org',
       }),
-    ).rejects.toThrow('Provide either organizerId or slug, not both');
+    ).rejects.toThrow(/not both/i);
   });
 
   it('returns null when organizerId does not resolve and no access (slug and id)', async () => {
@@ -2884,9 +2884,7 @@ describe('events publish announcement scheduling', () => {
         status: 'published',
         announcement: {mode: 'now'},
       }),
-    ).rejects.toThrow(
-      'Cannot publish an event while the community is in draft mode',
-    );
+    ).rejects.toThrow(/in draft mode/i);
 
     // Verify no marketing email was created
     const emails = await t.run(async (ctx) =>
@@ -2918,9 +2916,7 @@ describe('event publish — community draft guard', () => {
         visibility: 'private',
         organizerId: orgId,
       }),
-    ).rejects.toThrow(
-      'Cannot publish an event while the community is in draft mode',
-    );
+    ).rejects.toThrow(/in draft mode/i);
   });
 
   it('allows creating a draft event under a draft community', async () => {

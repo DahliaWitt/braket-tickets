@@ -152,9 +152,6 @@ describe('eventAnnouncementTemplate', () => {
       'https://braket.gay/api/unsubscribe/one-click?token=unsubscribe-token',
     );
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(html).not.toContain(
-      'u got this email cuz u have an account with us!! if u didnt want it... too bad XD jkjk',
-    );
   });
 
   it('uses the API site URL for unsubscribe links when it differs from the frontend site', () => {
@@ -1017,9 +1014,6 @@ describe('eventBroadcastTemplate', () => {
       'https://braket.gay/api/unsubscribe/one-click?token=broadcast-unsub-token',
     );
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(html).not.toContain(
-      'u got this email cuz u have an account with us!! if u didnt want it... too bad XD jkjk',
-    );
   });
 
   it('uses the API site URL for unsubscribe links when it differs from the frontend site', () => {

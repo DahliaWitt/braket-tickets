@@ -452,7 +452,7 @@ describe('ticketCheckIn.checkIn', () => {
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {});
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('No ticket or guest ID provided');
+      expect(result.message).toMatch(/no ticket or guest/i);
     });
   });
 

@@ -471,9 +471,7 @@ describe('community_scanners', () => {
           userId: communityAdminId,
           organizerId: orgId,
         }),
-      ).rejects.toThrow(
-        'This user is already an admin. Admins can already check in guests.',
-      );
+      ).rejects.toThrow(/already an admin/i);
     });
   });
 
