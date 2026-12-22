@@ -40,6 +40,198 @@ async function seedEvent(
   });
 }
 
+/** A paid order with one valid ticket per seat, on an event with a 10% resale fee. */
+async function seedPaidOrder(
+  t: ReturnType<typeof convexTest>,
+  args: {amount: number; quantity: number},
+) {
+  const sellerId = await seedUser(t, 'order-owner@example.com');
+  const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
+    name: 'Ticket Share Org',
+    isPlatformOrganizer: true,
+  });
+  const eventId = await t.mutation(api.testing.events.seedEvent, {
+    title: 'Ticket Share Event',
+    date: '2030-08-01',
+    price: 2500,
+    // Oversold, so resale checkout stays open after refunds free seats.
+    totalTickets: 1,
+    visibility: 'public',
+    resaleEnabled: true,
+    resaleFeePct: 10,
+    organizerId,
+  });
+  const orderId = await t.mutation(api.testing.orders.seedPayment, {
+    userId: sellerId,
+    eventId,
+    amount: args.amount,
+    quantity: args.quantity,
+    status: 'completed',
+    stripePaymentIntentId: 'pi_ticket_share',
+    trustSource: 'open_access',
+  });
+  const ticketIds: Id<'tickets'>[] = [];
+  for (let i = 0; i < args.quantity; i += 1) {
+    ticketIds.push(
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId: sellerId,
+        eventId,
+        orderId,
+        status: 'valid',
+        tier: 'regular',
+      }),
+    );
+  }
+  const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+    name: 'Admin',
+    email: 'admin@example.com',
+    isRootAdmin: true,
+  });
+  const buyerId = await seedUser(t, 'resale-buyer@example.com');
+
+  /** Sells the ticket on resale. The seller's payout stays queued. */
+  const resell = async (ticketId: Id<'tickets'>) => {
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId,
+      eventId,
+      sellerId,
+      status: 'listed',
+    });
+    const {orderId: resaleOrderId} = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: resaleOrderId,
+      stripePaymentIntentId: 'pi_ticket_share_resale',
+      stripeChargeId: 'ch_ticket_share_resale',
+      note: 'resale_test',
+    });
+    return listingId;
+  };
+
+  /** Records the queued payout as paid and returns what the seller got. */
+  const payOutSeller = async (listingId: Id<'resale_listings'>) =>
+    await t.run(async (ctx) => {
+      const listing = (await ctx.db.get('resale_listings', listingId))!;
+      await handleSellerRefundCompletionState(ctx, {
+        context: {
+          sellerOrderId: orderId,
+          listingId,
+          eventId,
+          refundAmountCents: listing.sellerRefundAmountCents!,
+          lostProcessingFeeCents: listing.lostProcessingFeeCents!,
+          idempotencyKey: 'ticket-share-payout',
+          retryCount: 0,
+        },
+        result: {
+          kind: 'success',
+          returnValue: {stripeRefundId: 're_ticket_share_payout'},
+        },
+      });
+      return {
+        paid: listing.sellerRefundAmountCents!,
+        feeKept: listing.resaleFeeCents!,
+      };
+    });
+
+  return {
+    orderId,
+    ticketIds,
+    asAdmin: t.withIdentity({subject: adminId}),
+    resell,
+    payOutSeller,
+  };
+}
+
+describe('refunds on an order with a resold ticket', () => {
+  it('keeps the resale fee when the other ticket is refunded', async () => {
+    const t = convexTest();
+    const {ticketIds, asAdmin, resell, payOutSeller} = await seedPaidOrder(t, {
+      amount: 5_000,
+      quantity: 2,
+    });
+    const payout = await payOutSeller(await resell(ticketIds[0]!));
+    expect(payout).toEqual({paid: 2_250, feeKept: 250});
+
+    const refund = await asAdmin.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketIds[1]!,
+    });
+    expect(refund.refundedAmount).toBe(2_500);
+  });
+
+  it('refunds one ticket, not the whole order, while the seller payout is pending', async () => {
+    const t = convexTest();
+    const {ticketIds, asAdmin, resell} = await seedPaidOrder(t, {
+      amount: 5_000,
+      quantity: 2,
+    });
+    await resell(ticketIds[0]!);
+
+    const refund = await asAdmin.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketIds[1]!,
+    });
+    expect(refund.refundedAmount).toBe(2_500);
+  });
+
+  // $100.00 leaves a cent over after three equal shares, $100.01 leaves two.
+  it.each([10_000, 10_001])(
+    'returns exactly %i cents, less the fee, in every refund order',
+    async (amount) => {
+      const orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+      ];
+      for (const order of orders) {
+        for (const resoldStep of [0, 1, 2]) {
+          const t = convexTest();
+          const {ticketIds, asAdmin, resell, payOutSeller} =
+            await seedPaidOrder(t, {amount, quantity: 3});
+          let total = 0;
+          for (const [step, index] of order.entries()) {
+            const ticketId = ticketIds[index]!;
+            if (step === resoldStep) {
+              const {paid, feeKept} = await payOutSeller(
+                await resell(ticketId),
+              );
+              total += paid + feeKept;
+            } else {
+              const refund = await asAdmin.action(
+                api.payments.refunds.refundTicket,
+                {ticketId},
+              );
+              total += refund.refundedAmount;
+            }
+          }
+          expect(total, `order ${order.join()}, resale ${resoldStep}`).toBe(
+            amount,
+          );
+        }
+      }
+    },
+  );
+
+  it('refunds exactly the rest of an uneven order after a single refund', async () => {
+    const t = convexTest();
+    const {orderId, ticketIds, asAdmin} = await seedPaidOrder(t, {
+      amount: 10_001,
+      quantity: 2,
+    });
+    const first = await asAdmin.action(api.payments.refunds.refundTicket, {
+      ticketId: ticketIds[1]!,
+    });
+    const rest = await asAdmin.action(api.payments.refunds.refund, {orderId});
+    expect(first.refundedAmount + rest.refundedAmount).toBe(10_001);
+  });
+});
+
 describe('resale seller refunds', () => {
   it('returns the Stripe refund id from seller refund work', async () => {
     const t = convexTest();

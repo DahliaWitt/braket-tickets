@@ -97,6 +97,7 @@ export function calculateResaleSellerSettlement(
   resaleFeePct: number | undefined,
   caps?: {
     remainingRefundableCents?: number;
+    ticketShareCents?: number;
   },
 ): {
   sellerPaidAmount: number;
@@ -114,10 +115,9 @@ export function calculateResaleSellerSettlement(
   }
 
   const sellerQuantity = Math.max(sellerOrder.quantity, 1);
-  const rawSellerPaid = calculatePerTicketRefundAmount(
-    sellerOrder.amountCents,
-    sellerQuantity,
-  );
+  const rawSellerPaid =
+    caps?.ticketShareCents ??
+    calculatePerTicketRefundAmount(sellerOrder.amountCents, sellerQuantity);
   // The seller gets back what they paid, whatever the resale buyer pays: on a
   // range or repriced tier the organizer covers the difference. The only cap
   // is the unrefunded balance left on the seller's order, which stops

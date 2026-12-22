@@ -1,10 +1,7 @@
-import type {Id} from '../../_generated/dataModel';
+import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {throwInvalidState, throwNotFound} from '../../lib/errors';
-import {
-  calculateRefundableAmountFromTicketCount,
-  estimateRefundedAmountForTicketCount,
-} from './refunds';
+import {calculateTicketShareCents} from './refunds';
 import {loadOrderFinancial} from '../orders/financial_reporting';
 import {
   isRefundedTicketStatus,
@@ -41,6 +38,18 @@ async function getOrderTickets(
     .query('tickets')
     .withIndex('by_order', (q) => q.eq('orderId', orderId))
     .collect();
+}
+
+export async function getTicketShareCents(
+  ctx: RefundQueryCtx,
+  order: Doc<'ticket_orders'>,
+  ticketId: Id<'tickets'>,
+): Promise<number> {
+  const tickets = await getOrderTickets(ctx, order._id);
+  return calculateTicketShareCents(
+    order,
+    tickets.findIndex((ticket) => ticket._id === ticketId),
+  );
 }
 
 export async function hasPendingResaleListing(
@@ -143,23 +152,9 @@ export async function getSingleTicketRefundInfo(
     };
   }
 
-  const tickets = await getOrderTickets(ctx, order._id);
-  const previouslyRefundedTicketCount = tickets.filter((orderTicket) =>
-    isRefundedTicketStatus(orderTicket.status),
-  ).length;
-  const nextRefundedTicketCount = Math.min(
-    order.quantity,
-    previouslyRefundedTicketCount + 1,
-  );
-  const cumulativeRefundTarget = estimateRefundedAmountForTicketCount({
-    totalAmount: order.amountCents,
-    refundedTicketCount: nextRefundedTicketCount,
-    totalTicketCount: order.quantity,
-  });
-  const refundAmount = Math.max(
-    0,
-    Math.min(order.amountCents, cumulativeRefundTarget) -
-      Math.min(order.amountCents, financial.refundedAmountCents),
+  const refundAmount = Math.min(
+    await getTicketShareCents(ctx, order, ticket._id),
+    Math.max(0, order.amountCents - financial.refundedAmountCents),
   );
 
   return {
@@ -195,11 +190,13 @@ export async function getRefundableAmountForOrder(
   const validTicketCount = validTickets.length;
 
   return {
-    refundableAmount: calculateRefundableAmountFromTicketCount({
-      totalAmount: order.amountCents,
-      refundableTicketCount: validTicketCount,
-      totalTicketCount,
-    }),
+    refundableAmount: tickets.reduce(
+      (total, ticket, index) =>
+        isValidTicketStatus(ticket.status)
+          ? total + calculateTicketShareCents(order, index)
+          : total,
+      0,
+    ),
     validTicketCount,
     totalTicketCount,
   };
