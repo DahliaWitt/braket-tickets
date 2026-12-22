@@ -16,6 +16,8 @@ export const EMAIL_DELIVERY_SOURCES = [
   'payout',
   'resale_available',
   'auth',
+  'resale_sold',
+  'refund',
 ] as const;
 export type EmailDeliverySource = (typeof EMAIL_DELIVERY_SOURCES)[number];
 
@@ -31,6 +33,8 @@ export const emailDeliverySourceValidator = v.union(
   v.literal(EMAIL_DELIVERY_SOURCES[8]),
   v.literal(EMAIL_DELIVERY_SOURCES[9]),
   v.literal(EMAIL_DELIVERY_SOURCES[10]),
+  v.literal(EMAIL_DELIVERY_SOURCES[11]),
+  v.literal(EMAIL_DELIVERY_SOURCES[12]),
 );
 
 const _emailDeliverySourceValidatorMatchesType: AssertEqual<
@@ -56,6 +60,10 @@ const emailPayloadArgs = {
   text: v.optional(v.string()),
   headers: v.optional(v.record(v.string(), v.string())),
   attachments: v.optional(v.array(emailAttachmentValidator)),
+  // Sender's Reply-To (a community's contact email). Untrusted: providers
+  // pass it through lib/email/reply_to.ts resolveReplyTo, which falls back to
+  // the platform address unless it is one bare mailbox.
+  replyTo: v.optional(v.string()),
 } as const;
 
 /**

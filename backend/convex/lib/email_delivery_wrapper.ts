@@ -10,9 +10,10 @@ import {isEmailPreviewMode} from './email_delivery_mode';
 import {
   emailFromAddress,
   emailHeadersToArray,
-  emailReplyTo,
   resend,
+  resendReplyTo,
 } from './resend_component';
+import {resolveReplyTo} from './email/reply_to';
 import {isTestEnvironment} from './environment';
 
 export type EmailAttachment = {
@@ -37,6 +38,13 @@ export type EmailPayload = {
   text?: string;
   headers?: Record<string, string>;
   attachments?: EmailAttachment[];
+  /**
+   * Reply-To for an email sent in a community's voice: pass
+   * `communityReplyTo(organizer)` from lib/email/reply_to.ts. Omit it for
+   * platform email; the message then replies to the platform address, which
+   * is also the fallback when this value is not a valid bare mailbox.
+   */
+  replyTo?: string;
 };
 
 export type DeliveryMetadata = {
@@ -97,12 +105,16 @@ async function captureTestEmail(
   validate(providerArgsValidator, buildProviderEmailArgs(payload, metadata), {
     throw: true,
   });
+  // Capture the Reply-To a provider would send (after validation and the
+  // platform fallback), so tests assert real routing, not the raw input.
+  const replyTo = resolveReplyTo(payload.replyTo);
   await ctx.runMutation(api.testing.email.logSentEmail, {
     to: payload.to,
     subject: payload.subject,
     html: payload.html,
     ...(payload.text ? {text: payload.text} : {}),
     ...(payload.headers ? {headers: payload.headers} : {}),
+    ...(replyTo ? {replyTo} : {}),
   });
 }
 
@@ -141,7 +153,7 @@ export async function enqueueEmailDelivery(
     subject: payload.subject,
     html: payload.html,
     text: payload.text,
-    replyTo: emailReplyTo(),
+    replyTo: resendReplyTo(payload.replyTo),
     headers: emailHeadersToArray(payload.headers),
   });
 

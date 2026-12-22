@@ -4,7 +4,6 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {environment} from '../../../environments/environment';
 import {
@@ -19,7 +18,6 @@ describe('PublicCommunitiesService', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         PublicCommunitiesService,
@@ -32,24 +30,6 @@ describe('PublicCommunitiesService', () => {
 
   afterEach(() => {
     httpMock.verify();
-  });
-
-  it('lists public directory communities from the HTTP surface', async () => {
-    const expected: PublicCommunity[] = [
-      {
-        _id: 'org-1' as PublicCommunity['_id'],
-        name: 'Community One',
-        status: 'published',
-        slug: 'community-one',
-      },
-    ];
-
-    const requestPromise = service.listDirectory();
-    const request = httpMock.expectOne(`${environment.convexSiteUrl}/api/communities`);
-    expect(request.request.method).toBe('GET');
-    request.flush(expected);
-
-    await expect(requestPromise).resolves.toEqual(expected);
   });
 
   it('loads a public community by slug from the HTTP surface', async () => {

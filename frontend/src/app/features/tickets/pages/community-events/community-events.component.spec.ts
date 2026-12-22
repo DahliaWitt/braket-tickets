@@ -1,6 +1,6 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {ActivatedRoute} from '@angular/router';
 import {provideRouter} from '@angular/router';
 import {BehaviorSubject, of} from 'rxjs';
@@ -30,6 +30,14 @@ type MockListByOrganizerResult = NonNullable<
 >;
 type MockOrganizerEvent = MockListByOrganizerResult['events'][number];
 
+function fixedPriceTiers(
+  priceCents: number,
+): MockOrganizerEvent['ticketTiers'] {
+  return [
+    {id: 'regular', name: 'Regular', pricing: {kind: 'fixed', priceCents}},
+  ];
+}
+
 function makeMockEvent(
   overrides: Partial<Omit<MockOrganizerEvent, '_id' | 'organizerId'>> & {
     _id?: string;
@@ -42,7 +50,7 @@ function makeMockEvent(
     _creationTime: Date.now(),
     title: 'Test Event',
     date: '2026-06-01',
-    price: 2000,
+    ticketTiers: fixedPriceTiers(2000),
     totalTickets: 100,
     organizerId: organizerId as MockOrganizerEvent['organizerId'],
     ticketSalesStatus: 'active',
@@ -127,7 +135,6 @@ describe('CommunityEventsComponent', () => {
     await TestBed.configureTestingModule({
       imports: [CommunityEventsComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},
@@ -136,7 +143,6 @@ describe('CommunityEventsComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(CommunityEventsComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -145,14 +151,6 @@ describe('CommunityEventsComponent', () => {
     );
   }
 
-  it('should create', async () => {
-    await createComponent(
-      {community: 'org1'},
-      {organizerName: 'Test Community', events: []},
-    );
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   describe('loading state', () => {
     it('shows skeleton loading state while query is in flight', async () => {
       const hangingConvexMock = makeConvexClientMock({hanging: true});
@@ -160,7 +158,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: hangingConvexMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
@@ -172,7 +169,7 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -316,8 +313,16 @@ describe('CommunityEventsComponent', () => {
 
   describe('populated state', () => {
     const mockEvents: MockOrganizerEvent[] = [
-      makeMockEvent({_id: 'evt1', title: 'Event One', price: 1500}),
-      makeMockEvent({_id: 'evt2', title: 'Event Two', price: 2500}),
+      makeMockEvent({
+        _id: 'evt1',
+        title: 'Event One',
+        ticketTiers: fixedPriceTiers(1500),
+      }),
+      makeMockEvent({
+        _id: 'evt2',
+        title: 'Event Two',
+        ticketTiers: fixedPriceTiers(2500),
+      }),
     ];
 
     it('renders event cards for each event', async () => {
@@ -388,50 +393,6 @@ describe('CommunityEventsComponent', () => {
       expect(avatar).not.toBeNull();
       expect(await avatar!.hasImage()).toBe(true);
     });
-
-    it('hides public-viewable event prices from unauthenticated buyers', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {
-          organizerName: 'Active Community',
-          events: [
-            makeMockEvent({
-              title: 'Public Preview Event',
-              price: 1800,
-              visibility: 'public_viewable',
-            }),
-          ],
-        },
-      );
-
-      const [card] = await harness.getEventCards();
-      const buyText = await card.getBuyText();
-      expect(buyText.trim()).toBe('tickets');
-      expect(buyText).not.toContain('$18');
-    });
-
-    it('shows public-viewable event prices to authenticated buyers', async () => {
-      await createComponent(
-        {community: 'org1'},
-        {
-          organizerName: 'Active Community',
-          events: [
-            makeMockEvent({
-              title: 'Public Preview Event',
-              price: 1800,
-              visibility: 'public_viewable',
-            }),
-          ],
-        },
-        [],
-        true,
-      );
-
-      const [card] = await harness.getEventCards();
-      const buyText = await card.getBuyText();
-      expect(buyText.trim()).toBe('tickets');
-      expect(buyText).not.toContain('Sign in for pricing');
-    });
   });
 
   describe('BRA-390: null data shows error state, URL unchanged', () => {
@@ -450,7 +411,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: nullReturnMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
@@ -462,7 +422,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -500,7 +459,6 @@ describe('CommunityEventsComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityEventsComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([]),
           {provide: CONVEX, useValue: convexMock},
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
@@ -519,7 +477,6 @@ describe('CommunityEventsComponent', () => {
       }).compileComponents();
 
       fixture = TestBed.createComponent(CommunityEventsComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -533,7 +490,6 @@ describe('CommunityEventsComponent', () => {
       queryParamMap$.next({
         get: (key: string) => (key === 'community' ? 'org1' : null),
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Picker should be gone, events should render

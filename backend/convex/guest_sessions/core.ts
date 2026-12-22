@@ -5,6 +5,12 @@
  * a 24h hard expiry + 2h sliding inactivity window. No email verification
  * required — the session token is the credential.
  *
+ * One email may hold multiple concurrent sessions: each tokenless re-entry
+ * (new device/browser) mints a fresh session rather than gating on the old
+ * one. Cross-session invariants are enforced per email where they matter:
+ * ticket limits (lib/orders/open.ts) and magic-link redemption dedup
+ * (lib/guest_sessions/lifecycle.ts).
+ *
  * Architecture:
  * - This file: internal queries/mutations for DB operations (V8 runtime).
  * - guest_sessions_actions.ts: public actions (Node.js runtime).
@@ -12,7 +18,7 @@
  */
 
 import {v} from 'convex/values';
-import type {Id} from '../_generated/dataModel';
+import type {Doc, Id} from '../_generated/dataModel';
 import {
   internalAction,
   internalMutation,
@@ -23,9 +29,11 @@ import {
   attachMagicLinkTrustToGuestSession,
   cleanupExpiredGuestSessions,
   createGuestSession,
-  deleteGuestSession,
   getActiveGuestSession,
+  hasEmailRedeemedMagicLink,
   isGuestSessionActive,
+  loadUnretiredGuestSessionsByEmail,
+  retireGuestSessionDoc,
   updateGuestSessionLastActive,
 } from '../lib/guest_sessions/lifecycle';
 import {
@@ -38,8 +46,8 @@ import {
   migrateOneGuestSessionToUser,
 } from '../lib/guest_sessions/migration';
 import {guestSessionDocValidator} from '../lib/guest_sessions/validators';
+import {rateLimiter} from '../lib/rate_limits';
 import {throwAppError} from '../lib/errors';
-import {throwPaymentAppError} from '../lib/payment_errors';
 import {digestBearerToken, tokenPrefix} from '../lib/token_digests';
 
 function getMagicLinkErrorMessage(error: string | undefined): string {
@@ -57,18 +65,63 @@ function getMagicLinkErrorMessage(error: string | undefined): string {
   }
 }
 
-export const getReusableByEmail = internalQuery({
-  args: {email: v.string(), now: v.number()},
+/**
+ * Best courtesy-resume target among an email's active sessions.
+ *
+ * With multiple concurrent sessions per email, the newest one may be an empty
+ * just-minted session while an older one holds the buyer's in-flight
+ * checkout. Only a session holding a live (unexpired) open order is a target;
+ * among several, the most recently active wins. Returns null when no session
+ * has anything to resume.
+ *
+ * Only open orders for `eventId` qualify — the
+ * resume link points at that event, so a session whose open cart belongs to a
+ * different event is not a meaningful target and would send the buyer to a
+ * page with nothing to resume.
+ */
+export const getResumeTargetByEmail = internalQuery({
+  args: {
+    email: v.string(),
+    now: v.number(),
+    eventId: v.id('events'),
+  },
   returns: v.union(guestSessionDocValidator, v.null()),
   handler: async (ctx, args) => {
-    const session = await ctx.db
-      .query('guest_sessions')
-      .withIndex('by_email', (q) => q.eq('email', args.email.toLowerCase()))
-      .order('desc')
-      .first();
+    const sessions = await loadUnretiredGuestSessionsByEmail(ctx, args.email);
+    const activeSessions = sessions.filter((session) =>
+      isGuestSessionActive(session, args.now),
+    );
+    if (activeSessions.length === 0) return null;
 
-    if (!session) return null;
-    return isGuestSessionActive(session, args.now) ? session : null;
+    const lastTouched = (session: (typeof activeSessions)[number]): number =>
+      session.lastActiveAt ?? session._creationTime;
+    const isLiveOpenOrder = (order: Doc<'ticket_orders'>): boolean =>
+      order.state === 'open' && order.expiresAt > args.now;
+
+    // Only a session holding a live (unexpired) open order has anything to
+    // resume. An empty session is not a target: the fresh session minted for
+    // this device serves the buyer equally well, and mailing a resume link for
+    // an empty session would let anyone trigger mail to any address that has
+    // an active guest session.
+    let target: (typeof activeSessions)[number] | null = null;
+    for (const session of activeSessions) {
+      // Fully indexed on [guestSessionId, eventId, state].
+      const orders = await ctx.db
+        .query('ticket_orders')
+        .withIndex('by_owner_guest_event_state', (q) =>
+          q
+            .eq('guestSessionId', session._id)
+            .eq('eventId', args.eventId)
+            .eq('state', 'open'),
+        )
+        .take(20);
+      if (!orders.some(isLiveOpenOrder)) continue;
+      if (target === null || lastTouched(session) > lastTouched(target)) {
+        target = session;
+      }
+    }
+
+    return target;
   },
 });
 
@@ -86,6 +139,14 @@ export const initiate = internalMutation({
     existingSessionToken: v.optional(v.string()),
     magicLinkToken: v.optional(v.string()),
     sessionToken: v.string(),
+    /**
+     * True when the calling action already charged the `initiateGuestSession`
+     * limit for this entry. The action skips the limit for callers holding a
+     * valid session token; if that token stops being reusable before this
+     * mutation runs, minting must still be limited, so the limit is charged
+     * here unless the action says it already was.
+     */
+    mintRateLimitApplied: v.optional(v.boolean()),
   },
   returns: v.object({
     sessionToken: v.string(),
@@ -99,7 +160,21 @@ export const initiate = internalMutation({
     if (args.magicLinkToken) {
       const link = await loadFirstMagicLinkByToken(ctx.db, args.magicLinkToken);
       const evaluation = await evaluateMagicLinkState(ctx.db, link, now);
-      if (!evaluation.valid) {
+      if (evaluation.valid) {
+        magicLinkId = evaluation.link._id;
+      } else if (
+        evaluation.error === 'maxed' &&
+        link &&
+        (await hasEmailRedeemedMagicLink(ctx.db, link._id, email))
+      ) {
+        // The redemption cap is already accounted for by this email's earlier
+        // redemption, and createGuestSession will not burn another. A buyer's
+        // own redemption must never lock them out of re-entering their email
+        // on a new device via the same link. Guest emails are unverified, so
+        // anyone holding this link's token and a redeemer's email can enter
+        // too; the link token stays the access secret (docs/cujs.md).
+        magicLinkId = link._id;
+      } else {
         const validation = await validateMagicLinkToken(ctx.db, {
           token: args.magicLinkToken,
           now,
@@ -109,8 +184,6 @@ export const initiate = internalMutation({
           getMagicLinkErrorMessage(validation.error),
         );
       }
-
-      magicLinkId = evaluation.link._id;
     }
 
     if (args.existingSessionToken) {
@@ -159,26 +232,29 @@ export const initiate = internalMutation({
       }
     }
 
-    const existing = await ctx.db
-      .query('guest_sessions')
-      .withIndex('by_email', (q) => q.eq('email', email))
-      .order('desc')
-      .first();
-
-    if (
-      existing &&
-      !existing.convertedToUserId &&
-      isGuestSessionActive(existing, now)
-    ) {
-      throwPaymentAppError(
-        'SESSION_RESUME_REQUIRED',
-        'An active guest session already exists for this email. Resume checkout from the same device or wait for the session to expire.',
-      );
+    // A concurrent active session for this email is allowed: re-entering an
+    // email from a new device or browser mints a fresh session instead of
+    // hard-stopping checkout. Cross-session invariants are enforced where they
+    // matter: per-email ticket limits (lib/orders/open.ts) and magic-link
+    // redemption dedup (lib/guest_sessions/lifecycle.ts). Active sessions stay
+    // untouched (another device may be mid-checkout); only inactive unretired
+    // rows are retired here as hygiene, and the cleanup cron handles the rest.
+    if (args.mintRateLimitApplied !== true) {
+      await rateLimiter.limit(ctx, 'initiateGuestSession', {
+        key: email,
+        throws: true,
+      });
     }
 
-    if (existing && !existing.convertedToUserId) {
-      await deleteGuestSession(ctx, existing._id);
-    }
+    const unretiredSessions = await loadUnretiredGuestSessionsByEmail(
+      ctx,
+      email,
+    );
+    await Promise.all(
+      unretiredSessions
+        .filter((session) => !isGuestSessionActive(session, now))
+        .map((session) => retireGuestSessionDoc(ctx, session, now)),
+    );
 
     await createGuestSession(ctx, {
       email,
@@ -194,6 +270,12 @@ export const rotateSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.null(),
   handler: async (ctx, args) => {
+    const now = Date.now();
+    const session = await ctx.db.get('guest_sessions', args.sessionId);
+    if (!session || !isGuestSessionActive(session, now)) {
+      return null;
+    }
+
     await ctx.db.patch('guest_sessions', args.sessionId, {
       sessionTokenDigest: await digestBearerToken(
         'guest_session',
@@ -201,7 +283,7 @@ export const rotateSessionToken = internalMutation({
       ),
       sessionTokenPrefix: tokenPrefix(args.sessionToken),
       sessionToken: undefined,
-      lastActiveAt: Date.now(),
+      lastActiveAt: now,
     });
     return null;
   },
@@ -210,19 +292,17 @@ export const rotateSessionToken = internalMutation({
 export const prepareResumeSessionToken = internalMutation({
   args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
   returns: v.object({
-    status: v.union(
-      v.literal('prepared'),
-      v.literal('already_pending'),
-      v.literal('missing'),
-    ),
+    status: v.union(v.literal('prepared'), v.literal('missing')),
   }),
   handler: async (ctx, args) => {
+    const now = Date.now();
     const session = await ctx.db.get('guest_sessions', args.sessionId);
-    if (!session) return {status: 'missing' as const};
-    if (session.pendingSessionTokenDigest) {
-      return {status: 'already_pending' as const};
+    if (!session || !isGuestSessionActive(session, now)) {
+      return {status: 'missing' as const};
     }
-
+    // Replace any earlier pending token: a buyer who lost or ignored the first
+    // resume email gets a working link in the next one. The caller writes the
+    // token only after that email was sent.
     await ctx.db.patch('guest_sessions', args.sessionId, {
       pendingSessionTokenDigest: await digestBearerToken(
         'guest_session',
@@ -231,50 +311,6 @@ export const prepareResumeSessionToken = internalMutation({
       pendingSessionTokenPrefix: tokenPrefix(args.sessionToken),
     });
     return {status: 'prepared' as const};
-  },
-});
-
-export const promoteResumeSessionToken = internalMutation({
-  args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const session = await ctx.db.get('guest_sessions', args.sessionId);
-    if (!session?.pendingSessionTokenDigest) return null;
-    const tokenDigest = await digestBearerToken(
-      'guest_session',
-      args.sessionToken,
-    );
-    if (session.pendingSessionTokenDigest !== tokenDigest) return null;
-
-    await ctx.db.patch('guest_sessions', args.sessionId, {
-      sessionTokenDigest: session.pendingSessionTokenDigest,
-      sessionTokenPrefix: session.pendingSessionTokenPrefix,
-      pendingSessionTokenDigest: undefined,
-      pendingSessionTokenPrefix: undefined,
-      sessionToken: undefined,
-      lastActiveAt: Date.now(),
-    });
-    return null;
-  },
-});
-
-export const clearResumeSessionToken = internalMutation({
-  args: {sessionId: v.id('guest_sessions'), sessionToken: v.string()},
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const session = await ctx.db.get('guest_sessions', args.sessionId);
-    if (!session?.pendingSessionTokenDigest) return null;
-    const tokenDigest = await digestBearerToken(
-      'guest_session',
-      args.sessionToken,
-    );
-    if (session.pendingSessionTokenDigest !== tokenDigest) return null;
-
-    await ctx.db.patch('guest_sessions', args.sessionId, {
-      pendingSessionTokenDigest: undefined,
-      pendingSessionTokenPrefix: undefined,
-    });
-    return null;
   },
 });
 
@@ -287,19 +323,26 @@ export const getById = internalQuery({
 });
 
 export const updateLastActive = internalMutation({
-  args: {sessionId: v.id('guest_sessions')},
-  returns: v.null(),
+  args: {
+    sessionId: v.id('guest_sessions'),
+    sessionToken: v.optional(v.string()),
+  },
+  returns: v.boolean(),
   handler: async (ctx, args) => {
-    await updateGuestSessionLastActive(ctx, args.sessionId);
-    return null;
+    return await updateGuestSessionLastActive(
+      ctx,
+      args.sessionId,
+      args.sessionToken,
+    );
   },
 });
 
 /**
- * Clean up expired guest sessions.
- * Runs as a cron job. Sessions past their 24h expiresAt are deleted.
- * Sessions that were converted to users (convertedToUserId set) are preserved
- * for audit trail but could be cleaned up after a longer retention period.
+ * Retire expired guest sessions.
+ * Runs as a cron job. Unreferenced sessions past their 24h expiresAt are
+ * deleted; sessions referenced by tickets, orders, or magic-link redemptions
+ * are retired in place (retiredAt set, credentials cleared) so ownership and
+ * contact records remain intact. Converted sessions are preserved as-is.
  */
 export const cleanupExpiredSessions = internalMutation({
   args: {},

@@ -105,11 +105,9 @@
           class="font-mono text-xs text-muted-foreground"
           data-testid="broadcast-recipient-count"
         >
-          {{ broadcastRecipientCount() }} recipients (ticket holders + guests
-          @if (includeExternalTicketHolders() && importedReachableCount() > 0) {
-            <span>&nbsp;+ external</span>
-          }
-          ).
+          {{ broadcastRecipientCount() }} recipients ({{
+            broadcastAudienceLabel()
+          }}).
         </p>
       }
 
@@ -217,7 +215,7 @@
           class="font-mono text-sm text-muted-foreground"
           data-testid="broadcast-history-empty"
         >
-          No broadcast emails sent yet.
+          no broadcasts sent yet.
         </p>
       } @else {
         <div class="space-y-3">

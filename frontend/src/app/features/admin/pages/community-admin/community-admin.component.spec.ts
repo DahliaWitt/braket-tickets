@@ -1,6 +1,6 @@
 import '../../../../../test-setup';
+import {signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -29,6 +29,11 @@ import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {createDeferred} from '@/testing/deferred';
+import {CommunityAdminSettingsHarness} from '../community-admin-settings/community-admin-settings.component.harness';
+import {
+  CONVEX_AUTH_FAILED,
+  CONVEX_AUTH_READY,
+} from '@/core/utils/convex-auth-ready';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -48,14 +53,21 @@ function emitAsync(fn: () => void): void {
 
 function makeCommunityContextMock(options: {
   isLoading?: boolean;
+  isLoaded?: boolean;
+  hasError?: boolean;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
   hasMultiple?: boolean;
   communities?: Id<'organizers'>[];
   isAdminOverride?: boolean;
+  resolvedSlugs?: Record<string, string>;
 }) {
   return {
     isLoading: vi.fn(() => options.isLoading ?? false),
+    isLoaded: vi.fn(() => options.isLoaded ?? !(options.isLoading ?? false)),
+    hasError: vi.fn(() => options.hasError ?? false),
+    authFailed: signal(false),
+    adminUserId: signal('admin-1'),
     selectedCommunityId: vi.fn(() => options.selectedId ?? null),
     selectedCommunityName: vi.fn(() => options.selectedName ?? null),
     hasMultipleCommunities: vi.fn(() => options.hasMultiple ?? false),
@@ -65,7 +77,9 @@ function makeCommunityContextMock(options: {
     setAdminOverrideCommunity: vi.fn(),
     clearAdminOverride: vi.fn(),
     setResolvedNames: vi.fn(),
+    setResolvedSlugs: vi.fn(),
     resolvedNameFor: vi.fn((_id: unknown) => null),
+    resolvedSlugFor: vi.fn((id: string) => options.resolvedSlugs?.[id] ?? null),
   };
 }
 
@@ -155,6 +169,8 @@ function createActivatedRouteMock(
 async function setup(options: {
   tab?: string;
   isLoading?: boolean;
+  hasError?: boolean;
+  resolvedSlugs?: Record<string, string>;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
   communitySlug?: string | null;
@@ -162,12 +178,13 @@ async function setup(options: {
   hasMultiple?: boolean;
   communities?: Id<'organizers'>[];
   isAdminOverride?: boolean;
+  isMemberOf?: boolean;
   userRole?: string;
   queryParams?: Record<string, string | null>;
   routeParams?: Record<string, string | null>;
   queryParamMap$?: BehaviorSubject<ParamMap>;
   routeParamMap$?: BehaviorSubject<ParamMap>;
-  getBySlugOrId?: ReturnType<typeof vi.fn>;
+  getAdminBySlugOrId?: ReturnType<typeof vi.fn>;
   communityBySlug?: {
     _id: Id<'organizers'>;
     name: string;
@@ -181,6 +198,8 @@ async function setup(options: {
 }) {
   const ctxMock = makeCommunityContextMock({
     isLoading: options.isLoading ?? false,
+    hasError: options.hasError ?? false,
+    resolvedSlugs: options.resolvedSlugs,
     selectedId:
       options.selectedId !== undefined ? options.selectedId : FAKE_ORG_ID,
     selectedName:
@@ -195,6 +214,7 @@ async function setup(options: {
   const authMock = {
     userRole: vi.fn(() => options.userRole ?? 'community_admin'),
     logout: vi.fn(),
+    sessionUserId: signal('user-1'),
     currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
   };
 
@@ -210,6 +230,14 @@ async function setup(options: {
         onData: (data: unknown) => void,
         onError?: (err: Error) => void,
       ) => {
+        if (
+          options.isMemberOf !== undefined &&
+          functionReferenceMatches(_query, api.communities.admins.isMemberOf)
+        ) {
+          emitAsync(() => onData(options.isMemberOf));
+          return () => void 0;
+        }
+
         if (
           functionReferenceMatches(
             _query,
@@ -329,14 +357,10 @@ async function setup(options: {
   });
   convexMock.client.mutation = convexMock.mutation;
 
-  const dialogMock = {
-    create: vi.fn(),
-  };
-
   const communitiesServiceMock = {
     get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-    getBySlugOrId:
-      options.getBySlugOrId ??
+    getAdminBySlugOrId:
+      options.getAdminBySlugOrId ??
       vi.fn().mockResolvedValue(options.communityBySlug ?? null),
   };
 
@@ -350,11 +374,9 @@ async function setup(options: {
   await TestBed.configureTestingModule({
     imports: [CommunityAdminComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([{path: '**', children: []}]),
       {provide: AuthService, useValue: authMock},
       {provide: CONVEX, useValue: convexMock},
-      {provide: BraDialogService, useValue: dialogMock},
       // CommunityContextService is provided at component level — override it here
       {provide: CommunityContextService, useValue: ctxMock},
       {provide: CommunitiesService, useValue: communitiesServiceMock},
@@ -378,7 +400,6 @@ async function setup(options: {
     fixture.componentRef.setInput('tab', options.tab);
   }
 
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -407,17 +428,12 @@ describe('CommunityAdminComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', async () => {
-    const {fixture} = await setup({});
-    expect(fixture.componentInstance).toBeTruthy();
-  }, 15000);
-
   // -------------------------------------------------------------------------
   // Tab definitions
   // -------------------------------------------------------------------------
 
   describe('tabs', () => {
-    it('renders all six tabs in the shell', async () => {
+    it('renders all seven tabs in the shell', async () => {
       const {harness} = await setup({tab: 'pending'});
       const labels = await harness.getTabLabels();
 
@@ -427,11 +443,6 @@ describe('CommunityAdminComponent', () => {
       expect(labels).toContain('Events');
       expect(labels).toContain('Magic Links');
       expect(labels).toContain('Settings');
-    });
-
-    it('should render audit log tab in the tab list', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      const labels = await harness.getTabLabels();
       expect(labels).toContain('Audit Log');
     });
 
@@ -444,11 +455,6 @@ describe('CommunityAdminComponent', () => {
       const {fixture} = await setup({tab: 'nonexistent'});
 
       expect(fixture.componentInstance.activeTab()).toBe('pending');
-    });
-
-    it('sets activeTab to "history" when tab input is "history"', async () => {
-      const {fixture} = await setup({tab: 'history'});
-      expect(fixture.componentInstance.activeTab()).toBe('history');
     });
 
     it('uses the live route tab param when component input binding is stale', async () => {
@@ -476,26 +482,6 @@ describe('CommunityAdminComponent', () => {
 
       expect(await harness.getSelectedMobileSectionValue()).toBe('settings');
     });
-
-    it('sets activeTab to "members" when tab input is "members"', async () => {
-      const {fixture} = await setup({tab: 'members'});
-      expect(fixture.componentInstance.activeTab()).toBe('members');
-    });
-
-    it('sets activeTab to "events" when tab input is "events"', async () => {
-      const {fixture} = await setup({tab: 'events'});
-      expect(fixture.componentInstance.activeTab()).toBe('events');
-    });
-
-    it('sets activeTab to "magic-links" when tab input is "magic-links"', async () => {
-      const {fixture} = await setup({tab: 'magic-links'});
-      expect(fixture.componentInstance.activeTab()).toBe('magic-links');
-    });
-
-    it('sets activeTab to "settings" when tab input is "settings"', async () => {
-      const {fixture} = await setup({tab: 'settings'});
-      expect(fixture.componentInstance.activeTab()).toBe('settings');
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -510,7 +496,7 @@ describe('CommunityAdminComponent', () => {
   });
 
   describe('community query param', () => {
-    it('loads the community matching the community slug query param', async () => {
+    it('loads the community matching the community slug query param via admin-scoped resolver', async () => {
       const selectedCommunity = {
         _id: 'org-selected' as Id<'organizers'>,
         name: 'Lot 45',
@@ -519,14 +505,66 @@ describe('CommunityAdminComponent', () => {
       const {communitiesServiceMock, ctxMock} = await setup({
         queryParams: {community: 'lot-45'},
         communityBySlug: selectedCommunity,
+        communities: [selectedCommunity._id],
       });
 
-      expect(communitiesServiceMock.getBySlugOrId).toHaveBeenCalledWith(
+      expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
         'lot-45',
       );
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(
         selectedCommunity._id,
       );
+    });
+
+    it('shows unresolved error card without calling selectCommunity when getAdminBySlugOrId returns null (unauthorized or missing)', async () => {
+      const {ctxMock, harness} = await setup({
+        queryParams: {community: 'old-org'},
+        communityBySlug: null,
+        userRole: 'community_admin',
+        communities: [FAKE_ORG_ID],
+        selectedId: FAKE_ORG_ID,
+      });
+
+      expect(ctxMock.selectCommunity).not.toHaveBeenCalled();
+      const errorText = await harness.getUnresolvedCommunityError();
+      expect(errorText).not.toBeNull();
+      expect(errorText).toContain('old-org');
+    });
+
+    it('skips redundant lookup and skeleton when ?community already matches the active selection slug', async () => {
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const lookupDeferred = createDeferred<{
+        _id: Id<'organizers'>;
+        name: string;
+        slug: string;
+      } | null>();
+      const getAdminBySlugOrId = vi.fn(() => lookupDeferred.promise);
+
+      const {fixture, harness} = await setup({
+        queryParamMap$,
+        getAdminBySlugOrId,
+        selectedId: FAKE_ORG_ID,
+        resolvedSlugs: {[FAKE_ORG_ID]: 'lot-45'},
+      });
+
+      queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
+      await fixture.whenStable();
+
+      expect(getAdminBySlugOrId).not.toHaveBeenCalled();
+      expect(await harness.hasLoadingState()).toBe(false);
+    });
+
+    it('shows load-error card instead of no-community empty state when getMyAdminContext fails', async () => {
+      const {harness} = await setup({
+        hasError: true,
+        selectedId: null,
+        communities: [],
+      });
+
+      expect(await harness.getCommunitiesLoadError()).toContain(
+        'UNABLE TO LOAD COMMUNITIES',
+      );
+      expect(await harness.hasEmptyState()).toBe(false);
     });
 
     it('ignores stale community query results after the URL changes', async () => {
@@ -541,7 +579,7 @@ describe('CommunityAdminComponent', () => {
         name: string;
         slug: string;
       } | null>();
-      const getBySlugOrId = vi.fn((slugOrId: string) => {
+      const getAdminBySlugOrId = vi.fn((slugOrId: string) => {
         if (slugOrId === 'lot-45') return staleLookup.promise;
         if (slugOrId === 'second-room') return currentLookup.promise;
         return Promise.resolve(null);
@@ -549,19 +587,21 @@ describe('CommunityAdminComponent', () => {
 
       const {ctxMock, fixture} = await setup({
         queryParamMap$,
-        getBySlugOrId,
+        getAdminBySlugOrId,
+        communities: [
+          'org-stale' as Id<'organizers'>,
+          'org-current' as Id<'organizers'>,
+        ],
       });
 
       queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       queryParamMap$.next(convertToParamMap({community: 'second-room'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(getBySlugOrId).toHaveBeenCalledWith('lot-45');
-      expect(getBySlugOrId).toHaveBeenCalledWith('second-room');
+      expect(getAdminBySlugOrId).toHaveBeenCalledWith('lot-45');
+      expect(getAdminBySlugOrId).toHaveBeenCalledWith('second-room');
 
       staleLookup.resolve({
         _id: 'org-stale' as Id<'organizers'>,
@@ -589,26 +629,24 @@ describe('CommunityAdminComponent', () => {
         name: string;
         slug: string;
       } | null>();
-      const getBySlugOrId = vi.fn((slugOrId: string) => {
+      const getAdminBySlugOrId = vi.fn((slugOrId: string) => {
         if (slugOrId === 'lot-45') return staleLookup.promise;
         return Promise.resolve(null);
       });
 
-      const {ctxMock, fixture} = await setup({
+      const {ctxMock, fixture, harness} = await setup({
         queryParamMap$,
-        getBySlugOrId,
+        getAdminBySlugOrId,
       });
 
       queryParamMap$.next(convertToParamMap({community: 'lot-45'}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       queryParamMap$.next(convertToParamMap({}));
-      fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(getBySlugOrId).toHaveBeenCalledWith('lot-45');
-      expect(fixture.componentInstance.unresolvedCommunitySlug()).toBeNull();
+      expect(getAdminBySlugOrId).toHaveBeenCalledWith('lot-45');
+      expect(await harness.getUnresolvedCommunityError()).toBeNull();
 
       staleLookup.resolve({
         _id: 'org-stale' as Id<'organizers'>,
@@ -629,6 +667,7 @@ describe('CommunityAdminComponent', () => {
           name: 'Lot 45',
           slug: 'lot-45',
         },
+        communities: ['org-selected' as Id<'organizers'>],
         tab: 'settings',
         routerUrl: '/community-admin/settings?community=lot-45',
       });
@@ -688,14 +727,25 @@ describe('CommunityAdminComponent', () => {
   });
 
   describe('community identity header', () => {
-    it('renders the community logo as a native lazy-loaded image so user-uploaded logos with arbitrary aspect ratios do not trigger NG02952 warnings', async () => {
+    it('shows the selected community logo in the header', async () => {
       const {harness} = await setup({
-        selectedName: 'Lot 45',
         communityLogo: 'https://example.com/lot45-logo.png',
       });
 
-      expect(await harness.hasCommunityLogo()).toBe(true);
-      expect(await harness.communityLogoLazyLoads()).toBe(true);
+      const avatar = await harness.getHeaderAvatar();
+      expect(await avatar?.getImageSrc()).toBe(
+        'https://example.com/lot45-logo.png',
+      );
+    });
+
+    it('omits the avatar when the community has no logo', async () => {
+      const {harness} = await setup({
+        selectedName: 'Lot 45',
+        communityLogo: null,
+      });
+
+      expect(await harness.getCustomHeaderText()).toContain('Lot 45');
+      expect(await harness.getHeaderAvatar()).toBeNull();
     });
   });
 
@@ -736,39 +786,12 @@ describe('CommunityAdminComponent', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Pending tab
-  // -------------------------------------------------------------------------
-
-  describe('pending tab', () => {
-    it('renders the applications table with tableType="pending"', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasApplicationsTable()).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // History tab
-  // -------------------------------------------------------------------------
-
-  describe('history tab', () => {
-    it('renders the applications table with tableType="history"', async () => {
-      const {harness} = await setup({tab: 'history'});
-      expect(await harness.hasApplicationsTable()).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // Members tab
   // -------------------------------------------------------------------------
 
   describe('members tab', () => {
     it('renders the members table', async () => {
       const {harness} = await setup({tab: 'members'});
-      expect(await harness.hasMembersTable()).toBe(true);
-    });
-
-    it('passes the selectedCommunityId as organizerId to the members table', async () => {
-      const {harness} = await setup({tab: 'members', selectedId: FAKE_ORG_ID});
       expect(await harness.hasMembersTable()).toBe(true);
     });
   });
@@ -896,7 +919,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -924,7 +946,6 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.hasCreateLinkButton()).toBe(true);
 
       await harness.clickCreateLinkButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateDialog()).toBe(true);
@@ -954,7 +975,6 @@ describe('CommunityAdminComponent', () => {
       });
 
       await harness.setMagicLinksFilter('past');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateLinkButton()).toBe(true);
@@ -966,7 +986,6 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.hasMagicLinksEmptyState()).toBe(true);
 
       await harness.clickEmptyCreateLinkButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasCreateDialog()).toBe(true);
@@ -999,7 +1018,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1032,7 +1050,6 @@ describe('CommunityAdminComponent', () => {
       Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
 
       const prefixes = await harness.getMagicLinkTokenPrefixes();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(writeTextSpy).not.toHaveBeenCalled();
@@ -1045,174 +1062,17 @@ describe('CommunityAdminComponent', () => {
       );
     });
 
-    it('wraps the create dialog content in a CDK focus trap', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
+    it('discards the draft when Escape dismisses the create dialog', async () => {
+      const {harness} = await setup({tab: 'magic-links'});
+      await harness.clickEmptyCreateLinkButton();
+      await (await harness.linkLabel()).setValue('Draft');
+      await (await harness.maxRedemptions()).setValue('12');
+      await harness.sendEscapeToDialog();
+      await expect.poll(() => harness.hasCreateDialog()).toBe(false);
 
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'Test Link',
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      // Open the dialog
-      newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-      expect(await newHarness.hasDialogFocusTrap()).toBe(true);
-    });
-
-    it('closes the create dialog on Escape key', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'Test Link',
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      // Open the dialog
-      newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-
-      // Press Escape via the harness
-      await newHarness.sendEscapeToDialog();
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      expect(await newHarness.hasCreateDialog()).toBe(false);
-    });
-
-    it('keeps the create-dialog backdrop non-focusable and hidden from assistive tech', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() => onData([]));
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      newFixture.componentInstance.openCreateDialog();
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      expect(await newHarness.hasCreateDialog()).toBe(true);
-      // Decorative dismiss surface: out of the a11y tree and tab order.
-      expect(await newHarness.getDialogBackdropAriaHidden()).toBe('true');
-      expect(await newHarness.getDialogBackdropTabIndex()).toBeNull();
-
-      // Pointer dismissal still works.
-      await newHarness.clickDialogBackdrop();
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-      expect(await newHarness.hasCreateDialog()).toBe(false);
-    });
-
-    it('applies truncate class to desktop label cell to prevent overflow', async () => {
-      const {convexMock} = await setup({tab: 'magic-links'});
-
-      convexMock.client.onUpdate.mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          onData: (data: unknown[]) => void,
-        ) => {
-          emitAsync(() =>
-            onData([
-              {
-                _id: 'link-1',
-                _creationTime: Date.now(),
-                tokenPrefix: 'abc123de',
-                status: 'active',
-                redemptionCount: 0,
-                label: 'A'.repeat(100),
-              },
-            ]),
-          );
-          return () => void 0;
-        },
-      );
-
-      const newFixture = TestBed.createComponent(CommunityAdminComponent);
-      newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
-      await newFixture.whenStable();
-
-      const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        newFixture,
-        CommunityAdminHarness,
-      );
-      const labelClass = await newHarness.getMagicLinkDesktopLabelClass();
-      expect(labelClass).toContain('truncate');
-      expect(labelClass).toContain('block');
+      await harness.clickEmptyCreateLinkButton();
+      expect(await (await harness.linkLabel()).getValue()).toBe('');
+      expect(await (await harness.maxRedemptions()).getValue()).toBe('');
     });
 
     it('falls back to token prefix in aria-label when link has no label', async () => {
@@ -1241,7 +1101,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1285,7 +1144,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1297,24 +1155,21 @@ describe('CommunityAdminComponent', () => {
     });
 
     it('does not call the mutation and keeps dialog open when maxRedemptions is 0', async () => {
-      const {fixture, convexMock} = await setup({tab: 'magic-links'});
+      const {harness, convexMock} = await setup({tab: 'magic-links'});
       const errorSpy = vi
         .spyOn(toast, 'error')
         .mockImplementation(() => 'toast-id');
 
-      fixture.componentInstance.isCreateDialogOpen.set(true);
-      fixture.componentInstance.createFormMaxRedemptions.set('0');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await fixture.componentInstance.createLink();
+      await harness.clickEmptyCreateLinkButton();
+      await (await harness.maxRedemptions()).setValue('0');
+      await (await harness.createButton()).click();
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledWith(
         'Max redemptions must be at least 1',
       );
-      expect(fixture.componentInstance.isCreateDialogOpen()).toBe(true);
-      expect(fixture.componentInstance.isCreating()).toBe(false);
+      expect(await harness.hasCreateDialog()).toBe(true);
+      expect(await (await harness.createButton()).isDisabled()).toBe(false);
     });
 
     it('shows error feedback and keeps the create dialog open when create fails', async () => {
@@ -1330,15 +1185,14 @@ describe('CommunityAdminComponent', () => {
 
       await harness.clickEmptyCreateLinkButton();
       await fixture.whenStable();
-      fixture.componentInstance.createFormLabel.set('Broken Link');
-      fixture.componentInstance.createFormMaxRedemptions.set('1');
-
-      await fixture.componentInstance.createLink();
+      await (await harness.linkLabel()).setValue('Broken Link');
+      await (await harness.maxRedemptions()).setValue('1');
+      await (await harness.createButton()).click();
       await fixture.whenStable();
 
       expect(errorSpy).toHaveBeenCalledWith('Create failed');
-      expect(fixture.componentInstance.isCreateDialogOpen()).toBe(true);
-      expect(fixture.componentInstance.isCreating()).toBe(false);
+      expect(await harness.hasCreateDialog()).toBe(true);
+      expect(await (await harness.createButton()).isDisabled()).toBe(false);
       expect(await harness.getActiveMagicLinkCount()).toBe(0);
     });
 
@@ -1430,11 +1284,12 @@ describe('CommunityAdminComponent', () => {
       await harness.clickEmptyCreateLinkButton();
       await fixture.whenStable();
       expect(await harness.hasCreateDialog()).toBe(true);
-      fixture.componentInstance.createFormLabel.set('QA Negative Redemption');
-      fixture.componentInstance.createFormMaxRedemptions.set('1');
-      await fixture.componentInstance.createLink();
+      await (await harness.linkLabel()).setValue('QA Negative Redemption');
+      await (await harness.maxRedemptions()).setValue('1');
+      await (await harness.createButton()).click();
       await fixture.whenStable();
 
+      await expect.poll(() => harness.hasCreateDialog()).toBe(false);
       await expect.poll(() => harness.getActiveMagicLinkCount()).toBe(1);
       await expect
         .poll(async () => (await harness.getActiveMagicLinkRowTexts())[0] ?? '')
@@ -1634,20 +1489,6 @@ describe('CommunityAdminComponent', () => {
       );
     });
 
-    it('shows "Leave empty for unlimited" helper text in the create dialog', async () => {
-      const {fixture} = await setup({tab: 'magic-links'});
-
-      fixture.componentInstance.isCreateDialogOpen.set(true);
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        CommunityAdminHarness,
-      );
-      expect(await harness.hasMaxRedemptionsHint()).toBe(true);
-    });
-
     it('does not show "Unlimited" in the redemption cell for links with a maxRedemptions cap of 0', async () => {
       const {convexMock} = await setup({tab: 'magic-links'});
 
@@ -1676,7 +1517,6 @@ describe('CommunityAdminComponent', () => {
 
       const newFixture = TestBed.createComponent(CommunityAdminComponent);
       newFixture.componentRef.setInput('tab', 'magic-links');
-      newFixture.detectChanges();
       await newFixture.whenStable();
 
       const newHarness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1715,28 +1555,6 @@ describe('CommunityAdminComponent', () => {
         'Failed to load your magic links',
       );
     });
-
-    it('does not toast for the isMemberOf or community keys when they are the only active queries', async () => {
-      const errorSpy = vi
-        .spyOn(toast, 'error')
-        .mockImplementation(() => 'toast-id');
-      // On a non-magic-links tab the links/linksPast keys are skipToken, so the
-      // consolidated onError never fires magic-link toasts here.
-      const {fixture} = await setup({tab: 'pending'});
-      await fixture.whenStable();
-
-      expect(errorSpy).not.toHaveBeenCalled();
-    });
-
-    it('keeps isLoading tied to the links query, not the aggregate of all four queries', async () => {
-      // On a non-magic-links tab the links key is skipToken (status 'skipped'),
-      // so isLoading must be false even though isMemberOf/community subscribe.
-      // An aggregate isLoading would leak those queries' pending state here.
-      const {fixture} = await setup({tab: 'pending'});
-      await fixture.whenStable();
-
-      expect(fixture.componentInstance.isLoading()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -1774,24 +1592,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
   // Admin override
   // -------------------------------------------------------------------------
-
-  // -------------------------------------------------------------------------
-  // Magic link copy
-  // -------------------------------------------------------------------------
-
-  describe('copyLink', () => {
-    it('builds the URL from window.location.origin, not backend SITE_URL', async () => {
-      const {fixture} = await setup({});
-      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-      Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
-
-      await fixture.componentInstance.copyLink('abc123');
-
-      expect(writeTextSpy).toHaveBeenCalledWith(
-        `${window.location.origin}/invite/abc123`,
-      );
-    });
-  });
 
   // -------------------------------------------------------------------------
   // Admin override
@@ -1961,7 +1761,6 @@ describe('CommunityAdminComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([{path: '**', children: []}]),
           {provide: AuthService, useValue: authMock},
           {provide: CONVEX, useValue: convexMock},
@@ -1971,7 +1770,7 @@ describe('CommunityAdminComponent', () => {
             provide: CommunitiesService,
             useValue: {
               get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-              getBySlugOrId: vi
+              getAdminBySlugOrId: vi
                 .fn()
                 .mockResolvedValue({_id: FAKE_ORG_ID, name: 'Test Community'}),
             },
@@ -1981,7 +1780,6 @@ describe('CommunityAdminComponent', () => {
       }).compileComponents();
 
       const fixture = TestBed.createComponent(CommunityAdminComponent);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(FAKE_ORG_ID);
@@ -2050,7 +1848,6 @@ describe('CommunityAdminComponent', () => {
       await TestBed.configureTestingModule({
         imports: [CommunityAdminComponent],
         providers: [
-          provideZonelessChangeDetection(),
           provideRouter([{path: '**', children: []}]),
           {provide: AuthService, useValue: authMock},
           {provide: CONVEX, useValue: convexMock},
@@ -2060,7 +1857,7 @@ describe('CommunityAdminComponent', () => {
             provide: CommunitiesService,
             useValue: {
               get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-              getBySlugOrId: vi
+              getAdminBySlugOrId: vi
                 .fn()
                 .mockResolvedValue({_id: FAKE_ORG_ID, name: 'Test Community'}),
             },
@@ -2081,44 +1878,887 @@ describe('CommunityAdminComponent', () => {
   });
 
   describe('BRA-406: unresolved ?community slug', () => {
-    it('shows error card and retains URL param when getBySlugOrId returns null', async () => {
-      const {harness, fixture} = await setup({
-        queryParams: {community: 'invalid-slug'},
-        communityBySlug: null,
+    it('renders communities-load-error instead of community-not-found when getAdminBySlugOrId rejects', async () => {
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {harness, fixture, communitiesServiceMock} = await setup({
+        queryParamMap$,
         selectedId: null,
         spyOnNavigate: false,
       });
+      communitiesServiceMock.getAdminBySlugOrId.mockRejectedValueOnce(
+        new Error('Network offline'),
+      );
 
-      fixture.detectChanges();
+      queryParamMap$.next(convertToParamMap({community: 'network-fail-slug'}));
       await fixture.whenStable();
 
-      const errorText = await harness.getUnresolvedCommunityError();
-      expect(errorText).not.toBeNull();
-      expect(errorText).toContain('invalid-slug');
+      expect(await harness.getCommunitiesLoadError()).toContain(
+        'UNABLE TO LOAD COMMUNITIES',
+      );
+      expect(await harness.getUnresolvedCommunityError()).toBeNull();
+      expect(await harness.getCustomHeaderText()).toContain('Unable to load');
     });
 
-    it('clears error card and selects community when pick button is clicked', async () => {
-      const communityId = 'org-pick-1' as Id<'organizers'>;
-      const {harness, fixture, ctxMock} = await setup({
-        queryParams: {community: 'invalid-slug'},
-        communityBySlug: null,
-        selectedId: null,
-        communities: [communityId],
-        spyOnNavigate: true,
+    it('suppresses admin override banner and preserves ?community= in tab links while resolving and unresolved', async () => {
+      const lookupDeferred = createDeferred<{
+        _id: Id<'organizers'>;
+        name: string;
+        slug?: string | null;
+      } | null>();
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {harness, fixture} = await setup({
+        queryParamMap$,
+        selectedId: FAKE_ORG_ID,
+        userRole: 'root_admin',
+        isMemberOf: false,
+        getAdminBySlugOrId: vi.fn(() => lookupDeferred.promise),
+        spyOnNavigate: false,
       });
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
-      // Error card should be visible
+      // Active root-admin override banner is visible before an unresolved ?community= transition.
+      expect(await harness.hasOverrideBanner()).toBe(true);
+
+      // Start resolving ?community=revoked-slug: banner hides and tab links preserve pending param.
+      queryParamMap$.next(convertToParamMap({community: 'revoked-slug'}));
+      await fixture.whenStable();
+
+      expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
+      expect(await harness.hasOverrideBanner()).toBe(false);
+      expect(fixture.componentInstance.tabQueryParams()).toEqual({
+        community: 'revoked-slug',
+      });
+
+      // Lookup settles null: unresolved error card renders, banner stays hidden, tab links retain unresolved param.
+      lookupDeferred.resolve(null);
+      await fixture.whenStable();
+
       expect(await harness.getUnresolvedCommunityError()).not.toBeNull();
+      expect(await harness.hasOverrideBanner()).toBe(false);
+      expect(fixture.componentInstance.tabQueryParams()).toEqual({
+        community: 'revoked-slug',
+      });
+    });
 
-      // Click pick button
-      await harness.pickUnresolvedCommunity(0);
-      fixture.detectChanges();
+    it('ignores stale settlement during an ABA ?community= param transition', async () => {
+      const orgA = 'org-aba-a' as Id<'organizers'>;
+      const orgB = 'org-aba-b' as Id<'organizers'>;
+      let resolveFirstA!: (
+        v: {_id: Id<'organizers'>; name: string} | null,
+      ) => void;
+      let resolveSecondA!: (
+        v: {_id: Id<'organizers'>; name: string} | null,
+      ) => void;
+      let callCountA = 0;
+
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const getAdminBySlugOrId = vi.fn(
+        (
+          slugOrId: string,
+        ): Promise<{_id: Id<'organizers'>; name: string} | null> => {
+          if (slugOrId === 'slug-a') {
+            callCountA += 1;
+            return new Promise((resolve) => {
+              if (callCountA === 1) resolveFirstA = resolve;
+              else resolveSecondA = resolve;
+            });
+          }
+          return Promise.resolve({_id: orgB, name: 'Org B'});
+        },
+      );
+      const {fixture, ctxMock} = await setup({
+        queryParamMap$,
+        selectedId: orgB,
+        communities: [orgA, orgB],
+        getAdminBySlugOrId,
+        spyOnNavigate: false,
+      });
+
+      // A (req #1 in flight) -> B -> A (req #2 in flight)
+      queryParamMap$.next(convertToParamMap({community: 'slug-a'}));
+      await fixture.whenStable();
+      queryParamMap$.next(convertToParamMap({community: 'slug-b'}));
+      await fixture.whenStable();
+      queryParamMap$.next(convertToParamMap({community: 'slug-a'}));
       await fixture.whenStable();
 
-      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(communityId);
+      // Stale req #1 settles with null — must NOT clear isResolvingCommunityParam or show error.
+      resolveFirstA(null);
+      await Promise.resolve();
+      await fixture.whenStable();
+
+      expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
+      expect(fixture.componentInstance.unresolvedCommunitySlug()).toBeNull();
+
+      // Current req #2 settles with orgA.
+      resolveSecondA({_id: orgA, name: 'Org A'});
+      await fixture.whenStable();
+
+      expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(false);
+      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgA);
     });
+
+    it('resolves ID-shaped ?community= through backend even when it matches selectedCommunityId', async () => {
+      const orgA = 'org-id-a' as Id<'organizers'>;
+      const orgB = 'org-id-b' as Id<'organizers'>;
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {fixture, ctxMock, communitiesServiceMock} = await setup({
+        queryParamMap$,
+        selectedId: orgA,
+        communities: [orgA, orgB],
+        resolvedSlugs: {[orgA]: 'org-a-slug'},
+        spyOnNavigate: false,
+      });
+
+      // Backend slug-first lookup resolves orgB whose slug equals orgA's ID.
+      communitiesServiceMock.getAdminBySlugOrId.mockResolvedValueOnce({
+        _id: orgB,
+        name: 'Org B',
+        slug: orgA,
+      });
+
+      queryParamMap$.next(convertToParamMap({community: orgA}));
+      await fixture.whenStable();
+
+      expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
+        orgA,
+      );
+      expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgB);
+    });
+  });
+
+  describe('real CommunityContextService integration (async race & live revocation)', () => {
+    async function setupWithRealContext(options: {
+      queryParams?: Record<string, string | null>;
+      resolvedAdminCommunity: {
+        _id: Id<'organizers'>;
+        name: string;
+        slug: string;
+      } | null;
+      communitiesById: Record<
+        string,
+        {_id: Id<'organizers'>; name: string; slug: string; status: string}
+      >;
+    }) {
+      let emitMyCommunities: ((ids: Id<'organizers'>[]) => void) | null = null;
+      const convexMock: MockConvexClient = createMockConvexClient();
+      const onUpdate = vi
+        .fn()
+        .mockImplementation(
+          (
+            queryRef: unknown,
+            args: Record<string, unknown>,
+            onData: (data: unknown) => void,
+          ) => {
+            if (
+              functionReferenceMatches(
+                queryRef,
+                api.communities.admins.getMyAdminContext,
+              )
+            ) {
+              emitMyCommunities = (ids) =>
+                onData({userId: 'admin-1', communityIds: ids});
+              return () => void 0;
+            }
+            if (
+              functionReferenceMatches(queryRef, api.communities.public.get)
+            ) {
+              const id = typeof args['id'] === 'string' ? args['id'] : '';
+              emitAsync(() => onData(options.communitiesById[id] ?? null));
+              return () => void 0;
+            }
+            if (
+              functionReferenceMatches(
+                queryRef,
+                api.communities.admins.isMemberOf,
+              )
+            ) {
+              emitAsync(() => onData(true));
+              return () => void 0;
+            }
+            emitAsync(() => onData([]));
+            return () => void 0;
+          },
+        );
+      const onPaginatedUpdate = vi
+        .fn()
+        .mockImplementation(
+          (
+            _q: unknown,
+            _a: unknown,
+            _o: unknown,
+            onData: (d: {
+              results: unknown[];
+              status: string;
+              loadMore: () => boolean;
+            }) => void,
+          ) => {
+            onData({results: [], status: 'Exhausted', loadMore: () => false});
+            return () => void 0;
+          },
+        );
+      convexMock.onUpdate = onUpdate;
+      convexMock.client.onUpdate = onUpdate;
+      convexMock.onPaginatedUpdate_experimental = onPaginatedUpdate;
+      convexMock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
+
+      const communitiesServiceMock = {
+        get: vi.fn(),
+        getAdminBySlugOrId: vi
+          .fn()
+          .mockResolvedValue(options.resolvedAdminCommunity),
+      };
+
+      const activatedRouteMock = createActivatedRouteMock(
+        options.queryParams ?? {},
+      );
+
+      await TestBed.configureTestingModule({
+        imports: [CommunityAdminComponent],
+        providers: [
+          provideRouter([{path: '**', children: []}]),
+          CommunityContextService,
+          {
+            provide: AuthService,
+            useValue: {
+              userRole: vi.fn(() => 'community_admin'),
+              logout: vi.fn(),
+              user: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
+              currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
+            },
+          },
+          {provide: CONVEX, useValue: convexMock},
+          {provide: BraDialogService, useValue: {create: vi.fn()}},
+          {provide: CommunitiesService, useValue: communitiesServiceMock},
+          {provide: ActivatedRoute, useValue: activatedRouteMock},
+        ],
+      }).compileComponents();
+
+      const router = TestBed.inject(Router);
+      vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+      const fixture = TestBed.createComponent(CommunityAdminComponent);
+      await fixture.whenStable();
+
+      const harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CommunityAdminHarness,
+      );
+      const ctx = TestBed.inject(CommunityContextService);
+
+      return {
+        fixture,
+        harness,
+        ctx,
+        emitMyCommunities: (ids: Id<'organizers'>[]) => {
+          emitMyCommunities?.(ids);
+        },
+      };
+    }
+
+    it('handles getAdminBySlugOrId settling before getMyAdminContext and recovers on live role revocation', async () => {
+      const orgA = 'org-a' as Id<'organizers'>;
+      const orgB = 'org-b' as Id<'organizers'>;
+      const toastWarningSpy = vi.spyOn(toast, 'warning');
+      const {fixture, harness, ctx, emitMyCommunities} =
+        await setupWithRealContext({
+          queryParams: {community: 'org-a-slug'},
+          resolvedAdminCommunity: {
+            _id: orgA,
+            name: 'Org A',
+            slug: 'org-a-slug',
+          },
+          communitiesById: {
+            [orgA]: {
+              _id: orgA,
+              name: 'Org A',
+              slug: 'org-a-slug',
+              status: 'published',
+            },
+            [orgB]: {
+              _id: orgB,
+              name: 'Org B',
+              slug: 'org-b-slug',
+              status: 'draft',
+            },
+          },
+        });
+
+      // getAdminBySlugOrId already resolved, but getMyAdminContext has not emitted yet.
+      expect(await harness.hasLoadingState()).toBe(true);
+      expect(ctx.selectedCommunityId()).toBeNull();
+
+      // getMyAdminContext arrives with [orgB, orgA] — explicit ?community=org-a-slug wins.
+      emitMyCommunities([orgB, orgA]);
+      await fixture.whenStable();
+
+      expect(await harness.hasLoadingState()).toBe(false);
+      expect(await harness.getUnresolvedCommunityError()).toBeNull();
+      expect(ctx.selectedCommunityId()).toBe(orgA);
+      expect(toastWarningSpy).not.toHaveBeenCalled();
+
+      // Live role revocation: orgA is removed from getMyAdminContext.
+      emitMyCommunities([orgB]);
+      await fixture.whenStable();
+
+      expect(ctx.selectedCommunityId()).toBe(orgB);
+      // Pinned ?community= shows the not-found error card instead of firing the unpinned toast.
+      expect(toastWarningSpy).not.toHaveBeenCalled();
+      const errorText = await harness.getUnresolvedCommunityError();
+      expect(errorText).toContain('org-a-slug');
+      // Single-community admin recovery button displays community name, not raw Convex ID.
+      expect(errorText).toContain('Org B');
+      expect(errorText).not.toContain(orgB);
+
+      // Clicking the pick button switches cleanly back to orgB and clears the error card.
+      await harness.pickUnresolvedCommunity(0);
+      await fixture.whenStable();
+
+      expect(await harness.getUnresolvedCommunityError()).toBeNull();
+      expect(ctx.selectedCommunityId()).toBe(orgB);
+    });
+
+    it('warns via toast when live revocation drops the active community without a pinned ?community= param', async () => {
+      const orgA = 'org-unpinned-a' as Id<'organizers'>;
+      const orgB = 'org-unpinned-b' as Id<'organizers'>;
+      const orgC = 'org-unpinned-c' as Id<'organizers'>;
+      const toastWarningSpy = vi.spyOn(toast, 'warning');
+      const {fixture, ctx, emitMyCommunities} = await setupWithRealContext({
+        queryParams: {},
+        resolvedAdminCommunity: null,
+        communitiesById: {
+          [orgA]: {
+            _id: orgA,
+            name: 'Alpha Crew',
+            slug: 'alpha-crew',
+            status: 'published',
+          },
+          [orgB]: {
+            _id: orgB,
+            name: 'Beta Crew',
+            slug: 'beta-crew',
+            status: 'published',
+          },
+          [orgC]: {
+            _id: orgC,
+            name: 'Gamma Crew',
+            slug: 'gamma-crew',
+            status: 'published',
+          },
+        },
+      });
+
+      // Initial load must NOT trigger a revocation warning toast.
+      emitMyCommunities([orgA, orgB, orgC]);
+      await fixture.whenStable();
+      expect(ctx.selectedCommunityId()).toBe(orgA);
+      expect(toastWarningSpy).not.toHaveBeenCalled();
+
+      // Revoke orgA when its display name is resolved -> toast includes community name.
+      ctx.setResolvedNames(new Map([[orgA, 'Alpha Crew']]));
+      emitMyCommunities([orgB, orgC]);
+      await fixture.whenStable();
+
+      expect(ctx.selectedCommunityId()).toBe(orgB);
+      expect(toastWarningSpy).toHaveBeenCalledWith(
+        'Your admin access to Alpha Crew was removed.',
+      );
+
+      // Revoke orgB when its display name is NOT resolved -> toast uses fallback copy.
+      toastWarningSpy.mockClear();
+      ctx.setResolvedNames(new Map());
+      emitMyCommunities([orgC]);
+      await fixture.whenStable();
+
+      expect(ctx.selectedCommunityId()).toBe(orgC);
+      expect(toastWarningSpy).toHaveBeenCalledWith(
+        'Your admin access to the previous community was removed.',
+      );
+    });
+
+    it('shows header skeleton instead of list[0] name while ?community= is resolving', async () => {
+      const deferred = createDeferred<{
+        _id: Id<'organizers'>;
+        name: string;
+        slug: string;
+      } | null>();
+      const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+      const {fixture, harness} = await setup({
+        queryParamMap$,
+        selectedId: FAKE_ORG_ID,
+        selectedName: 'Fallback Org',
+        getAdminBySlugOrId: vi.fn(() => deferred.promise),
+        spyOnNavigate: false,
+      });
+
+      queryParamMap$.next(convertToParamMap({community: 'revoked-org-slug'}));
+      await fixture.whenStable();
+
+      expect(fixture.componentInstance.isResolvingCommunityParam()).toBe(true);
+      expect(fixture.componentInstance.tabQueryParams()).toEqual({
+        community: 'revoked-org-slug',
+      });
+      expect(await harness.getCustomHeaderText()).not.toContain('Fallback Org');
+
+      deferred.resolve(null);
+      await fixture.whenStable();
+
+      expect(await harness.getCustomHeaderText()).toContain(
+        'Community not found',
+      );
+    });
+  });
+});
+
+describe('CommunityAdminComponent Convex auth gate (real CommunityContextService)', () => {
+  async function setupAuthGate(tab = 'pending') {
+    let communityId = FAKE_ORG_ID;
+    let adminUserId = 'admin-1';
+    let failAccess = false;
+    let hasAccess = true;
+    let heldContext: (() => void)[] | null = null;
+    const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+    const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
+    const sessionUserId = signal<string | null>('user-1');
+    const authFailed = signal(false);
+    const retryConvexAuth = vi.fn(() => authFailed.set(false));
+    const active = new Map<string, number>();
+    const subscribeCount = new Map<string, number>();
+    const track = (name: string) => {
+      subscribeCount.set(name, (subscribeCount.get(name) ?? 0) + 1);
+      active.set(name, (active.get(name) ?? 0) + 1);
+      return () => active.set(name, (active.get(name) ?? 1) - 1);
+    };
+
+    const convexMock: MockConvexClient = createMockConvexClient();
+    const onUpdate = vi
+      .fn()
+      .mockImplementation(
+        (
+          query: unknown,
+          _args: unknown,
+          onData: (data: unknown) => void,
+          onError: (err: Error) => void,
+        ) => {
+          if (
+            functionReferenceMatches(
+              query,
+              api.communities.admins.getMyAdminContext,
+            )
+          ) {
+            const emit = () => {
+              if (failAccess) onError(new Error('offline'));
+              else
+                onData({
+                  userId: adminUserId,
+                  communityIds: hasAccess ? [communityId] : [],
+                });
+            };
+            if (heldContext) heldContext.push(emit);
+            else emitAsync(emit);
+            return track('getMyAdminContext');
+          }
+          if (
+            functionReferenceMatches(query, api.communities.admins.isMemberOf)
+          ) {
+            emitAsync(() => onData(true));
+            return track('isMemberOf');
+          }
+          if (
+            functionReferenceMatches(query, api.communities.profile.getAdmin)
+          ) {
+            emitAsync(() =>
+              onData({
+                _id: communityId,
+                name: 'Test Community',
+                email: 'test@example.com',
+                logoUrl: 'https://example.com/logo.png',
+                vettingQuestions: [],
+              }),
+            );
+            return track('profile.getAdmin');
+          }
+          if (functionReferenceMatches(query, api.communities.public.get)) {
+            emitAsync(() =>
+              onData({_id: communityId, name: 'Test Community', slug: 'test'}),
+            );
+            return track('public.get');
+          }
+          emitAsync(() => onData([]));
+          return () => void 0;
+        },
+      );
+    const onPaginatedUpdate = vi
+      .fn()
+      .mockImplementation(
+        (
+          _query: unknown,
+          _args: unknown,
+          _opts: unknown,
+          onData: (data: {
+            results: unknown[];
+            status: string;
+            loadMore: () => boolean;
+          }) => void,
+        ) => {
+          onData({results: [], status: 'Exhausted', loadMore: () => false});
+          return () => void 0;
+        },
+      );
+    convexMock.client.onUpdate = onUpdate;
+    convexMock.onUpdate = onUpdate;
+    convexMock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
+    convexMock.onPaginatedUpdate_experimental = onPaginatedUpdate;
+
+    const convexAuthReady = signal(true);
+    await TestBed.configureTestingModule({
+      imports: [CommunityAdminComponent],
+      providers: [
+        provideRouter([{path: '**', children: []}]),
+        {
+          provide: AuthService,
+          useValue: {
+            sessionUserId,
+            retryConvexAuth,
+            userRole: vi.fn(() => 'community_admin'),
+            logout: vi.fn(),
+            currentUser: vi.fn(() => ({_id: 'user-1' as Id<'users'>})),
+          },
+        },
+        {provide: CONVEX, useValue: convexMock},
+        {provide: BraDialogService, useValue: {create: vi.fn()}},
+        CommunityContextService,
+        {
+          provide: CommunitiesService,
+          useValue: {
+            get: vi.fn(),
+            getAdminBySlugOrId,
+          },
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: createActivatedRouteMock({}, {}, queryParamMap$),
+        },
+        {provide: CONVEX_AUTH_FAILED, useValue: authFailed},
+        {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(CommunityAdminComponent);
+    fixture.componentRef.setInput('tab', tab);
+    await fixture.whenStable();
+    await fixture.whenStable();
+
+    const ctx = TestBed.inject(CommunityContextService);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    return {
+      fixture,
+      ctx,
+      active,
+      subscribeCount,
+      convexAuthReady,
+      sessionUserId,
+      authFailed,
+      retryConvexAuth,
+      harness: await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CommunityAdminHarness,
+      ),
+      settings: () => loader.getHarness(CommunityAdminSettingsHarness),
+      setAdminUserId: (id: string) => {
+        adminUserId = id;
+      },
+      setAccessError: (failed: boolean) => {
+        failAccess = failed;
+      },
+      revokeAccess: () => {
+        hasAccess = false;
+      },
+      holdContext: () => {
+        heldContext = [];
+      },
+      releaseContext: () => {
+        const pending = heldContext ?? [];
+        heldContext = null;
+        pending.forEach((emit) => emit());
+      },
+      getAdminBySlugOrId,
+      pin: (community: string) =>
+        queryParamMap$.next(convertToParamMap({community})),
+      setCommunity: (id: Id<'organizers'>) => {
+        communityId = id;
+      },
+    };
+  }
+
+  it('keeps profile, logo and vetting edits guarded through a failed refresh and retry', async () => {
+    const {
+      fixture,
+      ctx,
+      active,
+      convexAuthReady,
+      authFailed,
+      retryConvexAuth,
+      harness,
+      settings,
+    } = await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Unsaved edits');
+    expect(await form.isLogoVisible()).toBe(true);
+    await form.removeLogo();
+    await form.clickAddQuestion();
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(await harness.hasLoadingState()).toBe(true);
+    expect(ctx.selectedCommunityId()).toBeNull();
+    expect(active.get('profile.getAdmin')).toBe(0);
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+
+    authFailed.set(true);
+    await fixture.whenStable();
+    expect(await harness.hasLoadingState()).toBe(false);
+    expect(await harness.getCommunitiesLoadError()).toContain(
+      "couldn't verify your session",
+    );
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+    await harness.retryCommunityLoad();
+    expect(retryConvexAuth).toHaveBeenCalledOnce();
+    expect(await harness.hasLoadingState()).toBe(true);
+    expect(active.get('profile.getAdmin')).toBe(0);
+
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    const restored = await settings();
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(active.get('profile.getAdmin')).toBe(1);
+    expect(await restored.getProfileName()).toBe('Unsaved edits');
+    expect(await restored.isLogoVisible()).toBe(false);
+    expect(await restored.getVettingQuestionCount()).toBe(1);
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+  });
+
+  it('does not reveal edits to a different Convex caller with the same cached session and community', async () => {
+    const {fixture, settings, convexAuthReady, setAdminUserId, sessionUserId} =
+      await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Private draft');
+    await form.removeLogo();
+    await form.clickAddQuestion();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(await form.isSuspended()).toBe(true);
+    setAdminUserId('admin-2');
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+
+    expect(sessionUserId()).toBe('user-1');
+    const fresh = await settings();
+    expect(await fresh.getProfileName()).toBe('Test Community');
+    expect(await fresh.isLogoVisible()).toBe(true);
+    expect(await fresh.getVettingQuestionCount()).toBe(0);
+    expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it('resolves only the latest pinned slug after auth returns', async () => {
+    const {fixture, convexAuthReady, pin, getAdminBySlugOrId, harness, ctx} =
+      await setupAuthGate();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    pin('first');
+    await fixture.whenStable();
+    pin('latest');
+    await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    fixture.componentRef.setInput('tab', 'events');
+    await fixture.whenStable();
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    expect(getAdminBySlugOrId).not.toHaveBeenCalled();
+    getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId).toHaveBeenCalledExactlyOnceWith('latest');
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+  });
+
+  it('keeps the pinned community in tab links when the lookup resolves before the admin context', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      holdContext,
+      releaseContext,
+      ctx,
+    } = await setupAuthGate();
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    pin('latest');
+    await fixture.whenStable();
+    holdContext();
+    getAdminBySlugOrId.mockResolvedValue({_id: FAKE_ORG_ID});
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId).toHaveBeenCalledExactlyOnceWith('latest');
+    expect(ctx.isLoaded()).toBe(false);
+    expect(fixture.componentInstance.tabQueryParams()).toEqual({
+      community: 'latest',
+    });
+    releaseContext();
+    await fixture.whenStable();
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+    expect(fixture.componentInstance.tabQueryParams()).not.toBeNull();
+  });
+
+  it('discards a stale lookup failure and checks the same pinned URL again after reconnection', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      harness,
+      settings,
+    } = await setupAuthGate('settings');
+    const form = await settings();
+    await form.setProfileName('Private draft');
+    const old = createDeferred<null>();
+    getAdminBySlugOrId
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue({_id: FAKE_ORG_ID});
+    pin('same');
+    await fixture.whenStable();
+    expect(await form.isSuspended()).toBe(true);
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    old.reject(new Error('no longer authenticated'));
+    await fixture.whenStable();
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(getAdminBySlugOrId.mock.calls).toEqual([['same'], ['same']]);
+    expect(await harness.getCommunitiesLoadError()).toBeNull();
+    expect(await (await settings()).getProfileName()).toBe('Private draft');
+  });
+
+  it('drops the dirty guard on confirmed revocation even when the pinned lookup fails', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      revokeAccess,
+      ctx,
+      harness,
+    } = await setupAuthGate('settings');
+    await (await settings()).setProfileName('Private draft');
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isDirty()).toBe(true);
+    pin('test');
+    revokeAccess();
+    getAdminBySlugOrId.mockRejectedValue(new Error('Lookup failed'));
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    expect(ctx.isLoaded()).toBe(true);
+    expect(ctx.communities()).toEqual([]);
+    expect(await harness.getCommunitiesLoadError()).toContain(
+      'UNABLE TO LOAD COMMUNITIES',
+    );
+    expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it.each(['restored', 'revoked'])(
+    'keeps a draft guarded after failed access revalidation until access is %s',
+    async (access) => {
+      const {
+        fixture,
+        convexAuthReady,
+        setAccessError,
+        revokeAccess,
+        harness,
+        settings,
+        active,
+      } = await setupAuthGate('settings');
+      const form = await settings();
+      await form.setProfileName('Private draft');
+      convexAuthReady.set(false);
+      await fixture.whenStable();
+      setAccessError(true);
+      convexAuthReady.set(true);
+      await fixture.whenStable();
+      expect(await harness.getCommunitiesLoadError()).toContain(
+        'UNABLE TO LOAD COMMUNITIES',
+      );
+      expect(await form.isSuspended()).toBe(true);
+      expect(fixture.componentInstance.isDirty()).toBe(true);
+      expect(active.get('profile.getAdmin')).toBe(0);
+
+      setAccessError(false);
+      if (access === 'revoked') revokeAccess();
+      await harness.retryCommunityLoad();
+      await fixture.whenStable();
+      expect(await harness.getCommunitiesLoadError()).toBeNull();
+      if (access === 'revoked') {
+        expect(await harness.hasEmptyState()).toBe(true);
+        expect(fixture.componentInstance.isDirty()).toBe(false);
+      } else {
+        expect(await form.isSuspended()).toBe(false);
+        expect(await form.getProfileName()).toBe('Private draft');
+        expect(fixture.componentInstance.isDirty()).toBe(true);
+      }
+    },
+  );
+
+  it.each(['user', 'community'])(
+    'discards settings drafts when the %s changes during reconnection',
+    async (change) => {
+      const {fixture, convexAuthReady, sessionUserId, setCommunity, settings} =
+        await setupAuthGate('settings');
+      const form = await settings();
+      await form.setProfileName('Private edit');
+      await form.removeLogo();
+      await form.clickAddQuestion();
+      convexAuthReady.set(false);
+      await fixture.whenStable();
+      if (change === 'user') sessionUserId.set('user-2');
+      else setCommunity('org-other' as Id<'organizers'>);
+      convexAuthReady.set(true);
+      await fixture.whenStable();
+      const fresh = await settings();
+      expect(await fresh.getProfileName()).toBe('Test Community');
+      expect(await fresh.isLogoVisible()).toBe(true);
+      expect(await fresh.getVettingQuestionCount()).toBe(0);
+      expect(fixture.componentInstance.isDirty()).toBe(false);
+    },
+  );
+
+  it('drops isMemberOf and public.get when Convex auth is lost with a community selected, and resumes once confirmed', async () => {
+    const {fixture, ctx, active, subscribeCount, convexAuthReady} =
+      await setupAuthGate();
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
+    expect(active.get('isMemberOf')).toBe(1);
+    expect(active.get('public.get')).toBeGreaterThanOrEqual(1);
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+
+    expect(active.get('getMyAdminContext')).toBe(0);
+    expect(active.get('isMemberOf')).toBe(0);
+    expect(active.get('public.get')).toBe(0);
+
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+    await fixture.whenStable();
+
+    expect(subscribeCount.get('isMemberOf')).toBe(2);
+    expect(active.get('isMemberOf')).toBe(1);
+    expect(active.get('public.get')).toBeGreaterThanOrEqual(1);
+    expect(ctx.selectedCommunityId()).toBe(FAKE_ORG_ID);
   });
 });

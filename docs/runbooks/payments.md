@@ -43,12 +43,13 @@ When investigating a ticketing incident, check these in order:
 
 ### Quick invariants
 
+- `TICKET_LIMIT_EXCEEDED` means the buyer's active tickets plus the requested quantity exceed the event's per-person limit. Check `events.maxTicketsPerUser` and count guest tickets across sessions for the same email. If another guest checkout's hold alone puts the buyer over the limit, [`assertTicketLimit`](../../backend/convex/lib/orders/open.ts) returns `HELD_IN_OTHER_CHECKOUT` instead.
 - Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
-- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`
+- Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`, capped by the sum of remaining capacity across on-sale (`salesStopped !== true`) tiers when every on-sale tier has a `limit` (see `getRemainingPrimaryInventory` in [backend/convex/lib/orders/inventory.ts](../../backend/convex/lib/orders/inventory.ts))
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing
 - `ticket_orders.state = completed` means tickets were issued or resale completed
 - `ticket_orders.state = released` means the hold is gone and the order no longer blocks inventory
-- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event
+- For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event, and when `event_inventory.tierCounts` is present each tier's `heldCount` should equal that tier's open primary `ticket_orders.quantity`
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
 
 ---
@@ -76,6 +77,12 @@ When investigating a ticketing incident, check these in order:
 - released order + expired reason: healthy cleanup path
 - released order + payment_failed reason: healthy cleanup path after a non-card Stripe processing failure
 
+If checkout creation succeeds in Stripe but Convex rejects binding the session, Stripe lets the session expire at its configured `expires_at`. The rejected request receives no client secret. An expiry webhook releases the order only when its session ID matches `stripeCheckoutSessionId`. An order with no bound session still has its scheduled expiry.
+
+When a checkout restart races another request that changes `stripeCheckoutSessionId`, the stale request returns `INVALID_STATE`. A retry reads the current binding. Checkout sync also revalidates the guest token before attaching an unbound Stripe session.
+
+Checkout revalidates the guest token before returning a client secret for a reused Stripe session. The mocked checkout path applies the same check before returning its test secret.
+
 ### Resolution
 
 - If Stripe shows the Checkout Session is `expired` but the order is still `open`, manually run:
@@ -92,11 +99,7 @@ pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}
 pnpm convex run --prod orders/core:getHeldInventoryReconciliation '{"eventId":"<event_id>"}'
 ```
 
-Only repair after confirming `openPrimaryHeldCount` is the intended held count and passing the current stored value as a guard:
-
-```bash
-pnpm convex run --prod orders/core:repairHeldInventoryCount '{"eventId":"<event_id>","expectedStoredHeldCount":<current_held_count>}'
-```
+The check is read-only. `drift` is `storedHeldCount - openPrimaryHeldCount`. Every `heldCount` change runs in the same Convex transaction as the order change that causes it, so a non-zero `drift` means a code bug. There is no repair command. Recovery is a code fix for the bug plus a one-off migration that corrects the affected `event_inventory` rows.
 
 ---
 
@@ -125,6 +128,7 @@ pnpm convex run --prod orders/core:repairHeldInventoryCount '{"eventId":"<event_
 - `state = completed` + tickets exist: fulfillment succeeded
 - `state = completed` + no tickets: treat as a backend bug, investigate immediately
 - `state = released` + `late_payment_after_release` event exists: late payment was rejected and should auto-refund
+  - The reason is in the Convex logs as `Late payment for <kind> order <order_id> could not be completed`, logged under `orders` by `prepareStripeOrderSettlementHandler` in `backend/convex/orders/_impl/core_handlers.ts`. A warning is a known rejection. An error is an unexpected failure in completion: treat it as a backend bug.
 - `state = open` + Stripe paid: sync/webhook likely failed to finish completion
 
 ### Resolution
@@ -243,6 +247,158 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 - Retry or issue the refund in Stripe Dashboard if Stripe-side processing failed
 - Then ensure the corresponding financial event is recorded so the order history is complete
 - If ticket state and financial events disagree, prioritize ticket entitlement safety first and escalate
+
+### Recover a failed resale seller payout
+
+Resale seller payouts run via Stripe refunds against the seller's original
+order (`resale/listings:processSellerRefund`) and retry with exponential
+backoff up to `MAX_SELLER_REFUND_ATTEMPTS` (10) in
+[lib/resale/settlement.ts](../../backend/convex/lib/resale/settlement.ts). When
+retries are exhausted or Stripe returns a permanent error, the listing moves to
+`sellerRefundState = 'failed'`, `sellerRefundNextRetryAt` is cleared, and
+automatic retries stop (the buyer keeps their valid ticket).
+
+To reconcile and resume a failed seller payout:
+
+1. Inspect the `resale_listings` row (`sellerRefundState`, `sellerRefundLastError`,
+   `sellerRefundAmountCents`, `ticketId`) and look up the seller's original
+   `ticket_orders` row and `order_financial_events`.
+2. In Stripe Dashboard (on the order's connected account, if any), verify
+   whether a refund already exists for the seller's PaymentIntent/Charge.
+   - If Stripe already refunded the amount, reconcile both the order ledger
+     and the listing's `sellerRefundState` without issuing another refund
+     (pass `connectedAccountNetCents` from the Stripe BalanceTransaction when
+     reconciling a Connect order, or also replay the `charge.refunded` webhook
+     so `applyExternalRefund` enriches the ledger row):
+
+```bash
+pnpm convex run --prod resale/listings:reconcileCompletedSellerRefund '{"listingId":"<resale_listing_id>","stripeRefundId":"<re_...>"}'
+```
+
+3. If Stripe has not issued the refund and the underlying error is resolved,
+   resume the payout through the internal recovery mutation (it reuses the
+   original deterministic Stripe idempotency key so Stripe cannot
+   double-refund):
+
+```bash
+pnpm convex run --prod resale/listings:retryFailedSellerRefund '{"listingId":"<resale_listing_id>"}'
+```
+
+### Buyer refund confirmation email
+
+Refunds applied through `applyExternalRefundHandler` in
+[orders/\_impl/core_handlers.ts](../../backend/convex/orders/_impl/core_handlers.ts)
+send the buyer a confirmation. That covers admin refunds (standard,
+force-all, single ticket), zero-dollar free-ticket cancellations, and
+external Stripe-dashboard refunds reconciled by the `charge.refunded`
+webhook. Late-invalid auto-refunds (`orders/core:markLateInvalidRefunded`)
+do not go through this handler and send no refund confirmation.
+
+- Each Stripe refund gets one money email. Its amount is the money that refund
+  newly recorded on the order's ledger (`order_financial_events`, one
+  `payment_refunded` row per Stripe refund id), not a difference of Stripe's
+  cumulative `amount_refunded`. It also reports the tickets that
+  application cancelled. Consequences:
+  - Webhooks can arrive in any order, and admin actions snapshot the
+    refunded total before refunding. Every refund's money is still
+    confirmed once, with its own amount.
+  - Two partial refunds produce two money emails. When the later refund's
+    webhook arrives first, its email also reports every ticket its
+    cumulative total cancels; the earlier refund's email then reports only
+    its money.
+  - Webhook redeliveries, action retries, and an admin refund's own webhook
+    echo record no new ledger row, so they send nothing unless they cancel
+    tickets. This holds for as long as Stripe redelivers.
+  - An application that cancels tickets without recording new money (a
+    force refund whose echo landed first, or an echo whose cumulative total
+    covers a refund the ledger has not seen yet) sends an extra ticket-only
+    email.
+    It uses the cancellation subject and heading described below for free
+    orders, and its copy says the cancellation sent no additional money. It
+    does not claim an earlier refund was confirmed, because that email may
+    predate this feature or still be parked for retry.
+- When tickets stay on the order, the email says how many of the buyer's
+  tickets were cancelled and how many are still valid. Checked-in tickets are
+  never called valid.
+- The refund subject says full (not partial) once no active ticket remains on the
+  order. Paid orders also count as full once the refunded total (the higher
+  of Stripe's cumulative total and the ledger total) reaches the order
+  amount, even if a checked-in ticket survives. The ticket test covers
+  resellers, whose kept resale fee means the money never reaches the order
+  amount. The body only says "Your order is now fully refunded" when the
+  money really is all back, so a reseller's last-ticket refund omits it.
+- Delivery uses `source: 'refund'` with a
+  `sourceId: {orderId}:{refundKey}-tickets-{N}` discriminator. `refundKey`
+  is the Stripe refund id, or `zero-ledger-{L}` when there is none (L is the
+  ledger refunded total in cents after the application). N is the order's
+  refunded-ticket count after the application. A
+  same-refund application that cancels additional tickets (a force refund
+  whose echo landed first) gets a distinct N and sends corrective copy.
+- An `emailDedup` row keyed
+  `refund-confirmation-{orderId}-{refundKey}-tickets-{N}` also
+  guards against concurrent duplicates. Those rows are pruned after 24
+  hours by the `cleanup stale email dedup keys` cron; the ledger is what
+  prevents repeats after that.
+- Email problems never block or roll back refund state:
+  - A missing recipient, missing event, or render error is logged under the
+    `payments` scope and the email is not sent. It is not retried, and no
+    later application re-sends it, because that refund's money is already
+    on the ledger.
+  - An enqueue error releases the just-inserted dedup row in the same
+    transaction and parks the rendered email in the
+    `refundConfirmationRetries` table.
+  - Delivery failures after a successful enqueue are recorded in
+    `emailDeliveryFailures` with `source === 'refund'` and use the critical
+    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+- Parked emails are re-sent by the `retry pending refund confirmations`
+  cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
+  `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,
+  re-checks each row's original dedup key, and deletes each row once it
+  enqueues.
+- A parked row stops being retried automatically once `attempts` reaches
+  `REFUND_CONFIRMATION_MAX_ATTEMPTS` in
+  [lib/orders/refund_confirmation.ts](../../backend/convex/lib/orders/refund_confirmation.ts).
+  The cron then logs `Refund confirmation retries exhausted; operator action
+required` under the `payments` scope. To recover:
+  1. Check the row's `lastError` and fix the cause.
+  2. Force one retry by passing the row's `_id` as `retryId` to
+     `orders/refund_confirmation_retries:retryPendingRefundConfirmations`:
+
+     ```bash
+     pnpm convex run --prod orders/refund_confirmation_retries:retryPendingRefundConfirmations '{"retryId":"<refundConfirmationRetries_id>"}'
+     ```
+
+  3. Exhausted rows keep the recipient address and rendered email. The
+     `cleanup exhausted refund confirmation retries` cron (daily; it pages
+     through rows 100 at a time, rescheduling itself until done) deletes rows
+     whose attempts are exhausted and whose `lastFailedAt` is more than 30
+     days old, so a forced retry must happen within that window.
+- Money-only refunds that match an in-flight resale seller payout send no
+  email.
+  - In-flight payouts are `completed` listings on the order's tickets whose
+    `sellerRefundState` is `pending` or `retrying`. Each Stripe refund is
+    matched on its own amount against a single listing's
+    `sellerRefundAmountCents`.
+  - Seller proceeds are paid as a Stripe refund against the seller's
+    original order. This rule keeps the seller from receiving a "refund"
+    confirmation for a successful sale when the webhook races ahead of the
+    resale settlement. When the settlement records the payout first, the
+    webhook finds the ledger row already there and sends nothing.
+  - Genuine refunds still email normally on orders whose resale payouts are
+    settled (`completed`) or `failed`, and so do refunds that cancel tickets.
+  - A genuine money-only refund that happens to equal an in-flight payout
+    amount is also suppressed. A payout marked `failed` whose Stripe refund
+    actually went through would email the seller.
+- Free orders, and paid-order applications that recorded no new money, get
+  cancellation framing instead of refund framing: subject
+  `Your ticket(s) for {event} was/were cancelled` and heading
+  `Ticket(s) cancelled`. When other tickets stay on the order, the subject
+  is `{N} of your tickets for {event} was/were cancelled` and the heading
+  `{N} ticket(s) cancelled`. Free orders also carry no refund vocabulary anywhere
+  in the message. No money moved, so a "refund" subject would read like a
+  billing error; the email's job is telling the holder their entry
+  credential no longer works. Delivery still flows through the same
+  `source: 'refund'` pipeline and dedup keys.
 
 ---
 

@@ -1,5 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   ActivatedRoute,
   Router,
@@ -69,7 +69,6 @@ describe('ConfirmSocialLinkComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmSocialLinkComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: ActivatedRoute, useValue: createActivatedRoute(queryParams)},
         {provide: AuthService, useValue: authServiceMock},
@@ -82,12 +81,11 @@ describe('ConfirmSocialLinkComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
     await fixture.whenStable();
     // Drain the initialize() promise chain (retry helper + connected-accounts
     // read) — whenStable only awaits change detection, not test-mock promises.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    fixture.detectChanges();
+    await fixture.whenStable();
   }
 
   async function getHarness() {
@@ -188,6 +186,7 @@ describe('ConfirmSocialLinkComponent', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([GOOGLE_AUTH]);
 
+      // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
       fixture.detectChanges();
       await vi.advanceTimersByTimeAsync(500);
 
@@ -203,6 +202,7 @@ describe('ConfirmSocialLinkComponent', () => {
     try {
       await setupComponent({provider: 'google'}, {externalAuths: []});
 
+      // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
       fixture.detectChanges();
       await vi.advanceTimersByTimeAsync(7500);
 

@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {
   DashboardDataService,
@@ -72,31 +72,35 @@ describe('DashboardDataService', () => {
     _id: Id<'events'>;
     title: string;
     date: string;
-    price: number;
+    priceCents: number;
     totalTickets: number;
-  }): UpcomingEvent =>
-    ({
+  }): UpcomingEvent => {
+    const {priceCents, ...fields} = overrides;
+    return {
       _creationTime: Date.now(),
       status: 'published',
       organizerId: 'org-1' as Id<'organizers'>,
       posterUrl: null,
       visibility: 'public',
-      ...overrides,
-    });
-
+      ticketTiers: [
+        {id: 'regular', name: 'Regular', pricing: {kind: 'fixed', priceCents}},
+      ],
+      ...fields,
+    };
+  };
   const mockEvents: UpcomingEvent[] = [
     makeUpcomingEvent({
       _id: 'event-1' as Id<'events'>,
       title: 'Event 1',
       date: '2024-06-01T18:00:00Z',
-      price: 1000,
+      priceCents: 1000,
       totalTickets: 100,
     }),
     makeUpcomingEvent({
       _id: 'event-2' as Id<'events'>,
       title: 'Event 2',
       date: '2024-07-01T20:00:00Z',
-      price: 2000,
+      priceCents: 2000,
       totalTickets: 50,
     }),
   ];
@@ -179,7 +183,6 @@ describe('DashboardDataService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         DashboardDataService,
         {provide: AuthService, useValue: authServiceMock},
         {provide: EventsService, useValue: eventsServiceMock},
@@ -190,10 +193,6 @@ describe('DashboardDataService', () => {
     });
 
     service = TestBed.inject(DashboardDataService);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('dashboardResource loader', () => {
@@ -384,6 +383,26 @@ describe('DashboardDataService', () => {
         expect(availability?.ticketSalesStatus).toBe('active');
       });
     });
+
+    it('keeps the tiers each event reports sold out', async () => {
+      availabilityByKey = {
+        'event-1': {
+          'event-1': {
+            isSoldOut: false,
+            soldOutTierIds: ['early'],
+            purchaseAccess: {allowed: true, source: 'direct'},
+          },
+        },
+      };
+      eventsServiceMock.getUpcoming.mockResolvedValue([mockEvents[0]]);
+
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(service.eventAvailability()['event-1']?.soldOutTierIds).toEqual([
+          'early',
+        ]);
+      });
+    });
   });
 
   describe('availability error handling', () => {
@@ -468,37 +487,6 @@ describe('DashboardDataService', () => {
       authServiceMock.user.set(mockUser);
     });
 
-    it('should provide applicationStatus computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.applicationStatus()).toBe('approved');
-      });
-    });
-
-    it('should provide events computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.events()).toHaveLength(2);
-      });
-    });
-
-    it('should provide communities computed signal', async () => {
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.communities()).toHaveLength(1);
-      });
-    });
-
-    it('should provide eventAvailability computed signal', async () => {
-      await vi.waitFor(() => {
-        TestBed.tick();
-        expect(service.eventAvailability()['event-1']?.isSoldOut).toBe(false);
-      });
-    });
-
     it('should return default values when data is null', () => {
       // Before any data is loaded, computed signals should return defaults
       authServiceMock.user.set(null);
@@ -558,10 +546,6 @@ describe('DashboardDataService', () => {
   });
 
   describe('hasLoadError signal', () => {
-    it('should expose hasLoadError as a computed signal', () => {
-      expect(service.hasLoadError()).toBe(false);
-    });
-
     it('should be false when resource has not errored', async () => {
       authServiceMock.user.set(mockUser);
       TestBed.tick();

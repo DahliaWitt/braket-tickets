@@ -68,12 +68,19 @@ export {derivePublicationStatus, isPublishedCommunity};
 export {
   canPurchaseEvent,
   canPurchaseEventForUser,
+  canPurchaseResaleForUser,
+  canPurchaseTicketTier,
+  canPurchaseTicketTierForUser,
   isOpenAccess,
   requireEventPurchase,
   resolvePurchaseAccessForUser,
   type PurchaseAccess,
   type PurchaseAccessGranted,
 } from './access/purchase';
+export {
+  isOrderOwnedByIdentity,
+  requireGuestCheckoutAccess,
+} from './orders/access';
 
 // Shared types
 

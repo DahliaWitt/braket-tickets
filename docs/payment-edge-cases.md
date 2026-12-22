@@ -109,9 +109,18 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 
 ### Resale fulfill conditions
 
-- event is still sold out
+- event is still fulfillable (`assertEventStillFulfillable` in `backend/convex/lib/orders/access.ts`)
 - listing is still valid for this exact order
 - seller ticket is still transferable
+
+The sold-out requirement is checked only when the resale order opens (`openResaleOrderState` in `backend/convex/lib/orders/open.ts`). Settlement does not re-check it, so a primary hold that expires while the resale buyer is paying does not block delivery or trigger a refund.
+
+A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes:
+
+- resale: no buyer ticket, the seller keeps a `valid` ticket, no seller refund is queued, and the listing is left as it was before the attempt. A listing that was `listed` stays `listed`. A listing already `pending` (for another buyer, or left on this order by an earlier failure) stays `pending`.
+- primary: no ticket is issued and `soldCount` is unchanged.
+
+A released order of either kind whose release reason is anything other than `expired` (for example `late_invalid`) never completes, even if its payment webhook is redelivered.
 
 ### Fallback
 
@@ -119,7 +128,7 @@ If those conditions fail:
 
 - append `late_payment_after_release`
 - trigger refund
-- emit alerts / admin notification
+- log the cause under `orders`: a warning for a known rejection (an app error such as an unavailable listing), an error for any other failure in completion. No admin notification is sent.
 - do not fulfill
 
 ## 5. Webhook Delay or Duplicate Delivery

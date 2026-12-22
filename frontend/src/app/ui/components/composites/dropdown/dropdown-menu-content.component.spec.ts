@@ -1,6 +1,6 @@
 import '../../../../../test-setup';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { BraDropdownMenuContentComponent } from './dropdown-menu-content.component';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {BraDropdownMenuContentComponent} from './dropdown-menu-content.component';
 
 describe('BraDropdownMenuContentComponent', () => {
   let fixture: ComponentFixture<BraDropdownMenuContentComponent>;
@@ -14,12 +14,13 @@ describe('BraDropdownMenuContentComponent', () => {
     fixture = TestBed.createComponent(BraDropdownMenuContentComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('class', 'custom-menu-content');
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should expose content template with menu accessibility attributes', () => {
     const template = component.contentTemplate();
     const view = template.createEmbeddedView({});
+    // A detached EmbeddedViewRef is never scheduled by Angular, so it needs a manual pass.
     view.detectChanges();
 
     const menuElement = view.rootNodes.find(

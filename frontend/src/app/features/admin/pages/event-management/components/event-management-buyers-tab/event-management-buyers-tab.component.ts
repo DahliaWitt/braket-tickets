@@ -27,6 +27,7 @@ import type {
   ImportReport,
 } from '@/features/admin/import/import-surface.types';
 import {buildImportErrorReport, buildImportReport} from '../import-report.util';
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 @Component({
   selector: 'app-event-management-buyers-tab',
@@ -37,6 +38,7 @@ import {buildImportErrorReport, buildImportReport} from '../import-report.util';
     ImportSurfaceComponent,
     ZardButtonComponent,
     ZardIconComponent,
+    DeferLoadFailureComponent,
   ],
   templateUrl: './event-management-buyers-tab.component.html',
 })

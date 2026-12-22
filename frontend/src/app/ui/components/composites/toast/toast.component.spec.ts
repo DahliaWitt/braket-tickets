@@ -1,9 +1,8 @@
 import '../../../../../test-setup';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { BraToastComponent } from './toast.component';
-import { provideZonelessChangeDetection } from '@angular/core';
-import { toast } from 'ngx-sonner';
-import { vi } from 'vitest';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {BraToastComponent} from './toast.component';
+import {toast} from 'ngx-sonner';
+import {vi} from 'vitest';
 
 describe('BraToastComponent', () => {
   let component: BraToastComponent;
@@ -17,12 +16,11 @@ describe('BraToastComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [BraToastComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(BraToastComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   afterEach(() => {
@@ -30,20 +28,15 @@ describe('BraToastComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should have richColors enabled by default', () => {
     expect(component.richColors()).toBe(true);
   });
 
   it('should register and cleanup keydown listener for keyboard shortcuts', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const keydownHandler = (
-      component as unknown as { handleKeydown: (event: KeyboardEvent) => void }
+      component as unknown as {handleKeydown: (event: KeyboardEvent) => void}
     ).handleKeydown;
     expect(addListenerSpy).toHaveBeenCalledWith('keydown', keydownHandler);
 
@@ -56,9 +49,9 @@ describe('BraToastComponent', () => {
     const dismissSpy = vi.spyOn(toast, 'dismiss');
 
     const keydownHandler = (
-      component as unknown as { handleKeydown: (event: KeyboardEvent) => void }
+      component as unknown as {handleKeydown: (event: KeyboardEvent) => void}
     ).handleKeydown;
-    keydownHandler(new KeyboardEvent('keydown', { key: 'Escape' }));
+    keydownHandler(new KeyboardEvent('keydown', {key: 'Escape'}));
 
     expect(dismissSpy).toHaveBeenCalledTimes(1);
   });
@@ -67,9 +60,9 @@ describe('BraToastComponent', () => {
     const dismissSpy = vi.spyOn(toast, 'dismiss');
 
     const keydownHandler = (
-      component as unknown as { handleKeydown: (event: KeyboardEvent) => void }
+      component as unknown as {handleKeydown: (event: KeyboardEvent) => void}
     ).handleKeydown;
-    keydownHandler(new KeyboardEvent('keydown', { key: 't', altKey: true }));
+    keydownHandler(new KeyboardEvent('keydown', {key: 't', altKey: true}));
 
     expect(dismissSpy).not.toHaveBeenCalled();
   });

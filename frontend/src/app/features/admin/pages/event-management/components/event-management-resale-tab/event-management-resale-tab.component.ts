@@ -9,7 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import {toast} from 'ngx-sonner';
-import {AdminEventsService} from '@/features/admin/services/admin-events.service';
+import type {ResaleSettingsUpdate} from '@/features/admin/services/admin-events.service';
 import {
   type ResaleListing,
   type ResaleMetrics,
@@ -18,6 +18,7 @@ import {ResaleService} from '@/features/tickets/services/resale.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
@@ -33,23 +34,26 @@ import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
     DatePipe,
     ZardButtonComponent,
     ZardCardComponent,
+    ZardSwitchComponent,
     ZardTooltipDirective,
     EmptyStateComponent,
   ],
   templateUrl: './event-management-resale-tab.component.html',
 })
 export class EventManagementResaleTabComponent {
-  private readonly adminEventsService = inject(AdminEventsService);
   private readonly resaleService = inject(ResaleService);
   private readonly alertDialog = inject(BraAlertDialogService);
 
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
 
-  readonly eventId = input.required<string>();
+  readonly isUpdatingResaleSettings = input.required<boolean>();
+  readonly resaleSettingsChange = output<ResaleSettingsUpdate>();
   readonly resaleListings = input<ResaleListing[]>([]);
   readonly resaleMetrics = input<ResaleMetrics | null>(null);
   readonly resaleEnabled = input(false);
+  /** Only vetted members may buy this event's resale tickets. */
+  readonly resaleVettedOnly = input(false);
   readonly resaleFeePct = input<number | null>(null);
   readonly dataChanged = output<void>();
 
@@ -65,47 +69,16 @@ export class EventManagementResaleTabComponent {
     return value === 0 ? 0 : -Math.abs(value);
   });
 
-  readonly isUpdatingResaleSettings = signal(false);
   readonly isCancellingListing = signal<string | null>(null);
 
-  async toggleResaleEnabled(): Promise<void> {
-    if (this.isUpdatingResaleSettings()) return;
-
-    const newValue = !this.resaleEnabled();
-    this.isUpdatingResaleSettings.set(true);
-    try {
-      await this.adminEventsService.updateResaleSettings(this.eventId(), {
-        resaleEnabled: newValue,
-      });
-      toast.success(newValue ? 'resale enabled' : 'resale disabled');
-      this.dataChanged.emit();
-    } catch (error) {
-      logger.error('Failed to update resale settings', error);
-      toast.error('failed to update resale settings');
-    } finally {
-      this.isUpdatingResaleSettings.set(false);
-    }
-  }
-
-  async onResaleFeeInput(event: Event): Promise<void> {
+  onResaleFeeInput(event: Event): void {
     const valueInput = readInputValue(event.target);
     if (valueInput === null) return;
 
     const value = parseFloat(valueInput);
     if (isNaN(value) || value < 0 || value > 100) return;
 
-    this.isUpdatingResaleSettings.set(true);
-    try {
-      await this.adminEventsService.updateResaleSettings(this.eventId(), {
-        resaleFeePct: value,
-      });
-      this.dataChanged.emit();
-    } catch (error) {
-      logger.error('Failed to update resale fee', error);
-      toast.error('failed to update resale fee');
-    } finally {
-      this.isUpdatingResaleSettings.set(false);
-    }
+    this.resaleSettingsChange.emit({resaleFeePct: value});
   }
 
   /**

@@ -1,12 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {BraInventoryMeterComponent} from './inventory-meter.component';
 import {BraInventoryMeterHarness} from './inventory-meter.harness';
 
@@ -46,12 +41,11 @@ describe('BraInventoryMeterComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 

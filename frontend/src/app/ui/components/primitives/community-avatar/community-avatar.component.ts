@@ -16,6 +16,8 @@ import {
 } from './community-avatar.variants';
 import {mergeClasses} from '@ui/utils/merge-classes';
 
+const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+
 @Component({
   selector: 'bra-community-avatar',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,9 +85,10 @@ export class BraCommunityAvatarComponent {
   // so only object-fit is load-bearing here.
   protected readonly imageClasses = computed(() => 'object-cover');
 
-  protected readonly initial = computed(
-    () => this.name().trim().charAt(0).toUpperCase() || '?',
-  );
+  protected readonly initial = computed(() => {
+    const first = graphemes.segment(this.name().trim()).containing(0);
+    return first?.segment.toUpperCase() ?? '?';
+  });
 
   protected readonly fallbackClasses = computed(() =>
     mergeClasses(
@@ -96,7 +99,7 @@ export class BraCommunityAvatarComponent {
   protected readonly initialClasses = computed(() =>
     mergeClasses(
       communityAvatarInitialVariants({size: this.size()}),
-      this.muted() ? 'text-muted-foreground/60' : 'text-primary',
+      this.muted() ? 'text-muted-foreground' : 'text-primary',
     ),
   );
 }

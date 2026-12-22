@@ -8,72 +8,66 @@ access: public
 
 # Observability Incidents
 
-This runbook is for engineers who troubleshoot monitoring, logging, backups, and error collection. It assumes access to the NAS host and Sentry. Use it when Convex logs stop forwarding, alerts stop arriving, backups stop running, or frontend error reporting disappears.
+This runbook is for engineers who troubleshoot error reporting and backups. It assumes access to Sentry, the Convex dashboard, and the NAS host. Use it when backend errors stop reaching Sentry, backups stop running, or frontend error reporting disappears.
 
 Source of truth:
 
+- [Convex exception reporting](https://docs.convex.dev/production/integrations/exception-reporting) (configured in the Convex dashboard, not in this repo)
 - `ops/docker-compose.yml`
 - `frontend/scripts/runtime-config.ts`
+- `.github/workflows/deploy.yml` and `.github/workflows/deploy-preview.yml` (frontend build steps)
 - `frontend/public/_headers`
 - `frontend/functions/monitor/proxy.ts`
 
 Jump to:
 
-- [Restore the log forwarder](#restore-the-log-forwarder)
+- [Backend error reporting](#backend-error-reporting)
 - [Restore backups](#restore-backups)
+- [Investigate Convex alerts in Axiom](#investigate-convex-alerts-in-axiom)
 - [Restore frontend error reporting](#restore-frontend-error-reporting)
+- [Respond to an ops health alert](#respond-to-an-ops-health-alert)
 - [Replay QA checklist](#replay-qa-checklist)
+- [Find the deploy behind an error](#find-the-deploy-behind-an-error)
 
-## Restore the log forwarder
+## Backend error reporting
 
-**Symptom:** Sentry stops receiving forwarded Convex logs even though users report backend failures.
+Convex reports backend errors to Sentry itself, through its built-in exception reporting. Nothing in this repo runs, deploys or configures it: the Sentry DSN and the extra tag are set per deployment in the Convex dashboard under Deployment Settings → Integrations → Sentry. Convex offers exception reporting only on the Pro plan.
 
-The `convex-log-forwarder` Docker service streams Convex logs to the provider selected by `CONVEX_LOG_SINK`. Supported values are `sentry` and `none`; compose defaults to `none` when no sink is set. The profile service reads `CONVEX_DEV_LOG_SINK` for preview/dev and maps it to runtime sink config in the same container.
+| Convex deployment                | Sentry project      | `environment` tag |
+| -------------------------------- | ------------------- | ----------------- |
+| `modest-impala-722` (production) | `community`         | `prod`            |
+| `bright-swordfish-194` (staging) | `community-preview` | `dev`             |
 
-Before delivery, the forwarder sanitizes the log message, raw Convex line, and structured Convex payload with `shared/log-sanitizer.mjs`. This is defense-in-depth for runtime or third-party log lines that bypass the backend `logger` wrapper.
+Convex adds these tags to every event:
 
-Set `CONVEX_LOG_SINK=sentry` or `CONVEX_DEV_LOG_SINK=sentry` only when the matching Sentry DSN is configured. Use `none` to keep the forwarder connected without sending events to Sentry.
+- `func`: the function that threw, for example `orders/core:open`
+- `func_type`: `query`, `mutation`, `action` or `http_action`
+- `func_runtime`: `default` or `node`
+- `request_id`: the Convex request id. Search the Convex dashboard logs for it to see the log lines from the same request.
+- `server_name`: the deployment name
+- `environment`: see the table above
+- `service`: `convex-backend`, a static tag added in the integration settings
 
-### Check the forwarder
+For a signed-in caller, the Sentry user id is the caller's Convex `tokenIdentifier`. For a signed-out caller, Convex sets the caller's IP address as the Sentry user.
 
-```bash
-# Check container status
-docker ps | grep convex-log-forwarder
+### What is reported
 
-# Check logs for errors
-docker logs convex-log-forwarder --tail 50
+Only errors thrown out of a Convex function are reported. That includes expected application errors thrown with `throwAppError` (for example `UNAUTHENTICATED`), which arrive at level `error` like any other exception. Grouping and alert rules are configured in Sentry.
 
-# Check if the process is connected to Convex
-docker logs convex-log-forwarder 2>&1 | grep -i "connect\|error\|disconnect"
-```
+Convex streams console logs to [Axiom](#investigate-convex-alerts-in-axiom). When a function logs an error and continues, look in Axiom or the Convex dashboard. Sentry receives an exception only if the function throws.
 
-### Match the failure to the cause
+### Backend errors are missing from Sentry
 
-| Cause                     | Fix                                                                                                                                                                           |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing Sentry DSN        | Set `SENTRY_DSN` in the target Doppler config when the selected sink is `sentry`                                                                                              |
-| Sink misconfigured        | Confirm `CONVEX_LOG_SINK` / `CONVEX_DEV_LOG_SINK` is one of `sentry` or `none`                                                                                                |
-| Forwarding paused         | Set `CONVEX_LOG_SINK=sentry` and rerun production deploy, or set `CONVEX_DEV_LOG_SINK=sentry` and rerun preview deploy                                                        |
-| Container crashed         | `docker compose -f ops/docker-compose.yml up -d convex-log-forwarder` (prod) or `docker compose -f ops/docker-compose.yml up -d convex-log-forwarder-dev` (dev-observability) |
-| Convex deploy key expired | Rotate `CONVEX_DEPLOY_KEY` and restart the service                                                                                                                            |
-| Network connectivity      | Check the NAS can reach Convex and your chosen sink endpoint                                                                                                                  |
+**Symptom:** Users report backend failures, or the Convex dashboard logs show failed functions, but Sentry shows no matching issue.
 
-### Restart the forwarder
-
-```bash
-# Restart the production forwarder
-docker compose -f ops/docker-compose.yml restart convex-log-forwarder
-
-# Restart the preview/dev forwarder
-docker compose -f ops/docker-compose.yml restart convex-log-forwarder-dev
-
-# If it keeps crashing, check the full logs:
-docker logs convex-log-forwarder --since 1h
-
-# Verify the next reproduced backend error reaches the configured sink
-```
-
-The forwarder keeps a 5000-entry in-memory dedup cache. A restart clears that cache, so the configured sink can receive a short spike of repeated errors after the service comes back.
+| Cause                                     | Fix                                                                                                                                                                                 |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The failure was logged, not thrown        | Expected. Read the line in the Convex dashboard logs. See [What is reported](#what-is-reported)                                                                                     |
+| Event not there yet                       | Convex can take a minute or two to deliver an exception to Sentry                                                                                                                   |
+| Looking in the wrong Sentry project       | Match the deployment to its project in the table above, then filter by `service:convex-backend`                                                                                     |
+| Integration removed or DSN wrong          | In the Convex dashboard, open the deployment's Settings → Integrations → Sentry and compare the DSN with the Sentry project's Client Keys page. Each deployment has its own setting |
+| Convex team no longer on the Pro plan     | Exception reporting is a Pro feature. Check the team's plan in the Convex dashboard                                                                                                 |
+| Sentry quota exceeded or key rate-limited | Check Sentry billing and quota, and the project's Client Keys page for rate limits or a disabled key                                                                                |
 
 ---
 
@@ -126,6 +120,81 @@ unzip -t /mnt/user/appdata/braket-tickets/convex-backups/convex-prod-TIMESTAMP.z
 
 ---
 
+## Investigate Convex alerts in Axiom
+
+A payout can fail while the function continues processing other accounts. Convex sends the [console error](../../backend/convex/lib/logger.ts) to Axiom even when the function returns successfully. Convex also sends uncaught exceptions to Sentry. Check both services when investigating a failed payment.
+
+In **Convex > Deployment Settings > Integrations > Axiom**, select **US East 1 (AWS)**. The default endpoint returned HTTP 400 for this organization. Use a Custom events dataset and an API token with ingest access to that dataset. Keep the console and function execution topics enabled.
+
+| Deployment                     | Axiom dataset           | Email alerts |
+| ------------------------------ | ----------------------- | ------------ |
+| Production `modest-impala-722` | `braket_community_prod` | Enabled      |
+| Staging `bright-swordfish-194` | `braket_community_dev`  | Off          |
+
+### Triage an alert
+
+The threshold monitors run every 5 minutes. The ops health monitor looks back 30 minutes, the others 15. Each sends email through **Braket production alerts** when the threshold is met and when the alert clears. Repeat alerts are off. A clear notification means the count dropped below the threshold. Check the affected records before closing an incident.
+
+| Monitor                  | Trigger                                            | First check                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Convex production errors | At least one ERROR outside the ops health sweep    | Find the function and request ID. Check whether the operation completed before retrying it.                                                                        |
+| Convex ops health        | At least one `[ops-health]` ERROR in 30 minutes    | Follow [Respond to an ops health alert](#respond-to-an-ops-health-alert).                                                                                          |
+| Convex security warnings | At least five WARN messages containing `SECURITY:` | Compare [magic link validation](../../backend/convex/lib/magic_links/validation.ts) and [redemption](../../backend/convex/lib/magic_links/redemption.ts) failures. |
+| Convex function limits   | At least one nonempty `data.system_code`           | Inspect the Convex warning and the affected function's resource usage.                                                                                             |
+
+In Axiom Query, select the alert time range. To see individual events, remove `| summarize count()` from the relevant query. Axiom stores [Convex event fields](https://docs.convex.dev/production/integrations/log-streams#console-events) under `data`. The empty fallback handles fields that have not appeared in the dataset yet.
+
+**Convex production errors**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" and column_ifexists("data.message", "") !contains_cs "[ops-health]" | summarize count()
+```
+
+The ops health sweep has its own monitor. A breach that is not fixed logs every 15 minutes, which would hold this monitor open and hide new errors, because repeat alerts are off.
+
+**Convex ops health**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "ERROR" and column_ifexists("data.message", "") contains_cs "[ops-health]" | summarize count()
+```
+
+The 30-minute range is twice the sweep interval, so a breach that is not fixed stays open instead of clearing between runs.
+
+**Convex security warnings**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and column_ifexists("data.log_level", "") == "WARN" and column_ifexists("data.message", "") contains_cs "SECURITY:" | summarize count()
+```
+
+**Convex function limits**
+
+```apl
+['braket_community_prod'] | where ['data.topic'] == "console" and isnotempty(column_ifexists("data.system_code", "")) | summarize count()
+```
+
+### Check delivery
+
+1. Confirm the integration is **Active** in Convex. In Axiom Stream, check the dataset for recent `function_execution` events from the expected deployment.
+2. On staging, use **Run functions > Custom test query** to run the query below. It reads and writes no records.
+3. In Axiom Query, run the production error query against `braket_community_dev` over the last 15 minutes. Remove the count and find the test message.
+4. In Axiom Notifiers, open **Braket production alerts** and select **Send test**. Verify both emails arrive. This checks the email destination separately from the staging query.
+
+```ts
+export default query({
+  handler: async () => {
+    console.error('[ERROR][ops] Axiom staging delivery test');
+    console.warn('[SECURITY:AXIOM_TEST] staging delivery test');
+    return 'Test complete';
+  },
+});
+```
+
+[Convex log streams](https://docs.convex.dev/production/integrations/log-streams) can drop events under load. A silent monitor cannot prove that a payout succeeded.
+
+The direct stream sends console output straight to Axiom. [Better Auth](../../backend/convex/lib/better_auth.ts) routes warnings and errors through the [shared sanitizer](../../shared/log-sanitizer.mjs) before logging them. Other libraries can still write directly to the console. Keep personal data and secrets out of log messages and exception text.
+
+Keep Better Auth's `logger.level` unset. Version 1.7.30 defaults to `warn`, but setting it explicitly also enables a global HTTP error logger that can expose request headers. If malformed JSON or unsupported content types trigger production error alerts, run `pnpm test:convex convex/auth/better_auth_router.test.ts` to check the 400 and 415 responses.
+
 ## Restore frontend error reporting
 
 **Symptom:** Production users reporting frontend errors but Sentry shows no matching issues.
@@ -139,14 +208,52 @@ unzip -t /mnt/user/appdata/braket-tickets/convex-backups/convex-prod-TIMESTAMP.z
 
 ### Match the failure to the cause
 
-| Cause                             | Fix                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `enableSentry: false` in prod env | Check `frontend/scripts/runtime-config.ts` and the production build env vars. `enableSentry` becomes `true` when `SENTRY_DSN` is set      |
-| Ad blocker blocking Sentry        | Reproduce without the ad blocker before you change code. The frontend already sends every non-blocked error because `sampleRate` is `1.0` |
-| Sentry quota exceeded             | Check Sentry billing/quota; errors are dropped when quota is hit                                                                          |
-| Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                        |
+| Cause                             | Fix                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enableSentry: false` in prod env | Check `frontend/scripts/runtime-config.ts` and the production build env vars. `enableSentry` becomes `true` when `SENTRY_DSN` is set                                                                                                                                                                                                             |
+| Ad blocker blocking Sentry        | Reproduce without the ad blocker before you change code. The frontend already sends every non-blocked error because `sampleRate` is `1.0`                                                                                                                                                                                                        |
+| Error dropped by a client filter  | `Sentry.init` drops messages that match [`INJECTED_SCRIPT_ERRORS`](../../frontend/src/app/core/services/sentry-ignore-errors.ts) (scripts that Brave on iOS and the Instagram in-app browser inject) or the SDK's default list in `eventFiltersIntegration` (`Script error.`, `Java object is gone`, and others). Check the message against both |
+| Sentry quota exceeded             | Check Sentry billing/quota; errors are dropped when quota is hit                                                                                                                                                                                                                                                                                 |
+| Monitor tunnel path broken        | Check `frontend/functions/monitor/proxy.ts`, the `/monitor` route, and the deployed Pages Function                                                                                                                                                                                                                                               |
 
 The frontend `/monitor` tunnel strips the visitor IP headers that our proxy code controls (`cf-connecting-ip`, `cf-connecting-ipv6`, `true-client-ip`, `x-forwarded-for`, and `x-real-ip`). Cloudflare may still attach network-level client IP metadata on Worker subrequests to non-Cloudflare origins, so a strict no-forwarding guarantee requires either provider-side IP discard or a non-Worker intermediary that you control.
+
+---
+
+## Respond to an ops health alert
+
+**Symptom:** the Axiom **Convex ops health** monitor emails through **Braket production alerts**. Its query matches ERROR lines that contain `[ops-health]`.
+
+Some of the costliest failures throw no error: a webhook that never finishes, an order that never releases, a refund email that gives up. The ops health sweep checks the rows those failures leave behind. It is one cron per invariant, named `ops health sweep: <name>` ([crons.ts](../../backend/convex/crons.ts)). Every 15 minutes each cron runs `monitoring/ops_health:checkOpsInvariant` for its invariant.
+
+When the invariant is broken, the run logs one line, `[ERROR][ops-health] invariant breach: <name>`, and returns normally. Convex streams the line to Axiom. A healthy run logs nothing.
+
+The sweep never throws, so it sends nothing to Sentry. A thrown error would reach Sentry on every run while the breach stands, about 2,900 events a month per breach. The free Sentry plan caps errors at 5,000 a month, and other errors are dropped once the cap is reached.
+
+To see which invariant broke, run the **Convex ops health** query in Axiom without `| summarize count()`, or search the Convex dashboard Logs page for `ops-health`. The line names the invariant and carries:
+
+- `count`: matching rows, capped at the check's scan limit.
+- `capped`: `true` when the limit was hit, so `count` is a lower bound.
+- `runbook`: the runbook section that resolves it.
+
+A failed run in the Convex dashboard's cron history (Schedules, Cron jobs) means a check itself crashed, not that it found a breach. Treat it as a bug. Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
+
+| Invariant                       | Fires when                                                                                                           | Resolve with                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `stripe_webhook_failed`         | A `stripe_webhook_events` row reached `status = failed` in the last 30 minutes (terminal failure or the 96h reaper)  | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `stripe_webhook_stuck_pending`  | A `stripe_webhook_events` row has been `pending` with `claimedAt` more than 1 hour old                               | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `order_stuck_open`              | A `ticket_orders` row is `open` more than 15 minutes past `expiresAt` (the scheduled expiry runs 2 minutes after it) | [Release a stuck open order](./payments.md#release-a-stuck-open-order)                           |
+| `refund_confirmation_exhausted` | A `refundConfirmationRetries` row has `attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS`                                 | [Buyer refund confirmation email](./payments.md#buyer-refund-confirmation-email)                 |
+| `email_delivery_failures`       | 10 or more `emailDeliveryFailures` rows in the last hour, not counting `broadcast` and `announcement` sends          | [Restore transactional email delivery](./email-delivery.md#restore-transactional-email-delivery) |
+
+Two kinds of check:
+
+- `stripe_webhook_failed` and `email_delivery_failures` look at a recent window, so they stop on their own once new failures stop. Failed webhook rows stay in the table for inspection, so a standing check would never clear.
+- The other three report standing state and log again every 15 minutes until the rows are fixed. The Axiom monitor stays open and sends no repeat email. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
+
+The sweep does not check for a paid order with no ticket. Order completion writes the order state, the tickets, and the `payment_captured` ledger row in one transaction ([lib/orders/complete.ts](../../backend/convex/lib/orders/complete.ts)), so `completed` without tickets takes a code bug. An order that Stripe charged but Convex never completed usually shows up as `stripe_webhook_stuck_pending`, `stripe_webhook_failed`, or `order_stuck_open` first.
+
+One case raises no alert. If the buyer leaves before the checkout return page loads and the Stripe webhook never reaches Convex, Convex has no webhook claim row. The scheduled `orders/core:expire` then releases the order 2 minutes after `expiresAt` without asking Stripe. The return page fetches the session from Stripe and completes the order, so this needs both failures at once. When a buyer reports a charge with no ticket, check the payment in the Stripe dashboard even if no alert fired. Use [Resolve a paid order with no ticket](./payments.md#resolve-a-paid-order-with-no-ticket) for buyer reports.
 
 ---
 
@@ -174,3 +281,28 @@ recording, verify masking on:
 - Sentry Feedback form.
 - Magic link surfaces.
 - Unsubscribe and token confirmation surfaces.
+
+---
+
+## Find the deploy behind an error
+
+Frontend events from deployed builds carry a Sentry `release`: the full 40-character SHA of the deployed commit. Sentry creates the release the first time an event arrives with it.
+
+Backend (Convex) events carry no release. Convex's built-in Sentry exception reporting attaches a fixed set of tags, so it cannot carry a value that changes with each deploy. To tie a backend error to a deploy, compare the event time with the deploy run times.
+
+How the value gets there:
+
+- The frontend build step in `deploy.yml` and `deploy-preview.yml` exports `SENTRY_RELEASE` as `git rev-parse HEAD` of the checked-out deploy ref.
+- `frontend/scripts/runtime-config.ts` puts it in `sentryRelease` for `preview` and `production` builds only, and `initializeSentry()` passes it to `Sentry.init({release})`. Local, test, and e2e builds have no release.
+
+To find frontend events for a deploy:
+
+1. Get the SHA: the commit the deploy run checked out, which is the head of `main` (production) or `develop` (preview) at deploy time.
+2. In Sentry Issues or Discover, search `release:<sha>`.
+3. Use **Resolve > In the next release** on an issue fixed by a pending deploy. Release names are not semver, so Sentry treats them as time-based and the newest release is the most recently created one.
+
+Caveats:
+
+- A manual `workflow_dispatch` deploy with `force_all: false` skips the frontend build when no frontend path changed. The frontend then keeps the release of the last deploy that rebuilt it, which matches the code it runs.
+- With a release set, the Sentry SDK also sends a session envelope per page load through `/monitor`. These feed Sentry's Release Health views (crash-free sessions per release).
+- Frontend events sent before this tagging shipped have no release.

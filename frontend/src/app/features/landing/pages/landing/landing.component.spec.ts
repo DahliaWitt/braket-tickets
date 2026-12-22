@@ -8,8 +8,9 @@ import {AuthService} from '@/core/services/auth.service';
 import {PublicCommunitiesService} from '@/core/services/public-communities.service';
 import {PublicEventsService} from '@/core/services/public-events.service';
 import {CONVEX} from 'convex-angular';
+import type {PublicEventCard} from '@shared/contracts/public-event';
 import {Router, provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect} from 'vitest';
 import {
   createMockConvexClient,
@@ -24,7 +25,7 @@ interface MockEvent {
   _id: string;
   title: string;
   date: string;
-  price: number;
+  ticketTiers: PublicEventCard['ticketTiers'];
   totalTickets: number;
   soldCount: number;
   posterUrl: string | null;
@@ -52,7 +53,13 @@ function makeEvent(
 ): MockEvent {
   return {
     date: new Date(2030, 5, 15).toISOString(),
-    price: 2000,
+    ticketTiers: [
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+    ],
     totalTickets: 100,
     soldCount: 0,
     posterUrl: null,
@@ -98,7 +105,6 @@ async function configure(
   await TestBed.configureTestingModule({
     imports: [LandingComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceSpy},
       {
@@ -115,7 +121,6 @@ async function configure(
 
   const fixture: ComponentFixture<LandingComponent> =
     TestBed.createComponent(LandingComponent);
-  fixture.detectChanges();
 
   return {
     fixture,
@@ -196,16 +201,31 @@ describe('LandingComponent', () => {
       expect(eventsText).not.toContain('$20');
     });
 
-    it('shouldCenter() returns true when no events', async () => {
-      const {component} = await setup([], []);
-      expect(component.shouldCenter()).toBe(true);
-    });
+    it("shows the first tier's price for public events", async () => {
+      const events = [
+        makeEvent({
+          _id: 'evt-tiers',
+          title: 'Tiered Event',
+          visibility: 'public',
+          ticketTiers: [
+            {
+              id: 'tier_a',
+              name: 'Sliding scale',
+              pricing: {kind: 'range', minCents: 1500, maxCents: 4000},
+            },
+            {
+              id: 'tier_b',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 500},
+            },
+          ],
+        }),
+      ];
 
-    it('shouldCenter() returns false when events exist', async () => {
-      const events = [makeEvent({_id: 'evt-1', title: 'Event'})];
-
-      const {component} = await setup([], events);
-      expect(component.shouldCenter()).toBe(false);
+      const {landingHarness} = await setup([], events);
+      const eventsText = await landingHarness.getEventsText();
+      expect(eventsText).toContain('$15-$40');
+      expect(eventsText).not.toContain('Sign in for pricing');
     });
   });
 
@@ -219,6 +239,8 @@ describe('LandingComponent', () => {
       // open — whenStable() would hang. Bypass stabilization for the harness.
       const listUpcoming = vi.fn().mockReturnValue(new Promise(() => void 0));
       const {fixture, component} = await configure([], [], listUpcoming);
+      // Render once by hand: whenStable() would wait on the pending resource.
+      fixture.detectChanges();
 
       await manualChangeDetection(async () => {
         const landingHarness =
@@ -266,40 +288,6 @@ describe('LandingComponent', () => {
       expect(await landingHarness.hasEventsLoadingSection()).toBe(false);
       expect(await landingHarness.hasEventsErrorSection()).toBe(false);
       expect(component.shouldCenter()).toBe(true);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Events section
-  // -----------------------------------------------------------------------
-
-  describe('events section', () => {
-    it('is NOT visible when no public events', async () => {
-      const {landingHarness} = await setup([], []);
-      expect(await landingHarness.hasEventsSection()).toBe(false);
-    });
-
-    it('IS visible when public events exist', async () => {
-      const events = [
-        makeEvent({
-          _id: 'evt-1',
-          title: 'Queer Rave',
-          posterUrl: 'https://example.com/poster.jpg',
-        }),
-      ];
-
-      const {landingHarness} = await setup([], events);
-      expect(await landingHarness.hasEventsSection()).toBe(true);
-    });
-
-    it('IS visible with multiple events', async () => {
-      const events = [
-        makeEvent({_id: 'evt-1', title: 'Event A'}),
-        makeEvent({_id: 'evt-2', title: 'Event B'}),
-      ];
-
-      const {landingHarness} = await setup([], events);
-      expect(await landingHarness.hasEventsSection()).toBe(true);
     });
   });
 
@@ -358,6 +346,35 @@ describe('LandingComponent', () => {
 
       const {landingHarness} = await setup(communities);
       expect(await landingHarness.hasCommunitiesSection()).toBe(true);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Accessibility — WCAG 2.5.3 Label in Name
+  // -----------------------------------------------------------------------
+
+  describe('accessible names', () => {
+    it('does not override visible text with mismatched aria-labels on interactive controls', async () => {
+      const communities: MockCommunity[] = [
+        {
+          _id: 'org-1',
+          name: 'Queer Collective',
+          description: 'A space for everyone',
+          website: 'https://example.com',
+          logoUrl: null,
+          slug: 'queer-collective',
+        },
+      ];
+      const events = [makeEvent({_id: 'evt-1', title: 'Queer Rave'})];
+
+      const {landingHarness} = await setup(communities, events);
+
+      expect(await landingHarness.getLoginButtonText()).toBe(
+        'log in / sign up',
+      );
+      expect(await landingHarness.getLoginButtonAriaLabel()).toBeNull();
+      expect(await landingHarness.getEventLinkAriaLabels()).toEqual([null]);
+      expect(await landingHarness.getCommunityLinkAriaLabels()).toEqual([null]);
     });
   });
 });

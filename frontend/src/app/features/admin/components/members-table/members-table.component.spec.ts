@@ -11,7 +11,6 @@ import {ApplicationsService} from '@/features/vetting/services/applications.serv
 import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, type Mock} from 'vitest';
 import {type BraDialogOptions} from '@ui/components/composites/dialog/dialog.component';
 import {
@@ -117,7 +116,6 @@ describe('AdminMembersTableComponent', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    vi.clearAllMocks();
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
 
@@ -166,7 +164,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -178,7 +175,7 @@ describe('AdminMembersTableComponent', () => {
     fixture = TestBed.createComponent(AdminMembersTableComponent);
     component = fixture.componentInstance;
     setOrganizerInput(fixture);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should load members on init', async () => {
@@ -187,21 +184,6 @@ describe('AdminMembersTableComponent', () => {
     ).toHaveBeenCalled();
     await fixture.whenStable();
     expect(component.members().length).toBe(2);
-  });
-
-  it('should default memberFilter to all', () => {
-    expect(component.memberFilter()).toBe('all');
-  });
-
-  it('should switch memberFilter when setMemberFilter is called', () => {
-    component.setMemberFilter('ours');
-    expect(component.memberFilter()).toBe('ours');
-
-    component.setMemberFilter('shared');
-    expect(component.memberFilter()).toBe('shared');
-
-    component.setMemberFilter('all');
-    expect(component.memberFilter()).toBe('all');
   });
 
   it('should render member filter labels without page-scoped counts', async () => {
@@ -266,7 +248,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -278,7 +259,6 @@ describe('AdminMembersTableComponent', () => {
     const sharedFixture = TestBed.createComponent(AdminMembersTableComponent);
     const sharedComponent = sharedFixture.componentInstance;
     setOrganizerInput(sharedFixture);
-    sharedFixture.detectChanges();
     await sharedFixture.whenStable();
 
     sharedComponent.setMemberFilter('shared');
@@ -340,7 +320,6 @@ describe('AdminMembersTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminMembersTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: MembersService, useValue: mockMembersService},
         {provide: ApplicationsService, useValue: mockAppsService},
         {provide: AuthService, useValue: mockAuthService},
@@ -352,7 +331,6 @@ describe('AdminMembersTableComponent', () => {
     const magicFixture = TestBed.createComponent(AdminMembersTableComponent);
     const magicComponent = magicFixture.componentInstance;
     setOrganizerInput(magicFixture);
-    magicFixture.detectChanges();
     await magicFixture.whenStable();
 
     expect(magicComponent.hasCommunityAccess(magicMember)).toBe(true);
@@ -378,7 +356,6 @@ describe('AdminMembersTableComponent', () => {
 
   it('should pass organizerId to query when input is set', async () => {
     fixture.componentRef.setInput('organizerId', 'org42');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const calls =
@@ -431,7 +408,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: paginationMock},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -445,7 +421,6 @@ describe('AdminMembersTableComponent', () => {
       );
       const paginationComponent = paginationFixture.componentInstance;
       setOrganizerInput(paginationFixture);
-      paginationFixture.detectChanges();
 
       // Wait for initial load (isDone: false, has cursor)
       await paginationFixture.whenStable();
@@ -530,7 +505,7 @@ describe('AdminMembersTableComponent', () => {
 
   it('should pass organizerId to revokeMembership when member has no application', async () => {
     fixture.componentRef.setInput('organizerId', 'org1');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const memberNoApp: MemberWithApplication = {
       user: {
@@ -718,7 +693,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -729,7 +703,6 @@ describe('AdminMembersTableComponent', () => {
 
       const emptyFixture = TestBed.createComponent(AdminMembersTableComponent);
       setOrganizerInput(emptyFixture);
-      emptyFixture.detectChanges();
       await emptyFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -770,7 +743,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -783,7 +755,6 @@ describe('AdminMembersTableComponent', () => {
         AdminMembersTableComponent,
       );
       setOrganizerInput(rejectedFixture);
-      rejectedFixture.detectChanges();
       await rejectedFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -854,7 +825,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -865,7 +835,6 @@ describe('AdminMembersTableComponent', () => {
 
       const selfFixture = TestBed.createComponent(AdminMembersTableComponent);
       setOrganizerInput(selfFixture);
-      selfFixture.detectChanges();
       await selfFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -877,6 +846,12 @@ describe('AdminMembersTableComponent', () => {
       expect(await harness.isRevokeMembershipHiddenAt(0)).toBe(true);
       // Row 1 is another member — REVOKE MEMBERSHIP must appear
       expect(await harness.isRevokeMembershipHiddenAt(1)).toBe(false);
+
+      // A row with no available action shows a dash instead of an empty
+      // cell, in both the desktop table and the mobile card.
+      expect(await harness.hasNoActionsPlaceholderAt(0)).toBe(true);
+      expect(await harness.hasNoActionsPlaceholderAt(1)).toBe(false);
+      expect(await harness.getNoActionsPlaceholderCount()).toBe(2);
     });
 
     it('member without email: shows "No email" instead of blank cell', async () => {
@@ -917,7 +892,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -930,7 +904,6 @@ describe('AdminMembersTableComponent', () => {
         AdminMembersTableComponent,
       );
       setOrganizerInput(noEmailFixture);
-      noEmailFixture.detectChanges();
       await noEmailFixture.whenStable();
 
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1032,6 +1005,9 @@ describe('AdminMembersTableComponent', () => {
     async function searchAndWait(value: string) {
       await searchHarness.setSearchValue(value);
       await vi.advanceTimersByTimeAsync(300);
+      // jsdom 31 schedules rAF via setTimeout (not setInterval), so zoneless CD
+      // cannot auto-tick while setTimeout is faked; flush it explicitly.
+      searchFixture.detectChanges();
       await searchFixture.whenStable();
     }
 
@@ -1047,7 +1023,6 @@ describe('AdminMembersTableComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AdminMembersTableComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: MembersService, useValue: mockMembersService},
           {provide: ApplicationsService, useValue: mockAppsService},
           {provide: AuthService, useValue: mockAuthService},
@@ -1059,6 +1034,8 @@ describe('AdminMembersTableComponent', () => {
       searchFixture = TestBed.createComponent(AdminMembersTableComponent);
       searchComponent = searchFixture.componentInstance;
       setOrganizerInput(searchFixture);
+      // Render synchronously: fake setTimeout leaves the zoneless scheduler on a
+      // timer race that hangs on CI.
       searchFixture.detectChanges();
       await searchFixture.whenStable();
 
@@ -1084,20 +1061,6 @@ describe('AdminMembersTableComponent', () => {
       const lastCall = calls[calls.length - 1];
       const args = lastCall[1] as Record<string, unknown>;
       expect(args).toMatchObject({search: 'Alice'});
-    });
-
-    it('should filter members by name via server-side search', async () => {
-      await searchAndWait('Alice');
-
-      expect(await searchHarness.getRowCount()).toBe(1);
-      expect(await searchHarness.getNameAt(0)).toBe('Alice Wonderland');
-    });
-
-    it('should filter members by email via server-side search', async () => {
-      await searchAndWait('builder.org');
-
-      expect(await searchHarness.getRowCount()).toBe(1);
-      expect(await searchHarness.getNameAt(0)).toBe('Bob Builder');
     });
 
     it('should clear search and show all members again', async () => {

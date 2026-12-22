@@ -6,7 +6,6 @@ import {SharedVettingTableHarness} from './shared-vetting-table.harness';
 import {VettingTrustLinksService} from '@/features/admin/services/vetting-trust-links.service';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {of} from 'rxjs';
 import {type Id} from '@convex/_generated/dataModel';
 import {vi} from 'vitest';
@@ -121,7 +120,6 @@ describe('SharedVettingTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SharedVettingTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexClientMock},
         {provide: VettingTrustLinksService, useValue: trustLinksServiceMock},
         {provide: BraDialogService, useValue: braDialogMock},
@@ -130,12 +128,10 @@ describe('SharedVettingTableComponent', () => {
 
     fixture = TestBed.createComponent(SharedVettingTableComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     // Force signal propagation by waiting for microtasks
     await new Promise((resolve) => setTimeout(resolve, 0));
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

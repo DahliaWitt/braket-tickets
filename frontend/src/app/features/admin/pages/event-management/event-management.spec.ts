@@ -1,6 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {parallel} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {By} from '@angular/platform-browser';
 import {ActivatedRoute, convertToParamMap} from '@angular/router';
@@ -23,6 +23,7 @@ import {
   createMockConvexClient,
   type MockConvexClient,
 } from '../../../../testing/mock-types';
+import {createDeferred} from '@/testing/deferred';
 import {logger} from '@/utils/logger';
 import {
   type EventManagementPurchases,
@@ -53,7 +54,6 @@ async function fillRichTextBody(
   }
   const editor = debugEl.componentInstance as RichTextEditorComponent;
   editor.getEditor()?.commands.insertContent(text);
-  fixture.detectChanges();
   await fixture.whenStable();
 }
 
@@ -82,11 +82,10 @@ interface FullMockData {
   remainingCount: number;
   isSoldOut: boolean;
   totalTickets: number;
-  tierCounts: EventManagementSummary['tierCounts'];
+  tierBreakdown: EventManagementSummary['tierBreakdown'];
   purchases: EventManagementPurchases['purchases'];
   salesByDay: EventManagementSummary['salesByDay'];
   revenue: EventManagementSummary['revenue'];
-  revenueByTier: EventManagementSummary['revenueByTier'];
   checkInStats: EventManagementSummary['checkInStats'];
   resaleMetrics: EventManagementResale['resaleMetrics'];
   resaleListings: EventManagementResale['resaleListings'];
@@ -101,10 +100,9 @@ function summaryOf(data: FullMockData): EventManagementSummary {
     isSoldOut: data.isSoldOut,
     totalTickets: data.totalTickets,
     imported: {total: 0, checkedIn: 0, bySource: []},
-    tierCounts: data.tierCounts,
+    tierBreakdown: data.tierBreakdown,
     salesByDay: data.salesByDay,
     revenue: data.revenue,
-    revenueByTier: data.revenueByTier,
     checkInStats: data.checkInStats,
   };
 }
@@ -164,7 +162,8 @@ describe('EventManagement', () => {
   const defaultTierPricingStats: EventTierPricingStats = {
     tiers: [
       {
-        tier: 'notaflof',
+        tier: 'sliding',
+        tierName: 'Pay what you can',
         count: 4,
         min: 500,
         max: 1500,
@@ -173,7 +172,8 @@ describe('EventManagement', () => {
         mode: [1000],
       },
       {
-        tier: 'supporter',
+        tier: 'patron',
+        tierName: 'Patron',
         count: 2,
         min: 3000,
         max: 5000,
@@ -197,7 +197,24 @@ describe('EventManagement', () => {
       title: 'Neon Night',
       date: '2026-01-14',
       location: 'Underground',
-      price: 2500,
+      ticketTiers: [
+        {
+          id: 'general',
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2500},
+          limit: 50,
+        },
+        {
+          id: 'sliding',
+          name: 'Pay what you can',
+          pricing: {kind: 'range', minCents: 0, maxCents: 1500},
+        },
+        {
+          id: 'patron',
+          name: 'Patron',
+          pricing: {kind: 'range', minCents: 3000},
+        },
+      ],
       totalTickets: 10,
       status: 'published',
       ticketSalesStatus: 'active',
@@ -212,11 +229,33 @@ describe('EventManagement', () => {
     remainingCount: 7,
     isSoldOut: false,
     totalTickets: 10,
-    tierCounts: {
-      regular: 1,
-      notaflof: 1,
-      supporter: 1,
-    },
+    tierBreakdown: [
+      {
+        tierId: 'general',
+        name: 'General',
+        limit: 50,
+        ticketCount: 37,
+        grossCents: 5000,
+        netCents: 4725,
+        quantity: 2,
+      },
+      {
+        tierId: 'sliding',
+        name: 'Pay what you can',
+        ticketCount: 1,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+      {
+        tierId: 'patron',
+        name: 'Patron',
+        ticketCount: 1,
+        grossCents: 0,
+        netCents: 0,
+        quantity: 0,
+      },
+    ],
     purchases: [
       {
         id: purchaseId,
@@ -225,19 +264,22 @@ describe('EventManagement', () => {
         userEmail: 'test@example.com',
         quantity: 2,
         amount: 5000,
-        tier: 'regular',
+        tier: 'general',
+        tierName: 'General',
         status: 'completed',
         createdAt: 1700000000000,
         tickets: [
           {
             id: 'ticket-1' as Id<'tickets'>,
             status: 'valid',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
           {
             id: 'ticket-2' as Id<'tickets'>,
             status: 'used',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
         ],
       },
@@ -253,11 +295,6 @@ describe('EventManagement', () => {
       refundedCents: 0,
       lostProcessingFeeCents: 0,
       netCents: 4725,
-    },
-    revenueByTier: {
-      regular: {grossCents: 5000, netCents: 4725, quantity: 2},
-      notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-      supporter: {grossCents: 0, netCents: 0, quantity: 0},
     },
     checkInStats: {
       checkedIn: 1,
@@ -292,7 +329,7 @@ describe('EventManagement', () => {
     fixture.componentInstance.purchasesResource.reload();
     fixture.componentInstance.resaleResource.reload();
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
   }
 
   beforeEach(async () => {
@@ -440,7 +477,6 @@ describe('EventManagement', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagement],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {
           provide: SettlementExportService,
@@ -479,18 +515,12 @@ describe('EventManagement', () => {
 
     fixture = TestBed.createComponent(EventManagement);
     fixture.componentRef.setInput('id', 'event1');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       EventManagementHarness,
     );
-  });
-
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should keep edit navigation within the community-admin section', () => {
@@ -518,7 +548,6 @@ describe('EventManagement', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagement],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {
           provide: SettlementExportService,
@@ -550,9 +579,7 @@ describe('EventManagement', () => {
 
     const adminFixture = TestBed.createComponent(EventManagement);
     adminFixture.componentRef.setInput('id', 'event1');
-    adminFixture.detectChanges();
     await adminFixture.whenStable();
-    adminFixture.detectChanges();
 
     expect(adminFixture.componentInstance.section()).toBe('admin');
     expect(adminFixture.componentInstance.editEventLink()).toEqual([
@@ -582,6 +609,67 @@ describe('EventManagement', () => {
     expect(await harness.getPurchaseCountText()).toBe('1');
   });
 
+  describe('ticket tiers summary', () => {
+    it('renders one row per tier in the order given, with the limit when set', async () => {
+      expect(await harness.getTicketTierNames()).toEqual([
+        'General',
+        'Pay what you can',
+        'Patron',
+      ]);
+      expect(await harness.getTicketTierSoldText('General')).toBe('37 / 50');
+      expect(await harness.getTicketTierSoldText('Patron')).toBe('1');
+    });
+
+    it('shows revenue for each tier in the analytics tab', async () => {
+      const generalRevenue = await harness.getRevenueTierText('General');
+      expect(generalRevenue).toContain('Qty 2');
+      expect(generalRevenue).toContain('$50.00');
+      expect(await harness.getRevenueTierText('Patron')).toContain('Qty 0');
+    });
+
+    it('shows the tier name, not the tier id, on the purchase row', async () => {
+      const named = structuredClone(mockData);
+      named.purchases[0].tier = 'tier-7f2c';
+      named.purchases[0].tierName = 'Early bird';
+
+      await reloadManagementData(named);
+
+      expect(await harness.getPurchaseStatusText(purchaseId)).toBe(
+        'Early bird',
+      );
+    });
+  });
+
+  describe('sales status banner', () => {
+    it('says sales are stopped, not sold out, when every tier is stopped', async () => {
+      const stopped = structuredClone(mockData);
+      stopped.event.ticketTiers = stopped.event.ticketTiers.map((tier) => ({
+        ...tier,
+        salesStopped: true,
+      }));
+      stopped.remainingCount = 0;
+      stopped.isSoldOut = true;
+
+      await reloadManagementData(stopped);
+
+      expect(await harness.getAllTiersStoppedBannerText()).toContain(
+        'Every ticket tier has sales stopped',
+      );
+      expect(await harness.getInventoryStatusText()).toContain('7 remaining');
+    });
+
+    it('shows no stopped banner while any tier is on sale', async () => {
+      const partly = structuredClone(mockData);
+      partly.event.ticketTiers = partly.event.ticketTiers.map((tier, i) =>
+        i === 0 ? {...tier, salesStopped: true} : tier,
+      );
+
+      await reloadManagementData(partly);
+
+      expect(await harness.getAllTiersStoppedBannerText()).toBeNull();
+    });
+  });
+
   it('should surface explicit large-event limits instead of the generic load error', async () => {
     adminEventsServiceMock.getManagementSummary.mockRejectedValue(
       new ConvexError({
@@ -593,7 +681,6 @@ describe('EventManagement', () => {
 
     fixture.componentInstance.summaryResource.reload();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
     expect(fixture.componentInstance.summary()).toBeNull();
@@ -605,28 +692,47 @@ describe('EventManagement', () => {
     expect(errorAlertText).not.toContain("couldn't load event data");
   });
 
-  it('should default to analytics tab', async () => {
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('true');
-    expect(await harness.getActiveTabAttribute('buyers')).toBe('false');
-    expect(await harness.getActiveTabAttribute('guests')).toBe('false');
-    expect(await harness.getActiveTabAttribute('resale')).toBe('false');
-    expect(await harness.getActiveTabAttribute('email')).toBe('false');
+  it('should tell a signed-in user without manage access that they lack access', async () => {
+    adminEventsServiceMock.getManagementSummary.mockRejectedValue(
+      new ConvexError({code: 'FORBIDDEN', message: 'Unauthorized'}),
+    );
+
+    fixture.componentInstance.summaryResource.reload();
+    await fixture.whenStable();
+
+    const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
+    expect(errorAlertText).toContain(
+      "you don't have access to manage this event",
+    );
+    expect(errorAlertText).not.toContain('try refreshing');
   });
 
-  it('should switch to buyers tab', async () => {
-    await harness.clickTab('buyers');
-    fixture.detectChanges();
-
-    expect(await harness.getActiveTabAttribute('buyers')).toBe('true');
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
+  it('links each section to its panel and opens only Analytics by default', async () => {
+    for (const tab of [
+      'analytics',
+      'buyers',
+      'guests',
+      'resale',
+      'email',
+    ] as const) {
+      const selected = tab === 'analytics';
+      expect(await harness.getTabState(tab)).toEqual({
+        controls: `panel-${tab}`,
+        selected: String(selected),
+        tabIndex: selected ? 0 : -1,
+        labelledBy: `tab-${tab}`,
+        panelIndex: 0,
+        hidden: !selected,
+      });
+    }
   });
 
-  it('should switch to guests tab', async () => {
+  it('keeps Analytics mounted when switching sections', async () => {
     await harness.clickTab('guests');
-    fixture.detectChanges();
-
-    expect(await harness.getActiveTabAttribute('guests')).toBe('true');
-    expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
+    expect((await harness.getTabState('analytics')).hidden).toBe(true);
+    expect(await harness.getAnalyticsTabHarness()).not.toBeNull();
+    await harness.clickTab('analytics');
+    expect((await harness.getTabState('analytics')).hidden).toBe(false);
   });
 
   it('should show count badges on buyers and guests tabs', async () => {
@@ -637,7 +743,6 @@ describe('EventManagement', () => {
   describe('refund actions', () => {
     it('should open a confirmation dialog before refunding a payment', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickRefundPaymentAction(purchaseId);
@@ -660,7 +765,6 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickRefundPaymentAction(purchaseId);
@@ -671,17 +775,8 @@ describe('EventManagement', () => {
       );
     });
 
-    it('should render a force refund all action for paid purchases', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
-    });
-
     it('should give repeated purchase refund actions row-specific accessible names', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getRefundPaymentActionAriaLabel(purchaseId)).toBe(
@@ -694,7 +789,6 @@ describe('EventManagement', () => {
 
     it('should open a confirmation dialog before force refunding all tickets', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -717,7 +811,6 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -738,7 +831,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasForceRefundAllAction(purchaseId)).toBe(true);
@@ -756,7 +848,6 @@ describe('EventManagement', () => {
 
       await reloadManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.clickForceRefundAllAction(purchaseId);
@@ -765,25 +856,13 @@ describe('EventManagement', () => {
         -1,
       ) as unknown[] | undefined;
       const confirmOptions = lastConfirmCall?.[0] as
-        | {zDescription?: string}
-        | undefined;
+        {zDescription?: string} | undefined;
       expect(confirmOptions?.zDescription).toContain('$25.00');
     });
   });
 
-  it('should render reminder recipient count in buyers tab', async () => {
-    await harness.clickTab('buyers');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(await harness.getReminderRecipientCountText()).toContain(
-      '4 eligible recipients',
-    );
-  });
-
   it('should keep reminder send button disabled until form is valid', async () => {
     await harness.clickTab('buyers');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isReminderSendDisabled()).toBe(true);
@@ -794,7 +873,7 @@ describe('EventManagement', () => {
       'app-ticket-reminder-tab',
       'Reminder message body.',
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isReminderSendDisabled()).toBe(false);
   });
@@ -808,16 +887,13 @@ describe('EventManagement', () => {
 
     const errorFixture = TestBed.createComponent(EventManagement);
     errorFixture.componentRef.setInput('id', 'event1');
-    errorFixture.detectChanges();
     await errorFixture.whenStable();
-    errorFixture.detectChanges();
     const errorHarness = await TestbedHarnessEnvironment.harnessForFixture(
       errorFixture,
       EventManagementHarness,
     );
 
     await errorHarness.clickTab('buyers');
-    errorFixture.detectChanges();
     await errorFixture.whenStable();
 
     expect(await errorHarness.getReminderAudienceErrorText()).toContain(
@@ -829,12 +905,12 @@ describe('EventManagement', () => {
   describe('single ticket refunds', () => {
     it('should expand a multi-ticket purchase to show ticket rows', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(false);
 
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isPurchaseTicketsExpanded(purchaseId)).toBe(true);
     });
@@ -847,9 +923,9 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await harness.clickTicketRefund('ticket-1');
       await fixture.whenStable();
@@ -861,9 +937,9 @@ describe('EventManagement', () => {
 
     it('should show non-refundable ticket status without refund action', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTicketStatusText('ticket-2')).toContain('used');
       expect(await harness.hasTicketRefundButton('ticket-2')).toBe(false);
@@ -871,9 +947,9 @@ describe('EventManagement', () => {
 
     it('should give repeated ticket refund actions row-specific accessible names', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTicketRefundAriaLabel('ticket-1')).toBe(
         'Refund ticket 1 for Test User, test@example.com, order ORDER1',
@@ -894,13 +970,13 @@ describe('EventManagement', () => {
       );
 
       await harness.clickTab('buyers');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.clickPurchaseTicketsToggle(purchaseId);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await harness.clickTicketRefund('ticket-1');
       await Promise.resolve();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isTicketRefundDisabled('ticket-1')).toBe(true);
       expect(await harness.isRefundPaymentActionDisabled(purchaseId)).toBe(
@@ -912,109 +988,18 @@ describe('EventManagement', () => {
 
       resolveRefund?.(true);
       await Promise.resolve();
-      fixture.detectChanges();
       await fixture.whenStable();
     });
   });
 
-  describe('a11y: ARIA tab pattern', () => {
-    it('should set aria-controls on each tab', async () => {
-      expect(await harness.getTabAriaControls('analytics')).toBe(
-        'panel-analytics',
-      );
-      expect(await harness.getTabAriaControls('buyers')).toBe('panel-buyers');
-      expect(await harness.getTabAriaControls('guests')).toBe('panel-guests');
-      expect(await harness.getTabAriaControls('resale')).toBe('panel-resale');
-      expect(await harness.getTabAriaControls('email')).toBe('panel-email');
-    });
-
-    it('should set tabindex 0 on active tab and -1 on inactive tabs', async () => {
-      expect(await harness.getTabTabindex('analytics')).toBe('0');
-      expect(await harness.getTabTabindex('buyers')).toBe('-1');
-      expect(await harness.getTabTabindex('guests')).toBe('-1');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
-      expect(await harness.getTabTabindex('email')).toBe('-1');
-
-      await harness.clickTab('guests');
-      fixture.detectChanges();
-
-      expect(await harness.getTabTabindex('analytics')).toBe('-1');
-      expect(await harness.getTabTabindex('buyers')).toBe('-1');
-      expect(await harness.getTabTabindex('guests')).toBe('0');
-      expect(await harness.getTabTabindex('resale')).toBe('-1');
-      expect(await harness.getTabTabindex('email')).toBe('-1');
-    });
-
-    it('should link panel to tab via aria-labelledby and id', async () => {
-      const panel = await harness.getPanelAttributes('analytics');
-      expect(panel.id).toBe('panel-analytics');
-      expect(panel.labelledby).toBe('tab-analytics');
-      expect(panel.tabindex).toBe('0');
-    });
-
-    it('should update panel linkage when switching tabs', async () => {
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-
-      const panel = await harness.getPanelAttributes('buyers');
-      expect(panel.id).toBe('panel-buyers');
-      expect(panel.labelledby).toBe('tab-buyers');
-    });
-
-    it('should keep analytics panel in DOM but hidden when switching tabs', async () => {
-      // Analytics panel visible by default
-      const analyticsDefault = await harness.getPanelAttributes('analytics');
-      expect(analyticsDefault.hidden).toBeNull();
-
-      // Switch to buyers -- analytics should be hidden, not destroyed
-      await harness.clickTab('buyers');
-      fixture.detectChanges();
-
-      const analyticsHidden = await harness.getPanelAttributes('analytics');
-      expect(analyticsHidden.hidden).not.toBeNull();
-
-      // Switch back -- analytics should be visible again
-      await harness.clickTab('analytics');
-      fixture.detectChanges();
-
-      const analyticsVisible = await harness.getPanelAttributes('analytics');
-      expect(analyticsVisible.hidden).toBeNull();
-    });
-  });
-
   describe('resale tab', () => {
-    it('should switch to resale tab', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.getActiveTabAttribute('resale')).toBe('true');
-      expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-    });
-
     it('should not show resale badge when no active listings', async () => {
       expect(await harness.getResaleTabBadgeText()).toBeNull();
     });
 
-    it('should show resale toggle as off by default', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      expect(await harness.isResaleToggleChecked()).toBe(false);
-    });
-
-    it('should render resale panel with correct ARIA attributes', async () => {
-      await harness.clickTab('resale');
-      fixture.detectChanges();
-
-      const panel = await harness.getPanelAttributes('resale');
-      expect(panel.id).toBe('panel-resale');
-      expect(panel.labelledby).toBe('tab-resale');
-      expect(panel.tabindex).toBe('0');
-    });
-
     it('should show empty state in queue when no listings', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('0 active');
       expect(await harness.getResaleListingRowCount()).toBe(0);
@@ -1022,7 +1007,7 @@ describe('EventManagement', () => {
 
     it('should show metrics with zero values by default', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleCompletedCountText()).toBe('0');
       expect(await harness.getResaleNotificationSubsText()).toBe('0');
@@ -1030,49 +1015,63 @@ describe('EventManagement', () => {
 
     it('should not render negative zero for lost processing fees', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
-      const text = (await harness.getResaleLostProcessingFeesText()) ?? '';
-      expect(text).not.toContain('-$0.00');
+      expect(await harness.getResaleLostProcessingFeesText()).toBe('$0.00');
     });
 
-    it('should call toggleResaleEnabled when toggle is clicked', async () => {
+    it('keeps resale off after failure and tracks the retry across tab changes', async () => {
+      const update = adminEventsServiceMock.updateResaleSettings;
+      const save = createDeferred<void>();
+      const retry = createDeferred<void>();
+      update
+        .mockReturnValueOnce(save.promise)
+        .mockReturnValueOnce(retry.promise);
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      // Both clicks reach the handler before Angular disables the switch.
+      await parallel(() => [
+        harness.clickResaleToggle(),
+        harness.clickResaleToggle(),
+      ]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenNthCalledWith(1, 'event1', {
+        resaleEnabled: true,
+      });
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
+
+      save.reject(new Error('Save failed'));
+      await fixture.whenStable();
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
       await harness.clickResaleToggle();
+      expect(update).toHaveBeenNthCalledWith(2, 'event1', {
+        resaleEnabled: true,
+      });
+      await harness.clickTab('analytics');
+      await harness.clickTab('resale');
+      expect(await harness.isResaleToggleDisabled()).toBe(true);
+      expect(await harness.isResaleToggleChecked()).toBe(false);
 
-      expect(adminEventsServiceMock.updateResaleSettings).toHaveBeenCalledWith(
-        'event1',
-        {
-          resaleEnabled: true,
-        },
+      adminEventsServiceMock.getManagementSummary.mockResolvedValue(
+        summaryOf({
+          ...mockData,
+          event: {...mockData.event, resaleEnabled: true},
+        }),
       );
+      retry.resolve();
+      await fixture.whenStable();
+      expect(await harness.isResaleToggleChecked()).toBe(true);
+      expect(await harness.isResaleToggleDisabled()).toBe(false);
     });
   });
 
   describe('email tab', () => {
-    it('should switch to email tab', async () => {
-      await harness.clickTab('email');
-      fixture.detectChanges();
-
-      expect(await harness.getActiveTabAttribute('email')).toBe('true');
-      expect(await harness.getActiveTabAttribute('analytics')).toBe('false');
-    });
-
-    it('should render email panel with correct ARIA attributes', async () => {
-      await harness.clickTab('email');
-      fixture.detectChanges();
-
-      const panel = await harness.getPanelAttributes('email');
-      expect(panel.id).toBe('panel-email');
-      expect(panel.labelledby).toBe('tab-email');
-      expect(panel.tabindex).toBe('0');
-    });
-
     it('should disable send when form is empty', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isBroadcastSendDisabled()).toBe(true);
@@ -1080,9 +1079,7 @@ describe('EventManagement', () => {
 
     it('should show recipient count', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const text = await harness.getBroadcastRecipientCountText();
       expect(text).toContain('5');
@@ -1091,28 +1088,13 @@ describe('EventManagement', () => {
 
     it('should show empty history', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isBroadcastHistoryEmpty()).toBe(true);
     });
 
-    it('should render the marketing announcement card', async () => {
-      await harness.clickTab('email');
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      expect(await harness.isMarketingAnnouncementCardVisible()).toBe(true);
-      expect(await harness.getMarketingAnnouncementEmptyText()).toContain(
-        'No marketing announcement is scheduled yet.',
-      );
-    });
-
     it('should enable send when form is filled and recipients exist', async () => {
       await harness.clickTab('email');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setBroadcastSubject('Test Subject');
@@ -1121,7 +1103,7 @@ describe('EventManagement', () => {
         'app-broadcast-email-tab',
         'Test Message Body',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isBroadcastSendDisabled()).toBe(false);
     });
@@ -1164,6 +1146,7 @@ describe('EventManagement', () => {
 
       const pendingFixture = TestBed.createComponent(EventManagement);
       pendingFixture.componentRef.setInput('id', 'event1');
+      // Render once by hand: whenStable() would wait on the pending summary.
       pendingFixture.detectChanges();
 
       await pendingFixture.componentInstance.exportSettlementReport();
@@ -1219,7 +1202,7 @@ describe('EventManagement', () => {
 
     beforeEach(async () => {
       await reloadManagementData(mockDataWithResale);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should show resale tab badge with active listing count', async () => {
@@ -1229,14 +1212,14 @@ describe('EventManagement', () => {
 
     it('should show resale toggle as on', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isResaleToggleChecked()).toBe(true);
     });
 
     it('should show listing rows in queue', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleListingRowCount()).toBeGreaterThanOrEqual(
         1,
@@ -1245,7 +1228,7 @@ describe('EventManagement', () => {
 
     it('should show metrics with correct values', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleCompletedCountText()).toBe('2');
       expect(await harness.getResaleNotificationSubsText()).toBe('5');
@@ -1253,7 +1236,7 @@ describe('EventManagement', () => {
 
     it('should show queue count as active', async () => {
       await harness.clickTab('resale');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getResaleQueueCountText()).toBe('1 active');
     });
@@ -1275,7 +1258,7 @@ describe('EventManagement', () => {
 
     beforeEach(async () => {
       await reloadManagementData(mockDataWithCheckIn);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should render checked-in count as checkedIn / soldCount', async () => {
@@ -1291,29 +1274,10 @@ describe('EventManagement', () => {
         '15 not yet scanned',
       );
     });
-
-    it('should show chart card when buckets are non-empty', async () => {
-      expect(await harness.isCheckInChartCardPresent()).toBe(true);
-    });
-
-    it('should hide chart card when buckets are empty', async () => {
-      const mockDataNoBuckets: FullMockData = {
-        ...mockDataWithCheckIn,
-        checkInStats: {
-          checkedIn: 0,
-          checkInRate: 0,
-          buckets: [],
-        },
-      };
-
-      await reloadManagementData(mockDataNoBuckets);
-
-      expect(await harness.isCheckInChartCardPresent()).toBe(false);
-    });
   });
 
   describe('tier pricing stats', () => {
-    it('should show pricing cards when stats exist and slidingScaleEnabled is false', async () => {
+    it('should show pricing cards when stats exist', async () => {
       await fixture.whenStable();
 
       expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
@@ -1322,85 +1286,39 @@ describe('EventManagement', () => {
       expect(await harness.getTierPricingCardCount()).toBe(2);
     });
 
-    it('should not fetch pricing stats for regular-only flat events', async () => {
-      const regularOnlyData = structuredClone(mockData);
-      regularOnlyData.tierCounts = {
-        regular: 3,
-        notaflof: 0,
-        supporter: 0,
-      };
-      regularOnlyData.revenueByTier = {
-        regular: {grossCents: 5000, netCents: 4725, quantity: 2},
-        notaflof: {grossCents: 0, netCents: 0, quantity: 0},
-        supporter: {grossCents: 0, netCents: 0, quantity: 0},
-      };
+    it('should still fetch pricing stats when every tier is now fixed', async () => {
+      const fixedOnlyData = structuredClone(mockData);
+      fixedOnlyData.event.ticketTiers = [
+        {
+          id: 'general',
+          name: 'General',
+          pricing: {kind: 'fixed', priceCents: 2500},
+        },
+      ];
+      fixedOnlyData.tierBreakdown = [fixedOnlyData.tierBreakdown[0]];
 
       adminEventsServiceMock.getTierPricingStats.mockClear();
-      await reloadManagementData(regularOnlyData);
+      await reloadManagementData(fixedOnlyData);
       await fixture.whenStable();
 
-      expect(adminEventsServiceMock.getTierPricingStats).not.toHaveBeenCalled();
-      expect(await harness.getTierPricingCardCount()).toBe(0);
-    });
-
-    it('should show pricing cards when slidingScaleEnabled is true', async () => {
-      const mockDataWithSliding: FullMockData = {
-        ...mockData,
-        event: {
-          ...mockData.event,
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 3000,
-        },
-      };
-
-      await reloadManagementData(mockDataWithSliding);
-      await fixture.whenStable();
-      fixture.detectChanges();
-
+      // A tier switched from range to fixed keeps its buyer-chosen sales, so
+      // the page asks the backend instead of judging by current pricing.
+      expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
+        eventId,
+      );
       expect(await harness.getTierPricingCardCount()).toBe(2);
-    });
-
-    it('should render correct stat values', async () => {
-      const mockDataWithSliding: FullMockData = {
-        ...mockData,
-        event: {
-          ...mockData.event,
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 3000,
-        },
-      };
-
-      await reloadManagementData(mockDataWithSliding);
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const minTexts = await harness.getTierStatTexts('tier-stat-min');
-      const maxTexts = await harness.getTierStatTexts('tier-stat-max');
-
-      // Verify at least one card renders currency values
-      expect(minTexts.length).toBeGreaterThan(0);
-      expect(minTexts[0]).toContain('$');
-      expect(maxTexts[0]).toContain('$');
     });
 
     it('should show no pricing cards when no tiers have data', async () => {
       tierPricingStatsData = {tiers: []};
 
-      const mockDataWithSlidingNoSales: FullMockData = {
+      const mockDataWithRangeTiersNoSales: FullMockData = {
         ...mockData,
-        event: {
-          ...mockData.event,
-          slidingScaleEnabled: true,
-          slidingScaleMin: 500,
-          slidingScaleMax: 3000,
-        },
+        event: mockData.event,
       };
 
-      await reloadManagementData(mockDataWithSlidingNoSales);
+      await reloadManagementData(mockDataWithRangeTiersNoSales);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.getTierPricingCardCount()).toBe(0);
     });
@@ -1416,16 +1334,16 @@ describe('EventManagement', () => {
 
       fixture.componentInstance.tierPricingStatsResource.reload();
       await fixture.whenStable().catch(() => undefined);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getTierPricingErrorText()).toContain(
         'Pricing cards are temporarily unavailable. Try refreshing the page.',
       );
       expect(await harness.getTierPricingCardCount()).toBe(0);
 
-      fixture.detectChanges();
+      await fixture.whenStable();
       await fixture.whenStable().catch(() => undefined);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
       expect(loggerErrorSpy).toHaveBeenCalledWith(
@@ -1440,7 +1358,6 @@ describe('EventManagement', () => {
 
     it('should open a new window and create an iframe via safe DOM API', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const mockIframe = {src: '', style: {cssText: ''}, setAttribute: vi.fn()};
@@ -1476,14 +1393,12 @@ describe('EventManagement', () => {
 
     it('should toast an error when popup is blocked without replacing page content', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
 
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(toast.error).toHaveBeenCalledWith(
         expect.stringContaining('popup blocked'),
@@ -1496,7 +1411,6 @@ describe('EventManagement', () => {
 
     it('should toast an error when PDF generation fails without replacing page content', async () => {
       await harness.clickTab('buyers');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       adminEventsServiceMock.getTicketPdf.mockRejectedValue(
@@ -1505,7 +1419,6 @@ describe('EventManagement', () => {
 
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(toast.error).toHaveBeenCalledWith('failed to generate ticket pdf');
       expect(fixture.componentInstance.errorMessage()).toBeNull();

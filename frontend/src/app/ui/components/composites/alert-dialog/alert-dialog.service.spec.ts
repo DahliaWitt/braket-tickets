@@ -1,33 +1,20 @@
 import {Overlay, OverlayModule, type OverlayRef} from '@angular/cdk/overlay';
 import {PortalModule} from '@angular/cdk/portal';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import type {ComponentRef, EmbeddedViewRef, TemplateRef} from '@angular/core';
+import type {ComponentRef, EmbeddedViewRef} from '@angular/core';
 import {
   ChangeDetectionStrategy,
   Component,
   PLATFORM_ID,
   inject,
-  provideZonelessChangeDetection,
-  viewChild,
 } from '@angular/core';
-import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {TestBed} from '@angular/core/testing';
 import {Subject} from 'rxjs';
 import {vi} from 'vitest';
 import {BraDialogDocumentInertManager} from '../dialog-core/dialog-document-inert-manager';
 import {type BraAlertDialogOptions} from './alert-dialog.component';
 import {BraAlertDialogComponentHarness} from './alert-dialog.component.harness';
 import {BraAlertDialogService} from './alert-dialog.service';
-
-@Component({
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<ng-template #contentTemplate let-alertDialogRef="alertDialogRef"
-    >Template Body</ng-template
-  >`,
-})
-class TemplateHostComponent {
-  readonly contentTemplate =
-    viewChild.required<TemplateRef<unknown>>('contentTemplate');
-}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -139,7 +126,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -166,82 +152,12 @@ describe('BraAlertDialogService', () => {
     vi.runAllTimers();
   });
 
-  it('should attach template content when zContent is a TemplateRef', async () => {
-    vi.useFakeTimers();
-    const harness = createServiceHarness();
-
-    TestBed.configureTestingModule({
-      imports: [TemplateHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        BraAlertDialogService,
-        {provide: Overlay, useValue: harness.overlay},
-        {provide: PLATFORM_ID, useValue: 'browser'},
-      ],
-    });
-
-    const fixture: ComponentFixture<TemplateHostComponent> =
-      TestBed.createComponent(TemplateHostComponent);
-    fixture.detectChanges();
-
-    const service = TestBed.inject(BraAlertDialogService);
-    const config: BraAlertDialogOptions<unknown> = {
-      zContent: fixture.componentInstance.contentTemplate(),
-    };
-
-    const alertDialogRef = service.create(config);
-
-    expect(
-      harness.alertDialogContainer.attachTemplatePortal,
-    ).toHaveBeenCalledTimes(1);
-    expect(
-      harness.alertDialogContainer.attachComponentPortal,
-    ).not.toHaveBeenCalled();
-    expect(alertDialogRef.componentInstance).toBeUndefined();
-
-    alertDialogRef.close();
-    vi.runAllTimers();
-  });
-
-  it('should skip portal attachment when zContent is a string', () => {
-    vi.useFakeTimers();
-    const harness = createServiceHarness();
-
-    TestBed.configureTestingModule({
-      providers: [
-        provideZonelessChangeDetection(),
-        BraAlertDialogService,
-        {provide: Overlay, useValue: harness.overlay},
-        {provide: PLATFORM_ID, useValue: 'browser'},
-      ],
-    });
-
-    const service = TestBed.inject(BraAlertDialogService);
-    const config: BraAlertDialogOptions<unknown> = {
-      zContent: 'Alert body',
-    };
-
-    const alertDialogRef = service.create(config);
-
-    expect(
-      harness.alertDialogContainer.attachTemplatePortal,
-    ).not.toHaveBeenCalled();
-    expect(
-      harness.alertDialogContainer.attachComponentPortal,
-    ).not.toHaveBeenCalled();
-    expect(alertDialogRef.componentInstance).toBeUndefined();
-
-    alertDialogRef.close();
-    vi.runAllTimers();
-  });
-
   it('should create a safe no-op alert dialog ref on non-browser platform', () => {
     vi.useFakeTimers();
     const harness = createServiceHarness();
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'server'},
@@ -267,7 +183,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -320,7 +235,6 @@ describe('BraAlertDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraAlertDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -345,11 +259,10 @@ describe('BraAlertDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [AlertDialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraAlertDialogService],
+      providers: [BraAlertDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(AlertDialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (
@@ -401,11 +314,10 @@ describe('BraAlertDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [AlertDialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraAlertDialogService],
+      providers: [BraAlertDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(AlertDialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (

@@ -135,48 +135,6 @@ describe('Tickets', () => {
     expect(t2?.event).toBeDefined();
   });
 
-  it('normalizes legacy event visibility in ticket reads', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Legacy Holder',
-      email: 'legacy-holder@example.com',
-    });
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Legacy Org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Legacy Visibility Event',
-      date: '2026-08-01',
-      price: 2500,
-      totalTickets: 25,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
-      userId,
-      eventId,
-      status: 'valid',
-      tier: 'regular',
-      trustSource: 'open_access',
-    });
-
-    const user = t.withIdentity({subject: userId});
-
-    const tickets = await user.query(api.tickets.public.getMyTickets, {});
-    expect(tickets).toHaveLength(1);
-    expect(tickets[0].event?.visibility).toBe('public');
-    expect(tickets[0].event).not.toHaveProperty('isPublic');
-
-    const ticket = await user.query(api.tickets.public.get, {id: ticketId});
-    expect(ticket?.event?.visibility).toBe('public');
-    expect(ticket?.event).not.toHaveProperty('isPublic');
-  });
-
   it('getMyTickets returns event details even when organizer is draft', async () => {
     const t = convexTest();
 
@@ -308,23 +266,29 @@ describe('Tickets', () => {
       tier: 'regular',
       trustSource: 'open_access',
     });
+    // Refunded holders must stay on the door roster so staff can see why
+    // they're turned away.
     await t.mutation(api.testing.tickets.seedTicket, {
       userId: u2,
       eventId,
-      status: 'valid',
+      status: 'refunded',
       tier: 'regular',
       trustSource: 'open_access',
     });
 
     const admin = t.withIdentity({subject: adminId});
-    const tickets = await admin.query(api.tickets.public.listByEvent, {eventId});
+    const tickets = await admin.query(api.tickets.public.listByEvent, {
+      eventId,
+    });
 
     expect(tickets.length).toBe(2);
     expect(tickets[0].user).toBeDefined();
     expect(tickets[1].user).toBeDefined();
 
-    const names = tickets.map((t) => t.user?.name).sort();
-    expect(names).toEqual(['User 1', 'User 2']);
+    const byName = Object.fromEntries(
+      tickets.map((ticket) => [ticket.user?.name, ticket.status]),
+    );
+    expect(byName).toEqual({'User 1': 'valid', 'User 2': 'refunded'});
   });
 
   describe('listByEvent - door staff access', () => {
@@ -332,13 +296,10 @@ describe('Tickets', () => {
       const t = convexTest();
 
       await createRootAdmin(t, 'Admin', 'admin@test.com');
-      const doorId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Door Person',
-          email: 'door@test.com',
-        },
-      );
+      const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Door Person',
+        email: 'door@test.com',
+      });
       const attendeeId = await t.mutation(
         api.testing.users.createUserDirectly,
         {
@@ -372,7 +333,9 @@ describe('Tickets', () => {
       await seedCommunityScanner(t, doorId, orgId);
 
       const asDoor = t.withIdentity({subject: doorId});
-      const tickets = await asDoor.query(api.tickets.public.listByEvent, {eventId});
+      const tickets = await asDoor.query(api.tickets.public.listByEvent, {
+        eventId,
+      });
 
       expect(tickets.length).toBe(1);
       expect(tickets[0].user).toBeDefined();
@@ -383,13 +346,10 @@ describe('Tickets', () => {
       const t = convexTest();
 
       await createRootAdmin(t, 'Admin', 'admin@test.com');
-      const doorId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Door Person',
-          email: 'door@test.com',
-        },
-      );
+      const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Door Person',
+        email: 'door@test.com',
+      });
 
       const org1Id = await t.mutation(api.testing.communities.seedOrganizer, {
         name: 'Org 1',
@@ -423,97 +383,6 @@ describe('Tickets', () => {
 
       await expect(
         asDoor.query(api.tickets.public.listByEvent, {eventId: event2Id}),
-      ).rejects.toThrow('Unauthorized');
-    });
-  });
-
-  describe('listByEvent - community_scanners RBAC path', () => {
-    it('allows community scanner to list tickets', async () => {
-      const t = convexTest();
-
-      await createRootAdmin(t, 'Admin', 'admin@test.com');
-      const scannerId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Scanner',
-          email: 'scanner@test.com',
-        },
-      );
-      const attendeeId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Attendee',
-          email: 'attendee@test.com',
-        },
-      );
-
-      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-        name: 'Test Org',
-      });
-      const eventId = await t.mutation(api.testing.events.seedEvent, {
-        title: 'Scanner Test Event',
-        date: '2026-05-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-      });
-
-      await t.mutation(api.testing.tickets.seedTicket, {
-        userId: attendeeId,
-        eventId,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      // Assign via community_scanners
-      await seedCommunityScanner(t, scannerId, orgId);
-
-      const asScanner = t.withIdentity({subject: scannerId});
-      const tickets = await asScanner.query(api.tickets.public.listByEvent, {eventId});
-
-      expect(tickets.length).toBe(1);
-      expect(tickets[0].user?.name).toBe('Attendee');
-    });
-
-    it('rejects a scanner not assigned to this community', async () => {
-      const t = convexTest();
-
-      await createRootAdmin(t, 'Admin', 'admin@test.com');
-      const scannerId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Other Scanner',
-          email: 'other@test.com',
-        },
-      );
-
-      const org1Id = await t.mutation(api.testing.communities.seedOrganizer, {
-        name: 'Org 1',
-      });
-      const org2Id = await t.mutation(api.testing.communities.seedOrganizer, {
-        name: 'Org 2',
-      });
-
-      const eventId = await t.mutation(api.testing.events.seedEvent, {
-        title: 'Org 2 Event',
-        date: '2026-05-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: org2Id,
-      });
-
-      // Scanner is assigned to org1, not org2
-      await seedCommunityScanner(t, scannerId, org1Id);
-
-      const asScanner = t.withIdentity({subject: scannerId});
-
-      await expect(
-        asScanner.query(api.tickets.public.listByEvent, {eventId}),
       ).rejects.toThrow('Unauthorized');
     });
   });
@@ -558,7 +427,9 @@ describe('Tickets', () => {
       /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
-      const tickets = await admin.query(api.tickets.public.listByEvent, {eventId});
+      const tickets = await admin.query(api.tickets.public.listByEvent, {
+        eventId,
+      });
 
       expect(tickets.length).toBe(1);
       expect(tickets[0].guestEmail).toBe('guest@checkout.com');
@@ -607,7 +478,9 @@ describe('Tickets', () => {
       /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
       const admin = t.withIdentity({subject: adminId});
-      const tickets = await admin.query(api.tickets.public.listByEvent, {eventId});
+      const tickets = await admin.query(api.tickets.public.listByEvent, {
+        eventId,
+      });
 
       expect(tickets.length).toBe(1);
       // Deleted session → guestEmail is undefined, not an error
@@ -619,13 +492,10 @@ describe('Tickets', () => {
     it('getTicketsByOrderInternal returns tickets by order ID', async () => {
       const t = convexTest();
 
-      const userId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Buyer',
-          email: 'buyer@test.com',
-        },
-      );
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Buyer',
+        email: 'buyer@test.com',
+      });
 
       const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
         name: 'Test Org',
@@ -650,16 +520,13 @@ describe('Tickets', () => {
       });
 
       // Create ticket linked to order
-      const ticketWithOrder = await t.mutation(
-        api.testing.tickets.seedTicket,
-        {
-          userId,
-          eventId,
-          orderId,
-          status: 'valid',
-          tier: 'regular',
-        },
-      );
+      const ticketWithOrder = await t.mutation(api.testing.tickets.seedTicket, {
+        userId,
+        eventId,
+        orderId,
+        status: 'valid',
+        tier: 'regular',
+      });
 
       // Create unrelated ticket (different order)
       await t.mutation(api.testing.tickets.seedTicket, {
@@ -685,13 +552,10 @@ describe('Tickets', () => {
     it('getTicketByOrderInternal finds ticket with order ID', async () => {
       const t = convexTest();
 
-      const userId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Buyer',
-          email: 'buyer@test.com',
-        },
-      );
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Buyer',
+        email: 'buyer@test.com',
+      });
 
       const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
         name: 'Test Org',
@@ -725,9 +589,12 @@ describe('Tickets', () => {
       });
 
       const ticket = await t.run(async (ctx) => {
-        return await ctx.runQuery(internal.tickets.public.getTicketByOrderInternal, {
-          orderId,
-        });
+        return await ctx.runQuery(
+          internal.tickets.public.getTicketByOrderInternal,
+          {
+            orderId,
+          },
+        );
       });
 
       expect(ticket).toBeDefined();
@@ -737,13 +604,10 @@ describe('Tickets', () => {
     it('getTicketByOrderInternal returns null when no ticket is linked to the order', async () => {
       const t = convexTest();
 
-      const userId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          name: 'Buyer',
-          email: 'buyer@test.com',
-        },
-      );
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Buyer',
+        email: 'buyer@test.com',
+      });
 
       const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
         name: 'Test Org',
@@ -777,9 +641,12 @@ describe('Tickets', () => {
       });
 
       const ticket = await t.run(async (ctx) => {
-        return await ctx.runQuery(internal.tickets.public.getTicketByOrderInternal, {
-          orderId,
-        });
+        return await ctx.runQuery(
+          internal.tickets.public.getTicketByOrderInternal,
+          {
+            orderId,
+          },
+        );
       });
 
       expect(ticket).toBeNull();

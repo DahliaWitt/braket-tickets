@@ -1,5 +1,5 @@
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
+import {Component} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {vi} from 'vitest';
 import {BraDatePickerComponent} from './date-picker.component';
@@ -45,12 +45,10 @@ describe('BraDatePickerComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BraDatePickerComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(BraDatePickerComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -62,7 +60,7 @@ describe('BraDatePickerComponent', () => {
   it('should render placeholder when no date is selected', async () => {
     fixture.componentRef.setInput('placeholder', 'Select event date');
     component.writeValue(null);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const picker = await getPicker();
     expect(getApi().displayText()).toBe('Select event date');
@@ -72,7 +70,7 @@ describe('BraDatePickerComponent', () => {
   it('should format selected date using configured format', async () => {
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
     component.writeValue(new Date(2026, 0, 2, 12, 0, 0));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(getApi().displayText()).toBe('2026-01-02');
   });
@@ -95,31 +93,10 @@ describe('BraDatePickerComponent', () => {
     expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('should expose the selected date in trigger text and aria-label', async () => {
-    const hideSpy = setPopoverDirectiveStub();
-    fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
-    const selectedDate = new Date(2026, 3, 21);
-
-    getApi().onDateChange(selectedDate);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const picker = await getPicker();
-    expect(await picker.getDisplayText()).toContain('2026-04-21');
-    const host = fixture.nativeElement as HTMLElement;
-    const trigger = host.querySelector('button');
-    if (!trigger) {
-      throw new Error('Expected date picker trigger button');
-    }
-    expect(trigger.getAttribute('aria-label')).toBe('Selected date 2026-04-21');
-    expect(hideSpy).toHaveBeenCalledTimes(1);
-  });
-
   it('component harness should find the trigger after placeholder and selected-date label changes', async () => {
     const hideSpy = setPopoverDirectiveStub();
     fixture.componentRef.setInput('placeholder', 'Pick a date');
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const picker = await getPicker();
@@ -127,12 +104,27 @@ describe('BraDatePickerComponent', () => {
     expect(await picker.getAriaLabel()).toBe('Pick a date');
 
     getApi().onDateChange(new Date(2026, 3, 21));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await picker.getDisplayText()).toContain('2026-04-21');
     expect(await picker.getAriaLabel()).toBe('Selected date 2026-04-21');
     expect(hideSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the trigger name with the field label, with or without a date', async () => {
+    setPopoverDirectiveStub();
+    fixture.componentRef.setInput('label', 'end date');
+    fixture.componentRef.setInput('placeholder', 'Pick a date');
+    fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
+    await fixture.whenStable();
+
+    const picker = await getPicker();
+    expect(await picker.getAriaLabel()).toBe('end date, Pick a date');
+
+    getApi().onDateChange(new Date(2026, 3, 21));
+    await fixture.whenStable();
+
+    expect(await picker.getAriaLabel()).toBe('end date, 2026-04-21');
   });
 
   it('should map empty date arrays to null and still notify consumers', () => {
@@ -161,6 +153,17 @@ describe('BraDatePickerComponent', () => {
     expect(resetSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('should not reset calendar navigation when the popover closes before it renders', () => {
+    vi.useFakeTimers();
+    const resetSpy = setCalendarStub();
+
+    getApi().onPopoverVisibilityChange(true);
+    getApi().onPopoverVisibilityChange(false);
+    vi.runAllTimers();
+
+    expect(resetSpy).not.toHaveBeenCalled();
+  });
+
   it('should not reset calendar navigation when popover stays hidden', () => {
     const resetSpy = setCalendarStub();
 
@@ -172,7 +175,7 @@ describe('BraDatePickerComponent', () => {
 
   it('should propagate disabled state to trigger button', async () => {
     component.setDisabledState(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const picker = await getPicker();
     expect(await picker.isDisabled()).toBe(true);
@@ -181,17 +184,30 @@ describe('BraDatePickerComponent', () => {
   describe('clearable', () => {
     it('should not render a clear button by default even when populated', async () => {
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
       expect(await picker.hasClearButton()).toBe(false);
     });
 
+    it('should swap the calendar icon for the clear button when populated', async () => {
+      fixture.componentRef.setInput('clearable', true);
+      component.writeValue(null);
+      await fixture.whenStable();
+
+      const picker = await getPicker();
+      expect(await picker.isCalendarIconVisible()).toBe(true);
+
+      component.writeValue(new Date(2026, 5, 20));
+      await fixture.whenStable();
+
+      expect(await picker.hasClearButton()).toBe(true);
+      expect(await picker.isCalendarIconVisible()).toBe(false);
+    });
+
     it('should not render a clear button when clearable but empty', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(null);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
@@ -201,7 +217,6 @@ describe('BraDatePickerComponent', () => {
     it('should render an accessible clear button when clearable and populated', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
@@ -213,18 +228,15 @@ describe('BraDatePickerComponent', () => {
     it('should close the open popover when Escape comes from the clear button', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
       await picker.open();
-      fixture.detectChanges();
       await fixture.whenStable();
       await new Promise<void>((resolve) => setTimeout(resolve));
       expect(await picker.isOpen()).toBe(true);
 
       await picker.dispatchEscapeFromClearButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await picker.isOpen()).toBe(false);
@@ -235,7 +247,6 @@ describe('BraDatePickerComponent', () => {
       fixture.componentRef.setInput('clearable', true);
       fixture.componentRef.setInput('clearLabel', 'clear end date');
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
@@ -246,7 +257,6 @@ describe('BraDatePickerComponent', () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(new Date(2026, 5, 20));
       component.setDisabledState(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
@@ -257,7 +267,6 @@ describe('BraDatePickerComponent', () => {
       fixture.componentRef.setInput('clearable', true);
       fixture.componentRef.setInput('placeholder', 'Same night (optional)');
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const onChange = vi.fn();
@@ -268,7 +277,6 @@ describe('BraDatePickerComponent', () => {
 
       const picker = await getPicker();
       await picker.clear();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.value()).toBeNull();
@@ -283,15 +291,92 @@ describe('BraDatePickerComponent', () => {
     it('should hand focus to the trigger after clearing so keyboard users are not dropped', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(new Date(2026, 5, 20));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const picker = await getPicker();
       await picker.clear();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await picker.isTriggerFocused()).toBe(true);
+    });
+  });
+
+  it('focus() moves focus to the trigger', async () => {
+    const picker = await getPicker();
+    expect(await picker.isTriggerFocused()).toBe(false);
+
+    component.focus();
+
+    expect(await picker.isTriggerFocused()).toBe(true);
+  });
+
+  it('puts aria-invalid and aria-describedby on the focusable trigger', async () => {
+    fixture.componentRef.setInput('ariaInvalid', true);
+    fixture.componentRef.setInput('ariaDescribedBy', 'some-error');
+    await fixture.whenStable();
+
+    const picker = await getPicker();
+    expect(await picker.isAriaInvalid()).toBe(true);
+    expect(await picker.getAriaDescribedBy()).toBe('some-error');
+
+    fixture.componentRef.setInput('ariaInvalid', false);
+    fixture.componentRef.setInput('ariaDescribedBy', '');
+    await fixture.whenStable();
+
+    expect(await picker.isAriaInvalid()).toBe(false);
+    expect(await picker.getAriaDescribedBy()).toBeNull();
+  });
+
+  describe('class routing', () => {
+    @Component({
+      imports: [BraDatePickerComponent],
+      template: `
+        <bra-date-picker
+          class="mt-4 border"
+          triggerClass="rounded-sm border-border px-3"
+          clearable
+          [value]="value"
+        />
+      `,
+    })
+    class HostComponent {
+      readonly value = new Date(2026, 0, 2);
+    }
+
+    let hostFixture: ComponentFixture<HostComponent>;
+
+    const getHostPicker = (): Promise<BraDatePickerComponentHarness> =>
+      TestbedHarnessEnvironment.loader(hostFixture).getHarness(
+        BraDatePickerComponentHarness,
+      );
+
+    beforeEach(async () => {
+      hostFixture = TestBed.createComponent(HostComponent);
+      await hostFixture.whenStable();
+    });
+
+    it('keeps host classes off the trigger so the box is not drawn twice', async () => {
+      const picker = await getHostPicker();
+      const host = await picker.host();
+
+      expect(await host.hasClass('mt-4')).toBe(true);
+      expect(await host.hasClass('block')).toBe(true);
+      expect(await picker.triggerHasClass('mt-4')).toBe(false);
+    });
+
+    it('applies triggerClass to the trigger button', async () => {
+      const picker = await getHostPicker();
+
+      expect(await picker.triggerHasClass('rounded-sm')).toBe(true);
+      expect(await picker.triggerHasClass('border-border')).toBe(true);
+      expect(await (await picker.host()).hasClass('rounded-sm')).toBe(false);
+    });
+
+    it('does not add extra right padding when clearable, so the icon lines up with non-clearable pickers', async () => {
+      const picker = await getHostPicker();
+
+      expect(await picker.triggerHasClass('px-3')).toBe(true);
+      expect(await picker.triggerHasClass('pr-10')).toBe(false);
     });
   });
 });

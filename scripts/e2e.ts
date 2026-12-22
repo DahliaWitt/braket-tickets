@@ -10,6 +10,9 @@
  *   pnpm test:e2e -- --build              # pre-build frontend before running
  *   pnpm test:e2e -- --debug              # open Playwright inspector
  *   pnpm test:e2e -- e2e/auth.e2e-spec.ts # run a specific file
+ *
+ * E2E_GREP selects the reduced PR tier. E2E_SHARD splits full CI runs.
+ * turbo.json hashes both so each selection replays only its own results.
  */
 
 import {spawnSync} from 'child_process';
@@ -23,8 +26,18 @@ import {
 } from './lib/shared';
 import {ConvexBackend} from './lib/ConvexBackend';
 import {AngularFrontend} from './lib/AngularFrontend';
+import {e2eTierPlaywrightArgs} from './lib/ci-tier';
 
 ensureDopplerEnv();
+
+// CI sets E2E_REPLAY_ONLY to try a Turborepo cache replay before it installs
+// Playwright browsers. Replaying never reaches this script, so getting here
+// means the cache missed (or its signature did not match): stop at once and
+// let CI install the browsers and run the suite for real.
+if (process.env['E2E_REPLAY_ONLY'] === '1') {
+  console.error('[e2e] No cached result to replay; the suite has to run.');
+  process.exit(1);
+}
 
 // ── Arg parsing ────────────────────────────────────────────────────────────────
 
@@ -33,9 +46,15 @@ const isBuild = rawArgs.includes('--build');
 const isDebug = rawArgs.includes('--debug');
 
 // Filter out our flags and bare '--' separator
-const passthroughArgs = rawArgs.filter(
-  (a) => a !== '--build' && a !== '--debug' && a !== '--',
-);
+const passthroughArgs = [
+  ...e2eTierPlaywrightArgs(
+    process.env['E2E_GREP'],
+    // Mirrors `chromiumOnly` in frontend/playwright.config.ts.
+    Boolean(process.env['CI'] || process.env['ALL_BROWSERS']),
+    process.env['E2E_SHARD'],
+  ),
+  ...rawArgs.filter((a) => a !== '--build' && a !== '--debug' && a !== '--'),
+];
 
 // ── Safety check: refuse remote CONVEX_URL ────────────────────────────────────
 

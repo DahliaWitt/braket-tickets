@@ -1,17 +1,13 @@
 /**
  * Migration: Custom Email Templates
  *
- * Sets branded email templates matching the "Pulp" aesthetic.
+ * Sets branded email templates matching the Braket design system.
  */
 
 import {resolveSiteUrl} from '../lib/site_url';
-import {EVENT_DATE_TIME_ZONE} from '../lib/timezone';
+import {EVENT_DATE_TIME_ZONE, formatEventDateTime} from '../lib/timezone';
 import {escapeHtml} from '../lib/email/escape_html';
-import {
-  eventStartInstantMs,
-  isEventOvernightWrap,
-  parseUtcInstant,
-} from '@shared/event-time';
+import {formatEmailUsdCents} from '../lib/email/format_usd';
 
 // Base styles for email-safe CSS (inline everything)
 const baseStyles = {
@@ -24,70 +20,6 @@ const baseStyles = {
   accentViolet: '#F42A7E',
   border: '#332A33',
 };
-
-const eventDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: EVENT_DATE_TIME_ZONE,
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
-
-// Start date+time without a timezone label, paired with an end time that
-// carries the timezone — used to render next-day (overnight) ranges as
-// "Thu, Feb 26, 2026, 10:00 PM – 6:00 AM PST" (no repeated end date).
-const eventStartDateTimeNoTzFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: EVENT_DATE_TIME_ZONE,
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-const eventEndTimeFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: EVENT_DATE_TIME_ZONE,
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
-
-/**
- * Formats the event's start — and, when a valid endDate is set, its end — in
- * the event timezone. Same-day events collapse ("Mon, Dec 15, 2026, 8:00 –
- * 11:00 PM PST"); next-day overnight events show the end time only ("Thu, Feb
- * 26, 2026, 10:00 PM – 6:00 AM PST"); multi-day events — including a next-day
- * end at a later wall-clock time (a 24h+ span) — show both dates ("Fri, Aug 1,
- * 2026, 8:00 PM – Sun, Aug 3, 2026, 2:00 AM PST").
- */
-function formatEventDateTime(event: {date: string; endDate?: string}): string {
-  const startsAtMs = eventStartInstantMs(event.date);
-  if (startsAtMs === null) return event.date;
-
-  const endsAtMs = event.endDate
-    ? (parseUtcInstant(event.endDate)?.getTime() ?? null)
-    : null;
-  if (endsAtMs === null || endsAtMs <= startsAtMs) {
-    return eventDateTimeFormatter.format(new Date(startsAtMs));
-  }
-
-  // Only a genuine overnight wrap (next calendar day, earlier clock time)
-  // drops the end date; formatRange handles same-day collapse and multi-day.
-  if (isEventOvernightWrap(startsAtMs, endsAtMs)) {
-    return `${eventStartDateTimeNoTzFormatter.format(
-      new Date(startsAtMs),
-    )} – ${eventEndTimeFormatter.format(new Date(endsAtMs))}`;
-  }
-
-  // Same day collapses; multi-day shows both dates.
-  return eventDateTimeFormatter.formatRange(
-    new Date(startsAtMs),
-    new Date(endsAtMs),
-  );
-}
 
 const vettingSubmissionTimeFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: EVENT_DATE_TIME_ZONE,
@@ -429,6 +361,119 @@ export function resaleAvailableTemplate(
   return {
     subject: `Resale ticket available for ${safeTitle}`,
     html: wrapEmail(content, `Resale ticket available for ${safeTitle}`),
+  };
+}
+
+/**
+ * "4.2", "10": one decimal with no trailing zero, the same rounding the
+ * tickets page shows the seller when they list.
+ */
+function formatFeePercent(pct: number): string {
+  return String(Number(pct.toFixed(1)));
+}
+
+/**
+ * Sent to the seller when their resale listing sells. Goes out at settlement,
+ * in the same mutation that queues the Stripe refund, so the copy says the
+ * refund is on its way, not that it has landed.
+ *
+ * `amounts` is null when there is no refundable seller payment
+ * (complimentary or imported ticket). The cents values come straight from
+ * settlement so the breakdown rows always add up.
+ */
+export function resaleSoldTemplate(args: {
+  event: {title: string; date: string; endDate?: string; location?: string};
+  sellerName?: string;
+  amounts: {
+    paidCents: number;
+    resaleFeeCents: number;
+    resaleFeePct: number;
+    refundCents: number;
+  } | null;
+}): {subject: string; html: string} {
+  const {event, sellerName, amounts} = args;
+  const safeTitle = escapeHtml(event.title);
+  const safeLocation = event.location ? escapeHtml(event.location) : '';
+  const dateStr = formatEventDateTime(event);
+  const ticketsUrl = `${resolveSiteUrl()}/tickets`;
+  const refundCents = amounts?.refundCents ?? 0;
+  const hasRefund = refundCents > 0;
+  const showBreakdown =
+    amounts !== null && amounts.paidCents > 0 && amounts.resaleFeeCents > 0;
+  const refundFormatted = formatEmailUsdCents(refundCents);
+
+  const greeting = sellerName
+    ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          Hey ${escapeHtml(sellerName)},
+      </p>`
+    : '';
+
+  let refundCopy: string;
+  if (hasRefund) {
+    refundCopy = `A refund of <strong style="color: ${baseStyles.textLight};">${escapeHtml(refundFormatted)}</strong> is on its way back to your original payment method. Depending on your bank, it can take several days to show up.`;
+  } else if (showBreakdown) {
+    refundCopy = `The resale fee covered the full amount you paid, so there's no refund on this one.`;
+  } else {
+    refundCopy = `No refund is owed on this one, so there's nothing else you need to do.`;
+  }
+  const refundBlock = `<p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${refundCopy}
+      </p>`;
+
+  const rowCell = `padding: 10px 0; border-bottom: 1px solid ${baseStyles.border};`;
+  const breakdownBlock = showBreakdown
+    ? `<p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">REFUND BREAKDOWN</p>
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+        <tbody>
+          <tr>
+            <td style="${rowCell} color: ${baseStyles.textMuted};">You paid</td>
+            <td style="${rowCell} color: ${baseStyles.textLight}; text-align: right;">${escapeHtml(formatEmailUsdCents(amounts.paidCents))}</td>
+          </tr>
+          <tr>
+            <td style="${rowCell} color: ${baseStyles.textMuted};">Resale fee (${escapeHtml(formatFeePercent(amounts.resaleFeePct))}%)</td>
+            <td style="${rowCell} color: ${baseStyles.textLight}; text-align: right;">-${escapeHtml(formatEmailUsdCents(amounts.resaleFeeCents))}</td>
+          </tr>
+          <tr>
+            <td style="padding: 10px 0; color: ${baseStyles.textLight}; font-weight: 600;">Your refund</td>
+            <td style="padding: 10px 0; color: ${baseStyles.textLight}; font-weight: 600; text-align: right;">${escapeHtml(refundFormatted)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="margin: 0 0 24px 0; font-size: 13px; line-height: 1.5; color: ${baseStyles.textDim};">
+          This fee is set by the event organizer. It helps cover card processing fees, which aren't refunded.
+      </p>`
+    : '';
+
+  const content = `
+      <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
+          Your ticket sold~ <span style="white-space: nowrap;">(ﾉ◕ヮ◕)ﾉ</span>
+      </h2>
+      ${greeting}
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          Someone picked up the resale ticket you listed for <strong style="color: ${baseStyles.textLight};">${safeTitle}</strong>.
+      </p>
+      <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
+          <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
+          <p style="margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: ${baseStyles.accentPink};">${safeTitle}</p>
+          <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
+          ${safeLocation ? `<p style="margin: 0; font-size: 16px; color: ${baseStyles.textMuted};">${safeLocation}</p>` : ''}
+      </div>
+      ${refundBlock}
+      ${breakdownBlock}
+      ${ctaButton(ticketsUrl, 'View My Tickets')}
+      <p style="margin: 24px 0 0 0; font-size: 13px; line-height: 1.5; color: ${baseStyles.textDim};">
+          If anything looks off, reply to this email and we'll sort it out~
+      </p>
+  `;
+
+  return {
+    subject: `Your resale ticket for ${event.title} sold`,
+    html: wrapEmail(
+      content,
+      hasRefund
+        ? `Your ticket sold. A ${refundFormatted} refund is on its way.`
+        : `Your resale ticket for ${event.title} sold.`,
+    ),
   };
 }
 
@@ -1090,5 +1135,208 @@ export function payoutSentTemplate(
   return {
     subject: `Payout sent for ${eventTitle}`,
     html: wrapEmail(content, `Payout sent for ${amountFormatted}`),
+  };
+}
+
+/**
+ * Buyer-facing confirmation for a processed refund (CUJ 6.9 step 5).
+ *
+ * Covers paid refunds (partial or complete) and zero-dollar ticket
+ * cancellations on paid orders whose money was already returned by an
+ * earlier refund. `ticketsRefunded` is the count cancelled by THIS refund;
+ * it can be 0 for money-only adjustments reconciled from external Stripe
+ * refunds. `ticketsRemaining` is the count still usable on the order
+ * afterwards, so a partial cancellation names itself ("1 of your tickets")
+ * instead of reading as if the whole order was cancelled.
+ *
+ * Free orders (`isFreeOrder`) get cancellation framing instead: no money
+ * moved and none will, so "refund" vocabulary would read like a billing
+ * error. The email's job there is telling the holder their entry credential
+ * no longer works.
+ */
+export function refundConfirmationTemplate(args: {
+  event: {title: string; date: string; endDate?: string; location?: string};
+  refundedAmountCents: number;
+  currency: 'USD';
+  ticketsRefunded: number;
+  ticketsRemaining: number;
+  /**
+   * The subset of `ticketsRemaining` not yet checked in. Only these are
+   * called "still valid": a scanned ticket has already been used for entry.
+   */
+  validTicketsRemaining: number;
+  /** Subject scope: "refund" vs "partial refund". */
+  isFullRefund: boolean;
+  /**
+   * Every cent of the order is back. Separate from `isFullRefund`: a seller
+   * whose tickets sold on resale has no tickets left, but kept-fee money
+   * never came back, so "fully refunded" would be false.
+   */
+  isOrderFullyRefunded: boolean;
+  isFreeOrder: boolean;
+  supportEmail?: string;
+}): {subject: string; html: string} {
+  const safeTitle = escapeHtml(args.event.title);
+  const safeLocation = args.event.location
+    ? escapeHtml(args.event.location)
+    : '';
+  const dateStr = formatEventDateTime(args.event);
+  const isZeroDollar = args.refundedAmountCents === 0;
+  const amountFormatted = `${formatEmailUsdCents(args.refundedAmountCents)} ${args.currency}`;
+  const safeAmount = escapeHtml(amountFormatted);
+  const plural = args.ticketsRefunded > 1;
+  const someTicketsRemain = args.ticketsRemaining > 0;
+  // Cancellation framing, shared by free orders and by paid-order
+  // applications that moved no money: a "refund" subject on an email that
+  // says no money moved reads like a billing error. When tickets remain on
+  // the order, the subject and heading name the count so the inbox preview
+  // does not read as the whole order being cancelled. Subjects are plain
+  // text, not HTML, so they use the raw title.
+  const cancellationHeading = someTicketsRemain
+    ? `${args.ticketsRefunded} ${plural ? 'tickets' : 'ticket'} cancelled`
+    : plural
+      ? 'Tickets cancelled'
+      : 'Ticket cancelled';
+  const cancellationSubject = someTicketsRemain
+    ? `${args.ticketsRefunded} of your tickets for ${args.event.title} ${plural ? 'were' : 'was'} cancelled`
+    : plural
+      ? `Your tickets for ${args.event.title} were cancelled`
+      : `Your ticket for ${args.event.title} was cancelled`;
+
+  const ticketsLine =
+    args.ticketsRefunded === 0
+      ? 'No tickets were cancelled for this refund — it only adjusted the payment.'
+      : someTicketsRemain
+        ? args.ticketsRefunded === 1
+          ? '1 of your tickets has been cancelled and can no longer be used for entry.'
+          : `${args.ticketsRefunded} of your tickets have been cancelled and can no longer be used for entry.`
+        : args.ticketsRefunded === 1
+          ? 'Your ticket has been cancelled and can no longer be used for entry.'
+          : `${args.ticketsRefunded} tickets have been cancelled and can no longer be used for entry.`;
+  // Only unscanned tickets are "still valid". When some remaining tickets
+  // are already checked in, count the valid ones without calling them "your
+  // other"; when none are valid, say nothing about validity.
+  const valid = args.validTicketsRemaining;
+  const remainingTicketsLine =
+    valid === 0
+      ? ''
+      : valid === args.ticketsRemaining
+        ? valid === 1
+          ? 'Your other ticket is still valid.'
+          : `Your other ${valid} tickets are still valid.`
+        : valid === 1
+          ? '1 ticket on your order is still valid.'
+          : `${valid} tickets on your order are still valid.`;
+
+  const supportLine = args.supportEmail
+    ? `Questions? Reach us at <a href="mailto:${escapeHtml(args.supportEmail)}" style="color: ${baseStyles.accentViolet}; text-decoration: underline;">${escapeHtml(args.supportEmail)}</a> or just reply to this email~`
+    : 'Questions? Just reply to this email and we’ll sort it out~';
+
+  const eventDetailsBlock = `
+      <div style="margin: 24px 0; padding: 20px 0; border-top: 1px solid ${baseStyles.border}; border-bottom: 1px solid ${baseStyles.border};">
+          <p style="margin: 0 0 8px 0; font-size: 11px; color: ${baseStyles.textDim}; font-family: 'Space Mono', 'Courier New', monospace; text-transform: uppercase; letter-spacing: 1.5px;">EVENT DETAILS</p>
+          <p style="margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: ${baseStyles.accentPink};">${safeTitle}</p>
+          <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
+          ${safeLocation ? `<p style="margin: 0; font-size: 16px; color: ${baseStyles.textMuted};">${safeLocation}</p>` : ''}
+      </div>
+  `;
+  const supportBlock = `
+      <p style="margin: 24px 0 0 0; font-size: 13px; line-height: 1.5; color: ${baseStyles.textDim};">
+          ${supportLine}
+      </p>
+  `;
+
+  if (args.isFreeOrder) {
+    const heading = cancellationHeading;
+    const freeLine = plural
+      ? 'They were free tickets, so there’s no charge to send back.'
+      : 'It was a free ticket, so there’s no charge to send back.';
+    const remainingLine = remainingTicketsLine
+      ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${remainingTicketsLine}
+      </p>`
+      : '';
+    const subject = cancellationSubject;
+
+    const content = `
+      <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
+          ${heading}
+      </h2>
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${ticketsLine}
+      </p>
+      ${remainingLine}
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${freeLine}
+      </p>
+      ${eventDetailsBlock}
+      ${supportBlock}
+  `;
+
+    return {subject, html: wrapEmail(content, `${subject}.`)};
+  }
+
+  // Zero-dollar refunds on paid orders cancel tickets without recording new
+  // money (e.g. force-cancelling used tickets after an external full refund,
+  // or a webhook whose cumulative total covers a refund confirmed
+  // separately). The copy stays neutral: the code knows no new money was
+  // recorded, not where the money came from.
+  const moneyLine = isZeroDollar
+    ? 'This cancellation didn’t send any additional money back.'
+    : `We sent <strong style="color: ${baseStyles.textLight};">${safeAmount}</strong> back to your original payment method.`;
+
+  const settlementLine = isZeroDollar
+    ? ''
+    : `<p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          Refunds usually land back on your card within several business days, depending on your bank.
+      </p>`;
+
+  // Scope in plain words instead of a "(partial refund)" label: say what it
+  // means for the rest of the order.
+  const scopeLine = args.isOrderFullyRefunded
+    ? 'Your order is now fully refunded.'
+    : !someTicketsRemain
+      ? ''
+      : args.ticketsRefunded > 0 && remainingTicketsLine
+        ? remainingTicketsLine
+        : 'The rest of your order is unchanged.';
+
+  const content = `
+      <h2 style="margin: 0 0 16px 0; font-family: 'Syne', 'Chakra Petch', system-ui, sans-serif; font-size: 24px; line-height: 1.15; font-weight: 700; color: ${baseStyles.textLight};">
+          ${isZeroDollar ? cancellationHeading : 'Refund confirmed'}
+      </h2>
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${moneyLine}
+      </p>
+      <p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${ticketsLine}
+      </p>
+      ${
+        scopeLine
+          ? `<p style="margin: 0 0 8px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
+          ${scopeLine}
+      </p>`
+          : ''
+      }
+      ${eventDetailsBlock}
+      ${settlementLine}
+      ${supportBlock}
+  `;
+
+  if (isZeroDollar) {
+    return {
+      subject: cancellationSubject,
+      html: wrapEmail(content, `${cancellationSubject}.`),
+    };
+  }
+
+  // Subjects are plain text, not HTML — use the raw title.
+  const refundNoun = args.isFullRefund ? 'refund' : 'partial refund';
+  return {
+    subject: `Your ${refundNoun} for ${args.event.title}`,
+    html: wrapEmail(
+      content,
+      `Your ${refundNoun} of ${amountFormatted} for ${args.event.title} is confirmed.`,
+    ),
   };
 }

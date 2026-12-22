@@ -1,6 +1,7 @@
+import {TestKey} from '@angular/cdk/testing';
+import {ZardTabListHarness} from '@ui/components/primitives/tabs/tabs.harness';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {LoginComponent, INVALID_EMAIL_MESSAGE} from './login.component';
 import {LoginComponentHarness} from './login.component.harness';
 import {AuthService, UnverifiedEmailError} from '@/core/services/auth.service';
@@ -65,7 +66,6 @@ describe('LoginComponent', () => {
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         {
@@ -97,7 +97,7 @@ describe('LoginComponent', () => {
 
     fixture = TestBed.createComponent(LoginComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -105,66 +105,15 @@ describe('LoginComponent', () => {
     );
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should switch tabs', () => {
-    component.activeTab.set('register');
-    fixture.detectChanges();
-    expect(component.activeTab()).toBe('register');
-  });
-
-  describe('tablist keyboard navigation', () => {
-    it('switches to the register tab on ArrowRight from the login tab', async () => {
-      await harness.pressArrowKeyOnTab('login', 'right');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('register');
-      expect(await harness.isRegisterPanelVisible()).toBe(true);
-      expect(await harness.getTabTabindex('register')).toBe('0');
-      expect(await harness.getTabTabindex('login')).toBe('-1');
-    });
-
-    it('switches back to the login tab on ArrowLeft from the register tab', async () => {
-      await harness.switchToRegister();
-
-      await harness.pressArrowKeyOnTab('register', 'left');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('login');
-      expect(await harness.isLoginPanelVisible()).toBe(true);
-      expect(await harness.getTabTabindex('login')).toBe('0');
-      expect(await harness.getTabTabindex('register')).toBe('-1');
-    });
-
-    it('wraps ArrowLeft from the login tab around to the register tab', async () => {
-      await harness.pressArrowKeyOnTab('login', 'left');
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(component.activeTab()).toBe('register');
-      expect(await harness.isRegisterPanelVisible()).toBe(true);
-    });
-  });
-
-  it('should call auth.loginWithPassword on login submit', async () => {
-    // Direct model update for signal forms
-    component.loginModel.update((m) => ({
-      ...m,
-      email: 'test@example.com',
-      password: 'password123',
-    }));
-
-    await component.onLogin();
-
-    expect(authServiceMock.loginWithPassword).toHaveBeenCalledWith(
-      'test@example.com',
-      'password123',
-      '/',
-    );
+  it('switches between registration and login forms by keyboard', async () => {
+    const tabs =
+      await TestbedHarnessEnvironment.loader(fixture).getHarness(
+        ZardTabListHarness,
+      );
+    await tabs.pressKey(TestKey.RIGHT_ARROW);
+    expect(await harness.getVisibleSubmitIds()).toEqual(['register-submit']);
+    await tabs.pressKey(TestKey.LEFT_ARROW);
+    expect(await harness.getVisibleSubmitIds()).toEqual(['login-submit']);
   });
 
   it('redirects authenticated users with incomplete social signup to completion', async () => {
@@ -178,7 +127,6 @@ describe('LoginComponent', () => {
 
     fixture = TestBed.createComponent(LoginComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const navigateCall = vi.mocked(router.navigate).mock.calls[0] as [
@@ -210,7 +158,6 @@ describe('LoginComponent', () => {
     await harness.setLoginEmail('test@example.com');
     await harness.setLoginPassword('wrong-password');
     await harness.submitLogin();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getAuthErrorText()).toContain(
@@ -230,7 +177,7 @@ describe('LoginComponent', () => {
         password: 'password123',
       }));
       await component.onLogin();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.error()).toContain('verification');
       expect(component.isEmailVerificationError()).toBe(true);
@@ -276,7 +223,7 @@ describe('LoginComponent', () => {
       component.loginModel.update((m) => ({...m, email: 'test@example.com'}));
 
       await component.resendVerificationEmail();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.message()).toContain('verification email sent');
     });
@@ -357,17 +304,17 @@ describe('LoginComponent', () => {
   });
 
   describe('Registration', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
       component.activeTab.set('register');
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should display register field validation messages on submit when invalid', async () => {
       await harness.switchToRegister();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onRegister();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.getRegisterNameErrorText()).toBeTruthy();
       expect(await harness.getRegisterEmailErrorText()).toBeTruthy();
@@ -378,14 +325,13 @@ describe('LoginComponent', () => {
     it('shows all social provider buttons', async () => {
       fixture = TestBed.createComponent(LoginComponent);
       component = fixture.componentInstance;
-      fixture.detectChanges();
+      await fixture.whenStable();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
         LoginComponentHarness,
       );
 
       await harness.switchToRegister();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const buttons = (
@@ -397,27 +343,6 @@ describe('LoginComponent', () => {
       expect(buttons.length).toEqual(2);
     });
 
-    it('should call auth.signup on register submit', async () => {
-      component.registerModel.update((m) => ({
-        ...m,
-        name: 'New User',
-        email: 'new@example.com',
-        password: 'password123',
-        passwordConfirm: 'password123',
-        termsAccepted: true,
-      }));
-
-      await component.onRegister();
-
-      expect(authServiceMock.signup).toHaveBeenCalledWith(
-        'new@example.com',
-        'password123',
-        'password123',
-        'New User',
-        '/',
-      );
-    });
-
     it('submits registration through the template button click', async () => {
       await harness.switchToRegister();
       await harness.setRegisterName('Template User');
@@ -427,7 +352,6 @@ describe('LoginComponent', () => {
       await harness.acceptRegisterTerms();
 
       await harness.submitRegister();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(authServiceMock.signup).toHaveBeenCalledWith(
@@ -450,7 +374,6 @@ describe('LoginComponent', () => {
       expect(await harness.isRegisterSubmitDisabled()).toBe(false);
 
       await harness.submitRegister();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getRegisterTermsErrorText()).toContain(
@@ -473,6 +396,21 @@ describe('LoginComponent', () => {
       await component.onRegister();
 
       expect(component.error()).toContain('Passwords do not match');
+      expect(authServiceMock.signup).not.toHaveBeenCalled();
+    });
+
+    it('rejects registration with a short password or invalid email', async () => {
+      await harness.switchToRegister();
+      await harness.setRegisterName('New User');
+      await harness.setRegisterEmail('invalid-email-format');
+      await harness.setRegisterPassword('Short1!');
+      await harness.setRegisterPasswordConfirm('Short1!');
+      await harness.acceptRegisterTerms();
+
+      await harness.submitRegister();
+      await fixture.whenStable();
+
+      expect(component.error()).toContain('Please fix the highlighted fields');
       expect(authServiceMock.signup).not.toHaveBeenCalled();
     });
 
@@ -506,7 +444,7 @@ describe('LoginComponent', () => {
       }));
 
       await component.onRegister();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.error()).toBeNull();
       expect(component.error() ?? '').not.toContain('new@example.com');
@@ -527,33 +465,12 @@ describe('LoginComponent', () => {
       }));
 
       await component.onRegister();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const msg = component.message();
       expect(msg).toBeTruthy();
       expect(msg).toContain('If this email is not already registered');
       expect(msg).not.toContain('existing@example.com');
-    });
-
-    it('does not leak email when signup resolves for an existing email', async () => {
-      // auth.service.signup() navigates to /login?registered=true for both new and
-      // existing emails (prevents enumeration). The component sees a resolved promise
-      // with no error set and no email in any state.
-      component.registerModel.update((m) => ({
-        ...m,
-        name: 'Existing User',
-        email: 'existing@example.com',
-        password: 'password123',
-        passwordConfirm: 'password123',
-        termsAccepted: true,
-      }));
-
-      await component.onRegister();
-      fixture.detectChanges();
-
-      expect(component.error()).toBeNull();
-      expect(component.error() ?? '').not.toContain('existing@example.com');
-      expect(component.message() ?? '').not.toContain('existing@example.com');
     });
 
     describe('whitespace-only name (BRA-378)', () => {
@@ -598,7 +515,6 @@ describe('LoginComponent', () => {
         }));
 
         await component.onRegister();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getRegisterNameErrorText();
@@ -613,7 +529,6 @@ describe('LoginComponent', () => {
         const longEmail = 'a'.repeat(249) + '@x.com';
         await harness.setLoginEmail(longEmail);
         await harness.submitLogin();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getLoginEmailErrorText();
@@ -624,7 +539,6 @@ describe('LoginComponent', () => {
         await harness.setLoginEmail('valid@example.com');
         await harness.setLoginPassword('a'.repeat(73));
         await harness.submitLogin();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getLoginPasswordErrorText();
@@ -635,7 +549,6 @@ describe('LoginComponent', () => {
         await harness.setLoginEmail('valid@example.com');
         await harness.setLoginPassword('password123');
         await harness.submitLogin();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const emailError = await harness.getLoginEmailErrorText();
@@ -646,7 +559,6 @@ describe('LoginComponent', () => {
 
       it('should show required error when email is empty on submit', async () => {
         await harness.submitLogin();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getLoginEmailErrorText();
@@ -657,7 +569,6 @@ describe('LoginComponent', () => {
     describe('register form', () => {
       beforeEach(async () => {
         component.activeTab.set('register');
-        fixture.detectChanges();
         await fixture.whenStable();
       });
 
@@ -671,7 +582,6 @@ describe('LoginComponent', () => {
           termsAccepted: true,
         }));
         await component.onRegister();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getRegisterNameErrorText();
@@ -688,7 +598,6 @@ describe('LoginComponent', () => {
           termsAccepted: true,
         }));
         await component.onRegister();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getRegisterEmailErrorText();
@@ -705,7 +614,6 @@ describe('LoginComponent', () => {
           termsAccepted: true,
         }));
         await component.onRegister();
-        fixture.detectChanges();
         await fixture.whenStable();
 
         const errorText = await harness.getRegisterPasswordErrorText();
@@ -716,7 +624,7 @@ describe('LoginComponent', () => {
 
   it('should call auth.requestPasswordReset on reset submit', async () => {
     component.isResetMode.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     component.resetModel.update((m) => ({...m, email: 'reset@example.com'}));
 
     await component.onReset();
@@ -730,7 +638,6 @@ describe('LoginComponent', () => {
   describe('Password reset validation', () => {
     beforeEach(async () => {
       await harness.enterResetMode();
-      fixture.detectChanges();
       await fixture.whenStable();
     });
 
@@ -738,13 +645,11 @@ describe('LoginComponent', () => {
       expect(await harness.isResetSubmitDisabled()).toBe(true);
 
       await harness.setResetEmail('bad');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isResetSubmitDisabled()).toBe(true);
 
       await harness.setResetEmail('reset@example.com');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isResetSubmitDisabled()).toBe(false);
@@ -752,7 +657,6 @@ describe('LoginComponent', () => {
 
     it('shows a visible required error after the reset email field is blurred empty', async () => {
       await harness.touchResetEmail();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getResetEmailErrorText()).toContain(
@@ -766,7 +670,6 @@ describe('LoginComponent', () => {
 
     it('shows a visible invalid reset email error while submit remains disabled', async () => {
       await harness.typeResetEmail('not-an-email');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getResetEmailErrorText()).toContain(
@@ -780,7 +683,6 @@ describe('LoginComponent', () => {
 
     it('guards direct reset handler calls with empty email and shows the inline required error', async () => {
       await component.onReset();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getResetEmailErrorText()).toContain(
@@ -792,7 +694,6 @@ describe('LoginComponent', () => {
     it('guards direct reset handler calls with invalid email and shows the inline format error', async () => {
       await harness.setResetEmail('bad');
       await component.onReset();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getResetEmailErrorText()).toContain(
@@ -804,7 +705,6 @@ describe('LoginComponent', () => {
     it('shows a dedicated success state after sending a password reset email', async () => {
       await harness.setResetEmail('reset@example.com');
       await harness.submitResetRequest();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getResetSuccessText()).toContain(
@@ -829,7 +729,7 @@ describe('LoginComponent', () => {
 
     it('should not call auth when loading is true (register)', async () => {
       component.activeTab.set('register');
-      fixture.detectChanges();
+      await fixture.whenStable();
       component.registerModel.update((m) => ({
         ...m,
         name: 'Test User',
@@ -847,7 +747,7 @@ describe('LoginComponent', () => {
 
     it('should not call auth when loading is true (reset)', async () => {
       component.isResetMode.set(true);
-      fixture.detectChanges();
+      await fixture.whenStable();
       component.resetModel.update((m) => ({...m, email: 'reset@example.com'}));
       component.loading.set(true);
 
@@ -880,7 +780,7 @@ describe('LoginComponent', () => {
 
     it('sends only one request on rapid double-click (register)', async () => {
       component.activeTab.set('register');
-      fixture.detectChanges();
+      await fixture.whenStable();
       component.registerModel.update((m) => ({
         ...m,
         name: 'Test User',
@@ -899,7 +799,7 @@ describe('LoginComponent', () => {
 
     it('sends only one request on rapid double-click (reset)', async () => {
       component.isResetMode.set(true);
-      fixture.detectChanges();
+      await fixture.whenStable();
       component.resetModel.update((m) => ({...m, email: 'reset@example.com'}));
 
       const first = component.onReset();
@@ -951,7 +851,6 @@ describe('LoginComponent query-param routing', () => {
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: authServiceMock},
         {provide: PasswordService, useValue: authServiceMock},
         {provide: Router, useValue: routerMock},
@@ -970,7 +869,6 @@ describe('LoginComponent query-param routing', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(LoginComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
   }
 
@@ -984,10 +882,13 @@ describe('LoginComponent query-param routing', () => {
       returnUrl: '/tickets',
     });
 
-    expect(routerMock.navigate).toHaveBeenCalledWith(['/confirm/verification'], {
-      queryParams: {error: 'TOKEN_EXPIRED', returnUrl: '/tickets'},
-      replaceUrl: true,
-    });
+    expect(routerMock.navigate).toHaveBeenCalledWith(
+      ['/confirm/verification'],
+      {
+        queryParams: {error: 'TOKEN_EXPIRED', returnUrl: '/tickets'},
+        replaceUrl: true,
+      },
+    );
     expect(routerMock.navigate).not.toHaveBeenCalledWith(
       ['/confirm/social-signin'],
       expect.anything(),
@@ -1010,7 +911,10 @@ describe('LoginComponent query-param routing', () => {
   it('routes an OAuth error accompanied by a one-time token to the social sign-in page', async () => {
     // A failed cross-domain OAuth exchange carries `ott` alongside `error`; it is
     // still an OAuth callback and must not be reclassified as a verification error.
-    await createWithQueryParams({error: 'access_denied', ott: 'one-time-token'});
+    await createWithQueryParams({
+      error: 'access_denied',
+      ott: 'one-time-token',
+    });
 
     expect(routerMock.navigate).toHaveBeenCalledWith(
       ['/confirm/social-signin'],

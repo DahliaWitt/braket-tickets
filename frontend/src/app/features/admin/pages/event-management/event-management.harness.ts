@@ -1,9 +1,13 @@
-import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
+import {
+  ComponentHarness,
+  HarnessPredicate,
+  type TestElement,
+} from '@angular/cdk/testing';
+import {ZardSwitchHarness} from '@ui/components/primitives/switch/switch.harness';
 import {EventAnalyticsTabHarness} from '@/features/admin/components/event-analytics-tab/event-analytics-tab.component.harness';
 import {TicketReminderTabHarness} from '@/features/admin/components/ticket-reminder-tab/ticket-reminder-tab.component.harness';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {EventManagementBuyersTabHarness} from './components/event-management-buyers-tab/event-management-buyers-tab.component.harness';
-import type {TicketTier} from '@shared/domain/ticket-tier';
 
 export class EventManagementHarness extends ComponentHarness {
   static hostSelector = 'app-event-management';
@@ -20,8 +24,15 @@ export class EventManagementHarness extends ComponentHarness {
   private getPurchaseCount = this.locatorForOptional(
     '[data-testid="purchase-count"]',
   );
-  private readonly getRevenueTierRow = (tier: TicketTier) =>
-    this.locatorForOptional(`[data-testid="revenue-tier-${tier}"]`);
+  private getAllTiersStoppedBanner = this.locatorForOptional(
+    '[data-testid="all-tiers-stopped-banner"]',
+  );
+  private readonly getTicketTierSoldEls = this.locatorForAll(
+    '[data-testid="ticket-tier-sold"]',
+  );
+  private readonly getTicketTierNameEls = this.locatorForAll(
+    '[data-testid="ticket-tier-name"]',
+  );
   private readonly getReminderTabHarness = this.locatorFor(
     TicketReminderTabHarness,
   );
@@ -84,6 +95,13 @@ export class EventManagementHarness extends ComponentHarness {
     return (await el.text()).replace(/\s+/g, ' ').trim();
   }
 
+  /** The "sales stopped" banner shown when every tier has sales stopped. */
+  async getAllTiersStoppedBannerText(): Promise<string | null> {
+    const el = await this.getAllTiersStoppedBanner();
+    if (!el) return null;
+    return (await el.text()).replace(/\s+/g, ' ').trim();
+  }
+
   async getPurchaseCountText() {
     const el = await this.getPurchaseCount();
     if (!el) return null;
@@ -91,9 +109,35 @@ export class EventManagementHarness extends ComponentHarness {
     return typeof textContent === 'string' ? textContent.trim() : '';
   }
 
-  async getRevenueTierText(tier: TicketTier): Promise<string | null> {
-    const row = await this.getRevenueTierRow(tier)();
-    return row ? (await row.text()).trim() : null;
+  /** Tier names in the "Ticket Tiers" card, in rendered order. */
+  async getTicketTierNames(): Promise<string[]> {
+    const els = await this.getTicketTierNameEls();
+    return Promise.all(els.map(async (el) => (await el.text()).trim()));
+  }
+
+  /** Tickets-sold text per tier ("37 / 50" or "1"), in rendered order. */
+  async getTicketTierSoldTexts(): Promise<string[]> {
+    const els = await this.getTicketTierSoldEls();
+    return Promise.all(
+      els.map(async (el) => (await el.text()).replace(/\s+/g, ' ').trim()),
+    );
+  }
+
+  /** Tickets-sold text of the named tier ("37 / 50"), or null when absent. */
+  async getTicketTierSoldText(name: string): Promise<string | null> {
+    const names = await this.getTicketTierNames();
+    // Browsers report CSS-uppercased text; jsdom reports the source text.
+    const index = names.findIndex(
+      (candidate) => candidate.toLowerCase() === name.toLowerCase(),
+    );
+    if (index === -1) return null;
+    return (await this.getTicketTierSoldTexts())[index] ?? null;
+  }
+
+  /** Revenue-by-ticket-type row text for the named tier (analytics tab). */
+  async getRevenueTierText(name: string): Promise<string | null> {
+    const analytics = await this.getAnalyticsTabHarness();
+    return analytics ? analytics.getRevenueTierText(name) : null;
   }
 
   async clickPurchaseTicketsToggle(purchaseId: string): Promise<void> {
@@ -146,8 +190,10 @@ export class EventManagementHarness extends ComponentHarness {
     await reminderTab.setSubject(value);
   }
 
-  private getResaleToggle = this.locatorForOptional(
-    '[data-testid="resale-toggle"]',
+  private getResaleToggle = this.locatorFor(
+    new HarnessPredicate(ZardSwitchHarness, {
+      selector: '[data-testid="resale-toggle"]',
+    }),
   );
   private getResaleFeeInput = this.locatorForOptional(
     '[data-testid="resale-fee-input"]',
@@ -183,7 +229,7 @@ export class EventManagementHarness extends ComponentHarness {
   async clickTab(tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email') {
     await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
     const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    const panel = this.locatorForOptional(`#panel-${tab}`);
+    const panel = this.locatorForOptional(`#panel-${tab}:not([hidden])`);
     await button.click();
     await waitForHarnessCondition(
       async () =>
@@ -193,12 +239,19 @@ export class EventManagementHarness extends ComponentHarness {
     );
   }
 
-  async getActiveTabAttribute(
+  async getTabState(
     tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('aria-selected');
+  ) {
+    const button = await this.locatorFor(`#tab-${tab}[role="tab"]`)();
+    const panel = await this.locatorFor(`#panel-${tab}[role="tabpanel"]`)();
+    return {
+      controls: await button.getAttribute('aria-controls'),
+      selected: await button.getAttribute('aria-selected'),
+      tabIndex: await button.getProperty<number>('tabIndex'),
+      labelledBy: await panel.getAttribute('aria-labelledby'),
+      panelIndex: await panel.getProperty<number>('tabIndex'),
+      hidden: await panel.getProperty<boolean>('hidden'),
+    };
   }
 
   async getTabBadgeText(tab: 'buyers' | 'guests'): Promise<string> {
@@ -212,20 +265,17 @@ export class EventManagementHarness extends ComponentHarness {
     return (await badge.text()).trim();
   }
 
-  async getTabAriaControls(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('aria-controls');
-  }
-
-  async getTabTabindex(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<string | null> {
-    await this.awaitRendered(this.getTabButton(tab), `${tab} tab button`);
-    const button = await this.locatorFor(`[data-testid="tab-${tab}"]`)();
-    return button.getAttribute('tabindex');
+  /**
+   * How far the tab bar can scroll vertically, in CSS px. Only meaningful in a
+   * real browser: jsdom does no layout and reports 0 for both heights.
+   */
+  async getTabBarVerticalOverflow(): Promise<number> {
+    const getTablist = this.locatorForOptional('[role="tablist"]');
+    await this.awaitRendered(getTablist, 'tab bar');
+    const tablist = await this.locatorFor('[role="tablist"]')();
+    const scrollHeight = await tablist.getProperty<number>('scrollHeight');
+    const clientHeight = await tablist.getProperty<number>('clientHeight');
+    return scrollHeight - clientHeight;
   }
 
   async clickRefundPaymentAction(purchaseId: string): Promise<void> {
@@ -287,33 +337,19 @@ export class EventManagementHarness extends ComponentHarness {
     return buyersTab.getPurchaseStatusText(purchaseId);
   }
 
-  async getPanelAttributes(
-    tab: 'analytics' | 'buyers' | 'guests' | 'resale' | 'email',
-  ): Promise<{
-    id: string | null;
-    labelledby: string | null;
-    tabindex: string | null;
-    hidden: string | null;
-  }> {
-    const panel = await this.locatorFor(`#panel-${tab}`)();
-    return {
-      id: await panel.getAttribute('id'),
-      labelledby: await panel.getAttribute('aria-labelledby'),
-      tabindex: await panel.getAttribute('tabindex'),
-      hidden: await panel.getAttribute('hidden'),
-    };
-  }
-
   async isResaleToggleChecked(): Promise<boolean> {
     const toggle = await this.getResaleToggle();
-    if (!toggle) return false;
-    return (await toggle.getAttribute('aria-checked')) === 'true';
+    return toggle.isChecked();
+  }
+
+  async isResaleToggleDisabled(): Promise<boolean> {
+    const toggle = await this.getResaleToggle();
+    return toggle.isDisabled();
   }
 
   async clickResaleToggle(): Promise<void> {
     const toggle = await this.getResaleToggle();
-    if (!toggle) throw new Error('Resale toggle not found');
-    await toggle.click();
+    await toggle.toggle();
   }
 
   async getResaleQueueCountText(): Promise<string | null> {
@@ -342,11 +378,6 @@ export class EventManagementHarness extends ComponentHarness {
       if (listingId) listingIds.add(listingId);
     }
     return listingIds.size;
-  }
-
-  async sendTablistKey(key: string): Promise<void> {
-    const tablist = await this.locatorFor('[role="tablist"]')();
-    await tablist.sendKeys(key);
   }
 
   // ── Broadcast Email Harness Methods ──────────────────────────────

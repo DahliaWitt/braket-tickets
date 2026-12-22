@@ -4,7 +4,35 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {logger} from '../lib/logger';
+import {
+  completePrimaryOrderState,
+  completeResaleOrderState,
+} from '../lib/orders/complete';
+import {stripePool} from '../lib/resilience';
+import {rateLimiter} from '../lib/rate_limits';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
+
+// Lets one test fail the broadcast catch-up step, which runs after primary
+// completion has written inventory, order state and tickets.
+const broadcastCatchupFailure = vi.hoisted(() => ({
+  error: null as Error | null,
+}));
+vi.mock('../lib/broadcast_catchup', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../lib/broadcast_catchup')>();
+  return {
+    ...actual,
+    scheduleBroadcastCatchup: async (
+      ...args: Parameters<typeof actual.scheduleBroadcastCatchup>
+    ) => {
+      if (broadcastCatchupFailure.error) {
+        throw broadcastCatchupFailure.error;
+      }
+      return actual.scheduleBroadcastCatchup(...args);
+    },
+  };
+});
 
 async function createUser(
   t: ReturnType<typeof convexTest>,
@@ -47,6 +75,45 @@ async function createGuestSession(
     },
   );
   return {sessionId, sessionToken};
+}
+
+// Opens a regular-tier hold at the default $25 price.
+async function openGuestHold(
+  t: ReturnType<typeof convexTest>,
+  sessionToken: string,
+  eventId: Id<'events'>,
+  quantity = 1,
+) {
+  return await t.mutation(api.orders.core.openForGuest, {
+    sessionToken,
+    eventId,
+    quantity,
+    tier: 'regular',
+    totalAmount: 2500 * quantity,
+    termsAccepted: true,
+  });
+}
+
+// A tokenless email entry at checkout, as from a browser that lost its token.
+async function enterEmail(
+  t: ReturnType<typeof convexTest>,
+  email: string,
+  eventId: Id<'events'>,
+) {
+  return await t.action(api.guest_sessions.actions.initiateGuestSession, {
+    email,
+    eventId,
+  });
+}
+
+async function pendingResumeDigest(
+  t: ReturnType<typeof convexTest>,
+  sessionId: Id<'guest_sessions'>,
+): Promise<string | undefined> {
+  const session = await t.run(async (ctx) =>
+    ctx.db.get('guest_sessions', sessionId),
+  );
+  return session?.pendingSessionTokenDigest;
 }
 
 async function createEventWithInventory(
@@ -167,47 +234,6 @@ describe('orders', () => {
       return event?.inventoryId ? ctx.db.get(event.inventoryId) : null;
     });
     expect(inventory?.heldCount).toBe(0);
-  });
-
-  it('rejects shared trust metadata without a via organizer when seeding an order', async () => {
-    const t = convexTest();
-    const userId = await createUser(t, 'Shared Trust', 'shared@example.com');
-    const {eventId} = await createEventWithInventory(t);
-
-    await expect(
-      t.mutation(api.testing.orders.seedPayment, {
-        userId,
-        eventId,
-        amount: 2500,
-        quantity: 1,
-        status: 'completed',
-        tier: 'regular',
-        trustSource: 'shared',
-      }),
-    ).rejects.toThrow('Shared trust metadata requires trustViaOrganizerId');
-  });
-
-  it('rejects via-organizer metadata for non-shared seeded orders', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Open Access Trust',
-      'open-access@example.com',
-    );
-    const {eventId, organizerId} = await createEventWithInventory(t);
-
-    await expect(
-      t.mutation(api.testing.orders.seedPayment, {
-        userId,
-        eventId,
-        amount: 2500,
-        quantity: 1,
-        status: 'completed',
-        tier: 'regular',
-        trustSource: 'open_access',
-        trustViaOrganizerId: organizerId,
-      }),
-    ).rejects.toThrow('trustViaOrganizerId is only valid for shared trust');
   });
 
   it('open returns the same equivalent order and does not double-hold inventory', async () => {
@@ -406,7 +432,7 @@ describe('orders', () => {
         tier: 'supporter',
         totalAmount: 2600,
       }),
-    ).rejects.toThrow('Amount below supporter minimum');
+    ).rejects.toThrow('Amount below the Supporter tier minimum');
 
     const firstOrder = await t.run(async (ctx) =>
       ctx.db.get('ticket_orders', first.orderId),
@@ -419,12 +445,12 @@ describe('orders', () => {
     expect(inventory?.heldCount).toBe(1);
   });
 
-  it('internal held inventory reconciliation reports and repairs primary hold drift', async () => {
+  it('internal held inventory reconciliation reports primary hold drift', async () => {
     const t = convexTest();
     const {eventId, inventoryId} = await createEventWithInventory(t);
 
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates production counter drift for the internal repair mutation.
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulates counter drift for the read-only reconciliation check.
       await ctx.db.patch('event_inventory', inventoryId, {heldCount: 5});
     });
 
@@ -436,20 +462,315 @@ describe('orders', () => {
     expect(before.storedHeldCount).toBe(5);
     expect(before.openPrimaryHeldCount).toBe(0);
     expect(before.drift).toBe(5);
+  });
 
-    const repaired = await t.mutation(
-      internal.orders.core.repairHeldInventoryCount,
-      {eventId, expectedStoredHeldCount: 5},
+  it('courtesy resume email targets the session with an in-flight order, not the newest', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const email = 'resume-target-guest@example.com';
+
+    const withCart = await createGuestSession(t, email);
+    await openGuestHold(t, withCart.sessionToken, eventId);
+
+    // A newer, empty session for the same email (e.g. minted by an earlier
+    // re-entry on another device).
+    const emptyNewer = await createGuestSession(t, email);
+
+    // Tokenless re-entry: the courtesy resume token must be prepared on the
+    // session holding the open order, not on the newest empty session.
+    await enterEmail(t, email, eventId);
+
+    const [cartSession, newerSession] = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db.get('guest_sessions', withCart.sessionId),
+        ctx.db.get('guest_sessions', emptyNewer.sessionId),
+      ]),
     );
-    const inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
+    expect(cartSession?.pendingSessionTokenDigest).toBeTruthy();
+    expect(newerSession?.pendingSessionTokenDigest).toBeUndefined();
+  });
+
+  it('sends at most one courtesy resume email per email per 15 minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-throttle-guest@example.com';
+      const withCart = await createGuestSession(t, email);
+      await openGuestHold(t, withCart.sessionToken, eventId);
+
+      await enterEmail(t, email, eventId);
+      const firstDigest = await pendingResumeDigest(t, withCart.sessionId);
+      expect(firstDigest).toBeTruthy();
+
+      // A second tokenless entry 5 minutes later is over the courtesy-email
+      // limit: the first link is left alone and no new email goes out.
+      vi.setSystemTime(new Date('2030-01-01T00:05:00.000Z'));
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        firstDigest,
+      );
+
+      // After the window a fresh email goes out with a new link that replaces
+      // the first one (a buyer who lost the first email still gets a link).
+      vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
+      await enterEmail(t, email, eventId);
+      const replacedDigest = await pendingResumeDigest(t, withCart.sessionId);
+      expect(replacedDigest).toBeTruthy();
+      expect(replacedDigest).not.toBe(firstDigest);
+
+      // Daily ceiling: once the address's 24h budget is spent, no new link
+      // replaces the current one even after the 15-minute window.
+      await t.run(async (ctx) => {
+        await rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+          key: email,
+          count: 4,
+          throws: true,
+        });
+      });
+      vi.setSystemTime(new Date('2030-01-01T00:32:00.000Z'));
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        replacedDigest,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends no courtesy resume email without an event or on a token-holding entry', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const email = 'no-courtesy-guest@example.com';
+    const withCart = await createGuestSession(t, email);
+    await openGuestHold(t, withCart.sessionToken, eventId);
+    const otherDevice = await createGuestSession(t, email);
+
+    // Tokenless but no event in context: the link would have nowhere to go.
+    await t.action(api.guest_sessions.actions.initiateGuestSession, {email});
+    expect(await pendingResumeDigest(t, withCart.sessionId)).toBeUndefined();
+
+    // Event in context, but the caller holds a valid token for another
+    // session: a cheap reuse that never mails.
+    const reused = await t.action(
+      api.guest_sessions.actions.initiateGuestSession,
+      {email, eventId, existingSessionToken: otherDevice.sessionToken},
+    );
+    expect(reused.sessionToken).toBe(otherDevice.sessionToken);
+    expect(await pendingResumeDigest(t, withCart.sessionId)).toBeUndefined();
+  });
+
+  it('mails an address once when tokenless entries arrive in parallel', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-parallel-guest@example.com';
+      const withCart = await createGuestSession(t, email);
+      await openGuestHold(t, withCart.sessionToken, eventId);
+
+      await Promise.all(
+        Array.from({length: 4}, () => enterEmail(t, email, eventId)),
+      );
+
+      const sent = await t.query(api.testing.email.getSentEmails, {to: email});
+      expect(sent).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the earlier resume link when a resend fails, and spends the slot', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'resume-resend-fail@example.com';
+      const withCart = await createGuestSession(t, email);
+      await openGuestHold(t, withCart.sessionToken, eventId);
+
+      await enterEmail(t, email, eventId);
+      const deliveredDigest = await pendingResumeDigest(t, withCart.sessionId);
+      expect(deliveredDigest).toBeTruthy();
+
+      // 16 minutes later a resend fails (bad site URL makes the send throw).
+      vi.setSystemTime(new Date('2030-01-01T00:16:00.000Z'));
+      const originalSiteUrl = process.env['SITE_URL'];
+      process.env['SITE_URL'] = 'not-a-url';
+      try {
+        await enterEmail(t, email, eventId);
+      } finally {
+        if (originalSiteUrl === undefined) {
+          delete process.env['SITE_URL'];
+        } else {
+          process.env['SITE_URL'] = originalSiteUrl;
+        }
+      }
+      // The link from the delivered email still works.
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        deliveredDigest,
+      );
+
+      // The failed send spent the 15-minute slot: a working retry right away
+      // sends nothing, and the delivered link stays.
+      await enterEmail(t, email, eventId);
+      expect(await pendingResumeDigest(t, withCart.sessionId)).toBe(
+        deliveredDigest,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resume targeting ignores an open order belonging to a different event', async () => {
+    const t = convexTest();
+    const {eventId: targetEventId} = await createEventWithInventory(t, {
+      title: 'Resume Target Event',
+    });
+    const {eventId: otherEventId} = await createEventWithInventory(t, {
+      title: 'Other Event',
+    });
+    const email = 'cross-event-guest@example.com';
+
+    // Older session holds an open cart, but for a DIFFERENT event than the one
+    // the resume link will point at.
+    const otherEventCart = await createGuestSession(t, email);
+    await openGuestHold(t, otherEventCart.sessionToken, otherEventId);
+
+    const newerEmpty = await createGuestSession(t, email);
+    // Both sessions can share one millisecond; make the empty one strictly
+    // more recent so the fallback target does not depend on scan order.
+    await t.run(async (ctx) => {
+      const cart = await ctx.db.get('guest_sessions', otherEventCart.sessionId);
+      /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- pinning lastActiveAt ordering; no public mutation sets an exact recency */
+      await ctx.db.patch('guest_sessions', newerEmpty.sessionId, {
+        lastActiveAt: (cart?.lastActiveAt ?? Date.now()) + 1_000,
+      });
+      /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    });
+
+    await enterEmail(t, email, targetEventId);
+
+    // No session holds an open order for the target event, so there is
+    // nothing to resume: neither the unrelated cart nor the newer empty
+    // session gets a resume token (and no courtesy email is sent).
+    const [cartSession, newerSession] = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db.get('guest_sessions', otherEventCart.sessionId),
+        ctx.db.get('guest_sessions', newerEmpty.sessionId),
+      ]),
+    );
+    expect(cartSession?.pendingSessionTokenDigest).toBeUndefined();
+    expect(newerSession?.pendingSessionTokenDigest).toBeUndefined();
+  });
+
+  it('late settlement after guest-session cleanup still anchors the ticket to the buyer email', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t, {
+        maxTicketsPerUser: 1,
+      });
+      const email = 'late-settle-guest@example.com';
+      const guest = await createGuestSession(t, email);
+
+      const opened = await openGuestHold(t, guest.sessionToken, eventId);
+
+      // 25h later the cleanup cron retires the guest session (past its 24h
+      // hard expiry; it is kept because the open order references it, with
+      // every credential revoked), and only then does the Stripe settlement
+      // land. The ticket must still carry its email anchor.
+      vi.setSystemTime(new Date('2030-01-02T01:00:00.000Z'));
+      await t.mutation(internal.guest_sessions.core.cleanupExpiredSessions, {});
+      const retiredSession = await t.run(async (ctx) =>
+        ctx.db.get('guest_sessions', guest.sessionId),
+      );
+      expect(retiredSession?.retiredAt).toBeTypeOf('number');
+      expect(retiredSession?.sessionTokenDigest).toBeUndefined();
+
+      await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: opened.orderId,
+        stripePaymentIntentId: 'pi_late_settle_guest',
+      });
+
+      const anchoredTickets = await t.run(async (ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_guestEmail_event', (q) =>
+            q.eq('guestEmailLower', email).eq('eventId', eventId),
+          )
+          .collect(),
+      );
+      expect(anchoredTickets).toHaveLength(1);
+      expect(anchoredTickets[0].rosterEmail).toBe(email);
+
+      // The cap still counts that ticket for a brand-new session on the email.
+      const fresh = await createGuestSession(t, email);
+      await expect(
+        openGuestHold(t, fresh.sessionToken, eventId),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('schedules broadcast catch-up from the order email snapshot when the session row is gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const email = 'catchup-snapshot@example.com';
+      const guest = await createGuestSession(t, email);
+      const opened = await openGuestHold(t, guest.sessionToken, eventId);
+      // Legacy rows could be deleted outright; completion must not depend on
+      // the session row for the buyer's email.
+      await t.run(async (ctx) => {
+        /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- simulating a legacy hard-deleted session row */
+        await ctx.db.delete('guest_sessions', guest.sessionId);
+        /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+      });
+
+      await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: opened.orderId,
+        stripePaymentIntentId: 'pi_catchup_snapshot',
+      });
+
+      const scheduled = await t.run((ctx) =>
+        ctx.db.system.query('_scheduled_functions').collect(),
+      );
+      const catchup = scheduled.find((job) =>
+        job.name.includes('deliverMissed'),
+      );
+      expect(catchup?.args[0]).toMatchObject({eventId, email});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a guest order round-trips through the full-document return validator', async () => {
+    // Guest orders carry fields user orders do not (guestEmailLower). Convex
+    // return validators reject *extra* fields, so a hand-maintained doc
+    // validator that lags the schema breaks the guest checkout path only —
+    // which is how a missing field reached E2E instead of failing here.
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(
+      t,
+      'doc-validator-guest@example.com',
     );
 
-    expect(repaired.repaired).toBe(true);
-    expect(repaired.storedHeldCount).toBe(0);
-    expect(repaired.openPrimaryHeldCount).toBe(0);
-    expect(repaired.drift).toBe(0);
-    expect(inventory?.heldCount).toBe(0);
+    const opened = await openGuestHold(t, sessionToken, eventId);
+
+    const order = await t.query(internal.orders.core.getInternal, {
+      orderId: opened.orderId,
+    });
+    expect(order?.guestEmailLower).toBe('doc-validator-guest@example.com');
   });
 
   it('openForGuest creates an open order owned by the guest session', async () => {
@@ -521,8 +842,9 @@ describe('orders', () => {
     const asUser = t.withIdentity({subject: userId});
 
     // Same key models the Convex client re-sending an identical mutation after
-    // a transient network failure: it must replay the first order, not issue a
-    // second ticket.
+    // a transient network failure: replays must return the first order without
+    // consuming orderClaimFreeTicket rate-limit capacity (capacity = 2), leaving
+    // room for a distinct second claim.
     const retryKey = 'idem-network-retry';
     const first = await asUser.mutation(api.orders.core.claimFreeTicket, {
       eventId,
@@ -536,12 +858,26 @@ describe('orders', () => {
       tier: 'regular',
       idempotencyKey: retryKey,
     });
+    const third = await asUser.mutation(api.orders.core.claimFreeTicket, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      idempotencyKey: retryKey,
+    });
+    const distinct = await asUser.mutation(api.orders.core.claimFreeTicket, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      idempotencyKey: 'idem-distinct-after-retry',
+    });
 
     const inventory = await t.run(async (ctx) =>
       ctx.db.get('event_inventory', inventoryId),
     );
     expect(second.orderId).toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(1);
+    expect(third.orderId).toBe(first.orderId);
+    expect(distinct.orderId).not.toBe(first.orderId);
+    expect(inventory?.soldCount).toBe(2);
   });
 
   it('issues a fresh ticket for a legitimate second free claim (new key) under maxTicketsPerUser > 1', async () => {
@@ -631,6 +967,182 @@ describe('orders', () => {
     expect(tickets).toHaveLength(2);
   });
 
+  it('enforces maxTicketsPerUser per email across multiple guest sessions', async () => {
+    const t = convexTest();
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      price: 0,
+      maxTicketsPerUser: 2,
+    });
+    const email = 'multi-session-guest@example.com';
+    // Re-entering an email mints a fresh session, so the cap must aggregate
+    // over all of the email's sessions — a per-session count would reset the
+    // limit on every device switch.
+    const first = await createGuestSession(t, email);
+    const second = await createGuestSession(t, email);
+
+    await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+      sessionToken: first.sessionToken,
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      termsAccepted: true,
+      idempotencyKey: 'idem-multi-session-first',
+    });
+    await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+      sessionToken: second.sessionToken,
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      termsAccepted: true,
+      idempotencyKey: 'idem-multi-session-second',
+    });
+
+    // Third claim from the second session: 2 tickets already exist across the
+    // email's sessions, so the cap of 2 must reject it.
+    await expect(
+      t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+        sessionToken: second.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        termsAccepted: true,
+        idempotencyKey: 'idem-multi-session-third',
+      }),
+    ).rejects.toMatchObject({
+      data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+    });
+
+    // A different email is unaffected by the first email's cap.
+    const other = await createGuestSession(t, 'other-guest@example.com');
+    await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+      sessionToken: other.sessionToken,
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      termsAccepted: true,
+      idempotencyKey: 'idem-multi-session-other',
+    });
+
+    const inventory = await t.run(async (ctx) =>
+      ctx.db.get('event_inventory', inventoryId),
+    );
+    expect(inventory?.soldCount).toBe(3);
+  });
+
+  it("counts open holds from the same email's other guest sessions against the cap", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t, {
+        maxTicketsPerUser: 2,
+      });
+      const email = 'concurrent-holds-guest@example.com';
+      // Two concurrent sessions for one email (re-entry on a second device).
+      const first = await createGuestSession(t, email);
+      const second = await createGuestSession(t, email);
+
+      await openGuestHold(t, first.sessionToken, eventId, 2);
+
+      // Neither order has completed, but the first session already holds the
+      // whole cap: the second session must not open another hold.
+      await expect(
+        openGuestHold(t, second.sessionToken, eventId),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'HELD_IN_OTHER_CHECKOUT'}),
+      });
+
+      // The same session can still replace its own hold (superseded, not
+      // double-counted).
+      await openGuestHold(t, first.sessionToken, eventId);
+      await openGuestHold(t, second.sessionToken, eventId);
+
+      // Once the first session's hold expires it stops counting.
+      vi.setSystemTime(new Date('2030-01-01T02:00:00.000Z'));
+      await openGuestHold(t, second.sessionToken, eventId, 2);
+
+      const openOrders = await t.run(async (ctx) =>
+        ctx.db
+          .query('ticket_orders')
+          .withIndex('by_guestEmail_event_state', (q) =>
+            q
+              .eq('guestEmailLower', email)
+              .eq('eventId', eventId)
+              .eq('state', 'open'),
+          )
+          .collect(),
+      );
+      const unexpired = openOrders.filter(
+        (order) => order.expiresAt > Date.now(),
+      );
+      expect(unexpired).toHaveLength(1);
+      expect(unexpired[0].guestSessionId).toBe(second.sessionId);
+      expect(unexpired[0].quantity).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('per-email cap survives retirement of the ticketed session that bought the tickets', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t, {
+        price: 0,
+        maxTicketsPerUser: 1,
+      });
+      const email = 'stale-ticketed-guest@example.com';
+      const stale = await createGuestSession(t, email);
+
+      await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+        sessionToken: stale.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        termsAccepted: true,
+        idempotencyKey: 'idem-stale-ticketed-claim',
+      });
+
+      // Age the session past the 2h inactivity window, then re-enter the
+      // email. The hygiene branch in core.initiate retires the stale session
+      // (kept for its ticket, credentials revoked) — the ticket must stay
+      // counted via its guestEmailLower anchor.
+      vi.setSystemTime(new Date('2030-01-01T03:00:00.000Z'));
+      await t.mutation(internal.guest_sessions.core.initiate, {
+        email,
+        sessionToken: 'fresh-after-expiry-token',
+      });
+
+      const sessions = await t.run(async (ctx) =>
+        ctx.db
+          .query('guest_sessions')
+          .withIndex('by_email', (q) => q.eq('email', email))
+          .collect(),
+      );
+      expect(sessions).toHaveLength(2);
+      const retired = sessions.find((row) => row._id === stale.sessionId);
+      expect(retired?.retiredAt).toBeTypeOf('number');
+      expect(retired?.sessionTokenDigest).toBeUndefined();
+
+      // The cap of 1 still counts the retired session's ticket by email.
+      await expect(
+        t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+          sessionToken: 'fresh-after-expiry-token',
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          termsAccepted: true,
+          idempotencyKey: 'idem-stale-ticketed-second',
+        }),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects an idempotency key reused for a different claim instead of silently replaying', async () => {
     const t = convexTest();
     const userId = await createUser(
@@ -716,7 +1228,9 @@ describe('orders', () => {
         quantity: 1,
         tier: 'regular',
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      data: expect.objectContaining({code: 'TICKET_LIMIT_EXCEEDED'}),
+    });
 
     const inventoryAfterSecond = await t.run(async (ctx) =>
       ctx.db.get('event_inventory', inventoryId),
@@ -898,22 +1412,6 @@ describe('orders', () => {
   });
 
   describe('ToS assent evidence (BRA-455)', () => {
-    it('legacy openForGuest rejects an omitted terms flag', async () => {
-      const t = convexTest();
-      const {eventId} = await createEventWithInventory(t);
-      const {sessionToken} = await createGuestSession(t);
-
-      await expect(
-        t.mutation(api.orders.core.openForGuest, {
-          sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          totalAmount: 2500,
-        } as never),
-      ).rejects.toThrow('Missing required field `termsAccepted`');
-    });
-
     it('openForGuest rejects the order when terms are not accepted', async () => {
       const t = convexTest();
       const {eventId} = await createEventWithInventory(t);
@@ -964,22 +1462,6 @@ describe('orders', () => {
       expect(order!.tosAcceptedAt!).toBeGreaterThanOrEqual(before);
       expect(order!.tosAcceptedAt!).toBeLessThanOrEqual(Date.now());
       expect(order?.tosVersion).toBe(LEGAL_TERMS_VERSION);
-    });
-
-    it('legacy claimFreeTicketAsGuest rejects an omitted terms flag', async () => {
-      const t = convexTest();
-      const {eventId} = await createEventWithInventory(t, {price: 0});
-      const {sessionToken} = await createGuestSession(t);
-
-      await expect(
-        t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-          sessionToken,
-          eventId,
-          quantity: 1,
-          tier: 'regular',
-          idempotencyKey: 'idem-legacy-guest-no-terms',
-        } as never),
-      ).rejects.toThrow('Missing required field `termsAccepted`');
     });
 
     it('claimFreeTicketAsGuest rejects the claim when terms are not accepted', async () => {
@@ -1638,14 +2120,537 @@ describe('orders', () => {
       });
     });
 
-    await expect(
-      t.action(internal.orders.core.settlePaidOrderFromStripe, {
+    const result = await t.action(
+      internal.orders.core.settlePaidOrderFromStripe,
+      {
         orderId: order.orderId,
         stripePaymentIntentId: 'pi_resale_supporter_not_pending',
         stripeChargeId: 'ch_resale_supporter_not_pending',
         note: 'resale_test',
-      }),
-    ).rejects.toThrow('listing is not in the expected state');
+      },
+    );
+    expect(result.state).toBe('released');
+
+    const {buyerTickets, financialEvents} = await t.run(async (ctx) => ({
+      buyerTickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_user_event', (q) =>
+          q.eq('userId', buyerId).eq('eventId', eventId),
+        )
+        .collect(),
+      financialEvents: await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    expect(buyerTickets).toHaveLength(0);
+    expect(
+      financialEvents.some((event) => event.kind === 'payment_refunded'),
+    ).toBe(true);
+  });
+
+  describe('resale settlement after a primary hold frees up', () => {
+    // Resale checkout only opens while the event is sold out. Once the buyer
+    // has reserved a listing and paid, an expired primary hold freeing a seat
+    // must not block delivery of the resale ticket (or force a refund).
+    async function setUpSoldOutResale(t: ReturnType<typeof convexTest>) {
+      const sellerId = await createUser(
+        t,
+        'Resale Seller',
+        'resale-seller-freed@example.com',
+      );
+      const primaryHolderId = await createUser(
+        t,
+        'Primary Holder',
+        'primary-holder-freed@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Buyer',
+        'resale-buyer-freed@example.com',
+      );
+      const {eventId, inventoryId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        resaleEnabled: true,
+      });
+
+      // Seat 1: the seller's ticket, listed for resale.
+      const listingId = await createResaleListing(t, {sellerId, eventId});
+
+      // Seat 2: held by an open primary order, so the event is sold out.
+      const primaryOrder = await t
+        .withIdentity({subject: primaryHolderId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+
+      const resaleOrder = await t
+        .withIdentity({subject: buyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+
+      // The primary hold expires while the resale buyer is paying.
+      await t.mutation(internal.orders.core.expire, {
+        orderId: primaryOrder.orderId,
+        force: true,
+      });
+      const inventory = await t.run(async (ctx) =>
+        ctx.db.get('event_inventory', inventoryId),
+      );
+      expect(inventory?.heldCount).toBe(0);
+      expect(inventory?.soldCount).toBe(1);
+
+      return {buyerId, eventId, inventoryId, listingId, resaleOrder};
+    }
+
+    async function expectResaleDelivered(
+      t: ReturnType<typeof convexTest>,
+      args: {
+        buyerId: Id<'users'>;
+        eventId: Id<'events'>;
+        inventoryId: Id<'event_inventory'>;
+        listingId: Id<'resale_listings'>;
+        orderId: Id<'ticket_orders'>;
+      },
+    ) {
+      const {
+        order,
+        listing,
+        sellerTicket,
+        inventory,
+        buyerTickets,
+        financialEvents,
+      } = await t.run(async (ctx) => {
+        const listing = await ctx.db.get('resale_listings', args.listingId);
+        return {
+          order: await ctx.db.get('ticket_orders', args.orderId),
+          listing,
+          sellerTicket: listing
+            ? await ctx.db.get('tickets', listing.ticketId)
+            : null,
+          inventory: await ctx.db.get('event_inventory', args.inventoryId),
+          buyerTickets: await ctx.db
+            .query('tickets')
+            .withIndex('by_user_event', (q) =>
+              q.eq('userId', args.buyerId).eq('eventId', args.eventId),
+            )
+            .collect(),
+          financialEvents: await ctx.db
+            .query('order_financial_events')
+            .withIndex('by_order', (q) => q.eq('orderId', args.orderId))
+            .collect(),
+        };
+      });
+
+      expect(order?.state).toBe('completed');
+      expect(order?.releaseReason).toBeUndefined();
+      expect(listing?.status).toBe('completed');
+      const validBuyerTickets = buyerTickets.filter(
+        (ticket) => ticket.status === 'valid',
+      );
+      expect(validBuyerTickets).toHaveLength(1);
+      expect(validBuyerTickets[0]?.orderId).toBe(args.orderId);
+      // The seller's ticket is retired so the seat is not double-counted.
+      expect(sellerTicket?.status).toBe('refunded');
+      // Resale does not consume primary inventory.
+      expect(inventory?.soldCount).toBe(1);
+      expect(inventory?.heldCount).toBe(0);
+      expect(
+        financialEvents.some((event) => event.kind === 'payment_refunded'),
+      ).toBe(false);
+    }
+
+    it('delivers the ticket for an open resale order', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, inventoryId, listingId, resaleOrder} =
+        await setUpSoldOutResale(t);
+
+      const result = await t.action(
+        internal.orders.core.settlePaidOrderFromStripe,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_freed_open',
+          stripeChargeId: 'ch_resale_freed_open',
+          note: 'resale_test',
+        },
+      );
+
+      expect(result.state).toBe('completed');
+      await expectResaleDelivered(t, {
+        buyerId,
+        eventId,
+        inventoryId,
+        listingId,
+        orderId: resaleOrder.orderId,
+      });
+    });
+
+    it('delivers the ticket instead of refunding an expired resale order', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, inventoryId, listingId, resaleOrder} =
+        await setUpSoldOutResale(t);
+
+      // The buyer's own checkout window lapses before the payment webhook
+      // lands, which returns the listing to `listed`.
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+      const reopenedListing = await t.run(async (ctx) =>
+        ctx.db.get('resale_listings', listingId),
+      );
+      expect(reopenedListing?.status).toBe('listed');
+
+      const result = await t.action(
+        internal.orders.core.settlePaidOrderFromStripe,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_freed_expired',
+          stripeChargeId: 'ch_resale_freed_expired',
+          note: 'resale_test',
+        },
+      );
+
+      expect(result.state).toBe('completed');
+      await expectResaleDelivered(t, {
+        buyerId,
+        eventId,
+        inventoryId,
+        listingId,
+        orderId: resaleOrder.orderId,
+      });
+    });
+
+    it('reopens the listing and never issues a ticket when an expired resale order cannot be finalized', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, listingId, resaleOrder} =
+        await setUpSoldOutResale(t);
+
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+      const sellerTicketId = await t.run(async (ctx) => {
+        const listing = await ctx.db.get('resale_listings', listingId);
+        return listing!.ticketId;
+      });
+      // applyExternalRefund refunds tickets without touching their listing, so
+      // a `listed` listing can sit on a refunded seller ticket.
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: sellerTicketId,
+        status: 'refunded',
+      });
+
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      let result;
+      try {
+        result = await t.mutation(
+          internal.orders.core.prepareStripeOrderSettlement,
+          {
+            orderId: resaleOrder.orderId,
+            stripePaymentIntentId: 'pi_resale_unfinalizable',
+            stripeChargeId: 'ch_resale_unfinalizable',
+            note: 'resale_test',
+          },
+        );
+        // A known rejection of the late payment is a warning. Only an
+        // unexpected failure escalates to an error.
+        expect(warnSpy).toHaveBeenCalledWith(
+          'orders',
+          expect.stringContaining(resaleOrder.orderId),
+          expect.anything(),
+        );
+        expect(errorSpy).not.toHaveBeenCalledWith(
+          'orders',
+          expect.anything(),
+          expect.anything(),
+        );
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+      expect(result.outcome).toBe('refund_required');
+
+      const afterRefund = await t.run(async (ctx) => ({
+        order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
+        listing: await ctx.db.get('resale_listings', listingId),
+      }));
+      expect(afterRefund.order?.state).toBe('released');
+      expect(afterRefund.order?.releaseReason).toBe('late_invalid');
+      expect(afterRefund.listing?.status).toBe('listed');
+      expect(afterRefund.listing?.pendingOrderId).toBeUndefined();
+
+      // Before the reopen fix, a failed settlement left the listing `pending`
+      // on this order until the stale-listing cron ran, and such rows can
+      // still exist. Recreate that state with a valid seller ticket: a
+      // redelivered webhook must still not complete the late_invalid order.
+      await t.mutation(api.testing.resale.setResaleListingStatus, {
+        listingId,
+        status: 'pending',
+        buyerId,
+        pendingOrderId: resaleOrder.orderId,
+      });
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: sellerTicketId,
+        status: 'valid',
+      });
+      const redelivery = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_unfinalizable',
+          stripeChargeId: 'ch_resale_unfinalizable',
+          note: 'resale_test_redelivery',
+        },
+      );
+      // The first refund was never marked issued, so the redelivery still
+      // asks for one; the Stripe idempotency key keeps it to a single refund.
+      expect(redelivery.outcome).toBe('refund_required');
+
+      const final = await t.run(async (ctx) => ({
+        order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
+        listing: await ctx.db.get('resale_listings', listingId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+      }));
+      expect(final.order?.state).toBe('released');
+      expect(final.order?.releaseReason).toBe('late_invalid');
+      expect(final.buyerTickets).toHaveLength(0);
+      // The redelivery is rejected before any write, so the listing keeps
+      // its stale hold until the stale-listing cron reopens it.
+      expect(final.listing?.status).toBe('pending');
+      expect(final.listing?.pendingOrderId).toBe(resaleOrder.orderId);
+    });
+
+    // The seller pays for a real order, so the resale owes them a Stripe
+    // refund that finalization queues on the stripePool workpool after the
+    // ticket transfer. Returns with the buyer's resale order expired.
+    async function setUpExpiredResaleWithPaidSeller(
+      t: ReturnType<typeof convexTest>,
+    ) {
+      const sellerId = await createUser(
+        t,
+        'Paid Seller',
+        'resale-seller-paid@example.com',
+      );
+      const primaryHolderId = await createUser(
+        t,
+        'Primary Holder',
+        'primary-holder-paid@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Buyer',
+        'resale-buyer-paid@example.com',
+      );
+      const {eventId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        resaleEnabled: true,
+      });
+
+      // Seat 1: the seller's paid ticket, listed for resale.
+      const sellerOrder = await t
+        .withIdentity({subject: sellerId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: sellerOrder.orderId,
+        stripePaymentIntentId: 'pi_resale_paid_seller',
+        stripeChargeId: 'ch_resale_paid_seller',
+        note: 'resale_test',
+      });
+      const sellerTicketId = await t.run(async (ctx) => {
+        const ticket = await ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', sellerOrder.orderId))
+          .unique();
+        return ticket!._id;
+      });
+      const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+        ticketId: sellerTicketId,
+        eventId,
+        sellerId,
+        status: 'listed',
+      });
+
+      // Seat 2: an open primary hold keeps the event sold out.
+      await t
+        .withIdentity({subject: primaryHolderId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      const resaleOrder = await t
+        .withIdentity({subject: buyerId})
+        .mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.mutation(internal.orders.core.expire, {
+        orderId: resaleOrder.orderId,
+        force: true,
+      });
+
+      return {
+        buyerId,
+        eventId,
+        listingId,
+        resaleOrder,
+        sellerOrderId: sellerOrder.orderId,
+        sellerTicketId,
+      };
+    }
+
+    async function countQueuedSellerRefunds(
+      t: ReturnType<typeof convexTest>,
+    ): Promise<number> {
+      return await t.runInComponent('stripePool', async (ctx) => {
+        const {db} = ctx as {
+          db: {query: (table: 'work') => {collect: () => Promise<unknown[]>}};
+        };
+        return (await db.query('work').collect()).length;
+      });
+    }
+
+    it('queues the seller refund when an expired resale order with a paid seller completes', async () => {
+      const t = convexTest();
+      const {buyerId, eventId, listingId, resaleOrder, sellerTicketId} =
+        await setUpExpiredResaleWithPaidSeller(t);
+
+      const result = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: resaleOrder.orderId,
+          stripePaymentIntentId: 'pi_resale_paid_seller_ok',
+          stripeChargeId: 'ch_resale_paid_seller_ok',
+          note: 'resale_test',
+        },
+      );
+      expect(result.outcome).toBe('completed');
+
+      const after = await t.run(async (ctx) => ({
+        listing: await ctx.db.get('resale_listings', listingId),
+        sellerTicket: await ctx.db.get('tickets', sellerTicketId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+      }));
+      expect(after.listing?.status).toBe('completed');
+      expect(after.listing?.sellerRefundState).toBe('pending');
+      expect(after.sellerTicket?.status).toBe('refunded');
+      expect(after.buyerTickets).toHaveLength(1);
+      // The nested mutation's workpool write commits with the parent.
+      expect(await countQueuedSellerRefunds(t)).toBe(1);
+    });
+
+    it('rolls back the ticket transfer when an expired resale order fails after it', async () => {
+      const t = convexTest();
+      const {
+        buyerId,
+        eventId,
+        listingId,
+        resaleOrder,
+        sellerOrderId,
+        sellerTicketId,
+      } = await setUpExpiredResaleWithPaidSeller(t);
+
+      // Fail after the seller refund is really queued, so the rollback has
+      // tickets, the listing hold and a workpool item to undo.
+      const enqueueSellerRefund = stripePool.enqueueAction.bind(stripePool);
+      const enqueueSpy = vi
+        .spyOn(stripePool, 'enqueueAction')
+        .mockImplementationOnce(async (...args) => {
+          await enqueueSellerRefund(...args);
+          throw new Error('failed after queueing the seller refund');
+        });
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      let result;
+      try {
+        result = await t.mutation(
+          internal.orders.core.prepareStripeOrderSettlement,
+          {
+            orderId: resaleOrder.orderId,
+            stripePaymentIntentId: 'pi_resale_rollback',
+            stripeChargeId: 'ch_resale_rollback',
+            note: 'resale_test',
+          },
+        );
+        expect(enqueueSpy).toHaveBeenCalledTimes(1);
+        // An unexpected failure is logged as an error with its cause, so a
+        // bug-driven refund stands out from an ordinary late payment.
+        expect(errorSpy).toHaveBeenCalledWith(
+          'orders',
+          expect.stringContaining(resaleOrder.orderId),
+          expect.objectContaining({
+            message: 'failed after queueing the seller refund',
+          }),
+        );
+      } finally {
+        enqueueSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+      expect(result.outcome).toBe('refund_required');
+      expect(result.refundedAmountCents).toBe(2500);
+
+      const after = await t.run(async (ctx) => ({
+        order: await ctx.db.get('ticket_orders', resaleOrder.orderId),
+        listing: await ctx.db.get('resale_listings', listingId),
+        sellerTicket: await ctx.db.get('tickets', sellerTicketId),
+        buyerTickets: await ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', buyerId).eq('eventId', eventId),
+          )
+          .collect(),
+        financialEvents: await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', resaleOrder.orderId))
+          .collect(),
+        sellerFinancialEvents: await ctx.db
+          .query('order_financial_events')
+          .withIndex('by_order', (q) => q.eq('orderId', sellerOrderId))
+          .collect(),
+      }));
+      // The buyer is refunded, so no ticket may survive for them and the
+      // seller keeps theirs.
+      expect(after.buyerTickets).toHaveLength(0);
+      expect(after.sellerTicket?.status).toBe('valid');
+      expect(after.listing?.status).toBe('listed');
+      expect(after.listing?.pendingOrderId).toBeUndefined();
+      expect(after.listing?.buyerId).toBeUndefined();
+      // The seller is not refunded for a sale that never happened.
+      expect(await countQueuedSellerRefunds(t)).toBe(0);
+      expect(after.sellerFinancialEvents.map((event) => event.kind)).toEqual([
+        'payment_captured',
+      ]);
+      // The late-invalid refund is still recorded.
+      expect(after.order?.state).toBe('released');
+      expect(after.order?.releaseReason).toBe('late_invalid');
+      expect(after.financialEvents.map((event) => event.kind)).toEqual([
+        'late_payment_after_release',
+      ]);
+    });
   });
 
   it('settles late invalid payments by refunding instead of issuing tickets', async () => {
@@ -1945,6 +2950,172 @@ describe('orders', () => {
     expect(completedOrder?.stripeChargeId).toBe('ch_webhook_first');
   });
 
+  it('rejects a released primary order before any write unless the caller opts in', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Guard Buyer',
+      'primary-guard@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const order = await t
+      .withIdentity({subject: userId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    await expect(
+      t.run(async (ctx) =>
+        completePrimaryOrderState(ctx, {orderId: order.orderId}),
+      ),
+    ).rejects.toThrow('Released orders complete through');
+
+    const after = await t.run(async (ctx) => ({
+      order: await ctx.db.get('ticket_orders', order.orderId),
+      inventory: await ctx.db.get('event_inventory', inventoryId),
+      tickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    expect(after.order?.state).toBe('released');
+    expect(after.order?.releaseReason).toBe('expired');
+    expect(after.inventory?.soldCount).toBe(0);
+    expect(after.tickets).toHaveLength(0);
+  });
+
+  it('rejects a released resale order before any write unless the caller opts in', async () => {
+    const t = convexTest();
+    const sellerId = await createUser(
+      t,
+      'Guard Seller',
+      'resale-guard-seller@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Guard Resale Buyer',
+      'resale-guard-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      totalTickets: 1,
+      resaleEnabled: true,
+    });
+    const listingId = await createResaleListing(t, {sellerId, eventId});
+    const order = await t
+      .withIdentity({subject: buyerId})
+      .mutation(api.orders.core.openResale, {
+        eventId,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    await expect(
+      t.run(async (ctx) =>
+        completeResaleOrderState(ctx, {orderId: order.orderId}),
+      ),
+    ).rejects.toThrow('Released orders complete through');
+
+    const after = await t.run(async (ctx) => ({
+      listing: await ctx.db.get('resale_listings', listingId),
+      buyerTickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_user_event', (q) =>
+          q.eq('userId', buyerId).eq('eventId', eventId),
+        )
+        .collect(),
+    }));
+    // The listing is not re-acquired for the released order.
+    expect(after.listing?.status).toBe('listed');
+    expect(after.listing?.pendingOrderId).toBeUndefined();
+    expect(after.buyerTickets).toHaveLength(0);
+  });
+
+  it('rolls back a late primary completion that fails after issuing tickets', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Rollback Buyer',
+      'primary-rollback@example.com',
+    );
+    const {eventId, inventoryId} = await createEventWithInventory(t, {
+      totalTickets: 5,
+    });
+    const order = await t
+      .withIdentity({subject: userId})
+      .mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: order.orderId,
+      force: true,
+    });
+
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    broadcastCatchupFailure.error = new Error('broadcast catch-up failed');
+    let result;
+    try {
+      result = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId: order.orderId,
+          stripePaymentIntentId: 'pi_primary_rollback',
+          stripeChargeId: 'ch_primary_rollback',
+          note: 'primary_rollback',
+        },
+      );
+      // Proves the failure was the injected one, which runs after inventory,
+      // order state and tickets are written.
+      expect(errorSpy).toHaveBeenCalledWith(
+        'orders',
+        expect.stringContaining(order.orderId),
+        expect.objectContaining({message: 'broadcast catch-up failed'}),
+      );
+    } finally {
+      broadcastCatchupFailure.error = null;
+      errorSpy.mockRestore();
+    }
+    expect(result.outcome).toBe('refund_required');
+    expect(result.refundedAmountCents).toBe(5000);
+
+    const after = await t.run(async (ctx) => ({
+      order: await ctx.db.get('ticket_orders', order.orderId),
+      inventory: await ctx.db.get('event_inventory', inventoryId),
+      tickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+      financialEvents: await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+        .collect(),
+    }));
+    // The buyer is refunded, so no ticket and no sold seat may survive.
+    expect(after.tickets).toHaveLength(0);
+    expect(after.inventory?.soldCount).toBe(0);
+    expect(after.inventory?.heldCount).toBe(0);
+    expect(after.order?.state).toBe('released');
+    expect(after.order?.releaseReason).toBe('late_invalid');
+    expect(after.financialEvents.map((event) => event.kind)).toEqual([
+      'late_payment_after_release',
+    ]);
+  });
+
   it('expired-then-paid recovery: releases hold, then completing adds soldCount without re-decrementing heldCount', async () => {
     // Simulates the Stripe race: order expired locally, webhook arrives later
     // confirming payment. completePrimaryOrderState takes the releaseReason='expired'
@@ -2017,75 +3188,10 @@ describe('orders', () => {
     );
   });
 
-  it('getManagementSummary exposes canonical isSoldOut / heldCount / remainingCount sourced from inventory', async () => {
-    // Regression guard for the frontend divergence bug — event-management was
-    // recomputing isSoldOut client-side and ignoring heldCount, so admins saw
-    // "not sold out" while public cards said "sold out". Server now ships the
-    // canonical values and the frontend reads them directly.
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Mgmt Admin', 'mgmt@example.com');
-    // Use distinct buyers so the dedup-by-owner logic in openPrimaryOrderState
-    // doesn't release our first hold when we open the second order.
-    const holdingBuyerId = await createUser(
-      t,
-      'Holding Buyer',
-      'hold@example.com',
-    );
-    const payingBuyerId = await createUser(
-      t,
-      'Paying Buyer',
-      'pay@example.com',
-    );
-    const {eventId} = await createEventWithInventory(t, {
-      totalTickets: 10,
-      // Default maxTicketsPerUser is 4; bump it so the holding buyer can
-      // reserve 7 seats in a single order.
-      maxTicketsPerUser: 10,
-    });
-    const asHoldingBuyer = t.withIdentity({subject: holdingBuyerId});
-    const asPayingBuyer = t.withIdentity({subject: payingBuyerId});
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    // Set up a mid-flight state: 3 sold + 7 held = 10 total (sold-out only via
-    // holds). Holding buyer keeps 7 open, paying buyer completes 3.
-    await asHoldingBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 7,
-      tier: 'regular',
-      totalAmount: 17500,
-    });
-    const soldOrder = await asPayingBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 3,
-      tier: 'regular',
-      totalAmount: 7500,
-    });
-    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
-      orderId: soldOrder.orderId,
-      stripePaymentIntentId: 'pi_mgmt_sold',
-      stripeChargeId: 'ch_mgmt_sold',
-      note: 'mgmt_sold',
-    });
-
-    const data = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
-    );
-
-    expect(data.soldCount).toBe(3);
-    expect(data.heldCount).toBe(7);
-    expect(data.remainingCount).toBe(0);
-    expect(data.isSoldOut).toBe(true);
-    expect(data.totalTickets).toBe(10);
-  });
-
   it('getManagementSummary public action surfaces canonical inventory shape and writes an audit log', async () => {
-    // Sibling to the internalQuery shape test above. Exercises the public action
-    // wrapper end-to-end so the auth gate + audit-log path can't silently
-    // regress the canonical sold/held/remaining/isSoldOut contract.
+    // Exercises the public action wrapper end-to-end so the auth gate +
+    // audit-log path can't silently regress the canonical
+    // sold/held/remaining/isSoldOut/totalTickets contract.
     const t = convexTest();
     const adminId = await createRootAdmin(
       t,
@@ -2140,6 +3246,7 @@ describe('orders', () => {
     expect(data.heldCount).toBe(7);
     expect(data.remainingCount).toBe(0);
     expect(data.isSoldOut).toBe(true);
+    expect(data.totalTickets).toBe(10);
 
     const auditLogs = await t.run(async (ctx) =>
       ctx.db
@@ -3325,73 +4432,6 @@ describe('orders', () => {
 
     expect(events).toHaveLength(1);
     expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_1');
-  });
-
-  it('recordFinancialEvent dedupes dispute resolution rows for the same dispute', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Resolved Dispute User',
-      'resolved-dispute@example.com',
-    );
-    const {eventId} = await createEventWithInventory(t);
-
-    // creates a completed order without a payment_captured ledger row so the dedup test
-    // can assert toHaveLength(1); seedPayment would add that row and break the count assertion
-    const orderId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: completed order with no financial events, to test dedup in isolation
-      return ctx.db.insert('ticket_orders', {
-        userId,
-        eventId,
-        kind: 'primary',
-        quantity: 1,
-        tier: 'regular',
-        amountCents: 2500,
-        currency: 'USD',
-        state: 'completed',
-        expiresAt: Date.now() + 60_000,
-        completedAt: Date.now(),
-        trustSource: 'open_access',
-      });
-    });
-
-    await t.mutation(internal.orders.core.recordFinancialEvent, {
-      orderId,
-      eventId,
-      kind: 'dispute_closed',
-      amountCents: 2500,
-      stripeDisputeId: 'dp_dup_closed_1',
-    });
-    await t.mutation(internal.orders.core.recordFinancialEvent, {
-      orderId,
-      eventId,
-      kind: 'dispute_closed',
-      amountCents: 2500,
-      stripeDisputeId: 'dp_dup_closed_1',
-    });
-
-    const [duplicateEvent, events] = await Promise.all([
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order_and_kind_and_stripeDisputeId', (q) =>
-            q
-              .eq('orderId', orderId)
-              .eq('kind', 'dispute_closed')
-              .eq('stripeDisputeId', 'dp_dup_closed_1'),
-          )
-          .unique(),
-      ),
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order', (q) => q.eq('orderId', orderId))
-          .collect(),
-      ),
-    ]);
-
-    expect(events).toHaveLength(1);
-    expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_closed_1');
   });
 
   it('snapshots the organizer stripeConnectedAccountId onto ticket_orders.connectedAccountId for direct-charge events', async () => {

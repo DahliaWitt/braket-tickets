@@ -1,4 +1,8 @@
 {
+  "name": "@braket/shared",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
 }

@@ -1,5 +1,5 @@
-import type {Meta, StoryObj} from '@storybook/angular';
-import {argsToTemplate} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
 import {ZardButtonComponent} from './button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -30,7 +30,7 @@ const meta: Meta<ZardButtonComponent> = {
     },
     zSize: {
       control: 'select',
-      options: ['sm', 'default', 'lg'],
+      options: ['xs', 'sm', 'default', 'lg'],
     },
     zShape: {
       control: 'select',
@@ -88,6 +88,32 @@ export const BackLink: Story = {
       description: {
         story:
           'App-proven navigation treatment for returning to admin index pages and sibling views.',
+      },
+    },
+  },
+};
+
+export const ExtraSmallIconPair: Story = {
+  render: () => ({
+    template: `
+      <div class="flex flex-col gap-0.5">
+        <button type="button" z-button zType="ghost" zSize="xs" aria-label="move up">
+          <z-icon zType="arrow-up" class="size-3.5" />
+        </button>
+        <button type="button" z-button zType="ghost" zSize="xs" aria-label="move down">
+          <z-icon zType="arrow-down" class="size-3.5" />
+        </button>
+      </div>
+    `,
+    moduleMetadata: {
+      imports: [ZardIconComponent],
+    },
+  }),
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The xs size (24px, the WCAG 2.2 AA minimum target) for dense icon controls such as the ticket tier reorder buttons.',
       },
     },
   },

@@ -17,7 +17,7 @@ describe('HeaderComponent', () => {
 
     fixture = TestBed.createComponent(HeaderComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should have skip to content link', async () => {
@@ -48,7 +48,7 @@ describe('HeaderComponent', () => {
 
     beforeEach(async () => {
       fixture.componentRef.setInput('navItems', navItems);
-      fixture.detectChanges();
+      await fixture.whenStable();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
         HeaderHarness,
@@ -57,10 +57,10 @@ describe('HeaderComponent', () => {
 
     it('should restore focus to hamburger button when menu is closed', async () => {
       component.toggleMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       component.closeMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isMenuToggleFocused()).toBe(true);
     });
@@ -68,7 +68,7 @@ describe('HeaderComponent', () => {
     it('should not steal focus when menu is already closed', async () => {
       // menu is closed (default state) — Escape should be a no-op
       component.closeMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isMenuToggleFocused()).toBe(false);
     });
@@ -77,35 +77,35 @@ describe('HeaderComponent', () => {
   describe('scroll lock (BRA-380)', () => {
     const navItems: NavItem[] = [{label: 'Events', routerLink: '/events'}];
 
-    beforeEach(() => {
+    beforeEach(async () => {
       fixture.componentRef.setInput('navItems', navItems);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     afterEach(() => {
       document.body.style.overflow = '';
     });
 
-    it('should lock body scroll when mobile menu opens', () => {
+    it('should lock body scroll when mobile menu opens', async () => {
       component.toggleMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(document.body.style.overflow).toBe('hidden');
     });
 
-    it('should unlock body scroll when mobile menu closes', () => {
+    it('should unlock body scroll when mobile menu closes', async () => {
       component.toggleMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       component.closeMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(document.body.style.overflow).toBe('');
     });
 
-    it('should restore body scroll on component destroy', () => {
+    it('should restore body scroll on component destroy', async () => {
       component.toggleMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(document.body.style.overflow).toBe('hidden');
 
       fixture.destroy();
@@ -120,9 +120,9 @@ describe('HeaderComponent', () => {
       {label: 'About', routerLink: '/about'},
     ];
 
-    beforeEach(() => {
+    beforeEach(async () => {
       fixture.componentRef.setInput('navItems', navItems);
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('mobile nav should not have tabindex="0" on the nav container', async () => {
@@ -143,7 +143,7 @@ describe('HeaderComponent', () => {
 
     it('mobile nav should not have inert attribute when menu is open', async () => {
       component.toggleMobileMenu();
-      fixture.detectChanges();
+      await fixture.whenStable();
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
         HeaderHarness,

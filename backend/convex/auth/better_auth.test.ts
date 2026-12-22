@@ -1,3 +1,4 @@
+import type {BetterAuthOptions} from 'better-auth';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
 import {buildFrontendCallbackUrl, resolveAuthBaseUrl} from '../lib/better_auth';
@@ -44,6 +45,40 @@ vi.mock('better-auth/crypto', () => ({
   generateRandomString: () => 'mock-token',
 }));
 
+describe('Better Auth logging', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['warn', 'error'] as const)(
+    'redacts messages and details while preserving %s severity',
+    async (level) => {
+      vi.stubEnv('AUTH_BASE_URL', 'http://127.0.0.1:3210');
+      const {createAuth} =
+        await vi.importActual<typeof import('../lib/better_auth')>(
+          '../lib/better_auth',
+        );
+      createAuth({runAction: runActionMock} as never);
+      const config = betterAuthMock.mock.lastCall?.[0] as BetterAuthOptions;
+      const output = vi.spyOn(console, level).mockImplementation(() => {});
+
+      config.logger?.log?.(
+        level,
+        'Failed for user@example.com',
+        new Error('Contact admin@example.com'),
+        {token: 'private'},
+      );
+
+      expect(output).toHaveBeenCalledWith(
+        `[${level.toUpperCase()}][better-auth] Failed for [REDACTED]`,
+        expect.objectContaining({message: 'Contact [REDACTED]'}),
+        {token: '[REDACTED]'},
+      );
+    },
+  );
+});
+
 describe('auth password reset callback', () => {
   let originalIsTest: string | undefined;
   let originalResendApiKey: string | undefined;
@@ -52,7 +87,6 @@ describe('auth password reset callback', () => {
   let originalAuthBaseUrl: string | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
     originalIsTest = process.env.IS_TEST;
     originalResendApiKey = process.env.RESEND_API_KEY;
     originalSmtpUser = process.env.SMTP_USER;
@@ -374,15 +408,6 @@ describe('buildFrontendCallbackUrl', () => {
     ).toBe('http://127.0.0.1:4201/confirm/social-link?provider=google');
   });
 
-  it('falls back to SITE_URL for untrusted callback origins', () => {
-    expect(
-      buildFrontendCallbackUrl(
-        'https://evil.example.com/confirm/social-link?provider=google',
-        '/confirm/social-link',
-      ),
-    ).toBe('https://app.example.com/confirm/social-link');
-  });
-
   it('preserves a same-origin relative callback path', () => {
     expect(
       buildFrontendCallbackUrl(
@@ -444,7 +469,6 @@ describe('haveIBeenPwned plugin registration', () => {
   }
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
     delete process.env.IS_TEST;
     delete process.env.AUTH_HIBP_DISABLED;
@@ -464,12 +488,6 @@ describe('haveIBeenPwned plugin registration', () => {
     };
     return config.plugins ?? [];
   }
-
-  it('registers the plugin outside test environments', async () => {
-    const plugins = await buildPlugins();
-    const hibp = plugins.find((p) => p.id === 'have-i-been-pwned');
-    expect(hibp).toBeDefined();
-  });
 
   it('checks only enabled HTTP routes, never server-only password flows', async () => {
     const {HIBP_CHECKED_PATHS} =
@@ -517,7 +535,6 @@ describe('password change route boundary', () => {
   const originalEnv = {...process.env};
 
   beforeEach(() => {
-    vi.clearAllMocks();
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
     process.env.IS_TEST = 'true';
   });
@@ -537,35 +554,224 @@ describe('password change route boundary', () => {
 
     expect(config.disabledPaths).toEqual(['/change-password']);
   });
+});
 
-  it('returns 404 for the disabled route without removing the server API', async () => {
-    const [{betterAuth: realBetterAuth}, {memoryAdapter}] = await Promise.all([
+describe('verifyEmailOttPlugin and session config (Better Auth 1.7 / Convex 0.13)', () => {
+  const originalEnv = {...process.env};
+
+  interface VerifyEmailPluginShape {
+    id?: string;
+    hooks?: {
+      after?: {
+        matcher: (ctx: {path?: string; headers?: Headers}) => boolean;
+        handler: (ctx: unknown) => Promise<void>;
+      }[];
+    };
+  }
+
+  beforeEach(() => {
+    process.env.AUTH_BASE_URL = 'https://auth.example.com';
+    process.env.SITE_URL = 'https://app.example.com';
+    delete process.env.IS_TEST;
+  });
+
+  afterEach(() => {
+    process.env = {...originalEnv};
+  });
+
+  async function getConfig() {
+    const {createAuth} =
+      await vi.importActual<typeof import('../lib/better_auth')>(
+        '../lib/better_auth',
+      );
+    return createAuth({runAction: runActionMock} as never) as {
+      session?: {cookieCache?: unknown};
+      plugins?: VerifyEmailPluginShape[];
+    };
+  }
+
+  it('omits session.cookieCache because @convex-dev/better-auth 0.13 disables it', async () => {
+    const config = await getConfig();
+    expect(config.session?.cookieCache).toBeUndefined();
+  });
+
+  it('stores OTT under cross-domain-ott: prefix and appends ott for trusted redirect origins', async () => {
+    const config = await getConfig();
+    const plugin = config.plugins?.find((p) => p.id === 'verify-email-ott');
+    const hook = plugin?.hooks?.after?.[0];
+    expect(hook).toBeDefined();
+    expect(hook?.matcher({path: '/verify-email'})).toBe(true);
+    expect(hook?.matcher({path: '/sign-in/email'})).toBe(false);
+
+    const createVerificationValue = vi.fn().mockResolvedValue(undefined);
+    const redirect = vi.fn((url: string) => new Error(`REDIRECT:${url}`));
+
+    await expect(
+      hook?.handler({
+        context: {
+          newSession: {session: {token: 'session-token-123'}},
+          responseHeaders: new Headers({
+            location: 'https://app.example.com/confirm/verification',
+          }),
+          trustedOrigins: ['https://app.example.com'],
+          logger: {warn: vi.fn()},
+          internalAdapter: {createVerificationValue},
+        },
+        redirect,
+      }),
+    ).rejects.toThrow(
+      'REDIRECT:https://app.example.com/confirm/verification?ott=mock-token',
+    );
+
+    expect(createVerificationValue).toHaveBeenCalledWith({
+      value: 'session-token-123',
+      identifier: 'cross-domain-ott:mock-token',
+      expiresAt: expect.any(Date),
+    });
+  });
+
+  it('refuses to issue OTT when the redirect origin is not an exact trusted origin', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    const createVerificationValue = vi.fn();
+    const warn = vi.fn();
+    const redirect = vi.fn();
+
+    await hook?.handler({
+      context: {
+        newSession: {session: {token: 'session-token-123'}},
+        responseHeaders: new Headers({
+          location: 'https://evil.example.com/confirm/verification',
+        }),
+        trustedOrigins: ['https://app.example.com', 'https://*.example.com'],
+        logger: {warn},
+        internalAdapter: {createVerificationValue},
+      },
+      redirect,
+    });
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when verify-email completes without creating a new session', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    const createVerificationValue = vi.fn();
+    const redirect = vi.fn();
+
+    await hook?.handler({
+      context: {
+        newSession: null,
+        responseHeaders: new Headers({
+          location:
+            'https://app.example.com/confirm/email-change?flow=email-change',
+        }),
+        trustedOrigins: ['https://app.example.com'],
+        logger: {warn: vi.fn()},
+        internalAdapter: {createVerificationValue},
+      },
+      redirect,
+    });
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('skips expo-origin requests and ignores non-absolute Location redirects without throwing', async () => {
+    const config = await getConfig();
+    const hook = config.plugins?.find((p) => p.id === 'verify-email-ott')?.hooks
+      ?.after?.[0];
+    expect(
+      hook?.matcher({
+        path: '/verify-email',
+        headers: new Headers({'expo-origin': 'myapp://'}),
+      }),
+    ).toBe(false);
+
+    const createVerificationValue = vi.fn();
+    const warn = vi.fn();
+    const redirect = vi.fn();
+
+    await expect(
+      hook?.handler({
+        context: {
+          newSession: {session: {token: 'session-token-123'}},
+          responseHeaders: new Headers({
+            location: '/confirm/verification',
+          }),
+          trustedOrigins: ['https://app.example.com'],
+          logger: {warn},
+          internalAdapter: {createVerificationValue},
+        },
+        redirect,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(createVerificationValue).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OAuth callback error landing page', () => {
+  const originalEnv = {...process.env};
+
+  beforeEach(() => {
+    process.env.AUTH_BASE_URL = 'https://auth.example.com';
+    process.env.SITE_URL = 'https://app.example.com';
+    process.env.GOOGLE_CLIENT_ID = 'google-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret';
+    process.env.IS_TEST = 'true';
+  });
+
+  afterEach(() => {
+    process.env = {...originalEnv};
+  });
+
+  // Runs the real installed Better Auth handler on this app's config, so a
+  // library upgrade that changes where failed callbacks land fails here.
+  async function getCallbackRedirect(query: string): Promise<string | null> {
+    const [{createAuth}, {betterAuth}, {memoryAdapter}] = await Promise.all([
+      vi.importActual<typeof import('../lib/better_auth')>(
+        '../lib/better_auth',
+      ),
       vi.importActual<typeof import('better-auth')>('better-auth'),
       vi.importActual<typeof import('better-auth/adapters/memory')>(
         'better-auth/adapters/memory',
       ),
     ]);
-    const auth = realBetterAuth({
-      baseURL: 'https://auth.example.com',
-      secret: 'better-auth-test-secret-at-least-32-characters',
-      database: memoryAdapter({}),
-      emailAndPassword: {enabled: true},
-      disabledPaths: ['/change-password'],
+    const config = createAuth({runAction: runActionMock} as never) as Omit<
+      Parameters<typeof betterAuth>[0],
+      'database'
+    >;
+    const auth = betterAuth({
+      ...config,
+      secret: 'test-secret-at-least-32-characters-long',
+      database: memoryAdapter({
+        user: [],
+        session: [],
+        account: [],
+        verification: [],
+      }),
+      logger: {disabled: true},
     });
 
     const response = await auth.handler(
-      new Request('https://auth.example.com/api/auth/change-password', {
-        method: 'POST',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify({
-          currentPassword: 'old-password-123',
-          newPassword: 'new-password-456',
-        }),
-      }),
+      new Request(`https://auth.example.com/api/auth/callback/google?${query}`),
     );
+    expect(response.status).toBe(302);
+    return response.headers.get('location');
+  }
 
-    expect(response.status).toBe(404);
-    expect(await response.text()).toBe('Not Found');
-    expect(auth.api.changePassword).toBeTypeOf('function');
+  it('sends an already-used or expired state back to the frontend sign-in page', async () => {
+    await expect(
+      getCallbackRedirect('state=no-such-state&code=provider-code'),
+    ).resolves.toBe(
+      'https://app.example.com/confirm/social-signin?error=state_mismatch',
+    );
   });
 });

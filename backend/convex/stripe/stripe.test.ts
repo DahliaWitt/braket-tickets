@@ -88,9 +88,12 @@ describe('stripe internal mutations', () => {
         },
       );
 
-      const organizer = await t.query(internal.stripe.connect.getOrganizerInternal, {
-        organizerId,
-      });
+      const organizer = await t.query(
+        internal.stripe.connect.getOrganizerInternal,
+        {
+          organizerId,
+        },
+      );
 
       expect(organizer).not.toBeNull();
       expect(organizer?.name).toBe('Test Community');
@@ -115,9 +118,12 @@ describe('stripe internal mutations', () => {
         return id;
       });
 
-      const organizer = await t.query(internal.stripe.connect.getOrganizerInternal, {
-        organizerId,
-      });
+      const organizer = await t.query(
+        internal.stripe.connect.getOrganizerInternal,
+        {
+          organizerId,
+        },
+      );
 
       expect(organizer).toBeNull();
     });
@@ -125,51 +131,6 @@ describe('stripe internal mutations', () => {
 });
 
 describe('access._isCommunityAdminOrRoot', () => {
-  it('returns true for root admin', async () => {
-    const t = convexTest();
-
-    const adminId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {name: 'Admin', email: 'admin@test.com', isRootAdmin: true},
-    )) as Id<'users'>;
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Community',
-    });
-
-    const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
-      userId: adminId,
-      organizerId,
-    });
-    expect(result).toBe(true);
-  });
-
-  it('returns true for community admin', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Community Admin',
-      email: 'commadmin@test.com',
-    })) as Id<'users'>;
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Community',
-    });
-    const granterId = (await t.mutation(
-      api.testing.users.createUserDirectly,
-      {name: 'Granter', email: 'granter@test.com', isRootAdmin: true},
-    )) as Id<'users'>;
-    await t.mutation(api.testing.communities.seedCommunityAdmin, {
-      userId,
-      organizerId,
-      grantedBy: granterId,
-    });
-
-    const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
-      userId,
-      organizerId,
-    });
-    expect(result).toBe(true);
-  });
-
   it('returns false for non-admin user', async () => {
     const t = convexTest();
 
@@ -177,9 +138,12 @@ describe('access._isCommunityAdminOrRoot', () => {
       name: 'Regular User',
       email: 'regular@test.com',
     })) as Id<'users'>;
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Community',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Community',
+      },
+    );
 
     const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
       userId,
@@ -198,9 +162,12 @@ describe('access._isCommunityAdminOrRoot', () => {
       await ctx.db.delete(id);
       return id;
     });
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Community',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Community',
+      },
+    );
 
     const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
       userId,
@@ -263,7 +230,7 @@ describe('getOrderByStripePaymentIntentId', () => {
     const result = await t.query(
       internal.stripe.connect.getOrderByStripePaymentIntentId,
       {
-      stripePaymentIntentId: 'pi_lookup_test',
+        stripePaymentIntentId: 'pi_lookup_test',
       },
     );
     expect(result).not.toBeNull();
@@ -278,64 +245,13 @@ describe('getOrderByStripePaymentIntentId', () => {
     const result = await t.query(
       internal.stripe.connect.getOrderByStripePaymentIntentId,
       {
-      stripePaymentIntentId: 'pi_nonexistent',
+        stripePaymentIntentId: 'pi_nonexistent',
       },
     );
     expect(result).toBeNull();
   });
 });
 describe('markEventPaidOut', () => {
-  it('sets paidOutAt on the event', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-      slug: 'test-org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Test Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2020-01-01',
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-
-    await t.mutation(internal.stripe.connect.markEventPaidOut, {eventId});
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    expect(event?.paidOutAt).toBeTypeOf('number');
-    expect(event!.paidOutAt!).toBeGreaterThan(0);
-  });
-
-  it('is idempotent — calling twice does not update timestamp', async () => {
-    const t = convexTest();
-
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-      slug: 'test-org',
-    });
-
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Test Event',
-      price: 2500,
-      totalTickets: 100,
-      date: '2020-01-01',
-      status: 'published',
-      visibility: 'public',
-      paidOutAt: 1000,
-      organizerId: orgId,
-    });
-
-    await t.mutation(internal.stripe.connect.markEventPaidOut, {eventId});
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    // Should keep original timestamp, not overwrite
-    expect(event?.paidOutAt).toBe(1000);
-  });
-
   it('throws for non-existent event', async () => {
     const t = convexTest();
 

@@ -14,7 +14,6 @@ import {
 import {guestCheckoutResumeTemplate} from '../../email/templates';
 import {sendEmailDeliveryNow} from '../../lib/email_delivery_wrapper';
 import {resolveSiteUrl} from '../../lib/site_url';
-import {throwPaymentAppError} from '../../lib/payment_errors';
 import {generateBearerToken} from '../../lib/token_digests';
 
 type InitiateGuestSessionArgs = {
@@ -89,6 +88,65 @@ async function sendSessionResumeEmail(
   return resumeEmailSent;
 }
 
+/**
+ * Best-effort courtesy email: if another of this email's active sessions holds
+ * a live open order for the event, email a link that resumes that session.
+ * Never throws; checkout continues on the freshly minted session either way.
+ */
+async function sendCourtesyResumeEmail(
+  ctx: ActionCtx,
+  args: {
+    email: string;
+    eventId: Id<'events'>;
+    magicLinkToken?: string;
+  },
+): Promise<void> {
+  try {
+    const target = await ctx.runQuery(
+      internal.guest_sessions.core.getResumeTargetByEmail,
+      {email: args.email, now: Date.now(), eventId: args.eventId},
+    );
+    if (!target || target.convertedToUserId) return;
+
+    // Spend both per-address limits before sending. Each limit() call is one
+    // mutation, so concurrent entries cannot all pass: only one wins the
+    // 15-minute slot. Checking first and charging after the send let parallel
+    // requests all pass the check and mail the address once each. A failed
+    // send still spends its slot; the buyer keeps the freshly minted session.
+    const shortWindow = await rateLimiter.limit(
+      ctx,
+      'guestSessionResumeEmail',
+      {key: args.email, throws: false},
+    );
+    if (!shortWindow.ok) return;
+    const daily = await rateLimiter.limit(ctx, 'guestSessionResumeEmailDaily', {
+      key: args.email,
+      throws: false,
+    });
+    if (!daily.ok) return;
+
+    // Send first, record second. The new token is written as the session's
+    // pending resume token only after the email went out, so a failed send
+    // never touches the link from an earlier delivered email.
+    const resumeSessionToken = generateBearerToken();
+    const sent = await sendSessionResumeEmail(ctx, args, resumeSessionToken);
+    if (!sent) return;
+
+    // 'missing' means the session ended while the email was in flight; its
+    // link was going to be dead either way.
+    await ctx.runMutation(
+      internal.guest_sessions.core.prepareResumeSessionToken,
+      {sessionId: target._id, sessionToken: resumeSessionToken},
+    );
+  } catch (error) {
+    logger.error(
+      'guest_sessions_actions',
+      '[INITIATE] Courtesy resume email step failed',
+      error,
+    );
+  }
+}
+
 export async function initiateGuestSessionHandler(
   ctx: ActionCtx,
   args: InitiateGuestSessionArgs,
@@ -97,11 +155,6 @@ export async function initiateGuestSessionHandler(
 
   validateStringLength(email, 'Email', MAX_EMAIL_LENGTH);
   validateEmail(email, 'Email');
-
-  await rateLimiter.limit(ctx, 'initiateGuestSession', {
-    key: email,
-    throws: true,
-  });
 
   const resumableSessionFromToken = args.existingSessionToken
     ? await ctx.runQuery(internal.guest_sessions.core.getBySessionToken, {
@@ -115,69 +168,45 @@ export async function initiateGuestSessionHandler(
     !resumableSessionFromToken.convertedToUserId;
 
   if (!hasValidExistingSessionToken) {
-    const existingSession = await ctx.runQuery(
-      internal.guest_sessions.core.getReusableByEmail,
-      {
-        email,
-        now: Date.now(),
-      },
-    );
-
-    if (existingSession && !existingSession.convertedToUserId) {
-      const resumeSessionToken = generateBearerToken();
-      const resumeTokenPreparation = await ctx.runMutation(
-        internal.guest_sessions.core.prepareResumeSessionToken,
-        {
-          sessionId: existingSession._id,
-          sessionToken: resumeSessionToken,
-        },
-      );
-
-      const resumeEmailSent =
-        resumeTokenPreparation.status === 'prepared'
-          ? await sendSessionResumeEmail(
-              ctx,
-              {
-                email,
-                eventId: args.eventId,
-                magicLinkToken: args.magicLinkToken,
-              },
-              resumeSessionToken,
-            )
-          : false;
-
-      if (resumeEmailSent) {
-        await ctx.runMutation(
-          internal.guest_sessions.core.promoteResumeSessionToken,
-          {
-            sessionId: existingSession._id,
-            sessionToken: resumeSessionToken,
-          },
-        );
-      } else if (resumeTokenPreparation.status === 'prepared') {
-        await ctx.runMutation(
-          internal.guest_sessions.core.clearResumeSessionToken,
-          {
-            sessionId: existingSession._id,
-            sessionToken: resumeSessionToken,
-          },
-        );
-      }
-
-      throwPaymentAppError(
-        'SESSION_RESUME_REQUIRED',
-        resumeEmailSent
-          ? 'An active guest session already exists for this email. We sent a resume link to your email.'
-          : 'An active guest session already exists for this email. Resume checkout from the same device or wait for the session to expire.',
-      );
-    }
+    // Rate-limit only tokenless entries: a caller presenting a valid session
+    // token already holds the session credential, and re-entry with it is a
+    // cheap reuse (no new session, no email). Tokenless entries mint sessions
+    // and can trigger a courtesy email to the address, so they stay limited.
+    await rateLimiter.limit(ctx, 'initiateGuestSession', {
+      key: email,
+      throws: true,
+    });
   }
 
+  // Mint (or reuse) first: initiate validates the magic link, so a rejected
+  // entry never sends mail or touches another session's resume link.
   const sessionToken = generateBearerToken();
-  return await ctx.runMutation(internal.guest_sessions.core.initiate, {
+  const result = await ctx.runMutation(internal.guest_sessions.core.initiate, {
     email,
     existingSessionToken: args.existingSessionToken,
     magicLinkToken: args.magicLinkToken,
     sessionToken,
+    // Tokenless entries were charged above; token-holding entries were not,
+    // so initiate charges the limit itself if it ends up minting.
+    mintRateLimitApplied: !hasValidExistingSessionToken,
   });
+
+  // A tokenless entry likely means the buyer has an in-flight checkout in
+  // another browser context (e.g. Instagram's in-app browser vs Safari). The
+  // resume link points at the event, so it is only offered with one. On
+  // success the resume token stays PENDING: session lookup accepts it and
+  // core.initiate promotes it on first use. Promoting here would rotate the
+  // other session's live credential, and this path needs no proof of
+  // possession.
+  if (!hasValidExistingSessionToken && args.eventId) {
+    await sendCourtesyResumeEmail(ctx, {
+      email,
+      eventId: args.eventId,
+      ...(args.magicLinkToken !== undefined
+        ? {magicLinkToken: args.magicLinkToken}
+        : {}),
+    });
+  }
+
+  return result;
 }

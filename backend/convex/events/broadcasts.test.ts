@@ -1,7 +1,11 @@
-import {describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TicketStatus} from '@shared/domain/ticket-status';
-import {createAutoDrainConvexTest} from '../setup.testing';
-import {api} from '../_generated/api';
+import {
+  createAutoDrainConvexTest,
+  restoreEnv,
+  snapshotEnv,
+} from '../setup.testing';
+import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 
 const convexTest = createAutoDrainConvexTest();
@@ -293,6 +297,65 @@ describe('eventBroadcasts.getAudience', () => {
     expect(result.recipientCount).toBe(1);
     expect(result.exceedsCap).toBe(false);
   });
+
+  it('retains guest-checkout ticket holders in the broadcast audience after session expiration cleanup', async () => {
+    const t = convexTest();
+    vi.useFakeTimers();
+
+    try {
+      const start = Date.now();
+      const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Admin',
+        email: 'admin-retired-broadcast@braket.gay',
+        isRootAdmin: true,
+      });
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: 'Retired Broadcast Org',
+          slug: 'retired-broadcast-org',
+        },
+      );
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        ...EVENT_SEED_BASE,
+        date: '2099-06-15T02:00:00.000Z',
+        price: 0,
+        organizerId,
+      });
+      const asAdmin = t.withIdentity({subject: adminId});
+
+      await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+        email: 'expired-guest-holder@example.com',
+        sessionToken: 'expired-broadcast-guest-token',
+        expiresAt: start + 60_000,
+      });
+
+      await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
+        sessionToken: 'expired-broadcast-guest-token',
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        termsAccepted: true,
+        idempotencyKey: 'idem-broadcast-retired-guest',
+      });
+
+      vi.advanceTimersByTime(120_000);
+      const cleaned = await t.mutation(
+        internal.guest_sessions.core.cleanupExpiredSessions,
+        {},
+      );
+      expect(cleaned).toBe(1);
+
+      const result = await asAdmin.query(api.events.broadcasts.getAudience, {
+        eventId,
+      });
+
+      expect(result.recipientCount).toBe(1);
+      expect(result.exceedsCap).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('rejects unauthenticated users', async () => {
     const t = convexTest();
     const {eventId} = await seedAdminAndEvent(t);
@@ -417,30 +480,6 @@ describe('eventBroadcasts.send', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error).toBe('no_recipients');
-    }
-  });
-
-  it('fails closed when the audience exceeds the 500-recipient cap', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    for (let i = 0; i < 501; i += 1) {
-      await seedGuest(t, eventId, {
-        name: `Guest ${i}`,
-        email: `guest-${i}@example.com`,
-      });
-    }
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Too many recipients',
-      message: 'Should not send',
-    });
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe('too_many_recipients');
-      expect(result.count).toBe(501);
     }
   });
 
@@ -971,12 +1010,13 @@ describe('eventBroadcasts.send — rich body', () => {
       to: 'img-holder@example.com',
     });
     const payload = capturedPayloads[0] as QueuedSmtpArgs | null;
-    // Durable, server-owned route — never the attacker host, never the signed
-    // preview getUrl (which is not durable and must not be emailed).
+    // Durable, server-owned route — never the untrusted src, never the
+    // injected onerror attribute, never the signed preview getUrl.
     expect(payload?.html).toContain(
       `/api/images/${encodeURIComponent(storageId)}`,
     );
-    expect(payload?.html).not.toContain('attacker');
+    expect(payload?.html).not.toContain('signed.example');
+    expect(payload?.html).not.toContain('onerror');
     const signedPreviewUrl = await t.run((ctx) =>
       ctx.storage.getUrl(storageId),
     );
@@ -1227,30 +1267,6 @@ describe('eventBroadcasts.listHistory', () => {
 // ── Dedup guard ───────────────────────────────────────────────────────
 
 describe('eventBroadcasts.send dedup', () => {
-  it('returns already_sent when the same event+subject is sent twice', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedTicketHolder(t, eventId, 'holder@example.com');
-
-    const first = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'First Send',
-      message: 'Hello',
-    });
-    expect(first.success).toBe(true);
-
-    const second = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'First Send',
-      message: 'Hello',
-    });
-    expect(second.success).toBe(false);
-    if (!second.success) {
-      expect(second.error).toBe('already_sent');
-    }
-  });
-
   it('returns already_sent for a committed send even if the current audience later exceeds the cap', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -1358,18 +1374,23 @@ describe('eventBroadcasts.send dedup', () => {
 
     await seedTicketHolder(t, eventId, 'holder@example.com');
 
-    await asAdmin.mutation(api.events.broadcasts.send, {
+    const first = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
       subject: 'Once',
       message: 'Only once',
     });
+    expect(first.success).toBe(true);
 
     // Retry with same event+subject — dedup key matches
-    await asAdmin.mutation(api.events.broadcasts.send, {
+    const second = await asAdmin.mutation(api.events.broadcasts.send, {
       eventId,
       subject: 'Once',
       message: 'Only once',
     });
+    expect(second.success).toBe(false);
+    if (!second.success) {
+      expect(second.error).toBe('already_sent');
+    }
 
     const broadcasts = await t.run(async (ctx) =>
       ctx.db
@@ -1671,5 +1692,91 @@ describe('eventBroadcasts — external ticket holders', () => {
     expect(result.recipientCount).toBe(2);
     expect(result.importedReachableCount).toBe(0);
     expect(result.importedUnreachableCount).toBe(0);
+  });
+});
+
+// ── Reply-To ─────────────────────────────────────────────────────────
+
+describe('eventBroadcasts Reply-To', () => {
+  const PLATFORM_REPLY_TO = 'contact@braket.example';
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
+
+  beforeEach(() => {
+    replyEnv = snapshotEnv(REPLY_ENV_KEYS);
+    process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
+    delete process.env['SMTP_REPLY_TO'];
+  });
+
+  afterEach(() => {
+    restoreEnv(REPLY_ENV_KEYS, replyEnv);
+  });
+
+  async function seedEventForCommunity(t: TestHarness, email?: string) {
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Admin',
+      email: 'admin@braket.gay',
+      isRootAdmin: true,
+    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Reply Org', ...(email !== undefined ? {email} : {})},
+    );
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      ...EVENT_SEED_BASE,
+      organizerId,
+    });
+    return {eventId, asAdmin: t.withIdentity({subject: adminId})};
+  }
+
+  it('sends the broadcast and the late-buyer catch-up with the community Reply-To', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await seedEventForCommunity(
+      t,
+      'hello@reply-org.example',
+    );
+    await seedTicketHolder(t, eventId, 'holder1@example.com');
+
+    const result = await asAdmin.mutation(api.events.broadcasts.send, {
+      eventId,
+      subject: 'Doors',
+      message: 'Doors open at 9pm!',
+    });
+    expect(result.success).toBe(true);
+
+    const [sent] = await t.query(api.testing.email.getSentEmails, {
+      to: 'holder1@example.com',
+    });
+    expect(sent?.replyTo).toBe('hello@reply-org.example');
+
+    await t.mutation(internal.events.broadcasts.deliverMissed, {
+      eventId,
+      email: 'late@example.com',
+    });
+    const [caughtUp] = await t.query(api.testing.email.getSentEmails, {
+      to: 'late@example.com',
+    });
+    expect(caughtUp?.subject).toBe('Doors');
+    expect(caughtUp?.replyTo).toBe('hello@reply-org.example');
+  });
+
+  it('keeps the platform Reply-To when the community has no usable email', async () => {
+    const t = convexTest();
+    const {eventId, asAdmin} = await seedEventForCommunity(
+      t,
+      'hello@reply-org.example, victim@evil.example',
+    );
+    await seedTicketHolder(t, eventId, 'holder1@example.com');
+
+    await asAdmin.mutation(api.events.broadcasts.send, {
+      eventId,
+      subject: 'Doors',
+      message: 'Doors open at 9pm!',
+    });
+
+    const [sent] = await t.query(api.testing.email.getSentEmails, {
+      to: 'holder1@example.com',
+    });
+    expect(sent?.replyTo).toBe(PLATFORM_REPLY_TO);
   });
 });

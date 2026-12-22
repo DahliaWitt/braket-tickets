@@ -8,7 +8,6 @@ import {
 } from '@angular/core';
 import {
   form,
-  FormField,
   required,
   minLength,
   maxLength,
@@ -19,8 +18,7 @@ import {ActivatedRoute, RouterLink} from '@angular/router';
 import {PasswordService} from '@/core/services/password.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
-import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
-import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
 import {ConfirmationStateComponent} from '@ui/components/composites/confirmation-state/confirmation-state.component';
 import {
   isSignalFormFieldInvalid,
@@ -38,11 +36,9 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
-    FormField,
     ZardButtonComponent,
     ZardCardComponent,
-    ZardIconComponent,
-    ZardInputDirective,
+    BraPasswordFieldComponent,
     ConfirmationStateComponent,
   ],
   template: `
@@ -50,7 +46,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
       class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
     >
       <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border shadow-2xl"
+        class="animate-fade-in relative z-10 w-full max-w-md border-border"
       >
         <div class="space-y-6 p-6">
           @switch (state()) {
@@ -70,120 +66,40 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                 (submit)="onSubmit(); $event.preventDefault()"
                 class="space-y-4"
               >
-                <div class="space-y-2">
-                  <label
-                    for="password"
-                    class="font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                  >
-                    New Password
-                  </label>
-                  <div class="relative">
-                    <input
-                      id="password"
-                      zInput
-                      [type]="passwordVisible() ? 'text' : 'password'"
-                      [formField]="f.password"
-                      autocomplete="new-password"
-                      [zStatus]="
-                        isFieldInvalid(f.password) ? 'error' : undefined
-                      "
-                      class="pr-10 font-sans"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(f.password) ? 'password-error' : null
-                      "
-                    />
-                    <button
-                      type="button"
-                      (click)="passwordVisible.set(!passwordVisible())"
-                      class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                      [attr.aria-label]="
-                        passwordVisible() ? 'Hide password' : 'Show password'
-                      "
-                    >
-                      <z-icon
-                        [zType]="passwordVisible() ? 'eye-off' : 'eye'"
-                        class="h-4 w-4"
-                      />
-                    </button>
-                  </div>
-                  @if (isFieldInvalid(f.password)) {
-                    <div
-                      id="password-error"
-                      class="font-mono text-2xs tracking-widest text-destructive-text uppercase"
-                    >
-                      @if (hasError(f.password, 'required')) {
-                        Password is required
-                      } @else if (hasError(f.password, 'minlength')) {
-                        Must be at least 8 characters
-                      } @else if (hasError(f.password, 'maxLength')) {
-                        Must be 72 characters or fewer
-                      }
-                    </div>
+                <bra-password-field
+                  inputId="password"
+                  label="New Password"
+                  [field]="f.password"
+                  autocomplete="new-password"
+                  variant="reset"
+                  [invalid]="isFieldInvalid(f.password)"
+                >
+                  @if (hasError(f.password, 'required')) {
+                    Password is required
+                  } @else if (hasError(f.password, 'minlength')) {
+                    Must be at least 8 characters
+                  } @else if (hasError(f.password, 'maxLength')) {
+                    Must be 72 characters or fewer
                   }
-                </div>
+                </bra-password-field>
 
-                <div class="space-y-2">
-                  <label
-                    for="passwordConfirm"
-                    class="font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                  >
-                    Confirm Password
-                  </label>
-                  <div class="relative">
-                    <input
-                      id="passwordConfirm"
-                      zInput
-                      [type]="passwordConfirmVisible() ? 'text' : 'password'"
-                      [formField]="f.passwordConfirm"
-                      autocomplete="new-password"
-                      [zStatus]="
-                        isFieldInvalid(f.passwordConfirm) ||
-                        (passwordsMismatch() && submitted())
-                          ? 'error'
-                          : undefined
-                      "
-                      class="pr-10 font-sans"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(f.passwordConfirm) ||
-                        (passwordsMismatch() && submitted())
-                          ? 'passwordConfirm-error'
-                          : null
-                      "
-                    />
-                    <button
-                      type="button"
-                      (click)="
-                        passwordConfirmVisible.set(!passwordConfirmVisible())
-                      "
-                      class="absolute top-1/2 right-2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                      [attr.aria-label]="
-                        passwordConfirmVisible()
-                          ? 'Hide password'
-                          : 'Show password'
-                      "
-                    >
-                      <z-icon
-                        [zType]="passwordConfirmVisible() ? 'eye-off' : 'eye'"
-                        class="h-4 w-4"
-                      />
-                    </button>
-                  </div>
-                  @if (
+                <bra-password-field
+                  inputId="passwordConfirm"
+                  label="Confirm Password"
+                  [field]="f.passwordConfirm"
+                  autocomplete="new-password"
+                  variant="reset"
+                  [invalid]="
                     isFieldInvalid(f.passwordConfirm) ||
                     (passwordsMismatch() && submitted())
-                  ) {
-                    <div
-                      id="passwordConfirm-error"
-                      class="font-mono text-2xs tracking-widest text-destructive-text uppercase"
-                    >
-                      @if (hasError(f.passwordConfirm, 'required')) {
-                        Password is required
-                      } @else if (passwordsMismatch()) {
-                        Passwords do not match
-                      }
-                    </div>
+                  "
+                >
+                  @if (hasError(f.passwordConfirm, 'required')) {
+                    Password is required
+                  } @else if (passwordsMismatch()) {
+                    Passwords do not match
                   }
-                </div>
+                </bra-password-field>
 
                 @if (error()) {
                   <div
@@ -202,7 +118,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                   zType="default"
                   [zLoading]="loading()"
                   [zDisabled]="loading()"
-                  class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                  class="w-full font-display tracking-wider uppercase"
                 >
                   Reset Password
                 </button>
@@ -232,7 +148,7 @@ const MISSING_RESET_TOKEN_MESSAGE = 'Invalid reset link. No token provided.';
                     routerLink="/login"
                     z-button
                     zType="default"
-                    class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                    class="w-full font-display tracking-wider uppercase"
                   >
                     Go to Login
                   </a>
@@ -279,10 +195,6 @@ export class ConfirmPasswordResetComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly loading = signal(false);
   readonly submitted = signal(false);
-
-  // Password visibility signals
-  readonly passwordVisible = signal(false);
-  readonly passwordConfirmVisible = signal(false);
 
   readonly resetModel = signal({password: '', passwordConfirm: ''});
 
@@ -337,7 +249,7 @@ export class ConfirmPasswordResetComponent implements OnInit {
 
   readonly passwordsMismatch = computed(() => {
     const {password, passwordConfirm} = this.resetModel();
-    return password && passwordConfirm && password !== passwordConfirm;
+    return !!password && !!passwordConfirm && password !== passwordConfirm;
   });
 
   async onSubmit() {

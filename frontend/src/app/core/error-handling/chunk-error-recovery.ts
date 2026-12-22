@@ -7,13 +7,18 @@ const COOLDOWN_MS = 10_000;
 
 /**
  * Detects chunk-load errors from stale bundles after deploys.
- * Matches the standard browser error messages for failed dynamic imports.
+ * Matches the browser error messages for failed dynamic imports:
+ * Chrome ("Failed to fetch dynamically imported module"), Safari
+ * ("Importing a module script failed") and Firefox ("error loading
+ * dynamically imported module", JSMSG_DYNAMIC_IMPORT_FAILED in Gecko's
+ * ErrorNumbers.msg).
  */
 export function isChunkLoadError(error: unknown): boolean {
   const message = extractErrorMessage(error);
   return (
     message.includes('Importing a module script failed') ||
     message.includes('Failed to fetch dynamically imported module') ||
+    message.includes('error loading dynamically imported module') ||
     message.includes('Loading chunk') ||
     message.includes('is not a valid JavaScript MIME type')
   );

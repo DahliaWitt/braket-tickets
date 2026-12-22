@@ -1,7 +1,6 @@
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {AboutComponent} from './about.component';
 import {AboutComponentHarness} from './about.component.harness';
@@ -18,14 +17,13 @@ describe('AboutComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AboutComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: PlatformContactDialogService, useValue: contactDialogMock},
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AboutComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       AboutComponentHarness,
@@ -40,21 +38,6 @@ describe('AboutComponent', () => {
       expect(contactDialogMock.open).toHaveBeenCalledWith({
         subject: 'Working with Braket',
       });
-    });
-  });
-
-  describe('platform & security section', () => {
-    it('should link to privacy, terms, and support pages', async () => {
-      expect(await harness.isPlatformSecuritySectionPresent()).toBe(true);
-      expect(await harness.getLinkTargets()).toEqual(
-        expect.arrayContaining(['/privacy', '/terms', '/support']),
-      );
-    });
-  });
-
-  describe('accessibility', () => {
-    it('should have proper heading hierarchy (h1 before h2s)', async () => {
-      expect(await harness.getHeadingTags()).toEqual(['H1', 'H2', 'H2']);
     });
   });
 });

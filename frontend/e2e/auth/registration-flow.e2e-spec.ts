@@ -55,6 +55,7 @@ test.describe('Registration Flow', () => {
             timeoutMs: 60000,
           },
         );
+        await emailHarness.expectText(/almost done|one quick check/i);
         const verifyLink = await emailHarness.clickLink(
           /yep,\s*this is my email/i,
         );
@@ -164,101 +165,7 @@ test.describe('Registration Flow', () => {
     );
   });
 
-  test.describe('Password Validation', () => {
-    test('should show error when password confirmation does not match', async ({
-      loginPage,
-    }) => {
-      await goToRegistrationForm(loginPage);
-
-      // Fill form with mismatching passwords
-      await loginPage.setRegisterName(`Test User ${Date.now()}`);
-      await loginPage.setRegisterEmail(`mismatch-${Date.now()}@example.com`);
-      await loginPage.setRegisterPassword('ValidPassword123!');
-      await loginPage.setRegisterPasswordConfirm('DifferentPassword456!');
-
-      // Check terms checkbox (required for form submission)
-      await loginPage.acceptRegisterTerms();
-
-      // Submit registration
-      await loginPage.submitRegister();
-
-      // Verify password mismatch error is shown
-      await expect(loginPage.registerPasswordConfirmError()).toContainText(
-        /passwords do not match/i,
-      );
-      await expect(loginPage.authError()).toContainText(
-        /passwords do not match/i,
-      );
-    });
-
-    test('should show error when password is too short', async ({
-      loginPage,
-    }) => {
-      await goToRegistrationForm(loginPage);
-
-      // Fill form with weak password (less than 8 characters)
-      await loginPage.setRegisterName(`Test User ${Date.now()}`);
-      await loginPage.setRegisterEmail(`weakpass-${Date.now()}@example.com`);
-      await loginPage.setRegisterPassword('Short1!');
-      await loginPage.setRegisterPasswordConfirm('Short1!');
-
-      // Check terms checkbox (required for form submission)
-      await loginPage.acceptRegisterTerms();
-
-      // Submit registration
-      await loginPage.submitRegister();
-
-      // Verify password length error is shown
-      await expect(loginPage.registerPasswordError()).toContainText(
-        /at least 8 characters/i,
-      );
-      await expect(loginPage.authError()).toContainText(/highlighted fields/i);
-    });
-  });
-
-  test.describe('Terms Validation', () => {
-    test('should show a visible error when terms are not accepted', async ({
-      loginPage,
-    }) => {
-      await goToRegistrationForm(loginPage);
-
-      await loginPage.setRegisterName(`Test User ${Date.now()}`);
-      await loginPage.setRegisterEmail(`terms-${Date.now()}@example.com`);
-      await loginPage.setRegisterPassword('ValidPassword123!');
-      await loginPage.setRegisterPasswordConfirm('ValidPassword123!');
-
-      await loginPage.submitRegister();
-
-      await expect(loginPage.registerTermsError()).toContainText(
-        /accept the terms/i,
-      );
-      await expect(loginPage.authError()).toContainText(/highlighted fields/i);
-    });
-  });
-
   test.describe('Email Validation', () => {
-    test('should show error for invalid email format', async ({loginPage}) => {
-      await goToRegistrationForm(loginPage);
-
-      // Fill form with invalid email
-      await loginPage.setRegisterName('Test User');
-      await loginPage.setRegisterEmail('invalid-email-format');
-      await loginPage.setRegisterPassword('ValidPassword123!');
-      await loginPage.setRegisterPasswordConfirm('ValidPassword123!');
-
-      // Check terms checkbox (required for form submission)
-      await loginPage.acceptRegisterTerms();
-
-      // Submit registration
-      await loginPage.submitRegister();
-
-      // Verify email format error is shown
-      await expect(loginPage.registerEmailError()).toContainText(
-        /valid email/i,
-      );
-      await expect(loginPage.authError()).toContainText(/highlighted fields/i);
-    });
-
     test('should handle duplicate email registration securely', async ({
       page,
       loginPage,

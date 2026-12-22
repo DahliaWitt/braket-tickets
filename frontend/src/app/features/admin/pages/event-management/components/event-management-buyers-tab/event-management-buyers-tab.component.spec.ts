@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -58,7 +57,6 @@ describe('EventManagementBuyersTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementBuyersTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexMock},
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: BraDialogService, useValue: {create: vi.fn()}},
@@ -73,7 +71,7 @@ describe('EventManagementBuyersTabComponent', () => {
     fixture.componentRef.setInput('purchases', []);
     fixture.componentRef.setInput('guests', []);
     fixture.componentRef.setInput('importedEntries', []);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -87,8 +85,6 @@ describe('EventManagementBuyersTabComponent', () => {
 
     await harness.clickImportButton();
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     expect(await harness.isImportPanelOpen()).toBe(true);
     const surface = await harness.getImportSurfaceHarness();
@@ -98,18 +94,14 @@ describe('EventManagementBuyersTabComponent', () => {
     // maps to the external reference).
     await surface!.pasteText('Billing name\tBarcode\nZoe Example\tRA-0001');
     await surface!.clickNext();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Buyer target offers the dedup toggle and a source label.
     expect(await surface!.hasDedupToggle()).toBe(true);
     await surface!.setSourceLabel('RA');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await surface!.clickConfirm();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(adminEventsServiceMock.importTicketBatch).toHaveBeenCalledTimes(1);
@@ -144,22 +136,16 @@ describe('EventManagementBuyersTabComponent', () => {
   it('passes include dedup mode when the admin toggles it', async () => {
     await harness.clickImportButton();
     await fixture.whenStable();
-    fixture.detectChanges();
-    await fixture.whenStable();
 
     const surface = await harness.getImportSurfaceHarness();
     await surface!.pasteText('Billing name\tBarcode\nZoe Example\tRA-0001');
     await surface!.clickNext();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await surface!.toggleDedup();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await surface!.clickConfirm();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const [, , dedupMode] = adminEventsServiceMock.importTicketBatch.mock
@@ -179,17 +165,14 @@ describe('EventManagementBuyersTabComponent', () => {
         batchKey: 'batch-0',
       },
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickImportButton();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const surface = await harness.getImportSurfaceHarness();
     await surface!.pasteText('Billing name\tBarcode\nZoe Example\tRA-0001');
     await surface!.clickNext();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Same barcode as a prior import → duplicate partition in skip mode.

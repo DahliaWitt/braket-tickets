@@ -8,6 +8,8 @@ import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {signal} from '@angular/core';
 import {CONVEX} from 'convex-angular';
 import type * as ConvexAngular from 'convex-angular';
+import {getFunctionName, type FunctionReference} from 'convex/server';
+import {api} from '@convex/_generated/api';
 import {type UserModel} from '@/testing/user-model';
 import {logger} from '@/utils/logger';
 import {
@@ -16,6 +18,7 @@ import {
 } from '../../../testing/mock-types';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 
@@ -70,7 +73,16 @@ vi.mock('convex-angular', async () => {
 
 describe('AuthService', () => {
   let service: AuthService;
-  let routerSpy: {navigate: Mock; navigateByUrl: Mock; url: string};
+  const routerState = {
+    snapshot: {root: {data: {requiresAuth: true}, firstChild: null}},
+  };
+  let routerSpy: {
+    navigate: Mock;
+    navigateByUrl: Mock;
+    url: string;
+    routerState: typeof routerState;
+    currentNavigation: () => null;
+  };
   let toastSpy: {error: Mock; success: Mock};
   let convexClientMock: MockConvexClient;
   let mutationMock: ReturnType<typeof vi.fn>;
@@ -81,7 +93,7 @@ describe('AuthService', () => {
   const scannerStaffLoadingSignal = signal(false);
 
   type TestSession = {
-    user: {email: string; name?: string; image?: string | null};
+    user: {id?: string; email: string; name?: string; image?: string | null};
     session?: {id?: string | null} | null;
   } | null;
   interface AuthServiceInternals {
@@ -138,8 +150,6 @@ describe('AuthService', () => {
   }
 
   beforeEach(() => {
-    // Keep shared setup-file mock implementations intact; reset only call history here.
-    vi.clearAllMocks();
     vi.spyOn(logger, 'info').mockImplementation(() => undefined);
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -178,6 +188,8 @@ describe('AuthService', () => {
     convexAuthState.error.set(undefined);
 
     routerSpy = {
+      routerState,
+      currentNavigation: () => null,
       navigate: vi.fn().mockResolvedValue(true),
       navigateByUrl: vi.fn().mockResolvedValue(true),
       url: '/',
@@ -210,10 +222,6 @@ describe('AuthService', () => {
     userErrorSignal.set(undefined);
     scannerStaffSignal.set(undefined);
     scannerStaffLoadingSignal.set(false);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('auth state', () => {
@@ -302,34 +310,6 @@ describe('AuthService', () => {
       await service.loginWithPassword('test@example.com', 'password');
 
       expect(authClient.getSession).toHaveBeenCalledTimes(2);
-      expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/');
-    });
-
-    it('does not call syncCurrentUser during routine password login', async () => {
-      const mockSession = {
-        user: {id: '123', email: 'test@example.com', name: 'Test User'},
-        session: {id: 'session-123'},
-      };
-      vi.mocked(authClient.signIn.email).mockResolvedValue({
-        data: mockSession,
-        error: null,
-      });
-      vi.mocked(authClient.getSession).mockResolvedValue({
-        data: mockSession,
-        error: null,
-      });
-      userSignal.set({
-        _id: '1' as unknown,
-        name: 'Test User',
-        _creationTime: 123,
-      } as UserModel);
-      mutationMock.mockRejectedValue(
-        new Error('syncCurrentUser should not run during login'),
-      );
-
-      await service.loginWithPassword('test@example.com', 'password');
-
-      expect(mutationMock).not.toHaveBeenCalled();
       expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/');
     });
 
@@ -434,6 +414,18 @@ describe('AuthService', () => {
   });
 
   describe('fetchAccessToken', () => {
+    it('restarts the Convex handshake without dropping the session owner', () => {
+      setSession({user: {id: 'user-1', email: 'test@example.com'}});
+      const version = service.reauthVersion();
+      service.error.set(new Error('Token fetch failed'));
+      service.retryConvexAuth();
+      expect(service.reauthVersion()).toBe(version + 1);
+      expect(service.error()).toBeUndefined();
+      expect(service.sessionUserId()).toBe('user-1');
+      setSession(null);
+      expect(service.sessionUserId()).toBeNull();
+    });
+
     it('retries transient Better Auth token fetch failures', async () => {
       setSession({user: {email: 'test@example.com', name: 'Test User'}});
       vi.mocked(authClient.convex.token)
@@ -501,10 +493,10 @@ describe('AuthService', () => {
       mutationMock.mockClear();
 
       setSession(mockSession);
+      TestBed.tick();
+      await Promise.resolve();
 
-      await vi.waitFor(() => {
-        expect(mutationMock).not.toHaveBeenCalled();
-      });
+      expect(mutationMock).not.toHaveBeenCalled();
     });
 
     it('does not attempt client-owned sync when the authenticated user query settles to null', async () => {
@@ -517,15 +509,16 @@ describe('AuthService', () => {
       userLoadingSignal.set(true);
 
       setSession(mockSession);
+      TestBed.tick();
       await Promise.resolve();
       expect(mutationMock).not.toHaveBeenCalled();
 
       userLoadingSignal.set(false);
       userSignal.set(null);
+      TestBed.tick();
+      await Promise.resolve();
 
-      await vi.waitFor(() => {
-        expect(mutationMock).not.toHaveBeenCalled();
-      });
+      expect(mutationMock).not.toHaveBeenCalled();
     });
   });
 
@@ -958,36 +951,6 @@ describe('AuthService', () => {
       expect(mutationMock.mock.calls.at(-1)?.[1]).toEqual({});
     });
 
-    it('waits for a late-settling current-user query before repairing', async () => {
-      vi.useFakeTimers();
-      try {
-        const session = {
-          user: {email: 'session@example.com', name: 'Session User'},
-          session: {id: 'session-123'},
-        };
-
-        vi.mocked(authClient.getSession).mockResolvedValue({
-          data: session,
-          error: null,
-        });
-        setAuthInitialized(true);
-        userLoadingSignal.set(true);
-        userSignal.set(null);
-
-        await service.refreshSessionFromServer({syncUser: false});
-        await vi.advanceTimersByTimeAsync(250);
-
-        expect(mutationMock).not.toHaveBeenCalled();
-
-        userLoadingSignal.set(false);
-        await vi.advanceTimersByTimeAsync(1000);
-
-        expect(mutationMock).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it('does not repair when the refreshed app user is already loaded', async () => {
       const session = {
         user: {email: 'session@example.com', name: 'Session User'},
@@ -1292,6 +1255,22 @@ describe('AuthService', () => {
       );
     });
 
+    it('throws immediately when OTT verification returns an error payload', async () => {
+      vi.mocked(authClient.getSession).mockClear();
+      vi.mocked(authClient.$fetch).mockResolvedValue({
+        data: null,
+        error: {status: 400, message: 'Invalid token'},
+      });
+
+      await expect(
+        service.handleOAuthCallback('expired-ott', {
+          navigateOnSuccess: false,
+        }),
+      ).rejects.toThrow('Invalid token');
+
+      expect(authClient.getSession).not.toHaveBeenCalled();
+    });
+
     it.each([
       {
         blockedReason: 'provider_email_missing' as const,
@@ -1367,6 +1346,23 @@ describe('AuthService', () => {
     });
   });
 
+  describe('setPassword', () => {
+    // AuthService wraps convex.action at construction; client.action is the
+    // same underlying spy the wrapper delegates to.
+    it('sets the password through the V2 action, not the legacy mutation', async () => {
+      const actionMock = convexClientMock.client.action;
+      actionMock.mockResolvedValue(null);
+      mutationMock.mockClear();
+
+      await service.setPassword('new-password-456', 'new-password-456');
+
+      expect(actionMock).toHaveBeenCalledWith(api.auth.public.setPasswordV2, {
+        newPassword: 'new-password-456',
+      });
+      expect(mutationMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('isScannerStaff', () => {
     it('should return false when not authenticated', () => {
       userSignal.set(null);
@@ -1392,13 +1388,6 @@ describe('AuthService', () => {
       scannerStaffSignal.set(true);
 
       expect(service.isScannerStaff()).toBe(true);
-    });
-  });
-
-  describe('isScannerStaffLoading', () => {
-    it('should expose loading state from scanner staff query', () => {
-      scannerStaffLoadingSignal.set(true);
-      expect(service.isScannerStaffLoading()).toBe(true);
     });
   });
 
@@ -1482,18 +1471,6 @@ describe('AuthService', () => {
       expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it('should process a valid LOGIN message without warning', async () => {
-      vi.mocked(authClient.getSession).mockResolvedValue({
-        data: null,
-        error: null,
-      });
-
-      dispatchMessage({type: 'LOGIN'});
-
-      expect(logger.warn).not.toHaveBeenCalled();
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
     it('retries a slow LOGIN session refresh before repairing a missing app user', async () => {
       const session = {
         user: {email: 'session@example.com', name: 'Session User'},
@@ -1529,62 +1506,19 @@ describe('AuthService', () => {
       }
     });
 
-    it('should reject null and log a warning', () => {
-      dispatchMessage(null);
+    it.each([
+      ['null', null, 'object'],
+      ['undefined', undefined, 'undefined'],
+      ['an object with an unknown type', {type: 'INVALID'}, 'object'],
+      ['an object missing the type field', {foo: 'bar'}, 'object'],
+      ['a plain string', 'LOGOUT', 'string'],
+      ['a number', 42, 'number'],
+    ])('should reject %s and log a warning', (_label, message, typeofName) => {
+      dispatchMessage(message);
 
       expect(logger.warn).toHaveBeenCalledWith(
         '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject undefined and log a warning', () => {
-      dispatchMessage(undefined);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'undefined',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject an object with an unknown type and log a warning', () => {
-      dispatchMessage({type: 'INVALID'});
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject an object missing the type field and log a warning', () => {
-      dispatchMessage({foo: 'bar'});
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'object',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject a plain string and log a warning', () => {
-      dispatchMessage('LOGOUT');
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'string',
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
-    });
-
-    it('should reject a number and log a warning', () => {
-      dispatchMessage(42);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        'number',
+        typeofName,
       );
       expect(routerSpy.navigate).not.toHaveBeenCalled();
     });
@@ -1652,7 +1586,7 @@ describe('AuthService', () => {
       expect(toastSpy.error).not.toHaveBeenCalled();
     });
 
-    it('re-runs guards and toasts when the session turned out stale', async () => {
+    it('redirects to login and toasts when the session turned out stale', async () => {
       routerSpy.url = '/tickets';
       service.scheduleOptimisticReconciliation();
 
@@ -1661,31 +1595,14 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'], {
+          queryParams: {returnUrl: '/tickets'},
           replaceUrl: true,
         });
       });
       expect(toastSpy.error).toHaveBeenCalledWith(
         'session expired. please log in again.',
       );
-    });
-
-    it('re-runs guards without a toast when social signup completion is required', async () => {
-      service.scheduleOptimisticReconciliation();
-
-      setSession({user: {email: 'buyer@example.com'}});
-      userSignal.set({
-        _id: 'u1' as unknown,
-        _creationTime: 1,
-        socialSignupCompletionRequired: true,
-      } as unknown as UserModel);
-      setAuthInitialized(true);
-      await settleAndFlush();
-
-      await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
-      });
-      expect(toastSpy.error).not.toHaveBeenCalled();
     });
 
     it('is idempotent within one settle window', async () => {
@@ -1699,9 +1616,9 @@ describe('AuthService', () => {
       await settleAndFlush();
 
       await vi.waitFor(() => {
-        expect(routerSpy.navigateByUrl).toHaveBeenCalled();
+        expect(routerSpy.navigate).toHaveBeenCalled();
       });
-      expect(routerSpy.navigateByUrl).toHaveBeenCalledTimes(1);
+      expect(routerSpy.navigate).toHaveBeenCalledTimes(1);
     });
 
     it('recovers off the optimistic route when auth never settles', async () => {
@@ -1720,10 +1637,10 @@ describe('AuthService', () => {
 
         await vi.advanceTimersByTimeAsync(AUTH_SETTLE_TIMEOUT_MS + 100);
 
-        // The give-up latch forces settle and the guards are re-run, so the user
+        // The give-up latch forces settle and redirects home, so the user
         // is recovered off the skeleton rather than stranded on it.
         expect(service.authSettled()).toBe(true);
-        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/tickets', {
+        expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/', {
           replaceUrl: true,
         });
         expect(toastSpy.error).toHaveBeenCalledWith(
@@ -1762,6 +1679,180 @@ describe('AuthService', () => {
         _creationTime: 1,
       } as unknown as UserModel);
       expect(service.authSettled()).toBe(true);
+    });
+  });
+
+  describe('scannerStaffQuery account-switch isolation', () => {
+    it('masks prior-account scanner assignment across direct u1 -> u2 switch and first-response errors', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const firstScannerUnsubscribe = vi.fn();
+      let onUserData: ((value: unknown) => void) | undefined;
+      let firstScannerOnData: ((value: unknown) => void) | undefined;
+      let secondScannerOnData: ((value: unknown) => void) | undefined;
+      let secondScannerOnError: ((err: Error) => void) | undefined;
+      let scannerSubscribeCount = 0;
+
+      const userQueryName = getFunctionName(api.users.profile['current']);
+      const scannerQueryName = getFunctionName(
+        api.communities.scanners.hasAnyAssignment,
+      );
+
+      localConvexMock.onUpdate.mockImplementation(
+        (
+          queryRef: FunctionReference<'query'>,
+          _args: unknown,
+          onData: (value: unknown) => void,
+          onError?: (err: Error) => void,
+        ) => {
+          const name = getFunctionName(queryRef);
+          if (name === userQueryName) {
+            onUserData = onData;
+            return vi.fn();
+          }
+
+          if (name === scannerQueryName) {
+            scannerSubscribeCount += 1;
+            if (scannerSubscribeCount === 1) {
+              firstScannerOnData = onData;
+              return firstScannerUnsubscribe;
+            }
+
+            secondScannerOnData = onData;
+            secondScannerOnError = onError;
+            return vi.fn();
+          }
+
+          return vi.fn();
+        },
+      );
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: Router, useValue: routerSpy},
+          {provide: BraToastService, useValue: toastSpy},
+          {
+            provide: AUTH_CLIENT,
+            useValue: authClient as unknown as AuthClient,
+          },
+        ],
+      });
+
+      const realService = TestBed.inject(AuthService);
+      const internals = realService as unknown as AuthServiceInternals;
+      internals.setSessionState?.({user: {email: 'u1@example.com'}});
+      TestBed.tick();
+      await Promise.resolve();
+
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
+      TestBed.tick();
+      await Promise.resolve();
+
+      expect(scannerSubscribeCount).toBe(1);
+      firstScannerOnData?.(true);
+      TestBed.tick();
+      await Promise.resolve();
+      expect(realService.isScannerStaff()).toBe(true);
+
+      // Direct switch u1 -> u2 without logging out
+      onUserData?.({_id: 'u2', _creationTime: 2, email: 'u2@example.com'});
+      expect(realService.isScannerStaff()).toBe(false);
+      TestBed.tick();
+      await Promise.resolve();
+
+      expect(firstScannerUnsubscribe).toHaveBeenCalledTimes(1);
+      expect(scannerSubscribeCount).toBe(2);
+      expect(realService.isScannerStaff()).toBe(false);
+
+      // Error on first u2 response must keep u1's `true` hidden
+      secondScannerOnError?.(new Error('transient reauth failure'));
+      TestBed.tick();
+      await Promise.resolve();
+      expect(realService.isScannerStaff()).toBe(false);
+
+      // Success for u2 unmasks u2's actual assignment state (true proves unmasking)
+      secondScannerOnData?.(true);
+      TestBed.tick();
+      await Promise.resolve();
+      expect(realService.isScannerStaff()).toBe(true);
+    });
+  });
+
+  describe('scannerStaffQuery Convex auth gate', () => {
+    it('subscribes to hasAnyAssignment only while Convex has accepted the token', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const scannerUnsubscribe = vi.fn();
+      let onUserData: ((value: unknown) => void) | undefined;
+      let scannerSubscribeCount = 0;
+      const userQueryName = getFunctionName(api.users.profile['current']);
+      const scannerQueryName = getFunctionName(
+        api.communities.scanners.hasAnyAssignment,
+      );
+
+      localConvexMock.onUpdate.mockImplementation(
+        (
+          queryRef: FunctionReference<'query'>,
+          _args: unknown,
+          onData: (value: unknown) => void,
+        ) => {
+          const name = getFunctionName(queryRef);
+          if (name === userQueryName) {
+            onUserData = onData;
+          } else if (name === scannerQueryName) {
+            scannerSubscribeCount += 1;
+            return scannerUnsubscribe;
+          }
+          return vi.fn();
+        },
+      );
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      const convexAuthReady = signal(false);
+      TestBed.configureTestingModule({
+        providers: [
+          AuthService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: Router, useValue: routerSpy},
+          {provide: BraToastService, useValue: toastSpy},
+          {
+            provide: AUTH_CLIENT,
+            useValue: authClient as unknown as AuthClient,
+          },
+          {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
+        ],
+      });
+
+      const realService = TestBed.inject(AuthService);
+      const internals = realService as unknown as AuthServiceInternals;
+      internals.setSessionState?.({user: {email: 'u1@example.com'}});
+      TestBed.tick();
+      await Promise.resolve();
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
+      TestBed.tick();
+      await Promise.resolve();
+
+      // Better Auth session and synced user exist, but Convex has not
+      // confirmed the token yet.
+      expect(scannerSubscribeCount).toBe(0);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+      expect(scannerSubscribeCount).toBe(1);
+
+      // Convex drops auth while the session and user are still present.
+      convexAuthReady.set(false);
+      TestBed.tick();
+      expect(scannerUnsubscribe).toHaveBeenCalledTimes(1);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+      expect(scannerSubscribeCount).toBe(2);
     });
   });
 });

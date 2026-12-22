@@ -1,9 +1,12 @@
 {
   "$schema": "./backend/node_modules/convex/schemas/convex.schema.json",
   "functions": "backend/convex/",
+  "node": {
+    "nodeVersion": "26"
+  },
   "aiFiles": {
     "skills": {
-      "agents": ["claude-code", "codex", "droid", "kilo", "opencode"]
+      "agents": []
     }
   },
   "codegen": {

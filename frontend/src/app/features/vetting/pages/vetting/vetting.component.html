@@ -341,7 +341,9 @@
                 <legend
                   class="mb-2 block text-sm tracking-widest text-foreground uppercase"
                 >
-                  {{ q.label }}
+                  <span data-testid="vetting-question-label">{{
+                    q.label
+                  }}</span>
                   @if (q.required) {
                     <span class="ml-1 text-destructive-text" aria-hidden="true"
                       >*</span
@@ -364,20 +366,14 @@
                       class="resize-none border-border bg-input text-foreground placeholder:text-muted-foreground"
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       [attr.maxlength]="MAX_ANSWER_STRING_LENGTH"
                     ></textarea>
                   } @else if (q.type === 'boolean') {
                     <fieldset
                       role="group"
                       [attr.aria-required]="q.required"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(field, false)
-                          ? q.id +
-                            '-required-error ' +
-                            q.id +
-                            '-minlength-error'
-                          : null
-                      "
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       class="m-0 border-none p-0"
                     >
                       <legend class="sr-only">{{ q.label }}</legend>
@@ -438,14 +434,7 @@
                       "
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
-                      [attr.aria-describedby]="
-                        isFieldInvalid(field, false)
-                          ? q.id +
-                            '-required-error ' +
-                            q.id +
-                            '-minlength-error'
-                          : null
-                      "
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                     >
                       <option value="">Select an option</option>
                       @for (opt of q.options; track opt) {
@@ -467,12 +456,7 @@
                             (change)="onCheckboxChange(q.id, opt, $event)"
                             class="h-5 w-5 rounded border-border bg-input text-primary focus:ring-primary/50"
                             [attr.aria-describedby]="
-                              isFieldInvalid(field, false)
-                                ? q.id +
-                                  '-required-error ' +
-                                  q.id +
-                                  '-minlength-error'
-                                : null
+                              describedByIds(q.id, field)
                             "
                           />
                           <span
@@ -496,6 +480,7 @@
                       [placeholder]="q.placeholder || ''"
                       [attr.aria-label]="q.label"
                       [attr.aria-required]="q.required"
+                      [attr.aria-describedby]="describedByIds(q.id, field)"
                       [attr.maxlength]="MAX_ANSWER_STRING_LENGTH"
                     />
                   }
@@ -539,46 +524,60 @@
                     or fewer
                   </p>
                 }
+                @if (serverFieldErrors()[q.id]; as serverError) {
+                  <p
+                    class="pt-1 text-xs text-destructive-text uppercase"
+                    [id]="q.id + '-server-error'"
+                  >
+                    {{ serverError }}
+                  </p>
+                }
               </fieldset>
             }
           }
 
           <!-- Conduct -->
-          @if (vettingForm() && hasCodeOfConduct()) {
+          @if (vettingForm() && codeOfConduct(); as conduct) {
             @let conductField = getField('conduct');
             @if (conductField) {
               <div class="space-y-2" data-testid="conduct-agreement">
-                <label class="flex cursor-pointer items-start gap-3">
+                <div class="flex items-start gap-3">
                   <input
                     type="checkbox"
+                    [id]="conductId"
+                    [attr.aria-labelledby]="conductId + '-label'"
                     data-testid="conduct-checkbox"
                     [formField]="asBoolField(conductField)!"
                     [attr.aria-describedby]="
                       isFieldInvalid(conductField, false)
-                        ? 'conduct-error'
+                        ? conductId + '-error'
                         : null
                     "
                     class="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded border-border bg-muted accent-primary"
                   />
                   <span
+                    id="{{ conductId }}-label"
                     class="block font-sans text-sm leading-tight text-foreground select-none md:text-base"
                   >
-                    I agree to the
-                    <button
-                      type="button"
-                      data-testid="code-of-conduct-button"
-                      class="cursor-pointer text-primary underline hover:text-primary/80"
-                      (click)="showCodeOfConduct(); $event.stopPropagation()"
+                    <label [for]="conductId" class="cursor-pointer"
+                      >I agree to the</label
                     >
-                      Code of Conduct
-                    </button>
-                    and understand consent is mandatory and zero-tolerance.
+                    &ngsp;
+                    <bra-code-of-conduct-link
+                      inline
+                      [codeOfConduct]="conduct"
+                    />
+                    &ngsp;
+                    <label [for]="conductId" class="cursor-pointer">
+                      and understand consent is mandatory and zero-tolerance.
+                    </label>
                   </span>
-                </label>
+                </div>
                 @if (isFieldInvalid(conductField, false)) {
                   <p
                     class="mt-2 ml-8 text-xs text-destructive-text uppercase"
-                    id="conduct-error"
+                    id="{{ conductId }}-error"
+                    data-testid="conduct-error"
                   >
                     You must agree to continue
                   </p>

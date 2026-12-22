@@ -96,9 +96,16 @@ describe('TicketsComponent', () => {
         _id: 'E1',
         _creationTime: Date.now(),
         title: 'Test Event',
-        date: '2026-06-01',
+        date: '2099-06-01',
         resaleEnabled: true,
         resaleFeePct: 4.2,
+        ticketTiers: [
+          {
+            id: 'regular',
+            name: 'Regular',
+            pricing: {kind: 'fixed', priceCents: 2500},
+          },
+        ],
       },
       resaleSellerSettlement: {
         sellerPaidAmount: 2500,
@@ -118,7 +125,6 @@ describe('TicketsComponent', () => {
     authSettledSignal.set(true);
     availabilityByKey = {};
     resaleListingsByKey = {};
-    vi.clearAllMocks();
     browserPlatformMock.writeClipboardText.mockResolvedValue(undefined);
     paymentServiceMock.getMyTicketPdf.mockResolvedValue(
       'data:application/pdf;base64,abc123',
@@ -162,20 +168,11 @@ describe('TicketsComponent', () => {
 
     fixture = TestBed.createComponent(TicketsComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ZardTicketsHarness,
     );
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should consume tickets from the service resource', () => {
-    expect(component.tickets()).toEqual([]);
-    expect(component.isLoading()).toBe(false);
   });
 
   it('should show empty state when no tickets are found', async () => {
@@ -188,7 +185,7 @@ describe('TicketsComponent', () => {
     // started (isLoading false, zero tickets) but auth has not settled.
     // Flashing "No tickets found" here would mislead a signed-in buyer.
     authSettledSignal.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.hasEmptyState()).toBe(false);
     expect(await harness.hasLoadingSkeletons()).toBe(true);
@@ -199,7 +196,7 @@ describe('TicketsComponent', () => {
       makeTicket({_id: 'T1'}),
       makeTicket({_id: 'T2', eventId: 'E2'}),
     ]);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getTicketCount()).toBe(2);
     expect(await harness.hasEmptyState()).toBe(false);
@@ -211,7 +208,6 @@ describe('TicketsComponent', () => {
       makeTicket({_id: 'T2', eventId: 'E1'}),
       makeTicket({_id: 'T3', eventId: 'E2'}),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const call: unknown[] | undefined =
@@ -251,7 +247,6 @@ describe('TicketsComponent', () => {
 
   it('should trigger ticket PDF download and show visible feedback', async () => {
     ticketsValue.set([makeTicket({_id: 'T1'})]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const card = await harness.getTicketCard(0);
@@ -277,9 +272,7 @@ describe('TicketsComponent', () => {
       };
 
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
     });
 
     it('should show List for Resale button when resale is enabled', async () => {
@@ -295,7 +288,7 @@ describe('TicketsComponent', () => {
     it('should open a confirmation flow before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.hasResaleConfirmationPanel()).toBe(true);
       await card.waitForConfirmResaleListingFocus();
@@ -306,7 +299,7 @@ describe('TicketsComponent', () => {
     it('should disclose seller payout math before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const disclosure = await card.getResaleSellerDisclosureText();
       expect(disclosure).toContain('Original ticket price');
@@ -321,13 +314,11 @@ describe('TicketsComponent', () => {
 
     it('should block resale confirmation when payout math is unavailable', async () => {
       ticketsValue.set([makeTicket({resaleSellerSettlement: undefined})]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.getResaleSellerDisclosureText()).toBeNull();
       const unavailableText =
@@ -342,48 +333,38 @@ describe('TicketsComponent', () => {
     it('should close the confirmation flow without listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickCancelResaleFlow();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await card.hasResaleConfirmationPanel()).toBe(false);
       expect(resaleServiceMock.listTicketForResale).not.toHaveBeenCalled();
     });
 
-    it('should call resaleService.listTicketForResale after confirmation', async () => {
+    it('should call resaleService.listTicketForResale after confirmation without manual refresh', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
 
       expect(resaleServiceMock.listTicketForResale).toHaveBeenCalledWith('T1');
+      expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
     });
 
     it('should show listed state immediately after successful confirmation', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await card.getStatusBadgeText()).toBe('LISTED');
       expect(await card.hasListForResaleButton()).toBe(false);
       expect(await card.hasCancelListingButton()).toBe(true);
-    });
-
-    it('should rely on realtime query updates instead of manual refresh', async () => {
-      const card = await harness.getTicketCard(0);
-      await card.clickListForResale();
-      fixture.detectChanges();
-
-      await card.clickConfirmResaleListing();
-      await fixture.whenStable();
-      expect(paymentServiceMock.triggerRefresh).not.toHaveBeenCalled();
     });
 
     it('should disable other resale entry buttons while a listing is in flight', async () => {
@@ -402,27 +383,83 @@ describe('TicketsComponent', () => {
             _id: 'E2',
             _creationTime: Date.now(),
             title: 'Second Event',
-            date: '2026-06-02',
+            date: '2099-06-02',
             resaleEnabled: true,
           },
         }),
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const firstCard = await harness.getTicketCard(0);
       const secondCard = await harness.getTicketCard(1);
       await firstCard.clickListForResale();
-      fixture.detectChanges();
+      await fixture.whenStable();
       await firstCard.clickConfirmResaleListing();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await secondCard.isListForResaleDisabled()).toBe(true);
 
       resolveListing('listing-1');
       await fixture.whenStable();
-      fixture.detectChanges();
+    });
+  });
+
+  describe('tier name', () => {
+    function eventWithTiers(
+      ticketTiers: {id: string; name: string}[],
+    ): Record<string, unknown> {
+      return {
+        _id: 'E1',
+        _creationTime: Date.now(),
+        title: 'Test Event',
+        date: '2026-06-01',
+        resaleEnabled: false,
+        ticketTiers: ticketTiers.map((tier) => ({
+          ...tier,
+          pricing: {kind: 'fixed', priceCents: 1000},
+        })),
+      };
+    }
+
+    it("shows the organizer's name for the ticket's tier", async () => {
+      ticketsValue.set([
+        makeTicket({
+          tier: 'tier_8f3a2c1d9e7b',
+          resolvedEvent: eventWithTiers([
+            {id: 'tier_1a2b3c4d5e6f', name: 'Early bird'},
+            {id: 'tier_8f3a2c1d9e7b', name: 'Late night'},
+          ]),
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('Late night');
+    });
+
+    it('shows a tier name that already says admission once', async () => {
+      ticketsValue.set([
+        makeTicket({
+          tier: 'tier_1a2b3c4d5e6f',
+          resolvedEvent: eventWithTiers([
+            {id: 'tier_1a2b3c4d5e6f', name: 'General Admission'},
+          ]),
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('General Admission');
+    });
+
+    it('falls back to a generic name when the tier cannot be resolved', async () => {
+      ticketsValue.set([
+        makeTicket({tier: 'tier_unknown', resolvedEvent: null}),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.getTierText()).toBe('Ticket');
     });
   });
 
@@ -434,26 +471,65 @@ describe('TicketsComponent', () => {
             _id: 'E1',
             _creationTime: Date.now(),
             title: 'Test Event',
-            date: '2026-06-01',
+            date: '2099-06-01',
             resaleEnabled: false,
           },
         }),
       ]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
     });
   });
 
+  describe('resale - event already over', () => {
+    it('should not offer listing once the event has ended', async () => {
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: '2020-06-01T20:00:00.000Z',
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(false);
+    });
+
+    it('should keep offering listing while a multi-day event is still running', async () => {
+      const inOneHour = new Date(Date.now() + 3_600_000).toISOString();
+      const startedYesterday = new Date(Date.now() - 86_400_000).toISOString();
+      ticketsValue.set([
+        makeTicket({
+          resolvedEvent: {
+            _id: 'E1',
+            _creationTime: Date.now(),
+            title: 'Test Event',
+            date: startedYesterday,
+            endDate: inOneHour,
+            resaleEnabled: true,
+            resaleFeePct: 4.2,
+          },
+        }),
+      ]);
+      await fixture.whenStable();
+
+      const card = await harness.getTicketCard(0);
+      expect(await card.hasListForResaleButton()).toBe(true);
+    });
+  });
+
   describe('resale - non-valid tickets', () => {
     it('should not show List for Resale for used tickets', async () => {
       ticketsValue.set([makeTicket({status: 'used'})]);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const card = await harness.getTicketCard(0);
       expect(await card.hasListForResaleButton()).toBe(false);
@@ -463,7 +539,7 @@ describe('TicketsComponent', () => {
   describe('error state', () => {
     it('should show error state when tickets query errors', async () => {
       ticketsError.set(new Error('Network failure'));
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.hasErrorState()).toBe(true);
       expect(await harness.hasEmptyState()).toBe(false);
@@ -472,17 +548,9 @@ describe('TicketsComponent', () => {
 
     it('should not show error state when there is no error', async () => {
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.hasErrorState()).toBe(false);
-    });
-
-    it('should return empty tickets array and set hasLoadError when in error state', () => {
-      ticketsError.set(new Error('Server error'));
-      fixture.detectChanges();
-
-      expect(component.tickets()).toEqual([]);
-      expect(component.hasLoadError()).toBe(true);
     });
 
     it('should set hasLoadError when an availability chunk subscription errors', async () => {
@@ -511,10 +579,9 @@ describe('TicketsComponent', () => {
       convexClientMock.client.onUpdate = convexClientMock.onUpdate;
 
       ticketsValue.set([makeTicket()]);
-      fixture.detectChanges();
       await fixture.whenStable();
       await Promise.resolve();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(component.hasLoadError()).toBe(true);
       expect(await harness.hasErrorState()).toBe(true);

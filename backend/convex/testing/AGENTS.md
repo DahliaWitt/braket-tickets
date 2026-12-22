@@ -1,13 +1,5 @@
 # Convex Testing — Agent Instructions
 
-## Before Writing Tests
-
-Load these skills first:
-
-- `.agents/skills/convex-best-practices/SKILL.md`
-- `.agents/skills/convex-functions/SKILL.md`
-- `.agents/skills/convex-security-check/SKILL.md`
-
 ## The Single Source of Truth Principle
 
 Production mutations are the API. Tests must exercise the real API.
@@ -56,7 +48,10 @@ const asAlice = t.withIdentity({subject: userId});
 const eventId = await asAlice.mutation(api.events.management.create, {
   title: 'Test Event',
   date: '2030-06-01T00:00:00.000Z',
-  price: 1000,
+  ticketTiers: [{name: 'Regular', pricing: {kind: 'fixed', priceCents: 1000}}],
+  totalTickets: 100,
+  status: 'draft',
+  visibility: 'private',
   organizerId,
 });
 ```

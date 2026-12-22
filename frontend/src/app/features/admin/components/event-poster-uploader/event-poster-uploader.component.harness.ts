@@ -18,12 +18,33 @@ export class EventPosterUploaderHarness extends ComponentHarness {
     '[data-testid="poster-clear-btn"]',
   );
   private getFileInput = this.locatorFor('[data-testid="poster-file-input"]');
+  private getControlsLabelEl = this.locatorFor(
+    '[data-testid="poster-controls-label"]',
+  );
   private getProgressOverlay = this.locatorForOptional(
     '[data-testid="upload-progress-overlay"]',
   );
   private getDragOverOverlay = this.locatorForOptional(
     '[data-testid="drag-over-overlay"]',
   );
+
+  private getFileNameEl = this.locatorForOptional(
+    '[data-testid="poster-file-name"]',
+  );
+  private getCompactControls = this.locatorForOptional(
+    '[data-testid="poster-compact-controls"]',
+  );
+
+  /** Picked file name; the default layout reads "no file selected" when none. Null when not shown. */
+  async getFileName(): Promise<string | null> {
+    const el = await this.getFileNameEl();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** True when the uploader renders its compact (side column) layout. */
+  async isCompact(): Promise<boolean> {
+    return (await this.getCompactControls()) !== null;
+  }
 
   async hasPreviewImage(): Promise<boolean> {
     return (await this.getPreviewImage()) !== null;
@@ -36,6 +57,11 @@ export class EventPosterUploaderHarness extends ComponentHarness {
   async getCurrentImageLoading(): Promise<string | null> {
     const image = await this.getCurrentImage();
     return image ? image.getAttribute('loading') : null;
+  }
+
+  /** The heading above the upload controls ("Add Flyer" / "Replace Flyer"). */
+  async getControlsLabel(): Promise<string> {
+    return (await (await this.getControlsLabelEl()).text()).trim();
   }
 
   /** True when the upload zone is showing the empty / no-poster state. */

@@ -1,11 +1,30 @@
-import {describe, it, expect, vi, afterEach} from 'vitest';
+import {describe, it, expect, vi, afterEach, beforeEach} from 'vitest';
 import {APIError} from 'better-auth/api';
-import {convexTest} from '../setup.testing';
+
+const adapterFindOneMock = vi.hoisted(() => vi.fn());
+
+vi.mock('../lib/better_auth_adapter', async () => {
+  const actual = await vi.importActual<
+    typeof import('../lib/better_auth_adapter')
+  >('../lib/better_auth_adapter');
+
+  return {
+    ...actual,
+    adapterFindOne: adapterFindOneMock,
+  };
+});
+
+import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {authComponent} from '../lib/better_auth';
 
 describe('Email Change (Better Auth)', () => {
+  beforeEach(() => {
+    adapterFindOneMock.mockReset();
+    adapterFindOneMock.mockResolvedValue(null);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -293,7 +312,7 @@ describe('Email Change (Better Auth)', () => {
           _creationTime: Date.now(),
           email: 'new-email@example.com',
           emailVerified: true,
-          name: '<b>Profile Sync User</b>',
+          name: '  Profile Sync User  ',
           image: 'https://example.com/new.png',
         },
       } as never);
@@ -395,6 +414,43 @@ describe('Email Change (Better Auth)', () => {
 
   it('rejects duplicate target email case-insensitively before calling Better Auth', async () => {
     const t = convexTest();
+    const getAuthSpy = vi.spyOn(authComponent, 'getAuth');
+
+    try {
+      const requesterId = (await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
+          name: 'Requester',
+          email: 'requester@example.com',
+        },
+      )) as Id<'users'>;
+
+      await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Existing',
+        email: 'alreadyowned@example.com',
+      });
+
+      const asUser = t.withIdentity({
+        subject: requesterId,
+        email: 'requester@example.com',
+        name: 'Requester',
+      });
+
+      const result = await asUser.mutation(api.auth.public.requestEmailChange, {
+        newEmail: 'AlreadyOwned@Example.com',
+        callbackURL: 'http://localhost:4200/confirm/email-change',
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.message).toBe('Email address already in use');
+      expect(getAuthSpy).not.toHaveBeenCalled();
+    } finally {
+      getAuthSpy.mockRestore();
+    }
+  });
+
+  it('rejects an email already owned by an unverified Better Auth user without sticking pendingEmail', async () => {
+    const t = convexTest();
 
     const requesterId = (await t.mutation(
       api.testing.users.createUserDirectly,
@@ -404,9 +460,15 @@ describe('Email Change (Better Auth)', () => {
       },
     )) as Id<'users'>;
 
-    await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Existing',
-      email: 'Taken@Example.com',
+    adapterFindOneMock.mockResolvedValueOnce({
+      _id: 'ba-unverified-owner',
+      email: 'unverified-owner@example.com',
+      emailVerified: false,
+    });
+    const changeEmailMock = vi.fn();
+    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+      auth: {api: {changeEmail: changeEmailMock}} as never,
+      headers: new Headers(),
     });
 
     const asUser = t.withIdentity({
@@ -416,12 +478,77 @@ describe('Email Change (Better Auth)', () => {
     });
 
     const result = await asUser.mutation(api.auth.public.requestEmailChange, {
-      newEmail: 'taken@example.com',
+      newEmail: 'Unverified-Owner@Example.com',
       callbackURL: 'http://localhost:4200/confirm/email-change',
     });
 
-    expect(result.success).toBe(false);
-    expect(result.message).toBe('Email address already in use');
+    expect(result).toEqual({
+      success: false,
+      message: 'Email address already in use',
+    });
+    expect(changeEmailMock).not.toHaveBeenCalled();
+
+    const appUser = await t.run(async (ctx) => await ctx.db.get(requesterId));
+    expect(appUser?.pendingEmail).toBeUndefined();
+  });
+
+  it('rejects email change before setting pendingEmail when critical email delivery is unconfigured', async () => {
+    const envKeys = [
+      'IS_TEST',
+      'CONVEX_CLOUD_URL',
+      'RESEND_API_KEY',
+      'EMAIL_FROM',
+      'SMTP_FROM',
+      'SMTP_USER',
+      'SMTP_PASS',
+    ] as const;
+    const env = snapshotEnv(envKeys);
+    try {
+      const t = convexTest();
+      const requesterId = (await t.mutation(
+        api.testing.users.createUserDirectly,
+        {
+          name: 'Requester',
+          email: 'requester@example.com',
+        },
+      )) as Id<'users'>;
+
+      const changeEmailMock = vi.fn();
+      vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+        auth: {api: {changeEmail: changeEmailMock}} as never,
+        headers: new Headers(),
+      });
+
+      const asUser = t.withIdentity({
+        subject: requesterId,
+        email: 'requester@example.com',
+        name: 'Requester',
+      });
+
+      delete process.env['IS_TEST'];
+      delete process.env['CONVEX_CLOUD_URL'];
+      delete process.env['RESEND_API_KEY'];
+      delete process.env['EMAIL_FROM'];
+      delete process.env['SMTP_FROM'];
+      delete process.env['SMTP_USER'];
+      delete process.env['SMTP_PASS'];
+
+      const result = await asUser.mutation(api.auth.public.requestEmailChange, {
+        newEmail: 'fresh@example.com',
+        callbackURL: 'http://localhost:4200/confirm/email-change',
+      });
+
+      expect(result).toEqual({
+        success: false,
+        message: 'Email change is currently unavailable',
+      });
+      expect(changeEmailMock).not.toHaveBeenCalled();
+
+      const appUser = await t.run(async (ctx) => await ctx.db.get(requesterId));
+      expect(appUser?.pendingEmail).toBeUndefined();
+    } finally {
+      restoreEnv(envKeys, env);
+    }
   });
 
   it('blocks trigger sync when old email matches multiple app users', async () => {

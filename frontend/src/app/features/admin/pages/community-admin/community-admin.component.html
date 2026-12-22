@@ -26,10 +26,29 @@
 
     <!-- Community identity: logo + name + status -->
     <div class="flex min-w-0 items-center gap-5">
-      @if (unresolvedCommunitySlug()) {
+      @if (showLoading()) {
+        <div class="flex items-center gap-4">
+          <z-skeleton class="h-10 w-48 rounded sm:h-12 sm:w-64" />
+          <z-skeleton class="h-5 w-20 rounded" />
+        </div>
+      } @else if (hasLoadError()) {
         <div class="flex min-w-0 items-center gap-4">
           <h1
             class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+          >
+            Unable to load
+          </h1>
+          <bra-status-badge
+            status="destructive"
+            class="shrink-0"
+            data-testid="community-status-badge"
+            >error</bra-status-badge
+          >
+        </div>
+      } @else if (unresolvedCommunitySlug()) {
+        <div class="flex min-w-0 items-center gap-4">
+          <h1
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             Community not found
           </h1>
@@ -42,22 +61,17 @@
         </div>
       } @else if (communityName(); as name) {
         @if (communityLogo(); as logo) {
-          <div
-            class="relative size-16 shrink-0 overflow-hidden rounded-lg border border-border/50"
-          >
-            <img
-              [src]="logo"
-              [alt]="name + ' logo'"
-              loading="lazy"
-              decoding="async"
-              class="absolute inset-0 h-full w-full object-cover"
-              data-testid="community-logo"
-            />
-          </div>
+          <bra-community-avatar
+            [name]="name"
+            [logoUrl]="logo"
+            size="2xl"
+            shape="rounded-lg"
+            class="border-border/50 has-[img]:border"
+          />
         }
         <div class="flex min-w-0 items-center gap-4">
           <h1
-            class="min-w-0 truncate font-display text-3xl font-bold tracking-tight text-foreground uppercase sm:text-4xl lg:text-5xl"
+            class="min-w-0 font-display text-2xl font-bold tracking-tight break-words text-foreground uppercase sm:text-4xl lg:text-5xl"
           >
             {{ name }}
           </h1>
@@ -89,14 +103,14 @@
 
   <!-- CREATE LINK button moved inline with info alert inside the magic-links tab -->
 
-  @if (communityCtx.isLoading()) {
+  @if (showLoading()) {
     <!-- Loading State -->
     <div
       data-testid="loading-state"
       class="mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3"
     >
       @for (i of [1, 2, 3]; track i) {
-        <div class="rounded-xl border border-border bg-card/80 p-6">
+        <div class="rounded-lg border border-border bg-card/80 p-6">
           <z-skeleton class="mb-3 h-3 w-20" />
           <z-skeleton class="h-8 w-16" />
         </div>
@@ -104,7 +118,7 @@
     </div>
     <div class="space-y-4">
       @for (i of [1, 2, 3]; track i) {
-        <div class="space-y-3 rounded-xl border border-border bg-card/80 p-6">
+        <div class="space-y-3 rounded-lg border border-border bg-card/80 p-6">
           <div class="flex items-center justify-between">
             <z-skeleton class="h-5 w-32" />
             <z-skeleton class="h-5 w-16" />
@@ -117,11 +131,42 @@
         </div>
       }
     </div>
+  } @else if (hasLoadError()) {
+    <!-- Failed to load managed communities or resolve ?community= -->
+    <div
+      data-testid="communities-load-error"
+      role="alert"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
+    >
+      <div
+        class="rounded-full border border-destructive/30 bg-destructive/10 p-4"
+      >
+        <z-icon zType="circle-alert" class="h-8 w-8 text-destructive-text" />
+      </div>
+      <p class="mono-label text-2xs text-destructive-text">
+        UNABLE TO LOAD COMMUNITIES
+      </p>
+      <p class="max-w-md text-center text-muted-foreground">
+        @if (communityCtx.authFailed()) {
+          We couldn't verify your session. Try again to reconnect.
+        } @else {
+          We couldn't load your communities right now.
+        }
+      </p>
+      <button
+        type="button"
+        z-button
+        data-testid="retry-community-load"
+        (click)="retryCommunityLoad()"
+      >
+        Try again
+      </button>
+    </div>
   } @else if (unresolvedCommunitySlug()) {
     <!-- Unresolved community slug error card -->
     <div
       data-testid="unresolved-community-error"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div
         class="rounded-full border border-destructive/30 bg-destructive/10 p-4"
@@ -133,8 +178,10 @@
       </p>
       <p class="max-w-md text-center text-muted-foreground">
         Could not find a community matching
-        <strong>{{ unresolvedCommunitySlug() }}</strong
-        >. Pick one from the list below to continue.
+        <strong>{{ unresolvedCommunitySlug() }}</strong>.
+        @if (communityCtx.communities().length > 0) {
+          Pick one from the list below to continue.
+        }
       </p>
       @if (communityCtx.communities().length > 0) {
         <div class="flex w-full max-w-xs flex-col gap-2">
@@ -147,7 +194,7 @@
               (click)="pickCommunity(communityId)"
               class="w-full"
             >
-              {{ communityCtx.resolvedNameFor(communityId) ?? communityId }}
+              {{ communityLabel(communityId) }}
             </button>
           }
         </div>
@@ -157,7 +204,7 @@
     <!-- No Community Assigned State -->
     <div
       data-testid="empty-state"
-      class="flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+      class="flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
     >
       <div class="rounded-full border border-border bg-muted/50 p-4">
         <z-icon zType="users" class="h-8 w-8 text-muted-foreground" />
@@ -204,9 +251,6 @@
           [organizerId]="communityCtx.selectedCommunityId() ?? undefined"
         />
       }
-      @case ('settings') {
-        <app-community-admin-settings />
-      }
       @case ('shared-vetting') {
         <app-shared-vetting-table
           [organizerId]="communityCtx.selectedCommunityId() ?? undefined"
@@ -220,7 +264,7 @@
             zType="info"
             zAppearance="soft"
             zTitle="What are magic links?"
-            class="flex-1 [&>z-icon]:mt-0 [&>z-icon]:self-center [&>z-icon_svg]:size-5"
+            class="flex-1 [&>z-icon]:mt-0 [&>z-icon]:size-5 [&>z-icon]:self-center"
             data-testid="magic-links-info"
           >
             <p class="mt-1 text-sm text-info-text">
@@ -232,11 +276,12 @@
           @if (!isLoading() && (links().length > 0 || pastLinksCount() > 0)) {
             <button
               type="button"
+              #createLinkButton
               data-testid="create-link-button"
               z-button
               zType="default"
               (click)="openCreateDialog()"
-              class="shrink-0 self-start md:self-center"
+              class="shrink-0 self-start font-mono text-2xs tracking-widest uppercase md:self-center"
             >
               <z-icon zType="plus" class="mr-2 h-4 w-4" />
               create link
@@ -247,7 +292,7 @@
           <!-- Magic Links Loading State -->
           <div class="ph-no-capture mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
             @for (i of [1, 2, 3]; track i) {
-              <div class="rounded-xl border border-border bg-card/80 p-6">
+              <div class="rounded-lg border border-border bg-card/80 p-6">
                 <z-skeleton class="mb-3 h-3 w-20" />
                 <z-skeleton class="h-8 w-16" />
               </div>
@@ -256,7 +301,7 @@
           <div class="ph-no-capture space-y-4">
             @for (i of [1, 2, 3]; track i) {
               <div
-                class="space-y-3 rounded-xl border border-border bg-card/80 p-6"
+                class="space-y-3 rounded-lg border border-border bg-card/80 p-6"
               >
                 <div class="flex items-center justify-between">
                   <z-skeleton class="h-5 w-32" />
@@ -273,7 +318,7 @@
         } @else if (links().length === 0 && pastLinksCount() === 0) {
           <!-- Empty State: both lists empty -->
           <div
-            class="ph-no-capture flex flex-col items-center justify-center gap-6 rounded-xl border border-border/50 bg-card/30 py-24"
+            class="ph-no-capture flex flex-col items-center justify-center gap-6 rounded-lg border border-border/50 bg-card/30 py-24"
             data-testid="magic-links-empty-state"
           >
             <div class="rounded-full border border-border bg-muted/50 p-4">
@@ -293,6 +338,7 @@
             </p>
             <button
               type="button"
+              #createLinkButton
               data-testid="empty-create-link-button"
               z-button
               zType="default"
@@ -312,6 +358,7 @@
               zSize="sm"
               data-testid="magic-links-filter-active"
               (click)="linksFilter.set('active')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Active
             </button>
@@ -322,6 +369,7 @@
               zSize="sm"
               data-testid="magic-links-filter-past"
               (click)="linksFilter.set('past')"
+              class="font-mono text-xs tracking-widest uppercase"
             >
               Past
               @if (pastLinksCount() > 0) {
@@ -348,7 +396,7 @@
             <div
               class="ph-no-capture mb-8 grid grid-cols-1 gap-6 sm:grid-cols-3"
             >
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   TOTAL LINKS
                 </p>
@@ -356,7 +404,7 @@
                   {{ totalLinks() }}
                 </p>
               </div>
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   TOTAL REDEMPTIONS
                 </p>
@@ -364,7 +412,7 @@
                   {{ totalRedemptions() }}
                 </p>
               </div>
-              <div class="rounded-xl border border-border/50 bg-card/80 p-6">
+              <div class="rounded-lg border border-border/50 bg-card/80 p-6">
                 <p class="mono-label mb-2 text-2xs text-muted-foreground">
                   ACTIVE LINKS
                 </p>
@@ -376,7 +424,7 @@
 
             <!-- Desktop Table View -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead
@@ -419,7 +467,7 @@
                       class="transition-colors hover:bg-muted/30"
                       data-testid="magic-link-active-row"
                     >
-                      <td class="max-w-0 p-5 align-middle">
+                      <td class="w-[40%] max-w-0 p-5 align-middle">
                         <span
                           class="block truncate font-display font-bold tracking-wide text-foreground"
                           data-testid="magic-link-label"
@@ -598,7 +646,7 @@
             <div class="ph-no-capture space-y-4 md:hidden">
               @for (link of links(); track link._id; let i = $index) {
                 <div
-                  class="space-y-4 rounded-xl border border-border/50 bg-card/80 p-5"
+                  class="space-y-4 rounded-lg border border-border/50 bg-card/80 p-5"
                 >
                   <!-- Card Header -->
                   <div class="flex items-start justify-between gap-3">
@@ -800,7 +848,7 @@
           } @else {
             <!-- Past Links Desktop Table -->
             <div
-              class="ph-no-capture hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+              class="ph-no-capture hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
             >
               <table class="w-full border-collapse text-left">
                 <thead
@@ -904,7 +952,7 @@
             <div class="ph-no-capture space-y-4 md:hidden">
               @for (link of pastLinks(); track link._id) {
                 <div
-                  class="space-y-3 rounded-xl border border-border/50 bg-muted/30 p-5"
+                  class="space-y-3 rounded-lg border border-border/50 bg-muted/30 p-5"
                   data-testid="magic-link-past-card"
                 >
                   <div class="flex items-start justify-between gap-3">
@@ -988,137 +1036,94 @@
           }
         }
 
-        <!-- Create Link Dialog (inline form) -->
-        @if (isCreateDialogOpen()) {
-          <div
-            class="fixed inset-0 z-50 flex items-center justify-center"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-link-title"
-            (keydown.escape)="closeCreateDialog()"
-          >
-            <!-- Backdrop: decorative click-to-dismiss surface. Keyboard
-                 dismissal is Escape on the dialog container, so this stays
-                 out of the tab order and hidden from assistive tech. -->
-            <div
-              class="absolute inset-0 bg-background/80 backdrop-blur-sm"
-              data-testid="create-link-backdrop"
-              aria-hidden="true"
-              (click)="closeCreateDialog()"
-            ></div>
-            <!-- Dialog Content -->
-            <div
-              class="ph-no-capture relative z-10 mx-4 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl"
-              cdkTrapFocus
-              [cdkTrapFocusAutoCapture]="true"
-            >
-              <button
-                type="button"
-                z-button
-                zType="ghost"
-                zSize="sm"
-                class="absolute top-2 right-2 text-muted-foreground"
-                (click)="closeCreateDialog()"
-                aria-label="Close dialog"
+        <ng-template #createLinkContent let-dialogRef="dialogRef">
+          <div class="space-y-4 p-1">
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-label"
               >
-                <z-icon zType="x" class="h-4 w-4" />
-              </button>
-
-              <p class="mono-label mb-1 text-2xs text-muted-foreground">
-                NEW MAGIC LINK
+                Label <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-label"
+                cdkFocusInitial
+                zInput
+                type="text"
+                placeholder="e.g., Instagram Bio, Flyer QR"
+                [(value)]="createFormLabel"
+                maxlength="100"
+              />
+            </div>
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-max"
+              >
+                Max Redemptions
+                <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-max"
+                zInput
+                type="number"
+                placeholder="Unlimited"
+                [(value)]="createFormMaxRedemptions"
+                min="1"
+                [attr.aria-description]="maxHint.textContent"
+              />
+              <p
+                #maxHint
+                class="mt-1.5 text-xs text-muted-foreground"
+                data-testid="max-redemptions-hint"
+              >
+                Leave empty for unlimited
               </p>
-              <h2
-                id="create-link-title"
-                class="mb-6 font-display text-xl font-bold tracking-tight text-foreground uppercase"
+            </div>
+            <div>
+              <label
+                class="mono-label mb-1.5 block text-2xs text-muted-foreground"
+                for="link-expires"
               >
-                Create Link
-              </h2>
-
-              <div class="space-y-4">
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-label"
-                  >
-                    Label <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-label"
-                    zInput
-                    type="text"
-                    placeholder="e.g., Instagram Bio, Flyer QR"
-                    [(value)]="createFormLabel"
-                    maxlength="100"
-                  />
-                </div>
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-max"
-                  >
-                    Max Redemptions
-                    <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-max"
-                    zInput
-                    type="number"
-                    placeholder="Unlimited"
-                    [(value)]="createFormMaxRedemptions"
-                    min="1"
-                    aria-describedby="link-max-hint"
-                  />
-                  <p
-                    id="link-max-hint"
-                    class="mt-1.5 text-xs text-muted-foreground"
-                    data-testid="max-redemptions-hint"
-                  >
-                    Leave empty for unlimited
-                  </p>
-                </div>
-                <div>
-                  <label
-                    class="mono-label mb-1.5 block text-2xs text-muted-foreground"
-                    for="link-expires"
-                  >
-                    Expires
-                    <span class="text-muted-foreground">(optional)</span>
-                  </label>
-                  <input
-                    id="link-expires"
-                    zInput
-                    type="datetime-local"
-                    [(value)]="createFormExpires"
-                  />
-                </div>
-              </div>
-
-              <div class="mt-6 flex gap-3">
-                <button
-                  type="button"
-                  z-button
-                  zType="outline"
-                  class="flex-1"
-                  (click)="closeCreateDialog()"
-                >
-                  cancel
-                </button>
-                <button
-                  type="button"
-                  z-button
-                  zType="default"
-                  class="flex-1"
-                  [zLoading]="isCreating()"
-                  [zDisabled]="isCreating()"
-                  (click)="createLink()"
-                >
-                  create
-                </button>
-              </div>
+                Expires
+                <span class="text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                id="link-expires"
+                zInput
+                type="datetime-local"
+                [(value)]="createFormExpires"
+              />
             </div>
           </div>
-        }
+
+          <div class="flex gap-3 p-1">
+            <button
+              type="button"
+              z-button
+              zType="outline"
+              class="flex-1"
+              (click)="dialogRef.close()"
+            >
+              cancel
+            </button>
+            <button
+              type="button"
+              z-button
+              zType="default"
+              class="flex-1"
+              [zLoading]="isCreating()"
+              [zDisabled]="isCreating()"
+              (click)="createLink(dialogRef)"
+            >
+              create
+            </button>
+          </div>
+        </ng-template>
       }
     }
+  }
+  @for (view of settingsViews(); track view) {
+    <app-community-admin-settings [suspended]="settingsSuspended()" />
   }
 </app-dashboard-shell>

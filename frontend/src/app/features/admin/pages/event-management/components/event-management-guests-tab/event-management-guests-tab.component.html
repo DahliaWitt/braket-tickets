@@ -1,6 +1,10 @@
 <div class="ph-no-capture space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-y-2">
-    <h2 class="font-display text-xl text-foreground">guest list</h2>
+    <h2
+      class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+    >
+      guest list
+    </h2>
     <div class="flex flex-wrap items-center gap-3">
       <span
         class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -33,7 +37,7 @@
         [class.text-primary]="pendingSendGuests().length > 0"
         [class.hover:bg-primary/10]="pendingSendGuests().length > 0"
         [class.border-border]="pendingSendGuests().length === 0"
-        [class.text-muted-foreground/60]="pendingSendGuests().length === 0"
+        [class.text-muted-foreground]="pendingSendGuests().length === 0"
         [attr.aria-label]="
           'Send tickets to all ' + pendingSendGuests().length + ' unsent guests'
         "
@@ -92,6 +96,11 @@
       } @placeholder {
         <div class="p-6 text-center font-mono text-sm text-muted-foreground">
           loading importer…
+        </div>
+      } @error {
+        <div class="p-6 text-center font-mono text-sm text-muted-foreground">
+          importer failed to load — refresh to try again
+          <app-defer-load-failure block="guest-importer" />
         </div>
       }
     </div>
@@ -207,7 +216,7 @@
                   [attr.aria-label]="
                     'Send ticket to ' + guestActionLabel(guest)
                   "
-                  [class.text-muted-foreground/60]="!guest.email"
+                  [class.text-muted-foreground]="!guest.email"
                   [class.text-primary]="guest.email"
                   [class.hover:bg-primary/10]="guest.email"
                   [attr.title]="
@@ -331,7 +340,7 @@
                 data-testid="send-guest-ticket"
                 [attr.aria-label]="'Send ticket to ' + guestActionLabel(guest)"
                 class="flex-1"
-                [class.text-muted-foreground/60]="!guest.email"
+                [class.text-muted-foreground]="!guest.email"
                 [class.border-border]="!guest.email"
                 [class.text-primary]="guest.email"
                 [class.border-primary/30]="guest.email"

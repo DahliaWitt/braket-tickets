@@ -1,17 +1,13 @@
-import { type HarnessLoader } from '@angular/cdk/testing';
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
-import { vi } from 'vitest';
-import { BraDropdownMenuItemComponent } from './dropdown-item.component';
-import { DropdownItemHarness } from './dropdown-item.component.harness';
-import { BraDropdownService } from './dropdown.service';
+import {type HarnessLoader} from '@angular/cdk/testing';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
+import {vi} from 'vitest';
+import {BraDropdownMenuItemComponent} from './dropdown-item.component';
+import {DropdownItemHarness} from './dropdown-item.component.harness';
+import {BraDropdownService} from './dropdown.service';
+import {provideBra} from '@ui/core/provider/provide-bra';
 
 class DropdownServiceStub {
   readonly close = vi.fn();
@@ -20,7 +16,11 @@ class DropdownServiceStub {
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <bra-dropdown-menu-item [disabled]="disabled()" [inset]="inset()" [variant]="variant()">
+    <bra-dropdown-menu-item
+      [disabled]="disabled()"
+      [inset]="inset()"
+      [variant]="variant()"
+    >
       Item label
     </bra-dropdown-menu-item>
   `,
@@ -30,6 +30,23 @@ class TestHostComponent {
   readonly disabled = signal(false);
   readonly inset = signal(false);
   readonly variant = signal<'default' | 'destructive'>('default');
+}
+
+// The item's own (click) removes it, the way a menu entry that changes the
+// state controlling its @if block would.
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (visible()) {
+      <bra-dropdown-menu-item (click)="visible.set(false)">
+        Remove me
+      </bra-dropdown-menu-item>
+    }
+  `,
+  imports: [BraDropdownMenuItemComponent],
+})
+class SelfRemovingItemHostComponent {
+  readonly visible = signal(true);
 }
 
 describe('BraDropdownMenuItemComponent', () => {
@@ -45,16 +62,18 @@ describe('BraDropdownMenuItemComponent', () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
-        { provide: BraDropdownService, useValue: dropdownService },
+        // Registers the click.prevent-with-stop event the item listens for.
+        provideBra(),
+        {provide: BraDropdownService, useValue: dropdownService},
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
-    itemComponent = fixture.debugElement.query(By.directive(BraDropdownMenuItemComponent))
-      .componentInstance as BraDropdownMenuItemComponent;
+    await fixture.whenStable();
+    itemComponent = fixture.debugElement.query(
+      By.directive(BraDropdownMenuItemComponent),
+    ).componentInstance as BraDropdownMenuItemComponent;
 
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
@@ -68,7 +87,7 @@ describe('BraDropdownMenuItemComponent', () => {
     component.disabled.set(true);
     component.inset.set(true);
     component.variant.set('destructive');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const item = await loader.getHarness(DropdownItemHarness);
 
@@ -91,6 +110,7 @@ describe('BraDropdownMenuItemComponent', () => {
 
   it('should not close dropdown on click when disabled', async () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     component.disabled.set(true);
     fixture.detectChanges();
     itemComponent.onClick();
@@ -99,9 +119,24 @@ describe('BraDropdownMenuItemComponent', () => {
     expect(dropdownService.close).not.toHaveBeenCalled();
   });
 
+  it('should still close the dropdown when the click removes the item', async () => {
+    const hostFixture = TestBed.createComponent(SelfRemovingItemHostComponent);
+    await hostFixture.whenStable();
+    const item =
+      await TestbedHarnessEnvironment.loader(hostFixture).getHarness(
+        DropdownItemHarness,
+      );
+
+    await item.click();
+    await hostFixture.whenStable();
+
+    expect(hostFixture.componentInstance.visible()).toBe(false);
+    expect(dropdownService.close).toHaveBeenCalledTimes(1);
+  });
+
   describe('tabindex', () => {
     it('should always have tabindex="-1" so menu items are never in the Tab order', async () => {
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const item = await loader.getHarness(DropdownItemHarness);
       expect(await item.getAttribute('tabindex')).toBe('-1');

@@ -46,7 +46,7 @@ describe('ThemeToggleComponent', () => {
 
     fixture = TestBed.createComponent(ThemeToggleComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   describe('Primary Button', () => {
@@ -60,7 +60,7 @@ describe('ThemeToggleComponent', () => {
 
     it('aria-label is accurate for effective theme mode — dark mode shows "Switch to light theme"', async () => {
       darkMode.theme.set(EDarkModes.DARK);
-      fixture.detectChanges();
+      await fixture.whenStable();
       const loader = TestbedHarnessEnvironment.loader(fixture);
       const harness = await loader.getHarness(ThemeToggleButtonHarness);
       expect(await harness.getPrimaryAriaLabel()).toBe('Switch to light theme');
@@ -68,7 +68,7 @@ describe('ThemeToggleComponent', () => {
 
     it('aria-label is accurate for effective theme mode — light mode shows "Switch to dark theme"', async () => {
       darkMode.theme.set(EDarkModes.LIGHT);
-      fixture.detectChanges();
+      await fixture.whenStable();
       const loader = TestbedHarnessEnvironment.loader(fixture);
       const harness = await loader.getHarness(ThemeToggleButtonHarness);
       expect(await harness.getPrimaryAriaLabel()).toBe('Switch to dark theme');
@@ -76,7 +76,7 @@ describe('ThemeToggleComponent', () => {
   });
 
   describe('Icon Computation', () => {
-    it('should compute icon by current theme state', () => {
+    it('should compute icon by current theme state', async () => {
       const iconSignal = (
         component as unknown as {currentIcon: () => 'sun' | 'moon' | 'sun-moon'}
       ).currentIcon;
@@ -84,11 +84,11 @@ describe('ThemeToggleComponent', () => {
       expect(iconSignal()).toBe('sun-moon');
 
       darkMode.theme.set(EDarkModes.LIGHT);
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(iconSignal()).toBe('sun');
 
       darkMode.theme.set(EDarkModes.DARK);
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(iconSignal()).toBe('moon');
     });
   });

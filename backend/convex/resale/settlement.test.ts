@@ -79,6 +79,7 @@ describe('deriveResaleSettlement', () => {
     );
 
     expect(settlement).toEqual({
+      sellerPaidAmount: 0,
       resaleFeeCents: 0,
       sellerRefundAmount: 0,
       lostProcessingFeeCents: 0,
@@ -134,6 +135,7 @@ describe('deriveResaleSettlement', () => {
     expect(settlement.refund).toEqual({kind: 'immediate'});
     expect(settlement.sellerRefundAmount).toBe(0);
     expect(settlement.resaleFeeCents).toBe(2500);
+    expect(settlement.sellerPaidAmount).toBe(2500);
   });
 
   it("returns kind: 'queued' with a narrowed stripePaymentIntentId when a refund is owed", () => {
@@ -152,6 +154,7 @@ describe('deriveResaleSettlement', () => {
       sellerOrderId: 'order_seller',
       sellerOrderStripePaymentIntentId: 'pi_seller_enqueue',
     });
+    expect(settlement.sellerPaidAmount).toBe(2500);
     expect(settlement.sellerRefundAmount).toBe(2395);
     expect(settlement.resaleFeeCents).toBe(105);
     expect(settlement.lostProcessingFeeCents).toBe(88);

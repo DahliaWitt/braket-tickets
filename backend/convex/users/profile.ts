@@ -32,7 +32,7 @@ import {
   listUsersForRootAdmin,
   searchUsersForAdminScope,
 } from '../lib/users/directory';
-import {throwNotFound} from '../lib/errors';
+import {throwInvalidInput, throwNotFound} from '../lib/errors';
 import {
   assertCanRevokeMembership,
   revokeMembershipAndCreateAuditLog,
@@ -62,10 +62,7 @@ type UserApplicationRow = {
   } | null;
   isCommunityAdmin?: boolean;
   communityAccessSource?:
-    | 'approved_application'
-    | 'magic_link'
-    | 'direct_member'
-    | 'shared';
+    'approved_application' | 'magic_link' | 'direct_member' | 'shared';
   trustedViaOrganizerName?: string;
 };
 
@@ -177,13 +174,12 @@ export const get = query({
 /**
  * Updates the authenticated user's profile information.
  *
- * Enforces strict length limits on inputs to prevent storage abuse:
- * - Name: 100 chars
- * - Username: 50 chars
+ * Only the fields the caller sends are written; an omitted field keeps its
+ * stored value. The name is trimmed and capped at 100 chars.
  *
- * @param name - (Optional) New display name.
+ * @param name - (Optional) New display name. Must not be blank.
  * @param image - (Optional) Profile image URL/ID.
- * @throws Error if any field exceeds its maximum length.
+ * @throws INVALID_INPUT if `name` is sent blank.
  */
 export const update = mutation({
   args: {
@@ -194,15 +190,26 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const {_id: userId} = await requireUser(ctx);
 
-    // Security: Sanitize name (strip HTML) at storage boundary.
-    const safeName = sanitizeName(args.name);
-
+    // Build the patch from the fields the caller actually sent. Convex `patch`
+    // deletes any field set to `undefined`, so an omitted arg must not appear
+    // as a key at all.
     // SECURITY: Explicit field mapping instead of spread to prevent accidental
     // inclusion of new sensitive fields if the args type ever expands.
-    await ctx.db.patch('users', userId, {
-      name: safeName,
-      image: args.image,
-    });
+    const updates: Partial<Pick<Doc<'users'>, 'name' | 'image'>> = {};
+    if (args.name !== undefined) {
+      // Trim and length-cap the name. It is stored as typed; sinks escape it.
+      const safeName = sanitizeName(args.name);
+      if (safeName === undefined) {
+        throwInvalidInput('Name is required', {fieldName: 'name'});
+      }
+      updates.name = safeName;
+    }
+    if (args.image !== undefined) {
+      updates.image = args.image;
+    }
+
+    await ctx.db.patch('users', userId, updates);
+    return null;
   },
 });
 

@@ -5,10 +5,11 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 const addIntegrationMock = vi.fn();
 const browserTracingIntegrationMock = vi.fn(() => ({name: 'browserTracing'}));
 const captureExceptionMock = vi.fn();
+const captureMessageMock = vi.fn();
 const createErrorHandlerMock = vi.fn();
 const createFeedbackFormMock = vi.fn();
 const handleErrorMock = vi.fn();
-const initMock = vi.fn();
+const initMock = vi.fn<(options: Record<string, unknown>) => void>();
 const lazyLoadIntegrationMock = vi.fn();
 const getFeedbackMock = vi.fn();
 const traceServiceConstructorMock = vi.fn();
@@ -30,6 +31,7 @@ vi.mock('@sentry/angular', () => ({
   addIntegration: addIntegrationMock,
   browserTracingIntegration: browserTracingIntegrationMock,
   captureException: captureExceptionMock,
+  captureMessage: captureMessageMock,
   createErrorHandler: createErrorHandlerMock,
   getFeedback: getFeedbackMock,
   init: initMock,
@@ -42,6 +44,7 @@ describe('sentry-loader', () => {
     addIntegrationMock.mockReset();
     browserTracingIntegrationMock.mockClear();
     captureExceptionMock.mockReset();
+    captureMessageMock.mockReset();
     createFeedbackFormMock.mockReset();
     createErrorHandlerMock.mockReset();
     createErrorHandlerMock.mockReturnValue({
@@ -92,9 +95,91 @@ describe('sentry-loader', () => {
         environment: 'test',
         tunnel: '/monitor',
         tracesSampleRate: 0.1,
+        dataCollection: {
+          userInfo: false,
+          cookies: false,
+          httpHeaders: false,
+          httpBodies: [],
+          urlQueryParams: {
+            deny: [
+              'ott',
+              'code',
+              'state',
+              'email',
+              'forwarded',
+              '-ip',
+              'remote-',
+              'via',
+              '-user',
+            ],
+          },
+          graphQL: {document: false, variables: false},
+          genAI: {inputs: false, outputs: false},
+          mcp: {inputs: false, outputs: false},
+          databaseQueryData: false,
+          queues: false,
+        },
       }),
     );
+    const firstInitCall = initMock.mock.calls[0];
+    expect(firstInitCall?.[0]).not.toHaveProperty('sendDefaultPii');
     expect(browserTracingIntegrationMock).toHaveBeenCalledOnce();
+  });
+
+  it('propagates trace headers to Convex API hosts only', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    await initializeSentry(runtimeConfig);
+
+    const targets = initMock.mock.calls[0]?.[0]['tracePropagationTargets'];
+    expect(Array.isArray(targets)).toBe(true);
+    const propagates = (url: string): boolean =>
+      (targets as RegExp[]).some((target) => target.test(url));
+
+    expect(propagates('https://modest-impala-722.convex.cloud/api')).toBe(true);
+    expect(propagates('https://data.community.braket.gay/api')).toBe(true);
+    expect(propagates('https://data.dev.community.braket.gay/api')).toBe(true);
+    expect(propagates('https://api.community.braket.gay/api/auth')).toBe(false);
+    expect(propagates('https://api.dev.community.braket.gay/api/auth')).toBe(
+      false,
+    );
+    expect(propagates('https://data.community.braket.gay.evil.com/')).toBe(
+      false,
+    );
+    expect(propagates('https://datadcommunity.braket.gay/')).toBe(false);
+  });
+
+  it('passes the injected-script error list to Sentry.init', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+    const {INJECTED_SCRIPT_ERRORS} = await import('./sentry-ignore-errors');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({ignoreErrors: [...INJECTED_SCRIPT_ERRORS]}),
+    );
+  });
+
+  it('tags events with the deployed release when one is configured', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+
+    await initializeSentry({
+      ...runtimeConfig,
+      sentryRelease: '0123456789abcdef0123456789abcdef01234567',
+    });
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        release: '0123456789abcdef0123456789abcdef01234567',
+      }),
+    );
+  });
+
+  it('leaves the release unset when none is configured', async () => {
+    const {initializeSentry} = await import('./sentry-loader');
+
+    await initializeSentry(runtimeConfig);
+
+    expect(initMock.mock.calls[0]?.[0]?.['release']).toBeUndefined();
   });
 
   it('starts Angular route tracing through TraceService injection', async () => {
@@ -213,6 +298,56 @@ describe('sentry-loader', () => {
     expect(createErrorHandlerMock).toHaveBeenCalledOnce();
     expect(handleErrorMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it('captures handled-failure messages with level and tags', async () => {
+    const {captureSentryMessage} = await import('./sentry-loader');
+    const context = {level: 'warning' as const, tags: {defer_block: 'toast'}};
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        context,
+        runtimeConfig,
+      ),
+    ).resolves.toBe(true);
+
+    expect(initMock).toHaveBeenCalledOnce();
+    expect(captureMessageMock).toHaveBeenCalledWith(
+      'Deferred chunk failed to load',
+      context,
+    );
+  });
+
+  it('does not load Sentry to capture a message when disabled', async () => {
+    runtimeConfig = {...runtimeConfig, enableSentry: false, sentryDsn: ''};
+    const {captureSentryMessage} = await import('./sentry-loader');
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        {level: 'warning', tags: {}},
+        runtimeConfig,
+      ),
+    ).resolves.toBe(false);
+
+    expect(initMock).not.toHaveBeenCalled();
+    expect(captureMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('reports false instead of throwing when Sentry cannot capture a message', async () => {
+    captureMessageMock.mockImplementation(() => {
+      throw new Error('transport down');
+    });
+    const {captureSentryMessage} = await import('./sentry-loader');
+
+    await expect(
+      captureSentryMessage(
+        'Deferred chunk failed to load',
+        {level: 'warning', tags: {}},
+        runtimeConfig,
+      ),
+    ).resolves.toBe(false);
   });
 
   it('does not construct a Sentry error handler when disabled', async () => {

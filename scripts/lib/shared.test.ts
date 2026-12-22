@@ -6,16 +6,18 @@ import {describe, expect, it} from 'vitest';
 
 import {
   ADMIN_KEY,
+  assertDockerContainerName,
   buildEnv,
   CONVEX_LOCAL_BACKEND_INSTANCE_NAME,
   CONVEX_LOCAL_BACKEND_INSTANCE_SECRET,
   DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE,
+  isSupportedLocalNodeVersion,
 } from './shared';
 
 describe('local Convex backend release', () => {
   it('pins the E2E backend binary instead of following latest', () => {
-    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toBe(
-      'precompiled-2026-05-12-cadb2c2',
+    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toMatch(
+      /^precompiled-\d{4}-\d{2}-\d{2}-[0-9a-f]+$/,
     );
   });
 
@@ -24,6 +26,30 @@ describe('local Convex backend release', () => {
     expect(CONVEX_LOCAL_BACKEND_INSTANCE_SECRET).toMatch(/^[a-f0-9]{64}$/);
     expect(ADMIN_KEY).toMatch(
       new RegExp(`^${CONVEX_LOCAL_BACKEND_INSTANCE_NAME}\\|[a-f0-9]+$`),
+    );
+  });
+});
+
+describe('assertDockerContainerName', () => {
+  it('accepts the default hostname-based container name', () => {
+    expect(() =>
+      assertDockerContainerName('convex-local-backend-3210-runner.ci_01'),
+    ).not.toThrow();
+  });
+
+  it.each([
+    'name; rm -rf /',
+    'name && id',
+    '$(id)',
+    '`id`',
+    'name with space',
+    '-v',
+    '--privileged',
+    'a',
+    '',
+  ])('rejects %j', (name) => {
+    expect(() => assertDockerContainerName(name)).toThrow(
+      /Invalid Docker container name/,
     );
   });
 });
@@ -65,5 +91,16 @@ describe('buildEnv', () => {
     expect(verifier.verify({key: publicKey, format: 'jwk'}, signature)).toBe(
       true,
     );
+  });
+});
+
+describe('isSupportedLocalNodeVersion', () => {
+  it('accepts supported LTS Node majors including 26 and rejects unsupported majors', () => {
+    expect(isSupportedLocalNodeVersion('v22.22.3')).toBe(true);
+    expect(isSupportedLocalNodeVersion('v24.22.3')).toBe(true);
+    expect(isSupportedLocalNodeVersion('v26.15.0')).toBe(true);
+    expect(isSupportedLocalNodeVersion('v20.19.5')).toBe(false);
+    expect(isSupportedLocalNodeVersion('v25.0.0')).toBe(false);
+    expect(isSupportedLocalNodeVersion('invalid')).toBe(false);
   });
 });

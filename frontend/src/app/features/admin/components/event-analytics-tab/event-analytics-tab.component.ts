@@ -8,7 +8,10 @@ import {
 } from '@angular/core';
 import {CurrencyPipe} from '@angular/common';
 import type {ChartOptions} from '@/features/admin/pages/event-management/components/chart-options';
-import {type EventManagementSummary} from '@/features/admin/models/event-management.model';
+import {
+  type EventManagementSummary,
+  type TierPricingStat,
+} from '@/features/admin/models/event-management.model';
 import type {TicketSalesStatus} from '@/features/admin/services/admin-events.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -22,10 +25,10 @@ import {CheckInActivityFeedComponent} from '@/features/admin/components/check-in
 import {AttendeeRosterTableComponent} from '@/features/admin/components/attendee-roster-table/attendee-roster-table.component';
 import {type CheckInMode} from '@/features/admin/components/check-in-summary-strip/check-in-summary-strip.component';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
-import type {TicketTier} from '@shared/domain/ticket-tier';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {EVENT_DATE_TIME_ZONE} from '@/utils/event-date-format';
 import {eventStartInstantMs} from '@shared/event-time';
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 /** 2-hour buffer after event start before door-rush mode ends */
 const DOOR_RUSH_BUFFER_MS = 2 * 60 * 60 * 1000;
@@ -44,16 +47,6 @@ function formatPlatformChartTime(value: string | number): string {
   return platformChartTimeFormatter.format(new Date(timestamp));
 }
 
-export interface TierPricingStat {
-  tier: TicketTier;
-  count: number;
-  min: number;
-  max: number;
-  mean: number;
-  median: number;
-  mode: number[];
-}
-
 @Component({
   selector: 'app-event-analytics-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -69,6 +62,7 @@ export interface TierPricingStat {
     CheckInSummaryStripComponent,
     CheckInActivityFeedComponent,
     AttendeeRosterTableComponent,
+    DeferLoadFailureComponent,
   ],
   templateUrl: './event-analytics-tab.component.html',
 })
@@ -96,7 +90,7 @@ export class EventAnalyticsTabComponent {
   /** Alias so template can call data() without null-checking (parent only renders when non-null) */
   readonly data = computed(() => this.summary()!);
 
-  /** Tier pricing stats from the parent's sliding-scale query */
+  /** Tier pricing stats from the parent's pay-what-you-choose tier query */
   readonly tierPricingStats = input<TierPricingStat[]>([]);
 
   /** Whether the settlement report is currently being generated */
@@ -135,6 +129,9 @@ export class EventAnalyticsTabComponent {
 
   /** Whether this event is sold out */
   readonly isSoldOut = input<boolean>(false);
+
+  /** Whether every ticket tier has sales stopped */
+  readonly allTiersSalesStopped = input<boolean>(false);
 
   /** Emitted when the user clicks Settlement Report */
   readonly exportSettlementReport = output();
@@ -382,13 +379,8 @@ export class EventAnalyticsTabComponent {
       dataLabels: {enabled: false},
       stroke: {curve: 'smooth', width: 2},
       fill: {
-        type: 'gradient',
-        gradient: {
-          shadeIntensity: 1,
-          opacityFrom: 0.4,
-          opacityTo: 0.05,
-          stops: [0, 100],
-        },
+        type: 'solid',
+        opacity: 0.15,
       },
       grid: {
         borderColor: border,

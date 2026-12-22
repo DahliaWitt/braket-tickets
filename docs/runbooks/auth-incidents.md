@@ -30,6 +30,7 @@ Jump to:
 - [Handle breached-password rejections or an HIBP outage](#handle-breached-password-rejections-or-an-hibp-outage)
 - [Repair email-change requests or confirmation](#repair-email-change-requests-or-confirmation)
 - [Handle blocked social sign-in](#handle-blocked-social-sign-in)
+- [Triage failed social sign-in callbacks](#triage-failed-social-sign-in-callbacks)
 - [Repair auth sync after sign-in](#repair-auth-sync-after-sign-in)
 - [Complete social signup onboarding](#complete-social-signup-onboarding)
 - [Repair verification email links](#repair-verification-email-links)
@@ -91,19 +92,21 @@ If the user reports a generic reset failure after clicking the link, inspect the
 
 The current password operations are:
 
-- `auth.public.setPassword`
+- `auth.public.setPasswordV2` (action)
 - `auth.public.changePasswordV2` (action)
 
-Use `setPassword` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. The legacy `auth.public.changePassword` mutation remains addressable only for stale generated clients, but it fails closed with `Refresh this page before changing your password` and never verifies or changes a password. This avoids both Convex's one-second mutation budget and a transactional rate-limit rollback on wrong-current-password failures.
+Use `setPasswordV2` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. Both run as actions because Better Auth hashes passwords with scrypt, and in a query or mutation that hash exceeds Convex's one-second execution budget (`Function execution timed out (maximum duration: 1s)`). The legacy `auth.public.setPassword` and `auth.public.changePassword` mutations remain addressable only for stale generated clients. They fail closed with `Refresh this page before adding a password` and `Refresh this page before changing your password`, and never set, verify, or change a password. For `changePasswordV2`, the action also avoids a transactional rate-limit rollback on wrong-current-password failures.
 
 Use this checklist:
 
 1. Confirm that the user is authenticated before you troubleshoot either operation.
 2. Confirm that the client and server both treat mismatched new passwords as a local validation error.
 3. Check whether the UI mapped the backend failure to `Current password is incorrect`.
-4. Check Convex logs for `changePasswordV2` or `setPassword` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
+4. Check Convex logs for `changePasswordV2` or `setPasswordV2` failures. The current UI makes one password-change action call and does not replay it after an ambiguous response, because the first call may already have changed the password.
 
-`changePasswordV2` charges the per-user rate limit in a committed internal mutation before calling Better Auth, so failed current-password attempts count toward the three-per-hour limit. It currently passes `revokeOtherSessions: true`, so session churn after a successful password change is expected.
+`changePasswordV2` and `setPasswordV2` charge their per-user rate limits before calling Better Auth. Failed attempts count toward each three-per-hour limit. `changePasswordV2` passes `revokeOtherSessions: true`, so a successful change signs the user out of other sessions.
+
+When a social user adds a password, the Better Auth account trigger writes `account.password.created` with source `better_auth_account_trigger` in the same transaction as the credential. This covers both a new credential and an existing one without a password. If the audit write fails, Convex rolls back the password too. The user can retry once the audit issue is resolved.
 
 The direct Better Auth HTTP endpoint `/api/auth/change-password` is disabled and returns 404. This is intentional: browser clients must use `auth.public.changePasswordV2`, while that server action continues to call Better Auth's `auth.api.changePassword` method internally.
 
@@ -119,8 +122,9 @@ Scope:
 
 - Checked: `/sign-up/email` and `/reset-password` (Better Auth HTTP routes,
   which run as Convex httpActions where outbound fetch is permitted).
-- Not checked: `auth.public.changePasswordV2`, its rollout-only legacy
-  `auth.public.changePassword` mutation, and `auth.public.setPassword`. These
+- Not checked: `auth.public.changePasswordV2`, `auth.public.setPasswordV2`,
+  and their rollout-only legacy `auth.public.changePassword` and
+  `auth.public.setPassword` mutations. These
   operations are deliberately excluded from `HIBP_CHECKED_PATHS`; only the
   Better Auth HTTP routes listed above invoke the external breach check.
 - Disabled entirely when `IS_TEST=true` (E2E and local test runs never call
@@ -179,6 +183,7 @@ The current confirmation-page failures are:
 - `Invalid email change link. Please request a new one.` when the page is opened without `ott`, without the email-change flow marker, and the authenticated user does not still have `pendingEmail` (also covers links that only carry unrecognized query params such as `?token=...`)
 - `Email change link has expired. Please request a new one.`
 - `You must be signed in to complete this email change.`
+- `This link belongs to a different account. Sign in to the matching account and try again.`
 - `Unable to find the account for this email change request.`
 
 Use this checklist:
@@ -186,8 +191,8 @@ Use this checklist:
 1. Confirm that the request path used `/confirm/email-change?flow=email-change` as the callback URL.
 2. Confirm that the `users` row sets `pendingEmail` during the request.
 3. Confirm that `auth.public.requestEmailChange` queued the verification email instead of returning a validation failure.
-4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. The first callback from the current inbox can legitimately arrive with `flow=email-change` and no `ott`.
-5. If the marked callback arrives without `ott`, the page should show the "Almost Done" intermediate state even before the frontend resolves an authenticated session. The copy should direct the user to the new inbox without claiming account state was confirmed from the marker alone.
+4. Check the callback query params for `flow=email-change`, `ott`, or `error` before you retry the flow. Both the step-1 confirmation redirect and a cross-domain step-2 verification redirect (when no session cookie is present on the deployment's HTTP-actions host) can arrive with `flow=email-change` and no `ott`.
+5. If `flow=email-change` arrives without `ott`, the page waits for auth state to resolve: unauthenticated visitors see neutral pending guidance for both steps, authenticated users with `pendingEmail` set see the "Almost Done" new-inbox prompt, and authenticated users whose `pendingEmail` is already cleared are sent to `/account` without claiming success from the query marker alone.
 6. If the callback succeeds but the UI stays in the pending state, inspect the authenticated user payload and confirm whether `pendingEmail` still remains on the user.
 
 Switch to [Email Delivery](./email-delivery.md) if the change-email message never arrives.
@@ -206,9 +211,24 @@ The frontend maps those reasons to these user-facing outcomes:
 
 This state is not a generic outage. The provider did not supply a usable verified email, and `backend/convex/auth/sync.ts` refuses to create or link the app user without one.
 
+## Triage failed social sign-in callbacks
+
+Better Auth stores each OAuth `state` as a row in its `verification` table. The `crossDomain` plugin from `@convex-dev/better-auth` forces this database strategy and skips the state cookie check, so browser cookie policy (in-app browsers, third-party cookie blocking) plays no part. The row lasts 10 minutes and is deleted by the first callback that uses it.
+
+Log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
+
+- `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Isolated events need no action.
+- `No session found`: logged by the `crossDomain` plugin after any `/callback` or `/magic-link/verify` request that does not create a new session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
+
+Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account linking passes its own `errorCallbackURL` (`backend/convex/auth/_impl/public.ts`), so a link failure with a readable `state` returns to `/confirm/social-link` instead. A link callback whose `state` row is gone also lands on `/confirm/social-signin`: without the row, Better Auth cannot tell which flow the callback belonged to.
+
+If many people hit `state_mismatch` at once, check that `/api/auth/sign-in/social` is not failing to write `verification` rows (`Unable to create verification`) before suspecting the providers.
+
 ## Repair auth sync after sign-in
 
-The frontend retries `syncCurrentUser` on a bounded schedule. If sign-in succeeds but `authSyncFailed` becomes true:
+OAuth and email verification wait up to 15 seconds (`AUTH_SETTLE_TIMEOUT_MS`) for Convex to accept the token. Only then does the retry schedule for `syncCurrentUser` start. If confirmation times out, the callback fails without sending the mutation. Missing-user repair also waits for confirmation because `users.profile.current` returns `null` when Convex has no identity.
+
+If sign-in succeeds but `authSyncFailed` becomes true:
 
 1. Check Convex logs for auth-sync failures.
 2. Look for verified-email failures such as:
@@ -220,15 +240,29 @@ While `authSyncFailed` is true and no app `users` profile is loaded, protected r
 
 `backend/convex/auth/sync.ts` can link an existing app user by normalized email. `backend/convex/auth/sync.ts` throws if another user already owns that normalized email. Treat that case as a data-repair problem, not as a provider outage.
 
+## Recover a tab that lost Convex auth
+
+Convex JWTs from `@convex-dev/better-auth` last 15 minutes, and the Convex client refetches them shortly before expiry. If `AuthService.fetchAccessToken` returns no token, the Convex client clears its auth. That happens when the token request fails, for example when the device wakes from sleep before its network is back. convex-angular does not call `setAuth` again until `reauthVersion` changes. `AuthService` restores auth itself (`frontend/src/app/core/services/auth.service.ts`):
+
+- After a token fetch returns no token for a live session, it re-checks the Better Auth session after 2, 10 and 30 seconds (`CONVEX_AUTH_RECOVERY_DELAYS_MS` in `auth.service.helpers.ts`), then stops. Each check has a 15-second deadline. A timeout uses the next scheduled retry.
+- While Convex auth is unconfirmed, it also re-checks when the tab becomes visible or the browser comes back online, at most once every 5 seconds (`CONVEX_AUTH_RESUME_MIN_INTERVAL_MS`).
+- Each check compares the Better Auth user and session IDs with the local session. If the user changed on a protected page, the tab closes the old editor and returns through login and the route guards with the new profile. A session change for the same user keeps the editor open. If both match and Convex already accepted a token during the check, the tab keeps that connection.
+- If the session expired, the tab clears local authentication. Once navigation settles, only routes marked `requiresAuth` in [app.routes.ts](../../frontend/src/app/app.routes.ts) redirect to `/login`. Public pages such as `/invite/:token` keep their URL and sign-in options. Unsaved admin edits cannot block the redirect from a protected route.
+
+Expected in Sentry: at most one burst of `UNAUTHENTICATED` from queries still subscribed at the moment Convex drops auth. A repeating `auth/public:syncCurrentUser` `UNAUTHENTICATED` burst (one call per retry, spaced 100 ms to 4 s apart) means a client is calling the mutation without a confirmed token, which this flow should prevent. Check whether the client runs a build from before this change.
+
+If community admin shows a session error, choose **Try again** to keep drafts in memory. On other pages, switch away from the tab and back to trigger a new check. Then check that the Better Auth endpoints (`*.convex.site`) are reachable and that `/api/auth/convex/token` returns a token.
+
 ## Understand optimistic route activation (expected behaviors)
 
 The frontend admits navigations optimistically from the persisted crossDomain credential in localStorage (`braket-tickets_cookie` / `braket-tickets_session_data`) before the Better Auth session settles. See `frontend/src/app/core/guards/auth.guards.ts` and `AuthService.scheduleOptimisticReconciliation` in `frontend/src/app/core/services/auth.service.ts`. Expected symptoms that are NOT bugs:
 
 - A user whose session was revoked server-side (password change elsewhere, admin revocation) briefly sees the dashboard skeleton, then a "session expired. please log in again." toast and a redirect. This is the reconciliation path working as designed.
-- A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out.
+- A user with an expired stored credential goes straight to the landing page with no network wait — the guard treats a provably-expired credential as logged out. Sessions last 60 days, sliding daily on use (`session` config in `backend/convex/lib/better_auth.ts`), so this is only expected for users away longer than that.
+- If the profile requires signup completion, the tab waits for navigation to finish and redirects protected pages to `/confirm/social-signup-complete` with the requested URL.
 - In E2E/cookie mode the crossDomain plugin is disabled, so none of the optimistic behavior applies; guards always await the settled session.
 
-If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability (`*.convex.site`) rather than the guards.
+If users report being stuck on a skeleton dashboard indefinitely, that means auth never settled — check Better Auth endpoint reachability on the deployment's HTTP-actions host (see [Convex Deployments](./index.md#convex-deployments)) rather than the guards.
 
 ## Complete social signup onboarding
 
@@ -245,7 +279,7 @@ The gate is enforced server-side, not just by the frontend redirect:
   `socialSignupCompletionRequired` for an existing user when `termsAcceptedAt`
   is already set. A credential account appearing on the Better Auth side (for
   example through a password reset) no longer ends the gate on its own.
-- `auth.public.setPassword` refuses with `AUTH_SET_PASSWORD_FAILED` while
+- `auth.public.setPasswordV2` refuses with `AUTH_SET_PASSWORD_FAILED` while
   `socialSignupCompletionRequired` is `true`, so a direct API call cannot
   create a credential account to skip terms acceptance.
 
@@ -289,7 +323,7 @@ expected nor required. If linking or unlinking fails:
    the frontend, so a confirmation-page error can be a false negative while
    the `account.provider.linked` audit row already exists.
 
-Unlinking records the audit action `account.provider.unlinked`. If the UI reports success but the audit trail never appears, investigate the audit path as a second problem.
+Unlinking records the audit action `account.provider.unlinked`. Better Auth 1.7 enforces session freshness (`SESSION_NOT_FRESH`, default 24-hour `freshAge` from `session.createdAt`, which sliding refreshes do not reset) on `unlinkAccount`; sessions older than 24 hours receive `Please sign in again before removing this login method.` and must sign out and back in before disconnecting a provider. If the UI reports success but the audit trail never appears, investigate the audit path as a second problem.
 
 If a user reports landing on the site root (or the default `/confirm/*` path) instead of their expected page after linking or verification, the requested `callbackURL` resolved to an origin outside the frontend allowlist and was replaced with the safe fallback. This is by design: `sanitizeFrontendCallbackUrl` in `backend/convex/lib/better_auth.ts` only permits same-origin/relative paths (plus trusted local-dev origins) and rejects protocol-relative, absolute-external, and backslash-obfuscated values (e.g. `/\evil.com`) to prevent open redirects. In production only `SITE_URL` is trusted, so any localhost/other-origin callbackURL falls back — not a bug.
 

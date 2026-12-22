@@ -140,8 +140,8 @@
     border-radius: 0.25rem;
   }
 
-  /* Enhanced focus for interactive elements */
-  button:focus-visible,
+  /* Tabs draw their outline inside the button so scrollable lists cannot clip it. */
+  button:where(:not([role='tab'])):focus-visible,
   [role='button']:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -403,7 +403,7 @@
     z-index: 0;
     pointer-events: none;
     opacity: 0.45;
-    background-image: url('/waterfallTexture.webp');
+    background-image: url('/waterfallTexture.svg');
     background-size: 150% auto;
     background-position: center;
     /* Removed background-attachment: fixed - causes severe scroll jank in Safari.
@@ -423,17 +423,17 @@
 
   /* Frosted glass panel — translucent surface over waterfall texture */
   .glass-panel {
-    background-color: hsl(var(--card) / 0.5);
+    background-color: hsl(var(--card) / 0.72);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
-  }
-
-  .dark .glass-panel {
-    background-color: hsl(var(--card) / 0.72);
   }
 }
 
 @layer components {
+  .bra-dialog-title {
+    @apply font-display text-xl tracking-widest text-balance wrap-anywhere text-foreground uppercase;
+  }
+
   [data-testid='help-article-content'] .hljs {
     display: block;
     overflow-x: auto;
@@ -544,6 +544,10 @@ html[data-nav-transition] .flex-outlet .slide-in-bottom {
   background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
+}
+
+.cdk-overlay-backdrop.bra-dialog-backdrop {
+  @apply backdrop-blur-md;
 }
 
 .cdk-overlay-backdrop.cdk-overlay-backdrop-showing {

@@ -5,8 +5,8 @@ import {
   provideRouter,
   type Params,
 } from '@angular/router';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 import {CONVEX} from 'convex-angular';
 import type {FunctionReturnType} from 'convex/server';
 import {of} from 'rxjs';
@@ -65,11 +65,26 @@ function buildEvent(overrides: Partial<EventDetail> = {}): EventDetail {
     _creationTime: Date.now(),
     title: 'Void Sessions Vol. 12',
     date: '2026-06-20T22:00:00.000Z',
-    price: 3500,
-    supporterDefaultPrice: 5000,
-    slidingScaleEnabled: true,
-    slidingScaleMin: 1500,
-    slidingScaleMax: 3000,
+    ticketTiers: [
+      {
+        id: 'tier_general',
+        name: 'General',
+        pricing: {kind: 'fixed', priceCents: 3500},
+      },
+      {
+        id: 'tier_supporter',
+        name: 'Supporter',
+        description: 'Help us make events sustainable',
+        pricing: {kind: 'range', minCents: 5000},
+      },
+      {
+        id: 'tier_community',
+        name: 'Community',
+        description: 'No one turned away for lack of funds',
+        pricing: {kind: 'range', minCents: 1500, maxCents: 3000},
+        limit: 20,
+      },
+    ],
     maxTicketsPerUser: 4,
     totalTickets: 160,
     ticketSalesStatus: 'active',
@@ -78,7 +93,7 @@ function buildEvent(overrides: Partial<EventDetail> = {}): EventDetail {
     visibility: 'public',
     status: 'published',
     organizerId: 'org_void' as EventDetail['organizerId'],
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'East Warehouse',
     description:
       'A late-night warehouse session with dense low-end, projection work, and a strict no-phone floor policy.',
@@ -109,6 +124,8 @@ function buildAvailability(
     resaleEnabled: false,
     isSubscribedToResaleNotifications: false,
     purchaseAccess: {allowed: true, source: 'direct'},
+    soldOutTierIds: [],
+    tierRemaining: {},
     ...overrides,
   } as TicketAvailability;
 }
@@ -465,4 +482,19 @@ export const SoldOutGetNotified: Story = {
       },
       applicationStatus: 'approved',
     }),
+};
+
+export const CheckoutWithSoldOutTier: Story = {
+  render: () => {
+    const story = renderEventDetailsStory({
+      event: PUBLIC_EVENT,
+      availability: buildAvailability({soldOutTierIds: ['tier_community']}),
+      authenticated: true,
+      user: {_id: 'user_story_checkout', name: 'Tier Picker'},
+      userRole: 'user',
+      email: 'tiers@braket.test',
+      trustResult: null,
+    });
+    return {props: {...story.props, buy: 'true'}};
+  },
 };

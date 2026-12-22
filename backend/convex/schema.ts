@@ -76,8 +76,11 @@ import {
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
+  eventTicketTierValidator,
   ticketStatusValidator,
-  tierValidator,
+  ticketTierCountValidator,
+  ticketTierIdValidator,
+  ticketTierPricingKindValidator,
 } from './lib/validators/ticketing';
 import {
   applicationAnswersValidator,
@@ -268,16 +271,28 @@ const schemaTables = {
     location: v.optional(v.string()),
     poster: v.optional(v.string()), // URL or Storage ID
     /**
-     * Base price in cents (USD).
+     * Ticket tiers the organizer sells for this event, in display order.
+     * Bounded by MAX_TICKET_TIERS_PER_EVENT. Read through
+     * `resolveEventTicketTiers` (lib/events/ticket_tiers.ts), never directly:
+     * events written before custom tiers lack this field until
+     * `migrations:backfillEventTicketTiers` has run.
      */
-    price: v.number(),
+    ticketTiers: v.optional(v.array(eventTicketTierValidator)),
+    /**
+     * @deprecated Legacy hardcoded pricing (regular / sliding scale /
+     * supporter). No longer written. `resolveEventTicketTiers` derives tiers
+     * from these for events not yet backfilled; remove the five fields once
+     * `migrations:backfillEventTicketTiers` has run everywhere.
+     */
+    price: v.optional(v.number()),
+    /** @deprecated See `price`. */
     slidingScaleEnabled: v.optional(v.boolean()),
+    /** @deprecated See `price`. */
     slidingScaleMin: v.optional(v.number()),
+    /** @deprecated See `price`. */
     slidingScaleMax: v.optional(v.number()),
     totalTickets: v.number(),
-    /**
-     * Default price for 'supporter' tier in cents.
-     */
+    /** @deprecated See `price`. */
     supporterDefaultPrice: v.optional(v.number()),
     maxTicketsPerUser: v.optional(v.number()),
 
@@ -393,6 +408,16 @@ const schemaTables = {
      * Updated transactionally with ticket_orders state transitions.
      */
     heldCount: v.number(),
+    /**
+     * `soldCount` / `heldCount` split by ticket tier id. Maintained for every
+     * tier on the same writes as the totals above, and enforced against a
+     * tier's `limit` when it has one. Kept here, not on the event, because it
+     * churns with every checkout. Absent until the first write after
+     * `migrations:backfillInventoryTierCounts`; a missing tier reads as zero.
+     */
+    tierCounts: v.optional(
+      v.record(ticketTierIdValidator, ticketTierCountValidator),
+    ),
   }),
 
   /**
@@ -417,6 +442,14 @@ const schemaTables = {
      * by setting userId and clearing guestSessionId.
      */
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased buyer email captured at guest issuance. Anchors the
+     * per-email ticket cap (lib/orders/open.ts) independently of guest
+     * session lifecycle — sessions are retired (credentials cleared) or
+     * deleted by cleanup and re-entry hygiene, but the cap must survive. Set only for guest-issued tickets and
+     * retained through guest→user migration so the cap survives conversion.
+     */
+    guestEmailLower: v.optional(v.string()),
 
     /**
      * - valid: Usable ticket.
@@ -426,12 +459,11 @@ const schemaTables = {
      */
     status: ticketStatusValidator,
     /**
-     * Pricing tier selected by user.
-     * - regular: Standard price.
-     * - notaflof: "No One Turned Away For Lack Of Funds" (sliding scale).
-     * - supporter: Higher price to support the event.
+     * Id of the event ticket tier this ticket was sold under (see
+     * `events.ticketTiers`). Tickets from before custom tiers carry the legacy
+     * ids 'regular', 'notaflof', or 'supporter'.
      */
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
 
     qrCode: v.optional(v.string()), // Data URL or text content
     checkedInAt: v.optional(v.number()), // Timestamp
@@ -447,10 +479,12 @@ const schemaTables = {
   })
     .index('by_user', ['userId'])
     .index('by_event_status', ['eventId', 'status'])
+    .index('by_event_and_tier', ['eventId', 'tier'])
     .index('by_user_event', ['userId', 'eventId'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
+    .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
     // Used by getRecentCheckIns and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
     .index('by_event_checkedInAt', ['eventId', 'checkedInAt'])
@@ -595,6 +629,15 @@ const schemaTables = {
      */
     userId: v.optional(v.id('users')),
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased buyer email snapshotted at order open for guest orders.
+     * Completion copies it onto issued tickets (`tickets.guestEmailLower`),
+     * which anchors the per-email ticket cap. Snapshotted rather than read
+     * from `guest_sessions` at completion time because the session row may
+     * already be retired or erased (cleanup cron, re-entry hygiene, privacy
+     * deletion) when a delayed payment settles.
+     */
+    guestEmailLower: v.optional(v.string()),
     eventId: v.id('events'),
     /**
      * - primary: consumes event_inventory heldCount while open
@@ -609,7 +652,15 @@ const schemaTables = {
      * Primary orders may reserve multiple tickets. Resale orders are always 1.
      */
     quantity: v.number(),
-    tier: tierValidator,
+    /** Id of the event ticket tier being bought. See `tickets.tier`. */
+    tier: ticketTierIdValidator,
+    /**
+     * The tier's pricing kind when the order opened: `range` means the buyer
+     * chose the amount. Price-spread stats read it so a later change to the
+     * tier's pricing does not reclassify past sales. Absent on orders from
+     * before it was recorded.
+     */
+    tierPricingKind: v.optional(ticketTierPricingKindValidator),
     /**
      * Snapshot of the buyer-visible amount in minor currency units (USD cents).
      */
@@ -669,8 +720,14 @@ const schemaTables = {
       'idempotencyKey',
     ])
     .index('by_event_and_state', ['eventId', 'state'])
+    // Per-email guest cap: counts unexpired open holds from the email's other
+    // guest sessions so concurrent checkouts cannot exceed maxTicketsPerUser.
+    .index('by_guestEmail_event_state', ['guestEmailLower', 'eventId', 'state'])
     .index('by_stripeCheckoutSessionId', ['stripeCheckoutSessionId'])
-    .index('by_stripePaymentIntentId', ['stripePaymentIntentId']),
+    .index('by_stripePaymentIntentId', ['stripePaymentIntentId'])
+    // Ops health sweep: open orders whose hold expired long ago
+    // (convex/monitoring/_impl/invariants.ts).
+    .index('by_state_and_expiresAt', ['state', 'expiresAt']),
 
   /**
    * Append-first money ledger for orders.
@@ -816,7 +873,10 @@ const schemaTables = {
     // `stale_timeout` vs `order_not_found` to distinguish stuck handlers
     // from dispatcher bugs). Without this index those queries would
     // scan-and-filter the whole table.
-    .index('by_status_and_failureReason', ['status', 'failureReason']),
+    .index('by_status_and_failureReason', ['status', 'failureReason'])
+    // Ops health sweep: claims that failed since the previous sweep
+    // (convex/monitoring/_impl/invariants.ts).
+    .index('by_status_and_failedAt', ['status', 'failedAt']),
 
   /**
    * Durable intent row for one Stripe `payouts.create` attempt.
@@ -935,6 +995,7 @@ const schemaTables = {
   })
     .index('by_event_status', ['eventId', 'status'])
     .index('by_ticket', ['ticketId'])
+    .index('by_ticket_status', ['ticketId', 'status'])
     .index('by_status', ['status'])
     .index('by_seller_event', ['sellerId', 'eventId']),
 
@@ -1069,6 +1130,7 @@ const schemaTables = {
         }),
       ),
     ),
+    replyTo: v.optional(v.string()),
   }).index('by_to', ['to']),
 
   emailDedup: defineTable({
@@ -1232,12 +1294,20 @@ const schemaTables = {
     magicLinkId: v.id('magic_links'),
     userId: v.optional(v.id('users')),
     guestSessionId: v.optional(v.id('guest_sessions')),
+    /**
+     * Lowercased guest email, snapshotted for guest redemptions. Anchors the
+     * one-redemption-per-email check without scanning the email's sessions,
+     * which accumulate now that sessions are retired rather than deleted.
+     * Absent on user redemptions and on guest rows written before this field.
+     */
+    guestEmailLower: v.optional(v.string()),
     redeemedAt: v.number(),
   })
     .index('by_magicLink', ['magicLinkId'])
     .index('by_user', ['userId'])
     .index('by_magicLink_user', ['magicLinkId', 'userId'])
     .index('by_magicLink_guest', ['magicLinkId', 'guestSessionId'])
+    .index('by_magicLink_guestEmail', ['magicLinkId', 'guestEmailLower'])
     .index('by_guestSession', ['guestSessionId']),
 
   /**
@@ -1272,20 +1342,34 @@ const schemaTables = {
     pendingSessionTokenPrefix: v.optional(v.string()),
     lastActiveAt: v.optional(v.number()), // sliding 2h inactivity window
     expiresAt: v.number(), // 24h hard expiry
+    /**
+     * Timestamp when an expired or replaced session was retired in place
+     * because tickets, orders, or magic-link redemption history still reference
+     * it. Retired rows retain contact/ownership metadata (e.g. email) while
+     * permanently revoking bearer credentials.
+     */
+    retiredAt: v.optional(v.number()),
     convertedToUserId: v.optional(v.id('users')),
   })
     .index('by_email', ['email'])
+    .index('by_email_convertedToUserId_retiredAt', [
+      'email',
+      'convertedToUserId',
+      'retiredAt',
+    ])
     .index('by_clientKey', ['clientKey'])
     .index('by_sessionToken', ['sessionToken'])
     .index('by_sessionTokenDigest', ['sessionTokenDigest'])
     .index('by_pendingSessionTokenDigest', ['pendingSessionTokenDigest'])
     .index('by_magicLink', ['magicLinkId'])
     .index('by_expiresAt', ['expiresAt'])
-    // Cleanup reads only deletable rows: convertedToUserId === undefined
-    // (converted sessions are preserved for audit trail) with expiresAt in the
-    // past. Equality on convertedToUserId first, range on expiresAt second.
-    .index('by_convertedToUserId_expiresAt', [
+    // Cleanup reads only unretired, unconverted rows with expiresAt in the
+    // past. Converted sessions (audit trail) and retired sessions (retained
+    // for tickets, orders, or redemption history) leave this index range so
+    // cleanup never re-scans retained records.
+    .index('by_convertedToUserId_retiredAt_expiresAt', [
       'convertedToUserId',
+      'retiredAt',
       'expiresAt',
     ]),
 
@@ -1436,7 +1520,30 @@ const schemaTables = {
     failedAt: v.number(),
   })
     .index('by_source', ['source', 'sourceId'])
+    .index('by_source_and_failedAt', ['source', 'failedAt'])
     .index('by_failedAt', ['failedAt']),
+
+  /**
+   * Refund confirmation emails whose enqueue failed inside the refund state
+   * application. The refund itself still commits (it must converge with the
+   * already-accepted Stripe refund), so the rendered email is parked here and
+   * retried by the `retry pending refund confirmations` cron until it
+   * enqueues or exhausts its attempts. Rows are deleted once enqueued.
+   */
+  refundConfirmationRetries: defineTable({
+    orderId: v.id('ticket_orders'),
+    dedupKey: v.string(),
+    sourceId: v.string(),
+    recipient: v.string(),
+    subject: v.string(),
+    html: v.string(),
+    attempts: v.number(),
+    lastError: v.string(),
+    lastFailedAt: v.number(),
+  })
+    .index('by_dedupKey', ['dedupKey'])
+    .index('by_attempts', ['attempts'])
+    .index('by_lastFailedAt', ['lastFailedAt']),
 
   emailDeliveries: defineTable({
     emailId: v.string(),

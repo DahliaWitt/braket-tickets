@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -51,7 +50,6 @@ describe('TicketReminderTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [TicketReminderTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexMock},
         {provide: BraDialogService, useValue: dialogServiceMock},
         {
@@ -65,12 +63,13 @@ describe('TicketReminderTabComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('communityId', 'community-1');
-    fixture.detectChanges();
     await fixture.whenStable();
-    // afterNextRender creates the TipTap editor and emits its initial empty
-    // document; flush again so that emission lands before the test body runs.
-    fixture.detectChanges();
-    await fixture.whenStable();
+    // afterNextRender creates the TipTap editor, which emits its initial empty
+    // document from a setTimeout. whenStable() does not track that timer, so
+    // wait for the emission before the test body writes the model.
+    await vi.waitFor(() =>
+      expect(component.reminderFormModel().bodyJson).not.toBe(''),
+    );
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       TicketReminderTabHarness,
@@ -95,7 +94,6 @@ describe('TicketReminderTabComponent', () => {
 
   it('skips the audience query when eventId is empty', async () => {
     fixture.componentRef.setInput('eventId', '');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.reminderRecipientCount()).toBe(0);
@@ -109,7 +107,6 @@ describe('TicketReminderTabComponent', () => {
       message: 'valid message',
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.reminderForm().invalid()).toBe(true);
@@ -122,7 +119,6 @@ describe('TicketReminderTabComponent', () => {
       message: overLength,
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.reminderForm().invalid()).toBe(true);
@@ -136,7 +132,6 @@ describe('TicketReminderTabComponent', () => {
     // Simulate the editor emitting its document + derived plaintext.
     component.onBodyTextChange('Grab your ticket.');
     component.onBodyJsonChange(BODY_JSON);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.openSendTicketReminderConfirm();

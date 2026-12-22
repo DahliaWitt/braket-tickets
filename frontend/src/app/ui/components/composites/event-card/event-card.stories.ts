@@ -1,4 +1,4 @@
-import {Meta, StoryObj} from '@storybook/angular';
+import {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {EventCardComponent, type EventCardData} from './event-card.component';
 
@@ -9,12 +9,11 @@ const BASE_EVENT: EventCardData = {
     'A late-night warehouse session with dense low-end, projection work, and a strict no-phone floor policy.',
   date: '2026-06-20T22:00:00.000Z',
   location: 'East Warehouse',
-  price: 3500,
   totalTickets: 160,
   soldCount: 118,
   ticketSalesStatus: 'active',
   visibility: 'public',
-  posterUrl: '/waterfallTexture.webp',
+  posterUrl: '/waterfallTexture.svg',
 };
 
 const meta: Meta<EventCardComponent> = {
@@ -62,7 +61,7 @@ export const Default: Story = {
     docs: {
       description: {
         story:
-          'App-proven default state for public event discovery, including poster art, price, availability, and the primary purchase action.',
+          'App-proven default state for public event discovery, including poster art, availability, and the primary purchase action.',
       },
     },
   },
@@ -248,7 +247,6 @@ export const CommunityEventsGrid: Story = {
         title: 'Body Language',
         posterUrl: null,
         location: 'Lower Level',
-        price: 2200,
         soldCount: 43,
         description:
           'A tighter room, a shorter run, and a faster ticket burn for the community-only set.',

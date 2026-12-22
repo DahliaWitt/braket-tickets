@@ -34,16 +34,21 @@ import {toast} from 'ngx-sonner';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
-import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
+import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-conduct-link/code-of-conduct-link.component';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
-import {injectQuery, skipToken} from 'convex-angular';
+import {skipToken} from 'convex-angular';
+import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import {ConvexError} from 'convex/values';
 import {logger} from '@/utils/logger';
+import {extractErrorMessage} from '@/core/utils/error-message.utils';
+import {isRecord} from '@shared/type-guards';
+import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {readInputChecked} from '@ui/utils/dom-event';
+import {generateId} from '@ui/utils/merge-classes';
 import {
   castSignalFormField,
   isSignalFormFieldInvalid,
@@ -121,6 +126,19 @@ function hasRestorableVettingDraft(
   return Object.values(values).some(hasRestorableVettingValue);
 }
 
+/**
+ * The answer key a backend answer-validation error points at, if any.
+ * Production redacts the message, so only ConvexError `data` is readable.
+ * Only INVALID_INPUT counts: other codes can carry a `fieldName` that has
+ * nothing to do with the applicant's answers.
+ */
+function readRejectedFieldName(err: unknown): string | null {
+  if (!(err instanceof ConvexError) || !isRecord(err.data)) return null;
+  if (err.data['code'] !== 'INVALID_INPUT') return null;
+  const fieldName: unknown = err.data['fieldName'];
+  return typeof fieldName === 'string' ? fieldName : null;
+}
+
 function deriveCommunityStatus(community: {
   status?: CommunityPublicationStatus;
   vettingQuestions?: {id: string}[];
@@ -142,6 +160,7 @@ const MAX_ANSWER_STRING_LENGTH = 10000;
   imports: [
     FormField,
     RouterLink,
+    BraCodeOfConductLinkComponent,
     ZardButtonComponent,
     ZardInputDirective,
     ZardSkeletonComponent,
@@ -157,7 +176,6 @@ export class VettingComponent {
   private router = inject(Router);
   private injector = inject(Injector);
   private destroyRef = inject(DestroyRef);
-  private dialogService = inject(BraDialogService);
 
   readonly MAX_ANSWER_STRING_LENGTH = MAX_ANSWER_STRING_LENGTH;
 
@@ -167,8 +185,14 @@ export class VettingComponent {
   private submitGuard = createSubmitGuard();
   isSubmitting = this.submitGuard.isSubmitting;
   readonly errorMsg = signal('');
+  /** Backend rejections keyed by question id, shown under that question. */
+  readonly serverFieldErrors = signal<Record<string, string>>({});
   /** Shows success state after submission before navigation */
   readonly submissionComplete = signal(false);
+
+  private readonly existingApplicationScope = computed(
+    () => this.auth.user()?._id ?? null,
+  );
 
   /**
    * Pre-check for existing application for the specific community.
@@ -177,12 +201,12 @@ export class VettingComponent {
    * Note: Uses the resolved organizerId (from questionsResource) so slug-based
    * routes work correctly — the raw route param may be a slug, not a Convex ID.
    */
-  private existingApplicationQuery = injectQuery(
+  private existingApplicationQuery = injectScopedQuery(
     api.communities.applications.getMyApplicationForOrganizer,
+    this.existingApplicationScope,
     () => {
       const organizerId = this.organizerIdFromResource();
-      const user = this.auth.user();
-      return organizerId && user ? {organizerId} : skipToken;
+      return organizerId ? {organizerId} : skipToken;
     },
   );
 
@@ -236,18 +260,22 @@ export class VettingComponent {
 
         return {
           routeId: id,
-          questions: vettingQuestions.map((q: CommunityVettingQuestion) => ({
-            id: q.id,
-            label: q.question,
-            type: q.type,
-            required: q.required,
-            options: q.options,
-            placeholder:
-              q.type === 'text' || q.type === 'long_text'
-                ? 'Enter your answer...'
-                : undefined,
-            minLength: undefined,
-          })),
+          // An unanswerable question would leave the applicant stuck behind a
+          // disabled submit button, and the backend does not require it.
+          questions: vettingQuestions
+            .filter(isAnswerableVettingQuestion)
+            .map((q: CommunityVettingQuestion) => ({
+              id: q.id,
+              label: q.question,
+              type: q.type,
+              required: q.required,
+              options: q.options,
+              placeholder:
+                q.type === 'text' || q.type === 'long_text'
+                  ? 'Enter your answer...'
+                  : undefined,
+              minLength: undefined,
+            })),
           organizerId: community._id,
           isApplicationUnavailable: false,
           codeOfConduct: community.codeOfConduct,
@@ -285,6 +313,7 @@ export class VettingComponent {
       safeResourceValue(this.questionsResource)?.unavailableMessage ??
       "This community isn't accepting applications right now.",
   );
+  protected readonly conductId = generateId('conduct');
   readonly codeOfConduct = computed(() =>
     normalizeCodeOfConduct(
       safeResourceValue(this.questionsResource)?.codeOfConduct,
@@ -344,20 +373,6 @@ export class VettingComponent {
       ? "We couldn't check your application status right now. Refresh and try again."
       : null;
   });
-
-  showCodeOfConduct(): void {
-    const content = this.codeOfConduct();
-    if (!content) return;
-
-    this.dialogService.create({
-      zTitle: 'Code of Conduct',
-      zContent: content,
-      zOkText: 'Close',
-      zCancelText: null,
-      zWidth: 'min(600px, calc(100vw - 2rem))',
-      zCustomClasses: 'max-h-[70vh] overflow-y-auto whitespace-pre-wrap',
-    });
-  }
 
   /**
    * The organizerId captured when questions were loaded - use this for submission,
@@ -516,8 +531,11 @@ export class VettingComponent {
         return;
       }
 
-      const qs = result?.questions;
-      if (qs && qs.length > 0) {
+      // Initialize for every community that accepts applications, even when
+      // no question survives the answerable filter: the code of conduct and
+      // submit button still belong to the form.
+      if (result?.organizerId && !result.isApplicationUnavailable) {
+        const qs = result.questions;
         untracked(() => {
           // Try to restore saved form data first
           const savedData = this.restoreFormFromStorage(storageKey);
@@ -531,8 +549,19 @@ export class VettingComponent {
             // Check if we have a saved value for this field
             const savedValue = savedData?.[q.id];
 
+            // Saved picks can name options the organizer has since removed.
+            // Only current options are drawn, so a stale pick could never be
+            // cleared and would fail every submit.
             if (q.type === 'checkbox') {
-              model[q.id] = Array.isArray(savedValue) ? savedValue : [];
+              model[q.id] = Array.isArray(savedValue)
+                ? savedValue.filter((value) => q.options?.includes(value))
+                : [];
+            } else if (q.type === 'select') {
+              model[q.id] =
+                typeof savedValue === 'string' &&
+                q.options?.includes(savedValue)
+                  ? savedValue
+                  : '';
             } else if (q.type === 'boolean') {
               // Radio buttons store string values
               if (typeof savedValue === 'string') {
@@ -759,17 +788,13 @@ export class VettingComponent {
   asBoolField(
     field: MaybeFieldTree<VettingFieldValue> | null,
   ): MaybeFieldTree<boolean> | null {
-    return castSignalFormField<boolean>(
-      field,
-    );
+    return castSignalFormField<boolean>(field);
   }
 
   asArrayField(
     field: MaybeFieldTree<VettingFieldValue> | null,
   ): MaybeFieldTree<string[]> | null {
-    return castSignalFormField<string[]>(
-      field,
-    );
+    return castSignalFormField<string[]>(field);
   }
 
   isRadioSelected(
@@ -794,6 +819,24 @@ export class VettingComponent {
     submitted: boolean,
   ): boolean {
     return isSignalFormFieldInvalid(field, submitted);
+  }
+
+  /**
+   * Ids of the error messages currently shown for a question, for the
+   * control's `aria-describedby`. Null when there is nothing to announce.
+   */
+  describedByIds(
+    questionId: string,
+    field: MaybeFieldTree<VettingFieldValue> | null,
+  ): string | null {
+    const ids: string[] = [];
+    if (this.isFieldInvalid(field, false)) {
+      ids.push(`${questionId}-required-error`, `${questionId}-minlength-error`);
+    }
+    if (this.serverFieldErrors()[questionId]) {
+      ids.push(`${questionId}-server-error`);
+    }
+    return ids.length > 0 ? ids.join(' ') : null;
   }
 
   hasError(
@@ -916,6 +959,7 @@ export class VettingComponent {
       // Check form validity ourselves - submit() doesn't await async callbacks
       // so we can't rely on it for async submission logic
       const formState = formInstance();
+      this.serverFieldErrors.set({});
 
       // Mark all fields as touched to show validation errors
       // Angular Signal Forms doesn't have markAllAsTouched(), so iterate through fields
@@ -1002,12 +1046,21 @@ export class VettingComponent {
         await this.router.navigate(['/']);
       } catch (err: unknown) {
         logger.error('Operation failed', err);
-        const error =
-          err instanceof ConvexError && typeof err.data === 'string'
-            ? err.data
-            : err instanceof Error
-              ? err.message
-              : 'Something went wrong';
+        const rejectedFieldName = readRejectedFieldName(err);
+        let error: string;
+        if (rejectedFieldName === null) {
+          error = extractErrorMessage(err) || 'Something went wrong';
+        } else if (questions.some((q) => q.id === rejectedFieldName)) {
+          this.serverFieldErrors.set({
+            [rejectedFieldName]:
+              "this answer wasn't accepted. refresh the page to load the latest questions, then try again.",
+          });
+          error =
+            "one of your answers wasn't accepted. check the highlighted question.";
+        } else {
+          error =
+            'this community may have updated its questions. refresh the page to load them, then try again.';
+        }
         this.errorMsg.set(error);
 
         // Also show error toast for visibility

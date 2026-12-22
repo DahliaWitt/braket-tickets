@@ -1,20 +1,19 @@
-import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ChangeDetectionStrategy,
   Component,
-  provideZonelessChangeDetection,
   signal,
   type WritableSignal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { vi } from 'vitest';
-import type { CalendarMode, CalendarValue } from './calendar.types';
-import { BraCalendarComponent } from './calendar.component';
-import { BraCalendarGridComponent } from './calendar-grid.component';
-import { BraCalendarGridComponentHarness } from './calendar-grid.harness';
-import { BraCalendarNavigationComponent } from './calendar-navigation.component';
-import { BraCalendarNavigationComponentHarness } from './calendar-navigation.component.harness';
-import { BraCalendarComponentHarness } from './calendar.harness';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {vi} from 'vitest';
+import type {CalendarMode, CalendarValue} from './calendar.types';
+import {BraCalendarComponent} from './calendar.component';
+import {BraCalendarGridComponent} from './calendar-grid.component';
+import {BraCalendarGridComponentHarness} from './calendar-grid.harness';
+import {BraCalendarNavigationComponent} from './calendar-navigation.component';
+import {BraCalendarNavigationComponentHarness} from './calendar-navigation.component.harness';
+import {BraCalendarComponentHarness} from './calendar.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,15 +58,17 @@ describe('BraCalendarComponent', () => {
   let _navigationHarness: BraCalendarNavigationComponentHarness;
 
   const getCalendar = (): BraCalendarComponent =>
-    fixture.debugElement.query((de) => de.componentInstance instanceof BraCalendarComponent)
-      ?.componentInstance as BraCalendarComponent;
+    fixture.debugElement.query(
+      (de) => de.componentInstance instanceof BraCalendarComponent,
+    )?.componentInstance as BraCalendarComponent;
 
   const getCalendarApi = (): CalendarComponentTestApi =>
     getCalendar() as unknown as CalendarComponentTestApi;
 
   const getGrid = (): BraCalendarGridComponent =>
-    fixture.debugElement.query((de) => de.componentInstance instanceof BraCalendarGridComponent)
-      ?.componentInstance as BraCalendarGridComponent;
+    fixture.debugElement.query(
+      (de) => de.componentInstance instanceof BraCalendarGridComponent,
+    )?.componentInstance as BraCalendarGridComponent;
 
   const getNavigation = (): BraCalendarNavigationComponent =>
     fixture.debugElement.query(
@@ -77,25 +78,31 @@ describe('BraCalendarComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     _calendarHarness = await loader.getHarness(BraCalendarComponentHarness);
     _gridHarness = await loader.getHarness(BraCalendarGridComponentHarness);
-    _navigationHarness = await loader.getHarness(BraCalendarNavigationComponentHarness);
+    _navigationHarness = await loader.getHarness(
+      BraCalendarNavigationComponentHarness,
+    );
   });
 
-  it('should select a date in single mode and emit dateChange', () => {
+  afterEach(() => {
+    // Leaked fake timers stall the zoneless scheduler in the next beforeEach.
+    vi.useRealTimers();
+  });
+
+  it('should select a date in single mode and emit dateChange', async () => {
     const selectedDate = new Date(2026, 0, 11);
     const grid = getGrid();
 
-    grid.dateSelect.emit({ date: selectedDate, index: 10 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: selectedDate, index: 10});
+    await fixture.whenStable();
 
     const value = host.value();
     expect(value).toBeInstanceOf(Date);
@@ -103,71 +110,73 @@ describe('BraCalendarComponent', () => {
     expect(host.dateChanges()).toHaveLength(1);
     const emittedDate = host.dateChanges()[0];
     expect(emittedDate).toBeInstanceOf(Date);
-    expect((emittedDate as Date).toDateString()).toBe(selectedDate.toDateString());
+    expect((emittedDate as Date).toDateString()).toBe(
+      selectedDate.toDateString(),
+    );
   });
 
-  it('should ignore date selection when disabled', () => {
+  it('should ignore date selection when disabled', async () => {
     host.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const grid = getGrid();
-    grid.dateSelect.emit({ date: new Date(2026, 0, 15), index: 14 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: new Date(2026, 0, 15), index: 14});
+    await fixture.whenStable();
 
     expect(host.value()).toBeNull();
     expect(host.dateChanges()).toHaveLength(0);
   });
 
-  it('should toggle dates in multiple mode and emit only non-null dateChange values', () => {
+  it('should toggle dates in multiple mode and emit only non-null dateChange values', async () => {
     host.mode.set('multiple');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const grid = getGrid();
     const dateOne = new Date(2026, 0, 5);
     const dateTwo = new Date(2026, 0, 7);
 
-    grid.dateSelect.emit({ date: dateOne, index: 4 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: dateOne, index: 4});
+    await fixture.whenStable();
     expect(host.value()).toEqual([dateOne]);
 
-    grid.dateSelect.emit({ date: dateTwo, index: 6 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: dateTwo, index: 6});
+    await fixture.whenStable();
     expect(host.value()).toEqual([dateOne, dateTwo]);
 
-    grid.dateSelect.emit({ date: dateOne, index: 4 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: dateOne, index: 4});
+    await fixture.whenStable();
     expect(host.value()).toEqual([dateTwo]);
 
     const changesBeforeNull = host.dateChanges().length;
-    grid.dateSelect.emit({ date: dateTwo, index: 6 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: dateTwo, index: 6});
+    await fixture.whenStable();
 
     expect(host.value()).toBeNull();
     expect(host.dateChanges().length).toBe(changesBeforeNull);
   });
 
-  it('should handle range mode ordering and same-day reset', () => {
+  it('should handle range mode ordering and same-day reset', async () => {
     host.mode.set('range');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const grid = getGrid();
     const start = new Date(2026, 0, 10);
     const earlier = new Date(2026, 0, 3);
 
-    grid.dateSelect.emit({ date: start, index: 9 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: start, index: 9});
+    await fixture.whenStable();
     expect(host.value()).toEqual([start]);
 
-    grid.dateSelect.emit({ date: earlier, index: 2 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: earlier, index: 2});
+    await fixture.whenStable();
     expect(host.value()).toEqual([earlier, start]);
 
-    grid.dateSelect.emit({ date: earlier, index: 2 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: earlier, index: 2});
+    await fixture.whenStable();
     expect(host.value()).toEqual([earlier]);
 
-    grid.dateSelect.emit({ date: earlier, index: 2 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: earlier, index: 2});
+    await fixture.whenStable();
     expect(host.value()).toBeNull();
   });
 
@@ -201,27 +210,27 @@ describe('BraCalendarComponent', () => {
     expect(calendarApi.currentYearValue()).toBe('2027');
   });
 
-  it('should handle previous and next month boundaries through navigation events', () => {
+  it('should handle previous and next month boundaries through navigation events', async () => {
     const calendarApi = getCalendarApi();
     const navigation = getNavigation();
 
     calendarApi.currentMonthValue.set('0');
     calendarApi.currentYearValue.set('2026');
     navigation.previousMonth.emit();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(calendarApi.currentMonthValue()).toBe('11');
     expect(calendarApi.currentYearValue()).toBe('2025');
 
     navigation.nextMonth.emit();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(calendarApi.currentMonthValue()).toBe('0');
     expect(calendarApi.currentYearValue()).toBe('2026');
 
     calendarApi.currentMonthValue.set('11');
     calendarApi.currentYearValue.set('2026');
     navigation.nextMonth.emit();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(calendarApi.currentMonthValue()).toBe('0');
     expect(calendarApi.currentYearValue()).toBe('2027');
@@ -231,39 +240,43 @@ describe('BraCalendarComponent', () => {
     // Regression: value on the 31st + dropdown to a shorter month used to make
     // the grid roll into a later month while the header showed the picked month.
     host.value.set(new Date(2026, 0, 31)); // Jan 31 2026
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
     calendarApi.onMonthChange('1'); // pick February
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     // Header state advanced to February...
     expect(calendarApi.currentMonthValue()).toBe('1');
     expect(calendarApi.currentYearValue()).toBe('2026');
     // ...and the rendered grid must agree (would be "March 2026" before the fix).
-    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe('February 2026');
+    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe(
+      'February 2026',
+    );
   });
 
   it('should render February, not roll over, when the previous-month chevron lands on a shorter month', async () => {
     host.value.set(new Date(2026, 2, 31)); // Mar 31 2026
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
     const navigation = getNavigation();
     expect(calendarApi.currentMonthValue()).toBe('2'); // starts on March
 
     navigation.previousMonth.emit(); // go to February
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(calendarApi.currentMonthValue()).toBe('1');
     expect(calendarApi.currentYearValue()).toBe('2026');
     // Grid must render February, not roll over to March (pre-fix behavior).
-    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe('February 2026');
+    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe(
+      'February 2026',
+    );
   });
 
   it('should keep the grid in sync with the header across a year boundary when a 31st is selected', async () => {
     host.value.set(new Date(2026, 11, 31)); // Dec 31 2026
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
     const navigation = getNavigation();
@@ -271,16 +284,18 @@ describe('BraCalendarComponent', () => {
     expect(calendarApi.currentYearValue()).toBe('2026');
 
     navigation.nextMonth.emit(); // roll over to January of the next year
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(calendarApi.currentMonthValue()).toBe('0');
     expect(calendarApi.currentYearValue()).toBe('2027');
-    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe('January 2027');
+    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe(
+      'January 2027',
+    );
   });
 
   it('should render February, not roll over, when year navigation lands a leap-day selection on a non-leap year', async () => {
     host.value.set(new Date(2024, 1, 29)); // Feb 29 2024 (leap day)
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
     const grid = getGrid();
@@ -288,27 +303,29 @@ describe('BraCalendarComponent', () => {
     expect(calendarApi.currentYearValue()).toBe('2024');
 
     grid.nextYear.emit(); // navigateYear(1) -> February 2025 (non-leap)
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(calendarApi.currentMonthValue()).toBe('1');
     expect(calendarApi.currentYearValue()).toBe('2025');
     // Feb 2025 has no 29th; pre-fix this rolled the grid to March 2025.
-    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe('February 2025');
+    expect(await _calendarHarness.getRenderedGridMonthYear()).toBe(
+      'February 2025',
+    );
   });
 
-  it('should update disabled state through ControlValueAccessor', () => {
+  it('should update disabled state through ControlValueAccessor', async () => {
     const calendar = getCalendar();
     calendar.setDisabledState(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const grid = getGrid();
-    grid.dateSelect.emit({ date: new Date(2026, 0, 9), index: 8 });
-    fixture.detectChanges();
+    grid.dateSelect.emit({date: new Date(2026, 0, 9), index: 8});
+    await fixture.whenStable();
 
     expect(host.value()).toBeNull();
   });
 
-  it('should invoke ControlValueAccessor callbacks on date selection', () => {
+  it('should invoke ControlValueAccessor callbacks on date selection', async () => {
     const calendar = getCalendar();
     const onChange = vi.fn();
     const onTouched = vi.fn();
@@ -317,19 +334,23 @@ describe('BraCalendarComponent', () => {
     calendar.registerOnChange(onChange);
     calendar.registerOnTouched(onTouched);
 
-    getGrid().dateSelect.emit({ date: selectedDate, index: 19 });
-    fixture.detectChanges();
+    getGrid().dateSelect.emit({date: selectedDate, index: 19});
+    await fixture.whenStable();
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith(selectedDate);
     expect(onTouched).toHaveBeenCalledTimes(1);
   });
 
-  it('should reset navigation to selected date and clear focused day', () => {
+  it('should reset navigation to selected date and clear focused day', async () => {
     host.value.set(new Date(2026, 8, 9));
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const calendarApi = getCalendarApi();
+    calendarApi.currentMonthValue.set('2');
+    calendarApi.currentYearValue.set('2025');
+    await fixture.whenStable();
+
     const grid = getGrid();
     const focusSpy = vi.spyOn(grid, 'setFocusedDayIndex');
 
@@ -341,41 +362,43 @@ describe('BraCalendarComponent', () => {
   });
 
   it('should reset grid focus after year navigation from grid keyboard events', async () => {
-    vi.useFakeTimers();
     const calendarApi = getCalendarApi();
     const grid = getGrid();
     const resetFocusSpy = vi.spyOn(grid, 'resetFocus');
     calendarApi.currentYearValue.set('2026');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
+    // Fake timers only for the act: they also stall the zoneless scheduler.
+    vi.useFakeTimers();
     grid.previousYear.emit();
     await vi.runAllTimersAsync();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(calendarApi.currentYearValue()).toBe('2025');
 
     grid.nextYear.emit();
     await vi.runAllTimersAsync();
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(calendarApi.currentYearValue()).toBe('2026');
     expect(resetFocusSpy).toHaveBeenCalledTimes(2);
   });
 
   it('should focus first enabled day after grid next-month boundary navigation', async () => {
-    vi.useFakeTimers();
     const calendarApi = getCalendarApi();
     const grid = getGrid();
     const focusSpy = vi.spyOn(grid, 'setFocusedDayIndex');
 
     calendarApi.currentMonthValue.set('0');
     calendarApi.currentYearValue.set('2026');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    grid.nextMonth.emit({ position: 'first', dayOfWeek: -1 });
+    // Fake timers only for the act: they also stall the zoneless scheduler.
+    vi.useFakeTimers();
+    grid.nextMonth.emit({position: 'first', dayOfWeek: -1});
     await vi.runAllTimersAsync();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const days = (
-      grid as unknown as { calendarDays: () => { isDisabled: boolean }[] }
+      grid as unknown as {calendarDays: () => {isDisabled: boolean}[]}
     ).calendarDays();
     const expectedFirstEnabled = days.findIndex((day) => !day.isDisabled);
 
@@ -385,21 +408,22 @@ describe('BraCalendarComponent', () => {
   });
 
   it('should focus last enabled day after grid previous-month boundary navigation', async () => {
-    vi.useFakeTimers();
     const calendarApi = getCalendarApi();
     const grid = getGrid();
     const focusSpy = vi.spyOn(grid, 'setFocusedDayIndex');
 
     calendarApi.currentMonthValue.set('2');
     calendarApi.currentYearValue.set('2026');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
-    grid.previousMonth.emit({ position: 'last', dayOfWeek: -1 });
+    // Fake timers only for the act: they also stall the zoneless scheduler.
+    vi.useFakeTimers();
+    grid.previousMonth.emit({position: 'last', dayOfWeek: -1});
     await vi.runAllTimersAsync();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const days = (
-      grid as unknown as { calendarDays: () => { isDisabled: boolean }[] }
+      grid as unknown as {calendarDays: () => {isDisabled: boolean}[]}
     ).calendarDays();
     let expectedLastEnabled = -1;
     for (let index = days.length - 1; index >= 0; index--) {

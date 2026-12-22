@@ -4,7 +4,6 @@ import {describe, expect, it} from 'vitest';
 
 import {
   describeProductionSource,
-  describeProductionTarget,
   parseSyncEnvArgs,
   validateProductionSyncEnvironment,
 } from './sync-env-safety';
@@ -149,12 +148,6 @@ describe('production sync descriptions', () => {
   it('does not describe generic GitHub Actions as a production source', () => {
     expect(describeProductionSource({CI: 'true', GITHUB_ACTIONS: 'true'})).toBe(
       'unverified environment',
-    );
-  });
-
-  it('describes the production deploy-key target without printing the key', () => {
-    expect(describeProductionTarget(prodEnv)).toBe(
-      'production deployment selected by CONVEX_DEPLOY_KEY',
     );
   });
 });

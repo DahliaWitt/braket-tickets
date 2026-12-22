@@ -1,22 +1,49 @@
-import { ComponentHarness } from '@angular/cdk/testing';
-import { waitForHarnessCondition } from '@/testing/harness-wait';
+import {ComponentHarness, type TestKey} from '@angular/cdk/testing';
+import {waitForHarnessCondition} from '@/testing/harness-wait';
 
-export class ZardTabGroupHarness extends ComponentHarness {
-  static hostSelector = 'z-tab-group';
+export class ZardTabListHarness extends ComponentHarness {
+  static hostSelector = '[role="tablist"]';
 
-  private getTabs = this.locatorForAll('button[role="tab"]');
+  protected readonly getList = () => this.host();
+  readonly getTabs = this.locatorForAll('button[role="tab"]');
+
+  async pressKey(key: TestKey, fromIndex?: number): Promise<void> {
+    const tab =
+      fromIndex === undefined
+        ? await this.locatorFor('[role="tab"][aria-selected="true"]')()
+        : (await this.getTabs())[fromIndex];
+    await tab.focus();
+    await tab.sendKeys(key);
+  }
+
+  async getFocusedTabIndex(): Promise<number> {
+    const tabs = await this.getTabs();
+    const focused = await Promise.all(tabs.map((tab) => tab.isFocused()));
+    return focused.indexOf(true);
+  }
+
+  async getTabStopCount(): Promise<number> {
+    const tabs = await this.locatorForAll('button[role="tab"]:enabled')();
+    const controls = [await this.getList(), ...tabs];
+    const indices = await Promise.all(
+      controls.map((control) => control.getProperty<number>('tabIndex')),
+    );
+    return indices.filter((index) => index >= 0).length;
+  }
 
   async getTabLabels(): Promise<string[]> {
     const tabs = await this.getTabs();
     return Promise.all(tabs.map((t) => t.text()));
   }
 
-  async getActiveTabIndex(): Promise<number> {
+  async getSelectedTabIndices(): Promise<number[]> {
     const tabs = await this.getTabs();
-    for (let i = 0; i < tabs.length; i++) {
-      if ((await tabs[i].getAttribute('aria-selected')) === 'true') return i;
-    }
-    return -1;
+    const selected = await Promise.all(
+      tabs.map((tab) => tab.getAttribute('aria-selected')),
+    );
+    return selected.flatMap((value, index) =>
+      value === 'true' ? [index] : [],
+    );
   }
 
   async selectTab(index: number): Promise<void> {
@@ -24,27 +51,24 @@ export class ZardTabGroupHarness extends ComponentHarness {
     if (index < tabs.length) {
       await tabs[index].click();
       await waitForHarnessCondition(
-        async () => (await tabs[index].getAttribute('aria-selected')) === 'true',
-        { description: `tab ${index} selection` },
+        async () =>
+          (await tabs[index].getAttribute('aria-selected')) === 'true',
+        {description: `tab ${index} selection`},
       );
     }
   }
+}
 
-  async getTabCount(): Promise<number> {
-    return (await this.getTabs()).length;
-  }
+export class ZardTabGroupHarness extends ZardTabListHarness {
+  static override hostSelector = 'z-tab-group';
+  protected override readonly getList = this.locatorFor('[role="tablist"]');
 
-  /**
-   * Whether every tab button opts into a pointer cursor. Tailwind v4 preflight
-   * resets buttons to `cursor: default`, so tab buttons must explicitly re-add
-   * `cursor-pointer`.
-   */
-  async tabButtonsHavePointerCursor(): Promise<boolean> {
-    const tabs = await this.getTabs();
-    if (tabs.length === 0) return false;
-    const flags = await Promise.all(
-      tabs.map((tab) => tab.hasClass('cursor-pointer')),
-    );
-    return flags.every(Boolean);
+  readonly getPanels = this.locatorForAll('[role="tabpanel"]');
+
+  async getVisiblePanelTexts(): Promise<string[]> {
+    const visible = await this.locatorForAll(
+      '[role="tabpanel"]:not([hidden])',
+    )();
+    return Promise.all(visible.map((panel) => panel.text()));
   }
 }

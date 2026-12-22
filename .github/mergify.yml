@@ -1,0 +1,163 @@
+# yaml-language-server: $schema=https://docs.mergify.com/mergify-configuration-schema.json
+
+merge_protections_settings:
+  reporting_method: check-runs
+  # Keep protection details in the GitHub check run instead of posting a
+  # noisy comment on every PR.
+  post_comment: false
+  # Auto-queue only Renovate's 5 safe minor/patch groups. Human and agent PRs
+  # enter the queue via Mergify's PR checkbox or `@mergifyio queue`.
+  auto_merge_conditions:
+    - base = develop
+    - author = renovate[bot]
+    - or:
+        - head = renovate/production-minor-patch
+        - head = renovate/development-minor-patch
+        - head = renovate/angular
+        - head = renovate/observability
+        - head = renovate/actions-minor-patch
+    - label != in-progress
+    - -draft
+
+merge_protections:
+  - name: Require maintainer approval for external pull requests
+    description: >-
+      External and fork pull requests need an approving review from a repository
+      maintainer before entering the merge queue or merging.
+    if:
+      - or:
+          - base = develop
+          - base = main
+      - or:
+          - from-fork
+          - and:
+              - author != DahliaWitt
+              - author != renovate[bot]
+    success_conditions:
+      - '#approved-reviews-by >= 1'
+
+  - name: Block merges while changes are requested or work is in progress
+    description: >-
+      Do not queue or merge pull requests with requested changes, draft status,
+      or the in-progress label.
+    if:
+      - or:
+          - base = develop
+          - base = main
+    success_conditions:
+      - '#changes-requested-reviews-by = 0'
+      - label != in-progress
+      - -draft
+
+commands_restrictions:
+  queue:
+    conditions:
+      - sender-permission >= write
+  requeue:
+    conditions:
+      - sender-permission >= write
+  dequeue:
+    conditions:
+      - sender-permission >= write
+
+merge_queue:
+  # CI tells a queue run from an ordinary PR by its `mergify/merge-queue/*`
+  # branch (scripts/lib/ci-tier.ts) and only then runs the full suites. Mergify
+  # skips that draft PR and merges on the PR's own reduced checks when the PR is
+  # first in the queue, up to date with develop, and its rule is single-step
+  # (merge_conditions empty or equal to queue_conditions) and not merge-batch.
+  # #409 and #435 merged this way. The `develop` rule's merge condition on
+  # `Merge Queue Gate`, a job only queue runs report, makes it two-step, so every
+  # PR gets a draft PR. Do not remove it without changing ci-tier.ts.
+  mode: serial
+  # Each full draft uses two hosted runners for E2E alone.
+  # Three drafts leave room for PR and push jobs under GitHub Pro's 40-job limit.
+  max_parallel_checks: 3
+  reset_on_external_merge: always
+  queued_label: queued
+  dequeued_label: dequeued
+  status_comments: outcomes
+  # Posts a checkbox on each PR so maintainers can queue it in one click.
+  queue_controls_comment: true
+
+# Preview feature: auto-resolve structural conflicts (pnpm-lock.yaml, package.json,
+# TS/JS/CSS/JSON/Markdown/workflows/Dockerfiles). In the `deps` merge-batch lane,
+# Mergify resolves these conflicts directly inside the batch branch; real
+# overlapping edits still fail batching and dequeue.
+conflict_resolvers:
+  - auto: true
+
+queue_rules:
+  - name: deps
+    # Injects develop's GitHub required status checks and review rules into both
+    # queue entry and final merge checks (E2E stays required on individual PRs).
+    branch_protection_injection_mode: queue
+    # Dependency PRs use chore(deps)/chore(deps-dev) (hidden in Release Please),
+    # so merge-batch lets conflict_resolvers resolve package.json and
+    # pnpm-lock.yaml conflicts inside the batch branch without touching PR branches.
+    merge_method: merge-batch
+    commit_message_format:
+      title: pr-title
+      body: empty
+    batch_size:
+      min: 1
+      max: 5
+    batch_max_wait_time: 2 min
+    max_checks_retries: 1
+    queue_conditions:
+      - base = develop
+      - or:
+          - author = renovate[bot]
+          - 'title ~= ^chore\(deps(-dev)?\):'
+      - -draft
+      - label != in-progress
+      - '#changes-requested-reviews-by = 0'
+      - or:
+          - and:
+              - -from-fork
+              - or:
+                  - author = DahliaWitt
+                  - author = renovate[bot]
+          - '#approved-reviews-by >= 1'
+    # Empty merge_conditions inherits queue_conditions and injected branch
+    # protection checks on the temporary queue draft PR.
+    merge_conditions: []
+
+  - name: develop
+    # queue_rules is evaluated in order, so all non-dependency PRs fall through
+    # to `develop` for clean Release Please changelogs and fast solo-PR merges.
+    # Injects develop's GitHub required status checks and review rules into both
+    # queue entry and final merge checks.
+    branch_protection_injection_mode: queue
+    # Keep develop history aligned with the Release Please contract
+    # (see docs/runbooks/deployment-ci.md). main promotions stay manual merge commits.
+    merge_method: squash
+    commit_message_format:
+      title: pr-title
+      body: empty
+    # Start a lone PR immediately and group waiting PRs when the queue backs up.
+    batch_size:
+      min: 1
+      max: 5
+    batch_max_wait_time: 1 min
+    max_checks_retries: 1
+    queue_conditions:
+      - base = develop
+      - -draft
+      - -conflict
+      - label != in-progress
+      - '#changes-requested-reviews-by = 0'
+      - or:
+          - and:
+              - -from-fork
+              - or:
+                  - author = DahliaWitt
+                  - author = renovate[bot]
+          - '#approved-reviews-by >= 1'
+    # Two-step: the PR enters on its own reduced checks, and the queue draft PR
+    # must also pass `Merge Queue Gate`, which only `mergify/merge-queue/*` runs
+    # report (see the note under `merge_queue`). Injected branch protection
+    # checks still apply to both steps. If Mergify ever merged without a draft
+    # PR, this check would be missing and the merge would wait instead.
+    merge_conditions:
+      - check-success = Merge Queue Gate

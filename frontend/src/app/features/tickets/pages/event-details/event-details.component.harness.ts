@@ -125,11 +125,6 @@ export class EventDetailsHarness extends ComponentHarness {
     '[data-testid="paused-sales-banner"]',
   );
 
-  async isPausedSalesBannerVisible(): Promise<boolean> {
-    const el = await this._pausedSalesBanner();
-    return el !== null;
-  }
-
   async getPausedSalesBannerText(): Promise<string | null> {
     const el = await this._pausedSalesBanner();
     return el
@@ -140,6 +135,9 @@ export class EventDetailsHarness extends ComponentHarness {
   // --- Resale ---
   private _soldOutBanner = this.locatorForOptional(
     '[data-testid="sold-out-banner"]',
+  );
+  private _salesEndedBanner = this.locatorForOptional(
+    '[data-testid="sales-ended-banner"]',
   );
   private _unsubscribeResaleBtn = this.locatorForOptional(
     '[data-testid="unsubscribe-resale-btn"]',
@@ -154,6 +152,10 @@ export class EventDetailsHarness extends ComponentHarness {
   async isSoldOutBannerVisible(): Promise<boolean> {
     const el = await this._soldOutBanner();
     return el !== null;
+  }
+
+  async isSalesEndedBannerVisible(): Promise<boolean> {
+    return (await this._salesEndedBanner()) !== null;
   }
 
   async getSoldOutStatusActionGapPx(): Promise<number> {
@@ -201,6 +203,11 @@ export class EventDetailsHarness extends ComponentHarness {
 
   // --- Event Title ---
   private _eventTitle = this.locatorForOptional('[data-testid="event-title"]');
+
+  /** Whether the event content is shown now, without waiting for it. */
+  async isEventTitleVisible(): Promise<boolean> {
+    return (await this._eventTitle()) !== null;
+  }
 
   async getEventTitle(): Promise<string> {
     await this.waitForContent();

@@ -7,7 +7,6 @@ import {
   type TemplateRef,
   ViewContainerRef,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -55,7 +54,6 @@ describe('BraDialogComponent', () => {
     Object.assign(options, configOverrides);
 
     fixture = TestBed.createComponent(DialogHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     component = fixture.componentInstance.dialog();
 
@@ -70,10 +68,7 @@ describe('BraDialogComponent', () => {
         PortalContentComponent,
         TemplateHostComponent,
       ],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDialogOptions, useFactory: () => options},
-      ],
+      providers: [{provide: BraDialogOptions, useFactory: () => options}],
     }).compileComponents();
   });
 
@@ -104,16 +99,32 @@ describe('BraDialogComponent', () => {
     expect(await harness.isCancelInitialFocus()).toBe(true);
   });
 
-  it('should cap the panel to the viewport and scroll the body region', async () => {
+  it('should default to the centered presentation', async () => {
+    await createDialog({zTitle: 'Centered'});
+
+    const harness = await loader.getHarness(BraDialogHarness);
+
+    expect(await harness.getVariant()).toBe('default');
+    expect(await harness.isBottomAnchoredOnPhones()).toBe(false);
+  });
+
+  it('should render the sheet variant with a title and close action', async () => {
     await createDialog({
-      zTitle: 'Long form',
-      zContent: 'Tall dialog body',
+      zTitle: 'what buyers see',
+      zContent: 'Tier list preview',
+      zHideFooter: true,
+      zVariant: 'sheet',
     });
 
     const harness = await loader.getHarness(BraDialogHarness);
 
+    expect(await harness.getVariant()).toBe('sheet');
+    expect(await harness.isBottomAnchoredOnPhones()).toBe(true);
     expect(await harness.hasViewportMaxHeight()).toBe(true);
+    expect(await harness.getTitleText()).toBe('what buyers see');
+    expect(await harness.hasCloseHeaderButton()).toBe(true);
     expect(await harness.hasScrollableBody()).toBe(true);
+    expect(await harness.hasOkButton()).toBe(false);
   });
 
   it('should hide close and footer actions when disabled by config', async () => {
@@ -167,7 +178,6 @@ describe('BraDialogComponent', () => {
 
   it('should attach template portal once and throw on second attachment', async () => {
     const templateHostFixture = TestBed.createComponent(TemplateHostComponent);
-    templateHostFixture.detectChanges();
     await templateHostFixture.whenStable();
 
     await createDialog();

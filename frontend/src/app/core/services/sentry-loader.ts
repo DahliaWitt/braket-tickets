@@ -8,6 +8,13 @@ import {Router} from '@angular/router';
 import {logger} from '@/utils/logger';
 import type {AppEnvironment} from '../../../environments/environment.model';
 import type * as SentryAngular from '@sentry/angular';
+import {CONVEX_CUSTOM_DOMAINS} from '@shared/convex-custom-domains';
+import {INJECTED_SCRIPT_ERRORS} from './sentry-ignore-errors';
+
+const CONVEX_API_HOST_PATTERNS = Object.values(CONVEX_CUSTOM_DOMAINS).map(
+  ({apiHostname}) =>
+    new RegExp(`^https://${apiHostname.replaceAll('.', String.raw`\.`)}(/|$)`),
+);
 
 export type SentryRuntimeConfig = Pick<
   AppEnvironment,
@@ -15,6 +22,7 @@ export type SentryRuntimeConfig = Pick<
   | 'sentryDsn'
   | 'enableSentryReplay'
   | 'sentryEnvironment'
+  | 'sentryRelease'
   | 'sentryReplaySessionSampleRate'
   | 'sentryReplayOnErrorSampleRate'
 >;
@@ -71,13 +79,21 @@ export async function initializeSentry(
     Sentry.init({
       dsn: config.sentryDsn,
       environment: config.sentryEnvironment,
+      // The deployed commit SHA, so an error spike can be tied to one deploy.
+      // Undefined outside deploys.
+      release: config.sentryRelease,
       tunnel: '/monitor',
+      ignoreErrors: [...INJECTED_SCRIPT_ERRORS],
       integrations: [Sentry.browserTracingIntegration()],
       // Restrict trace header propagation to our own backend origins only.
       // Without this, Sentry would add sentry-trace/baggage headers to ALL
       // outbound requests, potentially leaking trace context to third parties.
       tracePropagationTargets: [
         /^https:\/\/.*\.convex\.cloud/,
+        // Custom Convex API hosts (data.*), the equivalent of .convex.cloud.
+        // HTTP-actions hosts (api.*, .convex.site) stay out: trace headers on
+        // cross-origin auth calls would have to pass the CORS preflight.
+        ...CONVEX_API_HOST_PATTERNS,
         /^https?:\/\/localhost/,
         /^https?:\/\/127\.0\.0\.1/,
       ],
@@ -91,8 +107,34 @@ export async function initializeSentry(
         : 0,
       // Send 100% of errors
       sampleRate: 1.0,
-      // Don't send PII like user IPs
-      sendDefaultPii: false,
+      // Sentry v11 defaults to permissive data collection. Explicitly lock down
+      // every category to match our Privacy Policy (no inferred IPs, cookies,
+      // headers, or HTTP bodies; scrub auth/PII query params while preserving
+      // non-sensitive route/filter params for debugging).
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: false,
+        httpBodies: [],
+        urlQueryParams: {
+          deny: [
+            'ott',
+            'code',
+            'state',
+            'email',
+            'forwarded',
+            '-ip',
+            'remote-',
+            'via',
+            '-user',
+          ],
+        },
+        graphQL: {document: false, variables: false},
+        genAI: {inputs: false, outputs: false},
+        mcp: {inputs: false, outputs: false},
+        databaseQueryData: false,
+        queues: false,
+      },
     });
 
     return Sentry;
@@ -171,6 +213,33 @@ export async function handleSentryError(
     return true;
   } catch (captureError: unknown) {
     logger.error('Failed to capture Sentry exception', captureError);
+    return false;
+  }
+}
+
+/**
+ * Sends a non-exception event to Sentry, for failures the app handles but
+ * still needs counted (a deferred chunk that never loaded, for example).
+ *
+ * @param message - Stable message text; Sentry groups events by it.
+ * @param context - Severity level and searchable tags for the event.
+ * @param config - Runtime Sentry configuration.
+ * @returns `true` when the message was sent, `false` when Sentry is disabled or could not load.
+ */
+export async function captureSentryMessage(
+  message: string,
+  context: {level: 'info' | 'warning' | 'error'; tags: Record<string, string>},
+  config: SentryRuntimeConfig,
+): Promise<boolean> {
+  try {
+    const Sentry = await initializeSentry(config);
+    if (!Sentry) {
+      return false;
+    }
+    Sentry.captureMessage(message, context);
+    return true;
+  } catch (captureError: unknown) {
+    logger.error('Failed to capture Sentry message', captureError);
     return false;
   }
 }

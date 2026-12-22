@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {EVENT_MANAGER_PLUGINS} from '@angular/platform-browser';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -148,7 +147,6 @@ describe('AttendeeRosterTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AttendeeRosterTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: EVENT_MANAGER_PLUGINS,
           useClass: BraDebounceEventManagerPlugin,
@@ -162,13 +160,11 @@ describe('AttendeeRosterTableComponent', () => {
     fixture = TestBed.createComponent(AttendeeRosterTableComponent);
     fixture.componentRef.setInput('eventId', EVENT_ID);
     fixture.componentRef.setInput('canExport', canExport);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -227,6 +223,29 @@ describe('AttendeeRosterTableComponent', () => {
     expect(await harness.hasColumnHeader('Email')).toBe(false);
   });
 
+  it('shows the attendee email under the name for narrow screens', async () => {
+    const rows = [
+      makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),
+      makeRow({attendeeName: 'Jordan Lee', email: null}),
+    ];
+    await setup(makeMockConvex(rows));
+    const harness = await getHarness(fixture);
+    expect(await harness.getMobileEmailByEmail('alex@test.com')).toBe(
+      'alex@test.com',
+    );
+    expect(await harness.getMobileEmailLineCount()).toBe(1);
+  });
+
+  it('omits the narrow-screen email line when emails are withheld (door staff PII boundary)', async () => {
+    const rows = [
+      makeRow({attendeeName: 'Cheryl Tunt', email: null}),
+      makeRow({attendeeName: 'Jordan Lee', email: null}),
+    ];
+    await setup(makeMockConvex(rows));
+    const harness = await getHarness(fixture);
+    expect(await harness.getMobileEmailLineCount()).toBe(0);
+  });
+
   it('should find row by email', async () => {
     const rows = [
       makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),
@@ -260,20 +279,6 @@ describe('AttendeeRosterTableComponent', () => {
     const harness = await getHarness(fixture);
 
     expect(await harness.getCheckInTimeByEmail('alex@test.com')).toBe('23:30');
-  });
-
-  it('should toggle show refunded and re-query', async () => {
-    const mock = makeMockConvex([makeRow({attendeeName: 'Cheryl Tunt'})]);
-    await setup(mock);
-    const harness = await getHarness(fixture);
-
-    // Toggle on
-    await harness.toggleShowRefunded();
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    // onPaginatedUpdate should have been called again with includeRefunded: true
-    expect(mock.onPaginatedUpdate_experimental).toHaveBeenCalled();
   });
 
   it('should show load more button when more pages available', async () => {

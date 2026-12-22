@@ -5,39 +5,15 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import {
-  NavigationCancel,
-  NavigationCancellationCode,
-  NavigationEnd,
-  NavigationError,
-  NavigationSkipped,
-  type Event as RouterEvent,
-  Router,
-  RouterOutlet,
-} from '@angular/router';
+import {isNavigationTerminalEvent} from '@/core/utils/navigation';
+import {Router, RouterOutlet} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {filter} from 'rxjs/operators';
 import {BraToastComponent} from '@ui/components/composites/toast/toast.component';
 import {OfflineBannerComponent} from '@ui/components/primitives/offline-banner/offline-banner.component';
 import {DevOverlayComponent} from '@ui/components/composites/dev-overlay/dev-overlay.component';
 import {SeoService} from '@/core/services/seo.service';
-
-export function isInitialNavigationTerminalEvent(
-  event: RouterEvent,
-): event is
-  | NavigationEnd
-  | NavigationCancel
-  | NavigationError
-  | NavigationSkipped {
-  return (
-    event instanceof NavigationEnd ||
-    event instanceof NavigationError ||
-    event instanceof NavigationSkipped ||
-    (event instanceof NavigationCancel &&
-      event.code !== NavigationCancellationCode.Redirect &&
-      event.code !== NavigationCancellationCode.SupersededByNewNavigation)
-  );
-}
+import {DeferLoadFailureComponent} from '@/core/error-handling/defer-load-failure.component';
 
 @Component({
   selector: 'app-root',
@@ -47,6 +23,7 @@ export function isInitialNavigationTerminalEvent(
     BraToastComponent,
     OfflineBannerComponent,
     DevOverlayComponent,
+    DeferLoadFailureComponent,
   ],
   template: `
     <app-offline-banner />
@@ -70,11 +47,20 @@ export function isInitialNavigationTerminalEvent(
       </div>
     }
     <router-outlet />
-    @defer (on immediate) {
-      <bra-toast />
-    }
+    <!--
+      Eager, not deferred: a failed toast chunk would silence every toast for
+      the rest of the session, since Angular never retries a failed @defer.
+    -->
+    <bra-toast />
+    <!--
+      Every @defer needs an @error branch: without one, a failed chunk fetch
+      (flaky mobile network, blocked request) is reported as an uncaught
+      NG0750 (COMMUNITY-26). The reporter records the failure in Sentry.
+    -->
     @defer (on idle) {
       <app-dev-overlay />
+    } @error {
+      <app-defer-load-failure block="dev-overlay" />
     }
   `,
 })
@@ -95,7 +81,7 @@ export class App {
 
     this.router.events
       .pipe(
-        filter(isInitialNavigationTerminalEvent),
+        filter(isNavigationTerminalEvent),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(() => {

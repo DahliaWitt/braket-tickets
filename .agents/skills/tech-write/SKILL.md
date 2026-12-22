@@ -22,7 +22,7 @@ Detect mode from user intent:
 
 Load reference files selectively per pipeline step. Use paths relative to this skill directory. Loading all files at once degrades quality.
 
-**Project voice:** Check the project root for `.impeccable.md`, `STYLE.md`, `VOICE.md`, or `WRITING.md`. If found, Read it as a tone/vocabulary override. If none exist, use neutral technical style.
+**Project voice:** Check the project root for `PRODUCT.md` (its Voice & Copy section), `STYLE.md`, `VOICE.md`, or `WRITING.md`. If found, Read it as a tone/vocabulary override. If none exist, use neutral technical style.
 
 </context-loading>
 

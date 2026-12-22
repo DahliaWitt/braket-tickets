@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ReasonDialogComponent} from './reason-dialog.component';
 import {ReasonDialogHarness} from './reason-dialog.harness';
 import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
@@ -15,15 +14,12 @@ describe('ReasonDialogComponent', () => {
   async function createComponent(visibilityLabel: string) {
     await TestBed.configureTestingModule({
       imports: [ReasonDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BRA_MODAL_DATA, useValue: {visibilityLabel}},
-      ],
+      providers: [{provide: BRA_MODAL_DATA, useValue: {visibilityLabel}}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ReasonDialogComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -52,7 +48,7 @@ describe('ReasonDialogComponent', () => {
 
   it('should update the reason signal when input changes', async () => {
     await harness.setReason('This is the reason');
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(component.reason()).toBe('This is the reason');
   });
 
@@ -70,43 +66,5 @@ describe('ReasonDialogComponent', () => {
       const label = await harness.getVisibilityLabel();
       expect(label).toBe('VISIBLE TO THE MEMBER');
     });
-  });
-});
-
-describe('ReasonDialogHarness', () => {
-  let fixture: ComponentFixture<ReasonDialogComponent>;
-  let harness: ReasonDialogHarness;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [ReasonDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {
-          provide: BRA_MODAL_DATA,
-          useValue: {visibilityLabel: 'VISIBLE TO THE APPLICANT'},
-        },
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(ReasonDialogComponent);
-    fixture.detectChanges();
-
-    harness = await TestbedHarnessEnvironment.harnessForFixture(
-      fixture,
-      ReasonDialogHarness,
-    );
-  });
-
-  it('should get and set reason via harness', async () => {
-    expect(await harness.getReason()).toBe('');
-    await harness.setReason('test reason');
-    fixture.detectChanges();
-    expect(await harness.getReason()).toBe('test reason');
-  });
-
-  it('should get visibility label via harness', async () => {
-    const label = await harness.getVisibilityLabel();
-    expect(label).toBe('VISIBLE TO THE APPLICANT');
   });
 });

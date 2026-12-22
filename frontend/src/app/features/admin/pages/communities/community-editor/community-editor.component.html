@@ -20,8 +20,10 @@
 
       <!-- Content Skeleton -->
       <div class="mx-auto w-full max-w-4xl animate-pulse space-y-8">
-        <z-card class="space-y-6 border-border bg-muted/40 p-6">
-          <z-skeleton class="mb-6 h-6 w-48 bg-muted" />
+        <z-card
+          class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+        >
+          <z-skeleton class="h-6 w-48 bg-muted" />
           <div class="grid gap-6 md:grid-cols-2">
             <div class="space-y-2">
               <z-skeleton class="h-3 w-16 bg-muted" />
@@ -73,9 +75,11 @@
     </div>
 
     <div class="mx-auto w-full max-w-4xl space-y-8">
-      <z-card class="space-y-6 border-border bg-muted/40 p-6">
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
         <h2
-          class="font-display text-xl tracking-wider text-foreground lowercase italic"
+          class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
         >
           Basic Information
         </h2>
@@ -112,7 +116,7 @@
             />
             <p
               id="slug-help"
-              class="pl-1 font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
+              class="pl-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
             >
               URL friendly identifier: braket.app/c/{{
                 displaySlug() || 'slug'
@@ -129,7 +133,7 @@
               </p>
             }
           </div>
-          <div class="space-y-2">
+          <div class="space-y-2 md:col-span-2">
             <label
               for="email"
               class="pl-1 font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -158,7 +162,7 @@
               class="w-full px-4 py-3 font-sans text-sm text-foreground"
             />
             <p
-              class="pl-1 font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
+              class="pl-1 font-mono text-2xs tracking-wider text-muted-foreground uppercase"
             >
               shown on event pages when people tap contact community
             </p>
@@ -179,34 +183,21 @@
             ></textarea>
           </div>
         </div>
-        <div class="flex items-center gap-3 pt-2">
-          <button
-            type="button"
-            role="switch"
-            [attr.aria-checked]="communityModel().isPublicDirectory"
-            aria-label="List in public directory"
-            [class]="
-              'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none ' +
-              (communityModel().isPublicDirectory ? 'bg-primary' : 'bg-muted')
-            "
-            (click)="togglePublicDirectory()"
+        <div class="flex items-center gap-3">
+          <z-switch
+            [zChecked]="communityModel().isPublicDirectory"
+            (zCheckedChange)="setPublicDirectory($event)"
             data-testid="public-directory-toggle"
           >
             <span
-              [class]="
-                'pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform ' +
-                (communityModel().isPublicDirectory
-                  ? 'translate-x-5'
-                  : 'translate-x-0')
-              "
-            ></span>
-          </button>
-          <span class="font-sans text-sm text-foreground select-none">
-            List in public directory
-          </span>
+              class="font-sans text-sm font-normal text-foreground select-none"
+            >
+              List in public directory
+            </span>
+          </z-switch>
         </div>
 
-        <div class="space-y-3 border-t border-border/50 pt-4">
+        <div class="space-y-3 border-t border-border/50 pt-6">
           <div
             class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
           >
@@ -223,43 +214,18 @@
                 complete.
               </p>
             </div>
-            <div
-              class="inline-flex rounded-lg border border-border bg-background/50 p-1"
-            >
-              <button
-                type="button"
-                (click)="setPublicationStatus('draft')"
-                [class]="
-                  'rounded-md px-3 py-2 font-mono text-xs tracking-widest uppercase transition-colors ' +
-                  (communityModel().status === 'draft'
-                    ? 'bg-primary text-primary-foreground dark:bg-primary/90'
-                    : 'text-muted-foreground hover:text-foreground')
-                "
-                [attr.aria-pressed]="communityModel().status === 'draft'"
-              >
-                Draft
-              </button>
-              <button
-                type="button"
-                (click)="setPublicationStatus('published')"
-                [disabled]="
-                  !canSetPublishedStatus() &&
-                  communityModel().status !== 'published'
-                "
-                [class]="
-                  'rounded-md px-3 py-2 font-mono text-xs tracking-widest uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-60 ' +
-                  (communityModel().status === 'published'
-                    ? 'bg-primary text-primary-foreground dark:bg-primary/90'
-                    : canSetPublishedStatus()
-                      ? 'text-muted-foreground hover:text-foreground'
-                      : 'text-muted-foreground')
-                "
-                [attr.aria-pressed]="communityModel().status === 'published'"
-                data-testid="community-publish-toggle"
-              >
-                Published
-              </button>
-            </div>
+            <bra-segmented-control
+              ariaLabel="Publication status"
+              [options]="
+                statusOptions(
+                  communityModel().status,
+                  canSetPublishedStatus(),
+                  {published: 'community-publish-toggle'}
+                )
+              "
+              [value]="communityModel().status"
+              (valueChange)="$event && setPublicationStatus($event)"
+            />
           </div>
           @if (!hasVettingQuestions()) {
             <p class="mono-label pl-1 text-xs text-warning">
@@ -275,18 +241,20 @@
         </div>
       </z-card>
 
-      <z-card class="space-y-6 border-border bg-muted/40 p-6">
+      <z-card
+        class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
+      >
         <div
           class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
         >
           <div>
             <h2
-              class="font-display text-xl tracking-wider text-foreground lowercase italic"
+              class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
             >
               Vetting Questions
             </h2>
             <p
-              class="mt-1 font-sans text-sm leading-relaxed text-muted-foreground sm:pb-2"
+              class="mt-1 font-sans text-sm leading-relaxed text-muted-foreground"
             >
               Customize the questions asked during the vetting process for this
               community's events.
@@ -404,11 +372,11 @@
 
       @if (isEditMode()) {
         <z-card
-          class="space-y-6 border-border bg-muted/40 p-6"
+          class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-6"
           data-testid="stripe-connect-section"
         >
           <h2
-            class="font-display text-xl tracking-wider text-foreground lowercase italic"
+            class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
           >
             Stripe Connect
           </h2>
@@ -509,13 +477,13 @@
 
         @if (isRootAdmin()) {
           <z-card
-            class="space-y-4 border-border bg-muted/40 p-6"
+            class="border-border bg-muted/40 p-6 [&>[data-slot=card-content]]:gap-4"
             data-testid="platform-organizer-section"
           >
             <div class="flex items-center justify-between">
               <div>
                 <h2
-                  class="font-display text-xl tracking-wider text-foreground lowercase italic"
+                  class="font-display text-xl font-bold tracking-tight text-foreground uppercase"
                 >
                   Platform Organizer
                 </h2>
@@ -537,29 +505,21 @@
               }
             </div>
             <div class="flex items-center gap-3">
-              <button
-                type="button"
-                role="switch"
-                [attr.aria-checked]="isPlatformOrganizer()"
-                [attr.aria-label]="'Platform organizer'"
-                [class]="
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ' +
-                  (isPlatformOrganizer() ? 'bg-primary' : 'bg-muted')
-                "
-                [disabled]="isPlatformOrganizerSaving()"
-                (click)="togglePlatformOrganizer()"
+              <z-switch
+                [zChecked]="isPlatformOrganizer()"
+                zControlled
+                [zDisabled]="isPlatformOrganizerSaving()"
+                (zToggleRequested)="togglePlatformOrganizer()"
                 data-testid="platform-organizer-toggle"
               >
+                <span class="sr-only">Platform organizer</span>
                 <span
-                  [class]="
-                    'pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-lg ring-0 transition-transform ' +
-                    (isPlatformOrganizer() ? 'translate-x-5' : 'translate-x-0')
-                  "
-                ></span>
-              </button>
-              <span class="font-sans text-sm text-foreground select-none">
-                {{ isPlatformOrganizer() ? 'Enabled' : 'Disabled' }}
-              </span>
+                  aria-hidden="true"
+                  class="font-sans text-sm font-normal text-foreground select-none"
+                >
+                  {{ isPlatformOrganizer() ? 'Enabled' : 'Disabled' }}
+                </span>
+              </z-switch>
               @if (isPlatformOrganizerSaving()) {
                 <z-skeleton class="h-4 w-16 bg-muted" />
               }

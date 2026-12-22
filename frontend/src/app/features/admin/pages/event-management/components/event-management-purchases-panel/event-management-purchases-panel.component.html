@@ -1,6 +1,10 @@
 <div class="ph-no-capture space-y-4">
   <div class="flex items-center justify-between">
-    <h2 class="font-display text-xl text-foreground">buyer list</h2>
+    <h2
+      class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
+    >
+      buyer list
+    </h2>
     <div class="flex items-center gap-3">
       <span
         class="font-mono text-xs tracking-widest text-muted-foreground uppercase"
@@ -86,7 +90,8 @@
             </td>
             <td class="px-6 py-4">
               <span
-                class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
+                class="inline-block max-w-40 truncate rounded border px-2 py-0.5 align-middle font-mono text-2xs tracking-widest uppercase"
+                [attr.title]="purchase.tierName"
                 [class.bg-muted]="purchase.status === 'completed'"
                 [class.text-muted-foreground]="purchase.status === 'completed'"
                 [class.border-border]="purchase.status === 'completed'"
@@ -97,7 +102,9 @@
                 [attr.data-purchase-id]="purchase.id"
               >
                 {{
-                  purchase.status === 'refunded' ? 'REFUNDED' : purchase.tier
+                  purchase.status === 'refunded'
+                    ? 'REFUNDED'
+                    : purchase.tierName
                 }}
               </span>
             </td>
@@ -226,38 +233,17 @@
                         >
                           Ticket {{ index + 1 }}
                         </span>
-                        <span
-                          class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
-                          [class.bg-success/10]="ticket.status === 'valid'"
-                          [class.text-success]="ticket.status === 'valid'"
-                          [class.border-success/30]="ticket.status === 'valid'"
-                          [class.bg-muted]="ticket.status === 'used'"
-                          [class.text-muted-foreground]="
-                            ticket.status === 'used'
-                          "
-                          [class.border-border]="ticket.status === 'used'"
-                          [class.bg-destructive/10]="
-                            ticket.status === 'refunded'
-                          "
-                          [class.text-destructive-text]="
-                            ticket.status === 'refunded'
-                          "
-                          [class.border-destructive/30]="
-                            ticket.status === 'refunded'
-                          "
-                          [class.bg-warning/10]="ticket.status === 'expired'"
-                          [class.text-warning]="ticket.status === 'expired'"
-                          [class.border-warning/30]="
-                            ticket.status === 'expired'
-                          "
+                        <bra-status-badge
+                          [status]="ticketStatusVariants[ticket.status]"
                           [attr.data-testid]="'ticket-status-' + ticket.id"
                         >
                           {{ ticket.status }}
-                        </span>
+                        </bra-status-badge>
                         <span
-                          class="font-mono text-xs text-muted-foreground uppercase"
+                          class="max-w-40 truncate font-mono text-xs text-muted-foreground uppercase"
+                          [attr.title]="ticket.tierName"
                         >
-                          {{ ticket.tier }}
+                          {{ ticket.tierName }}
                         </span>
                       </div>
                       @if (ticket.status === 'valid') {
@@ -317,19 +303,21 @@
           <div
             class="grid grid-cols-2 gap-3 overflow-hidden font-mono text-xs text-foreground/80"
           >
-            <div>
+            <div class="min-w-0">
               <div class="mb-1 text-muted-foreground uppercase">
                 Tier / Status
               </div>
               <div
-                class="uppercase"
+                class="break-words uppercase"
                 [class.text-destructive-text]="purchase.status === 'refunded'"
                 [class.font-bold]="purchase.status === 'refunded'"
                 data-testid="purchase-status"
                 [attr.data-purchase-id]="purchase.id"
               >
                 {{
-                  purchase.status === 'refunded' ? 'REFUNDED' : purchase.tier
+                  purchase.status === 'refunded'
+                    ? 'REFUNDED'
+                    : purchase.tierName
                 }}
               </div>
             </div>
@@ -399,28 +387,12 @@
                       >
                         #{{ index + 1 }}
                       </span>
-                      <span
-                        class="rounded border px-2 py-0.5 font-mono text-2xs tracking-widest uppercase"
-                        [class.bg-success/10]="ticket.status === 'valid'"
-                        [class.text-success]="ticket.status === 'valid'"
-                        [class.border-success/30]="ticket.status === 'valid'"
-                        [class.bg-muted]="ticket.status === 'used'"
-                        [class.text-muted-foreground]="ticket.status === 'used'"
-                        [class.border-border]="ticket.status === 'used'"
-                        [class.bg-destructive/10]="ticket.status === 'refunded'"
-                        [class.text-destructive-text]="
-                          ticket.status === 'refunded'
-                        "
-                        [class.border-destructive/30]="
-                          ticket.status === 'refunded'
-                        "
-                        [class.bg-warning/10]="ticket.status === 'expired'"
-                        [class.text-warning]="ticket.status === 'expired'"
-                        [class.border-warning/30]="ticket.status === 'expired'"
+                      <bra-status-badge
+                        [status]="ticketStatusVariants[ticket.status]"
                         [attr.data-testid]="'mobile-ticket-status-' + ticket.id"
                       >
                         {{ ticket.status }}
-                      </span>
+                      </bra-status-badge>
                     </div>
                     @if (ticket.status === 'valid') {
                       <button
@@ -452,8 +424,11 @@
             </div>
           }
 
+          @let showForceRefund = canForceRefundAll(purchase);
           <div
-            class="relative z-10 flex flex-wrap justify-end gap-2 border-t border-border/50 pt-2"
+            class="relative z-10 grid gap-2 border-t border-border/50 pt-2"
+            [class.grid-cols-2]="!showForceRefund"
+            [class.sm:grid-cols-3]="showForceRefund"
           >
             <button
               type="button"
@@ -470,7 +445,7 @@
               [attr.aria-label]="
                 'View ticket PDF for ' + buyerActionLabel(purchase)
               "
-              class="flex-1 border-primary/30 text-primary hover:bg-primary/10"
+              class="border-primary/30 text-primary hover:bg-primary/10"
             >
               @if (isGeneratingPdf() === purchase.id) {
                 <z-icon zType="loader-circle" class="animate-spin" />
@@ -496,14 +471,14 @@
               "
               data-testid="refund-payment-action"
               [attr.data-purchase-id]="purchase.id"
-              class="flex-1 border-destructive/30 text-destructive-text hover:bg-destructive/10"
+              class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
             >
               @if (isRefunding() === purchase.id) {
                 <z-icon zType="loader-circle" class="animate-spin" />
               }
               {{ purchase.amount === 0 ? 'Cancel' : 'Refund' }}
             </button>
-            @if (canForceRefundAll(purchase)) {
+            @if (showForceRefund) {
               <button
                 type="button"
                 z-button
@@ -514,7 +489,7 @@
                 [attr.aria-busy]="isRefunding() === purchase.id"
                 data-testid="force-refund-all-action"
                 [attr.data-purchase-id]="purchase.id"
-                class="w-full border-destructive/30 text-destructive-text hover:bg-destructive/10"
+                class="border-destructive/30 text-destructive-text hover:bg-destructive/10"
                 [attr.aria-label]="
                   'Force refund all tickets for ' + buyerActionLabel(purchase)
                 "

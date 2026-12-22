@@ -21,8 +21,11 @@ Source of truth:
 - `backend/convex/lib/authz.ts`
 - `backend/convex/users/profile.ts`
 - `backend/convex/communities/directory/users.ts`
+- `backend/convex/communities/profile.ts`
 - `frontend/src/app/features/invite/pages/invite/invite.component.ts`
 - `frontend/src/app/features/admin/pages/community-admin/community-admin.component.ts`
+- `frontend/src/app/features/admin/pages/community-admin-settings/community-admin-settings.component.ts`
+- `frontend/src/app/features/admin/services/community-context.service.ts`
 - `frontend/src/app/features/admin/services/vetting-trust-links.service.ts`
 
 Jump to:
@@ -33,6 +36,7 @@ Jump to:
 - [Create or revoke a trust link](#create-or-revoke-a-trust-link)
 - [Explain event visibility](#explain-event-visibility)
 - [Explain why a user still cannot access a trusted community](#explain-why-a-user-still-cannot-access-a-trusted-community)
+- [Troubleshoot revoked or broken community-admin links](#troubleshoot-revoked-or-broken-community-admin-links)
 - [Rebuild the organizer admin directory projection](#rebuild-the-organizer-admin-directory-projection)
 - [Reproduce the issue locally](#reproduce-the-issue-locally)
 
@@ -158,7 +162,11 @@ Event visibility is enforced centrally by `backend/convex/lib/access.ts`. Do not
 | `public_viewable` | anonymous users can view         | vetted users only                |
 | `public`          | anonymous users can view         | no vetting required              |
 
+A ticket tier can narrow a `public` event but never widen any event. A tier with `visibility: 'public_viewable'` sells only to vetted users (the same trust ladder as a private event; guests never qualify), and opening an order for it fails with `TIER_VETTED_ONLY` for anyone else. Such an order records the vetted source (`direct` or `shared`) in `ticket_orders.trustSource`, not `open_access`. See `canPurchaseTicketTier` in [`backend/convex/lib/access/purchase.ts`](../../backend/convex/lib/access/purchase.ts). The event page's availability query (`events.public.getAvailability`) runs the same check and returns the tiers it refuses the caller in `lockedTierIds`; the list stays empty when the caller cannot buy the event at all. Checkout shows those tiers locked, with a link to sign in (guests) or apply for vetting (signed-in users), and never selects one. Organizers set the flag with the **vetted members only** switch in a tier's form in the event editor; the switch is disabled while the event's visibility in the form is not `public`, and a stored flag stays put. Once a `public` event has one vetted-only tier, its resale is for vetted users only on every tier: `canPurchaseResaleForUser` in the same file refuses anyone else resale checkout (`RESALE_VETTED_ONLY`; a vetted buyer's resale order records their `direct` or `shared` source), the resale alert sign-up, and the alert email (the send deletes their existing subscription), and `events.public.getAvailability` reports `resaleEnabled: false` with no resale count, tiers, or subscription to them, so the event page offers no resale. Sellers can still list tickets.
+
 Draft, cancelled, and draft-community events are visible only to organizers who can modify the event — scoped `event:manage`/`event:edit`, held by community admins and root admins. Members and door-staff scanners hold neither, so they cannot read unpublished or cancelled events (a scanner denied a published private event must not gain access to its draft). Public event list queries and event detail queries should agree because they both route through the same access helper.
+
+Events in a draft community cannot be published: `assertCommunityNotDraft` in `backend/convex/lib/events/community_guards.ts` rejects the save with `INVALID_STATE`. The event editor reads the community status once when it loads (`api.communities.public.get`). While that read says draft, it shows a notice linking to `/community-admin/settings`. The notice never blocks a save: an organizer who publishes anyway still gets the backend's message, and a notice left over after the community is published clears on reload. To unblock an organizer, have them set community visibility to published in settings, which requires at least one vetting question and Stripe Connect or platform payment setup (`backend/convex/lib/communities/writes.ts`).
 
 ## Explain why a user still cannot access a trusted community
 
@@ -187,6 +195,19 @@ Keep these boundaries in mind:
 - a magic-link redemption grants direct access to the community that issued the link
 - removing a trust link stops shared access immediately
 - root admins bypass community vetting checks
+
+## Troubleshoot revoked or broken community-admin links
+
+`/community-admin/:tab?community=<slug-or-id>` and `/community-admin/events/new?community=<slug-or-id>` resolve the `?community=` parameter through `api.communities.profile.getAdminBySlugOrId` (slug checked before organizer ID via `findOrganizerBySlugOrId`, gated by `requireUser` and `canManageCommunity`). `CommunityContextService.selectedCommunityId` enforces that only organizers returned by `api.communities.admins.getMyAdminContext` can become active.
+
+Expected UI states:
+
+- **Revoked or unknown `?community=` link:** `getAdminBySlugOrId` returns `null`, and the admin shell renders the `COMMUNITY NOT FOUND` error card with a switcher for the caller's remaining communities (if any) rather than mounting child admin tabs.
+- **Access check failed.** If `getMyAdminContext` or the pinned community lookup fails, choose **Try again** on the error card. Tab links keep the pinned community while authentication recovers. Settings hides the draft and warns before navigation while access is unknown. Once the admin list confirms a different user or revoked access, Settings discards the draft even if the pinned lookup failed.
+- **Waiting for Convex auth.** The shell pauses community queries and clears the active selection. Once Convex accepts the token, the shell resolves the latest `?community=` value and checks the caller ID and managed communities together.
+- **Token refresh failed.** The app [retries automatically](auth-incidents.md#recover-a-tab-that-lost-convex-auth). Choose **Try again** to reconnect without reloading the page. Settings keeps unsaved profile, logo and vetting changes in memory while the form is hidden. The form restores those edits only if the same user regains access to the same community. Reloading the page discards them.
+- **Live revocation during editing:** In `/community-admin/:tab` with no pinned `?community=` param, dropping the active community falls back to the next managed community and surfaces a warning toast. In `/community-admin/settings`, switching or falling back to another community clears pending logo changes, and if `api.communities.profile.getAdmin` returns `null`, the settings page renders `SETTINGS UNAVAILABLE` and clears dirty-navigation blocking. In `/community-admin/events/new`, losing access to the draft's bound community blocks saving with an inline warning rather than silently retargeting the draft to another community.
+- **Unhandled Convex server errors:** Frontend error extraction (`frontend/src/app/core/utils/error-message.utils.ts`) strips `[CONVEX ...]` and `Called by client` framing while preserving `[Request ID: <id>] Server Error` so operators can look up the exact request ID in Convex logs and Sentry.
 
 ## Rebuild the organizer admin directory projection
 

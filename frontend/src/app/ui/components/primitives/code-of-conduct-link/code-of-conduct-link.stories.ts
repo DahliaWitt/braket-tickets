@@ -1,5 +1,5 @@
-import type {Meta, StoryObj} from '@storybook/angular';
-import {argsToTemplate} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {argsToTemplate} from '@storybook/angular-vite';
 
 import {BraCodeOfConductLinkComponent} from './code-of-conduct-link.component';
 
@@ -40,6 +40,10 @@ export const Default: Story = {
       },
     },
   },
+};
+
+export const Inline: Story = {
+  args: {...Default.args, inline: true},
 };
 
 export const ShortContent: Story = {

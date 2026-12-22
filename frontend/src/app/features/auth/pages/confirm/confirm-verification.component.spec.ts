@@ -1,5 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ActivatedRoute,
@@ -79,7 +79,6 @@ describe('ConfirmVerificationComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmVerificationComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: ActivatedRoute, useValue: createActivatedRoute(queryParams)},
         {provide: AuthService, useValue: authServiceMock},
@@ -92,9 +91,6 @@ describe('ConfirmVerificationComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
     await fixture.whenStable();
   }
 
@@ -166,7 +162,7 @@ describe('ConfirmVerificationComponent', () => {
     expect(authServiceMock.confirmVerification).not.toHaveBeenCalled();
     expect(component.state()).toBe('error');
     expect(component.error()).toBe(
-      'Verification did not create a signed-in session.',
+      "we couldn't sign you in from this link. try logging in.",
     );
     expect(routerMock.navigateByUrl).not.toHaveBeenCalled();
   });

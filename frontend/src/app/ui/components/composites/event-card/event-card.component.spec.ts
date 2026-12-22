@@ -3,7 +3,6 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {EventCardComponent, type EventCardData} from './event-card.component';
 import {EventCardHarness} from './event-card.harness';
 
@@ -19,7 +18,6 @@ class TestHostComponent {
     _id: 'test-id-123',
     title: 'Test Event',
     date: '2030-06-15',
-    price: 2500,
     totalTickets: 100,
     soldCount: 10,
     isSoldOut: false,
@@ -33,12 +31,12 @@ describe('EventCardComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideRouter([]), provideZonelessChangeDetection()],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
     loader = TestbedHarnessEnvironment.loader(fixture);
   });
 
@@ -129,14 +127,6 @@ describe('EventCardComponent', () => {
   });
 
   it('renders action-only ticket button text', async () => {
-    host.event.set({
-      ...host.event(),
-      slidingScaleEnabled: true,
-      slidingScaleMin: 0,
-      slidingScaleMax: 2500,
-      supporterDefaultPrice: 4000,
-    });
-
     const harness = await loader.getHarness(EventCardHarness);
     expect((await harness.getBuyText()).trim()).toBe('tickets');
   });

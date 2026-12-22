@@ -60,6 +60,16 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _settingsSkeleton = this.locatorForOptional(
     '[data-testid="settings-skeleton"]',
   );
+  private _settingsUnavailable = this.locatorForOptional(
+    '[data-testid="settings-unavailable"]',
+  );
+  private _settingsLoadError = this.locatorForOptional(
+    '[data-testid="settings-load-error"]',
+  );
+
+  async isSuspended(): Promise<boolean> {
+    return (await this.host()).getProperty<boolean>('hidden');
+  }
 
   async getProfileName(): Promise<string> {
     const el = await this._profileName();
@@ -115,14 +125,16 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     await btn.click();
   }
 
+  /** Selected state of the draft option ('true' / 'false'); the control is a radio group. */
   async getDraftAriaPressed(): Promise<string | null> {
     const btn = await this._statusDraft();
-    return btn.getAttribute('aria-pressed');
+    return btn.getAttribute('aria-checked');
   }
 
+  /** Selected state of the published option ('true' / 'false'). */
   async getPublishedAriaPressed(): Promise<string | null> {
     const btn = await this._statusPublished();
-    return btn.getAttribute('aria-pressed');
+    return btn.getAttribute('aria-checked');
   }
 
   async isLogoVisible(): Promise<boolean> {
@@ -134,6 +146,16 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     const btn = await this._removeLogo();
     if (!btn) throw new Error('Remove logo button not found');
     await btn.click();
+  }
+
+  async isLogoUploadDisabled(): Promise<boolean> {
+    const el = await this._logoUpload();
+    return el !== null && (await el.getAttribute('disabled')) !== null;
+  }
+
+  async isRemoveLogoDisabled(): Promise<boolean> {
+    const el = await this._removeLogo();
+    return el !== null && (await el.getAttribute('disabled')) !== null;
   }
 
   async isPublicDirectoryChecked(): Promise<boolean> {
@@ -614,6 +636,20 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async hasSettingsSkeleton(): Promise<boolean> {
     return (await this._settingsSkeleton()) !== null;
   }
+  async hasSettingsUnavailable(): Promise<boolean> {
+    return (await this._settingsUnavailable()) !== null;
+  }
+  async getSettingsUnavailableText(): Promise<string | null> {
+    const el = await this._settingsUnavailable();
+    return el ? (await el.text()).trim() : null;
+  }
+  async hasSettingsLoadError(): Promise<boolean> {
+    return (await this._settingsLoadError()) !== null;
+  }
+  async getSettingsLoadErrorText(): Promise<string | null> {
+    const el = await this._settingsLoadError();
+    return el ? (await el.text()).trim() : null;
+  }
   async hasProfileSection(): Promise<boolean> {
     return (await this._sectionProfile()) !== null;
   }
@@ -643,9 +679,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     return (
       (await this.locatorForOptional('[data-testid="profile-slug"]')()) !== null
     );
-  }
-  async hasLogoUpload(): Promise<boolean> {
-    return (await this._logoUpload()) !== null;
   }
   async hasPublicDirectoryToggle(): Promise<boolean> {
     return (await this._publicDirectoryToggle()) !== null;

@@ -99,6 +99,14 @@ export class CommunityDirectoryComponentHarness extends ComponentHarness {
     return withFallback;
   }
 
+  async getCommunityWebsiteLinks(): Promise<TestElement[]> {
+    return this.locatorForAll('[data-testid="community-website-link"]')();
+  }
+
+  async getCommunityWebsiteTexts(): Promise<TestElement[]> {
+    return this.locatorForAll('[data-testid="community-website-text"]')();
+  }
+
   async getCommunityDescriptions(): Promise<TestElement[]> {
     return this.locatorForAll('[data-testid="community-description"]')();
   }

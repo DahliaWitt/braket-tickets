@@ -10,7 +10,7 @@ import {
   required,
   type MaybeFieldTree,
 } from '@angular/forms/signals';
-import type {Meta, StoryObj} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
 
 import {BraDatePickerComponent} from './date-picker.component';
 
@@ -48,12 +48,15 @@ const datePickerStoryState: DatePickerStoryState = {
           </span>
           <bra-date-picker
             [formField]="eventForm.date"
+            label="date"
             placeholder="Pick a date"
             zFormat="yyyy-MM-dd"
             zSize="sm"
-            class="rounded-sm! border! border-b-0! border-border! bg-background! py-2! font-sans! text-sm!"
-            [class.border-destructive/50!]="isFieldInvalid(eventForm.date)"
-            [class.text-destructive-text!]="isFieldInvalid(eventForm.date)"
+            [triggerClass]="
+              triggerClasses +
+              (isFieldInvalid(eventForm.date) ? ' ' + errorClasses : '')
+            "
+            [ariaInvalid]="isFieldInvalid(eventForm.date)"
           />
           @if (isFieldInvalid(eventForm.date)) {
             <p class="text-xs text-destructive-text uppercase">
@@ -74,7 +77,7 @@ const datePickerStoryState: DatePickerStoryState = {
               placeholder="Ticket sale deadline"
               zFormat="yyyy-MM-dd"
               zSize="sm"
-              class="rounded-sm! border! border-b-0! border-border! bg-background! py-2! font-sans! text-sm!"
+              [triggerClass]="triggerClasses"
             />
             <p class="text-xs text-muted-foreground">
               Optional cutoff used when scheduling ticket sales.
@@ -86,6 +89,11 @@ const datePickerStoryState: DatePickerStoryState = {
   `,
 })
 class DatePickerEventEditorStoryComponent {
+  // Mirrors EventEditorComponent.dateTriggerClasses / errorClasses.
+  readonly triggerClasses =
+    'font-sans border rounded-sm px-3 py-2 bg-background border-border text-foreground w-full h-auto pr-4 text-base font-normal hover:bg-background dark:bg-background dark:hover:bg-background aria-invalid:border-destructive/50';
+  readonly errorClasses = 'border-destructive/50 text-destructive-text';
+
   readonly eventModel = signal({
     date: datePickerStoryState.date,
     saleEndDate: datePickerStoryState.saleEndDate,
@@ -150,6 +158,11 @@ const meta: Meta<BraDatePickerComponent> = {
       options: ['sm', 'default', 'lg'],
       description: 'Trigger sizing used by the surrounding form layout.',
     },
+    label: {
+      control: 'text',
+      description:
+        'Field name that starts the trigger accessible name, e.g. "end date".',
+    },
     placeholder: {
       control: 'text',
       description: 'Text shown before a date has been selected.',
@@ -183,6 +196,7 @@ const meta: Meta<BraDatePickerComponent> = {
   args: {
     zType: 'outline',
     zSize: 'default',
+    label: null,
     placeholder: 'Pick a date',
     zFormat: 'MMMM d, yyyy',
     value: null,
@@ -203,6 +217,7 @@ const meta: Meta<BraDatePickerComponent> = {
         <bra-date-picker
           [zType]="zType"
           [zSize]="zSize"
+          [label]="label"
           [placeholder]="placeholder"
           [zFormat]="zFormat"
           [value]="value"

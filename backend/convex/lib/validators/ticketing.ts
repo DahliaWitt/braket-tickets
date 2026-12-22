@@ -1,32 +1,35 @@
 import {v, type Infer} from 'convex/values';
-import {TICKET_TIERS, type TicketTier as SharedTicketTier} from '@shared/domain/ticket-tier';
-import {TICKET_STATUSES, type TicketStatus as SharedTicketStatus} from '@shared/domain/ticket-status';
+import type {
+  EventTicketTier as SharedEventTicketTier,
+  TicketTierInput as SharedTicketTierInput,
+  TicketTierPricing as SharedTicketTierPricing,
+} from '@shared/domain/ticket-tier';
+import type {publicTicketTierValidator} from '@shared/contracts/public-event';
+import {
+  TICKET_STATUSES,
+  type TicketStatus as SharedTicketStatus,
+} from '@shared/domain/ticket-status';
 import {
   RESALE_LISTING_STATUSES,
   type ResaleListingStatus as SharedResaleListingStatus,
 } from '@shared/domain/resale-listing-status';
+import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import type {AssertEqual} from '../type_utils';
 
-export type {TicketTier} from '@shared/domain/ticket-tier';
+export type {
+  EventTicketTier,
+  TicketTierId,
+  TicketTierInput,
+  TicketTierPricing,
+} from '@shared/domain/ticket-tier';
 export type {TicketStatus} from '@shared/domain/ticket-status';
 export type {ResaleListingStatus} from '@shared/domain/resale-listing-status';
 export type TicketOrderKind = 'primary' | 'resale';
 export type TicketOrderState = 'open' | 'completed' | 'released';
 export type TicketOrderReleaseReason =
-  | 'expired'
-  | 'payment_failed'
-  | 'cancelled'
-  | 'superseded'
-  | 'late_invalid';
-export type SellerRefundState =
-  | 'pending'
-  | 'retrying'
-  | 'completed'
-  | 'failed';
-export type CallerTrustSource =
-  | 'direct'
-  | 'shared'
-  | 'open_access';
+  'expired' | 'payment_failed' | 'cancelled' | 'superseded' | 'late_invalid';
+export type SellerRefundState = 'pending' | 'retrying' | 'completed' | 'failed';
+export type CallerTrustSource = 'direct' | 'shared' | 'open_access';
 export type OrderFinancialEventKind =
   | 'payment_captured'
   | 'payment_refunded'
@@ -39,11 +42,59 @@ export type OrderFinancialEventKind =
   | 'resale_seller_refund_completed'
   | 'resale_seller_refund_failed';
 
-export const tierValidator = v.union(
-  v.literal(TICKET_TIERS[0]),
-  v.literal(TICKET_TIERS[1]),
-  v.literal(TICKET_TIERS[2]),
+/**
+ * Id of one of an event's ticket tiers, as stored on orders and tickets.
+ * Tiers are organizer-defined, so this is an opaque string. Resolve it against
+ * the event with `lib/events/ticket_tiers.ts`.
+ */
+export const ticketTierIdValidator = v.string();
+
+export const ticketTierPricingValidator = v.union(
+  v.object({
+    kind: v.literal('fixed'),
+    priceCents: v.number(),
+  }),
+  v.object({
+    kind: v.literal('range'),
+    minCents: v.number(),
+    maxCents: v.optional(v.number()),
+    defaultCents: v.optional(v.number()),
+  }),
 );
+
+/** Pricing kind of a tier, as snapshotted on an order when it opens. */
+export const ticketTierPricingKindValidator = v.union(
+  v.literal('fixed'),
+  v.literal('range'),
+);
+
+const ticketTierDefinitionFields = {
+  name: v.string(),
+  description: v.optional(v.string()),
+  details: v.optional(v.string()),
+  pricing: ticketTierPricingValidator,
+  limit: v.optional(v.number()),
+  salesStopped: v.optional(v.boolean()),
+  visibility: v.optional(v.literal(EVENT_VISIBILITY.PUBLIC_VIEWABLE)),
+};
+
+/** A ticket tier as stored on the event. */
+export const eventTicketTierValidator = v.object({
+  id: ticketTierIdValidator,
+  ...ticketTierDefinitionFields,
+});
+
+/** A ticket tier as submitted by the event editor; new tiers omit `id`. */
+export const ticketTierInputValidator = v.object({
+  id: v.optional(ticketTierIdValidator),
+  ...ticketTierDefinitionFields,
+});
+
+/** Sold and held ticket counts for one tier of an event. */
+export const ticketTierCountValidator = v.object({
+  soldCount: v.number(),
+  heldCount: v.number(),
+});
 
 export const ticketStatusValidator = v.union(
   v.literal(TICKET_STATUSES[0]),
@@ -52,9 +103,27 @@ export const ticketStatusValidator = v.union(
   v.literal(TICKET_STATUSES[3]),
 );
 
-const _tierValidatorMatchesShared: AssertEqual<
-  Infer<typeof tierValidator>,
-  SharedTicketTier
+const _eventTicketTierValidatorMatchesShared: AssertEqual<
+  Infer<typeof eventTicketTierValidator>,
+  SharedEventTicketTier
+> = true;
+
+// The public events API re-declares the tier shape in shared/contracts. A new
+// tier field must be added there too, or the public endpoint's return
+// validation rejects it at runtime.
+const _publicTicketTierValidatorMatchesShared: AssertEqual<
+  Infer<typeof publicTicketTierValidator>,
+  SharedEventTicketTier
+> = true;
+
+const _ticketTierPricingKindValidatorMatchesShared: AssertEqual<
+  Infer<typeof ticketTierPricingKindValidator>,
+  SharedTicketTierPricing['kind']
+> = true;
+
+const _ticketTierInputValidatorMatchesShared: AssertEqual<
+  Infer<typeof ticketTierInputValidator>,
+  SharedTicketTierInput
 > = true;
 
 const _ticketStatusValidatorMatchesShared: AssertEqual<
@@ -68,7 +137,9 @@ export function isValidTicketStatus(
   return status === 'valid';
 }
 
-export function isUsedTicketStatus(status: SharedTicketStatus): status is 'used' {
+export function isUsedTicketStatus(
+  status: SharedTicketStatus,
+): status is 'used' {
   return status === 'used';
 }
 
@@ -116,7 +187,7 @@ export const ROSTER_STATUSES = [
   'refunded',
   'cancelled',
 ] as const;
-export type RosterStatus = typeof ROSTER_STATUSES[number];
+export type RosterStatus = (typeof ROSTER_STATUSES)[number];
 
 export const rosterStatusValueValidator = v.union(
   v.literal(ROSTER_STATUSES[0]),

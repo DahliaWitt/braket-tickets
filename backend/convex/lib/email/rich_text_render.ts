@@ -36,7 +36,7 @@ import {throwInvalidInput} from '../errors';
 
 /**
  * Inline styles per emitted tag — email-safe declarations mapped to the Braket
- * "Pulp" tokens (mirrors `baseStyles` in email/templates.ts). Explicit units,
+ * tokens (mirrors `baseStyles` in email/templates.ts). Explicit units,
  * `display: block` images, and normalized list margins so classic Outlook
  * renders predictably. Emitted directly as `style` attributes (email clients
  * ignore <style> sheets in fragments; `wrapEmail` provides the shell).

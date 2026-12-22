@@ -1,5 +1,9 @@
 import {cronJobs} from 'convex/server';
 import {internal} from './_generated/api';
+import {
+  OPS_HEALTH_SWEEP_INTERVAL_MINUTES,
+  OPS_INVARIANT_NAMES,
+} from './lib/validators/ops_health';
 
 const crons = cronJobs();
 
@@ -20,11 +24,14 @@ crons.interval(
 /**
  * Cleanup Expired Guest Sessions
  *
- * Runs every hour to delete guest sessions past their 24h hard expiry.
- * Sessions that were converted to user accounts (convertedToUserId set)
- * are preserved for audit trail.
+ * Runs every hour to retire guest sessions past their 24h hard expiry.
+ * Unreferenced sessions are deleted; sessions still referenced by tickets,
+ * orders, or magic-link redemption history are retired in place (`retiredAt`
+ * stamped and credentials permanently cleared) so ownership/contact records
+ * remain intact without re-scanning retained rows. Converted sessions
+ * (`convertedToUserId` set) are preserved for the audit trail.
  *
- * @see convex/guest_sessions.ts - cleanupExpiredSessions for implementation
+ * @see convex/guest_sessions/core.ts - cleanupExpiredSessions
  */
 crons.interval(
   'cleanup expired guest sessions',
@@ -65,6 +72,38 @@ crons.interval(
   'cleanup stale email dedup keys',
   {hours: 6},
   internal.lib.email_dedup.cleanupStaleEmailDedup,
+  {},
+);
+
+/**
+ * Retry Pending Refund Confirmations
+ *
+ * Runs every 15 minutes to re-enqueue refund confirmation emails whose
+ * enqueue failed during refund state application. Rows stop being retried
+ * after REFUND_CONFIRMATION_MAX_ATTEMPTS and stay for operator recovery.
+ *
+ * @see convex/orders/refund_confirmation_retries.ts
+ */
+crons.interval(
+  'retry pending refund confirmations',
+  {minutes: 15},
+  internal.orders.refund_confirmation_retries.retryPendingRefundConfirmations,
+  {},
+);
+
+/**
+ * Cleanup Exhausted Refund Confirmation Retries
+ *
+ * Runs daily to delete parked refund confirmations that exhausted their
+ * automatic retries more than 30 days ago (they hold recipient PII).
+ *
+ * @see convex/orders/refund_confirmation_retries.ts
+ */
+crons.interval(
+  'cleanup exhausted refund confirmation retries',
+  {hours: 24},
+  internal.orders.refund_confirmation_retries
+    .cleanupExhaustedRefundConfirmations,
   {},
 );
 
@@ -148,5 +187,30 @@ crons.interval(
   internal.storage.files._cleanupOrphanedUploads,
   {},
 );
+
+/**
+ * Ops Health Sweep
+ *
+ * One cron per business invariant, each every 15 minutes. They check failures
+ * that persist in the database but throw nothing: failed or stuck Stripe
+ * webhook claims, open orders past their hold expiry, refund confirmations
+ * that exhausted their retries, and a spike in email delivery failures.
+ *
+ * A run logs `[ERROR][ops-health] invariant breach: <name>` when its
+ * invariant is broken. Convex streams the line to Axiom, which emails the
+ * alert. Each invariant has its own cron so one failing check cannot stop the
+ * others.
+ *
+ * @see convex/monitoring/ops_health.ts - checkOpsInvariant
+ * @see convex/monitoring/_impl/invariants.ts - thresholds per invariant
+ */
+for (const invariant of OPS_INVARIANT_NAMES) {
+  crons.interval(
+    `ops health sweep: ${invariant}`,
+    {minutes: OPS_HEALTH_SWEEP_INTERVAL_MINUTES},
+    internal.monitoring.ops_health.checkOpsInvariant,
+    {invariant},
+  );
+}
 
 export default crons;

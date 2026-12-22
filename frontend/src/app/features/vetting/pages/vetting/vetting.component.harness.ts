@@ -1,6 +1,7 @@
 import {ComponentHarness} from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {ZardButtonComponentHarness} from '@ui/components/primitives/button/button.component.harness';
+import {BraCodeOfConductLinkHarness} from '@ui/components/primitives/code-of-conduct-link/code-of-conduct-link.harness';
 
 export class VettingComponentHarness extends ComponentHarness {
   static hostSelector = 'app-vetting';
@@ -8,6 +9,7 @@ export class VettingComponentHarness extends ComponentHarness {
   protected getReferralInput = this.locatorFor('input[id="referral"]');
   protected getWhyJoinInput = this.locatorFor('textarea[id="whyJoin"]');
   protected getSocialsInput = this.locatorFor('input[id="socials"]');
+  readonly getConductLink = this.locatorFor(BraCodeOfConductLinkHarness);
   protected getConductAgreement = this.locatorForOptional(
     '[data-testid="conduct-agreement"]',
   );
@@ -74,7 +76,9 @@ export class VettingComponentHarness extends ComponentHarness {
   protected getReferralMaxError = this.locatorForOptional(
     '#referral-maxlength-error',
   );
-  protected getConductError = this.locatorForOptional('#conduct-error');
+  protected getConductError = this.locatorForOptional(
+    '[data-testid="conduct-error"]',
+  );
   protected getFormError = this.locatorForOptional('#form-error');
 
   async setReferral(value: string) {
@@ -102,6 +106,10 @@ export class VettingComponentHarness extends ComponentHarness {
       await input.sendKeys(value);
     }
     await input.blur();
+  }
+
+  async isConductChecked(): Promise<boolean> {
+    return (await this.getConductCheckbox()).getProperty<boolean>('checked');
   }
 
   async toggleConduct() {
@@ -238,6 +246,26 @@ export class VettingComponentHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
+  /** Question labels in display order, without the required marker. */
+  async getQuestionLabels(): Promise<string[]> {
+    const legends = await this.locatorForAll(
+      '[data-testid="vetting-question-label"]',
+    )();
+    return Promise.all(legends.map((legend) => legend.text()));
+  }
+
+  async getQuestionServerErrorText(questionId: string) {
+    const el = await this.locatorForOptional(
+      `[id="${questionId}-server-error"]`,
+    )();
+    return el ? el.text() : null;
+  }
+
+  /** The `aria-describedby` of the whyJoin textarea, or null when unset. */
+  async getWhyJoinDescribedBy(): Promise<string | null> {
+    return (await this.getWhyJoinInput()).getAttribute('aria-describedby');
+  }
+
   async isPendingStateVisible(): Promise<boolean> {
     const el = await this.getPendingState();
     return el !== null;
@@ -319,9 +347,7 @@ export class VettingComponentHarness extends ComponentHarness {
   }
 
   async isCodeOfConductButtonVisible(): Promise<boolean> {
-    const button = await this.locatorForOptional(
-      '[data-testid="code-of-conduct-button"]',
-    )();
-    return button !== null;
+    const link = await this.locatorForOptional(BraCodeOfConductLinkHarness)();
+    return link !== null && link.isVisible();
   }
 }

@@ -22,12 +22,23 @@ const PAYMENT_ERROR_MESSAGES = {
   SESSION_RESUME_REQUIRED:
     'We found an existing guest checkout for this email. Check your email for a resume link.',
   SOLD_OUT: 'This event is sold out',
+  TICKET_LIMIT_EXCEEDED:
+    'This order would put you over the ticket limit for this event. Check your tickets or choose fewer.',
+  TIER_SOLD_OUT:
+    'There are not enough tickets left in that tier. Choose fewer tickets or another tier.',
+  TIER_NOT_ON_SALE: 'That tier is no longer on sale. Choose another tier.',
+  TIER_VETTED_ONLY:
+    'That tier is for vetted community members only. Choose another tier.',
+  RESALE_VETTED_ONLY:
+    'Resale tickets for this event are for vetted community members only.',
   ORDER_NOT_OPEN: 'This reservation is no longer open',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
   LISTING_UNAVAILABLE: 'This resale listing is no longer available',
   INVALID_STATE: 'This checkout could not be completed',
   PRICE_MISMATCH: 'Price has changed, please refresh',
+  ORDER_TOTAL_TOO_HIGH:
+    'That order is too large for one payment. Choose fewer tickets or a lower amount.',
   RATE_LIMITED: 'Too many attempts, try again later',
   ORGANIZER_STRIPE_NOT_CONNECTED:
     'Tickets are unavailable — the organizer has not connected their payment account. Please contact the organizer.',
@@ -38,9 +49,17 @@ const PAYMENT_ERROR_MESSAGES = {
   ORDER_CONNECTED_ACCOUNT_MISMATCH:
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',
+  HELD_IN_OTHER_CHECKOUT:
+    'Tickets for this email are already on hold in another checkout. Finish that checkout on the device where you started it (or from a resume link, if we emailed you one), or try again in 30 minutes when the hold expires.',
 } satisfies Record<PaymentErrorCode, string>;
 
-export function extractPaymentErrorMessage(err: unknown): string {
+const GENERIC_PAYMENT_FALLBACK =
+  'Payment processing failed. Please try again or contact support if the problem persists.';
+
+export function extractPaymentErrorMessage(
+  err: unknown,
+  fallback: string = GENERIC_PAYMENT_FALLBACK,
+): string {
   let message = '';
 
   if (err instanceof ConvexError) {
@@ -50,6 +69,19 @@ export function extractPaymentErrorMessage(err: unknown): string {
     } else {
       const obj = asRecord(data);
       if (obj) {
+        // The @convex-dev/rate-limiter component throws ConvexError with
+        // {kind: 'RateLimited', name, retryAfter} and no `code` field, so it
+        // would otherwise fall through every branch below to the generic
+        // fallback. Surface the wait time when we have it.
+        if (obj['kind'] === 'RateLimited') {
+          const retryAfter = obj['retryAfter'];
+          if (typeof retryAfter === 'number' && retryAfter > 0) {
+            const minutes = Math.max(1, Math.ceil(retryAfter / 60_000));
+            return `Too many attempts, try again in about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+          }
+          return PAYMENT_ERROR_MESSAGES.RATE_LIMITED;
+        }
+
         const code = typeof obj['code'] === 'string' ? obj['code'] : null;
         const rawMessage =
           typeof obj['message'] === 'string' ? obj['message'] : '';
@@ -81,9 +113,10 @@ export function extractPaymentErrorMessage(err: unknown): string {
     !message ||
     message === 'CONVEX_ERROR' ||
     message === 'Error' ||
-    message === 'Server Error'
+    // Unhandled prod errors keep their Request ID after normalization.
+    /^(?:\[Request ID:[^\]]*\]\s*)?Server Error$/.test(message)
   ) {
-    return 'Payment processing failed. Please try again or contact support if the problem persists.';
+    return fallback;
   }
 
   return message;

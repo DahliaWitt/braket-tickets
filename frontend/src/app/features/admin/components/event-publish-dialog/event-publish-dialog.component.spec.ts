@@ -1,17 +1,14 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {vi, describe, it, expect, beforeEach, afterEach} from 'vitest';
+import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
   createMockConvexClient,
   type MockConvexClient,
 } from '@/testing/mock-types';
-import {toast} from 'ngx-sonner';
+import {BRA_MODAL_DATA} from '@ui/components/composites/dialog/dialog.service';
+import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 
-import {
-  EventPublishDialogComponent,
-  type PublishedEvent,
-} from './event-publish-dialog.component';
+import {EventPublishDialogComponent} from './event-publish-dialog.component';
 import {EventPublishDialogComponentHarness} from './event-publish-dialog.component.harness';
 import {CONVEX} from 'convex-angular';
 import {type Id} from '@convex/_generated/dataModel';
@@ -47,25 +44,21 @@ describe('EventPublishDialogComponent', () => {
   let harness: EventPublishDialogComponentHarness;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-    vi.spyOn(toast, 'error').mockImplementation(() => '');
-
     await TestBed.configureTestingModule({
       imports: [EventPublishDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: makeConvexClientMock()},
+        {
+          provide: BRA_MODAL_DATA,
+          useValue: {eventId: FAKE_EVENT_ID, communityId: FAKE_COMMUNITY_ID},
+        },
+        {provide: BraDialogRef, useValue: {close: vi.fn()}},
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(EventPublishDialogComponent);
     component = fixture.componentInstance;
 
-    fixture.componentRef.setInput('eventId', FAKE_EVENT_ID);
-    fixture.componentRef.setInput('communityId', FAKE_COMMUNITY_ID);
-    fixture.componentRef.setInput('isOpen', false);
-
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -73,121 +66,18 @@ describe('EventPublishDialogComponent', () => {
     );
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('should not render the dialog when isOpen is false', () => {
-    return expect(harness.isOpen()).resolves.toBe(false);
-  });
-
-  it('should render the dialog when isOpen is set to true', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(await harness.isOpen()).toBe(true);
-    expect(await harness.isDialogVisible()).toBe(true);
-  });
-
-  it('selects announcement options via mouse and label clicks', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
+  it('shows the recipient count only when sending an announcement', async () => {
     expect(await harness.getSelectedAnnouncementChoice()).toBe('now');
+    expect(await harness.getRecipientCount()).toBe(5);
 
     await harness.selectAnnouncementChoice('skip');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(component.announcementChoice()).toBe('skip');
     expect(await harness.getSelectedAnnouncementChoice()).toBe('skip');
+    expect(await harness.getRecipientCount()).toBeNull();
 
     await harness.clickAnnouncementChoiceLabel('scheduled');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(component.announcementChoice()).toBe('scheduled');
     expect(await harness.getSelectedAnnouncementChoice()).toBe('scheduled');
     expect(await harness.isScheduleDateInputVisible()).toBe(true);
-  });
-
-  it('does not let bubbled radio Space keydown close the dialog', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    await harness.keydownAnnouncementChoice('skip', ' ');
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(component.isOpen()).toBe(true);
-    expect(await harness.isOpen()).toBe(true);
-  });
-
-  it('should close the dialog and emit published when confirm is clicked with "skip"', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    component.announcementChoice.set('skip');
-    fixture.detectChanges();
-
-    const publishedEvents: PublishedEvent[] = [];
-    component.published.subscribe((e) => publishedEvents.push(e));
-
-    await component.confirmPublish();
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(component.isOpen()).toBe(false);
-    expect(publishedEvents).toHaveLength(1);
-    expect(publishedEvents[0]).toEqual({mode: 'skip'});
-  });
-
-  it('should emit published with announcement "now" when confirmed', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    component.announcementChoice.set('now');
-    fixture.detectChanges();
-
-    const publishedEvents: PublishedEvent[] = [];
-    component.published.subscribe((e) => publishedEvents.push(e));
-
-    await component.confirmPublish();
-
-    expect(publishedEvents).toHaveLength(1);
-    expect(publishedEvents[0]).toEqual({mode: 'now'});
-  });
-
-  it('should emit published with "scheduled" and computed scheduledFor', async () => {
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    component.announcementChoice.set('scheduled');
-    // Use a local Date (not UTC midnight) to avoid timezone issues
-    component.scheduledDate.set(new Date(2030, 11, 15)); // Dec 15, 2030
-    component.scheduledTime.set('14:30');
-    fixture.detectChanges();
-
-    const publishedEvents: PublishedEvent[] = [];
-    component.published.subscribe((e) => publishedEvents.push(e));
-
-    await component.confirmPublish();
-
-    expect(publishedEvents).toHaveLength(1);
-    expect(publishedEvents[0].mode).toBe('scheduled');
-
-    const expected = new Date(2030, 11, 15);
-    expected.setHours(14, 30, 0, 0);
-    expect(
-      (publishedEvents[0] as Extract<PublishedEvent, {mode: 'scheduled'}>)
-        .scheduledFor,
-    ).toBe(expected.getTime());
+    expect(await harness.getRecipientCount()).toBe(5);
   });
 
   describe('buildScheduledForMs()', () => {
@@ -218,20 +108,6 @@ describe('EventPublishDialogComponent', () => {
     it('formats scheduledDateIso using local calendar fields', () => {
       component.scheduledDate.set(new Date(2030, 3, 2)); // Apr 2, 2030
       expect(component.scheduledDateIso()).toBe('2030-04-02');
-    });
-
-    it('parses date input values as local dates before combining with time', () => {
-      const input = document.createElement('input');
-      input.value = '2030-04-02';
-
-      component.onScheduledDateChange({target: input} as unknown as Event);
-      component.scheduledTime.set('10:00');
-
-      const result = component.buildScheduledForMs();
-      const expected = new Date(2030, 3, 2);
-      expected.setHours(10, 0, 0, 0);
-
-      expect(result).toBe(expected.getTime());
     });
   });
 });

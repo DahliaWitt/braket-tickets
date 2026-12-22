@@ -12,7 +12,8 @@ This runbook is for engineers who maintain the automated Stripe sandbox lane. It
 
 Source of truth:
 
-- `.github/workflows/stripe-sandbox-verify.yml`
+- `.github/workflows/ci.yml` (job `stripe-contracts`)
+- `backend/convex/stripe/sandbox_contract.test.ts`
 - `package.json`
 - `backend/scripts/seed.ts`
 
@@ -22,7 +23,6 @@ Jump to:
 - [Reseed the fixture](#reseed-the-fixture)
 - [Recover after account rotation](#recover-after-account-rotation)
 - [Run the contract lane](#run-the-contract-lane)
-- [Check scheduled verification](#check-scheduled-verification)
 - [Fix common failures](#fix-common-failures)
 
 ## Check the environment contract
@@ -68,20 +68,14 @@ The seeded test event is owned by the connected account resolved for each env (`
 pnpm test:convex:sandbox
 ```
 
-This lane validates:
+It needs `STRIPE_SECRET_KEY` (an `sk_test_` key) and `STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID`. It runs two tests against that account, and neither creates Stripe objects or sends events to the staging webhook endpoint:
 
-- Checkout Session creation for embedded checkout flows
-- order-backed completion/release behavior in Stripe sandbox
-- Connect account status handling via `checkAccountStatus`
-- webhook signature verification + onboarding status sync updates
+- Stripe accepts the manual payout schedule that `ensureManualPayoutSettings` sets on every new connected account.
+- `checkConnectedAccountStatus` reads the fully onboarded account as `complete`, with charges and payouts enabled. A failure here means the Stripe V2 account response changed, for example after a `stripe` SDK upgrade changed the default API version, or the shared account lost its onboarding.
 
-## Check scheduled verification
+V2 event signature verification and the organizer sync are tested offline in `backend/convex/stripe/v2_event_notifications.test.ts`.
 
-- GitHub workflow: `.github/workflows/stripe-sandbox-verify.yml`
-- Trigger modes:
-  - Daily schedule
-  - Manual `workflow_dispatch`
-- Alerting: workflow failures surface in GitHub Actions and notify subscribed maintainers.
+CI runs the lane in the `stripe-contracts` job of `.github/workflows/ci.yml` on pull requests and on pushes to `develop` and `main`. There is no scheduled run.
 
 ## Fix common failures
 

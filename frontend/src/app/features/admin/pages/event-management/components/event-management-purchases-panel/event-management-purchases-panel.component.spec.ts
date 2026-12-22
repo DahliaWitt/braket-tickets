@@ -1,6 +1,5 @@
 import '../../../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {toast} from 'ngx-sonner';
@@ -74,7 +73,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
     await TestBed.configureTestingModule({
       imports: [EventManagementPurchasesPanelComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AdminEventsService, useValue: adminEventsServiceMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},
         {provide: BraDialogService, useValue: {create: vi.fn()}},
@@ -88,7 +86,7 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
     fixture.componentRef.setInput('purchases', []);
     fixture.componentRef.setInput('guests', []);
     fixture.componentRef.setInput('importedEntries', []);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -117,7 +115,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
         sourceLabel: 'dice',
       }),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isImportedSectionVisible()).toBe(true);
@@ -139,7 +136,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
     fixture.componentRef.setInput('importedEntries', [
       entry({_id: 'imp-1', batchKey: 'batch-a', name: 'Zoe'}),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickRemoveImportedEntry('imp-1');
@@ -162,7 +158,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
       }),
       entry({_id: 'imp-2', batchKey: 'batch-a', name: 'Sam'}),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickRemoveImportedBatch('batch-a');
@@ -185,7 +180,6 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
       entry({_id: 'imp-1', batchKey: 'batch-a', name: 'Zoe'}),
       entry({_id: 'imp-2', batchKey: 'batch-a', name: 'Sam'}),
     ]);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     await harness.clickRemoveImportedBatch('batch-a');

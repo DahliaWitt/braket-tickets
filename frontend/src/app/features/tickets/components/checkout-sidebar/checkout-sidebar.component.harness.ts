@@ -4,6 +4,9 @@ import {
   TestKey,
 } from '@angular/cdk/testing';
 import {waitForHarnessCondition} from '@/testing/harness-wait';
+import {ZardSliderHarness} from '@ui/components/primitives/slider/slider.component.harness';
+import {BraInputAffixHarness} from '@ui/components/primitives/input-affix/input-affix.component.harness';
+import {BraTicketTierOptionHarness} from '@ui/components/composites/ticket-tier-option/ticket-tier-option.component.harness';
 
 export class CheckoutSidebarHarness extends ComponentHarness {
   static hostSelector = 'app-checkout-sidebar';
@@ -26,14 +29,22 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   private _increaseQty = this.locatorForOptional(
     '[data-testid="checkout-increase-qty"]',
   );
-  private _tierRegular = this.locatorForOptional(
-    '[data-testid="checkout-tier-regular"]',
+  private _customAmount = this.locatorForOptional(
+    '[data-testid="checkout-custom-amount"]',
   );
-  private _tierSupporter = this.locatorForOptional(
-    '[data-testid="checkout-tier-supporter"]',
+  private _amountSlider = this.locatorForOptional(
+    new HarnessPredicate(ZardSliderHarness, {
+      selector: '[data-testid="checkout-amount-slider"]',
+    }),
   );
-  private _tierNotaflof = this.locatorForOptional(
-    '[data-testid="checkout-tier-notaflof"]',
+  private _amountSliderThumb = this.locatorForOptional(
+    '[data-testid="checkout-amount-slider"] [data-slot="slider-thumb"]',
+  );
+  private _amountError = this.locatorForOptional(
+    '[data-testid="checkout-amount-error"]',
+  );
+  private _unitPrice = this.locatorForOptional(
+    '[data-testid="checkout-unit-price"]',
   );
   private _total = this.locatorForOptional('[data-testid="checkout-total"]');
   private _vettingRequired = this.locatorForOptional(
@@ -54,6 +65,9 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   );
   private _paymentIncomplete = this.locatorForOptional(
     '[data-testid="payment-setup-incomplete"]',
+  );
+  private _chooseFreeAmount = this.locatorForOptional(
+    '[data-testid="payment-setup-choose-free"]',
   );
   private _stripePayment = this.locatorForOptional('app-stripe-payment');
   private _stripePayButton = this.locatorForOptional(
@@ -165,59 +179,164 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return btn ? ((await btn.getProperty<boolean>('disabled')) ?? false) : true;
   }
 
-  // --- Supporter tier price label ---
-  private _supporterMinLabel = this.locatorForOptional(
-    '[data-testid="supporter-min-label"]',
-  );
-  private _supporterMinPrice = this.locatorForOptional(
-    '[data-testid="supporter-min-price"]',
-  );
-
-  async getSupporterMinLabelText(): Promise<string | null> {
-    const el = await this._supporterMinLabel();
-    return el ? (await el.text()).trim() : null;
-  }
-
-  async getSupporterMinPriceText(): Promise<string | null> {
-    const el = await this._supporterMinPrice();
-    return el ? (await el.text()).trim() : null;
-  }
-
   // --- Tier Selection ---
-  async selectTier(tier: 'regular' | 'supporter' | 'notaflof'): Promise<void> {
-    const locators = {
-      regular: this._tierRegular,
-      supporter: this._tierSupporter,
-      notaflof: this._tierNotaflof,
-    };
-    const btn = await locators[tier]();
-    if (!btn) throw new Error(`Tier button "${tier}" not found`);
+  /**
+   * Tier buttons (inside `bra-ticket-tier-option`) carry
+   * `data-testid="checkout-tier-<tier id>"`. Seeded test events use the stable
+   * ids `regular`, `supporter`, and `notaflof`.
+   */
+  private tierSelector(tierId: string): string {
+    return `[data-testid="checkout-tier-${tierId}"]`;
+  }
+
+  private tierPart(tierId: string, part: string) {
+    return this.locatorForOptional(
+      `${this.tierSelector(tierId)} [data-testid="checkout-tier-${part}"]`,
+    )();
+  }
+
+  async selectTier(tierId: string): Promise<void> {
+    const btn = await this.locatorForOptional(this.tierSelector(tierId))();
+    if (!btn) throw new Error(`Tier button "${tierId}" not found`);
     await btn.click();
   }
 
-  async isTierSelected(
-    tier: 'regular' | 'supporter' | 'notaflof',
-  ): Promise<boolean> {
-    const locators = {
-      regular: this._tierRegular,
-      supporter: this._tierSupporter,
-      notaflof: this._tierNotaflof,
-    };
-    const btn = await locators[tier]();
+  async isTierSelected(tierId: string): Promise<boolean> {
+    const btn = await this.locatorForOptional(this.tierSelector(tierId))();
     if (!btn) return false;
     return (await btn.getAttribute('aria-pressed')) === 'true';
   }
 
-  async isTierVisible(
-    tier: 'regular' | 'supporter' | 'notaflof',
-  ): Promise<boolean> {
-    const locators = {
-      regular: this._tierRegular,
-      supporter: this._tierSupporter,
-      notaflof: this._tierNotaflof,
-    };
-    const el = await locators[tier]();
+  async isTierVisible(tierId: string): Promise<boolean> {
+    const el = await this.locatorForOptional(this.tierSelector(tierId))();
     return el !== null;
+  }
+
+  async isTierDisabled(tierId: string): Promise<boolean> {
+    const btn = await this.locatorForOptional(this.tierSelector(tierId))();
+    if (!btn) throw new Error(`Tier button "${tierId}" not found`);
+    return (await btn.getProperty<boolean>('disabled')) ?? false;
+  }
+
+  async isTierSoldOut(tierId: string): Promise<boolean> {
+    return (await this.tierPart(tierId, 'sold-out')) !== null;
+  }
+
+  /** Whether the tier shows "Sales ended" because the organizer stopped it. */
+  async isTierSalesStopped(tierId: string): Promise<boolean> {
+    return (await this.tierPart(tierId, 'sales-stopped')) !== null;
+  }
+
+  /** Whether the tier shows as vetted only, locked for this buyer. */
+  async isTierLocked(tierId: string): Promise<boolean> {
+    const option = await this.locatorForOptional(
+      BraTicketTierOptionHarness.with({
+        selector: `:has(${this.tierSelector(tierId)})`,
+      }),
+    )();
+    return option ? option.isLocked() : false;
+  }
+
+  /** Where the link under a locked tier goes (sign in or vetting), or null. */
+  async getTierActionHref(tierId: string): Promise<string | null> {
+    const link = await this.locatorForOptional(
+      `[data-testid="checkout-tier-action-${tierId}"]`,
+    )();
+    return link ? link.getAttribute('href') : null;
+  }
+
+  /** Tier names in display order. */
+  async getTierNames(): Promise<string[]> {
+    const names = await this.locatorForAll(
+      '[data-testid="checkout-tier-name"]',
+    )();
+    return Promise.all(names.map(async (el) => (await el.text()).trim()));
+  }
+
+  async getTierPriceText(tierId: string): Promise<string | null> {
+    const el = await this.tierPart(tierId, 'price');
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Small label under the price ("min", or the range of a sliding scale). */
+  async getTierPriceLabel(tierId: string): Promise<string | null> {
+    const el = await this.tierPart(tierId, 'price-label');
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async getTierDescription(tierId: string): Promise<string | null> {
+    const el = await this.tierPart(tierId, 'description');
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Longer note of the selected tier, or null when none is shown. */
+  async getSelectedTierDetails(): Promise<string | null> {
+    const el = await this.locatorForOptional(
+      '[data-testid="checkout-tier-details"]',
+    )();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  // --- Range-tier amount ---
+  async isCustomAmountVisible(): Promise<boolean> {
+    return (await this._customAmount()) !== null;
+  }
+
+  async getCustomAmountValue(): Promise<string | null> {
+    const input = await this._customAmount();
+    if (!input) return null;
+    return (await input.getProperty<string>('value')) ?? '';
+  }
+
+  async getCustomAmountLabel(): Promise<string | null> {
+    const input = await this._customAmount();
+    return input ? input.getAttribute('aria-label') : null;
+  }
+
+  /** Leading text drawn inside the custom amount input (`$`), or null. */
+  async getCustomAmountPrefix(): Promise<string | null> {
+    const affix = await this.locatorForOptional(
+      BraInputAffixHarness.with({
+        selector: '[data-testid="checkout-custom-amount-affix"]',
+      }),
+    )();
+    return affix ? affix.getLeadingText() : null;
+  }
+
+  async setCustomAmount(value: string): Promise<void> {
+    const input = await this._customAmount();
+    if (!input) throw new Error('Custom amount input not found');
+    await input.setInputValue(value);
+    await input.dispatchEvent('input');
+  }
+
+  async getAmountSlider(): Promise<ZardSliderHarness | null> {
+    return this._amountSlider();
+  }
+
+  /** Moves the amount slider with the keyboard, as a buyer would. */
+  async pressAmountSliderKey(
+    key: 'home' | 'end' | 'left' | 'right',
+  ): Promise<void> {
+    const thumb = await this._amountSliderThumb();
+    if (!thumb) throw new Error('Amount slider not found');
+    const keys = {
+      home: TestKey.HOME,
+      end: TestKey.END,
+      left: TestKey.LEFT_ARROW,
+      right: TestKey.RIGHT_ARROW,
+    };
+    await thumb.sendKeys(keys[key]);
+  }
+
+  async getAmountErrorText(): Promise<string | null> {
+    const el = await this._amountError();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async getUnitPriceText(): Promise<string | null> {
+    const el = await this._unitPrice();
+    return el ? (await el.text()).trim() : null;
   }
 
   // --- Total ---
@@ -268,6 +387,17 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     await button.click();
   }
 
+  async isGuestEmailContinueDisabled(): Promise<boolean> {
+    const button = await this._guestSidebarContinue();
+    if (!button) throw new Error('Guest sidebar continue button not found');
+    // ZardButton reflects zDisabled via the data-disabled host attribute.
+    return (await button.getAttribute('data-disabled')) !== null;
+  }
+
+  async isGuestEmailFormVisible(): Promise<boolean> {
+    return (await this._guestEmailInput()) !== null;
+  }
+
   async getCheckoutVettingSignInHref(): Promise<string | null> {
     const link = await this._checkoutVettingSignIn();
     return link ? link.getAttribute('href') : null;
@@ -278,6 +408,21 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
+  async getPaymentSetupIncompleteText(): Promise<string | null> {
+    const el = await this._paymentIncomplete();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async canChooseFreeAmount(): Promise<boolean> {
+    return (await this._chooseFreeAmount()) !== null;
+  }
+
+  async chooseFreeAmount(): Promise<void> {
+    const btn = await this._chooseFreeAmount();
+    if (!btn) throw new Error('Choose-free button not found');
+    await btn.click();
+  }
+
   async isStripePaymentVisible(): Promise<boolean> {
     const el = await this._stripePayment();
     return el !== null;
@@ -286,6 +431,16 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isStripePayButtonVisible(): Promise<boolean> {
     const el = await this._stripePayButton();
     return el !== null;
+  }
+
+  /**
+   * Clicks the Stripe button: the first click starts the checkout session;
+   * with mock payments, the next click completes the payment.
+   */
+  async clickStripePayButton(): Promise<void> {
+    const btn = await this._stripePayButton();
+    if (!btn) throw new Error('Stripe pay button not found');
+    await btn.click();
   }
 
   async isFreeTicketVisible(): Promise<boolean> {
@@ -318,6 +473,18 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     // ZardButton reflects zDisabled via the data-disabled host attribute
     // (empty string when disabled, absent when enabled).
     return (await btn.getAttribute('data-disabled')) === null;
+  }
+
+  async getFreeTicketType(): Promise<string | null> {
+    const btn = await this._freeTicket();
+    if (!btn) throw new Error('Free ticket button not found');
+    return btn.getAttribute('data-type');
+  }
+
+  async freeTicketHasClass(className: string): Promise<boolean> {
+    const btn = await this._freeTicket();
+    if (!btn) throw new Error('Free ticket button not found');
+    return btn.hasClass(className);
   }
 
   async claimFreeTicket(): Promise<void> {
@@ -368,6 +535,18 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isViewTicketsVisible(): Promise<boolean> {
     const el = await this._viewTickets();
     return el !== null;
+  }
+
+  async getViewTicketsType(): Promise<string | null> {
+    const btn = await this._viewTickets();
+    if (!btn) throw new Error('View tickets button not found');
+    return btn.getAttribute('data-type');
+  }
+
+  async viewTicketsHasClass(className: string): Promise<boolean> {
+    const btn = await this._viewTickets();
+    if (!btn) throw new Error('View tickets button not found');
+    return btn.hasClass(className);
   }
 
   async clickViewTickets(): Promise<void> {

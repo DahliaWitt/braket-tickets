@@ -16,20 +16,32 @@ Source of truth:
 - `backend/convex/email/smtp.ts` (Ethereal preview action)
 - `backend/convex/lib/email/smtp_delivery.ts` (shared SMTP transport: Ethereal preview and Gmail fallback)
 - `backend/convex/lib/email_delivery_wrapper.ts`
+- `backend/convex/lib/email/reply_to.ts` (Reply-To routing)
 - `backend/convex/marketing/digests.ts`
 - `backend/convex/lib/email_dedup.ts`
 
 Jump to:
 
 - [Restore transactional email delivery](#restore-transactional-email-delivery)
+- [Replies reach the wrong inbox](#replies-reach-the-wrong-inbox)
 - [Restore daily vetting digests](#restore-daily-vetting-digests)
 - [Verify bulk email unsubscribe compliance](#verify-bulk-email-unsubscribe-compliance)
+- [Resale "ticket sold" email to sellers](#resale-ticket-sold-email-to-sellers)
 - [Verify ticket purchase reminder delivery](#verify-ticket-purchase-reminder-delivery)
 - [Investigate a bounce spike](#investigate-a-bounce-spike)
 
 ## Restore transactional email delivery
 
-**Symptom:** Users do not receive verification, password-reset, ticket-confirmation, or vetting-notification email.
+**Symptom:** Users do not receive verification, password-reset, ticket-confirmation, refund-confirmation, or vetting-notification email.
+
+Refund confirmations use `source: 'refund'` and are deduplicated with an
+`emailDedup` key of
+`refund-confirmation-{orderId}-{stripeRefundId|zero-ledger-{L}}-tickets-{N}`;
+see [payments.md](payments.md#buyer-refund-confirmation-email) for the
+end-to-end behavior. A refund confirmation whose enqueue failed is parked
+in `refundConfirmationRetries` and retried by the `retry pending refund
+confirmations` cron; payments.md covers forcing a retry for rows that
+exhausted their attempts.
 
 Start with these checks:
 
@@ -37,7 +49,7 @@ Start with these checks:
 2. Check the Resend dashboard for delivery failures or bounces.
 3. Confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, and sender-domain DNS are valid.
 4. For local or staging preview delivery, confirm `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`.
-5. For critical production auth or ticket email only, confirm Gmail SMTP fallback credentials are still valid.
+5. For critical production auth, ticket, or refund-confirmation email only, confirm Gmail SMTP fallback credentials are still valid.
 
 The table below lists the common causes in the current system:
 
@@ -45,7 +57,7 @@ The table below lists the common causes in the current system:
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Resend API key expired or rotated             | Update `RESEND_API_KEY` in Doppler for production, then run `DOPPLER_CONFIG=prd pnpm sync:env:prod`. Local/staging use Ethereal preview SMTP.                                                                                                                                                                                                                                                                                                                  |
 | Local/staging preview SMTP is missing         | Set `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`, then sync the affected non-production deployment.                                                                                                                                                                                                                                                                                                                          |
-| Gmail fallback credentials expired or rotated | Update `SMTP_USER` and `SMTP_PASS`; fallback is only used for critical auth and ticket-delivery mail after Resend pre-acceptance transient failures                                                                                                                                                                                                                                                                                                            |
+| Gmail fallback credentials expired or rotated | Update `SMTP_USER` and `SMTP_PASS`; fallback is only used for critical auth, ticket-delivery, and refund-confirmation mail after Resend pre-acceptance transient failures                                                                                                                                                                                                                                                                                      |
 | Resend sending limit reached                  | Check the Resend quota and raise the limit if needed                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Email dedup guard blocked a legitimate retry  | Check the `emailDedup` table for the idempotency key                                                                                                                                                                                                                                                                                                                                                                                                           |
 | From address or domain is blocked             | Verify SPF, DKIM, and sender-domain status in Resend                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -81,6 +93,35 @@ If a legitimate email was blocked by the dedup guard:
 The current code checks validation before it inserts the dedup key. If that ordering changes, a failed validation can burn the dedup slot and block the next legitimate send.
 
 To verify the fix, trigger a real email flow on the same environment that is failing, then confirm both the Convex logs and the provider-side delivery record.
+
+## Replies reach the wrong inbox
+
+**Symptom:** A member's reply to an email lands in the platform inbox when it should have reached a community, or the other way round.
+
+Emails sent in a community's voice set Reply-To to that community's contact email. Every other email replies to the platform address. The routing lives in [`backend/convex/lib/email/reply_to.ts`](../../backend/convex/lib/email/reply_to.ts):
+
+| Email                                                      | Reply-To                    | Set in                                                 |
+| ---------------------------------------------------------- | --------------------------- | ------------------------------------------------------ |
+| Vetting approval or rejection from a community             | Community contact email     | `backend/convex/communities/_impl/applications.ts`     |
+| Event broadcast, including late-buyer catch-up             | Community contact email     | `backend/convex/events/_impl/broadcasts_handlers.ts`   |
+| Ticket purchase reminder                                   | Community contact email     | `backend/convex/events/_impl/reminders_handlers.ts`    |
+| New-event announcement                                     | Community contact email     | `backend/convex/lib/marketing_emails/announcements.ts` |
+| Everything else (auth, tickets, payouts, resale, invites…) | Platform (`EMAIL_REPLY_TO`) | Callers pass no `replyTo`                              |
+
+The community contact email is `organizers.email`, edited by community admins as **Email** on `/community-admin/settings` and shown on event pages. The settings form checks its format, but the backend stores any value up to 254 characters, so every send checks it again. A community email gets the platform address instead when:
+
+- the community has no email set
+- the value is not one plain address with a dotted domain, such as `hello@example.org`. Display names (`Name <a@b.org>`), lists, spaces, line breaks, quoted names, IP-literal or single-label domains (`org@localhost`) and non-ASCII addresses all fall back.
+- the part before `@` uses anything other than letters, digits, `.`, `_`, `+` and `-` (for example `o'brien@`), or the top-level domain is not two or more letters (for example the typo `hello@club.c`). The settings form accepts these, but Resend's address check is undocumented, and the Resend component fails every email in a batch of up to 100 when Resend rejects one, so the backend sends only addresses in this narrower set.
+
+The fallback is silent: no error is recorded and the email still sends.
+
+Check these items in order:
+
+1. Confirm which email the member replied to, then find its row in the table above.
+2. For a community-voiced email, read `organizers.email` for that community in the Convex Dashboard. Fix a missing or malformed value from the community's settings page. The next email uses the new value; already-sent emails keep their old Reply-To.
+3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or blank. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
+4. To see the Reply-To an email actually carried, open the received message's raw headers: in Ethereal for local/staging, or in the recipient's mail client (ask the member to forward it as an attachment) for production.
 
 ## Restore daily vetting digests
 
@@ -186,6 +227,57 @@ an old broadcast — accepted residual risk (bounded, one-time).
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Late buyer did not receive a past broadcast | Check `eventBroadcastDeliveries` `by_event_and_email` for the normalized email. No row = catch-up never ran or was skipped; check Convex logs for `deliverMissed` warnings (missing `SITE_URL` or email credentials skip WITHOUT recording rows, so the next purchase retriggers). |
 | Recipient received a broadcast twice        | Confirm the backfill migration ran after deploy; duplicates are expected only for broadcasts older than the 30-day `emailDeliveries` retention window.                                                                                                                             |
+
+## Resale "ticket sold" email to sellers
+
+**Behavior:** When a resale order completes, `finalizeResaleState` emails the
+seller (`users.email` of `resale_listings.sellerId`) in the same mutation that
+completes the listing and queues the seller refund. The delivery uses
+`source: 'resale_sold'` and `sourceId` = the `resale_listings` id, so look it up
+in `emailDeliveries` / `emailDeliveryFailures` by that pair.
+
+The email goes out at the sale, not when the Stripe refund finishes:
+
+- Refund queued (`sellerRefundState: 'pending'` on the listing): the email
+  states `resale_listings.sellerRefundAmountCents`, says the refund is on its
+  way to the original payment method, and says it can take several days to
+  show up depending on the bank. Check the listing's `sellerRefundState`
+  (`pending`, `retrying`, `failed`, `completed`) for where the refund actually
+  is.
+- Resale fee taken (`resale_listings.resaleFeeCents` > 0 on a paid ticket):
+  the email adds a breakdown of what the seller paid, the fee with the event's
+  `resaleFeePct`, and the refund. The three amounts come from the same
+  settlement that sets `resaleFeeCents` and `sellerRefundAmountCents`, so they
+  match the listing. `lostProcessingFeeCents` is the organizer's cost and is
+  not shown. If the fee is the whole amount, the email says the fee covered it
+  and makes no refund claim.
+- Nothing owed on a complimentary or imported ticket: the seller still gets
+  the email, with "no refund is owed" copy and no breakdown.
+
+**Retry guard:** settlement only runs while the listing is pending and held by
+the order, so it runs once per listing. As a second guard, the email claims the
+`emailDedup` key `resale-sold-{listingId}` (24h TTL, pruned by the
+`cleanup stale email dedup keys` cron) before it is queued.
+
+**Failure isolation:** a failure to queue this email never fails the sale. If
+rendering or queueing throws (for example `SITE_URL`, `EMAIL_FROM`, or
+`RESEND_API_KEY` is missing), `queueResaleSideEffects` logs
+`resale sold email: enqueue failed for listing {listingId}; settlement continues`
+and the ticket transfer and seller refund go ahead. The email is not retried.
+
+Source of truth:
+
+- `backend/convex/lib/resale/settlement.ts` — `enqueueSellerSoldEmail`, called from `queueResaleSideEffects`
+- `backend/convex/email/templates.ts` — `resaleSoldTemplate`
+
+### Troubleshooting
+
+| Cause                                | Fix                                                                                                                                                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Seller got no "ticket sold" email    | Check Convex logs from the `resale` module for `resale sold email: no recipient email for seller`. That means the seller's `users` row has no email; the send is skipped and the dedup key is not claimed. |
+| Sale completed, seller got no email  | Check `resale` logs for `resale sold email: enqueue failed`. The logged error names the cause, usually missing email config. Fix the config; the email for that sale is not resent.                        |
+| Email sent but no `emailDedup` row   | Expected after 24h; the cleanup cron removes old keys.                                                                                                                                                     |
+| Seller says the refund never arrived | The email only confirms the refund was queued. Check `sellerRefundState`, `sellerRefundLastError`, and `sellerRefundNextRetryAt` on the listing.                                                           |
 
 ## Verify ticket purchase reminder delivery
 

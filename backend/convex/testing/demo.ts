@@ -377,7 +377,28 @@ export async function insertSeedDemoData(
   await insertSeedEvent(ctx, {
     title: 'Untitled March Show',
     date: futureDate,
-    price: 2000,
+    // Organizer-defined tiers: a capped early-bird price, a standard price,
+    // and a pay-what-you-can range.
+    ticketTiers: [
+      {
+        id: 'tier_demo_early',
+        name: 'Early Bird',
+        description: 'First 20 tickets.',
+        pricing: {kind: 'fixed', priceCents: 1500},
+        limit: 20,
+      },
+      {
+        id: 'tier_demo_general',
+        name: 'General',
+        pricing: {kind: 'fixed', priceCents: 2000},
+      },
+      {
+        id: 'tier_demo_pwyc',
+        name: 'Pay What You Can',
+        description: 'No one turned away for lack of funds.',
+        pricing: {kind: 'range', minCents: 500, maxCents: 2000},
+      },
+    ],
     totalTickets: 80,
     soldCount: 0,
     status: 'published',
@@ -560,17 +581,6 @@ export async function insertSeedDemoData(
     status: 'completed',
     tier: 'regular',
     trustSource: 'open_access',
-  });
-
-  // Pending order — mid-checkout (no ticket created)
-  await insertSeedOrder(ctx, {
-    userId: charlieId,
-    eventId: concreteWaxId,
-    amount: 2500,
-    quantity: 1,
-    status: 'pending',
-    tier: 'regular',
-    trustSource: 'direct',
   });
 
   // Barney buys Night Market via shared trust (Anfangszeit member → Sister City trusts Anfangszeit)

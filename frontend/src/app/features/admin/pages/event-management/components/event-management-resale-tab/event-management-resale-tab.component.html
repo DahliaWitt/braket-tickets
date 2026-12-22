@@ -25,31 +25,28 @@
       <p class="font-mono text-xs text-muted-foreground">
         Control whether ticket holders can list their tickets for resale.
       </p>
+      @if (resaleVettedOnly()) {
+        <p class="font-mono text-xs text-muted-foreground">
+          Resale on this event is for vetted members only.
+        </p>
+      }
 
-      <div
-        class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-      >
-        <label for="resale-toggle" class="font-mono text-sm text-foreground">
-          Enable Resale
-        </label>
-        <button
-          type="button"
-          id="resale-toggle"
-          role="switch"
-          [attr.aria-checked]="resaleEnabled()"
-          (click)="toggleResaleEnabled()"
-          [disabled]="isUpdatingResaleSettings()"
-          class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          [class.bg-primary]="resaleEnabled()"
-          [class.bg-muted-foreground/30]="!resaleEnabled()"
+      <div class="rounded-lg border border-border/60 bg-muted/40 px-4 py-3">
+        <z-switch
+          zId="resale-toggle"
+          zLabelPosition="before"
+          [zChecked]="resaleEnabled()"
+          zControlled
+          [zDisabled]="isUpdatingResaleSettings()"
+          (zToggleRequested)="
+            resaleSettingsChange.emit({resaleEnabled: !resaleEnabled()})
+          "
           data-testid="resale-toggle"
         >
-          <span
-            class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out"
-            [class.translate-x-5]="resaleEnabled()"
-            [class.translate-x-0]="!resaleEnabled()"
-          ></span>
-        </button>
+          <span class="font-mono text-sm font-normal text-foreground"
+            >Enable Resale</span
+          >
+        </z-switch>
       </div>
 
       @if (resaleEnabled()) {
@@ -63,6 +60,7 @@
             <div class="flex items-center gap-1">
               <input
                 id="resale-fee"
+                [disabled]="isUpdatingResaleSettings()"
                 type="number"
                 [value]="resaleFeePct() ?? 4.2"
                 (change)="onResaleFeeInput($event)"
@@ -219,13 +217,15 @@
             [attr.data-resale-listing-id]="listing._id"
           >
             <div class="space-y-3">
-              <div class="flex items-start justify-between">
-                <div>
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0 flex-1">
                   <p class="font-display text-foreground">
                     {{ listing.sellerName }}
                   </p>
                   @if (listing.sellerEmail) {
-                    <p class="truncate font-mono text-xs text-muted-foreground">
+                    <p
+                      class="font-mono text-xs break-all text-muted-foreground"
+                    >
                       {{ listing.sellerEmail }}
                     </p>
                   }

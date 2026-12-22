@@ -53,7 +53,7 @@ type RouteQueryParams = Readonly<
         zType="default"
         (click)="openCreateEventDialog()"
         data-testid="create-event"
-        class="border-none bg-primary shadow-[0_0_15px_-3px_hsl(var(--primary)/0.4)] hover:bg-primary/90"
+        class="border-none bg-primary font-mono text-2xs tracking-widest uppercase hover:bg-primary/90"
       >
         Create Event
       </button>
@@ -61,7 +61,7 @@ type RouteQueryParams = Readonly<
 
     <!-- Desktop Table View -->
     <div
-      class="hidden overflow-hidden rounded-xl border border-border/50 bg-card shadow-2xl md:block"
+      class="hidden overflow-hidden rounded-lg border border-border/50 bg-card md:block"
     >
       <table class="w-full border-collapse text-left">
         <thead class="mono-label bg-muted/50 text-xs text-muted-foreground">
@@ -178,7 +178,7 @@ type RouteQueryParams = Readonly<
                       data-testid="edit-event"
                       [href]="eventRouteHref(event, 'edit')"
                       (click)="navigateToEvent($event, event, 'edit')"
-                      class="border-none bg-info hover:bg-info/90"
+                      class="border-none bg-info hover:bg-info/90 dark:bg-info dark:hover:bg-info/90"
                     >
                       EDIT
                     </a>
@@ -199,7 +199,7 @@ type RouteQueryParams = Readonly<
             } @empty {
               <tr>
                 <td colspan="5" class="p-0">
-                  <app-empty-state title="NO EVENTS FOUND" />
+                  <app-empty-state [title]="emptyStateTitle()" />
                 </td>
               </tr>
             }
@@ -212,7 +212,7 @@ type RouteQueryParams = Readonly<
     <div class="space-y-4 md:hidden">
       @if (isLoading()) {
         @for (i of [1, 2, 3]; track i) {
-          <z-skeleton class="h-48 w-full rounded-xl bg-card/80" />
+          <z-skeleton class="h-48 w-full rounded-lg bg-card/80" />
         }
       } @else {
         @for (event of events(); track event._id; let i = $index) {
@@ -301,7 +301,7 @@ type RouteQueryParams = Readonly<
               <a
                 z-button
                 zType="default"
-                class="flex-1 border-none bg-info hover:bg-info/90"
+                class="flex-1 border-none bg-info hover:bg-info/90 dark:bg-info dark:hover:bg-info/90"
                 data-testid="edit-event"
                 [href]="eventRouteHref(event, 'edit')"
                 (click)="navigateToEvent($event, event, 'edit')"
@@ -322,7 +322,7 @@ type RouteQueryParams = Readonly<
             </div>
           </z-card>
         } @empty {
-          <app-empty-state title="NO EVENTS FOUND" />
+          <app-empty-state [title]="emptyStateTitle()" />
         }
       }
     </div>
@@ -358,6 +358,13 @@ export class AdminEventsTableComponent {
     ),
   );
   isLoading = this.eventsQuery.isLoading;
+
+  /** A failed query also yields no rows, so say so instead of "no events yet". */
+  protected readonly emptyStateTitle = computed(() =>
+    this.eventsQuery.error()
+      ? "couldn't load events — try again later"
+      : 'no events yet — go make some noise',
+  );
 
   protected eventDisplayStatus(event: AdminEventListItem): EventDisplayStatus {
     const status = event.status || 'draft';

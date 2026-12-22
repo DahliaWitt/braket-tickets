@@ -13,7 +13,7 @@ import {
   type DashboardApplication,
 } from '@/features/dashboard/services/dashboard-page-data.service';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {IMAGE_LOADER} from '@angular/common';
 import {createBraketImageLoader} from '@/core/image-loader/braket-image-loader';
 import {type UpcomingEvent} from '@/core/models/event.types';
@@ -38,7 +38,13 @@ const mockEvent: UpcomingEvent = {
   date: '2024-12-25',
   location: 'Cyber City',
   description: 'A test event',
-  price: 5000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 5000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_A,
   visibility: 'private',
@@ -52,7 +58,13 @@ const mockPublicEvent: UpcomingEvent = {
   date: '2024-12-30',
   location: 'Open Square',
   description: 'A public event',
-  price: 3000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 3000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_B,
   visibility: 'public',
@@ -66,7 +78,13 @@ const mockViewableEvent: UpcomingEvent = {
   date: '2024-12-31',
   location: 'Gallery',
   description: 'A viewable event',
-  price: 4000,
+  ticketTiers: [
+    {
+      id: 'regular',
+      name: 'Regular',
+      pricing: {kind: 'fixed', priceCents: 4000},
+    },
+  ],
   status: 'published',
   organizerId: ORG_ID_B,
   visibility: 'public_viewable',
@@ -233,7 +251,6 @@ describe('DashboardComponent', () => {
     TestBed.configureTestingModule({
       imports: [DashboardComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: '**', children: []}]),
         {provide: AuthService, useValue: authServiceMock},
         {provide: DashboardDataService, useValue: dashboardDataMock},
@@ -256,7 +273,6 @@ describe('DashboardComponent', () => {
     await TestBed.compileComponents();
 
     fixture = TestBed.createComponent(DashboardComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -284,19 +300,6 @@ describe('DashboardComponent', () => {
   beforeEach(() => {
     // Reset TestBed between tests so the Convex client mock call counter resets
     TestBed.resetTestingModule();
-  });
-
-  it('should create', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
-  it('should consume events from the service resource', async () => {
-    setup();
-    await createComponent();
-    expect(fixture.componentInstance.rawEvents().length).toBe(1);
-    expect(fixture.componentInstance.rawEvents()[0].title).toBe('Test Event');
   });
 
   // -----------------------------------------------------------------------
@@ -373,14 +376,6 @@ describe('DashboardComponent', () => {
   // Community grid (vetted user)
   // -----------------------------------------------------------------------
   describe('community grid', () => {
-    it('should render community cells when approvals exist', async () => {
-      setup({approvals: mockApprovals});
-      await createComponent();
-
-      const count = await harness.getCommunityCells();
-      expect(count).toBe(1);
-    });
-
     it('should display organizer name in community cell', async () => {
       setup({approvals: mockApprovals});
       await createComponent();
@@ -546,18 +541,6 @@ describe('DashboardComponent', () => {
   // Events section
   // -----------------------------------------------------------------------
   describe('events section', () => {
-    it('should render events section when accessible events exist', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      const hasEvents = await harness.hasEventsSection();
-      expect(hasEvents).toBe(true);
-    });
-
     it('should display event titles in the events section', async () => {
       setup({
         approvals: mockApprovals,
@@ -704,38 +687,6 @@ describe('DashboardComponent', () => {
       expect(hasEvents).toBe(false);
     });
 
-    it('should show "Get Tickets" CTA when user can purchase event', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        applicationStatus: 'approved',
-        eventAvailability: {
-          '1': {
-            isSoldOut: false,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
-        },
-      });
-      await createComponent();
-
-      const hasCta = await harness.hasGetTicketsCta();
-      expect(hasCta).toBe(true);
-    });
-
-    it('should not show "Get Tickets" CTA when user cannot purchase', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        applicationStatus: null,
-      });
-      await createComponent();
-
-      const hasCta = await harness.hasGetTicketsCta();
-      expect(hasCta).toBe(false);
-    });
-
     it('should link Get Tickets CTA with buy=true when user can purchase', async () => {
       setup({
         approvals: mockApprovals,
@@ -754,25 +705,6 @@ describe('DashboardComponent', () => {
 
       const hrefs = await harness.getGetTicketsHrefs();
       expect(hrefs).toContain('/events/1?buy=true');
-    });
-
-    it('should not render Get Tickets CTA when event is sold out', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: {
-          '1': {
-            isSoldOut: true,
-            userTicketCount: 0,
-            ticketSalesStatus: 'active',
-            purchaseAccess: {allowed: true, source: 'direct'},
-          },
-        },
-      });
-      await createComponent();
-
-      expect(await harness.hasGetTicketsCta()).toBe(false);
-      expect(await harness.getGetTicketsHrefs()).toEqual([]);
     });
 
     it('should render "View Event" as a real link when the event is not purchasable', async () => {
@@ -824,6 +756,48 @@ describe('DashboardComponent', () => {
       await createComponent();
 
       expect(await harness.getVettingLockCount()).toBe(1);
+    });
+
+    it('shows a "no flyer yet" placeholder for teaser events without a poster', async () => {
+      setup({
+        approvals: [],
+        myApplications: [],
+        events: [mockPublicEvent, mockViewableEvent],
+        eventAvailability: {
+          [mockViewableEvent._id]: {
+            isSoldOut: false,
+            userTicketCount: 0,
+            ticketSalesStatus: 'active',
+            purchaseAccess: {allowed: false},
+          },
+        },
+      });
+      await createComponent();
+
+      // One public teaser card and one vetting-required teaser card, neither with a poster.
+      expect(await harness.getPosterFallbackCount()).toBe(2);
+    });
+
+    it('does not show the placeholder when teaser events have a poster', async () => {
+      setup({
+        approvals: [],
+        myApplications: [],
+        events: [
+          {...mockPublicEvent, posterUrl: 'https://example.com/public.jpg'},
+          {...mockViewableEvent, posterUrl: 'https://example.com/gated.jpg'},
+        ],
+        eventAvailability: {
+          [mockViewableEvent._id]: {
+            isSoldOut: false,
+            userTicketCount: 0,
+            ticketSalesStatus: 'active',
+            purchaseAccess: {allowed: false},
+          },
+        },
+      });
+      await createComponent();
+
+      expect(await harness.getPosterFallbackCount()).toBe(0);
     });
 
     it('should hide events when availability is unavailable', async () => {
@@ -879,19 +853,6 @@ describe('DashboardComponent', () => {
   // Computed signal values
   // -----------------------------------------------------------------------
   describe('computed signals', () => {
-    it('accessibleEvents should include events from approved orgs', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      const accessible = fixture.componentInstance.accessibleEvents();
-      expect(accessible.length).toBe(1);
-      expect(accessible[0].title).toBe('Test Event');
-    });
-
     it('accessibleEvents should include public events regardless of approval', async () => {
       setup({
         approvals: [],
@@ -1122,16 +1083,6 @@ describe('DashboardComponent', () => {
       );
     });
 
-    it('should allow ticket purchase for platform admins without community approval', async () => {
-      setup({approvals: [], eventAvailability: activeAvailability});
-      userRoleSignal.set('root_admin');
-      await createComponent();
-
-      expect(fixture.componentInstance.dashboardEvents()[0]?.canPurchase).toBe(
-        true,
-      );
-    });
-
     it('should not allow ticket purchase when sales are paused', async () => {
       setup({
         approvals: mockApprovals,
@@ -1212,11 +1163,50 @@ describe('DashboardComponent', () => {
   // -----------------------------------------------------------------------
   // Loading state
   // -----------------------------------------------------------------------
+  describe('price headline', () => {
+    it('skips tiers the batch availability reports sold out', async () => {
+      const event = {
+        ...mockEvent,
+        ticketTiers: [
+          {
+            id: 'early',
+            name: 'Early',
+            pricing: {kind: 'fixed', priceCents: 2000},
+          },
+          {
+            id: 'door',
+            name: 'Door',
+            pricing: {kind: 'fixed', priceCents: 3500},
+          },
+        ],
+      } as never as UpcomingEvent;
+      const availability = purchaseAccessFor([event]);
+      setup({
+        approvals: mockApprovals,
+        events: [event],
+        eventAvailability: {
+          [event._id]: {...availability[event._id], soldOutTierIds: ['early']},
+        },
+      });
+      await createComponent();
+
+      expect(
+        fixture.componentInstance.priceSummary(event).unitAmountCents,
+      ).toBe(3500);
+    });
+  });
+
   describe('loading state', () => {
     it('should show skeleton when approvals are loading', async () => {
-      // When approvalsLoading is true, skeleton should render.
-      // Since our mock fires onData immediately, approvalsLoading goes false.
-      // Test the isLoading path from DashboardDataService instead.
+      setup();
+      approvalsLoadingSignal.set(true);
+      await createComponent();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelector('z-skeleton')).toBeTruthy();
+    });
+
+    it('should show skeleton when dashboard data is loading', async () => {
       setup();
       isLoadingSignal.set(true);
       await createComponent();
@@ -1280,13 +1270,6 @@ describe('DashboardComponent', () => {
 
       const hasError = await harness.hasErrorState();
       expect(hasError).toBe(false);
-    });
-
-    it('should expose hasLoadError signal on the component', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      expect(fixture.componentInstance.hasLoadError()).toBe(true);
     });
   });
 

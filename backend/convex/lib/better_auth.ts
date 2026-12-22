@@ -13,7 +13,7 @@ import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {components, internal} from '../_generated/api';
 import type {DataModel, Doc} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
-import authConfig from '../auth.config';
+import {betterAuthSigningProvider} from './auth_issuers';
 import {adapterFindMany} from './better_auth_adapter';
 import {insertAdminAuditLog} from './admin_audit_log';
 import {
@@ -104,30 +104,58 @@ export async function dispatchEmailChangeConfirmation(
 }
 
 /**
+ * Extracts exact non-wildcard http(s) origins from Better Auth's
+ * `trustedOrigins`, matching `@convex-dev/better-auth`'s `crossDomain` plugin.
+ */
+function exactTrustedOrigins(trustedOrigins: string[]): Set<string> {
+  const origins = new Set<string>();
+  for (const entry of trustedOrigins) {
+    if (entry.includes('*') || entry.includes('?')) {
+      continue;
+    }
+    try {
+      const url = new URL(entry);
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        origins.add(url.origin);
+      }
+    } catch {
+      // Ignore non-URL entries.
+    }
+  }
+  return origins;
+}
+
+/**
  * Custom plugin to add OTT (one-time token) to verify-email redirects.
  *
  * DELIBERATE reimplementation, NOT dead code — do not delete. The
- * @convex-dev/better-auth 0.12.5 crossDomain plugin attaches its OTT after-hook
- * only to `/callback`, `/oauth2/callback`, and `/magic-link/verify` (see its
+ * `@convex-dev/better-auth` 0.13.1 `crossDomain` plugin attaches its OTT
+ * after-hook only to `/callback` and `/magic-link/verify` (see its
  * `crossDomain` server plugin), and never to `/verify-email`. Without this
  * plugin, cross-domain email-verification sign-in silently loses the session on
  * the redirect back to the app: the browser lands on the app origin with no
  * usable credential because the crossDomain flow relies on the OTT query param,
  * not a third-party cookie.
  *
+ * Uses the `cross-domain-ott:` verification identifier prefix introduced in
+ * `@convex-dev/better-auth` 0.13.0 so `/cross-domain/one-time-token/verify`
+ * consumes the token, and enforces the same exact-trusted-origin check before
+ * issuing an OTT.
+ *
  * This gap is masked in E2E, which runs in cookie mode (crossDomain disabled on
  * both client and server), so no automated test would catch a regression here.
  *
  * Retire this plugin ONLY once upstream's crossDomain OTT hook covers
- * `/verify-email` redirects. Tracking: the PR that introduced this refactor
- * drafts an upstream issue for get-convex/better-auth requesting exactly that.
+ * `/verify-email` redirects.
  */
 const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
   id: 'verify-email-ott',
   hooks: {
     after: [
       {
-        matcher: (ctx) => ctx.path?.startsWith('/verify-email') ?? false,
+        matcher: (ctx) =>
+          (ctx.path?.startsWith('/verify-email') ?? false) &&
+          !ctx.headers?.has('expo-origin'),
         handler: createAuthMiddleware(async (ctx) => {
           const session = ctx.context.newSession;
           if (!session) {
@@ -139,16 +167,33 @@ const verifyEmailOttPlugin = (): BetterAuthPlugin => ({
             return;
           }
 
+          let url: URL;
+          try {
+            url = new URL(redirectTo);
+          } catch {
+            ctx.context.logger.warn(
+              'Not appending verify-email one-time token: redirect location is not an absolute URL',
+            );
+            return;
+          }
+          if (
+            !exactTrustedOrigins(ctx.context.trustedOrigins).has(url.origin)
+          ) {
+            ctx.context.logger.warn(
+              `Not appending verify-email one-time token: redirect origin ${url.origin} is not an exact entry in trustedOrigins`,
+            );
+            return;
+          }
+
           const token = generateRandomString(32);
           const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
 
           await ctx.context.internalAdapter.createVerificationValue({
             value: session.session.token,
-            identifier: `one-time-token:${token}`,
+            identifier: `cross-domain-ott:${token}`,
             expiresAt,
           });
 
-          const url = new URL(redirectTo);
           url.searchParams.set('ott', token);
 
           throw ctx.redirect(url.toString());
@@ -364,6 +409,22 @@ export function buildFrontendCallbackUrl(
   );
 }
 
+// Better Auth awaits this trigger inside the credential write. An audit
+// failure must roll back the password so the user can retry.
+async function auditPasswordCreation(ctx: MutationCtx, authUserId: string) {
+  const appUser = await lookupUserByBetterAuthUserIdOrThrow(ctx, authUserId);
+  if (!appUser) return;
+
+  await insertAdminAuditLog(
+    {db: ctx.db, meta: ctx.meta},
+    {
+      adminId: appUser._id,
+      action: 'account.password.created',
+      source: 'better_auth_account_trigger',
+    },
+  );
+}
+
 export const authComponent = createClient<DataModel>(components.betterAuth, {
   authFunctions,
   triggers: {
@@ -449,15 +510,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           typeof account.userId === 'string' ? account.userId : null,
         );
 
-        if (!['google', 'discord'].includes(account.providerId)) {
-          return;
-        }
-
-        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
-          ctx,
-          account.userId,
-        );
-        if (!appUser) {
+        if (!['google', 'discord', 'credential'].includes(account.providerId)) {
           return;
         }
 
@@ -470,9 +523,22 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           },
         });
 
+        // The first provider belongs to signup.
         if (linkedAccounts.length <= 1) {
           return;
         }
+
+        if (account.providerId === 'credential') {
+          if (account.password)
+            await auditPasswordCreation(ctx, account.userId);
+          return;
+        }
+
+        const appUser = await lookupUserByBetterAuthUserIdOrThrow(
+          ctx,
+          account.userId,
+        );
+        if (!appUser) return;
 
         await insertAdminAuditLog(
           {db: ctx.db, meta: ctx.meta},
@@ -483,6 +549,16 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
             reason: account.providerId,
           },
         );
+      },
+      onUpdate: async (ctx, account, previous) => {
+        // setPassword can also fill an existing passwordless credential.
+        if (
+          account.providerId === 'credential' &&
+          !previous.password &&
+          account.password
+        ) {
+          await auditPasswordCreation(ctx, account.userId);
+        }
       },
     },
     session: {
@@ -551,9 +627,9 @@ function getAuthConfig() {
  * httpActions (backend/convex/http.ts), so the plugin's outbound fetch to
  * the HIBP range API is permitted. The /change-password HTTP route is
  * disabled below; the V2 action invokes auth.api.changePassword directly and
- * intentionally keeps the existing no-HIBP policy. The mutation-context
- * /set-password flow must never appear here because Convex mutations cannot
- * fetch and the plugin fails closed.
+ * intentionally keeps the existing no-HIBP policy. /set-password is likewise
+ * left out: setPasswordV2 runs as an action that invokes auth.api.setPassword
+ * directly, and it keeps the existing no-HIBP policy.
  */
 export const HIBP_CHECKED_PATHS = [
   '/sign-up/email',
@@ -571,6 +647,13 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
 
   return betterAuth({
     baseURL: AUTH_BASE_URL,
+    logger: {
+      // Better Auth defaults to warn. Setting it explicitly also sends HTTP
+      // errors to a global logger that bypasses this sanitizer.
+      log(level, message, ...args: unknown[]) {
+        logger[level]('better-auth', message, ...args);
+      },
+    },
     database: authComponent.adapter(ctx),
     trustedOrigins,
     // Password changes must pass through auth.public.changePasswordV2 so the
@@ -578,6 +661,15 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     // disabledPaths affects only Better Auth's HTTP router; the V2 action can
     // still invoke auth.api.changePassword directly on the server.
     disabledPaths: ['/change-password'],
+    // Where a failed OAuth callback lands when the flow carries no
+    // errorCallbackURL: every social sign-in, and any callback whose `state`
+    // row is gone (already used, or expired and swept). The default,
+    // `${AUTH_BASE_URL}/error`, is a generic page on the Convex site domain
+    // whose only link, to that domain's root, returns 404. The frontend page
+    // already shows a retry message for any `?error=` code.
+    onAPIError: {
+      errorURL: `${FRONTEND_URL}/confirm/social-signin`,
+    },
     advanced: {
       useSecureCookies: !isLocalDevelopment,
     },
@@ -659,19 +751,19 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       },
     },
     session: {
-      expiresIn: 60 * 60 * 24 * 7,
+      // 60-day sliding window; the 7-day default logged out attendees
+      // who only return when the next event comes around.
+      // session.cookieCache is intentionally omitted: @convex-dev/better-auth
+      // 0.13+ disables it with a warning on Better Auth 1.7 because Convex
+      // adapter timestamps are numeric rather than Date objects.
+      expiresIn: 60 * 60 * 24 * 60,
       updateAge: 60 * 60 * 24,
-      // Better Auth session cookie cache keeps repeated getSession() calls cheap
-      // without making the client stateful. Five minutes is conservative enough
-      // for auth bootstrap while still reducing repeated token/session round-trips.
-      cookieCache: {
-        enabled: true,
-        maxAge: 5 * 60,
-      },
     },
     plugins: [
+      // The plugin takes only the provider it signs for; auth.config.ts
+      // also accepts the deployment's other issuer (see auth_issuers.ts).
       convex({
-        authConfig,
+        authConfig: {providers: [betterAuthSigningProvider()]},
         jwksRotateOnTokenGenerationError: true,
       }),
       ...(isE2ETest ? [] : [crossDomain({siteUrl: FRONTEND_URL})]),
@@ -693,8 +785,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
               // HTTP route is disabled, and the rollout-only legacy mutation
               // rejects stale clients before reaching Better Auth. V2 runs as
               // an action but preserves the same screening policy.
-              // /set-password (also mutation context) was never a plugin
-              // default and remains out.
+              // /set-password was never a plugin default and remains out.
               paths: [...HIBP_CHECKED_PATHS],
               customPasswordCompromisedMessage: COMPROMISED_PASSWORD_MESSAGE,
             }),

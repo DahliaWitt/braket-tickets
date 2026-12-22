@@ -1,16 +1,12 @@
-import {ComponentHarness} from '@angular/cdk/testing';
+import {ComponentHarness, TestKey} from '@angular/cdk/testing';
 
 export class EventPublishDialogComponentHarness extends ComponentHarness {
   static hostSelector = 'app-event-publish-dialog';
 
-  private getOverlay = this.locatorForOptional(
-    '[data-testid="publish-dialog-overlay"]',
-  );
-  private getDialog = this.locatorForOptional('[data-testid="publish-dialog"]');
-  private getCancelButton = this.locatorForOptional(
+  private getCancelButton = this.locatorFor(
     '[data-testid="publish-dialog-cancel"]',
   );
-  private getConfirmButton = this.locatorForOptional(
+  private getConfirmButton = this.locatorFor(
     '[data-testid="publish-dialog-confirm"]',
   );
   private getScheduleDateInput = this.locatorForOptional(
@@ -37,26 +33,23 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
     throw new Error(`Announcement radio option "${choice}" not found`);
   }
 
-  async isOpen(): Promise<boolean> {
-    return (await this.getOverlay()) !== null;
-  }
-
-  async isDialogVisible(): Promise<boolean> {
-    return (await this.getDialog()) !== null;
+  async isCancelFocused(): Promise<boolean> {
+    return (await this.getCancelButton()).isFocused();
   }
 
   async clickCancel(): Promise<void> {
-    const button = await this.getCancelButton();
-    if (!button)
-      throw new Error('Cancel button not found — dialog may not be open');
-    await button.click();
+    await (await this.getCancelButton()).click();
   }
 
   async clickConfirm(): Promise<void> {
-    const button = await this.getConfirmButton();
-    if (!button)
-      throw new Error('Confirm button not found — dialog may not be open');
-    await button.click();
+    await (await this.getConfirmButton()).click();
+  }
+
+  async clickBackdrop(): Promise<void> {
+    const backdrop = await this.documentRootLocatorFactory().locatorFor(
+      '.cdk-overlay-backdrop',
+    )();
+    await backdrop.click();
   }
 
   async selectAnnouncementChoice(
@@ -68,10 +61,10 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
 
   async keydownAnnouncementChoice(
     choice: 'skip' | 'now' | 'scheduled',
-    key: string,
+    key: ' ' | 'Escape',
   ): Promise<void> {
     const radio = await this.getAnnouncementRadio(choice);
-    await radio.sendKeys(key);
+    await radio.sendKeys(key === 'Escape' ? TestKey.ESCAPE : key);
   }
 
   async clickAnnouncementChoiceLabel(
@@ -105,6 +98,7 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
         'Schedule date input not visible — select "scheduled" first',
       );
     await input.setInputValue(isoDate);
+    await input.dispatchEvent('change');
   }
 
   async setScheduleTime(time: string): Promise<void> {
@@ -114,10 +108,11 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
         'Schedule time input not visible — select "scheduled" first',
       );
     await input.setInputValue(time);
+    await input.dispatchEvent('input');
   }
 
-  async getRecipientCountText(): Promise<string | null> {
+  async getRecipientCount(): Promise<number | null> {
     const el = await this.getRecipientCountEl();
-    return el ? el.text() : null;
+    return el ? Number.parseInt(await el.text(), 10) : null;
   }
 }

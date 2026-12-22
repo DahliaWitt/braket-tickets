@@ -17,6 +17,7 @@ import {
   validateCreateEventInput,
   validateUpdateEventInput,
 } from '../lib/events/writes';
+import {fixedPriceTiers} from '../testing/tier_fixtures';
 
 describe('events model helpers', () => {
   it('builds organizer payment state for platform organizers', () => {
@@ -67,6 +68,7 @@ describe('events model helpers', () => {
     expect(result).toMatchObject({
       _id: 'event_1',
       title: 'Event',
+      visibility: 'public',
       posterUrl: 'https://example.com/poster.png',
       organizer: {
         _id: 'org_1',
@@ -79,66 +81,68 @@ describe('events model helpers', () => {
     });
   });
 
-  it('normalizes legacy public events to canonical visibility in event detail', () => {
-    const result = toEventDetail(
+  it('builds event create fields with the prepared ticket tiers', () => {
+    const ticketTiers = [
       {
-        _id: 'event_legacy_public' as never,
-        _creationTime: 1,
-        title: 'Legacy Public Event',
+        id: 'tier_a',
+        name: 'General',
+        pricing: {kind: 'fixed' as const, priceCents: 1000},
+      },
+    ];
+    const result = toEventCreateFields(
+      {
+        title: 'New Event',
         date: '2030-01-01',
-        price: 2000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
+        ticketTiers: [{name: 'General', pricing: ticketTiers[0].pricing}],
+        totalTickets: 50,
+        status: 'draft',
         organizerId: 'org_1' as never,
+        visibility: 'private',
+        announcement: {mode: 'skip'},
       },
-      {
-        posterUrl: null,
-        organizer: null,
-        guestCount: 0,
-      },
+      ticketTiers,
     );
 
-    expect(result.visibility).toBe('public');
-  });
-
-  it('builds event create fields with slider config', () => {
-    const result = toEventCreateFields({
-      title: 'New Event',
-      date: '2030-01-01',
-      price: 1000,
-      totalTickets: 50,
-      status: 'draft',
-      organizerId: 'org_1' as never,
-      visibility: 'private',
-      sliderConfig: {enabled: true, min: 500, max: 1500},
-    });
-
-    expect(result).toMatchObject({
-      title: 'New Event',
-      slidingScaleEnabled: true,
-      slidingScaleMin: 500,
-      slidingScaleMax: 1500,
-    });
+    // The stored tiers are the prepared ones (with ids), not the raw input.
+    expect(result).toMatchObject({title: 'New Event', ticketTiers});
+    expect(result).not.toHaveProperty('announcement');
+    expect(result).not.toHaveProperty('price');
     expect(result).not.toHaveProperty('soldCount');
   });
 
-  it('builds event update patches from slider config and explicit organizer changes', () => {
+  it('builds event update patches from explicit organizer changes', () => {
     expect(
-      toEventUpdatePatch({
-        title: 'Updated',
-        organizerId: 'org_2' as never,
-        ticketSalesStatus: 'paused',
-        sliderConfig: {enabled: false},
-      }),
+      toEventUpdatePatch(
+        {
+          title: 'Updated',
+          organizerId: 'org_2' as never,
+          ticketSalesStatus: 'paused',
+        },
+        undefined,
+      ),
     ).toEqual({
       title: 'Updated',
       organizerId: 'org_2',
       ticketSalesStatus: 'paused',
-      slidingScaleEnabled: false,
-      slidingScaleMin: undefined,
-      slidingScaleMax: undefined,
     });
+  });
+
+  it('writes ticket tiers into the update patch only when they changed', () => {
+    const ticketTiers = [
+      {
+        id: 'tier_a',
+        name: 'General',
+        pricing: {kind: 'fixed' as const, priceCents: 1000},
+      },
+    ];
+    const args = {
+      ticketTiers: [
+        {id: 'tier_a', name: 'General', pricing: ticketTiers[0].pricing},
+      ],
+    };
+
+    expect(toEventUpdatePatch(args, ticketTiers)).toEqual({ticketTiers});
+    expect(toEventUpdatePatch(args, undefined)).toEqual({});
   });
 
   it('only projects sold counts when canonical availability is supplied', () => {
@@ -225,7 +229,7 @@ describe('events model helpers', () => {
   const validCreateEventBase = {
     title: 'My Event',
     date: '2030-12-15T20:00:00.000Z',
-    price: 1000,
+    ticketTiers: fixedPriceTiers(1000),
     totalTickets: 50,
     status: 'draft' as const,
     organizerId: 'org_1' as never,

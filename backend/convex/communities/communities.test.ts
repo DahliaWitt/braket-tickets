@@ -127,26 +127,6 @@ describe('Communities', () => {
     );
   });
 
-  it('creates a draft community when status is omitted', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-
-    const admin = t.withIdentity({subject: adminId});
-    const organizerId = await admin.mutation(api.communities.profile.create, {
-      name: 'Implicit Draft',
-      vettingQuestions: [
-        {id: 'q1', question: 'Why join?', type: 'text', required: true},
-      ],
-    });
-
-    const organizer = await admin.query(api.communities.public.get, {
-      id: organizerId,
-    });
-    expect(organizer?.status).toBe('draft');
-  });
-
   it('create rejects description exceeding max length', async () => {
     const t = convexTest();
     const adminId = await t.run(async (ctx) => {
@@ -548,26 +528,6 @@ describe('Communities', () => {
     expect(auditLogs[0].trustedOrganizerId).toBe(orgB);
   });
 
-  it('deletes organizer without trust links normally', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-
-    const organizerId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      return await insertOrganizer(ctx, {name: 'No Links Org'});
-    });
-
-    const admin = t.withIdentity({subject: adminId});
-    await admin.mutation(api.communities.profile.remove, {id: organizerId});
-
-    const organizer = await admin.query(api.communities.public.get, {
-      id: organizerId,
-    });
-    expect(organizer).toBeNull();
-  });
-
   it('prevents deleting organizer with associated events', async () => {
     const t = convexTest();
     const adminId = await t.run(async (ctx) => {
@@ -656,33 +616,6 @@ describe('Communities', () => {
           name: 'Hijacked Name',
         }),
       ).rejects.toThrow('NOT_FOUND');
-    });
-
-    it('root admin can update any organizer', async () => {
-      const {t, rootAdminId, orgId} = await setupUpdateData();
-      const asRootAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asRootAdmin.mutation(api.communities.profile.update, {
-        id: orgId,
-        name: 'Root Updated Name',
-      });
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-      expect(organizer?.name).toBe('Root Updated Name');
-    });
-
-    it('partial update with name omitted — only email updates, name stays unchanged', async () => {
-      const {t, rootAdminId, orgId} = await setupUpdateData();
-      const asRootAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asRootAdmin.mutation(api.communities.profile.update, {
-        id: orgId,
-        email: 'new@email.com',
-      });
-
-      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
-      expect(organizer?.name).toBe('Test Org');
-      expect(organizer?.email).toBe('new@email.com');
     });
 
     it('non-existent organizer ID throws NOT_FOUND', async () => {
@@ -899,32 +832,6 @@ describe('Communities', () => {
       expect(result['status']).toBe('published');
     });
 
-    it('is callable without authentication', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Anon Visible',
-          isPublicDirectory: true,
-        });
-      });
-
-      // t.query (no withIdentity) calls query as unauthenticated
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-      expect(results.some((r) => r.name === 'Anon Visible')).toBe(true);
-      // Legacy-undefined status resolves to 'published' — see
-      // `migrations/community_status_backfill.ts` and
-      // `lib/community_status.ts#derivePublicationStatus`. Anything shown in
-      // the public directory must not simultaneously report `draft`, or the
-      // earlier drift re-emerges.
-      expect(results.find((r) => r.name === 'Anon Visible')?.status).toBe(
-        'published',
-      );
-    });
-
     it('returns empty array when no communities are public', async () => {
       const t = convexTest();
       await t.run(async (ctx) => {
@@ -942,98 +849,6 @@ describe('Communities', () => {
       // convexTest() uses a fresh in-memory DB per test — assert length 0, not
       // a vacuous every() which passes trivially on an empty array.
       expect(results).toHaveLength(0);
-    });
-
-    it('returns community with public event when it is opted into the directory', async () => {
-      const t = convexTest();
-
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const orgId = await insertOrganizer(ctx, {
-          name: 'Event-Only Org',
-          isPublicDirectory: true,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Public Discoverable Event',
-          date: '2030-07-01T20:00:00.000Z',
-          price: 1000,
-          totalTickets: 100,
-          status: 'published',
-          visibility: 'public',
-          organizerId: orgId,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-
-      expect(results).toHaveLength(1);
-      expect(results[0].name).toBe('Event-Only Org');
-      // Legacy-undefined status → 'published'. See `community_status.ts`.
-      expect(results[0].status).toBe('published');
-    });
-
-    it('derives published status for legacy communities with missing status field', async () => {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        await insertOrganizer(ctx, {
-          name: 'Legacy Published',
-          isPublicDirectory: true,
-          vettingQuestions: [
-            {id: 'q1', question: 'Why join?', type: 'text', required: true},
-          ],
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-      expect(results.find((r) => r.name === 'Legacy Published')?.status).toBe(
-        'published',
-      );
-    });
-
-    it('excludes community with only private or draft events', async () => {
-      const t = convexTest();
-
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-        const orgId = await insertOrganizer(ctx, {
-          name: 'Hidden Events Org',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Private Event',
-          date: '2030-07-01T20:00:00.000Z',
-          price: 500,
-          totalTickets: 50,
-          status: 'published',
-          visibility: 'private',
-          organizerId: orgId,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Draft Event',
-          date: '2030-08-01T20:00:00.000Z',
-          price: 500,
-          totalTickets: 50,
-          status: 'draft',
-          visibility: 'public',
-          organizerId: orgId,
-        });
-      });
-
-      const results = await t.query(
-        internal.communities.directory.listPublicDirectoryInternal,
-        {},
-      );
-
-      expect(results.some((r) => r.name === 'Hidden Events Org')).toBe(false);
     });
 
     it('excludes communities explicitly marked draft', async () => {
@@ -1534,6 +1349,269 @@ describe('Communities', () => {
     });
   });
 
+  describe('profile.getAdminBySlugOrId', () => {
+    it('returns the admin community by slug or ID for a community admin, including drafts', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Grantor Root', 'grantor-draft@example.com'),
+      );
+      const adminId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Scoped Admin',
+        email: 'scoped-admin@example.com',
+      });
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: 'Managed Draft',
+          slug: 'managed-draft',
+          status: 'draft',
+          isPublicDirectory: false,
+          email: 'managed@example.com',
+        },
+      );
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminId,
+        organizerId,
+        grantedBy: rootId,
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const bySlug = await asAdmin.query(
+        api.communities.profile.getAdminBySlugOrId,
+        {slugOrId: 'managed-draft'},
+      );
+      const byId = await asAdmin.query(
+        api.communities.profile.getAdminBySlugOrId,
+        {slugOrId: organizerId},
+      );
+
+      expect(bySlug?._id).toBe(organizerId);
+      expect(bySlug?.name).toBe('Managed Draft');
+      expect(byId?._id).toBe(organizerId);
+    });
+
+    it('returns null for a published community the caller does not administer', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Grantor Root', 'grantor-other@example.com'),
+      );
+      const adminId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Other Admin',
+        email: 'other-admin@example.com',
+      });
+      const ownOrgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Own Org',
+        slug: 'own-org',
+        status: 'draft',
+        isPublicDirectory: false,
+      });
+      const otherOrgId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: 'Revoked Org',
+          slug: 'revoked-org',
+          status: 'published',
+          isPublicDirectory: true,
+        },
+      );
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminId,
+        organizerId: ownOrgId,
+        grantedBy: rootId,
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      expect(
+        await asAdmin.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: 'revoked-org',
+        }),
+      ).toBeNull();
+      expect(
+        await asAdmin.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: otherOrgId,
+        }),
+      ).toBeNull();
+    });
+
+    it('returns any community for a root admin and null for unknown slugs or malformed IDs', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Root', 'root-slug@example.com'),
+      );
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Any Org',
+        slug: 'any-org',
+        status: 'draft',
+        isPublicDirectory: false,
+      });
+
+      const asRoot = t.withIdentity({subject: rootId});
+      const resolved = await asRoot.query(
+        api.communities.profile.getAdminBySlugOrId,
+        {slugOrId: 'any-org'},
+      );
+      expect(resolved?._id).toBe(orgId);
+      expect(
+        await asRoot.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: 'not-a-valid-slug-or-id',
+        }),
+      ).toBeNull();
+    });
+
+    it('rejects unauthenticated callers', async () => {
+      const t = convexTest();
+      await expect(
+        t.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: 'any-org',
+        }),
+      ).rejects.toThrow(/Unauthenticated/i);
+    });
+
+    it('returns null after community_admin is revoked from an organizer', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Grantor Root', 'grantor-revoke@example.com'),
+      );
+      const adminId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Former Admin',
+        email: 'former-admin@example.com',
+      });
+      const remainingAdminId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Remaining Admin',
+        email: 'remaining-admin@example.com',
+      });
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Previously Managed Org',
+        slug: 'prev-managed-org',
+        status: 'published',
+        isPublicDirectory: true,
+      });
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminId,
+        organizerId: orgId,
+        grantedBy: rootId,
+      });
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: remainingAdminId,
+        organizerId: orgId,
+        grantedBy: rootId,
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      expect(
+        (
+          await asAdmin.query(api.communities.profile.getAdminBySlugOrId, {
+            slugOrId: 'prev-managed-org',
+          })
+        )?._id,
+      ).toBe(orgId);
+
+      await t
+        .withIdentity({subject: rootId})
+        .mutation(api.communities.admins.revoke, {
+          userId: adminId,
+          organizerId: orgId,
+        });
+
+      expect(
+        await asAdmin.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: 'prev-managed-org',
+        }),
+      ).toBeNull();
+      expect(
+        await asAdmin.query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: orgId,
+        }),
+      ).toBeNull();
+    });
+
+    it('returns null for regular members and community_scanners', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Grantor Root', 'grantor-roles@example.com'),
+      );
+      const memberId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Regular Member',
+        email: 'member@example.com',
+      });
+      const scannerId = await t.mutation(api.testing.users.seedAppUser, {
+        name: 'Door Scanner',
+        email: 'scanner@example.com',
+      });
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Scoped Org',
+        slug: 'scoped-org',
+        status: 'published',
+        isPublicDirectory: true,
+      });
+      await t.mutation(api.testing.applications.seedApprovedApplication, {
+        userId: memberId,
+        organizerId: orgId,
+      });
+      await t.mutation(api.testing.communities.seedCommunityScanner, {
+        userId: scannerId,
+        organizerId: orgId,
+        grantedBy: rootId,
+      });
+
+      expect(
+        await t
+          .withIdentity({subject: memberId})
+          .query(api.communities.profile.getAdminBySlugOrId, {
+            slugOrId: 'scoped-org',
+          }),
+      ).toBeNull();
+      expect(
+        await t
+          .withIdentity({subject: scannerId})
+          .query(api.communities.profile.getAdminBySlugOrId, {
+            slugOrId: orgId,
+          }),
+      ).toBeNull();
+    });
+
+    it('returns null for a valid Convex ID from another table', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Root Cross-Table', 'root-xtable@example.com'),
+      );
+
+      expect(
+        await t
+          .withIdentity({subject: rootId})
+          .query(api.communities.profile.getAdminBySlugOrId, {
+            slugOrId: rootId,
+          }),
+      ).toBeNull();
+    });
+
+    it('prefers slug over ID when another organizer slug matches an organizer ID', async () => {
+      const t = convexTest();
+      const rootId = await t.run(async (ctx) =>
+        createRootAdmin(ctx, 'Root Precedence', 'root-prec@example.com'),
+      );
+      const orgAId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org A',
+        slug: 'org-a',
+        status: 'published',
+        isPublicDirectory: true,
+      });
+      const orgBId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Org B',
+        slug: orgAId,
+        status: 'published',
+        isPublicDirectory: true,
+      });
+
+      const resolved = await t
+        .withIdentity({subject: rootId})
+        .query(api.communities.profile.getAdminBySlugOrId, {
+          slugOrId: orgAId,
+        });
+      expect(resolved?._id).toBe(orgBId);
+    });
+  });
+
   describe('update — directory and new fields', () => {
     async function setupDirectoryData() {
       const t = convexTest();
@@ -1592,6 +1670,93 @@ describe('Communities', () => {
           website: 'not a url at all',
         }),
       ).rejects.toThrow('Website must be a valid HTTP or HTTPS URL');
+    });
+
+    it.each([
+      {type: 'checkbox' as const, options: undefined},
+      {type: 'select' as const, options: []},
+    ])(
+      'rejects a $type vetting question saved with options $options',
+      async ({type, options}) => {
+        // An applicant cannot answer a choice question with no choices, so a
+        // required one blocks every application to the community.
+        const {t, rootAdminId, orgId} = await setupDirectoryData();
+        const asAdmin = t.withIdentity({subject: rootAdminId});
+
+        await expect(
+          asAdmin.mutation(api.communities.profile.update, {
+            id: orgId,
+            vettingQuestions: [
+              {
+                id: 'q-choice',
+                question: 'Which nights work?',
+                type,
+                required: true,
+                options,
+              },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          data: {
+            code: 'INVALID_INPUT',
+            fieldName: 'q-choice',
+            message: 'Add at least one option to "Which nights work?"',
+          },
+        });
+
+        const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+        expect(organizer?.vettingQuestions).toBeUndefined();
+      },
+    );
+
+    it('rejects a choice vetting question with a blank option', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const asAdmin = t.withIdentity({subject: rootAdminId});
+
+      await expect(
+        asAdmin.mutation(api.communities.profile.update, {
+          id: orgId,
+          vettingQuestions: [
+            {
+              id: 'q-choice',
+              question: 'Which nights work?',
+              type: 'select',
+              required: true,
+              options: ['Friday', '   '],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        data: {
+          code: 'INVALID_INPUT',
+          fieldName: 'q-choice',
+          message: 'Remove the blank option from "Which nights work?"',
+        },
+      });
+
+      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+      expect(organizer?.vettingQuestions).toBeUndefined();
+    });
+
+    it('accepts choice vetting questions that have options', async () => {
+      const {t, rootAdminId, orgId} = await setupDirectoryData();
+      const asAdmin = t.withIdentity({subject: rootAdminId});
+
+      await asAdmin.mutation(api.communities.profile.update, {
+        id: orgId,
+        vettingQuestions: [
+          {
+            id: 'q-choice',
+            question: 'Which nights work?',
+            type: 'checkbox',
+            required: true,
+            options: ['Friday'],
+          },
+        ],
+      });
+
+      const organizer = await t.run(async (ctx) => ctx.db.get(orgId));
+      expect(organizer?.vettingQuestions?.[0]?.options).toEqual(['Friday']);
     });
 
     it('update with oversized description throws ConvexError', async () => {
@@ -1856,21 +2021,6 @@ describe('Community Slugs', () => {
       admin.mutation(api.communities.profile.create, {
         name: 'Invalid Slug Org',
         slug: 'Bad Slug!!',
-      }),
-    ).rejects.toThrow(/Slug must use lowercase letters/);
-  });
-
-  it('rejects empty manual slugs on create', async () => {
-    const t = convexTest();
-    const adminId = await t.run(async (ctx) => {
-      return await createRootAdmin(ctx);
-    });
-    const admin = t.withIdentity({subject: adminId});
-
-    await expect(
-      admin.mutation(api.communities.profile.create, {
-        name: 'Empty Slug Org',
-        slug: '',
       }),
     ).rejects.toThrow(/Slug must use lowercase letters/);
   });

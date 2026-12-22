@@ -1,6 +1,5 @@
 import '../../../../test-setup';
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {ConvexError} from 'convex/values';
 import {CONVEX} from 'convex-angular';
@@ -41,7 +40,6 @@ describe('PaymentService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         PaymentService,
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: authServiceMock},
@@ -49,10 +47,6 @@ describe('PaymentService', () => {
     });
 
     service = TestBed.inject(PaymentService);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('startPrimaryCheckoutSession', () => {
@@ -440,7 +434,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -500,6 +493,113 @@ describe('PaymentService', () => {
       ]);
     });
 
+    it('keeps prior-account tickets hidden across warm-cache replay and first-response errors', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const localAuthMock: MockAuthService = createMockAuthService({
+        user: {
+          _id: 'u1' as Id<'users'>,
+          _creationTime: Date.now(),
+          name: 'First User',
+          email: 'first@example.com',
+        },
+        isAuthenticated: true,
+      });
+
+      const priorAccountTickets = [
+        {
+          _id: 'ticket_u1',
+          _creationTime: Date.now(),
+          eventId: 'event_1',
+          userId: 'u1',
+          status: 'valid',
+          tier: 'regular',
+        },
+      ];
+
+      let firstOnData: ((value: unknown) => void) | undefined;
+      let secondOnError: ((err: Error) => void) | undefined;
+      let secondOnData: ((value: unknown) => void) | undefined;
+
+      localConvexMock.client.localQueryResult = vi
+        .fn()
+        .mockReturnValue(priorAccountTickets);
+      localConvexMock.onUpdate
+        .mockImplementationOnce(
+          (_query, _args, onData: (value: unknown) => void) => {
+            firstOnData = onData;
+            return vi.fn();
+          },
+        )
+        .mockImplementationOnce(
+          (
+            _query,
+            _args,
+            onData: (value: unknown) => void,
+            onError?: (err: Error) => void,
+          ) => {
+            secondOnData = onData;
+            secondOnError = onError;
+            return vi.fn();
+          },
+        );
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      TestBed.configureTestingModule({
+        providers: [
+          PaymentService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: AuthService, useValue: localAuthMock},
+        ],
+      });
+
+      const localService = TestBed.inject(PaymentService);
+      await flushReactiveWork();
+
+      firstOnData?.(priorAccountTickets);
+      await flushReactiveWork();
+      expect(localService.ticketsResource.value()).toHaveLength(1);
+
+      // Direct switch to u2 while localQueryResult still replays u1's warm cache
+      localAuthMock.user.set({
+        _id: 'u2' as Id<'users'>,
+        _creationTime: Date.now(),
+        name: 'Second User',
+        email: 'second@example.com',
+      });
+      await flushReactiveWork();
+
+      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
+      expect(localService.ticketsResource.value()).toEqual([]);
+
+      // First response for u2 errors: prior-account data retained by injectQuery
+      // must stay hidden until u2 receives a successful result.
+      secondOnError?.(new Error('transient auth refresh error'));
+      await flushReactiveWork();
+      expect(localService.ticketsResource.value()).toEqual([]);
+      expect(localService.ticketsResource.error()).toBeInstanceOf(Error);
+
+      // Subsequent success for u2 unmasks u2's tickets.
+      secondOnData?.([
+        {
+          _id: 'ticket_u2',
+          _creationTime: Date.now(),
+          eventId: 'event_2',
+          userId: 'u2',
+          status: 'valid',
+          tier: 'supporter',
+        },
+      ]);
+      await flushReactiveWork();
+      expect(localService.ticketsResource.value()).toEqual([
+        expect.objectContaining({
+          _id: 'ticket_u2',
+          userId: 'u2',
+        }),
+      ]);
+    });
+
     it('defers manual refreshes until the active query settles', async () => {
       TestBed.resetTestingModule();
 
@@ -529,7 +629,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -597,7 +696,6 @@ describe('PaymentService', () => {
 
       TestBed.configureTestingModule({
         providers: [
-          provideZonelessChangeDetection(),
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
@@ -703,73 +801,6 @@ describe('PaymentService', () => {
         ),
       ).rejects.toThrow('Invalid or expired session');
     });
-
-    it('maps RESERVATION_EXPIRED to a user-friendly message over the raw backend message', async () => {
-      convexClientMock.mutation.mockRejectedValue(
-        new ConvexError({
-          code: 'RESERVATION_EXPIRED',
-          message: 'Invalid or expired session',
-        }),
-      );
-
-      await expect(
-        service.startPrimaryCheckoutSession(
-          'event_1',
-          1,
-          'regular',
-          1000,
-          'light',
-        ),
-      ).rejects.toThrow('This reservation has expired. Please try again.');
-    });
-
-    it('maps PRICE_MISMATCH to a user-friendly message', async () => {
-      convexClientMock.mutation.mockRejectedValue(
-        new ConvexError({code: 'PRICE_MISMATCH'}),
-      );
-
-      await expect(
-        service.startPrimaryCheckoutSession(
-          'event_1',
-          1,
-          'regular',
-          1000,
-          'light',
-        ),
-      ).rejects.toThrow('Price has changed, please refresh');
-    });
-
-    it('maps RATE_LIMITED to a user-friendly message', async () => {
-      convexClientMock.mutation.mockRejectedValue(
-        new ConvexError({code: 'RATE_LIMITED'}),
-      );
-
-      await expect(
-        service.startPrimaryCheckoutSession(
-          'event_1',
-          1,
-          'regular',
-          1000,
-          'light',
-        ),
-      ).rejects.toThrow('Too many attempts, try again later');
-    });
-
-    it('returns the raw code when no mapping exists', async () => {
-      convexClientMock.mutation.mockRejectedValue(
-        new ConvexError({code: 'UNKNOWN_CODE'}),
-      );
-
-      await expect(
-        service.startPrimaryCheckoutSession(
-          'event_1',
-          1,
-          'regular',
-          1000,
-          'light',
-        ),
-      ).rejects.toThrow('UNKNOWN_CODE');
-    });
   });
 
   it('skips realtime ticket subscription when unauthenticated', () => {
@@ -782,7 +813,6 @@ describe('PaymentService', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         PaymentService,
         {provide: CONVEX, useValue: localConvexMock},
         {provide: AuthService, useValue: localAuthMock},

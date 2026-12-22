@@ -23,6 +23,13 @@ describe('chunk-error-recovery', () => {
         expect(isChunkLoadError(error)).toBe(true);
       });
 
+      it('detects Firefox "error loading dynamically imported module"', () => {
+        const error = new TypeError(
+          'error loading dynamically imported module: https://example.com/chunk-abc.js',
+        );
+        expect(isChunkLoadError(error)).toBe(true);
+      });
+
       it('detects Safari MIME errors when stale chunk URLs return the SPA shell', () => {
         const error = new TypeError(
           "'text/html' is not a valid JavaScript MIME type.",
@@ -98,15 +105,6 @@ describe('chunk-error-recovery', () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
-    });
-
-    it('returns an ErrorHandler with a handleError method', () => {
-      const handler = withChunkErrorRecovery(
-        innerHandler,
-        browser as BrowserPlatformService,
-      );
-      expect(handler).toBeDefined();
-      expect(typeof handler.handleError).toBe('function');
     });
 
     describe('on chunk-load error', () => {

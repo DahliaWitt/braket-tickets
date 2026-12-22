@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
   InviteAdminDialogComponent,
@@ -35,15 +34,12 @@ describe('InviteAdminDialogComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: AdminInvitesService, useValue: invitesMock},
-      ],
+      providers: [{provide: AdminInvitesService, useValue: invitesMock}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(InviteAdminDialogComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -62,14 +58,14 @@ describe('InviteAdminDialogComponent', () => {
 
   it('should populate communityName field', async () => {
     await harness.setCommunityName('Test Community');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const val = await harness.getCommunityNameValue();
     expect(val).toBe('Test Community');
   });
 
   it('should populate email field', async () => {
     await harness.setEmail('admin@example.com');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const val = await harness.getEmailValue();
     expect(val).toBe('admin@example.com');
   });
@@ -80,13 +76,11 @@ describe('InviteAdminDialogComponent', () => {
       communityName: 'My Community',
       email: 'admin@example.com',
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await component.submit(new Event('submit'));
-    fixture.detectChanges();
 
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(invitesMock.createWithCommunity).toHaveBeenCalledWith(
       'admin@example.com',
@@ -112,7 +106,7 @@ describe('InviteAdminDialogComponent', () => {
   it('should emit closed event when done button is clicked after success', async () => {
     component.sent.set(true);
     component.sentEmail.set('admin@example.com');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     let closedEmitted = false;
     component.closed.subscribe(() => {
@@ -132,54 +126,6 @@ describe('InviteAdminDialogComponent', () => {
   });
 });
 
-describe('InviteAdminDialogHarness', () => {
-  let fixture: ComponentFixture<InviteAdminDialogComponent>;
-  let harness: InviteAdminDialogHarness;
-  let invitesMock: {createWithCommunity: ReturnType<typeof vi.fn>};
-
-  beforeEach(async () => {
-    invitesMock = {
-      createWithCommunity: vi.fn().mockResolvedValue({
-        inviteId: 'invite-1' as Id<'admin_invites'>,
-        organizerId: 'org-1' as Id<'organizers'>,
-        inviteUrl: 'http://localhost:4200/admin-invite/abc123',
-      }),
-    };
-
-    await TestBed.configureTestingModule({
-      imports: [InviteAdminDialogComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: AdminInvitesService, useValue: invitesMock},
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
-
-    harness = await TestbedHarnessEnvironment.harnessForFixture(
-      fixture,
-      InviteAdminDialogHarness,
-    );
-  });
-
-  it('should set and get communityName via harness', async () => {
-    await harness.setCommunityName('Rave Collective');
-    fixture.detectChanges();
-    expect(await harness.getCommunityNameValue()).toBe('Rave Collective');
-  });
-
-  it('should set and get email via harness', async () => {
-    await harness.setEmail('organizer@rave.com');
-    fixture.detectChanges();
-    expect(await harness.getEmailValue()).toBe('organizer@rave.com');
-  });
-
-  it('should report success state as false initially', async () => {
-    expect(await harness.isSuccessStateVisible()).toBe(false);
-  });
-});
-
 describe('InviteAdminDialogComponent in shared dialog mode', () => {
   it('should close the shared dialog when cancel is clicked', async () => {
     const dialogRefMock = {
@@ -189,7 +135,6 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AdminInvitesService,
           useValue: {
@@ -203,7 +148,7 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -225,7 +170,6 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     await TestBed.configureTestingModule({
       imports: [InviteAdminDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {
           provide: AdminInvitesService,
           useValue: {
@@ -239,7 +183,7 @@ describe('InviteAdminDialogComponent in shared dialog mode', () => {
     }).compileComponents();
 
     const fixture = TestBed.createComponent(InviteAdminDialogComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

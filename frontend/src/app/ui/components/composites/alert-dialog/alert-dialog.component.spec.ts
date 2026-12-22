@@ -7,7 +7,6 @@ import {
   type TemplateRef,
   ViewContainerRef,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -57,7 +56,6 @@ describe('BraAlertDialogComponent', () => {
     Object.assign(options, configOverrides);
 
     fixture = TestBed.createComponent(AlertDialogHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component = fixture.componentInstance.dialog();
@@ -73,24 +71,12 @@ describe('BraAlertDialogComponent', () => {
         PortalContentComponent,
         TemplateHostComponent,
       ],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraAlertDialogOptions, useFactory: () => options},
-      ],
+      providers: [{provide: BraAlertDialogOptions, useFactory: () => options}],
     }).compileComponents();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it('should initialize alert dialog options defaults', () => {
-    const config = new BraAlertDialogOptions<unknown>();
-
-    expect(config.zOnOk).toBeTypeOf('function');
-    expect(config.zOnCancel).toBeTypeOf('function');
-    expect(config.zCancelText).toBeUndefined();
-    expect(config.zOkText).toBeUndefined();
   });
 
   it('should render title, description, and string content', async () => {
@@ -195,7 +181,6 @@ describe('BraAlertDialogComponent', () => {
 
   it('should attach template portal once and throw on second attachment', async () => {
     const templateHostFixture = TestBed.createComponent(TemplateHostComponent);
-    templateHostFixture.detectChanges();
     await templateHostFixture.whenStable();
 
     await createDialog();

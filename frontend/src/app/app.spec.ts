@@ -8,8 +8,8 @@ import {
   provideRouter,
   Router,
 } from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
-import {App, isInitialNavigationTerminalEvent} from './app';
+import {App} from './app';
+import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {AppHarness} from './app.harness';
 import {SeoService} from '@/core/services/seo.service';
 
@@ -24,7 +24,6 @@ describe('App', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: 'ready', component: ReadyComponent}]),
         {provide: SeoService, useValue: {init: vi.fn()}},
       ],
@@ -39,19 +38,18 @@ describe('App', () => {
       AppHarness,
     );
 
-    fixture.detectChanges();
+    await fixture.whenStable();
     expect(await harness.isInitialRouteShellVisible()).toBe(true);
 
     await router.navigateByUrl('/ready');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isInitialRouteShellVisible()).toBe(false);
   });
 
   it('does not treat redirect or superseded cancellations as initial navigation completion', () => {
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           1,
           '/community-admin/pending',
@@ -61,7 +59,7 @@ describe('App', () => {
       ),
     ).toBe(false);
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           2,
           '/community-admin/pending',
@@ -71,7 +69,7 @@ describe('App', () => {
       ),
     ).toBe(false);
     expect(
-      isInitialNavigationTerminalEvent(
+      isNavigationTerminalEvent(
         new NavigationCancel(
           3,
           '/community-admin/pending',
@@ -81,9 +79,7 @@ describe('App', () => {
       ),
     ).toBe(true);
     expect(
-      isInitialNavigationTerminalEvent(
-        new NavigationEnd(4, '/login', '/login'),
-      ),
+      isNavigationTerminalEvent(new NavigationEnd(4, '/login', '/login')),
     ).toBe(true);
   });
 });

@@ -15,10 +15,11 @@ import {assertEventStillFulfillable, throwOrderError} from './access';
 import {appendFinancialEvent} from './financial_events';
 import {
   assertInventoryCanCoverQuantity,
-  getRemainingPrimaryInventory,
+  withTicketTierCountDelta,
   requireEventWithInventory,
 } from './inventory';
 import {patchOrderState} from './release';
+import {findEventTicketTier} from '../events/ticket_tiers';
 
 function extractOwnerFieldsFromOrder(
   order: Pick<Doc<'ticket_orders'>, 'userId' | 'guestSessionId'>,
@@ -40,16 +41,52 @@ async function enqueueTicketEmailForOrder(
   await enqueueTicketEmailDelivery(ctx, {orderId: order._id});
 }
 
+/**
+ * Opt-in for completing a released (expired) order. Completion writes before
+ * its last step that can throw, and the settlement path turns a failed
+ * completion of a released order into a refund that still commits. Passing
+ * this value asserts that a throw rolls back every write made here. The
+ * one caller that does is the `internal.orders.core.completeReleasedOrder`
+ * mutation, which the settlement path invokes with `ctx.runMutation` (a
+ * sub-transaction). The type only makes the opt-in explicit; it cannot
+ * check that the caller really rolls back.
+ */
+export type ReleasedOrderCompletion = 'caller-rolls-back-on-throw';
+
+type CompleteOrderArgs = {
+  orderId: Id<'ticket_orders'>;
+  stripePaymentIntentId?: string;
+  stripeChargeId?: string;
+  stripeEventId?: string;
+  now?: number;
+  note?: string;
+  /** Required to complete a released order. See ReleasedOrderCompletion. */
+  releasedOrder?: ReleasedOrderCompletion;
+};
+
+/**
+ * Rejects a released order before any write unless the caller opted in.
+ * Without the opt-in a caller that catches the error and commits cannot
+ * leave a half-completed order behind, because nothing was written.
+ */
+function assertReleasedCompletionAllowed(
+  order: Pick<Doc<'ticket_orders'>, 'state'>,
+  releasedOrder: ReleasedOrderCompletion | undefined,
+): void {
+  if (
+    order.state === 'released' &&
+    releasedOrder !== 'caller-rolls-back-on-throw'
+  ) {
+    throwOrderError(
+      'INVALID_STATE',
+      'Released orders complete through internal.orders.core.completeReleasedOrder',
+    );
+  }
+}
+
 export async function completePrimaryOrderState(
   ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripePaymentIntentId?: string;
-    stripeChargeId?: string;
-    stripeEventId?: string;
-    now?: number;
-    note?: string;
-  },
+  args: CompleteOrderArgs,
 ): Promise<Doc<'ticket_orders'>> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order || order.kind !== 'primary') {
@@ -60,6 +97,7 @@ export async function completePrimaryOrderState(
   if (order.state === 'completed') {
     return order;
   }
+  assertReleasedCompletionAllowed(order, args.releasedOrder);
 
   const {event, inventory} = await requireEventWithInventory(
     {db: ctx.db},
@@ -71,16 +109,36 @@ export async function completePrimaryOrderState(
     await ctx.db.patch('event_inventory', inventory._id, {
       heldCount: Math.max(0, inventory.heldCount - order.quantity),
       soldCount: inventory.soldCount + order.quantity,
+      tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+        held: -order.quantity,
+        sold: order.quantity,
+      }),
     });
   } else if (order.releaseReason === 'expired') {
     assertEventStillFulfillable(event);
+    // An expired hold no longer protects its tier from removal. If the
+    // organizer removed it since, refund instead of issuing tickets for a
+    // tier the event does not have.
+    if (!findEventTicketTier(event, order.tier)) {
+      throwOrderError(
+        'INVALID_STATE',
+        'This ticket tier is no longer sold for this event',
+      );
+    }
     assertInventoryCanCoverQuantity({
       event,
       inventory,
       quantity: order.quantity,
     });
+    // A payment that lands after its hold expired is honored whenever the
+    // event still has capacity. The tier's own limit and whether its sales
+    // were stopped are not re-checked: going over a limit, or selling just
+    // past a stop, beats refunding a buyer who already paid.
     await ctx.db.patch('event_inventory', inventory._id, {
       soldCount: inventory.soldCount + order.quantity,
+      tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+        sold: order.quantity,
+      }),
     });
   } else {
     throwOrderError('INVALID_STATE', 'Order can no longer be completed');
@@ -102,6 +160,11 @@ export async function completePrimaryOrderState(
       ? ctx.db.get('guest_sessions', order.guestSessionId)
       : Promise.resolve(null),
   ]);
+  // Prefer the order's snapshot: the guest session may already be retired
+  // (cleanup cron / re-entry hygiene) or deleted when a delayed payment
+  // settles. The session read is the fallback for orders opened before the
+  // snapshot existed.
+  const guestEmail = order.guestEmailLower ?? guestSession?.email ?? null;
   // Two-write pattern: insert tickets to obtain ticketId, then patch
   // roster projection fields. buildTicketRosterProjection computes
   // `rosterSortKey` using the real ticketId (see
@@ -110,6 +173,11 @@ export async function completePrimaryOrderState(
   const ticketInserts = Array.from({length: order.quantity}, () =>
     ctx.db.insert('tickets', {
       ...extractOwnerFieldsFromOrder(order),
+      // Anchor guest tickets to the buyer email so the per-email ticket cap
+      // survives guest session deletion (see countActiveOwnedTicketsForEvent).
+      ...(order.guestSessionId && guestEmail
+        ? {guestEmailLower: guestEmail.toLowerCase()}
+        : {}),
       eventId: order.eventId,
       orderId: order._id,
       status: 'valid',
@@ -125,8 +193,8 @@ export async function completePrimaryOrderState(
         buildTicketRosterProjection({
           ticketId,
           status: 'valid',
-          attendeeName: attendeeUser?.name ?? guestSession?.email ?? null,
-          email: attendeeUser?.email ?? guestSession?.email ?? null,
+          attendeeName: attendeeUser?.name ?? guestEmail,
+          email: attendeeUser?.email ?? guestEmail,
           checkedInByName: null,
         }),
       ),
@@ -150,7 +218,7 @@ export async function completePrimaryOrderState(
   // on webhook retries.
   await scheduleBroadcastCatchup(ctx, {
     eventId: order.eventId,
-    email: attendeeUser?.email ?? guestSession?.email,
+    email: attendeeUser?.email ?? guestEmail ?? undefined,
     userId: order.userId,
   });
 
@@ -164,16 +232,18 @@ export async function completePrimaryOrderState(
   return completedOrder;
 }
 
+/**
+ * Completes a paid resale order: re-acquires the listing for an expired
+ * order, transfers the ticket, then marks the order completed.
+ *
+ * Writes start before the last step that can throw (the listing re-acquire,
+ * then the ticket transfer inside finalizeResaleState). A released order is
+ * rejected before any write unless `releasedOrder` is passed; see
+ * ReleasedOrderCompletion.
+ */
 export async function completeResaleOrderState(
   ctx: MutationCtx,
-  args: {
-    orderId: Id<'ticket_orders'>;
-    stripePaymentIntentId?: string;
-    stripeChargeId?: string;
-    stripeEventId?: string;
-    now?: number;
-    note?: string;
-  },
+  args: CompleteOrderArgs,
 ): Promise<Doc<'ticket_orders'>> {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order || order.kind !== 'resale' || !order.resaleListingId) {
@@ -184,22 +254,26 @@ export async function completeResaleOrderState(
   if (order.state === 'completed') {
     return order;
   }
+  assertReleasedCompletionAllowed(order, args.releasedOrder);
 
-  const {event, inventory} = await requireEventWithInventory(
-    {db: ctx.db},
-    order.eventId,
-  );
+  const {event} = await requireEventWithInventory({db: ctx.db}, order.eventId);
+  // The sold-out gate runs only when the resale order opens
+  // (openResaleOrderState). Do not re-run it here: once the buyer has paid,
+  // primary inventory freeing up (an expired or cancelled primary hold) must
+  // not block delivery of the resale ticket they already reserved.
   assertEventStillFulfillable(event);
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale checkout is only available while the event is sold out',
-    );
-  }
 
   const listing = await ctx.db.get('resale_listings', order.resaleListingId);
   if (!listing) {
     throwOrderError('LISTING_UNAVAILABLE', 'Resale listing not found');
+  }
+
+  // Only open orders and orders released by checkout expiry can complete.
+  // Any other released order (late_invalid, payment_failed, ...) has already
+  // been refunded or abandoned, so redelivering its payment must not issue a
+  // ticket. Mirrors the guard in completePrimaryOrderState.
+  if (order.state === 'released' && order.releaseReason !== 'expired') {
+    throwOrderError('INVALID_STATE', 'Order can no longer be completed');
   }
 
   if (order.state === 'released' && order.releaseReason === 'expired') {

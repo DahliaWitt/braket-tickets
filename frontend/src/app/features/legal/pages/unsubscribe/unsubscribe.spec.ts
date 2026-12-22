@@ -7,7 +7,6 @@ import {
   Router,
   RouterLink,
 } from '@angular/router';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {of} from 'rxjs';
 import {UnsubscribeComponent} from './unsubscribe';
 import {UnsubscribeHarness} from './unsubscribe.harness';
@@ -39,7 +38,6 @@ describe('UnsubscribeComponent', () => {
     await TestBed.configureTestingModule({
       imports: [UnsubscribeComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: UnsubscribePreferencesService, useValue: preferencesService},
         {
@@ -53,7 +51,6 @@ describe('UnsubscribeComponent', () => {
 
     const fixture: ComponentFixture<UnsubscribeComponent> =
       TestBed.createComponent(UnsubscribeComponent);
-    fixture.detectChanges();
     return {fixture, preferencesService};
   }
 
@@ -85,7 +82,6 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(preferences)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isConfirmationVisible()).toBe(true);
     expect(await harness.isErrorVisible()).toBe(false);
@@ -95,7 +91,9 @@ describe('UnsubscribeComponent', () => {
     const {harness} = await setup({error: 'invalid'});
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('contact support');
+    expect(await harness.getErrorText()).toContain('reach out');
+    // The cause of an invalid link is unknown, so the copy must not assert one.
+    expect(await harness.getErrorText()).toContain('may have expired');
     expect(await harness.getSupportHref()).toBe(
       'mailto:contact@braket.gay?subject=Unsubscribe%20help',
     );
@@ -124,14 +122,13 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(null)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(preferencesService.loadPreferences).toHaveBeenCalledWith(
       'bad-token',
     );
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('Sign in to manage');
+    expect(await harness.getErrorText()).toContain('sign in to manage');
   });
 
   it('shows invalid-link recovery when a direct token link cannot load preferences', async () => {
@@ -140,14 +137,13 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(null)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(preferencesService.loadPreferences).toHaveBeenCalledWith(
       'bad-token',
     );
     expect(await harness.isErrorVisible()).toBe(true);
     expect(await harness.isConfirmationVisible()).toBe(false);
-    expect(await harness.getErrorText()).toContain('Sign in to manage');
+    expect(await harness.getErrorText()).toContain('sign in to manage');
   });
 
   it('shows the preference center for a valid direct token link', async () => {
@@ -169,7 +165,6 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(preferences)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(preferencesService.loadPreferences).toHaveBeenCalledWith(
       'test-token',
@@ -193,7 +188,6 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(preferences)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -218,7 +212,6 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(preferences)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -237,7 +230,6 @@ describe('UnsubscribeComponent', () => {
       },
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isLoadErrorVisible()).toBe(true);
     expect(await harness.isErrorVisible()).toBe(false);
@@ -267,12 +259,10 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
     expect(await harness.isLoadErrorVisible()).toBe(true);
 
     await harness.clickRetry();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(loadPreferences).toHaveBeenCalledTimes(2);
     expect(await harness.isLoadErrorVisible()).toBe(false);
@@ -288,6 +278,8 @@ describe('UnsubscribeComponent', () => {
         loadPreferences: vi.fn().mockReturnValue(new Promise(() => void 0)),
       },
     );
+    // Render once by hand: whenStable() would wait on the pending resource.
+    fixture.detectChanges();
 
     await manualChangeDetection(async () => {
       const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -299,30 +291,6 @@ describe('UnsubscribeComponent', () => {
       expect(await harness.isErrorVisible()).toBe(false);
       expect(await harness.isLoadErrorVisible()).toBe(false);
     });
-  });
-
-  it('renders the bulk unsubscribe action as a ghost button', async () => {
-    const preferences: PreferencesResponse = {
-      unsubscribedFrom: null,
-      preferences: [
-        {
-          organizerId: 'org1',
-          organizerName: 'Test Community',
-          optedIn: true,
-          isAdmin: false,
-        },
-      ],
-      globalMarketingOptOut: false,
-    };
-
-    const {fixture, harness} = await setup(
-      {token: 'test-token'},
-      {loadPreferences: vi.fn().mockResolvedValue(preferences)},
-    );
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(await harness.getUnsubscribeAllButtonType()).toBe('ghost');
   });
 
   it('resets the checkbox to server state when a toggle fails', async () => {
@@ -348,12 +316,10 @@ describe('UnsubscribeComponent', () => {
       },
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isPreferenceChecked('org1')).toBe(true);
     await harness.togglePreference('org1');
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isPreferenceChecked('org1')).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(
@@ -388,7 +354,6 @@ describe('UnsubscribeComponent', () => {
       },
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(await harness.isPreferenceDisabled('org1')).toBe(false);
     await harness.togglePreference('org1');
@@ -396,7 +361,6 @@ describe('UnsubscribeComponent', () => {
 
     resolveToggle();
     await fixture.whenStable();
-    fixture.detectChanges();
     // Success removes the pref from the opted-in list entirely.
     expect(await harness.isPreferenceDisabled('org1')).toBeNull();
   });
@@ -413,7 +377,6 @@ describe('UnsubscribeComponent', () => {
       {loadPreferences: vi.fn().mockResolvedValue(preferences)},
     );
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

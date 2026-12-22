@@ -66,6 +66,13 @@ describe('social auth public flows', () => {
       authEmailVerified: true,
     })) as Id<'users'>;
 
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-google-only',
+        providerId: 'google',
+        accountId: 'google-sub-only',
+      },
+    ]);
     const unlinkAccountMock = vi.fn().mockRejectedValue(
       // Real code from better-auth account.mjs unlink-account; message rewritten
       // to prove routing is by code, not substring.
@@ -75,7 +82,12 @@ describe('social auth public flows', () => {
       }),
     );
     vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
-      auth: {api: {unlinkAccount: unlinkAccountMock}} as never,
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
       headers: new Headers(),
     });
 
@@ -98,6 +110,121 @@ describe('social auth public flows', () => {
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
     expect(data.message).toBe('Cannot remove the last login method.');
+    expect(unlinkAccountMock).toHaveBeenCalledWith({
+      body: {accountId: 'ba-row-google-only'},
+      headers: new Headers(),
+    });
+  });
+
+  it('resolves the Better Auth row id from provider and external accountId when unlinking', async () => {
+    const t = convexTest();
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'linked@example.com',
+      name: 'Linked User',
+      betterAuthUserId: 'ba-user-linked',
+      authEmailVerified: true,
+    })) as Id<'users'>;
+
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-credential',
+        providerId: 'credential',
+        accountId: 'ba-user-linked',
+      },
+      {
+        id: 'ba-row-google',
+        providerId: 'google',
+        accountId: 'google-sub-123',
+      },
+    ]);
+    const unlinkAccountMock = vi.fn().mockResolvedValue({status: true});
+    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
+      headers: new Headers(),
+    });
+
+    const asUser = t.withIdentity({
+      subject: userId,
+      email: 'linked@example.com',
+      name: 'Linked User',
+    });
+
+    await asUser.mutation(api.auth.public.unlinkSocialAccount, {
+      provider: 'google',
+      accountId: 'google-sub-123',
+    });
+
+    expect(listUserAccountsMock).toHaveBeenCalledWith({
+      headers: new Headers(),
+    });
+    expect(unlinkAccountMock).toHaveBeenCalledWith({
+      body: {accountId: 'ba-row-google'},
+      headers: new Headers(),
+    });
+
+    await t.run(async (ctx) => {
+      const latestAudit = await ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
+        .order('desc')
+        .first();
+      expect(latestAudit?.action).toBe('account.provider.unlinked');
+      expect(latestAudit?.reason).toBe('google');
+    });
+  });
+
+  it('rejects unlinking when no linked account matches the requested provider', async () => {
+    const t = convexTest();
+    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'linked@example.com',
+      name: 'Linked User',
+      betterAuthUserId: 'ba-user-linked',
+      authEmailVerified: true,
+    })) as Id<'users'>;
+
+    const listUserAccountsMock = vi.fn().mockResolvedValue([
+      {
+        id: 'ba-row-credential',
+        providerId: 'credential',
+        accountId: 'ba-user-linked',
+      },
+    ]);
+    const unlinkAccountMock = vi.fn();
+    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
+      auth: {
+        api: {
+          listUserAccounts: listUserAccountsMock,
+          unlinkAccount: unlinkAccountMock,
+        },
+      } as never,
+      headers: new Headers(),
+    });
+
+    const asUser = t.withIdentity({
+      subject: userId,
+      email: 'linked@example.com',
+      name: 'Linked User',
+    });
+
+    let caught: unknown;
+    try {
+      await asUser.mutation(api.auth.public.unlinkSocialAccount, {
+        provider: 'discord',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ConvexError);
+    const data = parseAppErrorData(caught);
+    expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
+    expect(data.message).toBe('Unable to remove this login method right now.');
+    expect(unlinkAccountMock).not.toHaveBeenCalled();
   });
 
   it('maps an already-linked link APIError by machine code', async () => {
@@ -551,7 +678,7 @@ describe('social auth public flows', () => {
 
     let caught: unknown;
     try {
-      await asUser.mutation(api.auth.public.setPassword, {
+      await asUser.action(api.auth.public.setPasswordV2, {
         newPassword: 'sufficiently-long-password',
       });
     } catch (err) {
@@ -580,6 +707,7 @@ describe('social auth public flows', () => {
       name: 'Social User',
       betterAuthUserId: 'ba-user-social',
       authEmailVerified: true,
+      socialSignupCompletionRequired: true,
     })) as Id<'users'>;
 
     const asUser = t.withIdentity({
@@ -588,29 +716,26 @@ describe('social auth public flows', () => {
       name: 'Social User',
     });
 
-    await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
-
     const setPasswordMock = vi.fn().mockResolvedValue({status: true});
     vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
       auth: {api: {setPassword: setPasswordMock}} as never,
       headers: new Headers(),
     });
 
-    await asUser.mutation(api.auth.public.setPassword, {
+    await expect(
+      asUser.action(api.auth.public.setPasswordV2, {
+        newPassword: 'sufficiently-long-password',
+      }),
+    ).rejects.toThrow();
+    expect(setPasswordMock).not.toHaveBeenCalled();
+
+    await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
+
+    await asUser.action(api.auth.public.setPasswordV2, {
       newPassword: 'sufficiently-long-password',
     });
 
     expect(setPasswordMock).toHaveBeenCalledTimes(1);
-
-    await t.run(async (ctx) => {
-      const latestAudit = await ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
-        .order('desc')
-        .first();
-
-      expect(latestAudit?.action).toBe('account.password.created');
-    });
   });
 
   it('keeps requiring onboarding completion for existing social-only users', async () => {
@@ -694,6 +819,43 @@ describe('social auth public flows', () => {
       },
       headers: new Headers(),
     });
+  });
+
+  it('does not count email signup as adding a password to an existing account', async () => {
+    const t = convexTest();
+    const authId = 'ba-user-signup';
+    const userId = await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'signup@example.com',
+      name: 'Signup User',
+      betterAuthUserId: authId,
+    });
+    const account = {
+      _id: 'signup-credential',
+      _creationTime: Date.now(),
+      accountId: authId,
+      providerId: 'credential',
+      userId: authId,
+      password: 'test-hash',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    adapterFindManyMock.mockImplementation(async (_ctx, args) =>
+      args.model === 'account' ? [account] : [],
+    );
+    await t.mutation(internal.lib.better_auth.onCreate, {
+      model: 'account',
+      doc: account,
+    });
+
+    const entries = await t.run((ctx) =>
+      ctx.db
+        .query('adminAuditLogs')
+        .withIndex('by_adminId', (q) => q.eq('adminId', userId))
+        .collect(),
+    );
+    expect(entries.map((entry) => entry.action)).not.toContain(
+      'account.password.created',
+    );
   });
 
   it('records provider-link audit logs from the Better Auth account trigger', async () => {

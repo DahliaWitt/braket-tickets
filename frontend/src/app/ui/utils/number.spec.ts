@@ -1,4 +1,9 @@
-import { clamp, roundToStep, roundToStepClamped, convertValueToPercentage } from './number';
+import {
+  clamp,
+  roundToStep,
+  roundToStepClamped,
+  convertValueToPercentage,
+} from './number';
 
 describe('number utils', () => {
   describe('clamp', () => {
@@ -134,6 +139,12 @@ describe('number utils', () => {
     it('should work with decimal values', () => {
       expect(convertValueToPercentage(0.5, 0, 1)).toBe(50);
       expect(convertValueToPercentage(0.25, 0, 1)).toBe(25);
+    });
+
+    it('should return 0 when min and max are equal or inverted', () => {
+      expect(convertValueToPercentage(10, 10, 10)).toBe(0);
+      expect(convertValueToPercentage(0, 0, 0)).toBe(0);
+      expect(convertValueToPercentage(5, 10, 0)).toBe(0);
     });
   });
 });

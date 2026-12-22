@@ -1,21 +1,14 @@
-import {
-  Injectable,
-  computed,
-  effect,
-  inject,
-  linkedSignal,
-  signal,
-} from '@angular/core';
-import {injectConvex, injectQuery, skipToken} from 'convex-angular';
+import {Injectable, computed, inject} from '@angular/core';
+import {injectConvex} from 'convex-angular';
 
 import {AuthService} from '@/core/services/auth.service';
+import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {api} from '@convex/_generated/api';
 import {type Ticket} from '../models/ticket.model';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
 import {logger} from '@/utils/logger';
 import {toEventId} from '@/utils/convex-id';
-import type {TicketTier} from '@shared/domain/ticket-tier';
 import {extractPaymentErrorMessage} from './payment-error-messages';
 import {GuestSessionTokenStoreService} from './guest-session-token-store.service';
 
@@ -37,6 +30,8 @@ type TicketQueryResult = FunctionReturnType<
 >[number];
 type StartCheckoutArgs = FunctionArgs<typeof api.orders.core.startCheckout>;
 type CheckoutTheme = NonNullable<StartCheckoutArgs['checkoutTheme']>;
+/** Id of one of the event's ticket tiers, as the order mutations take it. */
+type CheckoutTierId = FunctionArgs<typeof api.orders.core.open>['tier'];
 interface CheckoutOrder {
   orderId: StartCheckoutArgs['orderId'];
 }
@@ -58,87 +53,14 @@ export class PaymentService {
     return user ? user._id : 'authenticated';
   });
 
-  private readonly refreshMaskActive = signal(false);
-  private readonly pendingTicketsRefetch = signal(false);
-
-  private readonly visibleTicketsScope = linkedSignal<
-    string | null,
-    string | null
-  >({
-    source: this.authScope,
-    computation: (scope, previous) => {
-      if (scope === null) {
-        return null;
-      }
-
-      return previous?.source === scope ? previous.value : null;
-    },
-  });
-
-  private readonly shouldHideTicketsResource = computed(() => {
-    const scope = this.authScope();
-    return (
-      scope !== null &&
-      (this.refreshMaskActive() || this.visibleTicketsScope() !== scope)
-    );
-  });
-
-  private readonly ticketsQuery = injectQuery(
+  private readonly ticketsQuery = injectScopedQuery(
     api.tickets.public.getMyTickets,
-    () => (this.authScope() === null ? skipToken : {}),
-    {
-      onSuccess: () => this.onTicketsQuerySettled(),
-      onError: () => this.onTicketsQuerySettled(),
-    },
+    this.authScope,
+    () => ({}),
   );
 
-  constructor() {
-    effect(() => {
-      if (this.authScope() !== null) {
-        return;
-      }
-
-      this.pendingTicketsRefetch.set(false);
-      this.refreshMaskActive.set(false);
-    });
-  }
-
   triggerRefresh(): void {
-    if (this.authScope() === null) {
-      return;
-    }
-
-    this.refreshMaskActive.set(true);
-    this.refetchTicketsWhenIdle();
-  }
-
-  private onTicketsQuerySettled(): void {
-    const scope = this.authScope();
-    if (scope === null) {
-      this.pendingTicketsRefetch.set(false);
-      this.refreshMaskActive.set(false);
-      this.visibleTicketsScope.set(null);
-      return;
-    }
-
-    if (this.pendingTicketsRefetch()) {
-      this.pendingTicketsRefetch.set(false);
-      this.ticketsQuery.refetch();
-      return;
-    }
-
-    this.refreshMaskActive.set(false);
-    this.visibleTicketsScope.set(scope);
-  }
-
-  private refetchTicketsWhenIdle(): void {
-    if (this.ticketsQuery.isLoading()) {
-      this.pendingTicketsRefetch.set(true);
-      return;
-    }
-
-    this.pendingTicketsRefetch.set(false);
-    this.ticketsQuery.refetch();
+    this.ticketsQuery.triggerRefresh();
   }
 
   private mapTickets(ticketsData: unknown): Ticket[] {
@@ -167,13 +89,7 @@ export class PaymentService {
   }
 
   readonly ticketsResource = {
-    value: computed(() => {
-      if (this.authScope() === null || this.shouldHideTicketsResource()) {
-        return [];
-      }
-
-      return this.mapTickets(this.ticketsQuery.data());
-    }),
+    value: computed(() => this.mapTickets(this.ticketsQuery.data())),
     isLoading: this.ticketsQuery.isLoading,
     error: this.ticketsQuery.error,
   };
@@ -200,7 +116,7 @@ export class PaymentService {
   async claimFreeTicket(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
   ): Promise<{success: boolean}> {
     const convexEventId = toEventId(eventId);
     // Fresh key per claim attempt. The Convex client reuses these identical
@@ -234,7 +150,7 @@ export class PaymentService {
   async claimFreeTicketAsGuest(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     sessionToken: string,
     termsAccepted: boolean,
   ): Promise<{success: boolean}> {
@@ -268,7 +184,7 @@ export class PaymentService {
   async startPrimaryCheckoutSession(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
   ): Promise<CheckoutSessionResponse> {
@@ -297,7 +213,7 @@ export class PaymentService {
   async startGuestCheckoutSession(
     eventId: string,
     quantity: number,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     sessionToken: string,
     checkoutTheme: CheckoutTheme,
@@ -330,7 +246,7 @@ export class PaymentService {
 
   async startResaleCheckoutSession(
     eventId: string,
-    tier: TicketTier,
+    tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
   ): Promise<CheckoutSessionResponse> {

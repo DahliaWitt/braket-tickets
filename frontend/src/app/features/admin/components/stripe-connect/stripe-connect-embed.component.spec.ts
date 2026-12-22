@@ -11,7 +11,6 @@ import {describe, it, expect, vi, beforeEach, type Mock} from 'vitest';
 import {
   Component,
   ChangeDetectionStrategy,
-  provideZonelessChangeDetection,
   computed,
   signal,
 } from '@angular/core';
@@ -112,7 +111,6 @@ async function setup(
   await TestBed.configureTestingModule({
     imports: [DynamicHostComponent],
     providers: [
-      provideZonelessChangeDetection(),
       {provide: CONVEX, useValue: convexMock},
       {provide: BraDarkMode, useValue: darkModeStub},
     ],
@@ -120,7 +118,6 @@ async function setup(
 
   const fixture: ComponentFixture<DynamicHostComponent> =
     TestBed.createComponent(DynamicHostComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   return {fixture, convexMock, componentsSignal, themeModeSignal};
@@ -162,7 +159,6 @@ describe('StripeConnectEmbedComponent — component-set change detection (F6)', 
     expect(mockInstanceUpdate).not.toHaveBeenCalled();
 
     themeModeSignal.set(EDarkModes.DARK);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(loadConnectSpy).toHaveBeenCalledTimes(1);
@@ -195,7 +191,6 @@ describe('StripeConnectEmbedComponent — component-set change detection (F6)', 
 
     // Swap to a non-subset component set for the same organizer
     componentsSignal.set(['account-management', 'notification-banner']);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Old instance must have been logged out
@@ -215,7 +210,6 @@ describe('StripeConnectEmbedComponent — component-set change detection (F6)', 
 
     // Switch to just account-management — a strict subset
     componentsSignal.set(['account-management']);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Instance should be reused, no logout

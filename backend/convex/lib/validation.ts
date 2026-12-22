@@ -7,6 +7,7 @@
 import type {Doc} from '../_generated/dataModel';
 import {ErrorMessages, throwInvalidInput} from './errors';
 import {parseUtcInstant} from '@shared/event-time';
+import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 export {MAX_COMMUNITY_SLUG_LENGTH} from '@shared/domain/community-slug';
 export {
   MAX_EVENT_TITLE_LENGTH,
@@ -52,23 +53,22 @@ export const MAX_ANSWER_ARRAY_ITEMS = 50;
 export const MAX_REASON_LENGTH = 500;
 
 /**
- * Strips HTML tags from a string and trims whitespace.
- * Used for defense-in-depth on user-supplied name fields — Angular escapes
- * on render, but we also sanitize at the storage boundary.
- */
-export function stripHtmlTags(value: string): string {
-  return value.replace(/<[^>]*>/g, '').trim();
-}
-
-/**
- * Sanitizes a user display name: strips HTML tags, trims, and enforces MAX_NAME_LENGTH.
- * Returns undefined if the result is empty after sanitization.
+ * Normalizes a user display name: trims and enforces MAX_NAME_LENGTH.
+ * Returns undefined if the result is empty.
+ *
+ * Names are plain text and are stored exactly as typed, markup included.
+ * Do not strip HTML here: every sink escapes on output instead. Angular
+ * interpolation escapes, email HTML goes through `escapeHtml`
+ * (`lib/email/escape_html.ts`), and CSV exports escape every field.
+ * A new sink that renders a name must escape it for its own context.
  */
 export function sanitizeName(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const cleaned = stripHtmlTags(value);
-  if (cleaned.length === 0) return undefined;
-  return cleaned.slice(0, MAX_NAME_LENGTH);
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  // Slice by code point so truncation never leaves half a surrogate pair,
+  // then trim again in case the cut lands just after a space.
+  return Array.from(trimmed).slice(0, MAX_NAME_LENGTH).join('').trimEnd();
 }
 
 /**
@@ -301,11 +301,20 @@ export function validateApplicationAnswersForVettingQuestions(
     if (!question) {
       throwInvalidInput(`Unknown answer field "${key}"`, {fieldName: key});
     }
+    // Forms loaded before the question became unanswerable still send an
+    // empty answer for it. Any other answer is refused here: a stored
+    // whitespace-only option would otherwise match it in the option check.
+    if (!isAnswerableVettingQuestion(question)) {
+      if (isAnswerEmpty(value)) continue;
+      throwInvalidInput(`Question "${question.id}" has no valid options`, {
+        fieldName: question.id,
+      });
+    }
     validateAnswerForQuestion(question, value);
   }
 
   for (const question of questions) {
-    if (!question.required) continue;
+    if (!question.required || !isAnswerableVettingQuestion(question)) continue;
     const answer = answers[question.id];
     if (answer === undefined || isAnswerEmpty(answer)) {
       throwInvalidInput(`Answer "${question.id}" is required`, {

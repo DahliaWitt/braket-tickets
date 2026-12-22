@@ -398,11 +398,21 @@ async function signUpWithBetterAuth(
   // multi-cookie headers, tolerates '=' inside values, and normalizes every
   // attribute (value, max-age, path, httponly, secure, samesite, domain,
   // expires) — replacing the hand-rolled regex split + attribute loop.
-  // Later headers win for a repeated cookie name (Map.set overwrite).
+  // Drop expired/cleared cookies (e.g. better-auth.convex_jwt=; Max-Age=0
+  // emitted on /sign-in/* since @convex-dev/better-auth 0.13).
   const parsedCookies = new Map<string, CookieAttributes>();
   for (const header of setCookieHeaders) {
     for (const [name, attrs] of parseSetCookieHeader(header)) {
-      parsedCookies.set(name, attrs);
+      const isExpired =
+        (typeof attrs['max-age'] === 'number' && attrs['max-age'] <= 0) ||
+        attrs.value === '' ||
+        (attrs.expires instanceof Date &&
+          attrs.expires.getTime() <= Date.now());
+      if (isExpired) {
+        parsedCookies.delete(name);
+      } else {
+        parsedCookies.set(name, attrs);
+      }
     }
   }
 

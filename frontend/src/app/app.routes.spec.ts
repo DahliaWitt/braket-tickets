@@ -1,5 +1,11 @@
 import {TestBed} from '@angular/core/testing';
-import {Router, type CanActivateFn, type Routes} from '@angular/router';
+import {
+  provideRouter,
+  Router,
+  type CanActivateFn,
+  type Routes,
+} from '@angular/router';
+import {RouterTestingHarness} from '@angular/router/testing';
 import {AuthService} from '@/core/services/auth.service';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {routes} from './app.routes';
@@ -16,7 +22,7 @@ import {
   afterEach,
   type Mock,
 } from 'vitest';
-import {computed, signal, type Signal} from '@angular/core';
+import {Component, computed, signal, type Signal} from '@angular/core';
 import {firstValueFrom, type Observable} from 'rxjs';
 
 describe('app.routes', () => {
@@ -98,6 +104,22 @@ describe('app.routes', () => {
   });
 
   describe('routes configuration', () => {
+    it('marks guarded pages and lazy admin sections for session expiry redirects', () => {
+      const marked = [...routes, ...layoutChildren].filter(
+        (route) => route.data?.['requiresAuth'] === true,
+      );
+      expect(marked.map((route) => route.path).sort()).toEqual([
+        '',
+        'account',
+        'admin',
+        'community-admin',
+        'scanner',
+        'tickets',
+        'vetting/:id',
+      ]);
+      expect(marked.find((route) => route.path === '')?.canMatch).toBeDefined();
+    });
+
     it('should have a redirect tombstone for /dashboard to /', () => {
       const dashboardRoute = layoutChildren.find((r) => r.path === 'dashboard');
       expect(dashboardRoute).toBeDefined();
@@ -117,42 +139,9 @@ describe('app.routes', () => {
         }: {
           params: Record<string, string>;
         }) => string;
-        expect(typeof redirectFn).toBe('function');
         expect(redirectFn({params: {token: 'abc123'}})).toBe('/invite/abc123');
       },
     );
-
-    it('should redirect /c/:slug to /events?community=:slug', () => {
-      const route = routes.find((r) => r.path === 'c/:slug');
-      expect(route).toBeDefined();
-      expect(route?.pathMatch).toBe('full');
-
-      const redirectFn = route?.redirectTo as ({
-        params,
-      }: {
-        params: Record<string, string>;
-      }) => string;
-      expect(typeof redirectFn).toBe('function');
-      expect(redirectFn({params: {slug: 'test-slug'}})).toBe(
-        '/events?community=test-slug',
-      );
-    });
-
-    it('should redirect /communities/:slug to /events?community=:slug', () => {
-      const route = routes.find((r) => r.path === 'communities/:slug');
-      expect(route).toBeDefined();
-      expect(route?.pathMatch).toBe('full');
-
-      const redirectFn = route?.redirectTo as ({
-        params,
-      }: {
-        params: Record<string, string>;
-      }) => string;
-      expect(typeof redirectFn).toBe('function');
-      expect(redirectFn({params: {slug: 'test-slug'}})).toBe(
-        '/events?community=test-slug',
-      );
-    });
 
     it('lazy-loads scanner routes at /scanner', async () => {
       const scannerRoute = routes.find((r) => r.path === 'scanner');
@@ -473,6 +462,55 @@ describe('app.routes', () => {
           queryParams: {returnUrl: '/dashboard'},
         },
       );
+    });
+  });
+});
+
+describe('community short-link redirects', () => {
+  @Component({template: ''})
+  class EventsStubComponent {}
+
+  async function navigate(url: string) {
+    const redirects = routes.filter(
+      (r) => r.path === 'c/:slug' || r.path === 'communities/:slug',
+    );
+    expect(redirects).toHaveLength(2);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          ...redirects,
+          {path: 'events', component: EventsStubComponent},
+        ]),
+      ],
+    });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(url);
+    const router = TestBed.inject(Router);
+    return {
+      path: router.url.split('?')[0],
+      queryParams: router.parseUrl(router.url).queryParams,
+    };
+  }
+
+  it.each(['/c/bodyheat', '/communities/bodyheat'])(
+    'redirects %s to the community events page',
+    async (url) => {
+      await expect(navigate(url)).resolves.toEqual({
+        path: '/events',
+        queryParams: {community: 'bodyheat'},
+      });
+    },
+  );
+
+  it.each([
+    ['/c/a%26b', 'a&b'],
+    ['/c/50%25', '50%'],
+    ['/c/x%3Fy', 'x?y'],
+    ['/c/x%23y', 'x#y'],
+  ])('keeps the encoded slug in %s as one query value', async (url, slug) => {
+    await expect(navigate(url)).resolves.toEqual({
+      path: '/events',
+      queryParams: {community: slug},
     });
   });
 });

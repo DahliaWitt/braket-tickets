@@ -1,6 +1,5 @@
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {By} from '@angular/platform-browser';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
@@ -67,7 +66,6 @@ describe('HelpShellComponent', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,
@@ -79,7 +77,7 @@ describe('HelpShellComponent', () => {
     // whenStable() may throw a ResourceValueError when the resource enters error state —
     // this is an Angular internal behavior. Catch and ignore it so the tests can proceed.
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('shows the error state when manifest fails to load', () => {
@@ -119,7 +117,6 @@ describe('HelpShellComponent — mobile sidebar dialog semantics', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,
@@ -129,7 +126,7 @@ describe('HelpShellComponent — mobile sidebar dialog semantics', () => {
 
     fixture = TestBed.createComponent(HelpShellComponent);
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       HelpShellComponentHarness,
@@ -189,7 +186,6 @@ describe('HelpShellComponent — desktop sidebar semantics', () => {
     await TestBed.configureTestingModule({
       imports: [HelpShellComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter(HELP_ROUTES),
         {provide: HelpManifestService, useClass: MockHelpManifestServiceError},
         HelpSearchService,
@@ -199,7 +195,7 @@ describe('HelpShellComponent — desktop sidebar semantics', () => {
 
     fixture = TestBed.createComponent(HelpShellComponent);
     await fixture.whenStable().catch(() => undefined);
-    fixture.detectChanges();
+    await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       HelpShellComponentHarness,

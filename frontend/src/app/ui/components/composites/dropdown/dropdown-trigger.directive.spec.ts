@@ -1,11 +1,6 @@
 import {ComponentHarness, type HarnessLoader} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
@@ -119,15 +114,11 @@ describe('BraDropdownDirective', () => {
 
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDropdownService, useValue: dropdownService},
-      ],
+      providers: [{provide: BraDropdownService, useValue: dropdownService}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
 
     loader = TestbedHarnessEnvironment.loader(fixture);
@@ -148,7 +139,6 @@ describe('BraDropdownDirective', () => {
     const directive = getDirective();
 
     dropdownService.activeTrigger.set(triggerNativeElement);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const harness = await loader.getHarness(DropdownTriggerHarness);
@@ -163,13 +153,11 @@ describe('BraDropdownDirective', () => {
     await TestBed.configureTestingModule({
       imports: [AriaLabelHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDropdownService, useValue: explicitLabelService},
       ],
     }).compileComponents();
 
     const labeledFixture = TestBed.createComponent(AriaLabelHostComponent);
-    labeledFixture.detectChanges();
     await labeledFixture.whenStable();
 
     const labeledLoader = TestbedHarnessEnvironment.loader(labeledFixture);
@@ -185,15 +173,15 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.toggle).toHaveBeenCalledTimes(1);
 
     component.trigger.set('hover');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     directive.onClick();
     expect(dropdownService.toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('should open on hover enter and schedule a grace close on hover leave in hover mode', () => {
+  it('should open on hover enter and schedule a grace close on hover leave in hover mode', async () => {
     component.trigger.set('hover');
-    fixture.detectChanges();
+    await fixture.whenStable();
     const directive = getDirective();
     const hoverDirective = directive as unknown as {
       onHoverEnter(): void;
@@ -230,10 +218,10 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.scheduleHoverClose).not.toHaveBeenCalled();
   });
 
-  it('should not open on hover enter when disabled', () => {
+  it('should not open on hover enter when disabled', async () => {
     component.trigger.set('hover');
     component.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const hoverDirective = getDirective() as unknown as {onHoverEnter(): void};
 
     hoverDirective.onHoverEnter();
@@ -241,13 +229,13 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.openHover).not.toHaveBeenCalled();
   });
 
-  it('should close the open menu when the trigger is destroyed while expanded', () => {
+  it('should close the open menu when the trigger is destroyed while expanded', async () => {
     const triggerNativeElement = fixture.debugElement.query(
       By.directive(BraDropdownDirective),
     ).nativeElement as HTMLElement;
 
     dropdownService.activeTrigger.set(triggerNativeElement);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     fixture.destroy();
 
@@ -260,9 +248,9 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.close).not.toHaveBeenCalled();
   });
 
-  it('should ignore toggle actions when disabled', () => {
+  it('should ignore toggle actions when disabled', async () => {
     component.disabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const directive = getDirective() as unknown as {
       toggleDropdown(): void;
       openDropdown(): void;
@@ -274,7 +262,7 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.toggle).not.toHaveBeenCalled();
   });
 
-  it('should open via openDropdown only when this trigger is not expanded', () => {
+  it('should open via openDropdown only when this trigger is not expanded', async () => {
     const directive = getDirective() as unknown as {openDropdown(): void};
     const triggerNativeElement = fixture.debugElement.query(
       By.directive(BraDropdownDirective),
@@ -284,19 +272,10 @@ describe('BraDropdownDirective', () => {
     expect(dropdownService.toggle).toHaveBeenCalledTimes(1);
 
     dropdownService.activeTrigger.set(triggerNativeElement);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     directive.openDropdown();
     expect(dropdownService.toggle).toHaveBeenCalledTimes(1);
-  });
-
-  it('should call toggleDropdown when enabled', () => {
-    const directive = getDirective() as unknown as {toggleDropdown(): void};
-
-    directive.toggleDropdown();
-    directive.toggleDropdown();
-
-    expect(dropdownService.toggle).toHaveBeenCalledTimes(2);
   });
 
   it('should preserve a consumer-supplied id and use it as triggerId', async () => {
@@ -305,14 +284,10 @@ describe('BraDropdownDirective', () => {
 
     await TestBed.configureTestingModule({
       imports: [ExistingIdHostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraDropdownService, useValue: existingIdService},
-      ],
+      providers: [{provide: BraDropdownService, useValue: existingIdService}],
     }).compileComponents();
 
     const existingIdFixture = TestBed.createComponent(ExistingIdHostComponent);
-    existingIdFixture.detectChanges();
     await existingIdFixture.whenStable();
 
     const triggerEl = existingIdFixture.debugElement.query(

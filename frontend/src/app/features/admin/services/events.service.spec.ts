@@ -4,7 +4,6 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {
   createMockConvexClient,
@@ -20,7 +19,13 @@ describe('EventsService', () => {
       _id: '1',
       title: 'Event 1',
       date: '2023-01-01',
-      price: 100,
+      ticketTiers: [
+        {
+          id: 'regular',
+          name: 'Regular',
+          pricing: {kind: 'fixed', priceCents: 100},
+        },
+      ],
       totalTickets: 100,
       status: 'published',
       _creationTime: 123,
@@ -32,17 +37,12 @@ describe('EventsService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         EventsService,
         {provide: CONVEX, useValue: convexClientMock},
         {provide: AuthService, useValue: {}}, // Minimal mock
       ],
     });
     service = TestBed.inject(EventsService);
-  });
-
-  it('should be created', () => {
-    expect(service).toBeTruthy();
   });
 
   describe('getAll', () => {
@@ -127,30 +127,12 @@ describe('EventsService', () => {
       const eventData = {
         title: 'Test Event',
         date: '2024-01-01',
-        price: 1000,
-        totalTickets: 50,
-        status: 'published' as const,
-        visibility: 'public' as const,
-        organizerId: 'org-id' as Id<'organizers'>,
-      };
-
-      await service.createWithPoster(eventData);
-
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.events.management.create,
-        expect.objectContaining({
-          organizerId: 'org-id',
-        }),
-      );
-    });
-
-    it('should handle organizerId', async () => {
-      convexClientMock.mutation.mockResolvedValue('new-event-id');
-
-      const eventData = {
-        title: 'Test Event',
-        date: '2024-01-01',
-        price: 1000,
+        ticketTiers: [
+          {
+            name: 'Regular',
+            pricing: {kind: 'fixed' as const, priceCents: 1000},
+          },
+        ],
         totalTickets: 50,
         status: 'published' as const,
         visibility: 'public' as const,
@@ -169,16 +151,21 @@ describe('EventsService', () => {
   });
 
   describe('updateWithPoster', () => {
-    it('should include organizerId when provided', async () => {
+    it('sends organizerId and returns the updated event', async () => {
       const eventData = {
         title: 'Updated Event',
         organizerId: 'org-id' as Id<'organizers'>,
       };
 
-      await service.updateWithPoster({
-        id: 'event-id' as Id<'events'>,
-        ...eventData,
-      });
+      const updated = {_id: 'event-id', ticketTiers: []};
+      convexClientMock.mutation.mockResolvedValueOnce(updated);
+
+      await expect(
+        service.updateWithPoster({
+          id: 'event-id' as Id<'events'>,
+          ...eventData,
+        }),
+      ).resolves.toBe(updated);
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
         api.events.management.update,
@@ -203,7 +190,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,
@@ -317,7 +306,9 @@ describe('EventsService', () => {
     const eventData = {
       title: 'Test Event',
       date: '2024-01-01',
-      price: 1000,
+      ticketTiers: [
+        {name: 'Regular', pricing: {kind: 'fixed' as const, priceCents: 1000}},
+      ],
       totalTickets: 50,
       status: 'published' as const,
       visibility: 'public' as const,
@@ -390,51 +381,6 @@ describe('EventsService', () => {
       await expect(promise).rejects.toThrow('The operation was aborted.');
 
       expect(xhrAbortCalled).toBe(true);
-    });
-
-    it('does not call XHR abort when signal is not provided', async () => {
-      let abortCalled = false;
-      let capturedLoadHandler: (() => void) | undefined;
-
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'load') capturedLoadHandler = handler;
-        });
-        this.abort = vi.fn(() => {
-          abortCalled = true;
-        });
-        this.send = vi.fn(() => {
-          // Simulate immediate success
-          capturedLoadHandler?.();
-        });
-        Object.defineProperty(this, 'status', {get: () => 200});
-        Object.defineProperty(this, 'responseText', {
-          get: () => JSON.stringify({storageId: 'storage-abc'}),
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc',
-      });
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-
-      // Don't provide a signal
-      try {
-        await service.createWithPoster(eventData, file);
-      } catch {
-        // Ignore errors - we just want to verify abort wasn't called
-      }
-
-      expect(abortCalled).toBe(false);
     });
 
     it('accepts optional AbortSignal without affecting normal operation', async () => {

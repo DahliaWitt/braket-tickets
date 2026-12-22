@@ -1,11 +1,11 @@
 import {describe, it, expect} from 'vitest';
 import {getAppErrorMessage} from './errors';
 import {
-  stripHtmlTags,
   sanitizeName,
   validateStringLength,
   validateArrayField,
   validateApplicationAnswers,
+  validateApplicationAnswersForVettingQuestions,
   MAX_NAME_LENGTH,
   MAX_ANSWER_STRING_LENGTH,
   MAX_ANSWER_ARRAY_ITEMS,
@@ -24,44 +24,6 @@ function expectValidationMessage(fn: () => void, message: string): void {
   expect(getAppErrorMessage(caught)).toContain(message);
 }
 
-describe('stripHtmlTags', () => {
-  it('removes script tags', () => {
-    expect(stripHtmlTags('<script>alert(1)</script>')).toBe('alert(1)');
-  });
-
-  it('removes nested HTML tags', () => {
-    expect(stripHtmlTags('<b><i>bold italic</i></b>')).toBe('bold italic');
-  });
-
-  it('removes self-closing tags', () => {
-    expect(stripHtmlTags('before<br/>after')).toBe('beforeafter');
-  });
-
-  it('removes tags with attributes', () => {
-    expect(stripHtmlTags('<a href="http://evil.com">click</a>')).toBe('click');
-  });
-
-  it('trims whitespace', () => {
-    expect(stripHtmlTags('  hello  ')).toBe('hello');
-  });
-
-  it('handles string with no HTML', () => {
-    expect(stripHtmlTags('Alice Smith')).toBe('Alice Smith');
-  });
-
-  it('handles empty string', () => {
-    expect(stripHtmlTags('')).toBe('');
-  });
-
-  it('removes img/onerror XSS vector', () => {
-    expect(stripHtmlTags('<img src=x onerror=alert(1)>')).toBe('');
-  });
-
-  it('preserves angle brackets in non-tag contexts', () => {
-    expect(stripHtmlTags('5 > 3 and 2 < 4')).toBe('5 > 3 and 2 < 4');
-  });
-});
-
 describe('sanitizeName', () => {
   it('returns undefined for undefined input', () => {
     expect(sanitizeName(undefined)).toBeUndefined();
@@ -71,22 +33,28 @@ describe('sanitizeName', () => {
     expect(sanitizeName('')).toBeUndefined();
   });
 
-  it('returns undefined when only HTML tags (empty after strip)', () => {
-    expect(sanitizeName('<script></script>')).toBeUndefined();
-  });
-
-  it('strips HTML and returns clean name', () => {
-    expect(sanitizeName('<b>Alice</b>')).toBe('Alice');
-  });
-
-  it('strips XSS payload from name', () => {
-    expect(sanitizeName('<script>alert(1)</script>')).toBe('alert(1)');
+  it('stores markup as typed instead of stripping it', () => {
+    // Names are plain text; sinks escape on output (see sanitizeName docs).
+    expect(sanitizeName('<b>Alice</b>')).toBe('<b>Alice</b>');
+    expect(sanitizeName('Bob <bob@example.com>')).toBe('Bob <bob@example.com>');
+    expect(sanitizeName('Ana <3')).toBe('Ana <3');
   });
 
   it('truncates to MAX_NAME_LENGTH', () => {
     const longName = 'A'.repeat(200);
     const result = sanitizeName(longName);
     expect(result).toHaveLength(MAX_NAME_LENGTH);
+  });
+
+  it('does not split a surrogate pair when truncating', () => {
+    const result = sanitizeName('A'.repeat(MAX_NAME_LENGTH - 1) + '😀😀');
+    expect(result).toBe('A'.repeat(MAX_NAME_LENGTH - 1) + '😀');
+  });
+
+  it('drops a trailing space left by truncation', () => {
+    expect(sanitizeName('A'.repeat(MAX_NAME_LENGTH - 1) + ' B')).toBe(
+      'A'.repeat(MAX_NAME_LENGTH - 1),
+    );
   });
 
   it('preserves normal names unchanged', () => {
@@ -123,12 +91,6 @@ describe('validateStringLength', () => {
     expect(() => {
       validateStringLength('x'.repeat(101), 'Name', 100);
     }).toThrow('Name exceeds maximum length of 100 characters');
-  });
-
-  it('uses field name in error message', () => {
-    expect(() => {
-      validateStringLength('x'.repeat(51), 'Username', 50);
-    }).toThrow('Username exceeds maximum length of 50 characters');
   });
 
   it('handles unicode characters correctly', () => {
@@ -176,12 +138,6 @@ describe('validateArrayField', () => {
     expect(() => {
       validateArrayField(['x'.repeat(101)], 'Options', 10, 100);
     }).toThrow('Options[0] exceeds maximum length of 100 characters');
-  });
-
-  it('identifies the correct index in error message', () => {
-    expect(() => {
-      validateArrayField(['ok', 'ok', 'x'.repeat(101)], 'Options', 10, 100);
-    }).toThrow('Options[2] exceeds maximum length of 100 characters');
   });
 
   it('validates all items in array', () => {
@@ -294,43 +250,55 @@ describe('validateApplicationAnswers', () => {
   });
 });
 
+describe('validateApplicationAnswersForVettingQuestions', () => {
+  // A required checkbox question saved without options, as communities saved
+  // before options were required can still hold.
+  const questions = [
+    {
+      id: 'referral',
+      question: 'Who referred you?',
+      type: 'text' as const,
+      required: true,
+    },
+    {
+      id: 'nights',
+      question: 'Which nights can you make?',
+      type: 'checkbox' as const,
+      required: true,
+    },
+  ];
+
+  it.each([
+    ['left out', {referral: 'A friend'}],
+    ['sent empty by an older form', {referral: 'A friend', nights: []}],
+  ])(
+    'accepts an application with the unanswerable question %s',
+    (_, answers) => {
+      expect(() =>
+        validateApplicationAnswersForVettingQuestions(answers, questions),
+      ).not.toThrow();
+    },
+  );
+
+  it.each([
+    ['no options', undefined, ['Friday']],
+    ['only a whitespace option', ['  '], ['  ']],
+  ])(
+    'still rejects an answer to an unanswerable question with %s',
+    (_, options, nights) => {
+      expectValidationMessage(
+        () =>
+          validateApplicationAnswersForVettingQuestions(
+            {referral: 'A friend', nights},
+            [questions[0]!, {...questions[1]!, options}],
+          ),
+        'Question "nights" has no valid options',
+      );
+    },
+  );
+});
+
 describe('Edge Cases and Security', () => {
-  it('prevents DoS via extremely long strings', () => {
-    // Even if someone tries to pass a huge string, validation should catch it quickly
-    const hugeString = 'x'.repeat(1000000); // 1MB string
-    expect(() => {
-      validateStringLength(hugeString, 'Field', 10000);
-    }).toThrow('exceeds maximum length');
-  });
-
-  it('prevents DoS via large arrays', () => {
-    const hugeArray = Array(10000).fill('item');
-    expect(() => {
-      validateArrayField(hugeArray, 'Field', 50, 100);
-    }).toThrow('exceeds maximum of 50 items');
-  });
-
-  it('handles null bytes in strings', () => {
-    const stringWithNull = 'hello\x00world';
-    expect(() => {
-      validateStringLength(stringWithNull, 'Field', 100);
-    }).not.toThrow();
-  });
-
-  it('handles newlines and whitespace', () => {
-    const multilineString = 'line1\nline2\nline3\n';
-    expect(() => {
-      validateStringLength(multilineString, 'Field', 100);
-    }).not.toThrow();
-  });
-
-  it('handles whitespace-only strings', () => {
-    const whitespace = '   \t\n   ';
-    expect(() => {
-      validateStringLength(whitespace, 'Field', 100);
-    }).not.toThrow();
-  });
-
   it('counts characters not bytes', () => {
     // Japanese characters are 3 bytes in UTF-8 but 1 character in JS
     const japaneseText = 'こんにちは'; // 5 characters

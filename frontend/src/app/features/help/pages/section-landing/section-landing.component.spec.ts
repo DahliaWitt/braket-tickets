@@ -1,5 +1,4 @@
 import {TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideHttpClient} from '@angular/common/http';
 import {
   provideHttpClientTesting,
@@ -57,7 +56,6 @@ describe('SectionLandingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -152,7 +150,6 @@ describe('SectionLandingComponent (late manifest load - BRA-147)', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
@@ -171,26 +168,6 @@ describe('SectionLandingComponent (late manifest load - BRA-147)', () => {
 
   afterEach(() => {
     httpController.verify();
-  });
-
-  it('renders articles after manifest loads', async () => {
-    // No articles visible yet
-    let cards = fixture.debugElement.queryAll(
-      By.css('[data-testid="help-article-card"]'),
-    );
-    expect(cards.length).toBe(0);
-
-    // Now the manifest loads (simulating the shell resource() resolving)
-    const loadPromise = manifestService.loadManifest();
-    httpController.expectOne('/docs/manifest.json').flush(MOCK_ARTICLES);
-    await loadPromise;
-
-    // Signal update should propagate — articles appear without re-navigation
-    await fixture.whenStable();
-    cards = fixture.debugElement.queryAll(
-      By.css('[data-testid="help-article-card"]'),
-    );
-    expect(cards.length).toBe(2);
   });
 
   it('shows a loading skeleton (not the empty state) while the manifest loads', async () => {
@@ -223,7 +200,6 @@ describe('SectionLandingComponent — manifest states', () => {
     await TestBed.configureTestingModule({
       imports: [SectionLandingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),

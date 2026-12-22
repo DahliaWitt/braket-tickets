@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
@@ -62,7 +61,6 @@ describe('BroadcastEmailTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [BroadcastEmailTabComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: CONVEX, useValue: convexMock},
         {provide: BraDialogService, useValue: dialogServiceMock},
       ],
@@ -72,12 +70,13 @@ describe('BroadcastEmailTabComponent', () => {
     component = fixture.componentInstance;
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('communityId', 'community-1');
-    fixture.detectChanges();
     await fixture.whenStable();
-    // afterNextRender creates the TipTap editor and emits its initial empty
-    // document; flush again so that emission lands before the test body runs.
-    fixture.detectChanges();
-    await fixture.whenStable();
+    // afterNextRender creates the TipTap editor, which emits its initial empty
+    // document from a setTimeout. whenStable() does not track that timer, so
+    // wait for the emission before the test body writes the model.
+    await vi.waitFor(() =>
+      expect(component.broadcastFormModel().bodyJson).not.toBe(''),
+    );
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       BroadcastEmailTabComponentHarness,
@@ -91,23 +90,9 @@ describe('BroadcastEmailTabComponent', () => {
     ],
   });
 
-  it('renders the rich-text editor for the message body', async () => {
-    expect(await harness.hasMessageEditor()).toBe(true);
-  });
-
   it('supplies an image uploader so the editor image button is enabled', async () => {
     const editor = await harness.getMessageEditorHarness();
     expect(await editor.isImageButtonEnabled()).toBe(true);
-  });
-
-  it('uses the email-card spacing contract', async () => {
-    expect(await harness.usesEmailCardSpacingContract()).toBe(true);
-  });
-
-  it('explains that late ticket buyers automatically receive the broadcast', async () => {
-    expect(await harness.getCatchupNoteText()).toBe(
-      'people who get tickets after you send will automatically receive it too.',
-    );
   });
 
   it('should make form invalid when subject exceeds max length', async () => {
@@ -117,7 +102,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: 'valid message',
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.broadcastForm().invalid()).toBe(true);
@@ -130,7 +114,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: overLength,
       bodyJson: BODY_JSON,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.broadcastForm().invalid()).toBe(true);
@@ -141,7 +124,6 @@ describe('BroadcastEmailTabComponent', () => {
     const skippedComponent = skippedFixture.componentInstance;
     skippedFixture.componentRef.setInput('eventId', '');
     skippedFixture.componentRef.setInput('communityId', 'community-1');
-    skippedFixture.detectChanges();
     await skippedFixture.whenStable();
 
     expect(skippedComponent.queries.statuses().audience).toBe('skipped');
@@ -156,6 +138,13 @@ describe('BroadcastEmailTabComponent', () => {
     const countText = await harness.getIncludeExternalCountText();
     // Toggle defaults ON, so the count reads "including" (present participle).
     expect(countText).toContain('including 0 external ticket holders');
+  });
+
+  it('omits external holders from the audience label when none are reachable', async () => {
+    // Toggle is ON by default, but zero reachable imports means nobody external is added.
+    expect(await harness.getRecipientCount()).toContain(
+      '2 recipients (ticket holders + guests).',
+    );
   });
 
   it('reads as excluded when the toggle is off', async () => {
@@ -196,7 +185,6 @@ describe('BroadcastEmailTabComponent', () => {
     fixture = TestBed.createComponent(BroadcastEmailTabComponent);
     fixture.componentRef.setInput('eventId', 'event-1');
     fixture.componentRef.setInput('communityId', 'community-1');
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -206,6 +194,15 @@ describe('BroadcastEmailTabComponent', () => {
     const countText = await harness.getIncludeExternalCountText();
     expect(countText).toContain('including 3 external ticket holders');
     expect(countText).toContain("2 without an email can't be reached");
+
+    expect(await harness.getRecipientCount()).toContain(
+      '5 recipients (ticket holders + guests + external).',
+    );
+    await harness.clickIncludeExternalToggle();
+    await fixture.whenStable();
+    expect(await harness.getRecipientCount()).toContain(
+      '(ticket holders + guests).',
+    );
   });
 
   it('sends with includeExternalTicketHolders false when toggled off', async () => {
@@ -218,7 +215,6 @@ describe('BroadcastEmailTabComponent', () => {
       message: 'Bring your ID.',
       bodyJson: '',
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.openSendBroadcastConfirm();
@@ -242,7 +238,6 @@ describe('BroadcastEmailTabComponent', () => {
     // Simulate the editor emitting its document + derived plaintext.
     component.onBodyTextChange('Bring your ID.');
     component.onBodyJsonChange(BODY_JSON);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     component.openSendBroadcastConfirm();

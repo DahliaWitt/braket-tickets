@@ -11,8 +11,8 @@ import {
   type Params,
   type Routes,
 } from '@angular/router';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 import {CONVEX} from 'convex-angular';
 import {of} from 'rxjs';
 
@@ -25,11 +25,7 @@ import {
 import {InviteComponent} from './invite.component';
 
 type InviteValidationError =
-  | 'invalid'
-  | 'paused'
-  | 'disabled'
-  | 'expired'
-  | 'maxed';
+  'invalid' | 'paused' | 'disabled' | 'expired' | 'maxed';
 
 interface InviteValidationResult {
   valid: boolean;

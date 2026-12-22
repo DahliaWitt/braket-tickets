@@ -11,7 +11,7 @@ import {
   orderFinancialEventKindValidator,
   ticketOrderKindValidator,
   ticketOrderStateValidator,
-  tierValidator,
+  ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {
   checkoutThemeModeValidator,
@@ -35,10 +35,12 @@ import {
   normalizeTicketOrderIdHandler,
   getByCheckoutSessionIdHandler,
   getByStripePaymentIntentIdHandler,
+  assertGuestCheckoutAccessHandler,
   bindCheckoutSessionHandler,
   expireHandler,
   releaseForPaymentFailureHandler,
   prepareStripeOrderSettlementHandler,
+  completeReleasedOrderHandler,
   settlePaidOrderFromStripeHandler,
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
@@ -46,7 +48,6 @@ import {
   clearCheckoutSessionHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
-  repairHeldInventoryCountHandler,
 } from './_impl/core_handlers';
 
 const checkoutFailureStageValidator = v.union(
@@ -59,7 +60,7 @@ export const open = mutation({
   args: {
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
   },
   returns: openOrderResultValidator,
@@ -71,7 +72,7 @@ export const openForGuest = mutation({
     sessionToken: v.string(),
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
     termsAccepted: v.boolean(),
   },
@@ -82,7 +83,7 @@ export const openForGuest = mutation({
 export const openResale = mutation({
   args: {
     eventId: v.id('events'),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     totalAmount: v.number(),
   },
   returns: openOrderResultValidator,
@@ -93,7 +94,7 @@ export const claimFreeTicket = mutation({
   args: {
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     // Optional for rollout backward-compat: Convex deploys the backend before
     // the frontend, so already-open old tabs keep calling without this arg
     // until refreshed. An absent key behaves as a fresh claim (Convex still
@@ -109,7 +110,7 @@ export const claimFreeTicketAsGuest = mutation({
     sessionToken: v.string(),
     eventId: v.id('events'),
     quantity: v.number(),
-    tier: tierValidator,
+    tier: ticketTierIdValidator,
     termsAccepted: v.boolean(),
     // Optional for rollout backward-compat (see claimFreeTicket above).
     idempotencyKey: v.optional(v.string()),
@@ -173,23 +174,6 @@ export const getHeldInventoryReconciliation = internalQuery({
   handler: getHeldInventoryReconciliationHandler,
 });
 
-export const repairHeldInventoryCount = internalMutation({
-  args: {
-    eventId: v.id('events'),
-    expectedStoredHeldCount: v.optional(v.number()),
-  },
-  returns: v.object({
-    eventId: v.id('events'),
-    inventoryId: v.id('event_inventory'),
-    title: v.string(),
-    storedHeldCount: v.number(),
-    openPrimaryHeldCount: v.number(),
-    drift: v.number(),
-    repaired: v.boolean(),
-  }),
-  handler: repairHeldInventoryCountHandler,
-});
-
 /**
  * Validate a raw candidate string as a `ticket_orders` id.
  *
@@ -222,18 +206,35 @@ export const getByStripePaymentIntentId = internalQuery({
   handler: getByStripePaymentIntentIdHandler,
 });
 
+export const assertGuestCheckoutAccess = internalQuery({
+  args: {
+    orderId: v.id('ticket_orders'),
+    callerGuestSessionId: v.id('guest_sessions'),
+    callerGuestSessionToken: v.string(),
+    now: v.number(),
+  },
+  returns: v.null(),
+  handler: assertGuestCheckoutAccessHandler,
+});
+
 export const bindCheckoutSession = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
     stripeCheckoutSessionId: v.string(),
     expiresAt: v.optional(v.number()),
+    callerGuestSessionId: v.optional(v.id('guest_sessions')),
+    callerGuestSessionToken: v.optional(v.string()),
   },
   returns: checkoutSessionResultValidator,
   handler: bindCheckoutSessionHandler,
 });
 
 export const expire = internalMutation({
-  args: {orderId: v.id('ticket_orders'), force: v.optional(v.boolean())},
+  args: {
+    orderId: v.id('ticket_orders'),
+    force: v.optional(v.boolean()),
+    stripeCheckoutSessionId: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: expireHandler,
 });
@@ -266,16 +267,29 @@ const stripeOrderSettlementResultValidator = v.object({
   stripeChargeId: v.optional(v.string()),
 });
 
+const stripeOrderSettlementArgs = {
+  orderId: v.id('ticket_orders'),
+  stripePaymentIntentId: v.optional(v.string()),
+  stripeChargeId: v.optional(v.string()),
+  stripeEventId: v.optional(v.string()),
+  note: v.optional(v.string()),
+};
+
 export const prepareStripeOrderSettlement = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripePaymentIntentId: v.optional(v.string()),
-    stripeChargeId: v.optional(v.string()),
-    stripeEventId: v.optional(v.string()),
-    note: v.optional(v.string()),
-  },
+  args: stripeOrderSettlementArgs,
   returns: stripeOrderSettlementResultValidator,
   handler: prepareStripeOrderSettlementHandler,
+});
+
+/**
+ * Completes a released (expired) order of either kind. prepareStripeOrderSettlement
+ * calls it through ctx.runMutation, so a throw rolls back every completion
+ * write and the late-invalid refund commits alone.
+ */
+export const completeReleasedOrder = internalMutation({
+  args: stripeOrderSettlementArgs,
+  returns: v.null(),
+  handler: completeReleasedOrderHandler,
 });
 
 export const settlePaidOrderFromStripe = internalAction({
@@ -353,8 +367,11 @@ export const applyExternalRefund = internalMutation({
 });
 
 export const clearCheckoutSession = internalMutation({
-  args: {orderId: v.id('ticket_orders')},
-  returns: v.null(),
+  args: {
+    orderId: v.id('ticket_orders'),
+    stripeCheckoutSessionId: v.string(),
+  },
+  returns: v.boolean(),
   handler: clearCheckoutSessionHandler,
 });
 

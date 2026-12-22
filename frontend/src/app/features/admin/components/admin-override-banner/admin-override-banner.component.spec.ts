@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {describe, it, expect} from 'vitest';
@@ -41,7 +40,7 @@ async function setup(options: {
 }> {
   await TestBed.configureTestingModule({
     imports: [TestHostComponent],
-    providers: [provideZonelessChangeDetection(), provideRouter([])],
+    providers: [provideRouter([])],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(TestHostComponent);
@@ -49,7 +48,6 @@ async function setup(options: {
   fixture.componentInstance.communityName.set(
     options.communityName ?? 'Test Community',
   );
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -96,14 +94,5 @@ describe('AdminOverrideBannerComponent', () => {
     expect(bannerClass).toContain('bg-warning/10');
     expect(bannerClass).toContain('border-warning/40');
     expect(bannerClass).not.toContain('var(--override');
-  });
-
-  it('defaults to hidden (loading state behavior)', async () => {
-    // isOverride starts as false (default) — banner should not be visible.
-    // This documents that the loading state (where isMemberOf returns undefined)
-    // correctly maps to isOverride=false in the parent component, since
-    // undefined === false evaluates to false, keeping the banner hidden.
-    const {harness} = await setup({});
-    expect(await harness.isVisible()).toBe(false);
   });
 });

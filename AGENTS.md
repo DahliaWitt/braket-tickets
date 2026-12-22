@@ -6,23 +6,16 @@ Ticketing and community vetting platform.
 
 - `package.json`: `pnpm` workspace with Angular frontend, a backend package under `backend/` for Convex, Vitest, Playwright, Doppler-backed scripts, and `pnpm validate` as the repo-wide validation command.
 - `frontend/angular.json`: Angular app workspace.
-- `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper.
+- `scripts/validate.sh`: repo-wide lint, typecheck, test, and build wrapper. It runs each check as a Turborepo task.
+- `turbo.json`: Turborepo task graph. It lists the files and env vars each check reads, so `pnpm validate` replays unchanged checks from a cache that all worktrees share. See `docs/validation.md`.
 - `.claude/rules/`: Claude client-specific rule overlays.
-- `.claude/commands/`: minimal Claude client-specific commands only; reusable workflows belong in `.agents/skills/`.
 
 ## Do
 
 - Use `pnpm` only.
-- Verify Angular and Convex APIs before coding. For Convex work, read `backend/convex/_generated/ai/guidelines.md` first.
+- Verify Angular and Convex APIs against the installed versions before coding.
 - Use `backend/convex/lib/access.ts` for all authorization decisions (view, purchase, edit, manage, scan). Do not call `authz.can()` directly in feature code.
-- If a task touches `backend/convex/`, load `.agents/skills/convex-best-practices/SKILL.md` and `.agents/skills/convex-functions/SKILL.md` before editing code.
-- Load the matching repo Convex skill for the change instead of improvising patterns:
-  - schema/data model: `.agents/skills/convex-schema-validator/SKILL.md`
-  - security/authz review: `.agents/skills/convex-security-check/SKILL.md`
-  - migrations/backfills: `.agents/skills/convex-migration-helper/SKILL.md`
-  - performance/hot paths: `.agents/skills/convex-performance-audit/SKILL.md`
-  - auth work: `.agents/skills/convex-setup-auth/SKILL.md`
-- Use `.agents/skills/convex/SKILL.md` as the router when the right specialized Convex skill is not obvious.
+- Before editing `backend/convex/`, read `backend/convex/AGENTS.md`: it holds this repo's Convex structure, authz, and gotchas.
 - Keep authz and ReBAC library-first. If `@djpanda/convex-authz` already supports the needed capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
 - Do not derive access in feature code by combining direct trust-edge enumeration with membership checks. Shared organizer access belongs in `backend/convex/lib/access.ts`.
 - When introducing a shared helper in `backend/convex/lib/` or `frontend/src/app/` (core/shared utilities), migrate every existing duplicated implementation to the helper in the same change. Grep for the pattern before writing the helper; a helper that ships alongside the duplicates it was meant to replace creates exactly the drift and divergence it was designed to prevent.
@@ -31,7 +24,7 @@ Ticketing and community vetting platform.
 - Update `docs/runbooks/` in the same change whenever behavior, deployment, config, cron jobs, env vars, external integrations, or operator commands change.
 - Verify runbook facts against current repo sources before writing them: code, workflows, compose files, scripts, and generated API/types.
 - Run targeted checks while iterating. Use `pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, or other focused commands based on what changed. Reserve `pnpm validate` for the final integration check before merging or for CI — not as a default after every task, especially with parallel agents on the same worktree. Use `./scripts/validate.sh all` or `./scripts/validate.sh full` only when the user explicitly asks for E2E-inclusive validation.
-- For a filtered frontend unit test, run `pnpm test:frontend -- src/app/...spec.ts` from the repo root.
+- For a filtered frontend unit test, run `pnpm test:frontend src/app/...spec.ts` from the repo root (do not insert `--`; pnpm v12 forwards a literal `--` to Vitest).
 - Use CDK Harnesses for frontend tests. If a harness is missing, add it instead of reaching for raw DOM selectors.
 - Use production mutations for test and seed setup. See `backend/convex/testing/AGENTS.md`. When a schema or validator change under `backend/convex/schema.ts`, `backend/convex/lib/validators/`, or `backend/convex/lib/**/validators.ts` alters required fields, enums, or field shapes, update the affected `backend/convex/testing/**` seed helpers in the same change. Purely additive optional fields no seed touches need no update.
 - Delete temporary debug artifacts before finishing: `*.txt`, `*.log`, `temp_*`.
@@ -41,11 +34,10 @@ Ticketing and community vetting platform.
 
 - Do not use `npm` or `yarn`.
 - Do not guess framework APIs, Convex table names, field types, or generated-function names.
-- Do not touch `backend/convex/` code without loading the repo's Convex skills first.
 - Do not leave placeholder, memory-only, or unverified operational instructions in `docs/runbooks/`.
 - Do not document commands, paths, container names, env vars, or function names unless they are confirmed in the current repo state.
 - Do not run `ng test`; use `pnpm test:frontend` or `pnpm test:frontend:watch`.
-- Do not pass unsupported Vitest flags such as `--runInBand` through `pnpm test:frontend`; pass only Vitest-supported filters and file paths after `--`.
+- Do not pass unsupported Vitest flags such as `--runInBand` through `pnpm test:frontend`; pass only Vitest-supported filters and file paths directly (without `--`).
 - Do not run `npx playwright test` directly; use the repo E2E harness commands.
 - Do not use production Doppler configs or deploy to production from the agent.
 - Do not store card data. Stripe tokenizes on the frontend; payment processing stays in `backend/convex/payments/refunds.ts`.
@@ -73,7 +65,7 @@ Ticketing and community vetting platform.
 - Unit suites: `pnpm test:unit`
 - Backend tests: `pnpm test:convex`
 - Frontend tests: `pnpm test:frontend`
-- Frontend single spec: `pnpm test:frontend -- src/app/features/admin/pages/event-management/event-management.spec.ts`
+- Frontend single spec: `pnpm test:frontend src/app/features/admin/pages/event-management/event-management.spec.ts`
 - E2E one-shot: `pnpm test:e2e`
 - E2E iterative: `pnpm test:e2e:serve` then `pnpm test:e2e:run --grep "name"`
 - Frontend screenshot: `pnpm run screenshot:frontend -- /route --auth admin`
@@ -83,21 +75,22 @@ Ticketing and community vetting platform.
 - Typecheck convex: `pnpm typecheck:convex`
 - Typecheck scripts: `pnpm typecheck:scripts`
 - Typecheck shared: `pnpm typecheck:shared`
-- Typecheck ops: `pnpm typecheck:ops`
-- Repo validation: `pnpm validate`
+- Repo validation: `pnpm validate` (replays checks whose inputs are unchanged)
+- Repo validation, no cache: `TURBO_FORCE=true pnpm validate`
+- Root Vitest suites (`scripts/`, `shared/`): `pnpm test:root`
 - E2E-inclusive validation: `./scripts/validate.sh all`
-- Full E2E suite: `./scripts/validate.sh full`
-- Coupling check: `pnpm exec ifttt-lint -`
+- Full E2E suite: `./scripts/validate.sh full` (replays a cached pass; prefix `TURBO_FORCE=true` to rerun)
+- Coupling check: `pnpm check:ifttt-diff` (set `BASE_SHA` to check committed changes)
 
 ## Repo Map
 
 - `frontend/`: Angular app, Playwright specs, component harnesses, generated runtime typing.
 - `backend/convex/`: Convex functions, schema, migrations, email helpers, generated API/types.
 - `shared/`: Domain types shared between frontend and backend (contracts, domain models, validators).
-- `ops/`: Operational tooling (log forwarder, infrastructure helpers).
+- `ops/`: Docker Compose service for the scheduled Convex production backup.
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
+- `turbo.json`: task inputs and env for `scripts/validate.sh`. Update it when a check starts reading new files or env vars.
 - `docs/plans/`: implementation plans that should stay aligned with current module boundaries.
-- `.claude/commands/`: minimal Claude client-specific commands only.
 - `.claude/rules/`: Claude client-specific rules.
 - `.agents/skills/`: Codex/agent skill library.
 - `docs/runbooks/`: operational guidance.
@@ -113,9 +106,7 @@ Ticketing and community vetting platform.
   - Readiness detection uses port files plus `curl -sf`; never log-parsing loops or sleep polling.
   - Runtime Convex URLs are injected by the E2E harness at run time; treat generated runtime env files as ephemeral outputs.
   - For visual frontend changes, prefer `pnpm run screenshot:frontend -- /route --auth admin|user|none` over reporting that screenshot tooling is unavailable.
-- Testing:
-  - Missing unit coverage for new code means the task is not done.
-  - Pipe expensive commands to `/tmp/*.log` and inspect the log instead of re-running the suite.
+- Pipe expensive commands to `/tmp/*.log` and inspect the log instead of re-running the suite.
 - Refactoring:
   - Do not replace a stable legacy pattern with a more complex modern pattern unless the replacement is verified and clearly better in this repo.
 - Runbook maintenance:
@@ -128,7 +119,21 @@ Ticketing and community vetting platform.
   - For code or config changes, run targeted validation (`pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, etc.) based on what changed. Reserve `pnpm validate` for the final integration check before merging, or run it in CI.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
-  - Prefer the canonical files: `AGENTS.md`, `docs/rules.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`; use `.claude/commands/` only for tiny Claude-specific shortcuts.
+  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
+
+## Test retention
+
+- Verify every behavior change. For fixes, reproduce the failure before the fix and confirm it passes afterward when feasible. Existing tests, temporary checks and before/after observations count. A test written to reproduce a fix stays temporary unless it meets the next rule. Keeping no new tests is valid.
+- Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
+- When a change alters a high-consequence area (authorization or community isolation, payments and refunds, ticket inventory and check-in, migrations or irreversible writes), confirm a test fails if that rule regresses. Remove or weaken a test in these areas only when another check fails on the same fault. Never weaken an assertion just to pass.
+- To check that a test can fail, plant the bug in a temporary copy of the code and confirm the test fails. Leave the shared working tree untouched.
+
+## Code Review Rules
+
+- Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when, after the PR, no remaining test fails on a high-consequence regression it caught.
+- Ask for a new test only for a finding in a high-consequence area. For any other bug, ask for the fix and proof that it works.
+- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into an existing case or move it down a layer.
+- Flag an assertion that passes with the behavior broken: an empty fixture behind a "returns nothing" check, an expected value computed by the code under test, or a fixture value equal to the default.
 
 ## When Stuck
 
@@ -153,7 +158,7 @@ Ticketing and community vetting platform.
 
 ## PR/Change Checklist
 
-- Targeted tests passed.
+- Run targeted checks and report the evidence.
 - `pnpm validate` passed when the change scope required it, or the PR explicitly states why a narrower verification was sufficient.
 - Affected runbooks were updated, or the PR explicitly states why no runbook changed.
 - No temp debug files remain.
@@ -161,26 +166,24 @@ Ticketing and community vetting platform.
 - Coupled files and context artifacts were updated when structure or tooling changed.
 - Commit messages use Conventional Commits: `<type>(<scope>): <description>`.
 
-## Agent skills
+## Issue Tracker
 
-### Issue tracker
+Issues live in Linear (team key `BRA`), through the Linear MCP. Triage state labels use the canonical names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) under the "Triage" label group. For category, map `bug` to `Bug` and `enhancement` to `Feature` or `Improvement`.
 
-Issues are tracked in Linear (via MCP). See `docs/agents/issue-tracker.md`.
+<!-- BEGIN:convex-agent-rules -->
 
-### Triage labels
+## This is NOT the Convex you know
 
-Uses default label strings under a "Triage" group in Linear. See `docs/agents/triage-labels.md`.
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
 
-### Domain docs
+`node_modules/convex/docs/index.md` lists every page.
 
-Single-context layout. See `docs/agents/domain.md`.
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
 
-<!-- convex-ai-start -->
-
-This project uses [Convex](https://convex.dev) as its backend.
-
-When working on Convex code, **always read `backend/convex/_generated/ai/guidelines.md` first** for important guidelines on how to correctly use Convex APIs and patterns. The file contains rules that override what you may have learned about Convex from training data.
-
-Convex agent skills for common tasks can be installed by running `npx convex ai-files install`.
-
-<!-- convex-ai-end -->
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->

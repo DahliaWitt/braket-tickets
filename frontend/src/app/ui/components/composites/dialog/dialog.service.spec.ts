@@ -7,7 +7,6 @@ import {
   Component,
   PLATFORM_ID,
   inject,
-  provideZonelessChangeDetection,
   viewChild,
 } from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
@@ -143,7 +142,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -175,12 +173,12 @@ describe('BraDialogService', () => {
 
   it('should attach template content when zContent is a TemplateRef', () => {
     vi.useFakeTimers();
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     const harness = createDialogHarness();
 
     TestBed.configureTestingModule({
       imports: [TemplateHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -216,7 +214,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -246,7 +243,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'server'},
@@ -280,7 +276,6 @@ describe('BraDialogService', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideZonelessChangeDetection(),
         BraDialogService,
         {provide: Overlay, useValue: harness.overlay},
         {provide: PLATFORM_ID, useValue: 'browser'},
@@ -305,11 +300,10 @@ describe('BraDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraDialogService],
+      providers: [BraDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (
@@ -359,11 +353,10 @@ describe('BraDialogService', () => {
 
     await TestBed.configureTestingModule({
       imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
-      providers: [provideZonelessChangeDetection(), BraDialogService],
+      providers: [BraDialogService],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(DialogServiceHostComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const backgroundControl = (
@@ -393,5 +386,50 @@ describe('BraDialogService', () => {
     dialogRef.close();
     host?.dispatchEvent(new Event('transitionend'));
     await fixture.whenStable();
+  });
+
+  it('restores trigger focus even when setting inert blurs activeElement before the focus trap mounts', async () => {
+    mockFocusableElementGeometry();
+
+    await TestBed.configureTestingModule({
+      imports: [DialogServiceHostComponent, OverlayModule, PortalModule],
+      providers: [BraDialogService],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(DialogServiceHostComponent);
+    await fixture.whenStable();
+
+    const hostRoot = fixture.nativeElement as HTMLElement;
+    const backgroundControl = hostRoot.querySelector<HTMLElement>(
+      '[data-testid="background-control"]',
+    );
+    if (!backgroundControl) {
+      throw new Error('Background control not found');
+    }
+    backgroundControl.focus();
+    expect(document.activeElement).toBe(backgroundControl);
+
+    // Simulate real browser behavior where setting `inert` blurs focused descendants.
+    const originalSetAttribute = hostRoot.setAttribute.bind(hostRoot);
+    vi.spyOn(hostRoot, 'setAttribute').mockImplementation((name, value) => {
+      originalSetAttribute(name, value);
+      if (name === 'inert' && hostRoot.contains(document.activeElement)) {
+        (document.activeElement as HTMLElement).blur();
+      }
+    });
+
+    const dialogRef = fixture.componentInstance.dialogService.create({
+      zTitle: 'Focus restore test',
+      zContent: 'Body',
+      zOkText: 'Confirm',
+    });
+    await fixture.whenStable();
+
+    const host = document.querySelector<HTMLElement>('bra-dialog');
+    dialogRef.close();
+    host?.dispatchEvent(new Event('transitionend'));
+    await fixture.whenStable();
+
+    await expect.poll(() => document.activeElement).toBe(backgroundControl);
   });
 });

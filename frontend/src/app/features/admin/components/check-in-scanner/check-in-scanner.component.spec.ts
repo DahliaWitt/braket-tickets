@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi} from 'vitest';
 import {CheckInScannerComponent} from './check-in-scanner.component';
 import {CheckInScannerComponentHarness} from './check-in-scanner.component.harness';
@@ -35,16 +34,12 @@ describe('CheckInScannerComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [CheckInScannerComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: QR_SCANNER_CTOR, useValue: MockQrScanner},
-      ],
+      providers: [{provide: QR_SCANNER_CTOR, useValue: MockQrScanner}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckInScannerComponent);
     fixture.componentRef.setInput('isExpanded', false);
     fixture.componentRef.setInput('isProcessing', false);
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -53,7 +48,6 @@ describe('CheckInScannerComponent', () => {
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -68,15 +62,16 @@ describe('CheckInScannerComponent', () => {
       message: 'Successfully checked in',
       ticket: {
         _id: 'ticket-abc123',
-        tier: 'regular',
+        tier: 'tier-7f2c',
+        tierName: 'Early bird',
         user: {name: 'Test User', email: 'test@example.com'},
       },
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
     expect(await harness.isCheckInResultVisible()).toBe(true);
+    expect(await harness.getResultTierText()).toBe('Early bird');
   });
 
   it('should show scan result inside the live region when a failure result is set', async () => {
@@ -85,7 +80,6 @@ describe('CheckInScannerComponent', () => {
       message: 'Ticket is already used',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
@@ -106,7 +100,6 @@ describe('CheckInScannerComponent', () => {
       message: 'Temporary scanner failure',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
 
     fixture.componentInstance.handleQRCodeDetected('ticket-retry');
@@ -121,12 +114,10 @@ describe('CheckInScannerComponent', () => {
       message: 'Successfully checked in',
       ticket: null,
     });
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.isCheckInResultVisible()).toBe(true);
 
     fixture.componentRef.setInput('lastResult', null);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isScanResultRegionPresent()).toBe(true);
@@ -147,16 +138,12 @@ describe('CheckInScannerComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [CheckInScannerComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: QR_SCANNER_CTOR, useValue: FailingQrScanner},
-      ],
+      providers: [{provide: QR_SCANNER_CTOR, useValue: FailingQrScanner}],
     }).compileComponents();
 
     const failingFixture = TestBed.createComponent(CheckInScannerComponent);
     failingFixture.componentRef.setInput('isExpanded', true);
     failingFixture.componentRef.setInput('isProcessing', false);
-    failingFixture.detectChanges();
     await failingFixture.whenStable();
     const failingHarness = await TestbedHarnessEnvironment.harnessForFixture(
       failingFixture,
@@ -164,7 +151,6 @@ describe('CheckInScannerComponent', () => {
     );
 
     await failingHarness.clickStartScanner();
-    failingFixture.detectChanges();
     await failingFixture.whenStable();
 
     const errorText = await failingHarness.getCameraStartupErrorText();

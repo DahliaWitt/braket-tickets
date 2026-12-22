@@ -4,7 +4,6 @@
     type="button"
     z-button
     [zType]="memberFilter() === 'all' ? 'default' : 'outline'"
-    zSize="sm"
     [attr.aria-pressed]="memberFilter() === 'all'"
     (click)="setMemberFilter('all')"
     data-testid="filter-all"
@@ -16,7 +15,6 @@
     type="button"
     z-button
     [zType]="memberFilter() === 'ours' ? 'default' : 'outline'"
-    zSize="sm"
     [attr.aria-pressed]="memberFilter() === 'ours'"
     (click)="setMemberFilter('ours')"
     data-testid="filter-ours"
@@ -28,12 +26,11 @@
     type="button"
     z-button
     [zType]="memberFilter() === 'shared' ? 'default' : 'outline'"
-    zSize="sm"
     [attr.aria-pressed]="memberFilter() === 'shared'"
     (click)="setMemberFilter('shared')"
     data-testid="filter-shared"
     [class]="
-      'border-primary/30 font-mono text-xs tracking-widest' +
+      'font-mono text-xs tracking-widest' +
       (memberFilter() === 'shared'
         ? ' border-none bg-primary text-primary-foreground hover:bg-primary/90'
         : '')
@@ -254,6 +251,13 @@
                   >
                     REJECT
                   </button>
+                } @else {
+                  <span
+                    data-testid="member-no-actions"
+                    class="font-mono text-2xs text-muted-foreground"
+                    aria-hidden="true"
+                    >—</span
+                  >
                 }
               </div>
             </td>
@@ -432,6 +436,13 @@
               >
                 REJECT
               </button>
+            } @else {
+              <span
+                data-testid="member-no-actions"
+                class="font-mono text-2xs text-muted-foreground"
+                aria-hidden="true"
+                >—</span
+              >
             }
           </div>
         </div>

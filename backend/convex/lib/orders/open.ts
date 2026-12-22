@@ -1,7 +1,11 @@
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
-import {canPurchaseEvent} from '../../lib/access/purchase';
+import {
+  canPurchaseEvent,
+  canPurchaseResaleForUser,
+  canPurchaseTicketTier,
+} from '../../lib/access/purchase';
 import type {CallerIdentity} from '../../lib/caller_identity';
 import {
   DEFAULT_CURRENCY,
@@ -15,10 +19,16 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {
   isActiveTicketStatus,
-  isValidTicketStatus,
-  type TicketTier,
+  type TicketOrderKind,
+  type TicketTierId,
 } from '../../lib/validators/ticketing';
+import {findEventTicketTier} from '../events/ticket_tiers';
+import {listGuestSessionsByEmail} from '../guest_sessions/lifecycle';
 import {validateTierPricing} from '../payments/pricing';
+import {
+  isSellableResaleTicket,
+  RESALE_LISTING_SCAN_LIMIT,
+} from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
 import {
   assertPositiveInteger,
@@ -96,7 +106,7 @@ function isEquivalentOpenOrder(
   args: {
     kind: Doc<'ticket_orders'>['kind'];
     quantity: number;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     resaleListingId?: Id<'resale_listings'>;
   },
@@ -110,51 +120,164 @@ function isEquivalentOpenOrder(
   );
 }
 
+async function countActiveGuestTicketsForSession(
+  db: MutationCtx['db'],
+  guestSessionId: Id<'guest_sessions'>,
+  eventId: Id<'events'>,
+): Promise<number> {
+  const tickets = await db
+    .query('tickets')
+    .withIndex('by_guestSession_event', (q) =>
+      q.eq('guestSessionId', guestSessionId).eq('eventId', eventId),
+    )
+    .take(200);
+  return tickets.filter((ticket) => isActiveTicketStatus(ticket.status)).length;
+}
+
 async function countActiveOwnedTicketsForEvent(
   db: MutationCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<number> {
-  const query =
-    owner.type === 'user'
-      ? db
-          .query('tickets')
-          .withIndex('by_user_event', (q) =>
-            q.eq('userId', owner.userId).eq('eventId', eventId),
-          )
-      : db
-          .query('tickets')
-          .withIndex('by_guestSession_event', (q) =>
-            q.eq('guestSessionId', owner.guestSessionId).eq('eventId', eventId),
-          );
+  if (owner.type === 'user') {
+    const tickets = await db
+      .query('tickets')
+      .withIndex('by_user_event', (q) =>
+        q.eq('userId', owner.userId).eq('eventId', eventId),
+      )
+      .take(200);
+    return tickets.filter((ticket) => isActiveTicketStatus(ticket.status))
+      .length;
+  }
 
-  const tickets = await query.take(200);
-  return tickets.filter((ticket) => isActiveTicketStatus(ticket.status)).length;
+  // Guests: enforce maxTicketsPerUser per EMAIL, not per session. Re-entering
+  // an email on a new device mints a fresh guest session, so a per-session
+  // count would reset the cap on every device switch.
+  //
+  // The primary anchor is tickets.guestEmailLower, written at issuance — it
+  // survives guest session deletion by the cleanup cron. The per-session scan
+  // over the email's surviving sessions covers legacy tickets issued before
+  // that field existed; new tickets appear in both reads, so results are
+  // deduped by ticket id. The by_email scan is bounded by
+  // EMAIL_SESSION_SCAN_LIMIT with realistic counts in the single digits.
+  const session = await db.get('guest_sessions', owner.guestSessionId);
+  if (!session) {
+    return await countActiveGuestTicketsForSession(
+      db,
+      owner.guestSessionId,
+      eventId,
+    );
+  }
+
+  const countedTicketIds = new Set<string>();
+  let count = 0;
+  const addActiveTickets = (tickets: Doc<'tickets'>[]): void => {
+    for (const ticket of tickets) {
+      if (!isActiveTicketStatus(ticket.status)) continue;
+      if (countedTicketIds.has(ticket._id)) continue;
+      countedTicketIds.add(ticket._id);
+      count += 1;
+    }
+  };
+
+  addActiveTickets(
+    await db
+      .query('tickets')
+      .withIndex('by_guestEmail_event', (q) =>
+        q.eq('guestEmailLower', session.email).eq('eventId', eventId),
+      )
+      .take(200),
+  );
+
+  const sessions = await listGuestSessionsByEmail(db, session.email);
+  for (const emailSession of sessions) {
+    addActiveTickets(
+      await db
+        .query('tickets')
+        .withIndex('by_guestSession_event', (q) =>
+          q.eq('guestSessionId', emailSession._id).eq('eventId', eventId),
+        )
+        .take(200),
+    );
+  }
+  return count;
+}
+
+/**
+ * Sums the quantities of unexpired open orders that the same guest email holds
+ * for this event through OTHER guest sessions. Re-entering an email mints a
+ * concurrent session, and each session's open order is superseded only for
+ * that session, so without this count two devices could each open a hold up
+ * to `maxTicketsPerUser` and both complete. The scan reads at most 50 open
+ * rows (expired ones included until their scheduled expire runs); each order
+ * schedules its own expire, so the open set stays small.
+ */
+async function countOtherSessionOpenOrderQuantityForEmail(
+  db: MutationCtx['db'],
+  owner: Extract<OrderOwnerKey, {type: 'guest'}>,
+  emailLower: string,
+  eventId: Id<'events'>,
+  now: number,
+): Promise<number> {
+  const orders = await db
+    .query('ticket_orders')
+    .withIndex('by_guestEmail_event_state', (q) =>
+      q
+        .eq('guestEmailLower', emailLower)
+        .eq('eventId', eventId)
+        .eq('state', 'open'),
+    )
+    .take(50);
+  let quantity = 0;
+  for (const order of orders) {
+    if (order.guestSessionId === owner.guestSessionId) continue;
+    if (order.expiresAt <= now) continue;
+    quantity += order.quantity;
+  }
+  return quantity;
 }
 
 function assertTicketLimit(
   alreadyOwned: number,
   requestedQuantity: number,
   maxPerUser: number,
+  heldElsewhere = 0,
 ): void {
   if (alreadyOwned + requestedQuantity > maxPerUser) {
     throwOrderError(
-      'INVALID_STATE',
-      `Maximum ${maxPerUser} tickets per user. You already have ${alreadyOwned}.`,
+      'TICKET_LIMIT_EXCEEDED',
+      `This event allows up to ${maxPerUser} ${maxPerUser === 1 ? 'ticket' : 'tickets'} per person.`,
+    );
+  }
+  if (alreadyOwned + heldElsewhere + requestedQuantity > maxPerUser) {
+    // Distinct code so the buyer sees why (another device's hold) and how to
+    // get out (the emailed resume link, or the hold expiring).
+    throwOrderError(
+      'HELD_IN_OTHER_CHECKOUT',
+      `Maximum ${maxPerUser} tickets per user. Some are on hold in another checkout for this email.`,
     );
   }
 }
 
+/**
+ * Event and tier gate for every open, including one that hands back an
+ * existing hold, plus the resale gate for a resale open. Returns the trust to
+ * record on the order: where a public event narrows to vetted buyers (a
+ * vetted-only tier, or any resale on an event that has one), the buyer's real
+ * source instead of `open_access`.
+ */
 async function requirePrimaryPurchaseAccessForOrder(
   ctx: MutationCtx,
   identity: CallerIdentity,
   event: Doc<'events'>,
+  tierId: TicketTierId,
+  kind: TicketOrderKind,
 ): Promise<{
   trustSource: Doc<'ticket_orders'>['trustSource'];
   trustViaOrganizerId?: Id<'organizers'>;
 }> {
-  const access = await canPurchaseEvent(ctx, identity, event);
-  if (!access.allowed) {
+  const eventAccess = await canPurchaseEvent(ctx, identity, event);
+  if (!eventAccess.allowed) {
     if (identity.type === 'guest') {
       throwOrderError(
         'FORBIDDEN',
@@ -164,6 +287,36 @@ async function requirePrimaryPurchaseAccessForOrder(
     throwOrderError(
       'FORBIDDEN',
       'You must be approved through the community vetting process to purchase tickets for this event',
+    );
+  }
+
+  const tier = findEventTicketTier(event, tierId);
+  const tierAccess = await canPurchaseTicketTier(
+    ctx,
+    identity,
+    event,
+    tier,
+    eventAccess,
+  );
+  if (!tierAccess.allowed) {
+    throwOrderError(
+      'TIER_VETTED_ONLY',
+      'This tier is for vetted community members only',
+    );
+  }
+  const access =
+    kind === 'resale'
+      ? await canPurchaseResaleForUser(
+          ctx,
+          identity.type === 'user' ? identity.userId : null,
+          event,
+          tierAccess,
+        )
+      : tierAccess;
+  if (!access.allowed) {
+    throwOrderError(
+      'RESALE_VETTED_ONLY',
+      'Resale tickets for this event are for vetted community members only',
     );
   }
 
@@ -179,20 +332,20 @@ async function findEligibleResaleListing(
   args: {
     eventId: Id<'events'>;
     buyerUserId: Id<'users'>;
-    tier: TicketTier;
+    tier: TicketTierId;
   },
 ): Promise<{
   listing: Doc<'resale_listings'>;
   sellerTicket: Doc<'tickets'>;
 } | null> {
-  // Bound the scan to 50 candidate listings. If none match, the caller
+  // Bound the scan to the shared candidate window. If none match, the caller
   // throws `LISTING_UNAVAILABLE` instead of iterating unbounded history.
   const listings = await db
     .query('resale_listings')
     .withIndex('by_event_status', (q) =>
       q.eq('eventId', args.eventId).eq('status', 'listed'),
     )
-    .take(50);
+    .take(RESALE_LISTING_SCAN_LIMIT);
 
   for (const listing of listings) {
     if (listing.sellerId === args.buyerUserId) {
@@ -200,16 +353,7 @@ async function findEligibleResaleListing(
     }
 
     const sellerTicket = await db.get('tickets', listing.ticketId);
-    if (!sellerTicket) {
-      continue;
-    }
-    if (sellerTicket.eventId !== args.eventId) {
-      continue;
-    }
-    if (sellerTicket.userId !== listing.sellerId) {
-      continue;
-    }
-    if (!isValidTicketStatus(sellerTicket.status)) {
+    if (!isSellableResaleTicket(listing, sellerTicket)) {
       continue;
     }
     if (sellerTicket.tier !== args.tier) {
@@ -245,7 +389,7 @@ async function findResumableResaleOrder(
   existingOrders: Array<Doc<'ticket_orders'>>,
   args: {
     buyerUserId: Id<'users'>;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
   },
 ): Promise<Doc<'ticket_orders'> | null> {
@@ -285,7 +429,7 @@ export async function openPrimaryOrderState(
     identity: CallerIdentity;
     eventId: Id<'events'>;
     quantity: number;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     now?: number;
     /**
@@ -321,6 +465,8 @@ export async function openPrimaryOrderState(
     ctx,
     args.identity,
     event,
+    args.tier,
+    'primary',
   );
   assertOrderTrustMetadata(trust);
 
@@ -333,6 +479,29 @@ export async function openPrimaryOrderState(
         amountCents: args.amountCents,
       })
     ) {
+      if (args.amountCents === 0) {
+        // Re-verify price, stop-sales, and per-user limits before reusing a
+        // pre-existing $0 hold for a free claim.
+        const currentTier = validateTierPricing(event, {
+          tier: args.tier,
+          totalAmount: args.amountCents,
+          quantity: args.quantity,
+          errorCode: 'PRICE_MISMATCH',
+        });
+        if (currentTier.salesStopped === true) {
+          throwOrderError(
+            'TIER_NOT_ON_SALE',
+            `Sales have ended for the ${currentTier.name} tier`,
+          );
+        }
+        const maxPerUser = event.maxTicketsPerUser ?? 4;
+        const activeTicketCount = await countActiveOwnedTicketsForEvent(
+          ctx.db,
+          owner,
+          args.eventId,
+        );
+        assertTicketLimit(activeTicketCount, args.quantity, maxPerUser);
+      }
       // If a free claim dedups onto a pre-existing open hold, persist the
       // claim's idempotency key so the completed order remains discoverable on
       // retry. Without this, a retry would miss the key and double-issue.
@@ -349,7 +518,7 @@ export async function openPrimaryOrderState(
     }
   }
 
-  validateTierPricing(event, {
+  const pricedTier = validateTierPricing(event, {
     tier: args.tier,
     totalAmount: args.amountCents,
     quantity: args.quantity,
@@ -363,7 +532,22 @@ export async function openPrimaryOrderState(
     owner,
     args.eventId,
   );
-  assertTicketLimit(activeTicketCount, args.quantity, maxPerUser);
+  const otherSessionHeldCount =
+    owner.type === 'guest' && args.identity.type === 'guest'
+      ? await countOtherSessionOpenOrderQuantityForEmail(
+          ctx.db,
+          owner,
+          args.identity.email.toLowerCase(),
+          args.eventId,
+          now,
+        )
+      : 0;
+  assertTicketLimit(
+    activeTicketCount,
+    args.quantity,
+    maxPerUser,
+    otherSessionHeldCount,
+  );
 
   const expiresAt = now + ORDER_HOLD_EXPIRATION_MS;
   const connectedAccountId = await resolveOrderConnectedAccountId(
@@ -377,15 +561,22 @@ export async function openPrimaryOrderState(
 
   await reservePrimaryInventoryHold(
     {db: ctx.db},
-    {event, quantity: args.quantity},
+    {event, tierId: args.tier, quantity: args.quantity},
   );
 
   const orderId = await ctx.db.insert('ticket_orders', {
     ...getOwnerFieldsForInsert(args.identity),
+    // Durable buyer-email snapshot for guest orders: completion copies it onto
+    // the issued tickets, which anchors the per-email cap even when the guest
+    // session row is gone by the time payment settles.
+    ...(args.identity.type === 'guest'
+      ? {guestEmailLower: args.identity.email.toLowerCase()}
+      : {}),
     eventId: args.eventId,
     kind: 'primary',
     quantity: args.quantity,
     tier: args.tier,
+    tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,
     state: 'open',
@@ -423,7 +614,7 @@ export async function openResaleOrderState(
   args: {
     identity: CallerIdentity;
     eventId: Id<'events'>;
-    tier: TicketTier;
+    tier: TicketTierId;
     amountCents: number;
     now?: number;
   },
@@ -455,17 +646,12 @@ export async function openResaleOrderState(
       'Resale is not enabled for this event',
     );
   }
-  if (getRemainingPrimaryInventory(event, inventory) > 0) {
-    throwOrderError(
-      'LISTING_UNAVAILABLE',
-      'Resale tickets are only available when the event is sold out',
-    );
-  }
-
   const trust = await requirePrimaryPurchaseAccessForOrder(
     ctx,
     args.identity,
     event,
+    args.tier,
+    'resale',
   );
   assertOrderTrustMetadata(trust);
 
@@ -486,8 +672,16 @@ export async function openResaleOrderState(
   if (resumableOrder) {
     return resumableOrder;
   }
+  // Checked after the resume so a hold opened while sold out stays reachable
+  // after the organizer resumes primary sales.
+  if (getRemainingPrimaryInventory(event, inventory) > 0) {
+    throwOrderError(
+      'LISTING_UNAVAILABLE',
+      'Resale tickets are only available when the event is sold out',
+    );
+  }
 
-  validateTierPricing(event, {
+  const pricedTier = validateTierPricing(event, {
     tier: args.tier,
     totalAmount: args.amountCents,
     quantity: 1,
@@ -534,6 +728,7 @@ export async function openResaleOrderState(
     resaleListingId: listedListing._id,
     quantity: 1,
     tier: listingTier,
+    tierPricingKind: pricedTier.pricing.kind,
     amountCents: args.amountCents,
     currency: DEFAULT_CURRENCY,
     state: 'open',

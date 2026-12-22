@@ -5,8 +5,8 @@ import {
   provideRouter,
   type Routes,
 } from '@angular/router';
-import type {Meta, StoryObj} from '@storybook/angular';
-import {applicationConfig} from '@storybook/angular';
+import type {Meta, StoryObj} from '@storybook/angular-vite';
+import {applicationConfig} from '@storybook/angular-vite';
 import {CONVEX} from 'convex-angular';
 import type {FunctionReturnType} from 'convex/server';
 
@@ -36,20 +36,26 @@ const landingStoryState = {
   routeQueryParams: {} as Params,
 };
 
+function storyTiers(priceCents: number): LandingStoryEvent['ticketTiers'] {
+  return [
+    {id: 'tier_general', name: 'General', pricing: {kind: 'fixed', priceCents}},
+  ];
+}
+
 const STORY_EVENTS: LandingStoryEvent[] = [
   {
     _id: 'evt_void_sessions' as LandingStoryEvent['_id'],
     _creationTime: Date.now(),
     title: 'Void Sessions Vol. 12',
     date: '2026-06-20T22:00:00.000Z',
-    price: 3500,
+    ticketTiers: storyTiers(3500),
     organizerId: 'org_void' as LandingStoryEvent['organizerId'],
     totalTickets: 160,
     ticketSalesStatus: 'active',
     status: 'published',
     visibility: 'public',
     soldCount: 118,
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'East Warehouse',
     description:
       'A late-night warehouse session with dense low-end, projection work, and a strict no-phone floor policy.',
@@ -59,7 +65,7 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     _creationTime: Date.now(),
     title: 'Signal Loss',
     date: '2026-07-05T20:30:00.000Z',
-    price: 2200,
+    ticketTiers: storyTiers(2200),
     organizerId: 'org_signal' as LandingStoryEvent['organizerId'],
     totalTickets: 110,
     ticketSalesStatus: 'active',
@@ -74,7 +80,7 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     _creationTime: Date.now(),
     title: 'Body Language',
     date: '2026-07-18T21:00:00.000Z',
-    price: 2800,
+    ticketTiers: storyTiers(2800),
     organizerId: 'org_dancefloor' as LandingStoryEvent['organizerId'],
     totalTickets: 120,
     ticketSalesStatus: 'active',
@@ -89,14 +95,14 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     _creationTime: Date.now(),
     title: 'Subterranean Archive',
     date: '2026-08-02T23:00:00.000Z',
-    price: 4000,
+    ticketTiers: storyTiers(4000),
     organizerId: 'org_void' as LandingStoryEvent['organizerId'],
     totalTickets: 90,
     ticketSalesStatus: 'active',
     status: 'published',
     visibility: 'public',
     soldCount: 72,
-    posterUrl: '/waterfallTexture.webp',
+    posterUrl: '/waterfallTexture.svg',
     location: 'Archive Hall',
   },
   {
@@ -104,7 +110,7 @@ const STORY_EVENTS: LandingStoryEvent[] = [
     _creationTime: Date.now(),
     title: 'Afterhours Assembly',
     date: '2026-08-16T22:30:00.000Z',
-    price: 2600,
+    ticketTiers: storyTiers(2600),
     organizerId: 'org_signal' as LandingStoryEvent['organizerId'],
     totalTickets: 140,
     ticketSalesStatus: 'active',

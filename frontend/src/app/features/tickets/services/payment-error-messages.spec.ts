@@ -21,6 +21,9 @@ describe('extractPaymentErrorMessage', () => {
   });
 
   it('maps every known payment code to its friendly copy, never the raw message or code', () => {
+    const ticketLimit = extractPaymentErrorMessage(
+      new ConvexError({code: 'TICKET_LIMIT_EXCEEDED'}),
+    );
     for (const code of PAYMENT_ERROR_CODES) {
       const err = new ConvexError({
         code,
@@ -33,6 +36,9 @@ describe('extractPaymentErrorMessage', () => {
       expect(resolved).not.toBe(code);
       expect(resolved).not.toBe(GENERIC_FALLBACK);
       expect(resolved.length).toBeGreaterThan(0);
+      if (code === 'INVALID_STATE' || code === 'HELD_IN_OTHER_CHECKOUT') {
+        expect(resolved).not.toBe(ticketLimit);
+      }
     }
   });
 
@@ -75,6 +81,42 @@ describe('extractPaymentErrorMessage', () => {
     expect(extractPaymentErrorMessage(err)).toBe(GENERIC_FALLBACK);
   });
 
+  it('maps the rate-limiter component error shape with a wait estimate', () => {
+    // @convex-dev/rate-limiter throws {kind, name, retryAfter} with no `code`.
+    const err = new ConvexError({
+      kind: 'RateLimited',
+      name: 'initiateGuestSession',
+      retryAfter: 5 * 60_000,
+    });
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'Too many attempts, try again in about 5 minutes',
+    );
+  });
+
+  it('maps a rate-limiter error without retryAfter to the generic rate-limit copy', () => {
+    const err = new ConvexError({
+      kind: 'RateLimited',
+      name: 'initiateGuestSession',
+    });
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'Too many attempts, try again later',
+    );
+  });
+
+  it('uses singular copy when the wait rounds to one minute', () => {
+    const err = new ConvexError({
+      kind: 'RateLimited',
+      name: 'initiateGuestSession',
+      retryAfter: 30_000,
+    });
+
+    expect(extractPaymentErrorMessage(err)).toBe(
+      'Too many attempts, try again in about 1 minute',
+    );
+  });
+
   it('returns a string ConvexError payload directly', () => {
     const err = new ConvexError('Server Error something went wrong');
 
@@ -89,5 +131,23 @@ describe('extractPaymentErrorMessage', () => {
 
   it('returns the generic fallback for an empty non-Convex value', () => {
     expect(extractPaymentErrorMessage(new Error(''))).toBe(GENERIC_FALLBACK);
+  });
+
+  it('returns the fallback for a redacted production error with a Request ID', () => {
+    const err = new Error(
+      '[CONVEX A(guest_sessions/actions:initiateGuestSession)] [Request ID: abcdef1234567890] Server Error\n  Called by client',
+    );
+
+    expect(extractPaymentErrorMessage(err)).toBe(GENERIC_FALLBACK);
+  });
+
+  it('uses a caller-provided fallback for unmappable errors', () => {
+    const fallback = 'Could not start guest checkout. Please try again.';
+
+    expect(extractPaymentErrorMessage(new Error(''), fallback)).toBe(fallback);
+    // A mappable error still wins over the fallback.
+    expect(
+      extractPaymentErrorMessage(new ConvexError({code: 'SOLD_OUT'}), fallback),
+    ).toBe('This event is sold out');
   });
 });

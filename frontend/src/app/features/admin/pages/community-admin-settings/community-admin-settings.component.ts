@@ -5,6 +5,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   signal,
   untracked,
 } from '@angular/core';
@@ -35,6 +36,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
@@ -54,12 +56,16 @@ import {
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {
   addVettingQuestion,
+  buildCommunityProfileFormValue,
   buildDigestHourOptions,
   type CommunityProfileFormValue,
   DebounceTimer,
+  getMatchedOrganizer,
+  isOrganizerQueryLoading,
   isProfileDirty,
   moveVettingQuestion,
   needsVettingOptions,
+  publicationStatusOptions,
   normalizeVettingQuestionsForSave,
   onVettingQuestionFieldChange,
   onVettingQuestionRequiredChange,
@@ -77,16 +83,6 @@ import {
   saveCommunityAdminNotificationPreference,
   saveCommunityProfile,
 } from './community-admin-settings.actions';
-
-function getOrganizerStatus(
-  status: CommunityPublicationStatus | undefined,
-  vettingQuestions: {id: string}[] | undefined,
-): CommunityPublicationStatus {
-  if (status) return status;
-  return vettingQuestions && vettingQuestions.length > 0
-    ? 'published'
-    : 'draft';
-}
 
 type StripeOnboardingStatus = NonNullable<
   Doc<'organizers'>['stripeOnboardingStatus']
@@ -111,9 +107,11 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
     ZardTooltipDirective,
     ZardSkeletonComponent,
     StripeConnectEmbedComponent,
+    BraSegmentedControlComponent,
   ],
   templateUrl: './community-admin-settings.component.html',
   host: {
+    '[hidden]': 'suspended()',
     '(window:beforeunload)': 'onBeforeUnload($event)',
   },
 })
@@ -126,7 +124,11 @@ export class CommunityAdminSettingsComponent {
 
   private convex = injectConvex();
   private dialog = inject(BraDialogService);
-  private communityCtx = inject(CommunityContextService);
+  private readonly communityCtx = inject(CommunityContextService);
+  readonly suspended = input(false);
+  private readonly selectedCommunityId = computed(() =>
+    this.suspended() ? null : this.communityCtx.selectedCommunityId(),
+  );
   private destroyRef = inject(DestroyRef);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
@@ -156,17 +158,7 @@ export class CommunityAdminSettingsComponent {
   readonly vettingModel = signal<VettingQuestionFormValue[]>([]);
   readonly isSaving = signal(false);
   readonly isSavingVetting = signal(false);
-  private readonly pristineProfile = signal<CommunityProfileFormValue>({
-    name: '',
-    email: '',
-    contactInfo: '',
-    description: '',
-    website: '',
-    slug: '',
-    status: 'draft',
-    isPublicDirectory: false,
-    codeOfConduct: '',
-  });
+  private readonly pristineProfile = signal(this.profileModel());
   readonly profileDirty = computed(() => {
     return isProfileDirty(
       this.profileModel(),
@@ -180,7 +172,13 @@ export class CommunityAdminSettingsComponent {
   );
   readonly vettingDirty = signal(false);
   /** Combined dirty state — used by the navigation guard */
-  readonly isDirty = computed(() => this.profileDirty() || this.vettingDirty());
+  readonly isDirty = computed(
+    () =>
+      (this.suspended() ||
+        (!this.organizerLoadError() &&
+          (this.organizer() !== null || this.isLoading()))) &&
+      (this.profileDirty() || this.vettingDirty()),
+  );
 
   onBeforeUnload(event: BeforeUnloadEvent): void {
     if (this.isDirty()) {
@@ -209,13 +207,22 @@ export class CommunityAdminSettingsComponent {
     if (this.isLogoRemoved()) return null;
     return this.existingLogoUrl();
   });
-  // Page skeleton gates on the organizer query only; per-key status maps
-  // skipToken → 'skipped' → false (matching the old skipToken → isLoading:false)
-  // and a still-loading organizer → 'pending' → true.
-  readonly isLoading = computed(
-    () => this.queries.statuses().organizer === 'pending',
+  readonly isLoading = computed(() =>
+    isOrganizerQueryLoading(
+      this.queries.statuses().organizer,
+      this.selectedCommunityId(),
+      this.queries.results().organizer,
+    ),
   );
-  readonly organizer = computed(() => this.queries.results().organizer ?? null);
+  readonly organizerLoadError = computed(
+    () => this.queries.statuses().organizer === 'error',
+  );
+  readonly organizer = computed(() =>
+    getMatchedOrganizer(
+      this.selectedCommunityId(),
+      this.queries.results().organizer,
+    ),
+  );
   readonly adminList = computed(() => this.queries.results().admins ?? []);
   readonly scannerList = computed(() => this.queries.results().scanners ?? []);
   readonly isLastAdmin = computed(() => this.adminList().length <= 1);
@@ -240,7 +247,7 @@ export class CommunityAdminSettingsComponent {
   // results() entry across an args change and exposes a per-key status()
   // ('pending' on subscribe, 'success' on settle, 'skipped' for skipToken).
   private readonly queries = injectQueries(() => {
-    const id = this.communityCtx.selectedCommunityId();
+    const id = this.selectedCommunityId();
     const searchTerm = this.debouncedScannerSearchTerm();
     return {
       organizer: id
@@ -294,7 +301,7 @@ export class CommunityAdminSettingsComponent {
   /** True only when the query data matches the visible term AND selected org. */
   private readonly scannerResultsAreCurrent = computed(() => {
     const term = this.debouncedScannerSearchTerm().trim();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     // Belt-and-suspenders gate; each conjunct closes a distinct stale window:
     //   - term non-empty: an empty/skip-token query is never "current".
     //     skipToken yields status 'skipped' (never 'success'), so the skip
@@ -383,7 +390,7 @@ export class CommunityAdminSettingsComponent {
         untracked(this.debouncedScannerSearchTerm).trim(),
       );
       this.loadedScannerOrganizerId.set(
-        untracked(() => this.communityCtx.selectedCommunityId()),
+        untracked(() => this.selectedCommunityId()),
       );
     });
 
@@ -392,17 +399,8 @@ export class CommunityAdminSettingsComponent {
       if (!org) return;
       if (this.initializedProfileCommunityId === org._id) return;
       this.initializedProfileCommunityId = org._id;
-      const values = {
-        name: org.name ?? '',
-        email: org.email ?? '',
-        contactInfo: org.contactInfo ?? '',
-        description: org.description ?? '',
-        website: org.website ?? '',
-        slug: org.slug ?? '',
-        status: getOrganizerStatus(org.status, org.vettingQuestions),
-        isPublicDirectory: org.isPublicDirectory ?? false,
-        codeOfConduct: org.codeOfConduct ?? '',
-      };
+      this.resetPendingLogo();
+      const values = buildCommunityProfileFormValue(org);
       this.profileModel.set(values);
       this.pristineProfile.set(values);
     });
@@ -487,7 +485,7 @@ export class CommunityAdminSettingsComponent {
         void this.refreshStripeStatus({
           organizerId: communityParam
             ? (communityParam as Id<'organizers'>)
-            : (this.communityCtx.selectedCommunityId() ?? undefined),
+            : (this.selectedCommunityId() ?? undefined),
           cleanupQueryParams: true,
         });
       } else if (isRefresh) {
@@ -537,6 +535,13 @@ export class CommunityAdminSettingsComponent {
     this.isLogoRemoved.set(false);
   }
 
+  private resetPendingLogo(): void {
+    this.revokeLogoBlobUrl();
+    this.logoFile.set(null);
+    this.logoFileName.set('');
+    this.isLogoRemoved.set(false);
+  }
+
   removeLogo(): void {
     this.revokeLogoBlobUrl();
     this.logoFile.set(null);
@@ -554,7 +559,7 @@ export class CommunityAdminSettingsComponent {
 
   async saveProfile(): Promise<void> {
     if (this.profileForm().invalid()) return;
-    const communityId = this.communityCtx.selectedCommunityId();
+    const communityId = this.selectedCommunityId();
     if (!communityId) return;
     if (
       this.profileModel().status === 'published' &&
@@ -576,23 +581,18 @@ export class CommunityAdminSettingsComponent {
       );
 
       this.pristineProfile.set(submittedProfile);
-      this.revokeLogoBlobUrl();
-      this.logoFile.set(null);
-      this.logoFileName.set('');
-      this.isLogoRemoved.set(false);
+      this.resetPendingLogo();
       toast.success('Settings saved');
     } catch (e) {
       logger.error('Failed to save settings', e);
-      const message =
-        e instanceof Error ? e.message : 'Failed to save settings';
-      toast.error(message);
+      toast.error(extractErrorMessage(e) || 'Failed to save settings');
     } finally {
       this.isSaving.set(false);
     }
   }
 
   async saveVettingQuestions(): Promise<void> {
-    const communityId = this.communityCtx.selectedCommunityId();
+    const communityId = this.selectedCommunityId();
     if (!communityId) return;
     if (this.hasUnsavedStatusChange()) {
       toast.error('Save profile status changes before saving questions.');
@@ -623,9 +623,7 @@ export class CommunityAdminSettingsComponent {
       toast.success('Questions saved');
     } catch (e) {
       logger.error('Failed to save vetting questions', e);
-      const message =
-        e instanceof Error ? e.message : 'Failed to save questions';
-      toast.error(message);
+      toast.error(extractErrorMessage(e) || 'Failed to save questions');
     } finally {
       this.isSavingVetting.set(false);
     }
@@ -675,6 +673,8 @@ export class CommunityAdminSettingsComponent {
     this.profileModel.update((model) => ({...model, status}));
   }
 
+  protected readonly statusOptions = publicationStatusOptions;
+
   onQuestionFieldChange(
     index: number,
     field: 'question' | 'optionsString',
@@ -699,7 +699,7 @@ export class CommunityAdminSettingsComponent {
 
   async grantAdmin(): Promise<void> {
     const emailInput = this.newAdminEmail().trim();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!emailInput || !organizerId) return;
 
     this.isGrantingAdmin.set(true);
@@ -731,7 +731,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   private async revokeAdmin(userId: Id<'users'>): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     try {
@@ -739,8 +739,7 @@ export class CommunityAdminSettingsComponent {
       toast.success('Admin removed');
     } catch (e) {
       logger.error('Failed to revoke admin', e);
-      const message = e instanceof Error ? e.message : 'Failed to revoke admin';
-      toast.error(message);
+      toast.error(extractErrorMessage(e) || 'Failed to revoke admin');
     }
   }
 
@@ -765,7 +764,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   async grantScannerByRow(candidate: ScannerGrantCandidate): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     // Hard guard, path-independent: never grant a stale/in-flight row.
     // `canGrantResult` requires results to be current (matching the visible
     // term + selected organizer) and the row not already an admin/scanner —
@@ -778,7 +777,7 @@ export class CommunityAdminSettingsComponent {
 
   async grantScannerByExactEmail(): Promise<void> {
     const emailInput = this.scanner.trimmedSearch();
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!emailInput || !organizerId) return;
     await this.runGrantScanner(() =>
       grantCommunityScanner(this.convex, emailInput, organizerId),
@@ -820,7 +819,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   private async revokeScanner(userId: Id<'users'>): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     try {
@@ -828,9 +827,7 @@ export class CommunityAdminSettingsComponent {
       toast.success('Scanner removed');
     } catch (e) {
       logger.error('Failed to revoke scanner', e);
-      const message =
-        e instanceof Error ? e.message : 'Failed to revoke scanner';
-      toast.error(message);
+      toast.error(extractErrorMessage(e) || 'Failed to revoke scanner');
     }
   }
 
@@ -843,7 +840,7 @@ export class CommunityAdminSettingsComponent {
   }
 
   async saveNotificationPreference(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.notifSaving.set(true);
@@ -857,11 +854,9 @@ export class CommunityAdminSettingsComponent {
       toast.success('Notification preference saved');
     } catch (e) {
       logger.error('Failed to save notification preference', e);
-      const message =
-        e instanceof Error
-          ? e.message
-          : 'Failed to save notification preference';
-      toast.error(message);
+      toast.error(
+        extractErrorMessage(e) || 'Failed to save notification preference',
+      );
     } finally {
       this.notifSaving.set(false);
     }
@@ -877,7 +872,7 @@ export class CommunityAdminSettingsComponent {
    * management components take over.
    */
   async connectWithStripe(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isStripeActionLoading.set(true);
@@ -938,7 +933,7 @@ export class CommunityAdminSettingsComponent {
    */
   readonly stripeEmbedOrganizerId = computed<Id<'organizers'> | null>(() => {
     if (!this.stripeConnectedAccountId()) return null;
-    return this.communityCtx.selectedCommunityId();
+    return this.selectedCommunityId();
   });
 
   /**
@@ -947,7 +942,7 @@ export class CommunityAdminSettingsComponent {
    * that are connected but not yet fully onboarded.
    */
   async openStripeOnboarding(): Promise<void> {
-    const organizerId = this.communityCtx.selectedCommunityId();
+    const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isStripeActionLoading.set(true);
@@ -988,8 +983,7 @@ export class CommunityAdminSettingsComponent {
     organizerId?: Id<'organizers'>;
     cleanupQueryParams?: boolean;
   }): Promise<void> {
-    const organizerId =
-      opts?.organizerId ?? this.communityCtx.selectedCommunityId();
+    const organizerId = opts?.organizerId ?? this.selectedCommunityId();
     if (!organizerId) return;
 
     this.isCheckingStripeStatus.set(true);

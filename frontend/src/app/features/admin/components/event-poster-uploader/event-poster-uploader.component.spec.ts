@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {describe, it, expect, vi} from 'vitest';
 import {toast} from 'ngx-sonner';
@@ -20,6 +19,7 @@ import {EventPosterUploaderHarness} from './event-poster-uploader.component.harn
     <app-event-poster-uploader
       [currentPosterUrl]="currentPosterUrl()"
       [uploadProgress]="uploadProgress()"
+      [layout]="layout()"
       (fileChanged)="onFileChanged($event)"
     />
   `,
@@ -27,6 +27,7 @@ import {EventPosterUploaderHarness} from './event-poster-uploader.component.harn
 class TestHostComponent {
   readonly currentPosterUrl = signal<string | null>(null);
   readonly uploadProgress = signal<number | null>(null);
+  readonly layout = signal<'default' | 'compact'>('default');
   lastEmittedFile: File | null = undefined!;
 
   onFileChanged(file: File | null): void {
@@ -42,6 +43,7 @@ async function setup(
   options: {
     currentPosterUrl?: string | null;
     uploadProgress?: number | null;
+    layout?: 'default' | 'compact';
   } = {},
 ): Promise<{
   fixture: ComponentFixture<TestHostComponent>;
@@ -51,14 +53,13 @@ async function setup(
 }> {
   await TestBed.configureTestingModule({
     imports: [TestHostComponent],
-    providers: [provideZonelessChangeDetection()],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(TestHostComponent);
   const host = fixture.componentInstance;
   host.currentPosterUrl.set(options.currentPosterUrl ?? null);
   host.uploadProgress.set(options.uploadProgress ?? null);
-  fixture.detectChanges();
+  host.layout.set(options.layout ?? 'default');
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -123,6 +124,34 @@ describe('EventPosterUploaderComponent', () => {
       expect(await harness.hasCurrentImage()).toBe(true);
       expect(await harness.getCurrentImageLoading()).toBe('eager');
       expect(await harness.isEmpty()).toBe(false);
+    });
+
+    it('labels the controls "Replace Flyer" when a poster already exists', async () => {
+      const {harness} = await setup({
+        currentPosterUrl: 'https://example.com/poster.jpg',
+      });
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+    });
+
+    it('labels the controls "Add Flyer" when there is no poster yet', async () => {
+      const {harness} = await setup();
+      expect(await harness.getControlsLabel()).toBe('Add Flyer');
+    });
+  });
+
+  describe('controls label after picking a file', () => {
+    it('switches to "Replace Flyer" once a file is selected and previewed', async () => {
+      const {component, harness} = await setup();
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake-url');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+
+      const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
+      component.onFileChange({
+        target: {files: [file]},
+      } as unknown as globalThis.Event);
+
+      expect(await harness.getControlsLabel()).toBe('Replace Flyer');
+      vi.restoreAllMocks();
     });
   });
 
@@ -196,7 +225,6 @@ describe('EventPosterUploaderComponent', () => {
       const file = new File(['data'], 'flyer.jpg', {type: 'image/jpeg'});
       const event = {target: {files: [file]}} as unknown as globalThis.Event;
       component.onFileChange(event);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.hasClearButton()).toBe(true);
@@ -364,13 +392,11 @@ describe('EventPosterUploaderComponent', () => {
       const {fixture, component} = await setup();
 
       component.onDragEnter(makeDragEnterEvent());
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(component.isDragOver()).toBe(true);
 
       // Simulate leaving the zone entirely (relatedTarget outside the component)
       component.onDragLeave(makeDragLeaveEvent(null));
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(component.isDragOver()).toBe(false);
     });
@@ -382,7 +408,6 @@ describe('EventPosterUploaderComponent', () => {
 
       const file = new File(['data'], 'drop-flyer.jpg', {type: 'image/jpeg'});
       component.onDrop(makeDropEvent(file));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(host.lastEmittedFile).toBe(file);
@@ -400,23 +425,58 @@ describe('EventPosterUploaderComponent', () => {
 
       const file = new File(['data'], 'blocked.jpg', {type: 'image/jpeg'});
       component.onDrop(makeDropEvent(file));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(host.lastEmittedFile).toBeUndefined();
       vi.restoreAllMocks();
     });
+  });
 
-    it('hasPreview returns true when a current poster URL is set', async () => {
-      const {harness} = await setup({
-        currentPosterUrl: 'https://example.com/poster.jpg',
-      });
-      expect(await harness.hasPreview()).toBe(true);
+  describe('layout', () => {
+    function pick(component: EventPosterUploaderComponent, name: string) {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+      const file = new File(['data'], name, {type: 'image/jpeg'});
+      component.onFileChange({
+        target: {files: [file]},
+      } as unknown as globalThis.Event);
+    }
+
+    it('shows "no file selected" in the default layout', async () => {
+      const {harness} = await setup();
+      expect(await harness.isCompact()).toBe(false);
+      expect(await harness.getFileName()).toBe('no file selected');
     });
 
-    it('hasPreview returns false in empty state', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasPreview()).toBe(false);
+    it('compact shows no file name until one is picked', async () => {
+      const {harness} = await setup({layout: 'compact'});
+      expect(await harness.isCompact()).toBe(true);
+      expect(await harness.getFileName()).toBeNull();
+      expect(await harness.hasClearButton()).toBe(false);
+    });
+
+    it('compact shows the picked name and cancel, and cancel clears it', async () => {
+      const {fixture, harness, host, component} = await setup({
+        layout: 'compact',
+      });
+      pick(component, 'flyer.jpg');
+      await fixture.whenStable();
+
+      expect(await harness.getFileName()).toBe('flyer.jpg');
+      expect(await harness.hasPreviewImage()).toBe(true);
+      await harness.clickClear();
+      expect(host.lastEmittedFile).toBeNull();
+      expect(await harness.getFileName()).toBeNull();
+      vi.restoreAllMocks();
+    });
+
+    it('compact keeps the zone as the one labelled file control', async () => {
+      const {harness} = await setup({layout: 'compact'});
+      expect(await harness.getFileInputAriaLabel()).toBe(
+        'Upload event poster — click or drag an image here',
+      );
+      await harness.focusFileInput();
+      expect(await harness.isFileInputFocused()).toBe(true);
     });
   });
 });

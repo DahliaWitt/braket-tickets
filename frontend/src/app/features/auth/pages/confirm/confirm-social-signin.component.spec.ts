@@ -1,5 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   ActivatedRoute,
   Router,
@@ -12,7 +12,9 @@ import {
   AuthService,
   SocialAuthBlockedError,
 } from '@/core/services/auth.service';
+import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {ConfirmSocialSigninComponent} from './confirm-social-signin.component';
+import {ConfirmSocialSigninComponentHarness} from './confirm-social-signin.component.harness';
 
 describe('ConfirmSocialSigninComponent', () => {
   interface TestSignal<T> {
@@ -72,7 +74,6 @@ describe('ConfirmSocialSigninComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmSocialSigninComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: ActivatedRoute, useValue: createActivatedRoute(queryParams)},
         {provide: AuthService, useValue: authServiceMock},
@@ -85,10 +86,26 @@ describe('ConfirmSocialSigninComponent', () => {
   }
 
   async function renderAndSettle() {
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   }
+
+  it('shows a retry path when Better Auth redirects here with a callback error', async () => {
+    // backend/convex/lib/better_auth.ts sets onAPIError.errorURL to this page,
+    // so failed OAuth callbacks (e.g. a used or expired state) land here.
+    await setupComponent({error: 'state_mismatch'});
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      ConfirmSocialSigninComponentHarness,
+    );
+    await renderAndSettle();
+
+    expect(await harness.isError()).toBe(true);
+    expect(await harness.isBackToAuthVisible()).toBe(true);
+    expect(component.error()).toBe(
+      'Sign-in could not be completed. Please try again.',
+    );
+    expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
+  });
 
   it('shows an error when no OTT token is present', async () => {
     await setupComponent();

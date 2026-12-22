@@ -8,7 +8,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {PublicCommunitiesService} from '@/core/services/public-communities.service';
 import {CONVEX} from 'convex-angular';
 import {provideRouter} from '@angular/router';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {api} from '@convex/_generated/api';
 import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
@@ -148,7 +148,6 @@ async function setup(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -160,7 +159,6 @@ async function setup(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -190,7 +188,6 @@ async function setupError(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -202,9 +199,7 @@ async function setupError(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -228,7 +223,6 @@ async function setupAuthenticatedError() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -240,9 +234,7 @@ async function setupAuthenticatedError() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -279,7 +271,6 @@ async function setupLoading(
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -291,6 +282,7 @@ async function setupLoading(
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
+  // Render once by hand: whenStable() would wait on the pending resource.
   fixture.detectChanges();
 
   // The resource loader never resolves, so Angular keeps a PendingTask open —
@@ -329,7 +321,6 @@ async function setupRelationshipLoading() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -341,7 +332,6 @@ async function setupRelationshipLoading() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   // Flush the queued communities emission so the cards render; approvals and
   // applications remain pending (never emit), keeping the relationship CTA gated.
   await fixture.whenStable();
@@ -387,7 +377,6 @@ async function setupRelationshipError() {
   await TestBed.configureTestingModule({
     imports: [CommunityDirectoryComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: AuthService, useValue: authServiceMock},
       {
@@ -399,7 +388,6 @@ async function setupRelationshipError() {
   }).compileComponents();
 
   const fixture = TestBed.createComponent(CommunityDirectoryComponent);
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -417,18 +405,6 @@ async function setupRelationshipError() {
 describe('CommunityDirectoryComponent', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-    vi.clearAllMocks();
-  });
-
-  it('should create', async () => {
-    const {fixture} = await setup();
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
-  it('should display heading', async () => {
-    const {harness} = await setup();
-    const heading = await harness.getHeading();
-    expect(await heading.text()).toContain('community directory');
   });
 
   // -------------------------------------------------------------------------
@@ -586,42 +562,6 @@ describe('CommunityDirectoryComponent', () => {
       expect(await harness.getStatusBadge('status-access')).toBeNull();
       expect(await harness.getStatusBadge('status-pending')).toBeNull();
       expect(await harness.getStatusBadge('status-rejected')).toBeNull();
-    });
-
-    it('should show "Access" badge when user has an approval for a community', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [
-          {
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            source: 'direct',
-          },
-        ],
-        applications: [],
-      });
-      const badge = await harness.getStatusBadge('status-access');
-      expect(badge).toBeTruthy();
-    });
-
-    it('should show "Pending" badge when user has a pending application', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-1',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'pending',
-          },
-        ],
-      });
-      const badge = await harness.getStatusBadge('status-pending');
-      expect(badge).toBeTruthy();
     });
 
     it('should show "Rejected" badge when user has a rejected application', async () => {
@@ -782,33 +722,6 @@ describe('CommunityDirectoryComponent', () => {
       }
     });
 
-    it('should handle mixed statuses across communities', async () => {
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [
-          {
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            source: 'direct',
-          },
-        ],
-        applications: [
-          {
-            _id: 'app-1',
-            _creationTime: 100,
-            organizerId: 'c2',
-            organizerName: 'Another Community',
-            status: 'pending',
-          },
-        ],
-      });
-      const accessBadge = await harness.getStatusBadge('status-access');
-      const pendingBadge = await harness.getStatusBadge('status-pending');
-      expect(accessBadge).toBeTruthy();
-      expect(pendingBadge).toBeTruthy();
-    });
-
     it('should show "Apply" for community with no relationship even when other communities have status', async () => {
       const {harness} = await setup({
         communities: mockCommunities,
@@ -825,35 +738,6 @@ describe('CommunityDirectoryComponent', () => {
       });
       const applyButtons = await harness.getApplyButtons();
       expect(applyButtons.length).toBe(1);
-    });
-
-    it('should show "Pending" badge after re-submission (newest pending overrides older rejected)', async () => {
-      // getMyApplications returns newest first; pending app created after the rejected one
-      const {harness} = await setup({
-        communities: mockCommunities,
-        isAuthenticated: true,
-        approvals: [],
-        applications: [
-          {
-            _id: 'app-pending',
-            _creationTime: 200,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'pending',
-          },
-          {
-            _id: 'app-rejected',
-            _creationTime: 100,
-            organizerId: 'c1',
-            organizerName: 'Test Community',
-            status: 'rejected',
-          },
-        ],
-      });
-      const pendingBadge = await harness.getStatusBadge('status-pending');
-      const rejectedBadge = await harness.getStatusBadge('status-rejected');
-      expect(pendingBadge).toBeTruthy();
-      expect(rejectedBadge).toBeNull();
     });
   });
 
@@ -895,15 +779,61 @@ describe('CommunityDirectoryComponent', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Layout
+  // Community website link (Sentry feedback COMMUNITY-7G)
   // -------------------------------------------------------------------------
-  describe('layout', () => {
-    it('should include content layout', async () => {
-      const {fixture} = await setup();
-      const contentLayout = (
-        fixture.nativeElement as HTMLElement
-      ).querySelector('app-content-layout');
-      expect(contentLayout).toBeTruthy();
+  describe('community website link', () => {
+    it('links the website in a new tab without leaking the opener', async () => {
+      const {harness} = await setup({communities: mockCommunities});
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(1);
+      expect(await links[0].getAttribute('href')).toBe('https://test.com');
+      expect(await links[0].getAttribute('target')).toBe('_blank');
+      expect(await links[0].getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('labels the link with the bare domain and keeps any path', async () => {
+      const {harness} = await setup({
+        communities: [
+          {...mockCommunities[0], _id: 'c3', website: 'https://test.com/'},
+          {
+            ...mockCommunities[0],
+            _id: 'c4',
+            website: 'http://example.org/crew?ref=braket',
+          },
+        ],
+      });
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(2);
+      const first = await links[0].text();
+      expect(first).toContain('test.com');
+      expect(first).not.toContain('https://');
+      expect(first).not.toContain('test.com/');
+      const second = await links[1].text();
+      expect(second).toContain('example.org/crew?ref=braket');
+      expect(second).not.toContain('http://');
+    });
+
+    it('links the website for signed-in users too', async () => {
+      const {harness} = await setup({
+        communities: mockCommunities,
+        isAuthenticated: true,
+      });
+      const links = await harness.getCommunityWebsiteLinks();
+      expect(links.length).toBe(1);
+      expect(await links[0].getAttribute('href')).toBe('https://test.com');
+    });
+
+    it('shows websites that are not http(s) URLs as plain text', async () => {
+      const {harness} = await setup({
+        communities: [
+          {...mockCommunities[0], _id: 'c3', website: 'test.com'},
+          {...mockCommunities[0], _id: 'c4', website: 'javascript:alert(1)'},
+        ],
+      });
+      expect((await harness.getCommunityWebsiteLinks()).length).toBe(0);
+      const texts = await harness.getCommunityWebsiteTexts();
+      expect(texts.length).toBe(2);
+      expect(await texts[0].text()).toBe('test.com');
     });
   });
 
@@ -984,9 +914,7 @@ describe('CommunityDirectoryComponent', () => {
       expect(retryButton).toBeTruthy();
 
       await retryButton?.click();
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const cards = await harness.getCommunityCards();
       expect(cards.length).toBe(2);

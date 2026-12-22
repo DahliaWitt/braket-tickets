@@ -3,6 +3,7 @@ import type {ActionCtx, MutationCtx, QueryCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
 import {getAuthUser, getAuthUserId} from '../../lib/auth_identity';
 import {resolveCallerIdentity} from '../../lib/caller_identity';
+import {requireGuestCheckoutAccess} from '../../lib/access';
 import {rateLimiter} from '../../lib/rate_limits';
 import {
   isActiveTicketStatus,
@@ -11,10 +12,12 @@ import {
   type OrderFinancialEventKind,
   type TicketOrderKind,
   type TicketOrderState,
-  type TicketTier,
+  type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {buildTicketRosterProjection} from '../../lib/ticket_roster_projection';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
+import {getAppErrorCode} from '../../lib/errors';
+import {logger} from '../../lib/logger';
 import {
   completePrimaryOrderState,
   completeResaleOrderState,
@@ -29,11 +32,15 @@ import {
   openPrimaryOrderState,
   openResaleOrderState,
 } from '../../lib/orders/open';
+import {getPrimaryHeldInventoryReconciliation} from '../../lib/orders/inventory_reconciliation';
+import {releaseOpenOrder, releaseOrderState} from '../../lib/orders/release';
 import {
-  getPrimaryHeldInventoryReconciliation,
-  repairPrimaryHeldInventoryCount,
-} from '../../lib/orders/inventory_reconciliation';
-import {releaseOrderState} from '../../lib/orders/release';
+  assertValidListingTransition,
+  buildCancellationPatch,
+} from '../../lib/resale_listing_transitions';
+import {reopenResaleListing} from '../../lib/resale/helpers';
+import {assertPaidOrderMinAmount} from '../../lib/payments/pricing';
+import {withTicketTierCountDelta} from '../../lib/orders/inventory';
 import {
   assertValidIdempotencyKey,
   getOrderForCaller,
@@ -45,6 +52,13 @@ import {
   generateStripeIdempotencyKey,
 } from '../../lib/payments/refunds';
 import {loadOrderFinancial} from '../../lib/orders/financial_reporting';
+import {
+  guardAndEnqueueRefundConfirmation,
+  parkRefundConfirmationForRetry,
+} from '../../lib/orders/refund_confirmation';
+import {takeFromQuery} from '../../lib/query_scan';
+import {emailReplyTo} from '../../lib/resend_component';
+import {refundConfirmationTemplate} from '../../email/templates';
 import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
@@ -54,7 +68,7 @@ type CheckoutFailureStage =
 type OpenArgs = {
   eventId: Id<'events'>;
   quantity: number;
-  tier: TicketTier;
+  tier: TicketTierId;
   totalAmount: number;
 };
 
@@ -98,9 +112,15 @@ type BindCheckoutSessionArgs = {
   orderId: Id<'ticket_orders'>;
   stripeCheckoutSessionId: string;
   expiresAt?: number;
+  callerGuestSessionId?: Id<'guest_sessions'>;
+  callerGuestSessionToken?: string;
 };
 
-type ExpireArgs = {orderId: Id<'ticket_orders'>; force?: boolean};
+type ExpireArgs = {
+  orderId: Id<'ticket_orders'>;
+  force?: boolean;
+  stripeCheckoutSessionId?: string;
+};
 
 type ReleaseForPaymentFailureArgs = {
   orderId: Id<'ticket_orders'>;
@@ -160,13 +180,12 @@ type ApplyExternalRefundArgs = {
   auditSource?: string;
 };
 
-type ClearCheckoutSessionArgs = {orderId: Id<'ticket_orders'>};
+type ClearCheckoutSessionArgs = {
+  orderId: Id<'ticket_orders'>;
+  stripeCheckoutSessionId: string;
+};
 type CancelOpenOrdersForEventArgs = {eventId: Id<'events'>};
 type GetHeldInventoryReconciliationArgs = {eventId: Id<'events'>};
-type RepairHeldInventoryCountArgs = {
-  eventId: Id<'events'>;
-  expectedStoredHeldCount?: number;
-};
 
 type CheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
@@ -342,7 +361,11 @@ async function resolveOrderCallerForQuery(
   // whether checkout is still viable. Mutations re-check freshness against
   // wall-clock independently.
   const guestSession = await findGuestSessionByToken(ctx, sessionToken);
-  if (!guestSession || guestSession.convertedToUserId) {
+  if (
+    !guestSession ||
+    guestSession.convertedToUserId ||
+    guestSession.retiredAt !== undefined
+  ) {
     throwOrderError(
       'RESERVATION_EXPIRED',
       'Guest session is invalid or expired',
@@ -362,6 +385,7 @@ export async function openHandler(ctx: MutationCtx, args: OpenArgs) {
   if (identity.type !== 'user') {
     throwOrderError('FORBIDDEN', 'Authentication is required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   await rateLimiter.limit(ctx, 'orderOpen', {
     key: `${identity.userId}:${args.eventId}`,
@@ -387,6 +411,7 @@ export async function openForGuestHandler(
   if (identity.type !== 'guest') {
     throwOrderError('FORBIDDEN', 'Guest session required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   const termsEvidence = getGuestTermsEvidence(args.termsAccepted);
 
@@ -415,6 +440,7 @@ export async function openResaleHandler(
   if (identity.type !== 'user') {
     throwOrderError('FORBIDDEN', 'Authentication is required');
   }
+  assertPaidOrderMinAmount(args.totalAmount);
 
   await rateLimiter.limit(ctx, 'orderOpenResale', {
     key: `${identity.userId}:${args.eventId}`,
@@ -597,13 +623,6 @@ export async function getHeldInventoryReconciliationHandler(
   return await getPrimaryHeldInventoryReconciliation(ctx, args.eventId);
 }
 
-export async function repairHeldInventoryCountHandler(
-  ctx: MutationCtx,
-  args: RepairHeldInventoryCountArgs,
-) {
-  return await repairPrimaryHeldInventoryCount(ctx, args);
-}
-
 export async function normalizeTicketOrderIdHandler(
   ctx: QueryCtx,
   args: NormalizeTicketOrderIdArgs,
@@ -635,6 +654,23 @@ export async function getByStripePaymentIntentIdHandler(
     .first();
 }
 
+export async function assertGuestCheckoutAccessHandler(
+  ctx: QueryCtx,
+  args: {
+    orderId: Id<'ticket_orders'>;
+    callerGuestSessionId: Id<'guest_sessions'>;
+    callerGuestSessionToken: string;
+    now: number;
+  },
+): Promise<null> {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    throwOrderError('INVALID_STATE', 'Order not found');
+  }
+  await requireGuestCheckoutAccess(ctx, order, args);
+  return null;
+}
+
 export async function bindCheckoutSessionHandler(
   ctx: MutationCtx,
   args: BindCheckoutSessionArgs,
@@ -642,6 +678,20 @@ export async function bindCheckoutSessionHandler(
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) {
     throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  if (args.callerGuestSessionId !== undefined) {
+    if (!args.callerGuestSessionToken) {
+      throwOrderError(
+        'RESERVATION_EXPIRED',
+        'Guest session is invalid or expired',
+      );
+    }
+    await requireGuestCheckoutAccess(ctx, order, {
+      callerGuestSessionId: args.callerGuestSessionId,
+      callerGuestSessionToken: args.callerGuestSessionToken,
+      now: Date.now(),
+    });
   }
 
   if (
@@ -686,6 +736,12 @@ export async function expireHandler(ctx: MutationCtx, args: ExpireArgs) {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) return null;
   if (order.state !== 'open') return null;
+  if (
+    args.stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId
+  ) {
+    return null;
+  }
   const now = Date.now();
   if (!args.force && order.expiresAt > now) {
     await ctx.scheduler.runAfter(
@@ -719,6 +775,27 @@ export async function releaseForPaymentFailureHandler(
   return null;
 }
 
+export async function completeReleasedOrderHandler(
+  ctx: MutationCtx,
+  args: PrepareStripeOrderSettlementArgs,
+): Promise<null> {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  const completion = {
+    ...args,
+    releasedOrder: 'caller-rolls-back-on-throw' as const,
+  };
+  if (order.kind === 'resale') {
+    await completeResaleOrderState(ctx, completion);
+  } else {
+    await completePrimaryOrderState(ctx, completion);
+  }
+  return null;
+}
+
 export async function prepareStripeOrderSettlementHandler(
   ctx: MutationCtx,
   args: PrepareStripeOrderSettlementArgs,
@@ -728,26 +805,29 @@ export async function prepareStripeOrderSettlementHandler(
     throwOrderError('INVALID_STATE', 'Order not found');
   }
 
-  try {
-    if (order.kind === 'resale') {
-      const result = await completeResaleOrderState(ctx, args);
-      return {
-        ...toCheckoutStatus(result),
-        outcome: 'completed' as const,
-      };
-    }
-
-    const result = await completePrimaryOrderState(ctx, {
-      ...args,
-    });
+  if (order.state === 'completed') {
     return {
-      ...toCheckoutStatus(result),
+      ...toCheckoutStatus(order),
       outcome: 'completed' as const,
     };
+  }
+
+  // Run completion inside a nested mutation so any throw rolls back every
+  // completion write (listing hold, tickets, inventory, queued seller refund)
+  // before we release the order and commit the refund path below.
+  // For an open order, only known non-fulfillable app errors (e.g. event
+  // paused/cancelled/ended or seller ticket refunded) fall back to auto-refund;
+  // unexpected errors still throw so Stripe can retry transiently.
+  try {
+    await ctx.runMutation(internal.orders.core.completeReleasedOrder, args);
   } catch (error: unknown) {
-    const currentOrder = await ctx.db.get('ticket_orders', args.orderId);
-    if (!currentOrder || currentOrder.state !== 'released') {
+    const appErrorCode = getAppErrorCode(error);
+    if (order.state === 'open' && appErrorCode === null) {
       throw error;
+    }
+
+    if (order.state === 'open') {
+      await releaseOpenOrder(ctx.db, order, 'late_invalid', Date.now());
     }
 
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
@@ -759,6 +839,14 @@ export async function prepareStripeOrderSettlementHandler(
     const outcome = lateInvalid.alreadyRefunded
       ? ('already_refunded' as const)
       : ('refund_required' as const);
+
+    const logMessage = `${order.state === 'open' ? 'Open' : 'Late'} payment for ${order.kind} order ${args.orderId} could not be completed (${outcome})`;
+    if (appErrorCode === null) {
+      logger.error('orders', logMessage, error);
+    } else {
+      logger.warn('orders', logMessage, error);
+    }
+
     return {
       ...toCheckoutStatus(lateInvalid.order),
       outcome,
@@ -769,6 +857,15 @@ export async function prepareStripeOrderSettlementHandler(
       stripeChargeId: args.stripeChargeId ?? lateInvalid.stripeChargeId,
     };
   }
+
+  const completedOrder = await ctx.db.get('ticket_orders', args.orderId);
+  if (!completedOrder) {
+    throwOrderError('INVALID_STATE', 'Completed order could not be loaded');
+  }
+  return {
+    ...toCheckoutStatus(completedOrder),
+    outcome: 'completed' as const,
+  };
 }
 
 export async function settlePaidOrderFromStripeHandler(
@@ -883,10 +980,32 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  // The ledger total after this application's append. Its growth is
+  // exactly the money of a Stripe refund this order had not recorded yet:
+  // the ledger holds one row per refund id, so redeliveries, echoes and
+  // retries add nothing.
+  const ledgerRefundedAfter =
+    (await loadOrderFinancial(ctx.db, order._id))?.refundedAmountCents ?? 0;
+  const newlyRecordedRefundCents = Math.max(
+    0,
+    ledgerRefundedAfter - previousRefundedAmount,
+  );
+
   if (
     previousRefundedAmount >= args.refundedAmountCents &&
     args.ticketIdsToRefund === undefined
   ) {
+    // No tickets to cancel (the cumulative total is stale or already
+    // applied), but a delayed webhook for a refund the ledger had not seen
+    // still confirms that refund's money.
+    await confirmAppliedRefund(ctx, {
+      order,
+      stripeRefundId: args.stripeRefundId,
+      newlyRecordedRefundCents,
+      ticketsCancelled: 0,
+      refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+      ledgerRefundedAfter,
+    });
     return null;
   }
 
@@ -946,6 +1065,56 @@ export async function applyExternalRefundHandler(
         checkedInByName: ticket.rosterCheckedInByName ?? null,
       }),
     });
+
+    // Cancel any open resale listings for the refunded ticket so they cannot
+    // linger as zombie rows in availability or the 50-row listing scan.
+    const now = Date.now();
+    const listedResaleRows = ctx.db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'listed'),
+      );
+    for await (const listing of listedResaleRows) {
+      assertValidListingTransition(listing.status, 'cancelled');
+      await ctx.db.patch(
+        'resale_listings',
+        listing._id,
+        buildCancellationPatch({now}),
+      );
+    }
+
+    // If a resale buyer acquired this ticket concurrently (e.g. an external
+    // Stripe-dashboard refund webhook or narrow race across the Stripe call),
+    // release their open buyer order so the pending listing is cancelled too
+    // and any captured buyer payment auto-refunds through late settlement.
+    const pendingResaleRows = await ctx.db
+      .query('resale_listings')
+      .withIndex('by_ticket_status', (q) =>
+        q.eq('ticketId', ticket._id).eq('status', 'pending'),
+      )
+      .take(20);
+    const pendingBuyerOrders = await Promise.all(
+      pendingResaleRows.map((listing) =>
+        listing.pendingOrderId
+          ? ctx.db.get('ticket_orders', listing.pendingOrderId)
+          : Promise.resolve(null),
+      ),
+    );
+    for (let i = 0; i < pendingResaleRows.length; i += 1) {
+      const listing = pendingResaleRows[i];
+      const buyerOrder = pendingBuyerOrders[i];
+      if (buyerOrder && buyerOrder.state === 'open') {
+        await releaseOpenOrder(ctx.db, buyerOrder, 'cancelled', now);
+      } else {
+        await reopenResaleListing(ctx.db, listing._id);
+        assertValidListingTransition('listed', 'cancelled');
+        await ctx.db.patch(
+          'resale_listings',
+          listing._id,
+          buildCancellationPatch({now}),
+        );
+      }
+    }
   }
 
   let event =
@@ -957,8 +1126,12 @@ export async function applyExternalRefundHandler(
     if (event && inventoryId) {
       const inventory = await ctx.db.get('event_inventory', inventoryId);
       if (inventory && inventory.eventId === event._id) {
+        // Every ticket of an order shares the order's tier.
         await ctx.db.patch('event_inventory', inventory._id, {
           soldCount: Math.max(0, inventory.soldCount - ticketsToRefund.length),
+          tierCounts: withTicketTierCountDelta(inventory, order.tier, {
+            sold: -ticketsToRefund.length,
+          }),
         });
       }
     }
@@ -975,7 +1148,288 @@ export async function applyExternalRefundHandler(
     });
   }
 
+  await confirmAppliedRefund(ctx, {
+    order,
+    stripeRefundId: args.stripeRefundId,
+    newlyRecordedRefundCents,
+    ticketsCancelled: ticketsToRefund.length,
+    refundedTotalAfter: Math.max(nextRefundedAmount, ledgerRefundedAfter),
+    ledgerRefundedAfter,
+  });
+
   return null;
+}
+
+/**
+ * Newest-first cap on the per-ticket listing scan. A sold ticket has exactly
+ * one completed listing and it is necessarily the newest (tickets cannot be
+ * relisted after their sale marks them refunded), so a small newest-first
+ * window is exact for any realistic relist/cancel history while keeping the
+ * read bounded — this runs inside the refund state application, which must
+ * never exceed transaction limits after Stripe has already moved money.
+ */
+const RESALE_LISTING_SCAN_LIMIT = 20;
+
+/**
+ * True when this money-only refund amount matches an in-flight resale
+ * seller payout for one of the order's tickets. Used to recognize
+ * seller-payout refunds arriving via `charge.refunded` before the resale
+ * settlement records its financial event (after settlement, the payout's
+ * ledger row already exists, so the webhook records no new money). Only
+ * listings with status 'completed' and a sellerRefundState of 'pending' or
+ * 'retrying' count: 'completed' payouts are already on the ledger and
+ * 'failed' is terminal. Each Stripe refund is matched on its own amount, so
+ * several payouts on one order are each recognized by their own webhook.
+ */
+async function matchesInFlightResaleSellerPayout(
+  ctx: MutationCtx,
+  orderTickets: Array<Doc<'tickets'>>,
+  refundAmountCents: number,
+): Promise<boolean> {
+  for (const ticket of orderTickets) {
+    const listings = await takeFromQuery(
+      ctx.db
+        .query('resale_listings')
+        .withIndex('by_ticket', (q) => q.eq('ticketId', ticket._id))
+        .order('desc'),
+      RESALE_LISTING_SCAN_LIMIT,
+    );
+    const matched = listings.some(
+      (listing) =>
+        listing.status === 'completed' &&
+        (listing.sellerRefundState === 'pending' ||
+          listing.sellerRefundState === 'retrying') &&
+        listing.sellerRefundAmountCents === refundAmountCents,
+    );
+    if (matched) return true;
+  }
+  return false;
+}
+
+/**
+ * Buyer confirmation (CUJ 6.9 step 5) for one refund application.
+ *
+ * One money email per Stripe refund: the amount is the money this
+ * application newly recorded on the ledger (that refund's own amount), plus
+ * the tickets it cancelled. Stripe's cumulative `amount_refunded` is NOT
+ * used for the amount: webhooks arrive in any order and admin actions
+ * snapshot the total before refunding, so cumulative deltas mis-attribute
+ * money between refunds. An application that records no new money but
+ * cancels tickets (a force refund whose echo landed first, or an echo whose
+ * cumulative total covers a refund not yet on the ledger) sends a
+ * ticket-only email. Reruns that record nothing and cancel nothing (action
+ * retries, webhook redeliveries) send nothing.
+ *
+ * Money-only refunds matching an in-flight resale seller payout are
+ * suppressed: seller proceeds are paid as a Stripe refund against the
+ * seller's original order, and when that `charge.refunded` webhook races
+ * ahead of the resale settlement's financial event, the in-flight listing
+ * is the only signal that the "refund" is really a sale payout.
+ *
+ * Enqueued inside the refund transaction so the confirmation commits
+ * atomically with the refund state; delivery runs out-of-band and can never
+ * roll back the accepted Stripe refund.
+ */
+async function confirmAppliedRefund(
+  ctx: MutationCtx,
+  args: {
+    order: Doc<'ticket_orders'>;
+    stripeRefundId: string | undefined;
+    newlyRecordedRefundCents: number;
+    ticketsCancelled: number;
+    /** Best known refunded total after this application, uncapped. */
+    refundedTotalAfter: number;
+    /** Ledger refunded total after this application's own row. */
+    ledgerRefundedAfter: number;
+  },
+): Promise<void> {
+  const {order} = args;
+  if (args.newlyRecordedRefundCents === 0 && args.ticketsCancelled === 0) {
+    return;
+  }
+
+  // Post-application ticket state (this transaction's patches are visible).
+  // Bounded to one order's tickets (product design: 1–10 per order).
+  // eslint-disable-next-line @convex-dev/no-collect-in-query
+  const orderTickets = await ctx.db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', order._id))
+    .collect();
+
+  if (
+    args.ticketsCancelled === 0 &&
+    (await matchesInFlightResaleSellerPayout(
+      ctx,
+      orderTickets,
+      args.newlyRecordedRefundCents,
+    ))
+  ) {
+    return;
+  }
+
+  const refundedTicketCount = orderTickets.filter((ticket) =>
+    isRefundedTicketStatus(ticket.status),
+  ).length;
+  const isOrderFullyRefunded =
+    order.amountCents > 0 && args.refundedTotalAfter >= order.amountCents;
+  const event = await ctx.db.get('events', order.eventId);
+  await sendRefundConfirmationEmail(ctx, {
+    order,
+    event,
+    // The cumulative cancelled-ticket count is part of the key so a later
+    // application of the SAME Stripe refund that cancels additional
+    // tickets (a force refund whose webhook echo landed first and only
+    // cancelled the valid tickets) sends corrective copy instead of being
+    // suppressed as a duplicate.
+    //
+    // Without a Stripe refund id (zero-dollar cancellations, or a manual
+    // money application), the ledger total after the application stands in
+    // for the id so two such money refunds never share a key.
+    refundDiscriminator: `${args.stripeRefundId ?? `zero-ledger-${args.ledgerRefundedAfter}`}-tickets-${refundedTicketCount}`,
+    refundedAmountCents: args.newlyRecordedRefundCents,
+    ticketsRefunded: args.ticketsCancelled,
+    ticketsRemaining: orderTickets.filter((ticket) =>
+      isActiveTicketStatus(ticket.status),
+    ).length,
+    validTicketsRemaining: orderTickets.filter((ticket) =>
+      isValidTicketStatus(ticket.status),
+    ).length,
+    // Complete once no active ticket remains, or, for paid orders, once
+    // every cent is back even if a checked-in ticket survives. The ticket
+    // test matters for resellers: a kept resale fee means the refunded
+    // total never reaches the order amount.
+    isFullRefund:
+      !orderTickets.some((ticket) => isActiveTicketStatus(ticket.status)) ||
+      isOrderFullyRefunded,
+    isOrderFullyRefunded,
+  });
+}
+
+/**
+ * Enqueue the buyer-facing refund confirmation for one applied refund.
+ *
+ * Idempotency: callers only reach this when the application recorded new
+ * ledger money or cancelled tickets, which the ledger and ticket state make
+ * once-only. The emailDedup guard (Stripe refund id, or `zero-ledger-{L}`
+ * without one, plus the refunded-ticket count) additionally guards against
+ * concurrent duplicates for 24h. The guard row commits in the same
+ * transaction as the refund state, so a rolled-back application also rolls
+ * back the guard and stays sendable.
+ *
+ * Failure containment is phase-ordered so the refund state application
+ * (which must converge with the already-committed Stripe refund) can never
+ * fail on email plumbing, and no failure mode burns the dedup slot:
+ * 1. Resolve + render (no side effects) — errors log and skip; the slot is
+ *    never consumed.
+ * 2. Guard, then enqueue — an enqueue error releases the just-inserted
+ *    dedup row in the same transaction and parks the rendered email in
+ *    `refundConfirmationRetries`, so the refund still commits and the
+ *    `retry pending refund confirmations` cron re-sends it after the refund
+ *    state has converged. Delivery failures downstream of a successful
+ *    enqueue are recorded in emailDeliveryFailures via the critical-delivery
+ *    pipeline.
+ */
+async function sendRefundConfirmationEmail(
+  ctx: MutationCtx,
+  args: {
+    order: Doc<'ticket_orders'>;
+    event: Doc<'events'> | null;
+    refundDiscriminator: string;
+    refundedAmountCents: number;
+    ticketsRefunded: number;
+    ticketsRemaining: number;
+    validTicketsRemaining: number;
+    isFullRefund: boolean;
+    isOrderFullyRefunded: boolean;
+  },
+): Promise<void> {
+  const {order, event} = args;
+  const dedupKey = `refund-confirmation-${order._id}-${args.refundDiscriminator}`;
+
+  let recipient: string;
+  let subject: string;
+  let html: string;
+  try {
+    let resolvedRecipient: string | null = null;
+    if (order.userId) {
+      const user = await ctx.db.get('users', order.userId);
+      resolvedRecipient = user?.email ?? null;
+    } else if (order.guestSessionId) {
+      const guestSession = await ctx.db.get(
+        'guest_sessions',
+        order.guestSessionId,
+      );
+      resolvedRecipient = guestSession?.email ?? null;
+    }
+    if (!resolvedRecipient) {
+      logger.warn(
+        'payments',
+        'Refund confirmation skipped: order has no reachable recipient',
+        {orderId: order._id, refundDiscriminator: args.refundDiscriminator},
+      );
+      return;
+    }
+    if (!event) {
+      logger.warn(
+        'payments',
+        'Refund confirmation skipped: order event is missing',
+        {orderId: order._id, refundDiscriminator: args.refundDiscriminator},
+      );
+      return;
+    }
+    recipient = resolvedRecipient;
+    ({subject, html} = refundConfirmationTemplate({
+      event: {
+        title: event.title,
+        date: event.date,
+        endDate: event.endDate,
+        location: event.location,
+      },
+      refundedAmountCents: args.refundedAmountCents,
+      currency: order.currency,
+      ticketsRefunded: args.ticketsRefunded,
+      ticketsRemaining: args.ticketsRemaining,
+      validTicketsRemaining: args.validTicketsRemaining,
+      isFullRefund: args.isFullRefund,
+      isOrderFullyRefunded: args.isOrderFullyRefunded,
+      isFreeOrder: order.amountCents === 0,
+      supportEmail: emailReplyTo()?.[0],
+    }));
+  } catch (error) {
+    logger.error(
+      'payments',
+      'Refund confirmation rendering failed; refund state is unaffected and the dedup slot was not consumed',
+      {
+        orderId: order._id,
+        refundDiscriminator: args.refundDiscriminator,
+        error,
+      },
+    );
+    return;
+  }
+
+  const rendered = {
+    orderId: order._id,
+    dedupKey,
+    sourceId: `${order._id}:${args.refundDiscriminator}`,
+    recipient,
+    subject,
+    html,
+  };
+  const {result, error} = await guardAndEnqueueRefundConfirmation(
+    ctx,
+    rendered,
+  );
+  if (result === 'failed') {
+    // The helper already released the dedup key in this transaction; park
+    // the rendered email so the retry cron sends it after the refund state
+    // commits.
+    await parkRefundConfirmationForRetry(
+      ctx,
+      rendered,
+      error ?? 'unknown enqueue error',
+    );
+  }
 }
 
 export async function clearCheckoutSessionHandler(
@@ -983,13 +1437,16 @@ export async function clearCheckoutSessionHandler(
   args: ClearCheckoutSessionArgs,
 ) {
   const order = await ctx.db.get('ticket_orders', args.orderId);
-  if (!order || order.state !== 'open') {
-    return null;
+  if (
+    order?.state !== 'open' ||
+    order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId
+  ) {
+    return false;
   }
   await ctx.db.patch('ticket_orders', args.orderId, {
     stripeCheckoutSessionId: undefined,
   });
-  return null;
+  return true;
 }
 
 export async function cancelOpenOrdersForEventHandler(

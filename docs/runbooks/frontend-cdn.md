@@ -16,6 +16,9 @@ Source of truth:
 - `frontend/public/_redirects`
 - `frontend/public/_routes.json`
 - `frontend/functions/asset-miss.ts`
+- `frontend/functions/[[path]].ts`
+- `frontend/functions/og-preview.ts`
+- `frontend/wrangler.toml`
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
 - `frontend/package.json`
@@ -28,6 +31,7 @@ Jump to:
 - [Fix a frontend build or deploy failure](#fix-a-frontend-build-or-deploy-failure)
 - [Fix CSP violations](#fix-csp-violations)
 - [Restore the preview site](#restore-the-preview-site)
+- [Event link OG previews](#event-link-og-previews)
 - [Image transformations: dashboard configuration](#image-transformations-dashboard-configuration)
 - [Image transformations: troubleshooting](#image-transformations-troubleshooting)
 
@@ -45,17 +49,20 @@ Check these items in order:
 
 The table below lists the common runtime causes:
 
-| Symptom                      | Likely cause                               | Fix                                                                                                                   |
-| ---------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Blank white page             | The JavaScript bundle did not load         | Check the latest Pages deployment and redeploy if needed                                                              |
-| Page loads but no data       | The frontend cannot reach Convex           | Check the deployed `CONVEX_URL` and the Convex deployment health                                                      |
-| CSP violation in the console | A CSP directive blocks a required resource | Check `frontend/public/_headers` and continue with [Fix CSP violations](#fix-csp-violations)                          |
-| JavaScript MIME type error   | A stale hashed bundle URL returned HTML    | Check `frontend/functions/asset-miss.ts`; missing `*.js` and `*.css` assets must 404 instead of serving the SPA shell |
-| `Application error`          | Angular failed during bootstrap            | Check Sentry for the stack trace                                                                                      |
+| Symptom                                                                                              | Likely cause                               | Fix                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Blank white page                                                                                     | The JavaScript bundle did not load         | Check the latest Pages deployment and redeploy if needed                                                                                                                                                                                                                        |
+| Page loads but no data                                                                               | The frontend cannot reach Convex           | Check the deployed `CONVEX_URL` and the Convex deployment health                                                                                                                                                                                                                |
+| CSP violation in the console                                                                         | A CSP directive blocks a required resource | Check `frontend/public/_headers` and continue with [Fix CSP violations](#fix-csp-violations)                                                                                                                                                                                    |
+| JavaScript MIME type error                                                                           | A stale hashed bundle URL returned HTML    | Check `frontend/functions/asset-miss.ts`; missing `*.js` and `*.css` assets must 404 instead of serving the SPA shell                                                                                                                                                           |
+| `Application error`                                                                                  | Angular failed during bootstrap            | Check Sentry for the stack trace                                                                                                                                                                                                                                                |
+| `chart failed to load`, `importer failed to load`, or Sentry warning `Deferred chunk failed to load` | A deferred (`@defer`) chunk fetch failed   | Have the user refresh. The Sentry `defer_block` tag names the block; a spike on one block points at a blocked or missing chunk. A Sentry `NG0750` error means a `@defer` block lacks an `@error` branch, which `frontend/src/app/defer-error-blocks.spec.ts` should have caught |
 
 If you need to redeploy unchanged frontend assets, use [Deployment & CI: Manually deploy Angular production](./deployment-ci.md#manually-deploy-angular-production). Rerunning the parent `CI` workflow on `main` only re-runs `deploy-frontend` when that run's `changes` job selected the frontend slice.
 
 Cloudflare Pages keeps the Angular app fallback in `frontend/public/_redirects` so direct links to app routes, including unknown extensionless routes handled by Angular's not-found route, load the SPA shell. Stale hashed bundle requests such as `/chunk-OLD.js` would otherwise return `200 text/html`, which Safari reports as a JavaScript MIME type error. `frontend/public/_routes.json` routes root `*.js` and `*.css` requests through `frontend/functions/asset-miss.ts`; that function passes through real assets and returns 404 when the Pages asset binding falls back to HTML.
+
+`frontend/public/_routes.json` also includes `/events/*`, which invokes the same Pages Function (`frontend/functions/[[path]].ts`) for `/events/:id` HTML shell requests so it can rewrite OG/Twitter meta tags for link unfurling — see [Event link OG previews](#event-link-og-previews). Without `/events/*` in the include list, the Function never runs for those paths and every `/events/:id` link unfurls with the static defaults from `frontend/src/index.html`.
 
 ## Fix a frontend build or deploy failure
 
@@ -85,7 +92,7 @@ Common causes:
 The current CSP lives in `frontend/public/_headers`. These directives matter most during incident response:
 
 - `style-src 'unsafe-inline'` is required due to Angular/Tailwind runtime styles
-- `connect-src` must include the Convex deployment URL and Stripe/Sentry endpoints
+- `connect-src` must include the Convex deployment URL and Stripe/Sentry endpoints. It allows the default `*.convex.cloud` / `*.convex.site` hosts and the `*.community.braket.gay` custom domains; `img-src` allows `*.convex.cloud` and `*.community.braket.gay` for storage URLs
 - Stripe Embedded Checkout requires `script-src` entries for `https://js.stripe.com` and `https://*.js.stripe.com`
 - Stripe Connect embedded components require `script-src` and `frame-src` entries for `https://connect-js.stripe.com` (distinct hostname; not covered by `*.js.stripe.com`). See BRA-433.
 - Stripe Embedded Checkout requires `frame-src` entries for `https://js.stripe.com`, `https://*.js.stripe.com`, and `https://hooks.stripe.com`
@@ -128,6 +135,37 @@ git commit --allow-empty -m "chore: trigger preview redeploy"
 git push origin develop
 ```
 
+## Event link OG previews
+
+**Symptom:** A link to `/events/:id` shared in Slack, Discord, iMessage, etc. unfurls with the generic Braket logo and homepage copy instead of the event's title, date, and flier.
+
+The Pages Function chain is `frontend/functions/[[path]].ts` → [`frontend/functions/og-preview.ts`](../../frontend/functions/og-preview.ts) (`applyEventPreview`). For a GET request whose path matches `/events/:id` and whose asset response is the SPA HTML shell, it fetches `${CONVEX_SITE_URL}/api/events/{id}` (backend handler: `handleGetPublicEventPreview` in `backend/convex/http/_impl/events.ts`, rate-limited via the `getPublicEventPreview` bucket in `backend/convex/lib/rate_limits.ts`) and rewrites the shell's `<title>`, `og:title`, `og:description`, `og:url`, and — when the event has a poster — `og:image`/`og:image:alt` and `twitter:card` (upgraded from the static `summary` default to `summary_large_image`). See `frontend/src/index.html` for the static defaults this replaces.
+
+This fetch has a 1.5s timeout (`AbortSignal.timeout`) and fails open on any error — a timeout, non-200, network failure, or malformed JSON all fall through to the untouched shell response, never a broken page. `_headers`-applied response headers (including CSP) are preserved on the rewritten response.
+
+**Cache semantics — two layers:**
+
+- The Convex endpoint sends `Cache-Control: public, max-age=300, stale-while-revalidate=600` (5 min fresh, 10 min stale-while-revalidate).
+- The Function's outbound fetch also sets `cf: { cacheTtlByStatus: { "200-299": 300, "400-599": 0 }, cacheEverything: true }`, so a Cloudflare colo caches successful Convex responses for up to 300s independently of the browser-facing cache headers on the rewritten shell. Error statuses (including 404s for not-yet-published events) are never colo-cached — a draft that publishes starts unfurling correctly on the next fetch.
+
+An event's title, date, or poster can take up to ~5 minutes to propagate into new unfurls after an edit, per the layers above.
+
+**Config:** `CONVEX_SITE_URL` is set per environment in [`frontend/wrangler.toml`](../../frontend/wrangler.toml) — `[vars]` for production (`https://modest-impala-722.convex.site`), `[env.preview.vars]` for preview (`https://bright-swordfish-194.convex.site`). Once a Pages project defines `vars` in its Wrangler config file, that file becomes the source of truth and the same variable cannot also be set from the Pages dashboard ([Cloudflare docs](https://developers.cloudflare.com/pages/functions/wrangler-configuration/#source-of-truth)) — if `CONVEX_SITE_URL` looks wrong at runtime, the fix is in `wrangler.toml`, not the dashboard.
+
+**Troubleshooting — event links unfurl with the generic logo:**
+
+1. Confirm `/events/*` is present in `frontend/public/_routes.json`'s `include` list — without it the Function never runs for `/events/:id` requests.
+2. Confirm `CONVEX_SITE_URL` in `frontend/wrangler.toml` (`[vars]` / `[env.preview.vars]`) points at the correct Convex deployment for the environment that served the broken unfurl.
+3. Curl the Convex endpoint directly to isolate a backend problem from a Function problem:
+
+   ```bash
+   curl -i "https://modest-impala-722.convex.site/api/events/<event-id>"
+   ```
+
+   A 404 means the event id is wrong, or the event isn't published/public (the endpoint returns an identical 404 for missing and denied ids by design — see `backend/convex/http/_impl/events.ts`). A 429 means the `getPublicEventPreview` rate-limit bucket is exhausted; retry after the window. A non-JSON or unexpected-shape 200 body will also fail open in the Function — check the response against `PublicEventPreview` in `shared/contracts/public-event`.
+
+4. If the endpoint returns a healthy preview but the unfurl is still stale, it's most likely the 5-minute Convex cache or the Function's 300s colo cache from step above — wait and re-share, or use the target platform's own cache-busting (e.g. append a query string) to force a fresh unfurl fetch.
+
 ## Image transformations: dashboard configuration
 
 Event posters and community logos served on `community.braket.gay` and `dev.community.braket.gay` are transformed at the edge by Cloudflare Image Transformations (the URL-based `/cdn-cgi/image/` product). The Angular frontend wraps Convex storage URLs through the loader at [frontend/src/app/core/image-loader/braket-image-loader.ts](../../frontend/src/app/core/image-loader/braket-image-loader.ts), which produces URLs like:
@@ -155,6 +193,8 @@ Required dashboard config on the `braket.gay` zone. Cloudflare reorganizes its d
 2. **Allow the Convex source origins.** Same screen → **Sources** → select **Specified origins** → add the production and staging Convex deployment hostnames:
    - `modest-impala-722.convex.cloud` (prod, behind `community.braket.gay`)
    - `bright-swordfish-194.convex.cloud` (staging, behind `dev.community.braket.gay`)
+   - `data.community.braket.gay` (prod custom domain; storage URLs use it once `CONVEX_CLOUD_URL` is overridden)
+   - `data.dev.community.braket.gay` (staging custom domain)
 
    Use the specific hostnames rather than `*.convex.cloud` — the wildcard would let any third-party Convex deployment burn the free-tier quota by routing transforms through this zone. If the Convex deployment is ever recreated (rare), update both this list and the curl example below.
 
@@ -211,7 +251,7 @@ The account-wide free tier has been exceeded. Behavior:
 
 Cloudflare community has documented intermittent `9524` failures on properly-allowlisted external origins ([Feb 2026 thread](https://community.cloudflare.com/t/image-transformations-cdn-cgi-image-returns-9524-for-all-external-images-on-zone/889637)). If this happens at scale:
 
-1. Verify the source allowlist includes both `modest-impala-722.convex.cloud` (prod) and `bright-swordfish-194.convex.cloud` (staging) under **Specified origins**.
+1. Verify the source allowlist under **Specified origins** includes the host in the failing source URL: `modest-impala-722.convex.cloud` or `data.community.braket.gay` (prod), `bright-swordfish-194.convex.cloud` or `data.dev.community.braket.gay` (staging).
 2. Open a Cloudflare support ticket; this is a known reliability issue.
 3. Temporary mitigation: the `onerror=redirect` param means images degrade to original URLs rather than break.
 

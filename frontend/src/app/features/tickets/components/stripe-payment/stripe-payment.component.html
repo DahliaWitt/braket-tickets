@@ -14,7 +14,7 @@
     [class.opacity-0]="isInitializing() && !isReady()"
   >
     <div
-      class="transition-smooth relative focus-within:border-secondary/50 focus-within:shadow-[0_0_15px_-5px_hsl(var(--primary)/0.3)]"
+      class="transition-smooth relative focus-within:border-secondary/50"
       [class.rounded-sm]="!checkoutMounted()"
       [class.border]="!checkoutMounted()"
       [class.border-border]="!checkoutMounted()"
@@ -59,7 +59,7 @@
         [zDisabled]="processing() || !isReady()"
         (click)="handlePayment($event)"
         zType="secondary"
-        class="transition-smooth focus-ring w-full border-none py-4 font-display text-sm tracking-[0.2em] uppercase shadow-[0_4px_20px_-5px_hsl(var(--primary)/0.4)] hover:shadow-[0_4px_25px_-5px_hsl(var(--primary)/0.6)] active:translate-y-0.5"
+        class="transition-smooth focus-ring w-full border-none py-4 font-display text-sm tracking-[0.2em] uppercase active:translate-y-0.5"
         [attr.aria-label]="
           checkoutMounted() && mockPayments()
             ? 'Complete mock payment'

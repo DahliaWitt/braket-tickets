@@ -5,8 +5,7 @@ import {
   viewChild,
   signal,
 } from '@angular/core';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {
   BraStringTemplateOutletDirective,
   type BraStringTemplateOutletContext,
@@ -25,7 +24,9 @@ import {
 })
 class TestHostComponent {
   readonly content = signal<string | TemplateRef<void>>('initial');
-  readonly context = signal<BraStringTemplateOutletContext | undefined>(undefined);
+  readonly context = signal<BraStringTemplateOutletContext | undefined>(
+    undefined,
+  );
 
   readonly customTpl = viewChild<TemplateRef<void>>('customTpl');
 }
@@ -37,7 +38,6 @@ describe('BraStringTemplateOutletDirective', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -45,33 +45,32 @@ describe('BraStringTemplateOutletDirective', () => {
   });
 
   it('should render string content', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('String: initial');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'String: initial',
+    );
   });
 
   it('should update when string content changes', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     host.content.set('updated');
-    fixture.detectChanges();
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('String: updated');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'String: updated',
+    );
   });
 
   it('should render template with context', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const tpl = host.customTpl();
     expect(tpl).toBeTruthy();
 
     host.content.set(tpl!);
-    host.context.set({ $implicit: 'template_value' });
-    fixture.detectChanges();
+    host.context.set({$implicit: 'template_value'});
     await fixture.whenStable();
 
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(
@@ -80,57 +79,65 @@ describe('BraStringTemplateOutletDirective', () => {
   });
 
   it('should switch from string to template', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('String: initial');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'String: initial',
+    );
 
     const tpl = host.customTpl();
     host.content.set(tpl!);
-    host.context.set({ $implicit: 'switched' });
-    fixture.detectChanges();
+    host.context.set({$implicit: 'switched'});
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Template: switched');
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('String:');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Template: switched',
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'String:',
+    );
   });
 
   it('should switch from template back to string', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // First set to template
     const tpl = host.customTpl();
     host.content.set(tpl!);
-    host.context.set({ $implicit: 'template_mode' });
-    fixture.detectChanges();
+    host.context.set({$implicit: 'template_mode'});
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Template: template_mode');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Template: template_mode',
+    );
 
     // Switch back to string
     host.content.set('back_to_string');
-    fixture.detectChanges();
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('String: back_to_string');
-    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Template:');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'String: back_to_string',
+    );
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'Template:',
+    );
   });
 
   it('should update template context without recreating view', async () => {
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const tpl = host.customTpl();
     host.content.set(tpl!);
-    host.context.set({ $implicit: 'first' });
-    fixture.detectChanges();
+    host.context.set({$implicit: 'first'});
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Template: first');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Template: first',
+    );
 
     // Update context value (same shape)
-    host.context.set({ $implicit: 'second' });
-    fixture.detectChanges();
+    host.context.set({$implicit: 'second'});
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Template: second');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'Template: second',
+    );
   });
 });

@@ -20,7 +20,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import type {ZardIcon} from '@ui/components/primitives/icon/icons';
 import {BraDialogPortalContainerBase} from '../dialog-core/dialog-portal-container.base';
 import type {BraDialogRef} from './dialog-ref';
-import {dialogVariants} from './dialog.variants';
+import {type BraDialogVariant, dialogVariants} from './dialog.variants';
 
 export type OnClickCallback<R> = (instance: R) => false | void | object;
 
@@ -41,6 +41,8 @@ export class BraDialogOptions<T, U> {
   zOnCancel?: OnClickCallback<T> = noopFn;
   zOnOk?: OnClickCallback<T> = noopFn;
   zTitle?: string | TemplateRef<T>;
+  /** `sheet`: bottom-anchored, full width on phones; centered from `sm` up. */
+  zVariant?: BraDialogVariant;
   zViewContainerRef?: ViewContainerRef;
   zWidth?: string;
 }
@@ -82,7 +84,8 @@ export class BraDialogOptions<T, U> {
             <h4
               data-testid="z-title"
               [id]="titleId()"
-              class="text-lg leading-none font-semibold tracking-tight"
+              class="bra-dialog-title sm:pl-0"
+              [class.px-5]="config.zClosable !== false"
             >
               {{ config.zTitle }}
             </h4>
@@ -179,11 +182,24 @@ export class BraDialogOptions<T, U> {
         opacity 150ms ease-in,
         transform 150ms ease-in;
     }
+
+    @media (width < 40rem) {
+      @starting-style {
+        :host(.dialog-sheet) {
+          transform: translateY(2rem);
+        }
+      }
+
+      :host(.dialog-sheet).dialog-leave {
+        transform: translateY(2rem);
+      }
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class]': 'classes()',
     '[style.width]': 'config.zWidth ? config.zWidth : null',
+    '[attr.data-variant]': 'config.zVariant ?? "default"',
     role: 'dialog',
     '[attr.aria-modal]': 'true',
     '[attr.aria-labelledby]': 'titleId()',
@@ -202,7 +218,10 @@ export class BraDialogComponent<D, U> extends BraDialogPortalContainerBase<
   readonly cancelTriggered = output<void>();
 
   protected readonly classes = computed(() =>
-    mergeClasses(dialogVariants(), this.config.zCustomClasses),
+    mergeClasses(
+      dialogVariants({zVariant: this.config.zVariant}),
+      this.config.zCustomClasses,
+    ),
   );
 
   dialogRef?: BraDialogRef<D>;

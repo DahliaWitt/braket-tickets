@@ -1,6 +1,7 @@
-import { inject } from '@angular/core';
-import { type CanDeactivateFn } from '@angular/router';
-import { BraAlertDialogService } from '@ui/components/composites/alert-dialog/alert-dialog.service';
+import {inject} from '@angular/core';
+import {type CanDeactivateFn} from '@angular/router';
+import {AuthService} from '@/core/services/auth.service';
+import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 
 export interface HasUnsavedChanges {
   isDirty: () => boolean;
@@ -8,11 +9,21 @@ export interface HasUnsavedChanges {
 
 /**
  * Prompts the user to confirm navigation when a component has unsaved changes.
- * Uses BraAlertDialogService to stay consistent with the app's "Pulp" theme
+ * Uses BraAlertDialogService to stay consistent with the app's theme
  * rather than the browser's native confirm() dialog.
  */
-export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) => {
-  if (!component.isDirty()) {
+export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (
+  component,
+  _route,
+  _state,
+  nextState,
+) => {
+  // A signed-out user cannot keep a protected editor open by cancelling.
+  if (
+    !component.isDirty() ||
+    (/^\/login(?:\?|$)/.test(nextState.url) &&
+      !inject(AuthService).isAuthenticated())
+  ) {
     return true;
   }
 
@@ -21,7 +32,8 @@ export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (componen
   return new Promise<boolean>((resolve) => {
     dialogService.confirm({
       zTitle: 'Unsaved Changes',
-      zDescription: 'You have unsaved changes that will be lost. Are you sure you want to leave?',
+      zDescription:
+        'You have unsaved changes that will be lost. Are you sure you want to leave?',
       zOkText: 'Discard Changes',
       zCancelText: 'Keep Editing',
       zOkDestructive: true,

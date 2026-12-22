@@ -26,26 +26,33 @@ import {mergeClasses} from '@ui/utils/merge-classes';
       stroke-linecap="round"
       stroke-linejoin="round"
       [attr.stroke-width]="zStrokeWidth()"
-      [class]="classes()"
+      [class.stroke-none]="zStrokeWidth() === 0"
       [innerHTML]="svgContent()"
     ></svg>
   `,
+  // Host display lives in the `components` layer so consumer utilities
+  // (`hidden`, `block`, `md:inline-flex`) on <z-icon> still win. The svg rule
+  // stays unlayered: the svg always fills the host, and parents size icons by
+  // targeting the host (`[&_z-icon]:size-4`), not the svg.
   styles: `
-    z-icon,
-    [z-icon] {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      line-height: 0;
-      vertical-align: middle;
-      transform-origin: center;
-      transform-box: fill-box;
+    @layer components {
+      z-icon,
+      [z-icon] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        line-height: 0;
+        vertical-align: middle;
+        transform-origin: center;
+      }
     }
 
     z-icon > svg,
     [z-icon] > svg {
       display: block;
+      width: 100%;
+      height: 100%;
       flex-shrink: 0;
       transform-origin: center;
       transform-box: fill-box;
@@ -53,8 +60,12 @@ import {mergeClasses} from '@ui/utils/merge-classes';
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
+  // Consumer classes style the host only. A static `class="..."` always lands
+  // on the host, so forwarding it to the svg as well applied it twice
+  // (doubled margins, compounded opacity, double-speed spin).
   host: {
     '[attr.aria-hidden]': '"true"',
+    '[class]': 'classes()',
   },
 })
 export class ZardIconComponent {
@@ -67,11 +78,7 @@ export class ZardIconComponent {
   readonly class = input<ClassValue>('');
 
   protected readonly classes = computed(() =>
-    mergeClasses(
-      iconVariants({zSize: this.zSize()}),
-      this.class(),
-      this.zStrokeWidth() === 0 ? 'stroke-none' : '',
-    ),
+    mergeClasses(iconVariants({zSize: this.zSize()}), this.class()),
   );
 
   protected readonly icon = computed(() => {

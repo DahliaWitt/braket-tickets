@@ -16,7 +16,7 @@ describe('BraCommunityAvatarComponent', () => {
     TestBed.configureTestingModule({imports: [TestHostComponent]});
     TestBed.overrideComponent(TestHostComponent, {set: {template}});
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(BraCommunityAvatarHarness);
     return {fixture, harness};
@@ -37,24 +37,24 @@ describe('BraCommunityAvatarComponent', () => {
     expect(await harness.getImageAlt()).toBe('Braket logo');
   });
 
-  it('should show fallback when logoUrl is null', async () => {
+  it('uppercases the full accented initial when logoUrl is null', async () => {
     const {harness} = await setup(
-      `<bra-community-avatar name="Test" [logoUrl]="null" />`,
+      `<bra-community-avatar name="e\u0301lan" [logoUrl]="null" />`,
     );
     expect(await harness.hasImage()).toBe(false);
-    expect(await harness.getInitialText()).toBe('T');
+    expect(await harness.getInitialText()).toBe('E\u0301');
   });
 
-  it('should show fallback when image loading fails', async () => {
+  it('shows the full leading emoji when image loading fails', async () => {
     const {fixture, harness} = await setup(
-      `<bra-community-avatar name="Braket" logoUrl="https://example.com/missing.png" />`,
+      `<bra-community-avatar name="🏳️‍🌈 Night" logoUrl="https://example.com/missing.png" />`,
     );
 
     await harness.triggerImageError();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.hasImage()).toBe(false);
-    expect(await harness.getInitialText()).toBe('B');
+    expect(await harness.getInitialText()).toBe('🏳️‍🌈');
   });
 
   it('should expose size via data attribute', async () => {

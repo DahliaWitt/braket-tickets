@@ -8,11 +8,13 @@ import {
 import type {Page} from '@playwright/test';
 import {api} from '@convex/_generated/api';
 import {Id} from '@convex/_generated/dataModel';
+import {openEventEditor} from '../helpers/event-editor';
 import {EventManagementHarness} from '../../src/app/features/admin/pages/event-management/event-management.harness';
 import {EventEditorHarness} from '../../src/app/features/admin/pages/event-editor/event-editor.component.harness';
 import {CheckInComponentHarness} from '../../src/app/features/admin/pages/check-in/check-in.component.harness';
 import {ZardSelectComponentHarness} from '../../src/app/ui/components/primitives/select/select.component.harness';
 import {BraToastHarness} from '../../src/app/ui/components/composites/toast/toast.component.harness';
+import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 
 async function setupOrgWithAdmin(
   convexHelper: ConvexHelper,
@@ -42,48 +44,15 @@ async function ensureManagementDataLoaded(
   eventId: string,
   opts: {navigate?: boolean} = {},
 ): Promise<void> {
-  const maxAttempts = 3;
-  const manageUrl = `/community-admin/events/${eventId}/manage`;
-  const manageUrlPattern = new RegExp(
-    `/community-admin/events/${eventId}/manage`,
-  );
-  const managementErrorAlert = adminPage
-    .getByRole('alert')
-    .filter({hasText: /Failed to load event management data/i})
-    .first();
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    if (attempt === 1) {
-      if (opts.navigate) {
-        await adminPage.goto(manageUrl);
-      }
-    } else {
-      // TODO: Remove reload — wait for reactive Convex update instead
-      await adminPage.reload();
-    }
-
-    await expect(adminPage).toHaveURL(manageUrlPattern);
-
-    const hasLoadError = await managementErrorAlert
-      .waitFor({state: 'visible', timeout: 5000})
-      .then(() => true)
-      .catch(() => false);
-    if (!hasLoadError) {
-      await expect(adminPage.locator('h1')).toBeVisible({timeout: 10000});
-      return;
-    }
-
-    await adminPage.keyboard.press('Escape');
-    await expect(adminPage.locator('[role="alert"]'))
-      .not.toBeVisible({timeout: 3000})
-      .catch(() => {
-        /* best-effort dismiss */
-      });
+  if (opts.navigate) {
+    await adminPage.goto(`/community-admin/events/${eventId}/manage`);
   }
-
-  throw new Error(
-    `Failed to load event management data after ${maxAttempts} attempts for event ${eventId}`,
+  await expect(adminPage).toHaveURL(
+    new RegExp(`/community-admin/events/${eventId}/manage`),
   );
+  // The event title <h1> renders only once the management summary has loaded;
+  // the skeleton and load-error states render instead of it.
+  await expect(adminPage.locator('h1')).toBeVisible({timeout: 15000});
 }
 
 type GuestDownloadProbeEvent =
@@ -256,7 +225,7 @@ test.describe('Comprehensive Admin Event Management', () => {
       const eventLocation = 'E2E Test Venue';
       const regularPrice = 25;
       const totalTickets = 150;
-      const supporterPrice = 60;
+      const supporterMinPrice = 60;
       const maxTicketsPerUser = 4;
       // Navigate to community-admin to set the community context first.
       // The event editor auto-scopes the community from CommunityContextService,
@@ -275,25 +244,37 @@ test.describe('Comprehensive Admin Event Management', () => {
       await expect(adminPage).toHaveURL(/\/community-admin\/events\/new/);
       // Wait for the form to be ready before filling fields
       await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.getByText(orgName, {exact: true})).toBeVisible({
-        timeout: 15000,
-      });
 
       // Fill in basic event details via EventEditorHarness
       const editorEnv = createEnvironment(adminPage);
       const editorHarness = await editorEnv.getHarness(EventEditorHarness);
+      // The scoped community shows in the "who can buy" section header.
+      await expect
+        .poll(() => editorHarness.getHeaderCommunityName(), {timeout: 15000})
+        .toBe(orgName);
       await editorHarness.setTitle(eventTitle);
       await editorHarness.setLocation(eventLocation);
-      await editorHarness.setPrice(regularPrice.toString());
       await editorHarness.setTotalTickets(totalTickets.toString());
-      // supporterDefaultPrice has no harness method — fill directly
-      await adminPage.fill('#supporterDefaultPrice', supporterPrice.toString());
       await editorHarness.setMaxTicketsPerUser(maxTicketsPerUser.toString());
 
-      // Select date using date picker
-      await adminPage
-        .getByRole('button', {name: /Pick a date|Choose date/})
-        .click();
+      // Start from the classic preset (regular + supporter + community), then
+      // set each tier's amounts. The tiers are untouched at this point, so the
+      // preset applies without a confirm dialog.
+      const tiersEditor = await editorHarness.getTicketTiersEditor();
+      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
+      await expect
+        .poll(() => tiersEditor.getTierNames(), {timeout: 5000})
+        .toEqual(CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name));
+      const [regularTier, supporterTier, communityTier] =
+        await tiersEditor.getTiers();
+      await regularTier.setPrice(regularPrice.toString());
+      await supporterTier.setMinPrice(supporterMinPrice.toString());
+      await communityTier.setMinPrice('20');
+      await communityTier.setMaxPrice('100');
+
+      // Select date using date picker (the harness reopens the details section,
+      // which closed when the tickets section opened)
+      await (await editorHarness.getStartDatePicker()).open();
       await expect(adminPage.locator('bra-calendar')).toBeVisible({
         timeout: 5000,
       });
@@ -320,19 +301,6 @@ test.describe('Comprehensive Admin Event Management', () => {
       await adminPage
         .getByRole('button', {name: dateName, exact: false})
         .click();
-
-      // Enable sliding scale
-      const slidingScaleCheckbox = adminPage.locator('#slidingScaleEnabled');
-      if (await slidingScaleCheckbox.isVisible()) {
-        await slidingScaleCheckbox.check();
-      } else {
-        await adminPage.getByLabel('Enable Sliding Scale').click();
-      }
-
-      // Fill sliding scale values
-      await expect(adminPage.locator('#slidingScaleMin')).toBeVisible();
-      await adminPage.fill('#slidingScaleMin', '20');
-      await adminPage.fill('#slidingScaleMax', '100');
 
       // Save as draft. Under heavy load the create mutation can fail once with a
       // transient server error, so retry the submit/redirect sequence before failing.
@@ -411,7 +379,7 @@ test.describe('Comprehensive Admin Event Management', () => {
       ).toContainText('published');
     });
 
-    test('check-in attendees and guests from management page', async ({
+    test('check in a guest from the scanner page', async ({
       adminPage,
       convexHelper,
     }) => {
@@ -437,41 +405,6 @@ test.describe('Comprehensive Admin Event Management', () => {
           organizerId: orgId as Id<'organizers'>,
         },
       );
-
-      // Seed ticket holders
-      const buyer1Email = `buyer1-${Date.now()}@test.com`;
-      const buyer1Id = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: buyer1Email,
-          name: 'Test Buyer One',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyer1Id as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'regular',
-        trustSource: 'open_access',
-      });
-
-      const buyer2Email = `buyer2-${Date.now()}@test.com`;
-      const buyer2Id = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: buyer2Email,
-          name: 'Test Buyer Two',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: buyer2Id as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'supporter',
-        trustSource: 'open_access',
-      });
 
       // Seed guests
       await convexHelper.mutation(api.testing.guests.seedGuest, {
@@ -502,28 +435,6 @@ test.describe('Comprehensive Admin Event Management', () => {
         }),
       ).toBeAttached({timeout: 10000});
       await checkInHarness.selectEventByLabel(eventTitle);
-
-      // Verify tickets appear — longer timeout: Convex data loads after event selection
-      // .first() retained: responsive layout renders separate desktop/mobile DOM trees
-      await expect(adminPage.getByText('Test Buyer One').first()).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(adminPage.getByText('Test Buyer Two').first()).toBeVisible();
-
-      // Check in first buyer's ticket — scoped to the buyer-entry row for Test Buyer One
-      const buyerOneRow = adminPage
-        .locator('[data-testid="buyer-entry"]')
-        .filter({hasText: 'Test Buyer One'});
-      const checkInButton = buyerOneRow.getByRole('button', {
-        name: /Check.in/i,
-      });
-      await expect(checkInButton).toBeVisible({timeout: 10000});
-      await checkInButton.click();
-
-      // Verify success: after check-in, the ticket card shows "Verified" badge
-      await expect(adminPage.getByText('Verified').first()).toBeVisible({
-        timeout: 10000,
-      });
 
       // Switch to Guestlist tab via native Playwright click (CDK tab.click() unreliable in zoneless)
       await adminPage.getByRole('tab', {name: /Guestlist/i}).click();
@@ -641,13 +552,12 @@ test.describe('Comprehensive Admin Event Management', () => {
         },
       );
 
-      // Navigate to edit page
-      await adminPage.goto(`/admin/events/${eventId}/edit`);
-      // Wait for loading state to complete and form to be visible
-      await expect(adminPage.locator('#title')).toBeVisible({timeout: 15000});
-      await expect(adminPage.locator('#title')).toHaveValue(originalTitle, {
-        timeout: 10000,
-      });
+      // Navigate to edit page and wait for the saved event to load
+      const editHarness = await openEventEditor(
+        adminPage,
+        eventId,
+        originalTitle,
+      );
 
       // Modify event details via EventEditorHarness
       const updatedTitle = `${originalTitle} [UPDATED]`;
@@ -655,14 +565,15 @@ test.describe('Comprehensive Admin Event Management', () => {
       const updatedPrice = 35;
       const updatedMaxTickets = 6;
 
-      const editEnv = createEnvironment(adminPage);
-      const editHarness = await editEnv.getHarness(EventEditorHarness);
       await editHarness.setTitle(updatedTitle);
       await editHarness.setLocation(updatedLocation);
-      await editHarness.setPrice(updatedPrice.toString());
+      const regularTier = await (
+        await editHarness.getTicketTiersEditor()
+      ).getTier(0);
+      await regularTier.setPrice(updatedPrice.toString());
       await editHarness.setMaxTicketsPerUser(updatedMaxTickets.toString());
 
-      // Save changes (in edit mode, save stays on the edit page and reloads the event)
+      // Save changes (in edit mode, save stays on the edit page)
       const saveDraftBtn = adminPage.locator('[data-testid="save-draft-btn"]');
       await expect(saveDraftBtn).toBeEnabled();
       await saveDraftBtn.click();
@@ -672,15 +583,80 @@ test.describe('Comprehensive Admin Event Management', () => {
         {timeout: 15000},
       );
 
-      // Verify all fields show updated values
-      await expect(adminPage.locator('#title')).toHaveValue(updatedTitle);
-      await expect(adminPage.locator('#location')).toHaveValue(updatedLocation);
-      await expect(adminPage.locator('#price')).toHaveValue(
-        updatedPrice.toString(),
+      // Open the event again so the checks read what was stored, not the
+      // form just edited. openEventEditor waits for the updated title.
+      const reopened = await openEventEditor(adminPage, eventId, updatedTitle);
+      await expect
+        .poll(() => reopened.getLocation(), {timeout: 10000})
+        .toBe(updatedLocation);
+      await expect
+        .poll(
+          async () =>
+            (
+              await (await reopened.getTicketTiersEditor()).getTier(0)
+            ).getPrice(),
+          {timeout: 10000},
+        )
+        .toBe(updatedPrice.toString());
+      await expect
+        .poll(() => reopened.getMaxTicketsPerUser(), {timeout: 10000})
+        .toBe(updatedMaxTickets.toString());
+    });
+
+    test('phone buyer view sheet opens the tapped tier in the editor', async ({
+      adminPage,
+      convexHelper,
+    }) => {
+      const eventTitle = uniqueName('Buyer Sheet Event');
+      const organizerId = await convexHelper.mutation(
+        api.testing.communities.seedOrganizer,
+        {name: uniqueName('Buyer Sheet Org')},
       );
-      await expect(adminPage.locator('#maxTicketsPerUser')).toHaveValue(
-        updatedMaxTickets.toString(),
+      const eventId = await convexHelper.mutation(
+        api.testing.events.seedEvent,
+        {
+          title: eventTitle,
+          date: '2030-07-15',
+          totalTickets: 100,
+          status: 'draft',
+          organizerId,
+          ticketTiers: [
+            {
+              id: 'tier_e2e_sheet_early',
+              name: 'Early Bird',
+              pricing: {kind: 'fixed', priceCents: 1200},
+            },
+            {
+              id: 'tier_e2e_sheet_door',
+              name: 'Door',
+              pricing: {kind: 'fixed', priceCents: 1800},
+            },
+          ],
+        },
       );
+
+      // Below the lg breakpoint the buyer view lives in a sheet.
+      await adminPage.setViewportSize({width: 390, height: 844});
+      const editor = await openEventEditor(adminPage, eventId, eventTitle);
+
+      const sheet = await editor.openBuyerViewSheet();
+      // The card uppercases names with CSS, so compare without regard to case.
+      await expect
+        .poll(async () =>
+          (await sheet.getTierNames()).map((name) => name.toLowerCase()),
+        )
+        .toEqual(['early bird', 'door']);
+
+      await sheet.clickTier('Door');
+
+      await editor.waitForBuyerViewSheetGone();
+      await expect.poll(() => editor.getOpenSection()).toBe('tickets');
+      const tiers = await editor.getTicketTiersEditor();
+      await expect.poll(() => tiers.getOpenTierIndex()).toBe(1);
+      // Focus lands on the tapped tier's row, not back on "[ see buyer view ]".
+      await expect
+        .poll(() => editor.getFocusedTierKey(), {timeout: 10000})
+        .toBe('tier_e2e_sheet_door');
     });
 
     test('guest management: add, send invite, and remove guests', async ({
@@ -803,31 +779,6 @@ test.describe('Comprehensive Admin Event Management', () => {
       const guestCount = adminPage.locator('[data-testid="guest-count"]');
       await expect(guestCount).toContainText('3 records', {timeout: 5000});
 
-      // Send guest ticket/invite
-      const firstGuestRow = adminPage
-        .locator(guestRowSelector)
-        .filter({hasText: 'Guest One'})
-        .first();
-
-      const sendButton = firstGuestRow.locator(
-        '[data-testid="send-guest-ticket"]',
-      );
-      await expect(sendButton).toBeVisible();
-      await sendButton.click();
-
-      // Wait for the send action to complete. In local E2E without SMTP, the action
-      // will either succeed quickly or error quickly. Either way the button text returns
-      // from "Sending..." to "Send" or "Resend". Also check aria-busy going false.
-      await expect(sendButton).not.toHaveAttribute('aria-busy', 'true', {
-        timeout: 15000,
-      });
-
-      // Dismiss any toast (success or error) that may overlay subsequent buttons
-      await adminPage.keyboard.press('Escape');
-      const env = createEnvironment(adminPage);
-      const toastHarness = await env.getHarness(BraToastHarness);
-      await toastHarness.waitForToastHidden();
-
       // Remove a guest
       const thirdGuestRow = adminPage
         .locator(guestRowSelector)
@@ -937,104 +888,6 @@ test.describe('Comprehensive Admin Event Management', () => {
             }),
           ]),
         );
-    });
-
-    test('event status transitions: draft -> published -> ended', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      // Extended timeout: create draft + publish + navigate to manage + end sales + verify
-      test.setTimeout(60_000);
-      const suffix = Date.now();
-      const {orgId} = await setupOrgWithAdmin(
-        convexHelper,
-        suffix,
-        'Status Transition Org',
-      );
-
-      // Create draft event
-      const eventTitle = uniqueName('Status Transition Event');
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-10-01',
-          price: 2000,
-          totalTickets: 100,
-          status: 'draft',
-          organizerId: orgId as Id<'organizers'>,
-        },
-      );
-
-      // Verify draft status in admin list
-      await adminPage.goto(`/community-admin/events?community=${orgId}`);
-      // Wait for the events list to render before looking for the row
-      await expect(
-        adminPage.locator('[data-testid="event-entry"]').first(),
-      ).toBeVisible({
-        timeout: 10000,
-      });
-      // Both desktop <tr> and mobile <z-card> share data-testid="event-entry"
-      const eventRow = adminPage
-        .locator('[data-testid="event-entry"]:visible')
-        .filter({hasText: eventTitle})
-        .first();
-      await expect(eventRow).toBeVisible({timeout: 10000});
-      await expect(
-        eventRow.locator('[data-testid="event-status"]').first(),
-      ).toContainText('draft');
-
-      // Publish the event
-      await eventRow.getByRole('link', {name: 'EDIT'}).click();
-
-      const publishBtn = adminPage.locator('[data-testid="publish-save-btn"]');
-      await expect(publishBtn).toBeEnabled({timeout: 10000});
-      await publishBtn.click();
-      // Confirm the publish dialog
-      await expect(
-        adminPage.locator('[data-testid="publish-dialog"]'),
-      ).toBeVisible({
-        timeout: 5000,
-      });
-      await adminPage.locator('[data-testid="publish-dialog-confirm"]').click();
-
-      // Wait for publish to complete - button text changes to "[ save changes ]" indicating success
-      await expect(publishBtn).toHaveText(/\[ save changes \]/i, {
-        timeout: 15000,
-      });
-
-      // Navigate to management page and end ticket sales
-      await ensureManagementDataLoaded(adminPage, eventId, {navigate: true});
-
-      // Initially should be Active
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
-      await expect(
-        adminPage.locator('span').filter({hasText: 'Active'}).first(),
-      ).toBeVisible();
-
-      // End sales
-      await updateTicketSalesStatusWithRetry(
-        adminPage,
-        eventId,
-        'End Sales',
-        'Ended',
-      );
-
-      // Verify ended status persists via Convex subscription (longer timeout instead of reload)
-      // .first() retained: desktop + mobile layouts both render the status badge simultaneously.
-      await expect(
-        adminPage.locator('span').filter({hasText: 'Ended'}).first(),
-      ).toBeVisible({
-        timeout: 20000,
-      });
-
-      // Verify Resume and Pause buttons are not shown (sales ended is final)
-      await expect(
-        adminPage.getByRole('button', {name: 'Resume Sales'}),
-      ).not.toBeVisible();
-      await expect(
-        adminPage.getByRole('button', {name: 'Pause Sales'}),
-      ).not.toBeVisible();
     });
   });
 });

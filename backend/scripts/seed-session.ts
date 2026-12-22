@@ -1,3 +1,6 @@
+import {CONVEX_CUSTOM_DOMAINS} from '../../shared/convex-custom-domains.ts';
+import {getDeploymentKeyIdentity} from './deploy-key.ts';
+
 export const DEV_SEED_ENV_VARS = [
   'DEV_SEED',
   'DEV_SEED_TOKEN',
@@ -119,7 +122,12 @@ export function getConvexCloudDeploymentName(convexUrl: string): string | null {
       return null;
     }
 
-    const match = /^([a-z0-9-]+)\.convex\.cloud$/u.exec(url.hostname);
+    const {staging} = CONVEX_CUSTOM_DOMAINS;
+    const hostname =
+      url.hostname === staging.apiHostname
+        ? staging.defaultApiHostname
+        : url.hostname;
+    const match = /^([a-z0-9-]+)\.convex\.cloud$/u.exec(hostname);
     return match?.[1] ?? null;
   } catch {
     return null;
@@ -133,37 +141,6 @@ type ResolveSeedEnvTargetOptions = {
   deployKey?: string;
   allowedRemoteDeployments: readonly string[];
 };
-
-type DeploymentKeyIdentity = {
-  type: 'dev' | 'prod' | 'preview';
-  deployment: string;
-};
-
-/**
- * Parse the current Convex deployment-scoped key format without retaining or
- * returning the secret token: `<type>:<deployment-name>|<token>`.
- *
- * Project keys select a deployment dynamically, while legacy and malformed
- * keys do not give this script enough trustworthy identity information. All
- * of those shapes intentionally return null and are rejected by the caller.
- */
-function getDeploymentKeyIdentity(
-  deployKey: string | undefined,
-): DeploymentKeyIdentity | null {
-  if (!deployKey) {
-    return null;
-  }
-
-  const match = /^(dev|prod|preview):([a-z0-9-]+)\|[^|\s]+$/u.exec(deployKey);
-  if (!match) {
-    return null;
-  }
-
-  return {
-    type: match[1] as DeploymentKeyIdentity['type'],
-    deployment: match[2]!,
-  };
-}
 
 /**
  * Build the only target shapes accepted by Convex env mutation helpers.

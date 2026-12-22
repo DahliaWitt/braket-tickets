@@ -97,6 +97,8 @@ The repo does not include a dedicated checked-in counter rebuild task. If `event
 
 ## Fix a roster mismatch
 
+Clear **Filter attendees** before comparing the Tickets and Guestlist counts. Both counts reflect the filter. On the scanner and event management pages, press Tab to focus the selected tab. Left and Right Arrow switch sections. Home and End select the first and last sections.
+
 The current roster and analytics entrypoints are:
 
 - `events/analytics.getEventCheckInSummary`
@@ -193,6 +195,8 @@ The admin event management page loads three per-surface Convex actions, each del
 - `events/management.getManagementResale` (action) — resale listings, resale metrics, notification subscribers
 
 Guests are served separately by `guests.listByEvent` (reactive query).
+
+A signed-in user without manage access on the event gets `FORBIDDEN` from each action. The access check runs before the audit write (`runGatedManagementAction` in `backend/convex/events/_impl/management_handlers.ts`), so a refused call writes no audit log. The page calls each action once, without retrying (`isNonRetryableReadError` in `frontend/src/app/utils/async-control.ts` reads the error code), and shows "you don't have access to manage this event". Expect one `FORBIDDEN` per surface per visit in Sentry, not five.
 
 Each surface fails closed when its own dataset would otherwise be truncated and produce incorrect totals. The current hard caps are:
 

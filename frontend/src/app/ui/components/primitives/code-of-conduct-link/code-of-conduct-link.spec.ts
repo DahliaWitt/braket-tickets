@@ -29,7 +29,7 @@ describe('BraCodeOfConductLinkComponent', () => {
     });
     TestBed.overrideComponent(TestHostComponent, {set: {template}});
     const fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(BraCodeOfConductLinkHarness);
     return {fixture, harness};
@@ -75,7 +75,7 @@ describe('BraCodeOfConductLinkComponent', () => {
     });
     const fixture = TestBed.createComponent(TestHostComponent);
     fixture.componentInstance.cocText = multiline;
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const harness = await loader.getHarness(BraCodeOfConductLinkHarness);
 

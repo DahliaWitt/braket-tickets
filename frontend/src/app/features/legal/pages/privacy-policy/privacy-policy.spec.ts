@@ -1,6 +1,5 @@
 import '../../../../../test-setup';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {describe, expect, it} from 'vitest';
 
@@ -11,7 +10,6 @@ describe('PrivacyPolicyComponent', () => {
   it('exposes the wide notice table as a contained keyboard-focusable region', async () => {
     await TestBed.configureTestingModule({
       imports: [PrivacyPolicyComponent],
-      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(PrivacyPolicyComponent);

@@ -4,21 +4,24 @@ import {
   ChangeDetectionStrategy,
   computed,
   effect,
+  ElementRef,
   inject,
   Injector,
   input,
+  linkedSignal,
   signal,
+  type TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
 import {toSignal} from '@angular/core/rxjs-interop';
-import {CdkTrapFocus} from '@angular/cdk/a11y';
 import {DatePipe} from '@angular/common';
 import {ActivatedRoute, Router} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {injectConvex, injectQueries, skipToken} from 'convex-angular';
 import {
@@ -26,6 +29,9 @@ import {
   type DashboardTab,
 } from '@ui/components/composites/dashboard-shell/dashboard-shell.component';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
+import type {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
+import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {type HasUnsavedChanges} from '../../guards/unsaved-changes.guard';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -44,6 +50,7 @@ import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.componen
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/status-badge.component';
 import {logger} from '@/utils/logger';
+import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
 
@@ -89,9 +96,9 @@ const COMMUNITY_ADMIN_TABS: DashboardTab[] = [
   selector: 'app-community-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    CdkTrapFocus,
     DatePipe,
     DashboardShellComponent,
+    BraCommunityAvatarComponent,
     ZardButtonComponent,
     ZardIconComponent,
     ZardInputDirective,
@@ -114,6 +121,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   protected readonly ADMIN_DATE = ADMIN_DATE;
 
   private readonly auth = inject(AuthService);
+  private readonly convexAuthReady = injectConvexAuthReady();
   private readonly communitiesService = inject(CommunitiesService);
   private readonly convex = injectConvex();
   readonly communityCtx = inject(CommunityContextService);
@@ -121,6 +129,10 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly router = inject(Router);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
+  });
+  private readonly pinnedCommunity = computed(() => {
+    const params = this.queryParamMap();
+    return params.get('community') ?? params.get('organizerId');
   });
   private readonly routeParamMap = toSignal(this.route.paramMap, {
     requireSync: true,
@@ -132,27 +144,49 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     CommunityAdminSettingsComponent,
   );
   private readonly lastHandledCommunityParam = signal<string | null>(null);
+  private readonly lookupFailedSlug = signal<string | null>(null);
+  private readonly lookupError = signal(false);
+  private readonly resolvedParamId = signal<Id<'organizers'> | null>(null);
+  private resolveRequestSeq = 0;
+  readonly isResolvingCommunityParam = signal(false);
+  readonly hasLoadError = computed(
+    () => this.communityCtx.hasError() || this.lookupError(),
+  );
+
+  protected readonly showLoading = computed(
+    () =>
+      !this.hasLoadError() &&
+      (this.communityCtx.isLoading() || this.isResolvingCommunityParam()),
+  );
 
   private readonly communityQueries = injectQueries(
     () => {
       const id = this.communityCtx.selectedCommunityId();
+      const isBlocked =
+        this.isResolvingCommunityParam() ||
+        this.hasLoadError() ||
+        this.unresolvedCommunitySlug() !== null;
       const isMagicLinks = this.activeTab() === 'magic-links';
       return {
-        isMemberOf: id
-          ? {query: api.communities.admins.isMemberOf, args: {organizerId: id}}
-          : skipToken,
+        isMemberOf:
+          id && !isBlocked
+            ? {
+                query: api.communities.admins.isMemberOf,
+                args: {organizerId: id},
+              }
+            : skipToken,
         community: id
           ? {query: api.communities.public.get, args: {id}}
           : skipToken,
         links:
-          isMagicLinks && id
+          isMagicLinks && id && !isBlocked
             ? {
                 query: api.communities.invite_links.listMyLinks,
                 args: {organizerId: id},
               }
             : skipToken,
         linksPast:
-          isMagicLinks && id
+          isMagicLinks && id && !isBlocked
             ? {
                 query: api.communities.invite_links.listPastMyLinks,
                 args: {organizerId: id},
@@ -174,6 +208,13 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   );
 
   readonly isAdminOverride = computed(() => {
+    if (
+      this.isResolvingCommunityParam() ||
+      this.hasLoadError() ||
+      this.unresolvedCommunitySlug() !== null
+    ) {
+      return false;
+    }
     return (
       this.auth.userRole() === 'root_admin' &&
       this.communityQueries.results().isMemberOf === false
@@ -181,9 +222,11 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   });
 
   /** Full community document for the selected community (logo, status, etc.) */
-  readonly communityDoc = computed(
-    () => this.communityQueries.results().community ?? null,
-  );
+  readonly communityDoc = computed(() => {
+    const selectedId = this.communityCtx.selectedCommunityId();
+    const doc = this.communityQueries.results().community ?? null;
+    return doc && selectedId && doc._id === selectedId ? doc : null;
+  });
   readonly communityName = computed(
     () =>
       this.communityDoc()?.name ?? this.communityCtx.selectedCommunityName(),
@@ -193,26 +236,79 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     () => this.communityDoc()?.status ?? 'draft',
   );
   readonly tabQueryParams = computed(() => {
+    // selectedCommunityId() stays null until the admin context loads, so keep
+    // the raw URL parameter until then.
+    if (
+      !this.convexAuthReady() ||
+      this.hasLoadError() ||
+      !this.communityCtx.isLoaded()
+    ) {
+      const community = this.pinnedCommunity();
+      return community ? {community} : null;
+    }
+    const unresolved = this.unresolvedCommunitySlug();
+    if (unresolved) return {community: unresolved};
+    if (this.isResolvingCommunityParam()) {
+      const pending = this.lastHandledCommunityParam();
+      return pending ? {community: pending} : null;
+    }
     const selectedId = this.communityCtx.selectedCommunityId();
     if (!selectedId) return null;
-    const slug = this.communityDoc()?.slug ?? null;
+    const doc = this.communityDoc();
+    const slug =
+      (doc && doc._id === selectedId ? doc.slug : null) ??
+      this.communityCtx.resolvedSlugFor(selectedId);
     return {community: slug ?? selectedId};
   });
 
+  readonly unresolvedCommunitySlug = computed<string | null>(() => {
+    if (this.hasLoadError()) return null;
+    const failed = this.lookupFailedSlug();
+    if (failed !== null) return failed;
+
+    const param = this.lastHandledCommunityParam();
+    const resolvedId = this.resolvedParamId();
+    if (
+      param !== null &&
+      resolvedId !== null &&
+      this.communityCtx.isLoaded() &&
+      !this.communityCtx.communities().includes(resolvedId)
+    ) {
+      return param;
+    }
+
+    return null;
+  });
+
   constructor() {
+    // The overlay can outlive the Magic Links tab or its selected community.
+    effect((onCleanup) => {
+      if (this.createLinkContent() && this.communityCtx.selectedCommunityId()) {
+        onCleanup(() => this.createDialog?.close());
+      }
+    });
     effect(() => {
       const qp = this.queryParamMap();
       const legacyOrgId = qp.get('organizerId');
-      const communityParam = qp.get('community') ?? legacyOrgId;
+      const communityParam = this.pinnedCommunity();
 
-      if (!communityParam) {
+      // Invalidate in-flight lookups on auth loss. The next confirmation
+      // resolves only the current URL, even if the parameter stayed the same.
+      if (!this.convexAuthReady() || !communityParam) {
+        this.resolveRequestSeq += 1;
         this.lastHandledCommunityParam.set(null);
-        this.unresolvedCommunitySlug.set(null);
+        this.lookupFailedSlug.set(null);
+        this.lookupError.set(false);
+        this.resolvedParamId.set(null);
+        this.isResolvingCommunityParam.set(false);
         return;
       }
       if (untracked(() => this.lastHandledCommunityParam()) === communityParam)
         return;
       this.lastHandledCommunityParam.set(communityParam);
+      this.lookupFailedSlug.set(null);
+      this.lookupError.set(false);
+      this.resolvedParamId.set(null);
 
       if (legacyOrgId && !qp.get('community')) {
         afterNextRender(
@@ -228,7 +324,62 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         );
       }
 
+      // Skip redundant lookup + skeleton flash when the URL param already
+      // matches the active selection's unique slug (matching backend slug-first
+      // resolution). ID params always resolve through the backend so an org
+      // whose slug equals another org's ID cannot resolve inconsistently.
+      const activeId = untracked(() => this.communityCtx.selectedCommunityId());
+      const activeDoc = untracked(() => this.communityDoc());
+      const activeSlug =
+        activeId !== null
+          ? (untracked(() => this.communityCtx.resolvedSlugFor(activeId)) ??
+            (activeDoc && activeDoc._id === activeId ? activeDoc.slug : null))
+          : null;
+      if (
+        activeId !== null &&
+        activeSlug != null &&
+        communityParam === activeSlug
+      ) {
+        this.resolveRequestSeq += 1;
+        this.resolvedParamId.set(activeId);
+        this.isResolvingCommunityParam.set(false);
+        this.communityCtx.selectCommunity(activeId);
+        return;
+      }
+
       void this.loadCommunityBySlugOrId(communityParam);
+    });
+
+    // Notify the user when live revocation drops the active community while no
+    // explicit ?community= param is pinned, so fallback to another community is
+    // visible rather than silent.
+    let previousActiveId: Id<'organizers'> | null = null;
+    effect(() => {
+      const currentId = this.communityCtx.selectedCommunityId();
+      const loaded = this.communityCtx.isLoaded();
+      const communities = this.communityCtx.communities();
+      const hasParam = untracked(
+        () => this.lastHandledCommunityParam() !== null,
+      );
+      if (
+        loaded &&
+        !hasParam &&
+        previousActiveId !== null &&
+        currentId !== previousActiveId &&
+        !communities.includes(previousActiveId)
+      ) {
+        const previousName = untracked(() =>
+          this.communityCtx.resolvedNameFor(previousActiveId!),
+        );
+        toast.warning(
+          previousName
+            ? `Your admin access to ${previousName} was removed.`
+            : 'Your admin access to the previous community was removed.',
+        );
+      }
+      if (loaded) {
+        previousActiveId = currentId;
+      }
     });
   }
 
@@ -241,6 +392,52 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     }
     return 'pending';
   });
+
+  protected readonly settingsSuspended = computed(
+    () =>
+      !this.communityCtx.isLoaded() ||
+      this.isResolvingCommunityParam() ||
+      this.hasLoadError(),
+  );
+
+  // The cached session can identify a different account after a cross-tab
+  // login. Only the Convex caller and community together can reclaim a draft.
+  protected readonly settingsViews = linkedSignal<
+    string | null,
+    {userId: Id<'users'>; communityId: Id<'organizers'>}[]
+  >({
+    source: () =>
+      this.activeTab() === 'settings' ? this.auth.sessionUserId() : null,
+    computation: (sessionUserId, previous) => {
+      if (!sessionUserId || this.unresolvedCommunitySlug()) return [];
+      const current =
+        previous?.source === sessionUserId ? previous.value[0] : undefined;
+      const userId = this.communityCtx.adminUserId();
+      if (this.settingsSuspended()) {
+        if (!current) return [];
+        if (!this.communityCtx.isLoaded()) return [current];
+        return current.userId === userId &&
+          this.communityCtx.communities().includes(current.communityId)
+          ? [current]
+          : [];
+      }
+      const communityId = this.communityCtx.selectedCommunityId();
+      if (!userId || !communityId) return [];
+      return current?.userId === userId && current.communityId === communityId
+        ? [current]
+        : [{userId, communityId}];
+    },
+  });
+
+  protected retryCommunityLoad(): void {
+    if (!this.convexAuthReady()) {
+      this.auth.retryConvexAuth();
+      return;
+    }
+    if (this.communityCtx.hasError()) this.communityCtx.retry();
+    const param = this.lastHandledCommunityParam();
+    if (param && this.lookupError()) void this.loadCommunityBySlugOrId(param);
+  }
 
   isDirty(): boolean {
     return (
@@ -268,31 +465,51 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
     });
   };
 
-  readonly unresolvedCommunitySlug = signal<string | null>(null);
-
   private async loadCommunityBySlugOrId(slugOrId: string): Promise<void> {
+    const seq = ++this.resolveRequestSeq;
+    this.lookupError.set(false);
+    this.isResolvingCommunityParam.set(true);
     try {
-      const community = await this.communitiesService.getBySlugOrId(slugOrId);
-      if (!this.isLatestCommunityParam(slugOrId)) return;
+      const community =
+        await this.communitiesService.getAdminBySlugOrId(slugOrId);
+      if (seq !== this.resolveRequestSeq || !this.convexAuthReady()) return;
       if (!community) {
-        this.unresolvedCommunitySlug.set(slugOrId);
+        this.resolvedParamId.set(null);
+        this.lookupError.set(false);
+        this.lookupFailedSlug.set(slugOrId);
         return;
       }
-      this.unresolvedCommunitySlug.set(null);
+      this.lookupFailedSlug.set(null);
+      this.lookupError.set(false);
+      this.resolvedParamId.set(community._id);
       this.communityCtx.selectCommunity(community._id);
     } catch (error) {
-      if (!this.isLatestCommunityParam(slugOrId)) return;
+      if (seq !== this.resolveRequestSeq || !this.convexAuthReady()) return;
       logger.error('Failed to resolve ?community slug', error);
-      this.unresolvedCommunitySlug.set(slugOrId);
+      this.resolvedParamId.set(null);
+      this.lookupFailedSlug.set(null);
+      this.lookupError.set(true);
+    } finally {
+      if (seq === this.resolveRequestSeq) {
+        this.isResolvingCommunityParam.set(false);
+      }
     }
   }
 
-  private isLatestCommunityParam(slugOrId: string): boolean {
-    return untracked(() => this.lastHandledCommunityParam()) === slugOrId;
+  protected communityLabel(id: Id<'organizers'>): string {
+    const resolved = this.communityCtx.resolvedNameFor(id);
+    if (resolved) return resolved;
+    const doc = this.communityDoc();
+    if (doc && doc._id === id) return doc.name;
+    return id;
   }
 
   pickCommunity(id: Id<'organizers'>): void {
-    this.unresolvedCommunitySlug.set(null);
+    this.resolveRequestSeq += 1;
+    this.lookupFailedSlug.set(null);
+    this.lookupError.set(false);
+    this.resolvedParamId.set(null);
+    this.isResolvingCommunityParam.set(false);
     this.communityCtx.selectCommunity(id);
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -324,7 +541,14 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   );
 
   /** Create dialog state */
-  readonly isCreateDialogOpen = signal(false);
+  private readonly dialog = inject(BraDialogService);
+  private readonly createLinkContent =
+    viewChild<TemplateRef<unknown>>('createLinkContent');
+  private readonly createLinkButton = viewChild<
+    ZardButtonComponent,
+    ElementRef<HTMLButtonElement>
+  >('createLinkButton', {read: ElementRef});
+  private createDialog?: BraDialogRef;
   readonly isCreating = signal(false);
   readonly createFormLabel = signal('');
   readonly createFormMaxRedemptions = signal('');
@@ -332,18 +556,34 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   readonly clipboardStatus = signal<string | null>(null);
   readonly createdLinkTokens = signal<Record<string, string>>({});
 
-  openCreateDialog() {
+  openCreateDialog(): void {
+    const content = this.createLinkContent();
+    if (!content || this.createDialog) return;
+
     this.createFormLabel.set('');
     this.createFormMaxRedemptions.set('');
     this.createFormExpires.set('');
-    this.isCreateDialogOpen.set(true);
+
+    this.createDialog = this.dialog.create({
+      zTitle: 'Create Link',
+      zContent: content,
+      zCustomClasses: 'ph-no-capture sm:max-w-md',
+      zHideFooter: true,
+    });
+    this.createDialog.afterClosed$.subscribe(() => {
+      this.createDialog = undefined;
+      // The first successful creation replaces the empty-state trigger.
+      const button = this.createLinkButton()?.nativeElement;
+      if (
+        button &&
+        button.ownerDocument.activeElement === button.ownerDocument.body
+      ) {
+        button.focus();
+      }
+    });
   }
 
-  closeCreateDialog() {
-    this.isCreateDialogOpen.set(false);
-  }
-
-  async createLink() {
+  async createLink(dialogRef: BraDialogRef) {
     if (this.isCreating()) return;
     this.isCreating.set(true);
 
@@ -386,7 +626,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       );
 
       toast.success('Magic link created');
-      this.closeCreateDialog();
+      dialogRef.close();
       this.createdLinkTokens.update((tokens) => ({
         ...tokens,
         [result.linkId]: result.token,
@@ -402,7 +642,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       }
     } catch (e) {
       logger.error('Failed to create magic link', e);
-      const message = e instanceof Error ? e.message : 'Failed to create link';
+      const message = extractErrorMessage(e) || 'Failed to create link';
       toast.error(message);
     } finally {
       this.isCreating.set(false);
@@ -436,8 +676,7 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       toast.success(labels[action]);
     } catch (e) {
       logger.error(`Failed to ${action} link`, e);
-      const message =
-        e instanceof Error ? e.message : `Failed to ${action} link`;
+      const message = extractErrorMessage(e) || `Failed to ${action} link`;
       toast.error(message);
     }
   }

@@ -1,4 +1,9 @@
 import {internal} from '../../_generated/api';
+import type {TicketTierId} from '@shared/domain/ticket-tier';
+import {
+  getTicketTierListName,
+  resolveEventTicketTiers,
+} from '../../lib/events/ticket_tiers';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {requireUser} from '../../lib/auth_identity';
@@ -40,7 +45,8 @@ type TicketResult = {
   eventId: Id<'events'>;
   guestSessionId?: Id<'guest_sessions'>;
   status: Doc<'tickets'>['status'];
-  tier: 'regular' | 'notaflof' | 'supporter';
+  tier: TicketTierId;
+  tierName: string;
   checkedInAt?: number;
   checkedInBy?: Id<'users'>;
   event?: {
@@ -333,6 +339,10 @@ export async function checkIn(
           eventId: ticket.eventId,
           status: ticket.status,
           tier: ticket.tier,
+          tierName: getTicketTierListName(
+            resolveEventTicketTiers(event),
+            ticket.tier,
+          ),
           checkedInAt: ticket.checkedInAt,
           checkedInBy: ticket.checkedInBy,
           event: {
@@ -432,6 +442,10 @@ export async function checkIn(
         eventId: ticket.eventId,
         status: 'used' as const,
         tier: ticket.tier,
+        tierName: getTicketTierListName(
+          resolveEventTicketTiers(event),
+          ticket.tier,
+        ),
         checkedInAt,
         checkedInBy: userId,
         event: {

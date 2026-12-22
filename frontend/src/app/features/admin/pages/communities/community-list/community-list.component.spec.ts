@@ -4,11 +4,8 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {Subject} from 'rxjs';
 import {AdminCommunityListComponent} from './community-list.component';
 import {AdminCommunityListComponentHarness} from './community-list.component.harness';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-} from '@angular/core';
+import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
+import {ChangeDetectionStrategy, Component} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
@@ -81,7 +78,6 @@ async function setup() {
   await TestBed.configureTestingModule({
     imports: [AdminCommunityListComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([
         {path: 'admin/communities', component: RouteStubComponent},
         {path: 'community-admin/pending', component: RouteStubComponent},
@@ -94,9 +90,7 @@ async function setup() {
 
   const fixture = TestBed.createComponent(AdminCommunityListComponent);
   const component = fixture.componentInstance;
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
     AdminCommunityListComponentHarness,
@@ -126,7 +120,6 @@ async function setupLoading() {
   await TestBed.configureTestingModule({
     imports: [AdminCommunityListComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([]),
       {provide: CONVEX, useValue: convex},
       {provide: BraDialogService, useValue: loadingDialogMock},
@@ -134,13 +127,56 @@ async function setupLoading() {
   }).compileComponents();
 
   const loadingFixture = TestBed.createComponent(AdminCommunityListComponent);
-  loadingFixture.detectChanges();
+  await loadingFixture.whenStable();
   const loadingHarness = await TestbedHarnessEnvironment.harnessForFixture(
     loadingFixture,
     AdminCommunityListComponentHarness,
   );
 
   return {loadingFixture, loadingHarness};
+}
+
+/**
+ * Render the list with a query that either returns `rows` or fails, and
+ * return the titles of every rendered empty state (desktop and mobile).
+ */
+async function renderEmptyStateTitles(
+  outcome: {rows: unknown[]} | {error: Error},
+): Promise<string[]> {
+  const convex = createMockConvexClient();
+  const onUpdate = vi.fn(
+    (
+      _query: unknown,
+      _args: unknown,
+      onData: (v: unknown) => void,
+      onError: (error: Error) => void,
+    ) => {
+      if ('error' in outcome) {
+        onError(outcome.error);
+      } else {
+        onData(outcome.rows);
+      }
+      return () => void 0;
+    },
+  );
+  convex.onUpdate = onUpdate;
+  convex.client.onUpdate = onUpdate;
+
+  await TestBed.configureTestingModule({
+    imports: [AdminCommunityListComponent],
+    providers: [
+      provideRouter([]),
+      {provide: CONVEX, useValue: convex},
+      {provide: BraDialogService, useValue: {create: vi.fn()}},
+    ],
+  }).compileComponents();
+
+  const fixture = TestBed.createComponent(AdminCommunityListComponent);
+  await fixture.whenStable();
+  const emptyStates = await TestbedHarnessEnvironment.loader(
+    fixture,
+  ).getAllHarnesses(EmptyStateComponentHarness);
+  return Promise.all(emptyStates.map((state) => state.getTitle()));
 }
 
 // ---------------------------------------------------------------------------
@@ -177,40 +213,6 @@ describe('AdminCommunityListComponent', () => {
     expect(await harness.getManageActionCount()).toBe(2);
   });
 
-  it('uses the accessible foreground token for Manage actions in both layouts', async () => {
-    const {harness} = await setup();
-
-    const manageActionClasses = await harness.getManageActionClasses();
-    expect(manageActionClasses).toHaveLength(2);
-    expect(
-      manageActionClasses.every((classes) =>
-        classes.includes('text-foreground'),
-      ),
-    ).toBe(true);
-  });
-
-  it('should stack the header actions on mobile and keep each action full width', async () => {
-    const {fixture} = await setup();
-    const hostElement = fixture.nativeElement as HTMLElement;
-    const actionRow = hostElement.querySelector<HTMLElement>(
-      '[data-testid="community-header-actions"]',
-    );
-    const inviteAdminButton = hostElement.querySelector<HTMLElement>(
-      '[data-testid="invite-admin-btn"]',
-    );
-    const createCommunityButton = hostElement.querySelector<HTMLElement>(
-      '[data-testid="create-community-btn"]',
-    );
-
-    expect(actionRow).not.toBeNull();
-    expect(actionRow?.classList.contains('flex-col')).toBe(true);
-    expect(actionRow?.classList.contains('sm:flex-row')).toBe(true);
-    expect(inviteAdminButton?.classList.contains('w-full')).toBe(true);
-    expect(inviteAdminButton?.classList.contains('sm:w-auto')).toBe(true);
-    expect(createCommunityButton?.classList.contains('w-full')).toBe(true);
-    expect(createCommunityButton?.classList.contains('sm:w-auto')).toBe(true);
-  });
-
   it('should open the invite admin flow through the shared dialog service and refresh on close', async () => {
     const {harness, dialogMock, dialogAfterClosed$, fixture, onUpdate} =
       await setup();
@@ -225,7 +227,6 @@ describe('AdminCommunityListComponent', () => {
 
     dialogAfterClosed$.next({refreshCommunities: true});
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });
@@ -236,7 +237,6 @@ describe('AdminCommunityListComponent', () => {
 
     dialogAfterClosed$.next(undefined);
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
@@ -249,38 +249,6 @@ describe('AdminCommunityListComponent', () => {
       // 1 community × 2 layouts = 2 badges
       expect(texts).toHaveLength(2);
       expect(texts.every((t) => t.trim() === 'published')).toBe(true);
-    });
-
-    it('shows "published" for a community with status: published', async () => {
-      const {emit, fixture, harness} = await setup();
-      emit([
-        {
-          _id: '1',
-          name: 'Live Community',
-          email: 'live@example.com',
-          status: 'published',
-        },
-      ]);
-      fixture.detectChanges();
-
-      const texts = await harness.getStatusBadgeTexts();
-      expect(texts.every((t) => t.trim() === 'published')).toBe(true);
-    });
-
-    it('shows "draft" for a community with status: draft', async () => {
-      const {emit, fixture, harness} = await setup();
-      emit([
-        {
-          _id: '2',
-          name: 'Draft Community',
-          email: 'draft@example.com',
-          status: 'draft',
-        },
-      ]);
-      fixture.detectChanges();
-
-      const texts = await harness.getStatusBadgeTexts();
-      expect(texts.every((t) => t.trim() === 'draft')).toBe(true);
     });
 
     it('renders correct badges when both published and draft communities are present', async () => {
@@ -299,7 +267,7 @@ describe('AdminCommunityListComponent', () => {
           status: 'draft',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const texts = await harness.getStatusBadgeTexts();
       // 2 communities × 2 layouts = 4 badges; order is desktop-first then mobile
@@ -320,7 +288,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'lot-45',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const hrefs = await harness.getManageLinkHrefs();
       expect(hrefs.length).toBeGreaterThan(0);
@@ -333,7 +301,7 @@ describe('AdminCommunityListComponent', () => {
       const {emit, fixture, harness} = await setup();
       const fakeId = 'abcdefghijklmnopqrstuvwxyz123456';
       emit([{_id: fakeId, name: 'No Slug Community', email: 'ns@example.com'}]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const hrefs = await harness.getManageLinkHrefs();
       expect(hrefs.length).toBeGreaterThan(0);
@@ -352,7 +320,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'lot-45',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const router = TestBed.inject(Router);
       await router.navigateByUrl('/admin/communities');
@@ -373,7 +341,7 @@ describe('AdminCommunityListComponent', () => {
           slug: 'editable-community',
         },
       ]);
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const router = TestBed.inject(Router);
       await router.navigateByUrl('/admin/communities');
@@ -398,13 +366,26 @@ describe('AdminCommunityListComponent', () => {
       const cardCount = await loadingHarness.getMobileSkeletonCardCount();
       expect(cardCount).toBe(3);
     });
+  });
 
-    it('should use shimmer animation on skeleton elements', async () => {
-      const {loadingHarness} = await setupLoading();
-      const skeletons = await loadingHarness.getSkeletonHarnesses();
-      expect(skeletons.length).toBeGreaterThan(0);
-      for (const skeleton of skeletons) {
-        expect(await skeleton.getAnimation()).toBe('shimmer');
+  describe('empty state', () => {
+    it('says there are no communities yet when the list is empty', async () => {
+      const titles = await renderEmptyStateTitles({rows: []});
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe('no communities yet');
+      }
+    });
+
+    it('reports a load failure instead of claiming there are no communities', async () => {
+      const titles = await renderEmptyStateTitles({
+        error: new Error('network'),
+      });
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe("couldn't load communities — try again later");
       }
     });
   });

@@ -6,6 +6,7 @@ import type {ActionCtx} from '../../_generated/server';
 import {logger} from '../logger';
 import {withRetry} from '../resilience';
 import type {EmailDeliverySource} from '../validators/email_delivery';
+import {resolveReplyTo} from './reply_to';
 
 /**
  * SMTP transport shared by the provider actions in email/smtp.ts and the
@@ -30,6 +31,8 @@ export type SmtpEmailPayload = {
     contentType?: string;
     cid?: string;
   }>;
+  /** Sender's Reply-To; resolved through resolveReplyTo before sending. */
+  replyTo?: string;
 };
 
 export type SmtpDeliveryMetadata = {
@@ -55,8 +58,6 @@ async function sendViaSmtp(
   const SMTP_PASS = process.env['SMTP_PASS'];
   const SMTP_FROM =
     process.env['EMAIL_FROM'] || process.env['SMTP_FROM'] || SMTP_USER;
-  const SMTP_REPLY_TO =
-    process.env['EMAIL_REPLY_TO'] || process.env['SMTP_REPLY_TO'];
 
   if (!SMTP_USER || !SMTP_PASS) {
     throw new Error(
@@ -79,7 +80,7 @@ async function sendViaSmtp(
       () =>
         transporter.sendMail({
           from: `Braket Tickets <${SMTP_FROM}>`,
-          replyTo: SMTP_REPLY_TO,
+          replyTo: resolveReplyTo(args.replyTo),
           to: args.to,
           subject: args.subject,
           html: args.html,

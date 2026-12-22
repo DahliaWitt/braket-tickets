@@ -6,21 +6,19 @@ import {LOAD_PDF_EXPORT_DEPENDENCIES} from './pdf-export-loader.token';
 import {
   completedResaleListings,
   summarizeSettlementRefunds,
-  type RefundTierStats,
 } from './settlement-export-data';
 import {
   formatUsdCents,
   generateDatedExportFilename,
 } from '../utils/export-formatting';
-import {addPdfPageNumbers, getLastAutoTableFinalY} from './pdf-export-document';
+import {
+  addPdfPageNumbers,
+  ensurePdfSpace,
+  getLastAutoTableFinalY,
+} from './pdf-export-document';
 import {formatEventDate} from '../../../utils/event-date-format';
 
 // Types for dynamic imports - jsPDF loaded only when PDF export is triggered
-
-type RevenueByTierEntry = [
-  keyof SettlementExportInput['revenueByTier'],
-  SettlementExportInput['revenueByTier'][keyof SettlementExportInput['revenueByTier']],
-];
 
 /**
  * Service for generating financial settlement reports for events.
@@ -84,7 +82,7 @@ export class SettlementExportService {
     const {
       event,
       revenue,
-      revenueByTier,
+      tierBreakdown,
       purchases,
       resaleMetrics,
       resaleListings,
@@ -132,13 +130,11 @@ export class SettlementExportService {
     const salesHeaders = [
       ['Tier', 'Quantity', 'Gross Sales', 'Net Sales (After Fees)'],
     ];
-    const salesBody = (
-      Object.entries(revenueByTier) as RevenueByTierEntry[]
-    ).map(([tier, stats]) => [
-      tier.toUpperCase(),
-      stats.quantity.toString(),
-      formatUsdCents(stats.grossCents),
-      formatUsdCents(stats.netCents),
+    const salesBody = tierBreakdown.map((tier) => [
+      tier.name.toUpperCase(),
+      tier.quantity.toString(),
+      formatUsdCents(tier.grossCents),
+      formatUsdCents(tier.netCents),
     ]);
 
     autoTable(doc, {
@@ -162,7 +158,7 @@ export class SettlementExportService {
     // --- Processing Fees Section ---
     // Fallback Y = salesTableStartY + heading height — if the sales table
     // was empty (zero sales in every tier), autoTable emits no finalY.
-    const feesY = getLastAutoTableFinalY(doc, 82) + 15;
+    const feesY = ensurePdfSpace(doc, getLastAutoTableFinalY(doc, 82) + 15, 35);
     doc.setFontSize(14);
     doc.setTextColor(BRAND_PALETTE.primary);
     doc.setFont('helvetica', 'bold');
@@ -212,8 +208,10 @@ export class SettlementExportService {
     // Add footnotes if there are lost fees or resale fees
     const hasLostFees = primaryLostCents > 0;
     const hasResaleFees = resaleLostCents > 0;
+    let lastContentY = getLastAutoTableFinalY(doc, feesY + 4);
     if (hasLostFees || hasResaleFees) {
-      let footnoteY = getLastAutoTableFinalY(doc, feesY + 4) + 4;
+      const footnoteHeight = (hasLostFees ? 4 : 0) + (hasResaleFees ? 4 : 0);
+      let footnoteY = ensurePdfSpace(doc, lastContentY + 4, footnoteHeight);
       doc.setFontSize(8);
       doc.setFont('helvetica', 'italic');
       doc.setTextColor(BRAND_PALETTE.mutedForeground);
@@ -231,15 +229,13 @@ export class SettlementExportService {
           14,
           footnoteY,
         );
+        footnoteY += 4;
       }
+      lastContentY = footnoteY;
     }
 
     // --- Summary Section ---
-    let summaryY = getLastAutoTableFinalY(doc, feesY + 4) + 15;
-
-    // Adjust for footnotes if present
-    if (hasLostFees) summaryY += 8;
-    if (hasResaleFees) summaryY += 4;
+    const summaryY = ensurePdfSpace(doc, lastContentY + 15, 40);
 
     // Net revenue (gross minus refunds) for display
     const netGrossCents = revenue.grossCents - revenue.refundedCents;
@@ -279,27 +275,18 @@ export class SettlementExportService {
       align: 'right',
     });
 
-    // Appendix notes if applicable
+    // Track where to stamp appendix page references once actual page numbers are known.
     const hasCompletedResales =
       resaleMetrics && resaleMetrics.completedResales > 0;
-    let noteY = summaryY + 30;
-    if (hasRefunds || hasCompletedResales) {
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(BRAND_PALETTE.mutedForeground);
-      if (hasRefunds) {
-        doc.text('Refund details on Page 2', 14, noteY);
-        noteY += 5;
-      }
-      if (hasCompletedResales) {
-        const resalePage = hasRefunds ? 3 : 2;
-        doc.text(`Resale details on Page ${resalePage}`, 14, noteY);
-      }
-    }
+    const summaryPage = doc.getNumberOfPages();
+    const appendixNoteStartY = summaryY + 30;
+    let refundAppendixPage: number | null = null;
+    let resaleAppendixPage: number | null = null;
 
-    // --- PAGE 2: Refund Appendix (only if there are refunds) ---
+    // --- Refund Appendix (only if there are refunds) ---
     if (hasRefunds) {
       doc.addPage();
+      refundAppendixPage = doc.getNumberOfPages();
 
       // Header
       doc.setFontSize(22);
@@ -316,7 +303,7 @@ export class SettlementExportService {
       doc.setFontSize(9);
       doc.setTextColor(BRAND_PALETTE.foreground);
       doc.text(
-        'The following refunds have been processed and are excluded from the settlement figures on Page 1.',
+        'The following refunds have been processed and are excluded from the settlement summary.',
         14,
         42,
       );
@@ -328,13 +315,11 @@ export class SettlementExportService {
       doc.text('Refunds by Tier', 14, 55);
 
       const refundHeaders = [['Tier', 'Tickets Refunded', 'Amount Refunded']];
-      const refundBody = Object.entries(refundsByTier).map(
-        ([tier, stats]: [string, RefundTierStats]) => [
-          tier.toUpperCase(),
-          stats.quantity.toString(),
-          formatUsdCents(stats.amountCents),
-        ],
-      );
+      const refundBody = refundsByTier.map((stats) => [
+        stats.tierName.toUpperCase(),
+        stats.quantity.toString(),
+        formatUsdCents(stats.amountCents),
+      ]);
 
       autoTable(doc, {
         head: refundHeaders,
@@ -354,10 +339,13 @@ export class SettlementExportService {
       });
 
       // Total Refunds Box
-      const refundSummaryY = getLastAutoTableFinalY(doc, 59) + 15;
-
-      // Increase box height if we have lost fees to show
       const boxHeight = revenue.lostProcessingFeeCents > 0 ? 32 : 20;
+      const refundSummaryY = ensurePdfSpace(
+        doc,
+        getLastAutoTableFinalY(doc, 59) + 15,
+        boxHeight,
+      );
+
       doc.setFillColor(BRAND_PALETTE.muted);
       doc.rect(120, refundSummaryY, 76, boxHeight, 'F');
 
@@ -399,6 +387,7 @@ export class SettlementExportService {
     // --- RESALE APPENDIX PAGE (only if completed resales exist) ---
     if (hasCompletedResales) {
       doc.addPage();
+      resaleAppendixPage = doc.getNumberOfPages();
 
       // Header
       doc.setFontSize(22);
@@ -447,7 +436,11 @@ export class SettlementExportService {
       // Transactions table (only completed listings with financial data)
       const completedListings = completedResaleListings(resaleListings);
       if (completedListings.length > 0) {
-        const transactionsY = getLastAutoTableFinalY(doc, 49) + 15;
+        const transactionsY = ensurePdfSpace(
+          doc,
+          getLastAutoTableFinalY(doc, 49) + 15,
+          25,
+        );
 
         doc.setFontSize(14);
         doc.setTextColor(BRAND_PALETTE.primary);
@@ -483,6 +476,21 @@ export class SettlementExportService {
             4: {halign: 'right'},
           },
         });
+      }
+    }
+
+    if (refundAppendixPage !== null || resaleAppendixPage !== null) {
+      doc.setPage(summaryPage);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'italic');
+      doc.setTextColor(BRAND_PALETTE.mutedForeground);
+      let noteY = appendixNoteStartY;
+      if (refundAppendixPage !== null) {
+        doc.text(`Refund details on Page ${refundAppendixPage}`, 14, noteY);
+        noteY += 5;
+      }
+      if (resaleAppendixPage !== null) {
+        doc.text(`Resale details on Page ${resaleAppendixPage}`, 14, noteY);
       }
     }
 

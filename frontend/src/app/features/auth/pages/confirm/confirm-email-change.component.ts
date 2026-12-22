@@ -29,7 +29,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
       class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
     >
       <z-card
-        class="animate-fade-in relative z-10 w-full max-w-md border-border shadow-2xl"
+        class="animate-fade-in relative z-10 w-full max-w-md border-border"
       >
         <div class="space-y-6 p-6 text-center">
           @switch (state()) {
@@ -55,7 +55,7 @@ type ConfirmState = 'loading' | 'pending' | 'success' | 'error';
                   routerLink="/account"
                   z-button
                   zType="default"
-                  class="w-full bg-foreground font-display tracking-wider text-background uppercase hover:bg-foreground/90"
+                  class="w-full font-display tracking-wider uppercase"
                 >
                   Go to Account Settings
                 </a>
@@ -113,6 +113,7 @@ export class ConfirmEmailChangeComponent {
   private auth = inject(AuthService);
   private readonly callbackCompleted = signal(false);
   private readonly awaitingSessionResolution = signal(false);
+  private readonly isEmailChangeCallback = signal(false);
   private readonly redirectHandled = signal(false);
   private readonly initialized = signal(false);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
@@ -174,7 +175,14 @@ export class ConfirmEmailChangeComponent {
       }
 
       if (!this.auth.isAuthenticated()) {
-        this.showMissingTokenError();
+        if (this.isEmailChangeCallback()) {
+          this.pendingDescription.set(
+            'If you confirmed your current inbox, check your new inbox for the final verification link. If you just verified your new inbox, your email has been updated and you can sign in with it.',
+          );
+          this.state.set('pending');
+        } else {
+          this.showMissingTokenError();
+        }
         this.awaitingSessionResolution.set(false);
         return;
       }
@@ -186,6 +194,23 @@ export class ConfirmEmailChangeComponent {
 
       if (user.pendingEmail) {
         this.state.set('pending');
+      } else if (this.isEmailChangeCallback()) {
+        // Better Auth 1.7 updates the email without creating a new session on
+        // cross-domain verify-email redirects when no .convex.site session
+        // cookie is present, so step 2 returns without an ott once
+        // user.onUpdate has cleared pendingEmail. Because the public
+        // `flow=email-change` query param is not proof of completion on its
+        // own (e.g. a canceled request or manually visited URL), navigate to
+        // /account without claiming success and stay in loading unless
+        // navigation fails.
+        void this.navigateToAccount().then((navigated) => {
+          if (!navigated) {
+            this.pendingDescription.set(
+              'No pending email change found. View your current email in Account Settings.',
+            );
+            this.state.set('pending');
+          }
+        });
       } else {
         this.showMissingTokenError();
       }
@@ -206,13 +231,7 @@ export class ConfirmEmailChangeComponent {
     }
 
     if (!ott) {
-      if (isEmailChangeCallback) {
-        this.pendingDescription.set(
-          'If you just confirmed the change request, check the new inbox for the final verification link.',
-        );
-        this.state.set('pending');
-        return;
-      }
+      this.isEmailChangeCallback.set(isEmailChangeCallback);
       this.awaitingSessionResolution.set(true);
       return;
     }
@@ -228,13 +247,17 @@ export class ConfirmEmailChangeComponent {
     }
   }
 
-  private async navigateToAccount(): Promise<void> {
+  private async navigateToAccount(): Promise<boolean> {
     if (untracked(() => this.redirectHandled())) {
-      return;
+      return true;
     }
 
     this.redirectHandled.set(true);
-    await this.router.navigate(['/account']);
+    try {
+      return await this.router.navigate(['/account']);
+    } catch {
+      return false;
+    }
   }
 
   private showMissingTokenError(): void {
@@ -243,13 +266,15 @@ export class ConfirmEmailChangeComponent {
   }
 
   private mapCallbackError(errorCode: string): string {
-    switch (errorCode) {
+    switch (errorCode.toLowerCase()) {
       case 'token_expired':
         return 'Email change link has expired. Please request a new one.';
       case 'invalid_token':
         return 'Invalid email change link. Please request a new one.';
       case 'unauthorized':
         return 'You must be signed in to complete this email change.';
+      case 'invalid_user':
+        return 'This link belongs to a different account. Sign in to the matching account and try again.';
       case 'user_not_found':
         return 'Unable to find the account for this email change request.';
       default:

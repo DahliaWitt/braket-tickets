@@ -1,7 +1,6 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {vi} from 'vitest';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
@@ -78,21 +77,16 @@ describe('CheckInSummaryStripComponent', () => {
   ) => {
     await TestBed.configureTestingModule({
       imports: [CheckInSummaryStripComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: CONVEX, useValue: mock},
-      ],
+      providers: [{provide: CONVEX, useValue: mock}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckInSummaryStripComponent);
     fixture.componentRef.setInput('eventId', EVENT_ID);
     fixture.componentRef.setInput('mode', mode);
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -164,10 +158,35 @@ describe('CheckInSummaryStripComponent', () => {
       {peakHourStartsAt: peakStart, peakHourCount: 47, totalCheckedIn: 80},
     );
     await setup(mock, 'post-event');
-    fixture.detectChanges();
     await fixture.whenStable();
     const harness = await getHarness(fixture);
 
     expect(await harness.getPeakHour()).toBe('8–9 PM');
+  });
+
+  it('should label a peak hour that crosses midnight with both periods', async () => {
+    const peakStart = Date.parse('2026-02-27T07:00:00.000Z'); // 11 PM in Los Angeles
+    const mock = makeMockConvex(
+      {totalActive: 100, checkedIn: 80, rate: 0.8, lastCheckInAt: null},
+      {peakHourStartsAt: peakStart, peakHourCount: 30, totalCheckedIn: 80},
+    );
+    await setup(mock, 'post-event');
+    await fixture.whenStable();
+    const harness = await getHarness(fixture);
+
+    expect(await harness.getPeakHour()).toBe('11 PM – 12 AM');
+  });
+
+  it('should label a peak hour that crosses noon with both periods', async () => {
+    const peakStart = Date.parse('2026-02-27T19:00:00.000Z'); // 11 AM in Los Angeles
+    const mock = makeMockConvex(
+      {totalActive: 100, checkedIn: 80, rate: 0.8, lastCheckInAt: null},
+      {peakHourStartsAt: peakStart, peakHourCount: 30, totalCheckedIn: 80},
+    );
+    await setup(mock, 'post-event');
+    await fixture.whenStable();
+    const harness = await getHarness(fixture);
+
+    expect(await harness.getPeakHour()).toBe('11 AM – 12 PM');
   });
 });

@@ -1,10 +1,5 @@
 import '../../../../../test-setup';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {describe, it, expect, vi} from 'vitest';
@@ -74,7 +69,6 @@ async function setup(
 ): Promise<Setup> {
   await TestBed.configureTestingModule({
     imports: [TestHostComponent],
-    providers: [provideZonelessChangeDetection()],
   }).compileComponents();
 
   const fixture = TestBed.createComponent(TestHostComponent);
@@ -84,10 +78,8 @@ async function setup(
   host.disabled.set(options.disabled ?? false);
   host.ariaLabelledby.set(options.ariaLabelledby ?? null);
 
-  fixture.detectChanges();
   await fixture.whenStable();
   // afterNextRender creates the editor; flush once more so it exists.
-  fixture.detectChanges();
   await fixture.whenStable();
 
   const component = fixture.debugElement.children[0]
@@ -103,16 +95,10 @@ async function setup(
 async function flush(
   fixture: ComponentFixture<TestHostComponent>,
 ): Promise<void> {
-  fixture.detectChanges();
   await fixture.whenStable();
 }
 
 describe('RichTextEditorComponent', () => {
-  it('creates the editor after render', async () => {
-    const {component} = await setup();
-    expect(component.getEditor()).not.toBeNull();
-  });
-
   describe('accessible name', () => {
     it('falls back to a generic aria-label when no labelledby is provided', async () => {
       const {harness} = await setup();

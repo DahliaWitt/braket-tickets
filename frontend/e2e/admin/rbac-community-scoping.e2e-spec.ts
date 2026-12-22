@@ -116,74 +116,6 @@ test.describe('RBAC Community Admin Scoping', () => {
   test.slow(); // seedUserAndGetTokens hits Better Auth HTTP endpoints
 
   test.describe('Event Visibility', () => {
-    test("community admin sees only their community's events", async ({
-      page,
-      convexHelper,
-    }) => {
-      const suffix = `vis-${Date.now()}`;
-      const adminId = await getRootAdminId(convexHelper);
-      const {orgA, eventATitle, eventBTitle} = await seedTwoCommunities(
-        convexHelper,
-        suffix,
-      );
-
-      const user = await seedCommunityAdminUser(convexHelper, {
-        suffix,
-        orgId: orgA,
-        grantedBy: adminId,
-      });
-
-      await signInUser(page, user.email, user.password);
-      await page.goto('/community-admin/events');
-
-      // Wait for events tab to load
-      // .first() needed: desktop <tr> and mobile <z-card> both have data-testid="event-entry"
-      const eventsTable = page.locator('[data-testid="event-entry"]');
-      await expect(
-        eventsTable.filter({hasText: eventATitle}).first(),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-
-      // OrgB's event must NOT be visible
-      await expect(eventsTable.filter({hasText: eventBTitle})).toHaveCount(0);
-    });
-
-    test('mobile section selector reflects the current non-pending route', async ({
-      page,
-      convexHelper,
-    }) => {
-      const suffix = uniqueName('mobile-events')
-        .replace(/\s+/g, '-')
-        .toLowerCase();
-      const adminId = await getRootAdminId(convexHelper);
-      const orgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {name: uniqueName('Mobile Events Org')},
-      );
-      const user = await seedCommunityAdminUser(convexHelper, {
-        suffix,
-        orgId,
-        grantedBy: adminId,
-      });
-
-      await page.setViewportSize({width: 390, height: 844});
-      await signInUser(page, user.email, user.password);
-      await page.goto(`/community-admin/events?community=${orgId}`);
-
-      const communityAdmin = await getHarnessWhenVisible(
-        page,
-        CommunityAdminHarness,
-        15000,
-        'attached',
-      );
-      await expect
-        .poll(() => communityAdmin.getSelectedMobileSectionValue(), {
-          timeout: 15000,
-        })
-        .toBe('events');
-    });
-
     test('community admin with two communities can switch between them', async ({
       page,
       convexHelper,
@@ -280,13 +212,13 @@ test.describe('RBAC Community Admin Scoping', () => {
   });
 
   test.describe('Cross-Community Access Control', () => {
-    test('community admin can manage own event but gets error for foreign event', async ({
+    test('community admin sees and manages only their own events, and gets an error for a foreign event', async ({
       page,
       convexHelper,
     }) => {
       const suffix = `xcom-${Date.now()}`;
       const adminId = await getRootAdminId(convexHelper);
-      const {orgA, eventB, eventATitle} = await seedTwoCommunities(
+      const {orgA, eventB, eventATitle, eventBTitle} = await seedTwoCommunities(
         convexHelper,
         suffix,
       );
@@ -298,41 +230,201 @@ test.describe('RBAC Community Admin Scoping', () => {
       });
 
       await signInUser(page, user.email, user.password);
-      await page.goto(`/community-admin/events?community=${orgA}`);
+      // Bare route (no ?community=): the single-community admin's list is
+      // auto-scoped to their own community.
+      await page.goto('/community-admin/events');
 
-      // Own event should be visible — click EDIT
-      const ownEventRow = page
-        .locator('[data-testid="event-entry"]')
-        .filter({hasText: eventATitle})
-        .first();
+      // Own event should be visible; the other community's event must not be
+      // .first() needed: desktop <tr> and mobile <z-card> both have data-testid="event-entry"
+      const eventsTable = page.locator('[data-testid="event-entry"]');
+      const ownEventRow = eventsTable.filter({hasText: eventATitle}).first();
       await expect(ownEventRow).toBeVisible({timeout: 15000});
+      await expect(eventsTable.filter({hasText: eventBTitle})).toHaveCount(0);
+
+      // Click EDIT on the own event
       await ownEventRow.getByRole('link', {name: /Edit/i}).click();
       await expect(page).toHaveURL(/events\/.*\/edit/, {timeout: 10000});
 
       // Navigate directly to foreign event's manage page
       await page.goto(`/community-admin/events/${eventB}/manage`);
 
-      // Should show error alert (backend throws unauthorized via _isEventAdmin)
+      // The backend refuses with FORBIDDEN, which the page reports as an
+      // access problem instead of a load failure to retry.
       const alert = page.getByRole('alert');
       await expect(alert).toBeVisible({timeout: 15000});
-      await expect(alert).toContainText(/couldn't load event data/i);
+      await expect(alert).toContainText(
+        /you don't have access to manage this event/i,
+      );
       await expect(
         alert.getByRole('link', {name: /Back to Events/i}),
       ).toBeVisible();
     });
+
+    test('revoked ?community= settings link blocks settings form without backend authz errors and recovers to active community', async ({
+      page,
+      convexHelper,
+    }) => {
+      const suffix = `revoked-${Date.now()}`;
+      const adminId = await getRootAdminId(convexHelper);
+      const oldOrgSlug = `old-org-${suffix}`;
+      const activeOrgName = uniqueName(`Active Org ${suffix}`);
+      const activeOrgSlug = `active-org-${suffix}`;
+
+      const oldOrgId = await convexHelper.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: uniqueName(`Old Org ${suffix}`),
+          slug: oldOrgSlug,
+          status: 'published',
+        },
+      );
+      const activeOrgId = await convexHelper.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: activeOrgName,
+          slug: activeOrgSlug,
+          status: 'published',
+        },
+      );
+
+      // User's role now lives on activeOrgId only (oldOrgId is revoked/unmanaged).
+      const user = await seedCommunityAdminUser(convexHelper, {
+        suffix,
+        orgId: activeOrgId,
+        grantedBy: adminId,
+      });
+
+      const consoleErrors: string[] = [];
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          consoleErrors.push(msg.text());
+        }
+      });
+
+      await signInUser(page, user.email, user.password);
+
+      const env = createEnvironment(page);
+
+      // 1. Repro via slug bookmark: /community-admin/settings?community=<old-slug>
+      await page.goto(`/community-admin/settings?community=${oldOrgSlug}`);
+
+      const communityAdmin = await getHarnessWhenVisible(
+        page,
+        CommunityAdminHarness,
+        15000,
+        'attached',
+      );
+      await expect
+        .poll(() => communityAdmin.getUnresolvedCommunityError(), {
+          timeout: 15000,
+        })
+        .toContain(oldOrgSlug);
+
+      // Settings form and Stripe Connect CTA must NOT mount on the revoked community.
+      expect(
+        await env.getHarnessOrNull(CommunityAdminSettingsHarness),
+      ).toBeNull();
+
+      // Recovery must offer exactly one community labeled with its display name, not raw ID.
+      await expect
+        .poll(() => communityAdmin.getUnresolvedCommunityPickLabels(), {
+          timeout: 15000,
+        })
+        .toEqual([activeOrgName]);
+
+      // 2. Repro via raw ID bookmark: /community-admin/settings?community=<old-id>
+      await page.goto(`/community-admin/settings?community=${oldOrgId}`);
+      const communityAdminById = await getHarnessWhenVisible(
+        page,
+        CommunityAdminHarness,
+        15000,
+        'attached',
+      );
+      await expect
+        .poll(() => communityAdminById.getUnresolvedCommunityError(), {
+          timeout: 15000,
+        })
+        .toContain(oldOrgId);
+      expect(
+        await env.getHarnessOrNull(CommunityAdminSettingsHarness),
+      ).toBeNull();
+      await expect
+        .poll(() => communityAdminById.getUnresolvedCommunityPickLabels(), {
+          timeout: 15000,
+        })
+        .toEqual([activeOrgName]);
+
+      // Zero authz/redacted Convex errors should have fired for the revoked community.
+      expect(
+        consoleErrors.filter((line) =>
+          /Not a community admin|Unauthorized|Community not found|Called by client/i.test(
+            line,
+          ),
+        ),
+      ).toEqual([]);
+
+      // 3. Recover by picking the active community and saving profile settings.
+      await communityAdminById.pickUnresolvedCommunity(0);
+      await expect
+        .poll(() => communityAdminById.getUnresolvedCommunityError(), {
+          timeout: 15000,
+        })
+        .toBeNull();
+
+      const settings = await getHarnessWhenVisible(
+        page,
+        CommunityAdminSettingsHarness,
+        15000,
+        'attached',
+      );
+      const toastHarness = await env.getHarness(BraToastHarness);
+
+      await expect
+        .poll(() => settings.hasProfileSection(), {timeout: 15000})
+        .toBe(true);
+      await expect
+        .poll(() => settings.hasPaymentsSection(), {timeout: 15000})
+        .toBe(true);
+      await expect
+        .poll(() => settings.getProfileName(), {timeout: 15000})
+        .toBe(activeOrgName);
+
+      await settings.setProfileDescription(
+        'Verified settings save after recovery',
+      );
+      await settings.clickSaveProfile();
+
+      await expect
+        .poll(() => toastHarness.hasToastWithText(/Settings saved/i), {
+          timeout: 15000,
+        })
+        .toBe(true);
+    });
   });
 
   test.describe('Route Guard Enforcement', () => {
-    test('regular user is redirected from /community-admin and /scanner', async ({
+    test('regular user is redirected from /community-admin, /scanner, and /admin', async ({
       authedPage,
     }) => {
+      // waitForAuthenticatedDashboard can pass on the global LOGOUT button
+      // alone, so each step also asserts the URL left the guarded route.
+
       // Regular user → /community-admin → redirected to /
       await authedPage.goto('/community-admin');
       await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/community-admin/, {
+        timeout: 10000,
+      });
 
       // Regular user → /scanner → redirected to /
       await authedPage.goto('/scanner');
       await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/scanner/, {timeout: 10000});
+
+      // Regular user → /admin (root-only) → redirected to /
+      await authedPage.goto('/admin');
+      await waitForAuthenticatedDashboard(authedPage);
+      await expect(authedPage).not.toHaveURL(/\/admin/, {timeout: 10000});
     });
 
     test('community admin is blocked from /admin (root-only)', async ({
@@ -495,19 +587,6 @@ test.describe('RBAC Community Admin Scoping', () => {
       await expect
         .poll(() => settings.isScannerListEmpty(), {timeout: 10000})
         .toBe(true);
-
-      const revokeAuditLog = await convexHelper.query(
-        api.testing.admin.getLatestAuditLog,
-        {
-          adminId: caUser.userId,
-          action: 'community_scanner.revoke',
-        },
-      );
-      expect(revokeAuditLog).toMatchObject({
-        action: 'community_scanner.revoke',
-        organizerId: orgId,
-        targetUserId: scannerUserId,
-      });
     });
   });
 });

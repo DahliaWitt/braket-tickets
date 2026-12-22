@@ -1,5 +1,9 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
+import {
+  hasVettedOnlyTier,
+  type EventTicketTier,
+} from '@shared/domain/ticket-tier';
 import type {CallerIdentity} from '../caller_identity';
 import {
   authzUserId,
@@ -7,6 +11,10 @@ import {
   organizerScope,
 } from '../authz';
 import {throwUnauthorized} from '../errors';
+import {
+  resolveEventTicketTiers,
+  type EventTicketTierSource,
+} from '../events/ticket_tiers';
 import {type AccessCtx, canWithFallback} from './permissions';
 
 export type PurchaseAccess =
@@ -110,6 +118,83 @@ export async function resolvePurchaseAccessForUser(
   }
 
   return {allowed: false};
+}
+
+/**
+ * Narrows an event purchase grant to one of the event's tiers. A tier with a
+ * `visibility` is vetted-only: on a `public` event, where the grant is
+ * `open_access`, the caller must clear the same trust ladder a private event
+ * uses, and the result names that real source. Guests are never vetted. A
+ * tier never widens its event, so any other grant comes back unchanged.
+ */
+export async function canPurchaseTicketTier(
+  ctx: AccessCtx,
+  identity: CallerIdentity,
+  event: Pick<Doc<'events'>, 'organizerId'>,
+  tier: Pick<EventTicketTier, 'visibility'> | undefined,
+  eventAccess: PurchaseAccessGranted,
+): Promise<PurchaseAccess> {
+  return canPurchaseTicketTierForUser(
+    ctx,
+    identity.type === 'user' ? identity.userId : null,
+    event,
+    tier,
+    eventAccess,
+  );
+}
+
+/**
+ * `canPurchaseTicketTier` for read-model queries that only have an optional
+ * authenticated user id. `null` is an anonymous or guest caller.
+ */
+export async function canPurchaseTicketTierForUser(
+  ctx: AccessCtx,
+  userId: Id<'users'> | null,
+  event: Pick<Doc<'events'>, 'organizerId'>,
+  tier: Pick<EventTicketTier, 'visibility'> | undefined,
+  eventAccess: PurchaseAccessGranted,
+): Promise<PurchaseAccess> {
+  if (eventAccess.source !== 'open_access' || tier?.visibility === undefined) {
+    return eventAccess;
+  }
+  if (userId === null) {
+    return {allowed: false};
+  }
+  return resolvePurchaseAccessForUser(ctx, userId, event.organizerId);
+}
+
+const VETTED_ONLY_TIER = {
+  visibility: EVENT_VISIBILITY.PUBLIC_VIEWABLE,
+} as const;
+
+/**
+ * Narrows an event purchase grant to the event's resale tickets. On a
+ * `public` event with at least one vetted-only tier, resale is for vetted
+ * buyers only, on every tier, so the tier gate runs as if each tier were
+ * vetted-only. A denied grant, a grant that is not `open_access`, or an event
+ * with no vetted-only tier comes back unchanged without a trust lookup.
+ * Resale checkout, resale alerts and the event page's resale fields all
+ * decide here.
+ */
+export async function canPurchaseResaleForUser(
+  ctx: AccessCtx,
+  userId: Id<'users'> | null,
+  event: Pick<Doc<'events'>, 'organizerId'> & EventTicketTierSource,
+  eventAccess: PurchaseAccess,
+): Promise<PurchaseAccess> {
+  if (
+    !eventAccess.allowed ||
+    !hasVettedOnlyTier(resolveEventTicketTiers(event))
+  ) {
+    return eventAccess;
+  }
+  return canPurchaseTicketTierForUser(
+    ctx,
+    userId,
+    event,
+    VETTED_ONLY_TIER,
+    eventAccess,
+  );
 }
 
 /**

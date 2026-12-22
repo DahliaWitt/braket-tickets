@@ -36,6 +36,10 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   orderStartCheckout: {kind: 'fixed window', rate: 5, period: MINUTE},
   orderSyncCheckoutSession: {kind: 'fixed window', rate: 10, period: MINUTE},
 
+  // Resale listing creation/cancellation: 20 per user per minute.
+  resaleListTicket: {kind: 'fixed window', rate: 20, period: MINUTE},
+  resaleCancelListing: {kind: 'fixed window', rate: 20, period: MINUTE},
+
   // Auth: 3 password changes per user per hour.
   changePassword: {kind: 'fixed window', rate: 3, period: HOUR},
 
@@ -74,8 +78,34 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Prevents brute-force token guessing from a single IP.
   redeemMagicLink: {kind: 'fixed window', rate: 10, period: HOUR},
 
-  // Guest session initiation: 3 per email per hour.
-  initiateGuestSession: {kind: 'fixed window', rate: 3, period: HOUR},
+  // Guest session initiation: 5 tokenless entries per email per hour. Valid
+  // token-holding re-entries bypass this limit (see initiateGuestSessionHandler);
+  // the limit bounds fresh-session minting, and a legitimate buyer bouncing
+  // between an in-app browser and their real browser can burn several
+  // entries in minutes.
+  initiateGuestSession: {kind: 'fixed window', rate: 5, period: HOUR},
+  // Courtesy "resume your checkout" email: at most 1 per email per 15 minutes,
+  // so a stranger typing an address cannot repeatedly mail its owner. Over
+  // the limit the email is skipped and checkout continues on a fresh session.
+  // The slot is spent before the send, so a failed send also uses it.
+  // Token bucket (not fixed window): fixed windows start at a random offset,
+  // so two sends could straddle a boundary minutes apart.
+  guestSessionResumeEmail: {
+    kind: 'token bucket',
+    rate: 1,
+    period: 15 * MINUTE,
+    capacity: 1,
+  },
+  // Longer-term ceiling on the same courtesy email: a burst of 6, then one
+  // per 4 hours (continuous refill), so a stranger who keeps re-creating an
+  // open hold under someone's address cannot mail them every 15 minutes
+  // around the clock.
+  guestSessionResumeEmailDaily: {
+    kind: 'token bucket',
+    rate: 6,
+    period: 24 * HOUR,
+    capacity: 6,
+  },
 
   // RBAC: community admin grant/revoke — 10 per admin per minute.
   grantCommunityAdmin: {kind: 'fixed window', rate: 10, period: MINUTE},
@@ -112,6 +142,18 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Slightly higher than list — individual slug lookups are common in
   // normal browse/link-sharing flows and hit CDN more often.
   getPublicCommunityBySlug: {
+    kind: 'token bucket',
+    rate: 60,
+    period: MINUTE,
+    capacity: 60,
+  },
+
+  // Public single-event preview (OG unfurl): 60 requests per IP per minute.
+  // At least as generous as the listing bucket — every preview traffic
+  // egresses from Cloudflare Pages Functions and shares one effective IP
+  // key, so saturation must degrade gracefully (the worker fails open to
+  // the untouched shell rather than surfacing an error to the visitor).
+  getPublicEventPreview: {
     kind: 'token bucket',
     rate: 60,
     period: MINUTE,
@@ -191,6 +233,7 @@ export const limitPublicEndpoint = internalMutation({
       v.literal('listPublicEvents'),
       v.literal('listPublicCommunity'),
       v.literal('getPublicCommunityBySlug'),
+      v.literal('getPublicEventPreview'),
       v.literal('unsubscribeEndpoint'),
     ),
     key: v.string(),

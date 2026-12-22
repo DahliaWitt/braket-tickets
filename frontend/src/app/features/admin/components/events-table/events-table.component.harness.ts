@@ -49,6 +49,20 @@ export class AdminEventsTableHarness extends ComponentHarness {
     await buttons[index]?.click();
   }
 
+  async getEditButtonCount(): Promise<number> {
+    return (await this.getEditButtons()).length;
+  }
+
+  async editButtonHasClassAtIndex(
+    index: number,
+    className: string,
+  ): Promise<boolean> {
+    const buttons = await this.getEditButtons();
+    const button = buttons[index];
+    if (!button) throw new Error(`Edit button ${index} not found`);
+    return button.hasClass(className);
+  }
+
   async getEditHrefAtIndex(index: number): Promise<string | null> {
     const buttons = await this.getEditButtons();
     return (await buttons[index]?.getAttribute('href')) ?? null;

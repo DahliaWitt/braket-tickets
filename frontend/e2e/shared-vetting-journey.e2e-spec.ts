@@ -74,25 +74,38 @@ test.describe('Shared Vetting User Journey', () => {
     // Sign in via Better Auth HTTP; the shared vetting dashboard state is the system under test
     await signInUser(page, testEmail, testPassword);
 
-    const isApprovalVisible = async (communityName: string) => {
+    const isApprovalVisible = async (
+      communityName: string,
+      expectedBadgeText: string,
+    ) => {
       const retryButton = page.getByRole('button', {name: /try again/i});
       if (await retryButton.isVisible().catch(() => false)) {
         await retryButton.click();
       }
 
-      return page
-        .getByText(new RegExp(communityName))
-        .first()
-        .isVisible()
-        .catch(() => false);
+      const cell = page
+        .locator('[data-testid="dashboard-community-cell"]')
+        .filter({hasText: communityName})
+        .first();
+      if (!(await cell.isVisible().catch(() => false))) {
+        return false;
+      }
+      const text = (await cell.textContent()) ?? '';
+      return text.includes(expectedBadgeText);
     };
 
-    // User should see both approvals: direct TRUSTED_ and shared TRUSTOR_ via TRUSTED_.
+    // User should see both approvals in the approved-communities grid (not Discover More):
+    // direct TRUSTED_ and shared TRUSTOR_ via TRUSTED_.
     await expect
-      .poll(() => isApprovalVisible(`TRUSTED_${suffix}`), {timeout: 30_000})
+      .poll(() => isApprovalVisible(`TRUSTED_${suffix}`, 'Access'), {
+        timeout: 30_000,
+      })
       .toBe(true);
     await expect
-      .poll(() => isApprovalVisible(`TRUSTOR_${suffix}`), {timeout: 30_000})
+      .poll(
+        () => isApprovalVisible(`TRUSTOR_${suffix}`, `via TRUSTED_${suffix}`),
+        {timeout: 30_000},
+      )
       .toBe(true);
   });
 });

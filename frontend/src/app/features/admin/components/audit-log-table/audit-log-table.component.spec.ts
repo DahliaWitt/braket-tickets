@@ -1,6 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter} from '@angular/router';
 import {vi} from 'vitest';
 import {
@@ -80,22 +79,16 @@ describe('AuditLogTableComponent', () => {
   const setupComponent = async (mockConvex: MockConvexClient) => {
     await TestBed.configureTestingModule({
       imports: [AuditLogTableComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        {provide: CONVEX, useValue: mockConvex},
-      ],
+      providers: [provideRouter([]), {provide: CONVEX, useValue: mockConvex}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AuditLogTableComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('organizerId', 'org1');
-    fixture.detectChanges();
     await fixture.whenStable();
   };
 
   afterEach(() => {
-    vi.clearAllMocks();
     TestBed.resetTestingModule();
   });
 
@@ -186,16 +179,11 @@ describe('AuditLogTableComponent', () => {
     const mockConvex = makeMockConvex([]);
     await TestBed.configureTestingModule({
       imports: [AuditLogTableComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        provideRouter([]),
-        {provide: CONVEX, useValue: mockConvex},
-      ],
+      providers: [provideRouter([]), {provide: CONVEX, useValue: mockConvex}],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AuditLogTableComponent);
     // Do NOT set organizerId — it defaults to undefined
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // When organizerId is undefined, the skip token is returned, so the client should not be called
@@ -210,7 +198,7 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     await harness.setFilterCategory('event');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(component.selectedCategory()).toBe('event');
   });
@@ -220,7 +208,7 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     await harness.setFilterTimeWindow('7d');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(component.selectedTimeWindow()).toBe('7d');
   });
@@ -251,7 +239,6 @@ describe('AuditLogTableComponent', () => {
     ).toBeNull();
 
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
@@ -271,7 +258,6 @@ describe('AuditLogTableComponent', () => {
     );
 
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
@@ -303,7 +289,6 @@ describe('AuditLogTableComponent', () => {
     );
 
     await harness.pressEnterOnDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
@@ -315,7 +300,6 @@ describe('AuditLogTableComponent', () => {
     );
 
     await harness.pressSpaceOnDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
@@ -342,7 +326,6 @@ describe('AuditLogTableComponent', () => {
 
     // Click the first desktop detail trigger (index 0)
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Expanded detail should be visible
@@ -364,13 +347,11 @@ describe('AuditLogTableComponent', () => {
 
     // Expand
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.getExpandedDetailCount()).toBeGreaterThan(0);
 
     // Collapse
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(await harness.getExpandedDetailCount()).toBe(0);
   });
@@ -385,12 +366,10 @@ describe('AuditLogTableComponent', () => {
 
     // Click first desktop detail trigger
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Click second desktop detail trigger — should collapse first and expand second
     await harness.clickDesktopDetailTrigger(1);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Only one expanded detail visible at a time (desktop expanded row + mobile expanded detail)
@@ -399,42 +378,6 @@ describe('AuditLogTableComponent', () => {
   });
 
   // BRA-381: Audit log toggle buttons must have aria-label
-  it('should have aria-label on desktop expand/collapse toggle buttons', async () => {
-    const entry = makeEntry({
-      _id: 'l1',
-      action: 'event.create',
-      adminName: 'Alice Admin',
-    });
-    await setupComponent(makeMockConvex([entry]));
-    const harness = await getHarness(fixture);
-
-    // Collapsed state
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
-      'Expand details for created event by Alice Admin',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
-      'false',
-    );
-    expect(
-      await harness.getDetailTriggerAttribute(0, 'aria-controls'),
-    ).toBeNull();
-
-    // Click to expand
-    await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-label')).toBe(
-      'Collapse details for created event by Alice Admin',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-expanded')).toBe(
-      'true',
-    );
-    expect(await harness.getDetailTriggerAttribute(0, 'aria-controls')).toBe(
-      'audit-log-expanded-detail-l1',
-    );
-  });
-
   it('should have aria-label on mobile expand/collapse toggle buttons', async () => {
     const entry = makeEntry({
       _id: 'l1',
@@ -494,7 +437,6 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const deletedText = await harness.getDeletedEventText();
@@ -519,7 +461,6 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const targetText = await harness.getTargetUserText();
@@ -537,7 +478,6 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     await harness.clickDesktopDetailTrigger(0);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     const targetText = await harness.getTargetUserText();

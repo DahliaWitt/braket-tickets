@@ -3,10 +3,10 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {AdminEventsTableComponent} from './events-table.component';
 import {AdminEventsTableHarness} from './events-table.component.harness';
+import {EmptyStateComponentHarness} from '@ui/components/primitives/empty-state/empty-state.component.harness';
 import {EventsService} from '@/features/admin/services/events.service';
 import {CONVEX} from 'convex-angular';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {Router} from '@angular/router';
 import {of} from 'rxjs';
 import {type FunctionReturnType} from 'convex/server';
@@ -49,7 +49,13 @@ describe('AdminEventsTableComponent', () => {
     date: '2023-01-01',
     location: 'Loc 1',
     description: 'A long event description',
-    price: 100,
+    ticketTiers: [
+      {
+        id: 'general',
+        name: 'General',
+        pricing: {kind: 'fixed', priceCents: 100},
+      },
+    ],
     totalTickets: 10,
     status: 'published',
     posterUrl: null,
@@ -94,7 +100,6 @@ describe('AdminEventsTableComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminEventsTableComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: EventsService, useValue: eventsServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
         {provide: BraAlertDialogService, useValue: alertDialogMock},
@@ -104,7 +109,7 @@ describe('AdminEventsTableComponent', () => {
 
     fixture = TestBed.createComponent(AdminEventsTableComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges(); // triggers ngOnInit
+    await fixture.whenStable(); // triggers ngOnInit
   });
 
   async function acceptLatestConfirmation(): Promise<void> {
@@ -132,7 +137,6 @@ describe('AdminEventsTableComponent', () => {
     convexClientMock.client.onUpdate.mockClear();
 
     fixture.componentRef.setInput('organizerId', organizerId);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(
@@ -169,7 +173,6 @@ describe('AdminEventsTableComponent', () => {
     );
 
     const sortedFixture = TestBed.createComponent(AdminEventsTableComponent);
-    sortedFixture.detectChanges();
     await sortedFixture.whenStable();
 
     const sortedEvents = sortedFixture.componentInstance.events();
@@ -209,7 +212,6 @@ describe('AdminEventsTableComponent', () => {
       );
 
       const badgeFixture = TestBed.createComponent(AdminEventsTableComponent);
-      badgeFixture.detectChanges();
       await badgeFixture.whenStable();
       return TestbedHarnessEnvironment.harnessForFixture(
         badgeFixture,
@@ -326,16 +328,6 @@ describe('AdminEventsTableComponent', () => {
     ]);
   });
 
-  it('should navigate to edit page', () => {
-    component.editEvent(mockEventDoc);
-    expect(routerMock.navigate).toHaveBeenCalledWith([
-      '/admin',
-      'events',
-      '1',
-      'edit',
-    ]);
-  });
-
   it('should navigate to edit page when the row action is clicked', async () => {
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -363,16 +355,6 @@ describe('AdminEventsTableComponent', () => {
 
     expect(clickEvent.defaultPrevented).toBe(false);
     expect(routerMock.navigate).not.toHaveBeenCalled();
-  });
-
-  it('should navigate to management page', () => {
-    component.manageEvent(mockEventDoc);
-    expect(routerMock.navigate).toHaveBeenCalledWith([
-      '/admin',
-      'events',
-      '1',
-      'manage',
-    ]);
   });
 
   it('should navigate to management page when the row action is clicked', async () => {
@@ -403,6 +385,28 @@ describe('AdminEventsTableComponent', () => {
       '/admin/events/1/manage',
     );
     expect(await harness.getEditHrefAtIndex(0)).toBe('/admin/events/1/edit');
+  });
+
+  // z-button's default variant adds dark:bg-primary/90, which a plain bg-info
+  // can't override, so EDIT rendered primary pink in dark mode.
+  it('keeps every edit action on the info fill in dark mode', async () => {
+    await fixture.whenStable();
+
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminEventsTableHarness,
+    );
+
+    const count = await harness.getEditButtonCount();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      expect(await harness.editButtonHasClassAtIndex(i, 'dark:bg-info')).toBe(
+        true,
+      );
+      expect(
+        await harness.editButtonHasClassAtIndex(i, 'dark:bg-primary/90'),
+      ).toBe(false);
+    }
   });
 
   it('renders the mobile manage action before event details', async () => {
@@ -576,5 +580,53 @@ describe('AdminEventsTableComponent', () => {
       }),
     );
     expect(eventsServiceMock.delete).not.toHaveBeenCalled();
+  });
+
+  describe('empty state', () => {
+    async function renderWith(
+      deliver: (
+        onData: (data: AdminEventDoc[]) => void,
+        onError: (error: Error) => void,
+      ) => void,
+    ): Promise<string[]> {
+      convexClientMock.client.onUpdate.mockReset();
+      convexClientMock.client.onUpdate.mockImplementation(
+        (
+          _query: unknown,
+          _args: unknown,
+          onData: (data: AdminEventDoc[]) => void,
+          onError: (error: Error) => void,
+        ) => {
+          deliver(onData, onError);
+          return () => void 0;
+        },
+      );
+      fixture = TestBed.createComponent(AdminEventsTableComponent);
+      await fixture.whenStable();
+      const emptyStates = await TestbedHarnessEnvironment.loader(
+        fixture,
+      ).getAllHarnesses(EmptyStateComponentHarness);
+      return Promise.all(emptyStates.map((state) => state.getTitle()));
+    }
+
+    it('invites the admin to create an event when the list is empty', async () => {
+      const titles = await renderWith((onData) => onData([]));
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe('no events yet — go make some noise');
+      }
+    });
+
+    it('reports a load failure instead of claiming there are no events', async () => {
+      const titles = await renderWith((_onData, onError) =>
+        onError(new Error('network')),
+      );
+
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) {
+        expect(title).toBe("couldn't load events — try again later");
+      }
+    });
   });
 });

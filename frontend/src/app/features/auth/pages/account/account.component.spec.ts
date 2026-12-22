@@ -6,8 +6,9 @@ import {createMockConvexClient} from '../../../../../testing/mock-types';
 import {provideRouter} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {AccountComponentHarness} from './account.component.harness';
+import {BraPasswordFieldHarness} from '@ui/components/composites/password-field/password-field.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {signal, provideZonelessChangeDetection} from '@angular/core';
+import {signal} from '@angular/core';
 import {ConvexError} from 'convex/values';
 import {type MaybeFieldTree} from '@angular/forms/signals';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
@@ -218,7 +219,6 @@ describe('AccountComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AccountComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: AuthService, useValue: mock},
         {provide: CONVEX, useValue: createMockConvexClient()},
         provideRouter([]),
@@ -227,7 +227,6 @@ describe('AccountComponent', () => {
 
     fixture = TestBed.createComponent(AccountComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -249,10 +248,6 @@ describe('AccountComponent', () => {
     authServiceMock = currentAuthMock;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('should display current email', async () => {
     const email = await harness.getCurrentEmail();
     expect(email).toContain('test@example.com');
@@ -265,10 +260,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Password Form', () => {
-    it('should have invalid form initially', () => {
-      expect(component.f().invalid()).toBe(true);
-    });
-
     it('should require all password fields', () => {
       const oldPasswordErrors = component.f.oldPassword().errors();
       const newPasswordErrors = component.f.newPassword().errors();
@@ -280,39 +271,12 @@ describe('AccountComponent', () => {
       );
     });
 
-    it('should validate minimum password length', async () => {
-      // Use harness to set password which will touch the field
-      await harness.setNewPassword('short');
-      // Submit form to trigger validation display
-      component.submitted.set(true);
-      fixture.detectChanges();
-      await fixture.whenStable();
-      // Check that the field has validation errors (minLength validator is active)
-      const errors = component.f.newPassword().errors();
-      expect(errors.length).toBeGreaterThan(0);
-      // The field should be invalid when password is too short
-      expect(component.f.newPassword().invalid()).toBe(true);
-    });
-
-    it('should validate password match', async () => {
-      component.passwordModel.set({
-        oldPassword: 'oldpass123',
-        newPassword: 'newpass123',
-        confirmPassword: 'different123',
-      });
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      expect(component.passwordsMismatch()).toBe(true);
-    });
-
     it('should accept matching passwords', async () => {
       component.passwordModel.set({
         oldPassword: 'oldpass123',
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.passwordsMismatch()).toBe(false);
@@ -325,7 +289,7 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
 
@@ -335,23 +299,7 @@ describe('AccountComponent', () => {
       ).toHaveBeenCalledWith('oldpass123', 'newpass123', 'newpass123');
     });
 
-    it('should logout after successful password update', async () => {
-      component.passwordModel.set({
-        oldPassword: 'oldpass123',
-        newPassword: 'newpass123',
-        confirmPassword: 'newpass123',
-      });
-      fixture.detectChanges();
-      await component.onUpdatePassword();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      expect(
-        (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
-      ).toHaveBeenCalled();
-    });
-
-    it('should show success toast before logout on successful password update', async () => {
+    it('should show success toast and logout after successful password update', async () => {
       const toastSuccess = vi.mocked(toast.success);
       toastSuccess.mockClear();
 
@@ -360,13 +308,16 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
 
       expect(toastSuccess).toHaveBeenCalledWith(
         'password updated — log in again',
       );
+      expect(
+        (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
+      ).toHaveBeenCalled();
     });
 
     it('should display error message on password update failure', async () => {
@@ -381,10 +332,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordError()).toBeTruthy();
       expect(component.passwordError()).toContain('Current password incorrect');
@@ -406,16 +356,14 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordError()).toBeTruthy();
 
       // Edit the current password field via harness
       await harness.setOldPassword('different');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.passwordError()).toBe('');
@@ -424,7 +372,6 @@ describe('AccountComponent', () => {
     it('should show min-length validation when new password is too short', async () => {
       await harness.setNewPassword('abc');
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -434,7 +381,6 @@ describe('AccountComponent', () => {
 
     it('should show min-length validation while typing a short new password before blur', async () => {
       await harness.setNewPasswordWithoutBlur('short');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -449,7 +395,6 @@ describe('AccountComponent', () => {
         confirmPassword: 'a'.repeat(73),
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Signal Forms: mark fields as touched to show validation errors
@@ -466,7 +411,6 @@ describe('AccountComponent', () => {
           field().markAsTouched();
         }
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().invalid()).toBe(true);
@@ -484,7 +428,6 @@ describe('AccountComponent', () => {
         confirmPassword: 'a'.repeat(72),
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const formSignals = [
@@ -500,7 +443,6 @@ describe('AccountComponent', () => {
           field().markAsTouched();
         }
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().valid()).toBe(true);
@@ -518,7 +460,6 @@ describe('AccountComponent', () => {
     it('should show maxLength validation message for new password', async () => {
       await harness.setNewPassword('a'.repeat(73));
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordMaxLengthValidation();
@@ -529,7 +470,6 @@ describe('AccountComponent', () => {
     it('should not show min-length validation when new password meets minimum', async () => {
       await harness.setNewPassword('longpassword');
       component.submitted.set(true);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const validationMsg = await harness.getNewPasswordValidation();
@@ -539,7 +479,6 @@ describe('AccountComponent', () => {
     it('should show required validation for old password when touched and empty', async () => {
       await harness.setOldPassword('');
       component.f.oldPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getOldPasswordRequiredValidation();
@@ -550,7 +489,6 @@ describe('AccountComponent', () => {
     it('should show required validation for new password when touched and empty', async () => {
       await harness.setNewPassword('');
       component.f.newPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getNewPasswordRequiredValidation();
@@ -561,7 +499,6 @@ describe('AccountComponent', () => {
     it('should show required validation for confirm password when touched and empty', async () => {
       await harness.setConfirmPassword('');
       component.f.confirmPassword().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getConfirmPasswordRequiredValidation();
@@ -572,7 +509,6 @@ describe('AccountComponent', () => {
     it('should show mismatch validation when passwords differ', async () => {
       await harness.setNewPassword('validpass1');
       await harness.setConfirmPassword('validpass2');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getPasswordMismatchValidation();
@@ -590,10 +526,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       const model = component.passwordModel();
       expect(model.oldPassword).toBe('');
@@ -614,10 +549,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       // Password error should be shown (correct behavior)
       expect(component.passwordError()).toBeTruthy();
@@ -641,7 +575,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -651,7 +584,6 @@ describe('AccountComponent', () => {
 
     it('should show required validation immediately when display name is cleared before blur', async () => {
       await harness.setProfileNameWithoutBlur('');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -671,7 +603,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameRequiredValidation();
@@ -681,7 +612,6 @@ describe('AccountComponent', () => {
     it('should reject whitespace-only display name and show required error', async () => {
       await harness.setProfileName('   ');
       await harness.submitProfile();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // notBlank schema validator marks the form invalid — backend must not be called
@@ -698,7 +628,6 @@ describe('AccountComponent', () => {
     it('should trim leading/trailing whitespace before saving', async () => {
       await harness.setProfileName('  Valid Name  ');
       await harness.submitProfile();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -706,36 +635,6 @@ describe('AccountComponent', () => {
           .updateProfile,
       ).toHaveBeenCalledWith({name: 'Valid Name'});
       expect(await harness.getProfileNameValue()).toBe('Valid Name');
-    });
-
-    it('should validate maximum name length (BRA-93)', async () => {
-      // Set name to 200 characters (exceeds 100 char limit)
-      const longName = 'A'.repeat(200);
-      component.profileFormModel.set({name: longName});
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      // Signal Forms: mark field as touched to show validation errors
-      const nameField = (
-        component.profileForm as unknown as Record<
-          string,
-          MaybeFieldTree<unknown>
-        >
-      ).name;
-      if (nameField && typeof nameField === 'function') {
-        nameField().markAsTouched();
-      }
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      // Form should be invalid due to maxLength
-      expect(component.profileForm().invalid()).toBe(true);
-
-      // maxLength error should be present
-      expect(hasFieldError(component.profileForm, 'name', 'maxLength')).toBe(
-        true,
-      );
     });
 
     it('should show maxLength validation message when display name exceeds 100 characters (BRA-333)', async () => {
@@ -751,7 +650,6 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameMaxLengthValidation();
@@ -771,49 +669,18 @@ describe('AccountComponent', () => {
       if (nameField && typeof nameField === 'function') {
         nameField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getProfileNameMaxLengthValidation();
       expect(msg).toBeNull();
     });
 
-    it('should accept name within 100 character limit', async () => {
-      // Set name to 100 characters (at limit)
-      const validName = 'A'.repeat(100);
-      component.profileFormModel.set({name: validName});
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      const nameField = (
-        component.profileForm as unknown as Record<
-          string,
-          MaybeFieldTree<unknown>
-        >
-      ).name;
-      if (nameField && typeof nameField === 'function') {
-        nameField().markAsTouched();
-      }
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      // Form should be valid
-      expect(component.profileForm().invalid()).toBe(false);
-
-      // maxLength error should not be present
-      expect(hasFieldError(component.profileForm, 'name', 'maxLength')).toBe(
-        false,
-      );
-    });
-
     it('should call updateProfile and set success message on valid submit', async () => {
       component.profileFormModel.set({name: 'Updated Profile Name'});
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (authServiceMock as {updateProfile: ReturnType<typeof vi.fn>})
@@ -830,10 +697,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe(
         'Name exceeds maximum length of 100 characters',
@@ -850,10 +716,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Display name is required');
     });
@@ -865,10 +730,9 @@ describe('AccountComponent', () => {
       mock.updateProfile.mockRejectedValueOnce(new Error(rawStackTrace));
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Name exceeds maximum length');
       expect(component.profileError()).not.toContain(
@@ -884,10 +748,9 @@ describe('AccountComponent', () => {
       );
 
       component.profileFormModel.set({name: 'Valid'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onUpdateProfile();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.profileError()).toBe('Failed to update profile');
     });
@@ -927,9 +790,9 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
       const submitPromise = component.onUpdatePassword();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // Check loading state synchronously after calling onUpdatePassword
       expect(component.passwordLoading()).toBe(true);
@@ -937,7 +800,6 @@ describe('AccountComponent', () => {
       resolvePromise!({});
       await submitPromise;
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.passwordLoading()).toBe(false);
     });
@@ -959,11 +821,10 @@ describe('AccountComponent', () => {
         newPassword: 'newpass123',
         confirmPassword: 'newpass123',
       });
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onUpdatePassword();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
@@ -974,11 +835,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Email Preferences', () => {
-    it('should render the email preferences card', async () => {
-      const card = await harness.getEmailPreferencesCard();
-      expect(card).toBeTruthy();
-    });
-
     it('should show "no communities" message when prefs data is empty', async () => {
       // Default mock: onUpdate never fires onData, query stays loading then resolves empty
       // Directly simulate the empty-data state via the component signal
@@ -990,7 +846,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithEmptyPrefs},
           provideRouter([]),
@@ -998,7 +853,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1018,7 +872,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefsError},
           provideRouter([]),
@@ -1026,7 +879,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1038,80 +890,6 @@ describe('AccountComponent', () => {
       expect(errorText).toContain("couldn't load your email preferences");
       expect(await localHarness.getNoPrefsMessage()).toBeNull();
       expect(await localHarness.getEmailPrefsList()).toBeNull();
-    });
-
-    it('should show prefs list when data is available', async () => {
-      const prefs = [
-        {
-          organizerId: 'org1',
-          organizerName: 'Community A',
-          optedIn: true,
-          isAdmin: false,
-        },
-        {
-          organizerId: 'org2',
-          organizerName: 'Community B',
-          optedIn: false,
-          isAdmin: false,
-        },
-      ];
-      const convexWithPrefs = createEmailPrefsConvexMock({prefs});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexWithPrefs},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
-      await localFixture.whenStable();
-      const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        localFixture,
-        AccountComponentHarness,
-      );
-
-      const list = await localHarness.getEmailPrefsList();
-      expect(list).toBeTruthy();
-    });
-
-    it('should show "Unsubscribe from all" button when at least one pref is opted in', async () => {
-      const prefs = [
-        {
-          organizerId: 'org1',
-          organizerName: 'Community A',
-          optedIn: true,
-          isAdmin: false,
-        },
-      ];
-      const convexWithPrefs = createEmailPrefsConvexMock({prefs});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexWithPrefs},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
-      await localFixture.whenStable();
-      const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
-        localFixture,
-        AccountComponentHarness,
-      );
-
-      const btn = await localHarness.getUnsubAllButton();
-      expect(btn).toBeTruthy();
     });
 
     it('should not show "Unsubscribe from all" when all prefs are opted out', async () => {
@@ -1129,7 +907,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1137,7 +914,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1146,42 +922,6 @@ describe('AccountComponent', () => {
 
       const btn = await localHarness.getUnsubAllButton();
       expect(btn).toBeNull();
-    });
-
-    it('should call updatePref.mutate when toggling a preference', async () => {
-      const mutateMock = vi.fn().mockResolvedValue(undefined);
-      // Spy on the updatePref mutation by overriding the convex service mutation
-      const convexService = createEmailPrefsConvexMock({mutation: mutateMock});
-
-      await TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [AccountComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          {provide: AuthService, useValue: authServiceMock},
-          {provide: CONVEX, useValue: convexService},
-          provideRouter([]),
-        ],
-      }).compileComponents();
-
-      const localFixture = TestBed.createComponent(AccountComponent);
-      const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
-      await localFixture.whenStable();
-
-      await localComponent.toggleEmailPref('org1', false);
-
-      expect(mutateMock).toHaveBeenCalled();
-      expect(
-        functionReferenceMatches(
-          mutateMock.mock.calls[0]?.[0],
-          api.marketing.emails.updateMarketingPreference,
-        ),
-      ).toBe(true);
-      expect(mutateMock.mock.calls[0]?.[1]).toEqual({
-        organizerId: 'org1',
-        optedIn: false,
-      });
     });
 
     it('should immediately show an individual preference as off after toggling it off', async () => {
@@ -1202,7 +942,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1210,7 +949,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1221,7 +959,6 @@ describe('AccountComponent', () => {
 
       await localHarness.clickPreferenceToggle('org1');
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(
@@ -1250,7 +987,6 @@ describe('AccountComponent', () => {
           isAdmin: false,
         },
       ]);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       convexService.emitPreferences([
@@ -1261,7 +997,6 @@ describe('AccountComponent', () => {
           isAdmin: false,
         },
       ]);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1288,7 +1023,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1296,7 +1030,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1305,7 +1038,6 @@ describe('AccountComponent', () => {
 
       await localHarness.clickPreferenceToggle('org1');
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1346,7 +1078,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1355,7 +1086,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1363,16 +1093,15 @@ describe('AccountComponent', () => {
       );
 
       const firstCall = localComponent.toggleEmailPref('org1', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(false);
 
       const secondCall = localComponent.toggleEmailPref('org2', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org2')).toBe(false);
 
       firstMutation.reject(new Error('first failed'));
       await firstCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1405,7 +1134,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1414,7 +1142,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1422,23 +1149,21 @@ describe('AccountComponent', () => {
       );
 
       const firstCall = localComponent.toggleEmailPref('org1', false);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(false);
 
       const secondCall = localComponent.toggleEmailPref('org1', true);
-      localFixture.detectChanges();
+      await localFixture.whenStable();
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
 
       firstMutation.reject(new Error('first failed'));
       await firstCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
 
       secondMutation.reject(new Error('second failed'));
       await secondCall;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1456,7 +1181,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1465,7 +1189,6 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       toastSuccess.mockClear();
@@ -1508,7 +1231,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1516,7 +1238,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1527,7 +1248,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(mutateMock).toHaveBeenCalled();
       expect(
@@ -1562,7 +1282,6 @@ describe('AccountComponent', () => {
         },
       ]);
       convexService.emitGlobalOptOut(true);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       convexService.emitPreferences([
@@ -1580,7 +1299,6 @@ describe('AccountComponent', () => {
         },
       ]);
       convexService.emitGlobalOptOut(false);
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1606,7 +1324,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1615,13 +1332,11 @@ describe('AccountComponent', () => {
 
       const localFixture = TestBed.createComponent(AccountComponent);
       const localComponent = localFixture.componentInstance;
-      localFixture.detectChanges();
       await localFixture.whenStable();
 
       toastError.mockClear();
       await localComponent.unsubscribeFromAll();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(toastError).toHaveBeenCalledWith(
         'Something went wrong. Please try again.',
@@ -1639,14 +1354,12 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
         ],
       }).compileComponents();
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1771,7 +1484,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(convexService.mutation).toHaveBeenCalledTimes(1);
       expect(
@@ -1819,7 +1531,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       expect(convexService.mutation).toHaveBeenCalledTimes(1);
       expect(
@@ -1865,7 +1576,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexWithPrefs},
           provideRouter([]),
@@ -1873,7 +1583,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1918,7 +1627,6 @@ describe('AccountComponent', () => {
       await TestBed.configureTestingModule({
         imports: [AccountComponent],
         providers: [
-          provideZonelessChangeDetection(),
           {provide: AuthService, useValue: authServiceMock},
           {provide: CONVEX, useValue: convexService},
           provideRouter([]),
@@ -1926,7 +1634,6 @@ describe('AccountComponent', () => {
       }).compileComponents();
 
       const localFixture = TestBed.createComponent(AccountComponent);
-      localFixture.detectChanges();
       await localFixture.whenStable();
       const localHarness = await TestbedHarnessEnvironment.harnessForFixture(
         localFixture,
@@ -1937,7 +1644,6 @@ describe('AccountComponent', () => {
       expect(button).not.toBeNull();
       await button?.click();
       await localFixture.whenStable();
-      localFixture.detectChanges();
 
       // Admin community stays opted in
       expect(await localHarness.isPreferenceToggleChecked('org1')).toBe(true);
@@ -1979,7 +1685,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('google')).toContain('Connected');
@@ -2004,7 +1709,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('discord')).toContain('Connected');
@@ -2025,7 +1729,6 @@ describe('AccountComponent', () => {
       } = await setupAccountComponent({
         linkSocial,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const connectButton = await harness.getProviderConnectButton('google');
@@ -2056,7 +1759,6 @@ describe('AccountComponent', () => {
         linkSocial,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const connectButton = await harness.getProviderConnectButton('google');
@@ -2092,7 +1794,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const unlinkButton = await harness.getProviderUnlinkButton('google');
@@ -2131,7 +1832,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const googleUnlinkButton =
@@ -2174,7 +1874,6 @@ describe('AccountComponent', () => {
         unlinkAccount,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const discordUnlinkButton =
@@ -2186,6 +1885,55 @@ describe('AccountComponent', () => {
       }
 
       expect(unlinkAccount).toHaveBeenCalledWith('discord', 'acct-discord');
+    });
+
+    it('surfaces mapped backend error copy when unlinking a provider fails', async () => {
+      const unlinkAccount = vi
+        .fn()
+        .mockRejectedValue(
+          new Error('Please sign in again before removing this login method.'),
+        );
+      await TestBed.resetTestingModule();
+      ({
+        mock: currentAuthMock,
+        fixture,
+        component,
+        harness,
+      } = await setupAccountComponent({
+        user: {email: 'user@test.com', hasPassword: true},
+        authMethods: async () => [
+          {
+            id: 'cred-auth-id',
+            provider: 'credential',
+            providerId: 'acct-credential',
+            isEmailVerified: true,
+          },
+          {
+            id: 'google-auth-id',
+            provider: 'google',
+            providerId: 'acct-google',
+            providerEmail: 'user@gmail.com',
+            isEmailVerified: true,
+          },
+        ],
+        unlinkAccount,
+      }));
+
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const googleUnlinkButton =
+        await harness.getProviderUnlinkButton('google');
+      expect(googleUnlinkButton).toBeTruthy();
+      if (googleUnlinkButton) {
+        await googleUnlinkButton.click();
+      }
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(component.providerWarning()).toBe(
+        'Please sign in again before removing this login method.',
+      );
     });
 
     it('should show set-password form when account is social-only', async () => {
@@ -2208,13 +1956,28 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getSocialOnlyMessage()).toContain(
         'Set a password to secure your account',
       );
       expect(await harness.getSetPasswordMessage()).toBeNull();
+
+      const [password, confirmation] = await TestbedHarnessEnvironment.loader(
+        fixture,
+      ).getAllHarnesses(BraPasswordFieldHarness);
+      await harness.setSetPassword('short');
+      const validation = await harness.getSetPasswordMinLengthValidation();
+      expect(validation).toBeTruthy();
+      expect(await password.getDescribedError()).toBe(validation);
+      expect(await password.isMasked()).toBe(true);
+      await password.toggleVisibility();
+      expect(await password.isMasked()).toBe(false);
+      expect(await confirmation.isMasked()).toBe(true);
+      await password.toggleVisibility();
+      expect(await password.isMasked()).toBe(true);
+      const input = await password.getInput();
+      expect(await input.getValue()).toBe('short');
     });
 
     it('should keep set-password recovery visible for social-only accounts with only error-state providers', async () => {
@@ -2236,7 +1999,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getProviderStatus('discord')).toContain('Error');
@@ -2267,7 +2029,6 @@ describe('AccountComponent', () => {
         setPassword,
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setSetPassword('Password123!');
@@ -2297,12 +2058,10 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setSetPassword('Password123!');
       await harness.setSetPasswordConfirm('Different123!');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getSetPasswordMismatchValidation()).toContain(
@@ -2314,7 +2073,6 @@ describe('AccountComponent', () => {
     });
 
     it('should set ph-no-capture on all password inputs', async () => {
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -2351,7 +2109,6 @@ describe('AccountComponent', () => {
         ],
       }));
 
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(
@@ -2382,7 +2139,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailRequiredValidation();
@@ -2402,7 +2158,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailInvalidValidation();
@@ -2422,42 +2177,18 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getEmailRequiredValidation()).toBeNull();
       expect(await harness.getEmailInvalidValidation()).toBeNull();
     });
 
-    it('should have invalid form initially (empty)', () => {
-      expect(component.emailForm().invalid()).toBe(true);
-    });
-
-    it('should require email field', () => {
-      const emailErrors = component.emailForm.newEmail().errors();
-      expect(emailErrors.some((e) => e.kind === 'required')).toBe(true);
-    });
-
-    it('should reject invalid email without @', () => {
-      component.emailFormModel.set({newEmail: 'not-an-email'});
-      fixture.detectChanges();
-      expect(component.emailForm().invalid()).toBe(true);
-      const emailErrors = component.emailForm.newEmail().errors();
-      expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
-    });
-
-    it('should reject invalid email without domain', () => {
+    it('should reject invalid email without domain', async () => {
       component.emailFormModel.set({newEmail: 'user@'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.emailForm().invalid()).toBe(true);
       const emailErrors = component.emailForm.newEmail().errors();
       expect(emailErrors.some((e) => e.kind === 'email')).toBe(true);
-    });
-
-    it('should accept valid email', () => {
-      component.emailFormModel.set({newEmail: 'valid@example.com'});
-      fixture.detectChanges();
-      expect(component.emailForm().valid()).toBe(true);
     });
 
     it('should display inline error on backend failure', async () => {
@@ -2468,10 +2199,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'taken@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toBeTruthy();
       expect(component.emailError()).toContain('Email already taken');
@@ -2489,10 +2219,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toContain('Too many requests');
       expect(component.emailError()).toContain('30 minutes');
@@ -2509,7 +2238,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2521,7 +2249,6 @@ describe('AccountComponent', () => {
 
     it('should not show same-as-current error before field is touched', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2539,7 +2266,6 @@ describe('AccountComponent', () => {
       if (emailField && typeof emailField === 'function') {
         emailField().markAsTouched();
       }
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2551,7 +2277,6 @@ describe('AccountComponent', () => {
 
     it('should not show same-as-current error for a different valid email', async () => {
       component.emailFormModel.set({newEmail: 'different@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const msg = await harness.getEmailSameAsCurrentValidation();
@@ -2560,7 +2285,6 @@ describe('AccountComponent', () => {
 
     it('should disable REQUEST CHANGE button when new email matches current email', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const isEnabled = await harness.isEmailSubmitEnabled();
@@ -2569,7 +2293,7 @@ describe('AccountComponent', () => {
 
     it('should not call requestEmailChange when new email matches current email', async () => {
       component.emailFormModel.set({newEmail: 'test@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
 
@@ -2591,10 +2315,9 @@ describe('AccountComponent', () => {
       );
 
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
       await component.onRequestEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.emailError()).toContain('Too many requests');
       expect(component.emailError()).toContain('1 minute');
@@ -2603,27 +2326,6 @@ describe('AccountComponent', () => {
   });
 
   describe('Pending Email Change', () => {
-    it('should show pending banner when user has pendingEmail', async () => {
-      ({
-        mock: currentAuthMock,
-        fixture,
-        component,
-        harness,
-      } = await setupAccountComponent({
-        user: {
-          _id: '123',
-          email: 'test@example.com',
-          name: 'Test User',
-          pendingEmail: 'new@example.com',
-        },
-      }));
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      const banner = await harness.getPendingEmailBanner();
-      expect(banner).not.toBeNull();
-    });
-
     it('should display the pending email address in the banner', async () => {
       ({
         mock: currentAuthMock,
@@ -2638,7 +2340,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const pendingAddress = await harness.getPendingEmailAddress();
@@ -2659,7 +2360,6 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // The request-email-change button should not be present when pending
@@ -2675,10 +2375,9 @@ describe('AccountComponent', () => {
 
     it('should clear requested pending state when the account email confirms first', async () => {
       component.emailFormModel.set({newEmail: 'new@example.com'});
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       await component.onRequestEmailChange();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailAddress()).toContain(
@@ -2690,7 +2389,6 @@ describe('AccountComponent', () => {
         email: 'new@example.com',
         name: 'Test User',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailBanner()).toBeNull();
@@ -2710,36 +2408,10 @@ describe('AccountComponent', () => {
           pendingEmail: 'new@example.com',
         },
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const cancelBtn = await harness.getCancelEmailChangeButton();
       expect(cancelBtn).not.toBeNull();
-    });
-
-    it('should call cancelEmailChange on cancel button click', async () => {
-      const cancelFn = vi.fn().mockResolvedValue({});
-      ({
-        mock: currentAuthMock,
-        fixture,
-        component,
-        harness,
-      } = await setupAccountComponent({
-        user: {
-          _id: '123',
-          email: 'test@example.com',
-          name: 'Test User',
-          pendingEmail: 'new@example.com',
-        },
-        cancelEmailChange: cancelFn,
-      }));
-      fixture.detectChanges();
-      await fixture.whenStable();
-
-      await component.onCancelEmailChange();
-      await fixture.whenStable();
-
-      expect(cancelFn).toHaveBeenCalled();
     });
 
     it('should hide stale pending email state and confirm cancellation after cancel succeeds', async () => {
@@ -2758,12 +2430,10 @@ describe('AccountComponent', () => {
         },
         cancelEmailChange: cancelFn,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onCancelEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(cancelFn).toHaveBeenCalled();
       expect(await harness.getPendingEmailBanner()).toBeNull();
@@ -2777,7 +2447,6 @@ describe('AccountComponent', () => {
         email: 'test@example.com',
         name: 'Test User',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       currentAuthMock?.user.set({
@@ -2786,7 +2455,6 @@ describe('AccountComponent', () => {
         name: 'Test User',
         pendingEmail: 'other@example.com',
       });
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.getPendingEmailAddress()).toContain(
@@ -2810,12 +2478,10 @@ describe('AccountComponent', () => {
         },
         cancelEmailChange: cancelFn,
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await component.onCancelEmailChange();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.cancelEmailError()).toBeTruthy();
       expect(component.cancelEmailError()).toContain('Failed to cancel');

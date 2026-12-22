@@ -365,7 +365,9 @@ export type DataModel = {
         | "ticket"
         | "payout"
         | "resale_available"
-        | "auth";
+        | "auth"
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveries">;
       _creationTime: number;
@@ -411,7 +413,9 @@ export type DataModel = {
         | "ticket"
         | "payout"
         | "resale_available"
-        | "auth";
+        | "auth"
+        | "resale_sold"
+        | "refund";
       sourceId: string;
       _id: Id<"emailDeliveryFailures">;
       _creationTime: number;
@@ -429,6 +433,7 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_failedAt: ["failedAt", "_creationTime"];
       by_source: ["source", "sourceId", "_creationTime"];
+      by_source_and_failedAt: ["source", "failedAt", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -464,10 +469,18 @@ export type DataModel = {
       eventId: Id<"events">;
       heldCount: number;
       soldCount: number;
+      tierCounts?: Record<string, { heldCount: number; soldCount: number }>;
       _id: Id<"event_inventory">;
       _creationTime: number;
     };
-    fieldPaths: "_creationTime" | "_id" | "eventId" | "heldCount" | "soldCount";
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "eventId"
+      | "heldCount"
+      | "soldCount"
+      | "tierCounts"
+      | `tierCounts.${string}`;
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
@@ -589,7 +602,7 @@ export type DataModel = {
       organizerId: Id<"organizers">;
       paidOutAt?: number;
       poster?: string;
-      price: number;
+      price?: number;
       resaleEnabled?: boolean;
       resaleFeePct?: number;
       slidingScaleEnabled?: boolean;
@@ -598,6 +611,23 @@ export type DataModel = {
       status: "draft" | "published" | "cancelled";
       supporterDefaultPrice?: number;
       ticketSalesStatus?: "active" | "paused" | "ended";
+      ticketTiers?: Array<{
+        description?: string;
+        details?: string;
+        id: string;
+        limit?: number;
+        name: string;
+        pricing:
+          | { kind: "fixed"; priceCents: number }
+          | {
+              defaultCents?: number;
+              kind: "range";
+              maxCents?: number;
+              minCents: number;
+            };
+        salesStopped?: boolean;
+        visibility?: "public_viewable";
+      }>;
       title: string;
       totalTickets: number;
       visibility: "private" | "public_viewable" | "public";
@@ -627,6 +657,7 @@ export type DataModel = {
       | "status"
       | "supporterDefaultPrice"
       | "ticketSalesStatus"
+      | "ticketTiers"
       | "title"
       | "totalTickets"
       | "visibility";
@@ -664,6 +695,7 @@ export type DataModel = {
       magicLinkId?: Id<"magic_links">;
       pendingSessionTokenDigest?: string;
       pendingSessionTokenPrefix?: string;
+      retiredAt?: number;
       sessionToken?: string;
       sessionTokenDigest?: string;
       sessionTokenPrefix?: string;
@@ -681,6 +713,7 @@ export type DataModel = {
       | "magicLinkId"
       | "pendingSessionTokenDigest"
       | "pendingSessionTokenPrefix"
+      | "retiredAt"
       | "sessionToken"
       | "sessionTokenDigest"
       | "sessionTokenPrefix";
@@ -688,12 +721,19 @@ export type DataModel = {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_clientKey: ["clientKey", "_creationTime"];
-      by_convertedToUserId_expiresAt: [
+      by_convertedToUserId_retiredAt_expiresAt: [
         "convertedToUserId",
+        "retiredAt",
         "expiresAt",
         "_creationTime",
       ];
       by_email: ["email", "_creationTime"];
+      by_email_convertedToUserId_retiredAt: [
+        "email",
+        "convertedToUserId",
+        "retiredAt",
+        "_creationTime",
+      ];
       by_expiresAt: ["expiresAt", "_creationTime"];
       by_magicLink: ["magicLinkId", "_creationTime"];
       by_pendingSessionTokenDigest: [
@@ -824,6 +864,7 @@ export type DataModel = {
   };
   magic_link_redemption_log: {
     document: {
+      guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       magicLinkId: Id<"magic_links">;
       redeemedAt: number;
@@ -834,6 +875,7 @@ export type DataModel = {
     fieldPaths:
       | "_creationTime"
       | "_id"
+      | "guestEmailLower"
       | "guestSessionId"
       | "magicLinkId"
       | "redeemedAt"
@@ -844,6 +886,11 @@ export type DataModel = {
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_magicLink: ["magicLinkId", "_creationTime"];
       by_magicLink_guest: ["magicLinkId", "guestSessionId", "_creationTime"];
+      by_magicLink_guestEmail: [
+        "magicLinkId",
+        "guestEmailLower",
+        "_creationTime",
+      ];
       by_magicLink_user: ["magicLinkId", "userId", "_creationTime"];
       by_user: ["userId", "_creationTime"];
     };
@@ -1381,6 +1428,42 @@ export type DataModel = {
     searchIndexes: {};
     vectorIndexes: {};
   };
+  refundConfirmationRetries: {
+    document: {
+      attempts: number;
+      dedupKey: string;
+      html: string;
+      lastError: string;
+      lastFailedAt: number;
+      orderId: Id<"ticket_orders">;
+      recipient: string;
+      sourceId: string;
+      subject: string;
+      _id: Id<"refundConfirmationRetries">;
+      _creationTime: number;
+    };
+    fieldPaths:
+      | "_creationTime"
+      | "_id"
+      | "attempts"
+      | "dedupKey"
+      | "html"
+      | "lastError"
+      | "lastFailedAt"
+      | "orderId"
+      | "recipient"
+      | "sourceId"
+      | "subject";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
+      by_attempts: ["attempts", "_creationTime"];
+      by_dedupKey: ["dedupKey", "_creationTime"];
+      by_lastFailedAt: ["lastFailedAt", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
   resale_listings: {
     document: {
       buyerId?: Id<"users">;
@@ -1430,6 +1513,7 @@ export type DataModel = {
       by_seller_event: ["sellerId", "eventId", "_creationTime"];
       by_status: ["status", "_creationTime"];
       by_ticket: ["ticketId", "_creationTime"];
+      by_ticket_status: ["ticketId", "status", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};
@@ -1500,6 +1584,7 @@ export type DataModel = {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_status_and_claimedAt: ["status", "claimedAt", "_creationTime"];
+      by_status_and_failedAt: ["status", "failedAt", "_creationTime"];
       by_status_and_failureReason: ["status", "failureReason", "_creationTime"];
       by_stripeEventId: ["stripeEventId", "_creationTime"];
     };
@@ -1516,6 +1601,7 @@ export type DataModel = {
       }>;
       headers?: Record<string, string>;
       html: string;
+      replyTo?: string;
       subject: string;
       text?: string;
       to: string;
@@ -1529,6 +1615,7 @@ export type DataModel = {
       | "headers"
       | `headers.${string}`
       | "html"
+      | "replyTo"
       | "subject"
       | "text"
       | "to";
@@ -1548,6 +1635,7 @@ export type DataModel = {
       currency: "USD";
       eventId: Id<"events">;
       expiresAt: number;
+      guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       idempotencyKey?: string;
       kind: "primary" | "resale";
@@ -1564,7 +1652,8 @@ export type DataModel = {
       stripeChargeId?: string;
       stripeCheckoutSessionId?: string;
       stripePaymentIntentId?: string;
-      tier: "regular" | "notaflof" | "supporter";
+      tier: string;
+      tierPricingKind?: "fixed" | "range";
       tosAcceptedAt?: number;
       tosVersion?: string;
       trustSource: "direct" | "shared" | "open_access";
@@ -1582,6 +1671,7 @@ export type DataModel = {
       | "currency"
       | "eventId"
       | "expiresAt"
+      | "guestEmailLower"
       | "guestSessionId"
       | "idempotencyKey"
       | "kind"
@@ -1594,6 +1684,7 @@ export type DataModel = {
       | "stripeCheckoutSessionId"
       | "stripePaymentIntentId"
       | "tier"
+      | "tierPricingKind"
       | "tosAcceptedAt"
       | "tosVersion"
       | "trustSource"
@@ -1603,6 +1694,12 @@ export type DataModel = {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
       by_event_and_state: ["eventId", "state", "_creationTime"];
+      by_guestEmail_event_state: [
+        "guestEmailLower",
+        "eventId",
+        "state",
+        "_creationTime",
+      ];
       by_owner_guest_event_state: [
         "guestSessionId",
         "eventId",
@@ -1625,6 +1722,7 @@ export type DataModel = {
         "idempotencyKey",
         "_creationTime",
       ];
+      by_state_and_expiresAt: ["state", "expiresAt", "_creationTime"];
       by_stripeCheckoutSessionId: ["stripeCheckoutSessionId", "_creationTime"];
       by_stripePaymentIntentId: ["stripePaymentIntentId", "_creationTime"];
     };
@@ -1667,6 +1765,7 @@ export type DataModel = {
       checkedInAt?: number;
       checkedInBy?: Id<"users">;
       eventId: Id<"events">;
+      guestEmailLower?: string;
       guestSessionId?: Id<"guest_sessions">;
       orderId?: Id<"ticket_orders">;
       qrCode?: string;
@@ -1679,7 +1778,7 @@ export type DataModel = {
       rosterSortKey?: string;
       rosterStatus?: "valid" | "checked_in" | "refunded" | "cancelled";
       status: "valid" | "used" | "refunded" | "expired";
-      tier: "regular" | "notaflof" | "supporter";
+      tier: string;
       userId?: Id<"users">;
       _id: Id<"tickets">;
       _creationTime: number;
@@ -1690,6 +1789,7 @@ export type DataModel = {
       | "checkedInAt"
       | "checkedInBy"
       | "eventId"
+      | "guestEmailLower"
       | "guestSessionId"
       | "orderId"
       | "qrCode"
@@ -1714,8 +1814,10 @@ export type DataModel = {
         "_creationTime",
       ];
       by_event_and_roster_sort: ["eventId", "rosterSortKey", "_creationTime"];
+      by_event_and_tier: ["eventId", "tier", "_creationTime"];
       by_event_checkedInAt: ["eventId", "checkedInAt", "_creationTime"];
       by_event_status: ["eventId", "status", "_creationTime"];
+      by_guestEmail_event: ["guestEmailLower", "eventId", "_creationTime"];
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_guestSession_event: ["guestSessionId", "eventId", "_creationTime"];
       by_order: ["orderId", "_creationTime"];

@@ -16,13 +16,15 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {NgOptimizedImage} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectQueries, injectQuery, skipToken} from 'convex-angular';
+import {injectQueries, skipToken} from 'convex-angular';
+import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {type Application} from '@/features/vetting/models/application.model';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {ResaleService} from '@/features/tickets/services/resale.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
+import {extractPaymentErrorMessage} from '@/features/tickets/services/payment-error-messages';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -40,7 +42,10 @@ import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type EventDetail} from '@/core/models/event.types';
-import type {TicketTier} from '@shared/domain/ticket-tier';
+import {
+  areAllTicketTierSalesStopped,
+  type TicketTierId,
+} from '@shared/domain/ticket-tier';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {ContactCommunityDialogComponent} from './contact-community-dialog.component';
@@ -49,7 +54,6 @@ import {EventTicketStatusComponent} from './event-ticket-status.component';
 import {awaitCheckoutSettlement} from './checkout-settlement';
 import {CheckoutStore} from './checkout-store';
 import {getContactDialogDescription} from './event-details-copy';
-import {getBuyerPricingSummary} from '@shared/pricing/pricing-summary';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
 
@@ -98,19 +102,36 @@ export class EventDetailsComponent {
     return this.auth.userRole() === 'root_admin';
   }
 
-  private readonly queries = injectQueries(() => ({
-    event: {
-      query: api.events.public.get,
-      args: {id: this.eventId()},
-    },
-    availability: {
-      query: api.events.public.getAvailability,
-      args: {
-        eventId: this.eventId(),
-        now: Math.floor(Date.now() / 60000) * 60000,
+  /**
+   * Guest session whose open orders the server counts as this buyer's own in
+   * availability: the session of the guest's latest email entry, or the one a
+   * resume link carries. Signed-in buyers are identified by their account.
+   */
+  private readonly availabilityGuestToken = computed(() =>
+    this.auth.user()
+      ? null
+      : (this.checkoutStore.holdOwnerGuestToken() ??
+        this.resumeGuestSessionToken() ??
+        null),
+  );
+
+  private readonly queries = injectQueries(() => {
+    const guestSessionToken = this.availabilityGuestToken();
+    return {
+      event: {
+        query: api.events.public.get,
+        args: {id: this.eventId()},
       },
-    },
-  }));
+      availability: {
+        query: api.events.public.getAvailability,
+        args: {
+          eventId: this.eventId(),
+          now: Math.floor(Date.now() / 60000) * 60000,
+          ...(guestSessionToken ? {guestSessionToken} : {}),
+        },
+      },
+    };
+  });
 
   private readonly organizerResource = resource({
     params: () => {
@@ -182,10 +203,11 @@ export class EventDetailsComponent {
       }
     },
   });
-  private readonly trustQuery = injectQuery(
+  private readonly trustScope = computed(() => this.auth.user()?._id ?? null);
+  private readonly trustQuery = injectScopedQuery(
     api.communities.trust_links.checkUserTrust,
+    this.trustScope,
     () => {
-      const user = this.auth.user();
       // Read through the memoized `event` computed rather than
       // `queries.results().event` directly: `results()` emits a new object on
       // every settle of any key (event OR availability), so reading it here
@@ -195,7 +217,7 @@ export class EventDetailsComponent {
       // on the event document alone.
       const event = this.event();
       if (event?.visibility === EVENT_VISIBILITY.PUBLIC) return skipToken;
-      if (!user?._id || !event) return skipToken;
+      if (!event) return skipToken;
       return {
         organizerId: event.organizerId,
       };
@@ -234,7 +256,15 @@ export class EventDetailsComponent {
     () => safeResourceValue(this.appStatusResource)?.status ?? null,
   );
   readonly loading = computed(() => {
-    if (this.queries.isLoading()) {
+    // Availability resubscribes when the guest session changes. Keep showing
+    // the last result meanwhile instead of the page skeleton; a new event
+    // reloads the event query too, which still shows it.
+    const statuses = this.queries.statuses();
+    const eventPending = statuses.event === 'pending';
+    const availabilityPending =
+      statuses.availability === 'pending' &&
+      (eventPending || this.queries.results().availability === undefined);
+    if (eventPending || availabilityPending) {
       return true;
     }
 
@@ -262,13 +292,45 @@ export class EventDetailsComponent {
     return this.event()?.ticketSalesStatus ?? 'active';
   });
 
+  /**
+   * Sold out for this buyer. The server counts their own open orders as
+   * released, so a hold they left behind does not sell the event out to them.
+   */
   readonly isSoldOut = computed(() => this.availability()?.isSoldOut ?? false);
+  /**
+   * Every tier's sales are stopped. The server then reports the event sold
+   * out (which opens resale), but buyers should read that sales ended.
+   */
+  readonly allTiersSalesStopped = computed(() =>
+    areAllTicketTierSalesStopped(this.event()?.ticketTiers ?? []),
+  );
+  private readonly noTierIds: readonly TicketTierId[] = [];
+  readonly soldOutTierIds = computed(
+    () => this.availability()?.soldOutTierIds ?? this.noTierIds,
+  );
+  private readonly noTierRemaining: Readonly<Record<TicketTierId, number>> = {};
+  readonly tierRemaining = computed(
+    () => this.availability()?.tierRemaining ?? this.noTierRemaining,
+  );
   readonly userTicketCount = computed(
     () => this.availability()?.userTicketCount ?? 0,
   );
+  /** Listed resale tickets, counting one the buyer's own order has pending. */
   readonly resaleAvailable = computed(
     () => this.availability()?.resaleAvailable ?? 0,
   );
+  readonly resaleAvailableCapped = computed(
+    () => this.availability()?.resaleAvailableCapped ?? false,
+  );
+  /** Tiers the buyer can get on resale; null while availability is unknown. */
+  private readonly resaleTierIds = computed(
+    () => this.availability()?.resaleTierIds ?? null,
+  );
+  /** Vetted-only tiers this buyer may not buy; null while availability loads. */
+  private readonly lockedTierIds = computed(() => {
+    const avail = this.availability();
+    return avail ? (avail.lockedTierIds ?? this.noTierIds) : null;
+  });
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );
@@ -295,21 +357,8 @@ export class EventDetailsComponent {
     return !(this.availability()?.purchaseAccess.allowed ?? false);
   });
   readonly isResalePurchase = this.checkoutStore.isResalePurchase;
-  readonly buyerPricingSummary = computed(() => {
-    const evt = this.event();
-    if (!evt) {
-      return getBuyerPricingSummary({price: 0, canSeePrice: false});
-    }
-
-    return getBuyerPricingSummary({
-      ...evt,
-      isResale: this.isResalePurchase(),
-      canSeePrice:
-        evt.visibility !== 'public_viewable' || this.auth.isAuthenticated(),
-    });
-  });
-
   readonly isPaymentSidebarOpen = signal(false);
+  readonly guestEmailSubmitting = this.checkoutStore.guestEmailSubmitting;
   readonly initialized = signal(false);
   readonly guestEmail = this.checkoutStore.guestEmail;
   readonly buyerEmail = this.checkoutStore.buyerEmail;
@@ -337,8 +386,11 @@ export class EventDetailsComponent {
   private readonly initializedEventId = signal<string | null>(null);
   readonly checkoutQuantity = this.checkoutStore.checkoutQuantity;
   readonly selectedTier = this.checkoutStore.selectedTier;
+  readonly soldOutTierIdSet = this.checkoutStore.soldOutTierIds;
+  readonly salesStoppedTierIdSet = this.checkoutStore.salesStoppedTierIds;
   readonly customAmount = this.checkoutStore.customAmount;
-  readonly slidingScaleError = this.checkoutStore.slidingScaleError;
+  readonly amountError = this.checkoutStore.amountError;
+  readonly amountUnparseable = this.checkoutStore.amountUnparseable;
   private paymentGuard = createSubmitGuard();
   readonly activeOrderId = this.checkoutStore.activeOrderId;
   readonly activeCheckoutSessionId = this.checkoutStore.activeCheckoutSessionId;
@@ -346,9 +398,8 @@ export class EventDetailsComponent {
   readonly activeConnectedAccountId =
     this.checkoutStore.activeConnectedAccountId;
   readonly checkoutLocked = this.checkoutStore.checkoutLocked;
+  readonly unitAmount = this.checkoutStore.unitAmount;
   readonly totalAmount = this.checkoutStore.totalAmount;
-  readonly supporterSliderMax = this.checkoutStore.supporterSliderMax;
-  readonly communitySliderMax = this.checkoutStore.communitySliderMax;
 
   readonly canBuyTickets = computed(() => {
     const evt = this.event();
@@ -375,6 +426,7 @@ export class EventDetailsComponent {
   });
   readonly maxTickets = this.checkoutStore.maxTickets;
   readonly isAtMaxTickets = this.checkoutStore.isAtMaxTickets;
+  readonly maxTicketsLimitingTier = this.checkoutStore.maxTicketsLimitingTier;
 
   constructor() {
     this.checkoutStore.bind({
@@ -384,6 +436,10 @@ export class EventDetailsComponent {
       resaleEnabled: this.resaleEnabled,
       resaleAvailable: this.resaleAvailable,
       isSoldOut: this.isSoldOut,
+      soldOutTierIds: this.soldOutTierIds,
+      tierRemaining: this.tierRemaining,
+      resaleTierIds: this.resaleTierIds,
+      lockedTierIds: this.lockedTierIds,
     });
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({
@@ -407,8 +463,12 @@ export class EventDetailsComponent {
       }
 
       untracked(() => {
-        this._optimisticSubscriptionOverride.set(null);
-        this.resetPaymentForm();
+        const previousEventId = this.initializedEventId();
+        if (previousEventId !== null && previousEventId !== evt._id) {
+          this.isPaymentSidebarOpen.set(false);
+          this._optimisticSubscriptionOverride.set(null);
+          this.resetPaymentForm();
+        }
         this.initializedEventId.set(evt._id);
       });
     });
@@ -479,20 +539,32 @@ export class EventDetailsComponent {
   }
 
   async onGuestEmailCollected(email: string): Promise<void> {
+    // One request per sidebar opening. Closing, resetting, or switching
+    // events drops it, so its answer is ignored and the next opening can
+    // submit again.
+    const request = this.checkoutStore.beginGuestEmailSubmission();
+    if (request === null) return;
     try {
       const {sessionToken} = await this.paymentService.initiateGuestSession(
         email,
         this.magicLinkToken(),
         this.eventId(),
       );
+      if (!this.checkoutStore.isCurrentGuestEmailSubmission(request)) return;
       this.checkoutStore.setGuestSession(email, sessionToken);
     } catch (error: unknown) {
+      if (!this.checkoutStore.isCurrentGuestEmailSubmission(request)) return;
+      // Never render error.message: prod Convex redacts it to "Server Error"
+      // for every error type and carries the payload only on error.data.
       this.paymentStatus.set('error');
       this.paymentErrorMessage.set(
-        error instanceof Error
-          ? error.message
-          : 'Failed to start guest session',
+        extractPaymentErrorMessage(
+          error,
+          'Could not start guest checkout. Please try again.',
+        ),
       );
+    } finally {
+      this.checkoutStore.endGuestEmailSubmission(request);
     }
   }
 
@@ -575,12 +647,12 @@ export class EventDetailsComponent {
     this.checkoutStore.updateQuantity(delta);
   }
 
-  selectTier(tier: TicketTier) {
-    this.checkoutStore.selectTier(tier);
+  selectTier(tierId: TicketTierId) {
+    this.checkoutStore.selectTier(tierId);
   }
 
-  onSliderChange(value: number) {
-    this.checkoutStore.updateCustomAmountFromSlider(value);
+  onSliderChange(amountCents: number) {
+    this.checkoutStore.updateCustomAmountFromSlider(amountCents);
   }
 
   onCustomAmountInput(value: string): void {
@@ -590,14 +662,14 @@ export class EventDetailsComponent {
     clientSecret: string;
     connectedAccountId: string | null;
     orderId: string;
-  }> => {
-    if (!this.event()) throw new Error('Event not found');
-    if (this.slidingScaleError()) {
-      throw new Error(this.slidingScaleError() || 'Invalid amount');
+  } | null> => {
+    const evt = this.event();
+    if (!evt) throw new Error('Event not found');
+    const amountError = this.amountError();
+    if (amountError) {
+      throw new Error(amountError);
     }
 
-    const tier = this.selectedTier();
-    const amount = this.totalAmount();
     const checkoutTheme =
       this.darkMode.themeMode() === EDarkModes.DARK ? 'dark' : 'light';
 
@@ -606,22 +678,37 @@ export class EventDetailsComponent {
     // order-open + Stripe round trip. On success setActiveCheckoutSession keeps
     // it locked via the active session id; the finally releases the in-flight
     // flag either way so an error/cancel re-enables the controls.
-    this.checkoutStore.beginSessionCreation();
+    //
+    // The commitment is what gets submitted and what the checkout keeps
+    // showing, so an organizer edit mid-checkout cannot split the two.
+    const creation = this.checkoutStore.beginSessionCreation();
     try {
+      const committed = creation.commitment;
+      if (!committed) throw new Error('Choose a ticket tier');
+      const tier = committed.tier.id;
+      const amount = committed.unitAmount * committed.quantity;
+
       if (!this.auth.user()) {
-        const sessionToken = this.guestSessionToken();
+        // The server sells resale only to signed-in buyers (and only shows
+        // them resale stock), so a guest checkout is always primary.
+        if (committed.isResale) {
+          throw new Error('Sign in to buy a resale ticket');
+        }
+        const sessionToken = creation.guestSessionToken;
         if (!sessionToken) throw new Error('Guest session not initialized');
 
         const result = await this.paymentService.startGuestCheckoutSession(
-          this.event()!._id,
-          this.checkoutQuantity(),
+          evt._id,
+          committed.quantity,
           tier,
           amount,
           sessionToken,
           checkoutTheme,
           this.guestTermsAccepted(),
         );
-        this.checkoutStore.setActiveCheckoutSession(result);
+        if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
+          return null;
+        }
         return {
           clientSecret: result.clientSecret,
           connectedAccountId: result.connectedAccountId,
@@ -629,29 +716,31 @@ export class EventDetailsComponent {
         };
       }
 
-      const result = this.isResalePurchase()
+      const result = committed.isResale
         ? await this.paymentService.startResaleCheckoutSession(
-            this.event()!._id,
+            evt._id,
             tier,
             amount,
             checkoutTheme,
           )
         : await this.paymentService.startPrimaryCheckoutSession(
-            this.event()!._id,
-            this.checkoutQuantity(),
+            evt._id,
+            committed.quantity,
             tier,
             amount,
             checkoutTheme,
           );
 
-      this.checkoutStore.setActiveCheckoutSession(result);
+      if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
+        return null;
+      }
       return {
         clientSecret: result.clientSecret,
         connectedAccountId: result.connectedAccountId,
         orderId: result.orderId,
       };
     } finally {
-      this.checkoutStore.endSessionCreation();
+      this.checkoutStore.endSessionCreation(creation);
     }
   };
   async onStripePaymentConfirmed() {
@@ -659,18 +748,26 @@ export class EventDetailsComponent {
     const checkoutSessionId = this.activeCheckoutSessionId();
     if (!orderId || !checkoutSessionId) return;
 
+    const targetEventId = this.eventId();
+    const sessionToken =
+      this.checkoutStore.activeSessionGuestToken() ??
+      (this.auth.user() ? undefined : (this.guestSessionToken() ?? undefined));
+
     this.paymentStatus.set('processing');
 
     try {
-      const sessionToken = this.auth.user()
-        ? undefined
-        : (this.guestSessionToken() ?? undefined);
       const finalState = await awaitCheckoutSettlement({
         paymentService: this.paymentService,
         orderId,
         checkoutSessionId,
         sessionToken,
       });
+      if (
+        this.eventId() !== targetEventId ||
+        this.activeOrderId() !== orderId
+      ) {
+        return;
+      }
       if (finalState === 'completed') {
         this.paymentService.triggerRefresh();
         this.paymentStatus.set('success');
@@ -690,10 +787,14 @@ export class EventDetailsComponent {
         'Your payment is still being confirmed. Please refresh your tickets shortly.',
       );
     } catch (error: unknown) {
+      if (
+        this.eventId() !== targetEventId ||
+        this.activeOrderId() !== orderId
+      ) {
+        return;
+      }
       this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(
-        error instanceof Error ? error.message : 'Payment confirmation failed',
-      );
+      this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
     }
   }
   retryPayment() {
@@ -705,41 +806,52 @@ export class EventDetailsComponent {
 
   async onFreeTicketClaimed() {
     await this.paymentGuard.guard(async () => {
-      if (!this.event()) return;
+      const evt = this.event();
+      if (!evt) return;
       if (this.totalAmount() > 0) return;
-      // A below-minimum custom amount collapses totalAmount to 0 but leaves a
-      // validation error set. Never route that through the free-claim path —
-      // the backend rejects it as below the sliding-scale/supporter minimum.
-      if (this.slidingScaleError()) return;
-
-      this.paymentStatus.set('processing');
+      // A free claim opens a primary order; the server would refuse it on a
+      // sold-out event, and resale has no free path.
+      if (this.isResalePurchase()) return;
+      // A below-minimum custom amount can collapse totalAmount to 0 but leaves
+      // a validation error set. Never route that through the free-claim path:
+      // the backend rejects it as below the tier minimum.
+      if (this.amountError()) return;
+      // Pins what is claimed, so an organizer repricing the tier while the
+      // claim is in flight cannot flip the confirmation to paid copy.
+      const claim = this.checkoutStore.beginFreeClaim();
+      if (!claim) return;
+      const committed = claim.commitment;
+      const targetEventId = evt._id;
+      const tier = committed.tier.id;
 
       try {
         if (!this.auth.user()) {
           const sessionToken = this.guestSessionToken();
           if (!sessionToken) throw new Error('Guest session token missing');
           await this.paymentService.claimFreeTicketAsGuest(
-            this.event()!._id,
-            this.checkoutQuantity(),
-            this.selectedTier(),
+            targetEventId,
+            committed.quantity,
+            tier,
             sessionToken,
             this.guestTermsAccepted(),
           );
         } else {
           await this.paymentService.claimFreeTicket(
-            this.event()!._id,
-            this.checkoutQuantity(),
-            this.selectedTier(),
+            targetEventId,
+            committed.quantity,
+            tier,
           );
         }
-
+        // The tickets exist now, whatever the sidebar shows.
         this.paymentService.triggerRefresh();
+        // Closing checkout mid-claim drops the claim: its outcome must not
+        // replace a checkout opened since.
+        if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
         this.paymentStatus.set('success');
       } catch (error: unknown) {
+        if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
         this.paymentStatus.set('error');
-        this.paymentErrorMessage.set(
-          error instanceof Error ? error.message : 'Failed to claim ticket',
-        );
+        this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
       }
     });
   }

@@ -2,7 +2,6 @@ import '../../../../../test-setup';
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {vi} from 'vitest';
@@ -118,11 +117,11 @@ describe('DashboardShellComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });
@@ -217,6 +216,11 @@ describe('DashboardShellComponent', () => {
     expect(mobileNavClass).toContain('lg:hidden');
   });
 
+  it('shows both section navs when there are multiple sections', async () => {
+    expect(await harness.isMobileSectionNavHidden()).toBe(false);
+    expect(await harness.isDesktopSectionNavSuppressed()).toBe(false);
+  });
+
   it('should project default content', async () => {
     const text = await harness.getProjectedContentText();
     expect(text).toBe('Tab content here');
@@ -262,7 +266,7 @@ describe('DashboardShellComponent', () => {
 
   it('uses the explicit selected tab for the mobile section value', async () => {
     fixture.componentInstance.selectedTabId.set('members');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.getSelectedMobileSectionValue()).toBe('members');
   });
@@ -275,7 +279,6 @@ describe('DashboardShellComponent (route-aware mobile selection)', () => {
     await TestBed.configureTestingModule({
       imports: [RouteAwareHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {
             path: 'community-admin/:tab',
@@ -346,7 +349,6 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
     await TestBed.configureTestingModule({
       imports: [GuardHostComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {path: 'test/tab-a', component: GuardHostComponent},
           {path: 'test/tab-b', component: GuardHostComponent},
@@ -356,16 +358,9 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
 
     router = TestBed.inject(Router);
     fixture = TestBed.createComponent(GuardHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
-  });
-
-  it('should not call guard when beforeTabChange is not set', async () => {
-    const guardSpy = vi.fn().mockReturnValue(true);
-    // Guard is not set — spy should never be called on click
-    await harness.clickTabByLabel('Tab A');
-    expect(guardSpy).not.toHaveBeenCalled();
   });
 
   it('should call guard with the clicked tab when beforeTabChange is set', async () => {
@@ -374,7 +369,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
       capturedTab = tab;
       return false; // block navigation
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     expect(capturedTab).toBeDefined();
     expect(capturedTab!.id).toBe('tab-b');
@@ -382,7 +377,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
 
   it('should keep guarded desktop tabs exposed as links and mobile sections exposed as options', async () => {
     fixture.componentInstance.guardFn.set(() => true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await expect
       .poll(() => harness.getTabHrefs())
@@ -395,7 +390,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should navigate when guard returns true', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).toHaveBeenCalledWith(
@@ -407,7 +402,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should not navigate when guard returns false', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => false);
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -416,7 +411,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should navigate when async guard resolves true', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => Promise.resolve(true));
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     // Allow async guard to resolve
     await fixture.whenStable();
@@ -426,7 +421,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
   it('should not navigate when async guard resolves false', async () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.componentInstance.guardFn.set(() => Promise.resolve(false));
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.clickTabByLabel('Tab B');
     await fixture.whenStable();
     expect(navigateSpy).not.toHaveBeenCalled();
@@ -438,7 +433,7 @@ describe('DashboardShellComponent (beforeTabChange guard)', () => {
       capturedTab = tab;
       return false;
     });
-    fixture.detectChanges();
+    await fixture.whenStable();
     await harness.selectMobileSectionByLabel('Tab B');
     expect(capturedTab).toBeDefined();
     expect(capturedTab!.id).toBe('tab-b');
@@ -452,11 +447,11 @@ describe('DashboardShellComponent (custom header)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CustomHeaderHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CustomHeaderHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });
@@ -476,6 +471,11 @@ describe('DashboardShellComponent (custom header)', () => {
     expect(labels).toEqual(['Tab A']);
   });
 
+  it('hides the section navs when there is only one section', async () => {
+    expect(await harness.isMobileSectionNavHidden()).toBe(true);
+    expect(await harness.isDesktopSectionNavSuppressed()).toBe(true);
+  });
+
   it('should still project default content in custom header mode', async () => {
     const text = await harness.getProjectedContentText();
     expect(text).toBe('Custom header content');
@@ -489,11 +489,11 @@ describe('DashboardShellComponent (tab query params)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [QueryParamHostComponent],
-      providers: [provideZonelessChangeDetection(), provideRouter([])],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(QueryParamHostComponent);
-    fixture.detectChanges();
+    await fixture.whenStable();
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(DashboardShellHarness);
   });

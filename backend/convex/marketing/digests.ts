@@ -36,6 +36,7 @@ export const sendDailyDigests = internalMutation({
     const cutoff = windowStartMs - DAY_MS;
     const today = new Date(windowStartMs).toISOString().slice(0, 10); // YYYY-MM-DD UTC
 
+    const pageSize = args.paginationOpts?.numItems ?? DIGEST_BATCH_SIZE;
     const result = await ctx.db
       .query('adminNotificationPreferences')
       .withIndex('by_mode_and_digestHour', (q) =>
@@ -43,7 +44,7 @@ export const sendDailyDigests = internalMutation({
       )
       .paginate(
         args.paginationOpts ?? {
-          numItems: DIGEST_BATCH_SIZE,
+          numItems: pageSize,
           cursor: null,
         },
       );
@@ -116,7 +117,7 @@ export const sendDailyDigests = internalMutation({
         internal.marketing.digests.sendDailyDigests,
         {
           paginationOpts: {
-            numItems: DIGEST_BATCH_SIZE,
+            numItems: pageSize,
             cursor: result.continueCursor,
           },
           windowStartMs,

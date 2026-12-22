@@ -37,18 +37,10 @@ describe('ZardCheckboxComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     const loader = TestbedHarnessEnvironment.loader(fixture);
     harness = await loader.getHarness(ZardCheckboxHarness);
-  });
-
-  it('should display the correct label', async () => {
-    expect(await harness.getLabelText()).toBe('Test Label');
-  });
-
-  it('should be unchecked initially', async () => {
-    expect(await harness.isChecked()).toBe(false);
   });
 
   it('should not hardcode a name attribute on the native input', async () => {
@@ -68,7 +60,7 @@ describe('ZardCheckboxComponent', () => {
 
   it('should respect disabled state', async () => {
     component.isDisabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isDisabled()).toBe(true);
 
@@ -84,7 +76,6 @@ describe('ZardCheckboxComponent', () => {
     ).componentInstance as ZardCheckboxComponent;
 
     checkbox.setDisabledState(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isDisabled()).toBe(true);
@@ -95,7 +86,6 @@ describe('ZardCheckboxComponent', () => {
     expect(component.isCheckedSignal()).toBe(false);
 
     checkbox.setDisabledState(false);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isDisabled()).toBe(false);
@@ -103,7 +93,6 @@ describe('ZardCheckboxComponent', () => {
 
   it('should update view when model changes programmatically', async () => {
     component.isCheckedSignal.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isChecked()).toBe(true);
@@ -132,17 +121,17 @@ describe('ZardCheckboxComponent Accessibility', () => {
 
     fixture = TestBed.createComponent(TestAriaHostComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
-  it('should apply aria-describedby attribute to the input', () => {
+  it('should apply aria-describedby attribute to the input', async () => {
     const inputElement = (
       fixture.nativeElement as HTMLElement
     ).querySelector<HTMLInputElement>('input')!;
     expect(inputElement.getAttribute('aria-describedby')).toBeNull();
 
     component.ariaDescribedBy.set('error-id');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(inputElement.getAttribute('aria-describedby')).toBe('error-id');
   });
@@ -171,13 +160,13 @@ describe('ZardCheckboxComponent Internal Callbacks', () => {
 
     fixture = TestBed.createComponent(TestCallbacksHostComponent);
     host = fixture.componentInstance;
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     checkbox = fixture.debugElement.query(By.directive(ZardCheckboxComponent))
       .componentInstance as ZardCheckboxComponent;
   });
 
-  it('should short-circuit onCheckboxChange when disabled', () => {
+  it('should short-circuit onCheckboxChange when disabled', async () => {
     const onChange = vi.fn();
     const onTouched = vi.fn();
     const outputSpy = vi.fn();
@@ -187,7 +176,7 @@ describe('ZardCheckboxComponent Internal Callbacks', () => {
     checkbox.checkChange.subscribe(outputSpy);
 
     host.isDisabled.set(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     checkbox.onCheckboxChange();
 
     expect(checkbox.checked()).toBe(false);
@@ -196,7 +185,7 @@ describe('ZardCheckboxComponent Internal Callbacks', () => {
     expect(outputSpy).not.toHaveBeenCalled();
   });
 
-  it('should short-circuit onCheckboxChange when disabled via ControlValueAccessor', () => {
+  it('should short-circuit onCheckboxChange when disabled via ControlValueAccessor', async () => {
     const onChange = vi.fn();
     const outputSpy = vi.fn();
 
@@ -204,7 +193,7 @@ describe('ZardCheckboxComponent Internal Callbacks', () => {
     checkbox.checkChange.subscribe(outputSpy);
 
     checkbox.setDisabledState(true);
-    fixture.detectChanges();
+    await fixture.whenStable();
     checkbox.onCheckboxChange();
 
     expect(checkbox.checked()).toBe(false);

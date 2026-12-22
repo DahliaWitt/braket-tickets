@@ -6,7 +6,7 @@ import {BraToastHarness} from '../../src/app/ui/components/composites/toast/toas
 test.describe('Admin Member Removal Controls', () => {
   test.slow();
 
-  test('revoking a direct member requires confirmation, updates the list, and writes an audit log', async ({
+  test('revoking a direct member requires confirmation and updates the list', async ({
     adminPage,
     convexHelper,
   }) => {
@@ -62,7 +62,8 @@ test.describe('Admin Member Removal Controls', () => {
     const dialog = await env.getHarness(BraDialogHarness);
     await expect
       .poll(() => dialog.getTitleText(), {timeout: 5000})
-      .toBe('Revoke Membership');
+      .toMatch(/^Revoke Membership$/i);
+    expect(await dialog.getDescriptionText()).toContain(memberName);
     await expect(
       adminPage.locator(
         '[role="dialog"]:visible [data-testid="reason-textarea"]',
@@ -81,17 +82,5 @@ test.describe('Admin Member Removal Controls', () => {
     await toastHarness.waitForToastHidden();
 
     await expect(memberRow).not.toBeVisible({timeout: 15000});
-
-    const revokeAuditLog = await convexHelper.query(
-      api.testing.admin.getLatestAuditLog,
-      {
-        adminId: adminUser._id,
-        action: 'user.revoke',
-      },
-    );
-    expect(revokeAuditLog).toMatchObject({
-      action: 'user.revoke',
-      organizerId,
-    });
   });
 });

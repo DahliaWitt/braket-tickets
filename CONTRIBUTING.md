@@ -49,9 +49,10 @@ questions, open an issue.
 
 ### Prerequisites
 
-- **Node.js 22+** — we recommend [nvm](https://github.com/nvm-sh/nvm) or
-  [fnm](https://github.com/Schniz/fnm)
-- **pnpm 9+** — install with `corepack enable` (ships with Node 22)
+- **Node.js 26+** — we recommend [nvm](https://github.com/nvm-sh/nvm) or
+  [fnm](https://github.com/Schniz/fnm) (pinned in `.nvmrc`)
+- **pnpm 12+** — install with `npm install -g pnpm@12.23.0` (or `corepack enable`
+  after `npm install -g corepack`)
 - **Docker** — only needed on Linux; macOS runs the local Convex backend
   natively
 - **curl** and **unzip** — for automatic backend binary download (macOS has
@@ -122,7 +123,7 @@ questions, open an issue.
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
   `chore`, `ci`, `build`
 - Scopes: `frontend`, `convex`, `e2e`, `rls`, `docs`
-- Write tests for new functionality
+- Verify changed behavior. Use the [test retention criteria](AGENTS.md#test-retention) to decide which tests to keep.
 - Run validation before opening a PR: `./scripts/validate.sh all`
 
 ## Pull requests

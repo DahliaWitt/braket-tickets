@@ -1,5 +1,4 @@
 import {TestBed, type ComponentFixture} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
@@ -30,14 +29,16 @@ describe('ExportDialogComponent', () => {
         userEmail: 'john@example.com',
         quantity: 2,
         amount: 5000,
-        tier: 'regular',
+        tier: 'general',
+        tierName: 'General',
         status: 'completed',
         createdAt: Date.now(),
         tickets: [
           {
             id: 'ticket1' as Id<'tickets'>,
             status: 'valid',
-            tier: 'regular',
+            tier: 'general',
+            tierName: 'General',
           },
         ],
       },
@@ -53,7 +54,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: mockDialogData},
         {provide: AttendeeExportService, useValue: exportServiceMock},
@@ -61,16 +61,11 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(ExportDialogComponent);
-    fixture.detectChanges();
     await fixture.whenStable();
     harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       ExportDialogHarness,
     );
-  });
-
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
   });
 
   it('should display all export field checkboxes', async () => {
@@ -116,7 +111,7 @@ describe('ExportDialogComponent', () => {
 
   it('should export PDF when PDF format is selected', async () => {
     await harness.selectPdfFormat();
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     await harness.clickExport();
 
@@ -171,7 +166,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: dataWithImports},
         {provide: AttendeeExportService, useValue: exportServiceMock},
@@ -179,7 +173,6 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     const importsFixture = TestBed.createComponent(ExportDialogComponent);
-    importsFixture.detectChanges();
     await importsFixture.whenStable();
     const importsHarness = await TestbedHarnessEnvironment.harnessForFixture(
       importsFixture,
@@ -208,12 +201,14 @@ describe('ExportDialogComponent', () => {
             {
               id: 'ticket1' as Id<'tickets'>,
               status: 'valid',
-              tier: 'regular',
+              tier: 'general',
+              tierName: 'General',
             },
             {
               id: 'ticket2' as Id<'tickets'>,
               status: 'refunded',
-              tier: 'regular',
+              tier: 'general',
+              tierName: 'General',
             },
           ],
         },
@@ -224,7 +219,6 @@ describe('ExportDialogComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ExportDialogComponent],
       providers: [
-        provideZonelessChangeDetection(),
         {provide: BraDialogRef, useValue: dialogRefMock},
         {provide: BRA_MODAL_DATA, useValue: partialRefundData},
         {provide: AttendeeExportService, useValue: exportServiceMock},
@@ -232,7 +226,6 @@ describe('ExportDialogComponent', () => {
     }).compileComponents();
 
     const partialFixture = TestBed.createComponent(ExportDialogComponent);
-    partialFixture.detectChanges();
     await partialFixture.whenStable();
     const partialHarness = await TestbedHarnessEnvironment.harnessForFixture(
       partialFixture,

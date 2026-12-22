@@ -85,6 +85,33 @@ If you rotate test-mode Stripe credentials for preview or sandbox work, repeat t
    - `development` for `.github/workflows/deploy-preview.yml`
 4. Trigger the matching frontend deploy and confirm it succeeds.
 
+## Rotate the Turborepo remote cache credentials
+
+CI reads `TURBO_TOKEN` and `TURBO_REMOTE_CACHE_SIGNATURE_KEY` as repository
+secrets (see [Turborepo remote cache](./deployment-ci.md#turborepo-remote-cache)).
+Neither touches production. While a value is missing or mismatched, CI runs
+every task without the cache and still passes.
+
+To rotate the bearer token:
+
+1. Generate a token: `openssl rand -hex 32`.
+2. From the Braket Tickets repo root, run
+   `pnpm --dir frontend exec wrangler secret put TURBO_TOKEN --cwd .. --name braket-turbo-cache`
+   and paste it. `--cwd ..` keeps Wrangler outside the frontend Pages project.
+3. Run `gh secret set TURBO_TOKEN --repo DahliaWitt/braket-tickets` and paste
+   the same value.
+4. Check it with the `curl` commands in
+   [Check the server](./deployment-ci.md#check-the-server).
+
+To rotate the signing key:
+
+1. Run `openssl rand -base64 32 | gh secret set TURBO_REMOTE_CACHE_SIGNATURE_KEY --repo DahliaWitt/braket-tickets`.
+2. Expect the next CI run to run every task: no stored artifact verifies
+   against the new key. Old artifacts expire on their own.
+
+Rotate the signing key whenever the token may have leaked. A leaked token lets
+someone write artifacts, and the key is what stops CI from replaying them.
+
 ## Rotate Sentry keys
 
 1. Generate the new key in the provider dashboard.
@@ -106,7 +133,8 @@ from the user's URL. For emergency rotation:
 2. Deploy that compatibility code.
 3. Regenerate or expire long-lived token classes by product flow:
    - create replacement magic links/admin invites
-   - let guest sessions expire or force rotation through the resume flow
+   - let guest sessions expire (24h hard expiry); a buyer who re-enters their
+     email at checkout gets a fresh session digested with the new secret
    - issue new unsubscribe-link tokens on future email sends
 4. Remove the old-secret fallback only after the old links are expired or
    intentionally invalidated.

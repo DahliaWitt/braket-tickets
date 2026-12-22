@@ -11,9 +11,12 @@ describe('calculateEventInventory', () => {
   it('reads the canonical event_inventory row', async () => {
     const t = convexTest();
 
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Org',
+      },
+    );
     const eventId = await t.mutation(
       api.testing.events.seedEventWithInventory,
       {
@@ -26,10 +29,12 @@ describe('calculateEventInventory', () => {
     );
 
     await t.run(async (ctx) => {
-      const result = await calculateEventInventory(ctx.db, eventId, 10);
+      const result = await calculateEventInventory(ctx.db, eventId);
       expect(result).toEqual({
         soldCount: 3,
         remaining: 5,
+        soldOutTierIds: [],
+        tierRemaining: {},
       });
     });
   });
@@ -37,9 +42,12 @@ describe('calculateEventInventory', () => {
   it('fails closed when inventoryId is missing', async () => {
     const t = convexTest();
 
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Org',
+      },
+    );
     const eventId = await t.mutation(
       api.testing.events.seedEventWithoutInventory,
       {
@@ -50,27 +58,30 @@ describe('calculateEventInventory', () => {
     );
 
     await t.run(async (ctx) => {
-      await expect(
-        calculateEventInventory(ctx.db, eventId, 10),
-      ).rejects.toThrow('missing inventoryId');
+      await expect(calculateEventInventory(ctx.db, eventId)).rejects.toThrow(
+        'missing inventoryId',
+      );
     });
   });
 
   it('fails closed when the linked inventory points at the wrong event', async () => {
     const t = convexTest();
 
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Org',
+      },
+    );
     const {eventId} = await t.mutation(
       api.testing.events.seedEventWithMismatchedInventory,
       {organizerId},
     );
 
     await t.run(async (ctx) => {
-      await expect(
-        calculateEventInventory(ctx.db, eventId, 10),
-      ).rejects.toThrow('invalid inventory linkage');
+      await expect(calculateEventInventory(ctx.db, eventId)).rejects.toThrow(
+        'invalid inventory linkage',
+      );
     });
   });
 });

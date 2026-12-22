@@ -1,5 +1,8 @@
 import {v} from 'convex/values';
-import {publicEventCardValidator} from '@shared/contracts/public-event';
+import {
+  publicEventCardValidator,
+  publicEventPreviewValidator,
+} from '@shared/contracts/public-event';
 
 import {internalQuery, query} from '../_generated/server';
 import {
@@ -14,6 +17,7 @@ import {
   getBatchEventAvailability,
   getEventAvailability,
   getEventById,
+  getPublicEventPreview,
   listEventsByOrganizer,
   listPublicUpcomingEvents,
   listUpcomingPublishedEvents,
@@ -36,6 +40,12 @@ export const listPublicUpcomingInternal = internalQuery({
   args: {},
   returns: v.array(publicEventCardValidator),
   handler: async (ctx) => await listPublicUpcomingEvents(ctx),
+});
+
+export const getPublicEventPreviewInternal = internalQuery({
+  args: {id: v.string()}, // raw URL segment, not v.id — may be garbage
+  returns: v.union(v.null(), publicEventPreviewValidator),
+  handler: async (ctx, args) => await getPublicEventPreview(ctx, args),
 });
 
 export const listByOrganizer = query({
@@ -63,8 +73,18 @@ export const get = query({
   handler: async (ctx, args) => await getEventById(ctx, args),
 });
 
+/**
+ * Availability as the caller sees it: their own unexpired open orders on the
+ * event count as released, since their next checkout releases them. Guests
+ * pass their guest session token so their holds count too; it is verified
+ * server-side and ignored for signed-in callers.
+ */
 export const getAvailability = query({
-  args: {eventId: v.id('events'), now: v.number()},
+  args: {
+    eventId: v.id('events'),
+    now: v.number(),
+    guestSessionToken: v.optional(v.string()),
+  },
   returns: eventAvailabilityValidator,
   handler: async (ctx, args) => await getEventAvailability(ctx, args),
 });

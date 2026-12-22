@@ -27,13 +27,16 @@ import {
 } from '@/core/services/communities.service';
 import {AuthService} from '@/core/services/auth.service';
 import {toast} from 'ngx-sonner';
+import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {ZardSwitchComponent} from '@ui/components/primitives/switch/switch.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {ZardSelectComponent} from '@ui/components/primitives/select/select.component';
 import {ZardSelectItemComponent} from '@ui/components/primitives/select/select-item.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
+import {BraSegmentedControlComponent} from '@ui/components/primitives/segmented-control/segmented-control.component';
 import {EmptyStateComponent} from '@ui/components/primitives/empty-state/empty-state.component';
 import {type Doc, type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
@@ -60,6 +63,7 @@ import {
   addVettingQuestion,
   removeVettingQuestion,
   needsVettingOptions,
+  publicationStatusOptions,
   type VettingQuestionFormValue,
 } from '../../community-admin-settings/community-admin-settings.helpers';
 import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
@@ -85,12 +89,14 @@ const COMMUNITY_SLUG_ERROR =
     ZardButtonComponent,
     ZardIconComponent,
     ZardCardComponent,
+    ZardSwitchComponent,
     ZardSkeletonComponent,
     ZardSelectComponent,
     ZardSelectItemComponent,
     ZardInputDirective,
     StripeConnectEmbedComponent,
     EmptyStateComponent,
+    BraSegmentedControlComponent,
   ],
   templateUrl: './community-editor.component.html',
 })
@@ -136,6 +142,12 @@ export class AdminCommunityEditorComponent {
   readonly submitted = signal(false);
   readonly isSaving = signal(false);
   readonly communityId = signal<Id<'organizers'> | null>(null);
+  /**
+   * The loaded community's questions in save form. A save leaves questions
+   * out when they still match, so a question saved before the current
+   * question rules cannot block an edit to the name or status.
+   */
+  private readonly loadedVettingQuestionsKey = signal<string | null>(null);
 
   readonly isEditMode = computed(() => !!this.communityId());
 
@@ -276,6 +288,17 @@ export class AdminCommunityEditorComponent {
       const status =
         community.status ??
         (community.vettingQuestions?.length ? 'published' : 'draft');
+      const vettingQuestions = (community.vettingQuestions || []).map((q) => ({
+        id: q.id,
+        question: q.question,
+        type: q.type,
+        required: q.required,
+        options: q.options || [],
+        optionsString: q.options?.join(', ') || '',
+      }));
+      this.loadedVettingQuestionsKey.set(
+        JSON.stringify(normalizeVettingQuestionsForSave(vettingQuestions)),
+      );
       this.communityModel.set({
         name: community.name,
         slug: community.slug || '',
@@ -284,14 +307,7 @@ export class AdminCommunityEditorComponent {
         description: community.description || '',
         isPublicDirectory: community.isPublicDirectory ?? false,
         status,
-        vettingQuestions: (community.vettingQuestions || []).map((q) => ({
-          id: q.id,
-          question: q.question,
-          type: q.type,
-          required: q.required,
-          options: q.options || [],
-          optionsString: q.options?.join(', ') || '',
-        })),
+        vettingQuestions,
       });
       this.stripeConnectedAccountId.set(
         community.stripeConnectedAccountId ?? null,
@@ -335,10 +351,10 @@ export class AdminCommunityEditorComponent {
     }));
   }
 
-  togglePublicDirectory() {
+  setPublicDirectory(isPublicDirectory: boolean) {
     this.communityModel.update((m) => ({
       ...m,
-      isPublicDirectory: !m.isPublicDirectory,
+      isPublicDirectory,
     }));
   }
 
@@ -349,6 +365,8 @@ export class AdminCommunityEditorComponent {
       status,
     }));
   }
+
+  protected readonly statusOptions = publicationStatusOptions;
 
   needsOptions(type: string | undefined): boolean {
     return needsVettingOptions(type);
@@ -423,9 +441,12 @@ export class AdminCommunityEditorComponent {
       };
 
       if (this.isEditMode()) {
+        const questionsChanged =
+          JSON.stringify(vettingQuestions) !== this.loadedVettingQuestionsKey();
         await this.communitiesService.update({
           id: this.communityId()!,
           ...payload,
+          vettingQuestions: questionsChanged ? vettingQuestions : undefined,
           // Explicit `null` clears these optional fields on update; `payload`
           // uses `undefined` (create-safe), which the backend would treat as
           // "leave unchanged", so cleared values never persisted.
@@ -440,8 +461,7 @@ export class AdminCommunityEditorComponent {
       void this.router.navigate(['/admin/communities']);
     } catch (error) {
       logger.error('Failed to save community', error);
-      const message =
-        error instanceof Error ? error.message : 'Failed to save community';
+      const message = extractErrorMessage(error) || 'Failed to save community';
       toast.error(message);
     } finally {
       this.isSaving.set(false);

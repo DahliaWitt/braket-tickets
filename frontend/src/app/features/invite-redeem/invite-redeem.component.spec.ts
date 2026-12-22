@@ -1,7 +1,7 @@
 import '../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {
   provideRouter,
   ActivatedRoute,
@@ -44,7 +44,6 @@ describe('InviteRedeemComponent', () => {
     await TestBed.configureTestingModule({
       imports: [InviteRedeemComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {
           provide: ActivatedRoute,
@@ -59,18 +58,12 @@ describe('InviteRedeemComponent', () => {
     component = fixture.componentInstance;
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
   it('shows login prompt when not authenticated', async () => {
     authInitializedSignal.set(true);
     isAuthenticatedSignal.set(false);
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(component.needsLogin()).toBe(true);
     expect(component.loading()).toBe(false);
@@ -82,7 +75,6 @@ describe('InviteRedeemComponent', () => {
     isAuthenticatedSignal.set(false);
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.returnUrl()).toBe('/admin-invite/test-token');
@@ -93,9 +85,7 @@ describe('InviteRedeemComponent', () => {
     isAuthenticatedSignal.set(false);
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -111,9 +101,7 @@ describe('InviteRedeemComponent', () => {
     isAuthenticatedSignal.set(false);
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -130,9 +118,7 @@ describe('InviteRedeemComponent', () => {
     mockInvites.redeem.mockResolvedValue({organizerId: 'org-1'});
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(mockInvites.redeem).toHaveBeenCalledWith('test-token');
     expect(component.success()).toBe(true);
@@ -150,9 +136,7 @@ describe('InviteRedeemComponent', () => {
     );
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(component.success()).toBe(false);
     expect(component.needsLogin()).toBe(false);
@@ -173,9 +157,7 @@ describe('InviteRedeemComponent', () => {
       mockInvites.redeem.mockRejectedValue(new ConvexError({code, message}));
 
       fixture.componentRef.setInput('token', 'test-token');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(component.error()).toBe(message);
     },
@@ -192,9 +174,7 @@ describe('InviteRedeemComponent', () => {
     );
 
     fixture.componentRef.setInput('token', 'bad-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -230,9 +210,7 @@ describe('InviteRedeemComponent', () => {
     );
 
     fixture.componentRef.setInput('token', 'test-token');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,

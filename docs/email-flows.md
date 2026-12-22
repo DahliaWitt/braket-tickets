@@ -19,7 +19,11 @@ Braket Tickets sends email through a delivery wrapper with three provider paths:
 - **Production fallback**: Gmail SMTP for critical auth and ticket mail only after Resend pre-acceptance failures
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
-All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
+### Reply-To
+
+Emails sent in a community's voice (vetting decisions, event broadcasts, ticket purchase reminders, new-event announcements) reply to that community's contact email (`organizers.email`). Every other email replies to the platform address in `EMAIL_REPLY_TO`. A community with no email, or one that fails the Reply-To address check, gets the platform address. Callers set this with `EmailPayload.replyTo` and `communityReplyTo()` from `backend/convex/lib/email/reply_to.ts`; see [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox) for the full table.
+
+All email templates use the Braket voice from the Voice & Copy section of `PRODUCT.md`: warm, playful, kaomoji-friendly, and careful not to commodify underground or community safety language.
 
 ---
 
@@ -46,7 +50,7 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 4. Email sent with verification link
 5. User clicks link → redirected to `/login` with session established
 
-**E2E Test**: `frontend/e2e/auth/verification-flow.e2e-spec.ts`
+**E2E Test**: `frontend/e2e/auth/registration-flow.e2e-spec.ts` ("should create user with valid registration data")
 
 ---
 
@@ -96,10 +100,10 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 4. Better Auth sends confirmation email to CURRENT address via `auth.user.changeEmail.sendChangeEmailConfirmation`
 5. User clicks the confirmation link in the CURRENT inbox
 6. Better Auth approves the change request and redirects back to `/confirm/email-change?flow=email-change` without an OTT token
-7. The frontend treats that marked callback as an "Almost Done" intermediate state and tells the user to check the new inbox without claiming more than the callback marker proves
+7. Because `user.pendingEmail` is still set, the frontend renders the "Almost Done" state and tells the user to check the new inbox
 8. Better Auth sends a second verification email to the NEW inbox
 9. User clicks the verification link in the NEW inbox
-10. Better Auth redirects to `/confirm/email-change?flow=email-change&ott=...`, the OTT is verified, the app profile syncs to the new Better Auth email, and the email update completes
+10. Better Auth updates the user email (firing the `user.onUpdate` trigger to sync `users.email` and clear `users.pendingEmail`) and redirects to `/confirm/email-change?flow=email-change` (omitting `ott` when no `.convex.site` session cookie is present, or appending `ott` if one exists). The frontend handles both: when `ott` is present it verifies the OTT and navigates to `/account`; when `ott` is absent and the session is authenticated with `pendingEmail` cleared, it navigates to `/account` without claiming success on the callback route (unauthenticated visitors see neutral confirmation guidance and do not navigate).
 
 **E2E Test**: `frontend/e2e/email-delivery.e2e-spec.ts`
 
@@ -182,6 +186,8 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 3. `applications.review` sets `status: 'approved'` and `isTrusted: true`
 4. Email sent to user notifying them of approval
 
+**Reply-To**: the community's contact email; platform address for platform-level vetting or when the community has none
+
 ---
 
 ### 7. Application Rejected Email
@@ -200,6 +206,8 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 2. Admin clicks "Reject"
 3. `applications.review` sets `status: 'rejected'` and `isTrusted: false`
 4. Email sent to user notifying them of rejection
+
+**Reply-To**: the community's contact email; platform address for platform-level vetting or when the community has none
 
 ---
 
@@ -227,6 +235,8 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
    - `List-Unsubscribe`
    - `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
 7. Delivery failures are recorded through Resend webhook events or explicit fallback failure records
+
+**Reply-To**: the community's contact email, or the platform address when it has none
 
 **Compliance Notes**:
 
@@ -257,7 +267,7 @@ All email templates use the distinctive "Pulp" voice: warm, playful, kaomoji-fri
 When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP:
 
 1. **Row Capture**: `backend/convex/lib/email_delivery_wrapper.ts` and `backend/convex/email/resend_actions.ts` write the rendered message to `testEmails`
-2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` retrieves and navigates to emails
+2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` polls `testEmails` and renders the captured HTML in the page
 
 Local and staging preview delivery uses Ethereal SMTP through the existing
 `SMTP_*` variables when the deployment does not look like production. That
@@ -268,7 +278,7 @@ preview path is runtime delivery, separate from `IS_TEST=true` row capture.
 ```typescript
 const emailHarness = new EmailHarness(page, convexHelper);
 
-// Navigate to the latest email for a recipient
+// Render the latest captured email for a recipient
 await emailHarness.navigateToLatestEmail('user@example.com', /subject regex/i);
 
 // Verify text content in email
@@ -276,12 +286,6 @@ await emailHarness.expectText(/expected text/i);
 
 // Click a link in the email (extracts href and navigates)
 await emailHarness.clickLink(/link text/i);
-
-// Verify attachment exists
-await emailHarness.expectAttachment('ticket.pdf');
-
-// Verify QR code image exists
-await emailHarness.expectQRCode();
 ```
 
 ### Running Email E2E Tests
@@ -481,6 +485,7 @@ SMTP_FROM=ethereal_user@example.com
 2. **Token Security**: Better Auth owns verification and email-change tokens, including expiry and single-use semantics. The app stores only `pendingEmail` so Account can show and cancel the in-progress request.
 3. **Rate Limiting**: `requestEmailChange` allows three requests per user per hour and `cancelEmailChange` allows five cancellations per user per hour. See [Auth Incidents](./runbooks/auth-incidents.md#repair-email-change-requests-or-confirmation) for the incident checklist.
 4. **Email Enumeration**: Registration handles duplicate emails securely (doesn't reveal existence)
+5. **Reply-To header**: a community's contact email is user-supplied. Every provider path passes it through `resolveReplyTo()`, which accepts one bare address and falls back to the platform address for anything else, so it cannot inject headers or add recipients.
 
 ---
 

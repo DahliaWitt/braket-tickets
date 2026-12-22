@@ -27,7 +27,8 @@ on:
         type: boolean
 
 concurrency:
-  group: deploy-development
+  # A cancelled CI run still triggers workflow_run. Keep it from cancelling an active preview.
+  group: ${{ github.event.workflow_run.conclusion == 'cancelled' && 'cancelled-preview' || 'deploy-development' }}
   cancel-in-progress: true
 
 permissions:
@@ -53,7 +54,7 @@ jobs:
       force_all: ${{ steps.resolve.outputs.force_all }}
     steps:
       - name: Checkout repository for ref validation
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -106,9 +107,8 @@ jobs:
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
       frontend: ${{ steps.detect.outputs.frontend }}
-      observability: ${{ steps.detect.outputs.observability }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.deploy-context.outputs.ref }}
           fetch-depth: 0
@@ -123,12 +123,10 @@ jobs:
 
           backend=false
           frontend=false
-          observability=false
 
           if [ "${FORCE_ALL}" = 'true' ]; then
             backend=true
             frontend=true
-            observability=true
           else
             changed_file_list="$(mktemp)"
             if [ -n "${EVENT_BEFORE}" ] && [ "${EVENT_BEFORE}" != '0000000000000000000000000000000000000000' ]; then
@@ -143,7 +141,6 @@ jobs:
                 .github/workflows/ci.yml|.github/workflows/deploy-preview.yml)
                   backend=true
                   frontend=true
-                  observability=true
                   continue
                   ;;
               esac
@@ -157,17 +154,11 @@ jobs:
                   frontend=true
                   ;;
               esac
-              case "${path}" in
-                ops/*|shared/log-sanitizer.mjs)
-                  observability=true
-                  ;;
-              esac
             done < "${changed_file_list}"
           fi
 
           echo "backend=${backend}" >> "${GITHUB_OUTPUT}"
           echo "frontend=${frontend}" >> "${GITHUB_OUTPUT}"
-          echo "observability=${observability}" >> "${GITHUB_OUTPUT}"
 
   deploy-convex-dev:
     name: Deploy Backend to Convex (Dev)
@@ -186,7 +177,6 @@ jobs:
       AUTH_HIBP_DISABLED: ${{ vars.AUTH_HIBP_DISABLED }}
       BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-      CONVEX_SITE_URL: ${{ secrets.CONVEX_SITE_URL }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
@@ -211,15 +201,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.deploy-context.outputs.ref }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
 
@@ -239,6 +229,10 @@ jobs:
 
       - name: Sync Convex environment (Dev)
         working-directory: ./backend
+        env:
+          # Also sets the deployment's CONVEX_CLOUD_URL and CONVEX_SITE_URL to
+          # match (backend/scripts/canonical-urls.ts).
+          CONVEX_URL: ${{ secrets.CONVEX_URL }}
         run: pnpm sync:env:dev
 
       - name: Deploy to Convex (Dev)
@@ -259,15 +253,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.deploy-context.outputs.ref }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
 
@@ -276,7 +270,13 @@ jobs:
 
       - name: Build frontend (preview)
         working-directory: ./frontend
-        run: pnpm build:preview
+        # SENTRY_RELEASE is the checked-out commit, so Sentry ties frontend
+        # events to this deploy. GITHUB_SHA is not usable: on workflow_run
+        # it is the default branch head, not the deployed ref.
+        run: |
+          SENTRY_RELEASE="$(git rev-parse HEAD)"
+          export SENTRY_RELEASE
+          pnpm build:preview
         env:
           CONVEX_URL: ${{ secrets.CONVEX_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
@@ -289,101 +289,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-  deploy-observability-dev:
-    name: Deploy Observability Stack (Dev Forwarder)
-    runs-on: self-hosted
-    environment:
-      name: development
-      deployment: false
-    needs: [deploy-context, changes]
-    outputs:
-      deployed: ${{ steps.status.outputs.needs_deploy }}
-    concurrency:
-      group: deploy-observability-development
-      cancel-in-progress: false
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ needs.deploy-context.outputs.ref }}
-
-      - name: Check forwarder status
-        id: status
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          changed='${{ needs.changes.outputs.observability }}'
-          needs_deploy='false'
-          reason='none'
-
-          if [ "${changed}" = "true" ]; then
-            needs_deploy='true'
-            reason='config_changed'
-          fi
-
-          # Use docker compose to check service status (respects project name)
-          container_id="$(docker compose -f ops/docker-compose.yml --profile dev-observability ps -q convex-log-forwarder-dev 2>/dev/null || true)"
-          if [ -z "${container_id}" ]; then
-            needs_deploy='true'
-            if [ "${reason}" = 'none' ]; then
-              reason='missing'
-            else
-              reason="${reason},missing"
-            fi
-          else
-            running="$(docker inspect -f '{{.State.Running}}' "${container_id}" || echo false)"
-            if [ "${running}" != 'true' ]; then
-              needs_deploy='true'
-              if [ "${reason}" = 'none' ]; then
-                reason='offline'
-              else
-                reason="${reason},offline"
-              fi
-            fi
-          fi
-
-          echo "needs_deploy=${needs_deploy}" >> "${GITHUB_OUTPUT}"
-          echo "reason=${reason}" >> "${GITHUB_OUTPUT}"
-
-      - name: Deploy dev forwarder (changed)
-        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.observability == 'true' }}
-        run: docker compose -f ops/docker-compose.yml --profile dev-observability up -d --build convex-log-forwarder-dev
-        env:
-          CONVEX_DEV_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          CONVEX_DEV_LOG_DEDUP_CACHE_SIZE: ${{ secrets.CONVEX_DEV_LOG_DEDUP_CACHE_SIZE }}
-          CONVEX_DEV_LOG_FORWARD_ALL: ${{ secrets.CONVEX_DEV_LOG_FORWARD_ALL }}
-          CONVEX_DEV_LOG_INCLUDE_SUCCESS: ${{ secrets.CONVEX_DEV_LOG_INCLUDE_SUCCESS }}
-          CONVEX_DEV_LOG_RECONNECT_MS: ${{ secrets.CONVEX_DEV_LOG_RECONNECT_MS }}
-          CONVEX_DEV_LOG_SINK: ${{ secrets.CONVEX_DEV_LOG_SINK == 'sentry' && secrets.SENTRY_DSN != '' && 'sentry' || 'none' }}
-          CONVEX_DEV_LOG_TARGET: ${{ secrets.CONVEX_DEV_LOG_TARGET }}
-          SENTRY_DSN_DEVELOPMENT: ${{ secrets.SENTRY_DSN }}
-
-      - name: Restore dev forwarder (offline or missing)
-        if: ${{ steps.status.outputs.needs_deploy == 'true' && needs.changes.outputs.observability != 'true' }}
-        run: docker compose -f ops/docker-compose.yml --profile dev-observability up -d convex-log-forwarder-dev
-        env:
-          CONVEX_DEV_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          CONVEX_DEV_LOG_DEDUP_CACHE_SIZE: ${{ secrets.CONVEX_DEV_LOG_DEDUP_CACHE_SIZE }}
-          CONVEX_DEV_LOG_FORWARD_ALL: ${{ secrets.CONVEX_DEV_LOG_FORWARD_ALL }}
-          CONVEX_DEV_LOG_INCLUDE_SUCCESS: ${{ secrets.CONVEX_DEV_LOG_INCLUDE_SUCCESS }}
-          CONVEX_DEV_LOG_RECONNECT_MS: ${{ secrets.CONVEX_DEV_LOG_RECONNECT_MS }}
-          CONVEX_DEV_LOG_SINK: ${{ secrets.CONVEX_DEV_LOG_SINK == 'sentry' && secrets.SENTRY_DSN != '' && 'sentry' || 'none' }}
-          CONVEX_DEV_LOG_TARGET: ${{ secrets.CONVEX_DEV_LOG_TARGET }}
-          SENTRY_DSN_DEVELOPMENT: ${{ secrets.SENTRY_DSN }}
-
   record-deployment:
     name: Record Development Deployment
     runs-on: self-hosted
-    needs:
-      [
-        changes,
-        deploy-context,
-        deploy-convex-dev,
-        deploy-frontend-preview,
-        deploy-observability-dev,
-      ]
+    needs: [changes, deploy-context, deploy-convex-dev, deploy-frontend-preview]
     if: >-
       ${{
         always() &&
@@ -391,9 +300,7 @@ jobs:
         (
           needs.changes.result != 'success' ||
           needs.changes.outputs.backend == 'true' ||
-          needs.changes.outputs.frontend == 'true' ||
-          needs.changes.outputs.observability == 'true' ||
-          needs.deploy-observability-dev.outputs.deployed == 'true'
+          needs.changes.outputs.frontend == 'true'
         )
       }}
     environment: development
@@ -406,8 +313,7 @@ jobs:
           for result in \
             "${{ needs.changes.result }}" \
             "${{ needs.deploy-convex-dev.result }}" \
-            "${{ needs.deploy-frontend-preview.result }}" \
-            "${{ needs.deploy-observability-dev.result }}"
+            "${{ needs.deploy-frontend-preview.result }}"
           do
             if [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
               failed=true

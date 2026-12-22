@@ -8,7 +8,6 @@ import {DashboardDataService} from '@/features/dashboard/services/dashboard-data
 import {Router, provideRouter} from '@angular/router';
 import {VettingComponentHarness} from './vetting.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {signal, type WritableSignal} from '@angular/core';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {computed} from '@angular/core';
@@ -54,12 +53,11 @@ describe('VettingComponent', () => {
     await new Promise((resolve) =>
       requestAnimationFrame(() => resolve(undefined)),
     );
-    fixture.detectChanges();
+    await fixture.whenStable();
     await new Promise((resolve) =>
       requestAnimationFrame(() => resolve(undefined)),
     );
     await fixture.whenStable();
-    fixture.detectChanges();
   }
 
   function readStoredDraft(key: string): Record<string, unknown> {
@@ -85,14 +83,12 @@ describe('VettingComponent', () => {
 
     const loadingFixture = TestBed.createComponent(VettingComponent);
     loadingFixture.componentRef.setInput('id', 'org-123');
-    loadingFixture.detectChanges();
+    await loadingFixture.whenStable();
 
     await new Promise((resolve) =>
       requestAnimationFrame(() => resolve(undefined)),
     );
-    loadingFixture.detectChanges();
     await loadingFixture.whenStable();
-    loadingFixture.detectChanges();
 
     return loadingFixture;
   }
@@ -106,6 +102,7 @@ describe('VettingComponent', () => {
 
     const loadingFixture = TestBed.createComponent(VettingComponent);
     loadingFixture.componentRef.setInput('id', 'org-123');
+    // Render once by hand: whenStable() would wait on the pending organizer lookup.
     loadingFixture.detectChanges();
 
     return loadingFixture;
@@ -216,7 +213,6 @@ describe('VettingComponent', () => {
     await TestBed.configureTestingModule({
       imports: [VettingComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([{path: 'vetting/:id', component: VettingComponent}]),
         {provide: AuthService, useValue: authServiceMock},
         {provide: ApplicationsService, useValue: appsServiceMock},
@@ -235,7 +231,7 @@ describe('VettingComponent', () => {
     fixture = TestBed.createComponent(VettingComponent);
     // Set the id input directly since component input binding requires extra config
     fixture.componentRef.setInput('id', 'org-123');
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     // Wait for the resource to resolve and effect to run
     await waitForVettingResource();
@@ -246,15 +242,11 @@ describe('VettingComponent', () => {
     );
   });
 
-  it('should create', () => {
-    expect(fixture.componentInstance).toBeTruthy();
-  });
-
   it('shows the gate skeleton during the optimistic activation window', async () => {
     // Route admitted on a cached credential: auth not settled, user-keyed
     // resources idle. The gate skeleton must render, not an empty form.
     vettingAuthSettled.set(false);
-    fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(await harness.isGateLoadingStateVisible()).toBe(true);
   });
@@ -309,9 +301,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -326,7 +316,7 @@ describe('VettingComponent', () => {
         'I want to join to support the community and attend events. This is long enough.',
       );
       await harness.setSocials('@instagram');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
@@ -380,9 +370,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -396,7 +384,7 @@ describe('VettingComponent', () => {
       await harness.setWhyJoin(
         'I want to join to support the community and attend events. This is long enough.',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
@@ -428,13 +416,11 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await new Promise((resolve) =>
         requestAnimationFrame(() => resolve(undefined)),
       );
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -442,13 +428,11 @@ describe('VettingComponent', () => {
       );
 
       await harness.setReferral('Friend recommended me');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(true);
 
       await harness.clickBooleanRadio('notACop', 'true');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isBooleanRadioSelected('notACop', 'true')).toBe(
@@ -457,7 +441,6 @@ describe('VettingComponent', () => {
       expect(await harness.isSubmitDisabled()).toBe(false);
 
       await harness.clickBooleanLabel('notACop', 'false');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isBooleanRadioSelected('notACop', 'false')).toBe(
@@ -492,7 +475,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -500,7 +483,6 @@ describe('VettingComponent', () => {
       );
 
       await harness.setReferral('Friend recommended me');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(true);
@@ -508,7 +490,6 @@ describe('VettingComponent', () => {
       const field = fixture.componentInstance.getField('genres');
       expect(field).not.toBeNull();
       field?.().markAsTouched();
-      fixture.detectChanges();
       await fixture.whenStable();
       expect(
         field?.()
@@ -517,20 +498,96 @@ describe('VettingComponent', () => {
       ).toBe(true);
 
       await harness.clickCheckboxOption('genres', 0);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(await harness.isCheckboxOptionSelected('genres', 0)).toBe(true);
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
 
+    it('leaves out a choice question that has no options so the applicant can still apply', async () => {
+      // Communities saved before options were required can hold a required
+      // checkbox question with none. Showing it left submit disabled with
+      // nothing the applicant could do.
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'org-123',
+        name: 'Checkbox Community',
+        status: 'published',
+        vettingQuestions: [
+          {
+            id: 'referral',
+            question: 'How did you hear about us?',
+            type: 'text',
+            required: true,
+          },
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: true,
+          },
+        ],
+      });
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      expect(await harness.getQuestionLabels()).toEqual([
+        'How did you hear about us?',
+      ]);
+
+      await harness.setReferral('Friend recommended me');
+      await fixture.whenStable();
+
+      expect(await harness.isSubmitDisabled()).toBe(false);
+    });
+
+    it('still offers the code of conduct and submit when no question can be answered', async () => {
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'org-123',
+        name: 'Checkbox Community',
+        status: 'published',
+        codeOfConduct:
+          'Be excellent to each other. Consent is mandatory and harassment is not tolerated.',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: true,
+          },
+        ],
+      });
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      await harness.toggleConduct();
+      await fixture.whenStable();
+
+      expect(await harness.isSubmitDisabled()).toBe(false);
+    });
+
     it('should show error when referral is touched but empty', async () => {
       await harness.setReferral('temp');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await harness.setReferral('');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Verify field is touched and invalid
@@ -540,7 +597,6 @@ describe('VettingComponent', () => {
         // Force touch if needed (signal forms should mark as touched on blur, but let's verify)
         if (!state.touched()) {
           state.markAsTouched();
-          fixture.detectChanges();
           await fixture.whenStable();
         }
       }
@@ -555,9 +611,9 @@ describe('VettingComponent', () => {
     it('should show error when conduct checkbox is touched but not checked', async () => {
       // Touching conduct checkbox by toggling it twice
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       const error = await harness.getConductErrorText();
       expect(error?.toUpperCase()).toContain('AGREE');
@@ -568,7 +624,7 @@ describe('VettingComponent', () => {
       await harness.setWhyJoin(
         'I want to join to support the community and attend events. This is long enough.',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(true);
     });
@@ -577,7 +633,6 @@ describe('VettingComponent', () => {
     it('should show maxLength error when answer exceeds 10000 characters', async () => {
       const overLimitValue = 'a'.repeat(10001);
       await harness.setWhyJoin(overLimitValue);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Verify the field is invalid due to maxLength
@@ -587,7 +642,6 @@ describe('VettingComponent', () => {
         const state = whyJoinField();
         if (!state.touched()) {
           state.markAsTouched();
-          fixture.detectChanges();
           await fixture.whenStable();
         }
         expect(state.invalid()).toBe(true);
@@ -605,17 +659,15 @@ describe('VettingComponent', () => {
     it('should not show maxLength error for answer at exactly 10000 characters', async () => {
       const atLimitValue = 'a'.repeat(10000);
       await harness.setWhyJoin(atLimitValue);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       const whyJoinField = fixture.componentInstance.getField('whyJoin');
-      if (whyJoinField) {
-        const state = whyJoinField();
-        const errors = state.errors();
-        expect(errors.some((e: {kind: string}) => e.kind === 'maxLength')).toBe(
-          false,
-        );
-      }
+      expect(whyJoinField).not.toBeNull();
+      const state = whyJoinField!();
+      const errors = state.errors();
+      expect(errors.some((e: {kind: string}) => e.kind === 'maxLength')).toBe(
+        false,
+      );
     }, 30_000);
   });
 
@@ -625,7 +677,7 @@ describe('VettingComponent', () => {
       await harness.setWhyJoin(
         'This draft should be persisted even if navigation happens immediately.',
       );
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       fixture.destroy();
 
@@ -644,7 +696,7 @@ describe('VettingComponent', () => {
 
     it('saves a draft when only the code of conduct is checked', async () => {
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       fixture.destroy();
 
@@ -688,7 +740,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'restore-community');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -702,12 +754,60 @@ describe('VettingComponent', () => {
       expect(await harness.isCheckboxOptionSelected('genres', 1)).toBe(false);
     });
 
+    it('drops restored choices the community no longer offers', async () => {
+      // Hidden picks could never be cleared, and the backend rejects them on
+      // every submit, so refreshing would not help.
+      fixture.destroy();
+      (
+        communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>}
+      ).getBySlugOrId.mockResolvedValue({
+        _id: 'restore-community',
+        name: 'Restore Community',
+        status: 'published',
+        vettingQuestions: [
+          {
+            id: 'genres',
+            question: 'Which sounds do you like?',
+            type: 'checkbox',
+            required: false,
+            options: ['Techno', 'Noise'],
+          },
+          {
+            id: 'night',
+            question: 'Which night?',
+            type: 'select',
+            required: false,
+            options: ['Friday'],
+          },
+        ],
+      });
+      sessionStorage.setItem(
+        'vetting-form-restore-community',
+        JSON.stringify({
+          genres: ['Techno', 'Gabber'],
+          night: 'Saturday',
+          conduct: false,
+          timestamp: Date.now(),
+        }),
+      );
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'restore-community');
+      await fixture.whenStable();
+      await waitForVettingResource();
+
+      expect(fixture.componentInstance.getField('genres')?.().value()).toEqual([
+        'Techno',
+      ]);
+      expect(fixture.componentInstance.getField('night')?.().value()).toBe('');
+    });
+
     it('keeps drafts isolated when switching between vetting communities on the same route', async () => {
       await harness.setReferral('Original community answer');
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       fixture.componentRef.setInput('id', 'other-community');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
 
       const originalDraft = readStoredDraft('vetting-form-org-123');
@@ -715,7 +815,7 @@ describe('VettingComponent', () => {
       expect(sessionStorage.getItem('vetting-form-other-community')).toBeNull();
 
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
 
       const restoredField = fixture.componentInstance.getField('referral');
@@ -754,7 +854,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'optbool-community');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -762,7 +862,6 @@ describe('VettingComponent', () => {
       );
 
       await harness.setReferral('Friend recommended me');
-      fixture.detectChanges();
       await fixture.whenStable();
     }
 
@@ -797,7 +896,6 @@ describe('VettingComponent', () => {
       await setupOptionalBooleanCommunity();
 
       await harness.clickBooleanRadio('attended', 'false');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await fixture.componentInstance.onSubmit();
@@ -811,7 +909,6 @@ describe('VettingComponent', () => {
       await setupOptionalBooleanCommunity();
 
       await harness.clickBooleanRadio('attended', 'true');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       await fixture.componentInstance.onSubmit();
@@ -847,7 +944,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'reqbool-community');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -855,7 +952,6 @@ describe('VettingComponent', () => {
       );
 
       await harness.setReferral('Friend recommended me');
-      fixture.detectChanges();
       await fixture.whenStable();
 
       // Required boolean untouched → form invalid → submit is a no-op.
@@ -878,7 +974,7 @@ describe('VettingComponent', () => {
       );
       await harness.setSocials('@instagram');
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should submit application with correct data', async () => {
@@ -935,7 +1031,7 @@ describe('VettingComponent', () => {
       ).create.mockReturnValueOnce(promise);
 
       const submitPromise = fixture.componentInstance.onSubmit();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       // Check loading state synchronously after calling onSubmit
       expect(fixture.componentInstance.isSubmitting()).toBe(true);
@@ -943,7 +1039,6 @@ describe('VettingComponent', () => {
       resolvePromise!({});
       await submitPromise;
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(fixture.componentInstance.isSubmitting()).toBe(false);
     });
@@ -956,7 +1051,7 @@ describe('VettingComponent', () => {
         'I want to join to support the community and attend events. This is long enough.',
       );
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
     });
 
     it('should not submit if user is not logged in', async () => {
@@ -965,14 +1060,11 @@ describe('VettingComponent', () => {
 
       // Set user to null - this triggers questionsResource to reload
       (authServiceMock as {user: {set: (v: unknown) => void}}).user.set(null);
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       // Try to submit - the component should check auth.currentUser()
       await fixture.componentInstance.onSubmit();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (appsServiceMock as {create: ReturnType<typeof vi.fn>}).create,
@@ -993,7 +1085,6 @@ describe('VettingComponent', () => {
 
       await fixture.componentInstance.onSubmit();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(fixture.componentInstance.errorMsg()).toBeTruthy();
       expect(fixture.componentInstance.errorMsg()).toContain(errorMessage);
@@ -1008,11 +1099,112 @@ describe('VettingComponent', () => {
 
       await fixture.componentInstance.onSubmit();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(fixture.componentInstance.errorMsg()).toBe(
         'You already have a pending application.',
       );
+    });
+
+    // Production redacts the message to "Server Error"; only `data` survives.
+    function prodConvexError(
+      data: Record<string, string>,
+    ): ConvexError<Record<string, string>> {
+      const err = new ConvexError(data);
+      err.message =
+        '[CONVEX M(communities/applications:submit)] Server Error\n  Called by client';
+      return err;
+    }
+
+    it('shows an inline error on the question the backend rejected', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'whyJoin',
+          message: 'Answer "whyJoin" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toMatch(
+        /refresh the page/i,
+      );
+      expect(await harness.getQuestionServerErrorText('referral')).toBeNull();
+      // Screen readers reach the message through the control it describes.
+      expect(await harness.getWhyJoinDescribedBy()).toContain(
+        'whyJoin-server-error',
+      );
+      const formError = await harness.getFormErrorText();
+      expect(formError).toMatch(/highlighted question/i);
+      expect(formError).not.toContain('CONVEX');
+      expect(formError).not.toContain('whyJoin');
+    });
+
+    it('asks for a refresh when the backend rejects a question the form does not show', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'added-after-load',
+          message: 'Answer "added-after-load" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      const formError = await harness.getFormErrorText();
+      expect(formError).toMatch(/refresh the page/i);
+      expect(formError).not.toContain('added-after-load');
+    });
+
+    it('shows the backend message when a non-validation error names a field', async () => {
+      (
+        appsServiceMock as {create: ReturnType<typeof vi.fn>}
+      ).create.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'CONFLICT',
+          fieldName: 'whyJoin',
+          message: 'You already have a pending application for this community.',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getFormErrorText()).toBe(
+        'You already have a pending application for this community.',
+      );
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toBeNull();
+    });
+
+    it('clears an inline server error when the applicant submits again', async () => {
+      const createMock = (appsServiceMock as {create: ReturnType<typeof vi.fn>})
+        .create;
+      createMock.mockRejectedValueOnce(
+        prodConvexError({
+          code: 'INVALID_INPUT',
+          fieldName: 'whyJoin',
+          message: 'Answer "whyJoin" is required',
+        }),
+      );
+
+      await fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+      expect(
+        await harness.getQuestionServerErrorText('whyJoin'),
+      ).not.toBeNull();
+
+      createMock.mockReturnValueOnce(createPendingPromise());
+      void fixture.componentInstance.onSubmit();
+      await fixture.whenStable();
+
+      expect(await harness.getQuestionServerErrorText('whyJoin')).toBeNull();
+      expect(await harness.getFormErrorText()).toBeNull();
     });
   });
 
@@ -1058,7 +1250,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1081,7 +1273,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
+      await fixture.whenStable();
       await waitForVettingResource();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
@@ -1111,9 +1303,7 @@ describe('VettingComponent', () => {
       // Re-create the component so the subscription emits the new doc
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1135,9 +1325,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1171,9 +1359,7 @@ describe('VettingComponent', () => {
         status: 'approved',
         answers: {},
       });
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isApprovedStateVisible()).toBe(true);
     });
@@ -1185,9 +1371,7 @@ describe('VettingComponent', () => {
 
       // Drive the subscription's error channel (injectQuery's `fail`) live.
       emitExistingError?.(new Error('status lookup failed'));
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
       expect(await harness.getGateErrorStateText()).toContain(
@@ -1208,9 +1392,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
         VettingComponentHarness,
@@ -1243,7 +1425,7 @@ describe('VettingComponent', () => {
       );
       await harness.setSocials('@instagram');
       await harness.toggleConduct();
-      fixture.detectChanges();
+      await fixture.whenStable();
 
       expect(await harness.isSubmitDisabled()).toBe(false);
     });
@@ -1270,9 +1452,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'test-community');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       expect(
         (communitiesServiceMock as {getBySlugOrId: ReturnType<typeof vi.fn>})
@@ -1293,9 +1473,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'unknown-slug');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1325,9 +1503,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1353,9 +1529,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1392,9 +1566,7 @@ describe('VettingComponent', () => {
 
       fixture = TestBed.createComponent(VettingComponent);
       fixture.componentRef.setInput('id', 'org-123');
-      fixture.detectChanges();
       await fixture.whenStable();
-      fixture.detectChanges();
 
       harness = await TestbedHarnessEnvironment.harnessForFixture(
         fixture,
@@ -1411,6 +1583,73 @@ describe('VettingComponent', () => {
       expect(await harness.isUnavailableStateVisible()).toBe(true);
       expect(await harness.isReferralInputVisible()).toBe(false);
       expect(await harness.isSubmitButtonVisible()).toBe(false);
+    });
+  });
+
+  describe('existingApplicationQuery account-switch isolation', () => {
+    it('masks prior-account application status across direct u1 -> u2 switch and first-response errors', async () => {
+      fixture.destroy();
+      mockConvexClient.onUpdate.mockClear();
+
+      existingApplicationDoc = {
+        _id: 'app-u1',
+        _creationTime: Date.now(),
+        userId: '123',
+        status: 'approved',
+        answers: {},
+      };
+
+      fixture = TestBed.createComponent(VettingComponent);
+      fixture.componentRef.setInput('id', 'org-123');
+      await fixture.whenStable();
+      await waitForVettingResource();
+
+      harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        VettingComponentHarness,
+      );
+
+      expect(await harness.isApprovedStateVisible()).toBe(true);
+      expect(mockConvexClient.onUpdate).toHaveBeenCalledTimes(1);
+
+      // Hold the resubscribed u2 query open while switching u1 -> u2 directly
+      suppressExistingEmit = true;
+      (
+        authServiceMock as {
+          user: WritableSignal<{_id: string; id: string; email: string}>;
+        }
+      ).user.set({
+        _id: '456',
+        id: '456',
+        email: 'second@example.com',
+      });
+      await fixture.whenStable();
+      await waitForVettingResource();
+
+      expect(mockConvexClient.onUpdate).toHaveBeenCalledTimes(2);
+      expect(await harness.isApprovedStateVisible()).toBe(false);
+      expect(await harness.isGateLoadingStateVisible()).toBe(true);
+
+      // First response for u2 errors: u1's approved state stays hidden
+      emitExistingError?.(new Error('transient application error'));
+      await fixture.whenStable();
+
+      expect(await harness.isApprovedStateVisible()).toBe(false);
+      expect(await harness.isGateErrorStateVisible()).toBe(true);
+
+      // Subsequent success for u2 unmasks u2's own pending application state
+      emitExisting?.({
+        _id: 'app-u2',
+        _creationTime: Date.now(),
+        userId: '456',
+        status: 'pending',
+        answers: {},
+      });
+      await fixture.whenStable();
+
+      expect(await harness.isApprovedStateVisible()).toBe(false);
+      expect(await harness.isGateErrorStateVisible()).toBe(false);
+      expect(await harness.isPendingStateVisible()).toBe(true);
     });
   });
 });

@@ -22,7 +22,7 @@
           <z-skeleton class="h-11 w-28" />
         </div>
       </div>
-      <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div class="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-4">
         @for (i of [1, 2, 3, 4]; track i) {
           <div class="space-y-4 rounded-lg border border-border bg-card/80 p-6">
             <z-skeleton class="h-3 w-24" />
@@ -110,7 +110,23 @@
     </div>
 
     <!-- Ticket Sales Status Banner -->
-    @if (isSoldOut()) {
+    @if (allTiersSalesStopped()) {
+      <div
+        class="flex items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4"
+        data-testid="all-tiers-stopped-banner"
+      >
+        <z-icon zType="circle-alert" class="text-warning" />
+        <div>
+          <p class="font-display tracking-wider text-warning uppercase">
+            Sales Stopped
+          </p>
+          <p class="font-mono text-xs text-warning">
+            Every ticket tier has sales stopped, so buyers see sales ended. Turn
+            a tier back on in the editor to sell again.
+          </p>
+        </div>
+      </div>
+    } @else if (isSoldOut()) {
       <div
         class="flex items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
       >
@@ -207,36 +223,29 @@
             Ticket Tiers
           </p>
           <div class="grid grid-cols-1 gap-3 text-sm">
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Regular</span
+            @for (tier of data.tierBreakdown; track tier.tierId) {
+              <div
+                class="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
+                data-testid="ticket-tier-row"
               >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.regular
-              }}</span>
-            </div>
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Notaflof</span
-              >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.notaflof
-              }}</span>
-            </div>
-            <div
-              class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-4 py-3"
-            >
-              <span class="font-mono text-xs text-muted-foreground uppercase"
-                >Supporter</span
-              >
-              <span class="font-display text-lg text-foreground">{{
-                data.tierCounts.supporter
-              }}</span>
-            </div>
+                <span
+                  class="min-w-0 truncate font-mono text-xs text-muted-foreground uppercase"
+                  data-testid="ticket-tier-name"
+                  [attr.title]="tier.name"
+                  >{{ tier.name }}</span
+                >
+                <span
+                  class="shrink-0 font-display text-lg text-foreground"
+                  data-testid="ticket-tier-sold"
+                  >{{ tier.ticketCount }}
+                  @if (tier.limit !== undefined) {
+                    <span class="text-muted-foreground">
+                      / {{ tier.limit }}</span
+                    >
+                  }
+                </span>
+              </div>
+            }
           </div>
         </div>
       </z-card>
@@ -299,43 +308,28 @@
     </section>
 
     <!-- Tab Bar -->
-    <nav
+    <div
       class="flex overflow-x-auto border-b border-border whitespace-nowrap"
-      role="tablist"
-      aria-label="Event management sections"
-      tabindex="-1"
-      (keydown)="onTabKeydown($event)"
+      zTabList="Event management sections"
     >
       <button
         type="button"
-        role="tab"
         id="tab-analytics"
         aria-controls="panel-analytics"
-        [attr.aria-selected]="activeTab() === 'analytics'"
-        [attr.tabindex]="activeTab() === 'analytics' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'analytics'"
-        [class.text-foreground]="activeTab() === 'analytics'"
-        [class.border-transparent]="activeTab() !== 'analytics'"
-        [class.text-muted-foreground]="activeTab() !== 'analytics'"
-        class="-mb-px shrink-0 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('analytics')"
+        [zTabTrigger]="activeTab() === 'analytics'"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        (zActivate)="activeTab.set('analytics')"
         data-testid="tab-analytics"
       >
         Analytics
       </button>
       <button
         type="button"
-        role="tab"
         id="tab-buyers"
         aria-controls="panel-buyers"
-        [attr.aria-selected]="activeTab() === 'buyers'"
-        [attr.tabindex]="activeTab() === 'buyers' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'buyers'"
-        [class.text-foreground]="activeTab() === 'buyers'"
-        [class.border-transparent]="activeTab() !== 'buyers'"
-        [class.text-muted-foreground]="activeTab() !== 'buyers'"
-        class="-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('buyers')"
+        [zTabTrigger]="activeTab() === 'buyers'"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        (zActivate)="activeTab.set('buyers')"
         data-testid="tab-buyers"
       >
         Buyers
@@ -348,17 +342,11 @@
       </button>
       <button
         type="button"
-        role="tab"
         id="tab-guests"
         aria-controls="panel-guests"
-        [attr.aria-selected]="activeTab() === 'guests'"
-        [attr.tabindex]="activeTab() === 'guests' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'guests'"
-        [class.text-foreground]="activeTab() === 'guests'"
-        [class.border-transparent]="activeTab() !== 'guests'"
-        [class.text-muted-foreground]="activeTab() !== 'guests'"
-        class="-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('guests')"
+        [zTabTrigger]="activeTab() === 'guests'"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        (zActivate)="activeTab.set('guests')"
         data-testid="tab-guests"
       >
         Guests
@@ -371,17 +359,11 @@
       </button>
       <button
         type="button"
-        role="tab"
         id="tab-resale"
         aria-controls="panel-resale"
-        [attr.aria-selected]="activeTab() === 'resale'"
-        [attr.tabindex]="activeTab() === 'resale' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'resale'"
-        [class.text-foreground]="activeTab() === 'resale'"
-        [class.border-transparent]="activeTab() !== 'resale'"
-        [class.text-muted-foreground]="activeTab() !== 'resale'"
-        class="-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('resale')"
+        [zTabTrigger]="activeTab() === 'resale'"
+        class="flex shrink-0 items-center gap-2 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        (zActivate)="activeTab.set('resale')"
         data-testid="tab-resale"
       >
         Resale
@@ -396,22 +378,16 @@
       </button>
       <button
         type="button"
-        role="tab"
         id="tab-email"
         aria-controls="panel-email"
-        [attr.aria-selected]="activeTab() === 'email'"
-        [attr.tabindex]="activeTab() === 'email' ? 0 : -1"
-        [class.border-primary]="activeTab() === 'email'"
-        [class.text-foreground]="activeTab() === 'email'"
-        [class.border-transparent]="activeTab() !== 'email'"
-        [class.text-muted-foreground]="activeTab() !== 'email'"
-        class="-mb-px shrink-0 border-b-2 px-4 py-3 font-mono text-sm tracking-widest uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        (click)="activeTab.set('email')"
+        [zTabTrigger]="activeTab() === 'email'"
+        class="shrink-0 border-b-2 border-transparent px-4 py-3 font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
+        (zActivate)="activeTab.set('email')"
         data-testid="tab-email"
       >
         Email
       </button>
-    </nav>
+    </div>
 
     <!-- Tab Panels -->
 
@@ -442,6 +418,7 @@
         [ticketSalesStatus]="ticketSalesStatus()"
         [isUpdatingStatus]="isUpdatingStatus()"
         [isSoldOut]="isSoldOut()"
+        [allTiersSalesStopped]="allTiersSalesStopped()"
         (exportSettlementReport)="exportSettlementReport()"
         (updateTicketSalesStatus)="updateTicketSalesStatus($event)"
       />
@@ -467,49 +444,54 @@
       />
     </div>
 
-    @if (activeTab() === 'guests') {
-      <div
-        role="tabpanel"
-        id="panel-guests"
-        aria-labelledby="tab-guests"
-        tabindex="0"
-      >
+    <div
+      role="tabpanel"
+      id="panel-guests"
+      aria-labelledby="tab-guests"
+      tabindex="0"
+      [hidden]="activeTab() !== 'guests'"
+    >
+      @if (activeTab() === 'guests') {
         <app-event-management-guests-tab
           [eventId]="data.event._id"
           [guests]="guests()"
           [isLoading]="isLoadingGuests()"
           (dataChanged)="reloadData()"
         />
-      </div>
-    }
+      }
+    </div>
 
-    @if (activeTab() === 'resale') {
-      <div
-        role="tabpanel"
-        id="panel-resale"
-        aria-labelledby="tab-resale"
-        tabindex="0"
-      >
+    <div
+      role="tabpanel"
+      id="panel-resale"
+      aria-labelledby="tab-resale"
+      tabindex="0"
+      [hidden]="activeTab() !== 'resale'"
+    >
+      @if (activeTab() === 'resale') {
         <app-event-management-resale-tab
-          [eventId]="data.event._id"
+          [isUpdatingResaleSettings]="isUpdatingResaleSettings()"
+          (resaleSettingsChange)="updateResaleSettings($event)"
           [resaleListings]="resaleListings()"
           [resaleMetrics]="resaleMetrics()"
           [resaleEnabled]="resaleEnabled()"
+          [resaleVettedOnly]="resaleVettedOnly()"
           [resaleFeePct]="resaleFeePct()"
           (dataChanged)="reloadData()"
         />
-      </div>
-    }
+      }
+    </div>
 
     <!-- Email Tab -->
-    @if (activeTab() === 'email') {
-      <div
-        role="tabpanel"
-        id="panel-email"
-        aria-labelledby="tab-email"
-        tabindex="0"
-        class="space-y-6"
-      >
+    <div
+      role="tabpanel"
+      id="panel-email"
+      aria-labelledby="tab-email"
+      tabindex="0"
+      class="space-y-6"
+      [hidden]="activeTab() !== 'email'"
+    >
+      @if (activeTab() === 'email') {
         <app-marketing-announcement-card
           [eventId]="data.event._id"
           [organizerId]="data.event.organizerId"
@@ -523,8 +505,8 @@
           [eventTitle]="data.event.title"
           (dataChanged)="reloadData()"
         />
-      </div>
-    }
+      }
+    </div>
   } @else {
     <app-empty-state title="no event selected" />
   }

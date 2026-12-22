@@ -1,10 +1,5 @@
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  provideZonelessChangeDetection,
-  signal,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {
   ActivatedRoute,
@@ -19,6 +14,7 @@ import {AdminCommunityEditorComponent} from './community-editor.component';
 import {AdminCommunityEditorComponentHarness} from './community-editor.component.harness';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {CONVEX} from 'convex-angular';
+import {createDeferred} from '@/testing/deferred';
 import {AuthService} from '@/core/services/auth.service';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -36,7 +32,7 @@ class CommunitiesRouteStubComponent {}
 describe('AdminCommunityEditorComponent', () => {
   let fixture: ComponentFixture<AdminCommunityEditorComponent>;
   let component: AdminCommunityEditorComponent;
-  let authServiceMock: MockAuthService;
+  const userRole = signal<ReturnType<AuthService['userRole']>>('user');
   let activatedRouteMock: MockActivatedRoute;
   let communitiesServiceMock: {
     get: ReturnType<typeof vi.fn>;
@@ -53,11 +49,10 @@ describe('AdminCommunityEditorComponent', () => {
   let routeQueryParamMap$: BehaviorSubject<ParamMap>;
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-
-    authServiceMock = {
+    userRole.set('user');
+    const authServiceMock: MockAuthService = {
       currentUser: signal(null),
-      userRole: signal('user'),
+      userRole,
     };
 
     routeParamMap$ = new BehaviorSubject(convertToParamMap({}));
@@ -86,7 +81,6 @@ describe('AdminCommunityEditorComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AdminCommunityEditorComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([
           {path: 'admin/communities', component: CommunitiesRouteStubComponent},
         ]),
@@ -99,9 +93,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     fixture = TestBed.createComponent(AdminCommunityEditorComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
   });
 
   it('communityModel() defaults include description as empty string and isPublicDirectory as false', () => {
@@ -109,19 +101,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(model.description).toBe('');
     expect(model.isPublicDirectory).toBe(false);
     expect(model.status).toBe('draft');
-  });
-
-  it('togglePublicDirectory() flips isPublicDirectory from false to true', () => {
-    expect(component.communityModel().isPublicDirectory).toBe(false);
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(true);
-  });
-
-  it('togglePublicDirectory() flips isPublicDirectory back to false on second call', () => {
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(true);
-    component.togglePublicDirectory();
-    expect(component.communityModel().isPublicDirectory).toBe(false);
   });
 
   it('displaySlug derives slug from name in create mode', () => {
@@ -164,7 +143,6 @@ describe('AdminCommunityEditorComponent', () => {
     component.communityId.set('org_123' as Id<'organizers'>);
     component.stripeConnectedAccountId.set(null);
     component.organizerPaymentReady.set(false);
-    fixture.detectChanges();
     await fixture.whenStable();
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
@@ -182,7 +160,6 @@ describe('AdminCommunityEditorComponent', () => {
     const actionCallsBefore = convexClientMock.action.mock.calls.length;
 
     await harness.clickConnectWithStripe();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(convexClientMock.action.mock.calls.length).toBeGreaterThan(
@@ -194,53 +171,38 @@ describe('AdminCommunityEditorComponent', () => {
     ]);
   });
 
-  it('slug form field auto-populates when name is entered in create mode', async () => {
-    component.communityModel.update((m) => ({...m, name: 'Test Community'}));
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(component.communityModel().slug).toBe('test-community');
-  });
-
   it('slug form field updates as name changes while not manually edited', async () => {
     component.communityModel.update((m) => ({...m, name: 'First Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('first-name');
 
     component.communityModel.update((m) => ({...m, name: 'Second Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('second-name');
   });
 
   it('slug form field stops auto-updating after user manually edits it', async () => {
     component.communityModel.update((m) => ({...m, name: 'Initial Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('initial-name');
 
     // User manually edits the slug
     component.communityModel.update((m) => ({...m, slug: 'my-custom-slug'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Name change should not overwrite the manual slug
     component.communityModel.update((m) => ({...m, name: 'Changed Name'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('my-custom-slug');
   });
 
   it('slug form field resumes auto-updating when user clears it', async () => {
     component.communityModel.update((m) => ({...m, name: 'My Community'}));
-    fixture.detectChanges();
     await fixture.whenStable();
     expect(component.communityModel().slug).toBe('my-community');
 
     // User clears the slug
     component.communityModel.update((m) => ({...m, slug: ''}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Effect should re-populate from name
@@ -252,7 +214,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.f().invalid()).toBe(true);
 
     component.communityModel.update((m) => ({...m, name: 'My Community'}));
-    fixture.detectChanges();
     await fixture.whenStable();
 
     // Slug auto-populated — form should now be valid
@@ -268,7 +229,6 @@ describe('AdminCommunityEditorComponent', () => {
 
     await harness.setName('QA Invalid Slug Collective');
     await harness.setSlug('Bad Slug!!');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.f.slug().invalid()).toBe(true);
@@ -288,7 +248,6 @@ describe('AdminCommunityEditorComponent', () => {
 
   it('slug is not auto-populated when name is empty', async () => {
     // Name is empty by default
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.communityModel().slug).toBe('');
@@ -325,9 +284,7 @@ describe('AdminCommunityEditorComponent', () => {
     communitiesServiceMock.getAdmin.mockResolvedValueOnce(loadedCommunity);
 
     fixture.componentRef.setInput('id', 'org_123');
-    fixture.detectChanges();
     await fixture.whenStable();
-    fixture.detectChanges();
 
     expect(communitiesServiceMock.getAdmin).toHaveBeenCalledWith('org_123');
     expect(component.communityModel().name).toBe('Loaded Community');
@@ -338,6 +295,13 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.organizerPaymentReady()).toBe(true);
     expect(component.isPlatformOrganizer()).toBe(true);
     expect(component.isEditMode()).toBe(true);
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+    expect(await harness.isPublicDirectoryEnabled()).toBe(true);
+    await harness.clickPublicDirectoryToggle();
+    expect(component.communityModel().isPublicDirectory).toBe(false);
   });
 
   it('canPublishCommunity() requires edit mode and payment readiness', () => {
@@ -348,6 +312,69 @@ describe('AdminCommunityEditorComponent', () => {
 
     component.organizerPaymentReady.set(true);
     expect(component.canPublishCommunity()).toBe(true);
+  });
+
+  it('leaves unchanged questions out of the update so an older question cannot block a rename', async () => {
+    // A checkbox question saved before options were required. Sending it back
+    // unchanged would fail the backend's question check.
+    communitiesServiceMock.getAdmin.mockResolvedValueOnce({
+      _id: 'org_123',
+      _creationTime: Date.now(),
+      name: 'Loaded Community',
+      slug: 'loaded-community',
+      status: 'published',
+      vettingQuestions: [
+        {
+          id: 'q1',
+          question: 'Which nights?',
+          type: 'checkbox',
+          required: true,
+        },
+      ],
+      organizerPaymentReady: true,
+      isPlatformOrganizer: true,
+    });
+
+    fixture.componentRef.setInput('id', 'org_123');
+    await fixture.whenStable();
+    component.communityModel.update((m) => ({...m, name: 'Renamed Community'}));
+    await component.onSubmit();
+
+    expect(communitiesServiceMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed Community',
+        vettingQuestions: undefined,
+      }),
+    );
+  });
+
+  it('keeps platform payouts off until a successful save, including after a failed attempt', async () => {
+    userRole.set('root_admin');
+    const save = createDeferred<void>();
+    convexClientMock.mutation.mockReturnValueOnce(save.promise);
+    component.communityId.set('org_123' as Id<'organizers'>);
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+
+    await harness.clickPlatformOrganizerToggle();
+    expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(true);
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+    expect(component.organizerPaymentReady()).toBe(false);
+    await component.togglePlatformOrganizer();
+    expect(convexClientMock.mutation).toHaveBeenCalledTimes(1);
+
+    save.reject(new Error('Save failed'));
+    await fixture.whenStable();
+    expect(await harness.getPlatformOrganizerErrorText()).toBeTruthy();
+    expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(false);
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
+
+    await harness.clickPlatformOrganizerToggle();
+    expect(await harness.isPlatformOrganizerEnabled()).toBe(true);
+    expect(await harness.isPlatformOrganizerBadgeVisible()).toBe(true);
+    expect(await harness.getPlatformOrganizerErrorText()).toBeNull();
   });
 
   it('BRA-422: platform organizer toggle immediately unblocks publish', async () => {
@@ -478,7 +505,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(await harness.getVettingQuestionCount()).toBe(0);
 
     await harness.clickAddQuestion();
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isVettingEmptyVisible()).toBe(false);
@@ -495,7 +521,6 @@ describe('AdminCommunityEditorComponent', () => {
 
     await harness.clickAddQuestion();
     await harness.setQuestionText(0, 'Why do you want to join?');
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.communityModel().vettingQuestions[0].question).toBe(
@@ -551,7 +576,6 @@ describe('AdminCommunityEditorComponent', () => {
     });
     component.communityId.set('org_123' as Id<'organizers'>);
     component.organizerPaymentReady.set(true);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublished()).toBe(true);
@@ -583,14 +607,13 @@ describe('AdminCommunityEditorComponent', () => {
       ],
     });
     component.communityId.set('org_123' as Id<'organizers'>);
-    fixture.detectChanges();
     await fixture.whenStable();
 
     expect(await harness.isPublished()).toBe(true);
     expect(await harness.isSaveDisabled()).toBe(true);
   });
 
-  it('onSubmit sends the current publication status to the service', async () => {
+  it('saves directory visibility with the other community edits only on submit', async () => {
     component.communityModel.set({
       name: 'Test Community',
       slug: 'test-community',
@@ -613,12 +636,22 @@ describe('AdminCommunityEditorComponent', () => {
     component.communityId.set('org_123' as Id<'organizers'>);
     component.organizerPaymentReady.set(true);
 
+    const harness = await TestbedHarnessEnvironment.harnessForFixture(
+      fixture,
+      AdminCommunityEditorComponentHarness,
+    );
+    await harness.setDescription('Unsaved description');
+    await harness.clickPublicDirectoryToggle();
+    expect(communitiesServiceMock.update).not.toHaveBeenCalled();
+
     await component.onSubmit();
 
     expect(communitiesServiceMock.update).toHaveBeenCalledWith(
       expect.objectContaining({
         id: 'org_123',
         status: 'published',
+        isPublicDirectory: true,
+        description: 'Unsaved description',
       }),
     );
   });
@@ -759,7 +792,6 @@ describe('AdminCommunityEditorComponent', () => {
         name: '   ',
         slug: 'my-community',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.f().invalid()).toBe(true);
@@ -771,7 +803,6 @@ describe('AdminCommunityEditorComponent', () => {
         name: '   ',
         slug: 'my-community',
       }));
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(component.isSubmitDisabled()).toBe(true);
@@ -796,7 +827,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     it('trims name before persisting when valid non-whitespace value provided', async () => {
       component.communityModel.set({
-        name: 'My Community',
+        name: '  My Community  ',
         slug: 'my-community',
         email: '',
         contactInfo: '',

@@ -29,6 +29,9 @@ export class CheckInComponentHarness extends ComponentHarness {
   protected getCardContents = this.locatorForAll('[data-slot="card-content"]');
   protected getAttendeeListScrollContainer =
     this.locatorFor('.overflow-y-auto');
+  protected getTicketTierBadges = this.locatorForAll(
+    '[data-testid="ticket-tier"]',
+  );
   protected getCheckInButtons = this.locatorForAll(
     '[data-testid="buyer-entry"] button[aria-label^="Check in"]',
   );
@@ -170,6 +173,14 @@ export class CheckInComponentHarness extends ComponentHarness {
     const input = await this.getSearchInput();
     await input.clear();
     await input.sendKeys(term);
+  }
+
+  /** Tier name badge text on each ticket row, in rendered order. */
+  async getTicketTierNames(): Promise<string[]> {
+    const badges = await this.getTicketTierBadges();
+    return Promise.all(
+      badges.map(async (badge) => (await badge.text()).trim()),
+    );
   }
 
   async getListItemsCount(): Promise<number> {

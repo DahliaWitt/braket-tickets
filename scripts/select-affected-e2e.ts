@@ -14,6 +14,7 @@ import {execFileSync, spawnSync} from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {PROJECT_ROOT} from './lib/shared';
+import {partitionSelectedSpecs} from './lib/spec-allowlist';
 import {resolveValidationBaseRef} from './lib/validation-base';
 
 // ── Arg parsing ──────────────────────────────────────────────────────────────────
@@ -227,7 +228,6 @@ Include ALL specs if changes touch ANY of:
 
 ## Smoke-tagged specs (for reference)
 - frontend/e2e/auth/registration-flow.e2e-spec.ts
-- frontend/e2e/auth/verification-flow.e2e-spec.ts
 - frontend/e2e/admin/check-in.e2e-spec.ts
 - frontend/e2e/payments/purchase-flow.e2e-spec.ts
 
@@ -370,7 +370,7 @@ log(`Spec inventory: ${String(specs.length)} specs\n`);
 const prompt = buildPrompt(diff, changedFiles, specs);
 const selected = invokeClaude(prompt);
 
-if (selected === null) {
+function fallbackToAllSpecs(): never {
   console.error('\nFallback: run ALL specs (Claude selection failed).');
   if (shouldRun) {
     const result = spawnSync('pnpm', ['test:e2e:run', ...passthroughArgs], {
@@ -383,27 +383,30 @@ if (selected === null) {
   process.exit(printSpecsOnly ? 2 : 1);
 }
 
+if (selected === null) {
+  fallbackToAllSpecs();
+}
+
 if (selected.length === 0) {
   log('No affected specs selected. Skipping E2E.');
   process.exit(0);
 }
 
-// Validate paths exist and convert to Playwright-relative paths
-const validSpecs: string[] = [];
-for (const spec of selected) {
-  const absolute = path.join(PROJECT_ROOT, spec);
-  if (fs.existsSync(absolute)) {
-    // Strip "frontend/" prefix for Playwright
-    validSpecs.push(spec.replace(/^frontend\//, ''));
-  } else {
-    console.warn(`  ⚠ Skipping non-existent spec: ${spec}`);
-  }
+// A path outside the inventory (a directory, a made-up file, an escape) means
+// the selection can't be trusted, so run the fallback instead of a subset.
+const {valid, rejected} = partitionSelectedSpecs(
+  selected,
+  specs.map((s) => s.path),
+);
+if (rejected.length > 0) {
+  console.error(
+    `\nSelected paths not in the spec inventory: ${rejected.join(', ')}`,
+  );
+  fallbackToAllSpecs();
 }
 
-if (validSpecs.length === 0) {
-  log('No valid specs after path validation. Skipping E2E.');
-  process.exit(0);
-}
+// Strip "frontend/" prefix for Playwright
+const validSpecs = valid.map((spec) => spec.replace(/^frontend\//, ''));
 
 log(`Selected ${String(validSpecs.length)}/${String(specs.length)} specs:`);
 for (const s of validSpecs) {

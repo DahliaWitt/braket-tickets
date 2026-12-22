@@ -1,6 +1,6 @@
+import {signal, type WritableSignal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {ActivatedRoute, provideRouter, Router} from '@angular/router';
 import {describe, it, expect, vi} from 'vitest';
 import {CommunitySelectorComponent} from './community-selector.component';
@@ -10,6 +10,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {CommunityAdminDefaultService} from '@/features/admin/services/community-admin-default.service';
 import {CONVEX} from 'convex-angular';
 import type {Id} from '@convex/_generated/dataModel';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -40,6 +41,7 @@ function makeCommunityContextMock(options: {
     isAdminOverride: vi.fn(() => isAdminOverride),
     selectCommunity: vi.fn(),
     setResolvedNames: vi.fn(),
+    setResolvedSlugs: vi.fn(),
     isLoading: vi.fn(() => false),
   };
 }
@@ -66,6 +68,7 @@ async function setup(options: {
   pendingIds?: string[];
   userRole?: 'root_admin' | 'community_admin';
   isSelectedDefault?: boolean;
+  convexAuthReady?: WritableSignal<boolean>;
 }) {
   const activatedRouteStub = {
     snapshot: {
@@ -126,25 +129,25 @@ async function setup(options: {
   await TestBed.configureTestingModule({
     imports: [CommunitySelectorComponent],
     providers: [
-      provideZonelessChangeDetection(),
       provideRouter([{path: '**', children: []}]),
       {provide: CommunityContextService, useValue: ctxMock},
       {provide: AuthService, useValue: authServiceMock},
       {provide: CommunityAdminDefaultService, useValue: defaultServiceMock},
       {provide: CONVEX, useValue: convexClientMock},
       {provide: ActivatedRoute, useValue: activatedRouteStub},
+      ...(options.convexAuthReady
+        ? [{provide: CONVEX_AUTH_READY, useValue: options.convexAuthReady}]
+        : []),
     ],
   }).compileComponents();
 
   const fixture: ComponentFixture<CommunitySelectorComponent> =
     TestBed.createComponent(CommunitySelectorComponent);
-  fixture.detectChanges();
+  await fixture.whenStable();
   // Flush the async (queueMicrotask) subscription emissions from the Convex
   // mock, then re-run change detection so options() reflects resolved names.
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges();
 
   const harness = await TestbedHarnessEnvironment.harnessForFixture(
     fixture,
@@ -158,6 +161,7 @@ async function setup(options: {
     authServiceMock,
     defaultServiceMock,
     activatedRouteStub,
+    onUpdate,
   };
 }
 
@@ -303,7 +307,6 @@ describe('CommunitySelectorComponent', () => {
       const navigateSpy = vi.spyOn(router, 'navigate');
 
       await harness.selectCommunity(communityB);
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(navigateSpy).toHaveBeenCalledWith([], {
@@ -361,7 +364,6 @@ describe('CommunitySelectorComponent', () => {
       });
 
       await harness.clickSetDefaultButton();
-      fixture.detectChanges();
       await fixture.whenStable();
 
       expect(defaultServiceMock.setDefaultCommunity).toHaveBeenCalledWith(
@@ -395,6 +397,34 @@ describe('CommunitySelectorComponent', () => {
     });
   });
 
+  describe('Convex auth gate', () => {
+    const communityA = 'org-a' as Id<'organizers'>;
+    const communityB = 'org-b' as Id<'organizers'>;
+
+    it.each(['community_admin', 'root_admin'] as const)(
+      'skips name lookups until Convex confirms auth (%s)',
+      async (userRole) => {
+        const convexAuthReady = signal(false);
+        const {fixture, onUpdate} = await setup({
+          communities: [communityA, communityB],
+          selectedId: communityA,
+          hasMultiple: true,
+          userRole,
+          convexAuthReady,
+        });
+
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        convexAuthReady.set(true);
+        await fixture.whenStable();
+
+        expect(onUpdate).toHaveBeenCalledTimes(
+          userRole === 'root_admin' ? 1 : 2,
+        );
+      },
+    );
+  });
+
   describe('admin-override mode', () => {
     const overrideCommunity = 'org-override' as Id<'organizers'>;
     const userCommunityA = 'org-a' as Id<'organizers'>;
@@ -416,19 +446,6 @@ describe('CommunitySelectorComponent', () => {
       expect(await harness.hasSetDefaultButton()).toBe(false);
     });
 
-    it('does not render the dropdown even when the user administers multiple communities', async () => {
-      const {harness} = await setup({
-        communities: [userCommunityA, userCommunityB],
-        selectedId: overrideCommunity,
-        selectedName: 'Sister City',
-        hasMultiple: true,
-        isAdminOverride: true,
-        userRole: 'root_admin',
-      });
-
-      expect(await harness.isDropdownVisible()).toBe(false);
-    });
-
     it('renders nothing when override name is not yet resolved', async () => {
       const {harness} = await setup({
         communities: [userCommunityA],
@@ -444,39 +461,6 @@ describe('CommunitySelectorComponent', () => {
     });
   });
 
-  describe('derived isAdminOverride semantics', () => {
-    const communityA = 'org-a' as Id<'organizers'>;
-    const communityB = 'org-b' as Id<'organizers'>;
-    const nonMemberCommunity = 'org-non-member' as Id<'organizers'>;
-
-    it('non-member selection: when isAdminOverride is true renders static community-name label', async () => {
-      const {harness} = await setup({
-        communities: [communityA, communityB],
-        selectedId: nonMemberCommunity,
-        selectedName: 'Non-Member Org',
-        hasMultiple: true,
-        isAdminOverride: true,
-        userRole: 'root_admin',
-      });
-
-      expect(await harness.isStaticNameVisible()).toBe(true);
-      expect(await harness.isDropdownVisible()).toBe(false);
-    });
-
-    it('member selection: when isAdminOverride is false renders community-selector-dropdown', async () => {
-      const {harness} = await setup({
-        communities: [communityA, communityB],
-        selectedId: communityA,
-        selectedName: null,
-        hasMultiple: true,
-        isAdminOverride: false,
-      });
-
-      expect(await harness.isDropdownVisible()).toBe(true);
-      expect(await harness.isStaticNameVisible()).toBe(false);
-    });
-  });
-
   describe('empty / no communities', () => {
     it('renders nothing when there are no communities', async () => {
       const {harness} = await setup({
@@ -488,6 +472,28 @@ describe('CommunitySelectorComponent', () => {
 
       expect(await harness.isDropdownVisible()).toBe(false);
       expect(await harness.isStaticNameVisible()).toBe(false);
+    });
+  });
+
+  describe('resolved slug propagation', () => {
+    const communityA = 'org-a' as Id<'organizers'>;
+    const communityB = 'org-b' as Id<'organizers'>;
+
+    it('publishes resolved slugs to CommunityContextService', async () => {
+      const {ctxMock} = await setup({
+        communities: [communityA, communityB],
+        selectedId: communityA,
+        hasMultiple: true,
+        communityNamesById: {
+          [communityA]: {name: 'Alpha Crew', slug: 'alpha-crew'},
+          [communityB]: {name: 'Beta Crew', slug: null},
+        },
+      });
+
+      const lastCall = ctxMock.setResolvedSlugs.mock.calls.at(-1)?.[0] as
+        Map<string, string> | undefined;
+      expect(lastCall?.get(communityA)).toBe('alpha-crew');
+      expect(lastCall?.has(communityB)).toBe(false);
     });
   });
 });

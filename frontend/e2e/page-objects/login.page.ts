@@ -75,10 +75,6 @@ export class LoginPage extends ComponentHarnessAdapter {
     return this.host().locator('#register-password-confirm-error');
   }
 
-  private getRegisterTermsError(): Locator {
-    return this.host().locator('#register-terms-error');
-  }
-
   private getResetEmailInput(): Locator {
     return this.host().locator('#reset-email');
   }
@@ -121,10 +117,6 @@ export class LoginPage extends ComponentHarnessAdapter {
 
   registerPasswordConfirmError(): Locator {
     return this.getRegisterPasswordConfirmError();
-  }
-
-  registerTermsError(): Locator {
-    return this.getRegisterTermsError();
   }
 
   async goto(returnUrl?: string): Promise<void> {

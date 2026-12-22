@@ -37,6 +37,8 @@ export const AUDIT_ROUTES: AuditRoute[] = [
     role: 'anon',
     readyLocator: 'role=heading[level=1]',
   },
+  // /c/:slug and /communities/:slug only redirect to /events?community=<slug>,
+  // so they render no page of their own and have no audit entry.
   {
     label: 'Public Events',
     path: '/events',
@@ -77,7 +79,8 @@ export const AUDIT_ROUTES: AuditRoute[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // User routes — authGuard
+  // The authenticated dashboard, tickets and account routes require login.
+  // The public landing page shares the dashboard URL after the redirect.
   // ---------------------------------------------------------------------------
   {
     label: 'Dashboard',

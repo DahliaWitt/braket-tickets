@@ -2,7 +2,7 @@
  * Brand-accurate hex colors for use across external SDKs.
  *
  * jsPDF cannot consume CSS variables, and Stripe/ApexCharts require hex values,
- * so these are the hex equivalents of the Pulp theme's semantic tokens and
+ * so these are the hex equivalents of the Braket theme's semantic tokens and
  * SDK-specific contrast-safe roles. Values are derived from the `@layer base`
  * theme blocks in styles.css.
  *

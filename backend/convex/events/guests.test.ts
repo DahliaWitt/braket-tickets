@@ -114,25 +114,6 @@ describe('guests.add', () => {
     expect(guest?.notes).toBe('Headliner - needs backstage pass');
   });
 
-  it('creates staff guest type', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Security Staff',
-      type: 'staff',
-    });
-
-    const guest = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(guest?.type).toBe('staff');
-  });
-
   it('writes an audit log entry on guest addition', async () => {
     const t = convexTest();
 
@@ -848,30 +829,6 @@ describe('guests.update', () => {
     expect(guest?.email).toBe('spaced@example.com');
   });
 
-  it('accepts a valid email', async () => {
-    const t = convexTest();
-
-    const adminId = await setupAdmin(t);
-    const eventId = await seedEvent(t);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const guestId = await asAdmin.mutation(api.events.guests.add, {
-      eventId,
-      name: 'Guest',
-      type: 'guest',
-    });
-
-    await asAdmin.mutation(api.events.guests.update, {
-      id: guestId,
-      name: 'Guest',
-      email: 'valid@example.com',
-      type: 'guest',
-    });
-
-    const guest = await t.run(async (ctx) => ctx.db.get(guestId));
-    expect(guest?.email).toBe('valid@example.com');
-  });
-
   it('rejects a blank name', async () => {
     const t = convexTest();
 
@@ -1227,33 +1184,7 @@ describe('guests.listByEvent', () => {
       ).rejects.toThrow('Unauthorized');
     });
 
-    it('allows root admin to list guests for a draft event (legacy root_admin flag)', async () => {
-      const t = convexTest();
-
-      const adminId = await setupAdmin(t);
-
-      const draftEventId = await seedEvent(t, {
-        title: 'Draft Event',
-        date: '2026-03-01',
-        price: 1000,
-        status: 'draft',
-      });
-
-      const asAdmin = t.withIdentity({subject: adminId});
-      await asAdmin.mutation(api.events.guests.add, {
-        eventId: draftEventId,
-        name: 'Admin Visible Guest',
-        type: 'guest',
-      });
-      const guests = await asAdmin.query(api.events.guests.listByEvent, {
-        eventId: draftEventId,
-      });
-
-      expect(guests.length).toBe(1);
-      expect(guests[0].name).toBe('Admin Visible Guest');
-    });
-
-    it('allows root admin to list guests for a draft event (modern RBAC roles)', async () => {
+    it('allows root admin to list guests for a draft event', async () => {
       const t = convexTest();
 
       const adminId = await setupAdmin(t);

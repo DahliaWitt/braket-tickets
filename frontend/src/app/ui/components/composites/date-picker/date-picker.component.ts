@@ -1,11 +1,13 @@
 import {DatePipe} from '@angular/common';
 import {
+  afterNextRender,
   booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
   forwardRef,
   inject,
+  Injector,
   input,
   model,
   output,
@@ -55,13 +57,10 @@ const HEIGHT_BY_SIZE: Record<
   ],
   template: `
     <!--
-      The wrapper must be inline-level: the component host renders as
-      display:inline, and a block-level child fragments the host's inline box
-      (its border/padding classes then paint around an empty strip). An
-      inline-block also gives the absolute clear affordance a reliable
-      containing block, which an inline host does not.
+      The host is display:block (see host classes), so this wrapper can be a
+      plain block. It is the containing block for the absolute clear button.
     -->
-    <span class="relative inline-block w-full">
+    <span class="relative block w-full">
       <button
         z-button
         type="button"
@@ -79,17 +78,29 @@ const HEIGHT_BY_SIZE: Record<
         [attr.aria-expanded]="isOpen()"
         [attr.aria-haspopup]="true"
         [attr.aria-label]="ariaLabel()"
+        [attr.aria-invalid]="ariaInvalid() ? 'true' : null"
+        [attr.aria-describedby]="ariaDescribedBy() || null"
       >
-        <z-icon zType="calendar" aria-hidden="true" />
         <span [class]="textClasses()">
           {{ displayText() }}
         </span>
+        <!--
+          Trailing icon, like the native time input's clock. It stays in the
+          layout while the clear button covers its slot, so the icon sits at
+          the same x in clearable and non-clearable pickers and the text never
+          runs under the clear button.
+        -->
+        <z-icon
+          zType="calendar"
+          aria-hidden="true"
+          [class.invisible]="showClearButton()"
+        />
       </button>
       @if (showClearButton()) {
         <button
           type="button"
           data-testid="date-picker-clear"
-          class="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="absolute top-1/2 right-3 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           [attr.aria-label]="clearLabel()"
           (click)="onClearClick()"
           (keydown.escape)="onClearEscape($event)"
@@ -133,6 +144,7 @@ export class BraDatePickerComponent
   implements ControlValueAccessor
 {
   private readonly datePipe = inject(DatePipe);
+  private readonly injector = inject(Injector);
 
   readonly calendarTemplate =
     viewChild.required<TemplateRef<unknown>>('calendarTemplate');
@@ -144,11 +156,25 @@ export class BraDatePickerComponent
     ElementRef<HTMLButtonElement>
   >('triggerButton', {read: ElementRef});
 
+  /**
+   * Layout classes for the host element (width, margins, grid placement).
+   * Angular also writes a static `class` attribute straight onto the host,
+   * so visual styles here would paint a second box around the trigger.
+   * Style the trigger itself with `triggerClass`.
+   */
   readonly class = input<ClassValue>('');
+  /** Visual classes for the trigger button, merged after the defaults. */
+  readonly triggerClass = input<ClassValue>('');
   readonly zType = input<BraDatePickerVariants['zType']>('outline');
   readonly zSize = input<BraDatePickerVariants['zSize']>('default');
   readonly value = model<Date | null>(null);
   readonly placeholder = input<string>('pick a date');
+  /**
+   * The field's name, such as "end date". The trigger's accessible name
+   * starts with it, so two pickers on a page never sound the same. Match the
+   * visible label text so the spoken name contains what sighted users read.
+   */
+  readonly label = input<string | null>(null);
   readonly zFormat = input<string>('MMMM d, yyyy');
   readonly minDate = input<Date | null>(null);
   readonly maxDate = input<Date | null>(null);
@@ -158,12 +184,20 @@ export class BraDatePickerComponent
    */
   readonly clearable = input(false, {transform: booleanAttribute});
   readonly clearLabel = input<string>('clear date');
+  /**
+   * ARIA state for the trigger button. Set these here, not as `attr.aria-*`
+   * on the host: the host is not focusable, so assistive tech never reads it.
+   */
+  readonly ariaInvalid = input(false, {transform: booleanAttribute});
+  /** Space-separated ids of the elements that describe the trigger, e.g. an error message. */
+  readonly ariaDescribedBy = input<string | null>(null);
 
   readonly dateChange = output<Date | null>();
   readonly isOpen = signal(false);
 
   protected readonly classes = computed(() =>
     mergeClasses(
+      'block w-full',
       datePickerVariants({
         zSize: this.zSize(),
       }),
@@ -181,20 +215,23 @@ export class BraDatePickerComponent
       this.zSize() ?? 'default';
     const height = HEIGHT_BY_SIZE[size];
     return mergeClasses(
-      'w-full justify-between border-b-2 bg-transparent text-left font-mono transition-colors',
+      'w-full justify-start border-b-2 bg-transparent text-left font-mono transition-colors',
       'border-input text-foreground hover:border-ring focus-visible:border-ring focus-visible:outline-none',
+      // The trigger reads as a form field, not a button: no drop shadow and
+      // no press-to-shrink.
+      'shadow-none active:scale-100',
       !hasValue && 'text-muted-foreground',
-      // Reserve space for the overlaid clear affordance whenever it can
-      // appear, so the text does not shift when a date is set or cleared.
-      this.clearable() && 'pr-10',
       height,
-      this.class(),
+      this.triggerClass(),
     );
   });
 
   protected readonly textClasses = computed(() => {
     const hasValue = !!this.value();
-    return mergeClasses(!hasValue && 'text-muted-foreground');
+    return mergeClasses(
+      'min-w-0 flex-1 truncate',
+      !hasValue && 'text-muted-foreground',
+    );
   });
 
   protected readonly popoverClasses = computed(() =>
@@ -211,11 +248,18 @@ export class BraDatePickerComponent
 
   protected readonly ariaLabel = computed(() => {
     const date = this.value();
+    const label = this.label();
     if (!date) {
-      return this.placeholder();
+      return label ? `${label}, ${this.placeholder()}` : this.placeholder();
     }
-    return `Selected date ${this.formatDate(date, this.zFormat())}`;
+    const formatted = this.formatDate(date, this.zFormat());
+    return label ? `${label}, ${formatted}` : `Selected date ${formatted}`;
   });
+
+  /** Focuses the trigger, the picker's only focusable part while closed. */
+  focus(options?: FocusOptions): void {
+    this.triggerButton().nativeElement.focus(options);
+  }
 
   protected onDateChange(date: Date | Date[]): void {
     // Date picker always uses single mode, so we can safely cast
@@ -250,11 +294,16 @@ export class BraDatePickerComponent
     this.isOpen.set(visible);
 
     if (visible && !wasOpen) {
-      setTimeout(() => {
-        if (this.calendar()) {
-          this.calendar().resetNavigation();
-        }
-      });
+      // The calendar lives in the popover, so wait for it to render.
+      afterNextRender(
+        () => {
+          // The popover may have closed again before this render.
+          if (this.isOpen()) this.calendar().resetNavigation();
+        },
+        {
+          injector: this.injector,
+        },
+      );
     }
   }
 

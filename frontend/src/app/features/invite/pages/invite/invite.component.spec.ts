@@ -1,6 +1,5 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideZonelessChangeDetection} from '@angular/core';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -64,7 +63,6 @@ describe('InviteComponent', () => {
 
   beforeEach(async () => {
     vi.useFakeTimers();
-    vi.clearAllMocks();
 
     convexClient = createMockConvexClient();
     authService = createMockAuthService();
@@ -84,7 +82,6 @@ describe('InviteComponent', () => {
     await TestBed.configureTestingModule({
       imports: [InviteComponent],
       providers: [
-        provideZonelessChangeDetection(),
         provideRouter([]),
         {provide: CONVEX, useValue: convexClient},
         {provide: AuthService, useValue: authService as unknown as AuthService},
@@ -104,6 +101,7 @@ describe('InviteComponent', () => {
 
     fixture = TestBed.createComponent(InviteComponent);
     component = fixture.componentInstance;
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     fixture.detectChanges();
   });
 
@@ -153,6 +151,7 @@ describe('InviteComponent', () => {
       valid: false,
       error: 'invalid',
     });
+    // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     fixture.detectChanges();
     TestBed.tick();
 

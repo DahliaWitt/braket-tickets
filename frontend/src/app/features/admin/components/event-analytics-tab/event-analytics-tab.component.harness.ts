@@ -16,14 +16,11 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
   private getRevenueRefundsEl = this.locatorForOptional(
     '[data-testid="revenue-refunds"]',
   );
-  private getRevenueTierRegularEl = this.locatorForOptional(
-    '[data-testid="revenue-tier-regular"]',
+  private getRevenueTierRowEls = this.locatorForAll(
+    '[data-testid="revenue-tier-row"]',
   );
-  private getRevenueTierNotaflofEl = this.locatorForOptional(
-    '[data-testid="revenue-tier-notaflof"]',
-  );
-  private getRevenueTierSupporterEl = this.locatorForOptional(
-    '[data-testid="revenue-tier-supporter"]',
+  private getRevenueTierNameEls = this.locatorForAll(
+    '[data-testid="revenue-tier-name"]',
   );
   private getPauseSalesButtonEl = this.locatorForOptional(
     '[data-testid="pause-sales-button"]',
@@ -34,6 +31,9 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
   private getTicketSalesUnavailableMessageEl = this.locatorForOptional(
     '[data-testid="ticket-sales-unavailable-message"]',
   );
+  private getResumeSalesNoteEl = this.locatorForOptional(
+    '[data-testid="resume-sales-note"]',
+  );
   async isRevenueRefundsVisible(): Promise<boolean> {
     return (await this.getRevenueRefundsEl()) !== null;
   }
@@ -43,17 +43,29 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
     return el ? (await el.text()).trim() : null;
   }
 
-  async getRevenueTierTexts(): Promise<{
-    regular: string | null;
-    notaflof: string | null;
-    supporter: string | null;
-  }> {
-    const [regular, notaflof, supporter] = await Promise.all([
-      this.readTrimmed(this.getRevenueTierRegularEl),
-      this.readTrimmed(this.getRevenueTierNotaflofEl),
-      this.readTrimmed(this.getRevenueTierSupporterEl),
-    ]);
-    return {regular, notaflof, supporter};
+  /** Tier names in the "Revenue by ticket type" rows, in rendered order. */
+  async getRevenueTierNames(): Promise<string[]> {
+    const els = await this.getRevenueTierNameEls();
+    return Promise.all(els.map(async (el) => (await el.text()).trim()));
+  }
+
+  /** Full text of each "Revenue by ticket type" row, in rendered order. */
+  async getRevenueTierTexts(): Promise<string[]> {
+    const rows = await this.getRevenueTierRowEls();
+    return Promise.all(
+      rows.map(async (row) => (await row.text()).replace(/\s+/g, ' ').trim()),
+    );
+  }
+
+  /** Text of the revenue row for the named tier, or null when absent. */
+  async getRevenueTierText(name: string): Promise<string | null> {
+    const names = await this.getRevenueTierNames();
+    // Browsers report CSS-uppercased text; jsdom reports the source text.
+    const index = names.findIndex(
+      (candidate) => candidate.toLowerCase() === name.toLowerCase(),
+    );
+    if (index === -1) return null;
+    return (await this.getRevenueTierTexts())[index] ?? null;
   }
 
   async clickSettlementReport(): Promise<void> {
@@ -87,6 +99,10 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
     return (await this.getEndSalesButtonEl()) !== null;
   }
 
+  async getResumeSalesNoteText(): Promise<string | null> {
+    return this.readTrimmed(this.getResumeSalesNoteEl);
+  }
+
   async getTicketSalesUnavailableMessageText(): Promise<string | null> {
     return this.readTrimmed(this.getTicketSalesUnavailableMessageEl);
   }
@@ -113,6 +129,16 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
   private getTierStatModeEls = this.locatorForAll(
     '[data-testid="tier-stat-mode"]',
   );
+
+  private getTierPricingNameEls = this.locatorForAll(
+    '[data-testid="tier-pricing-name"]',
+  );
+
+  /** Tier names on the pricing distribution cards, in rendered order. */
+  async getTierPricingNames(): Promise<string[]> {
+    const els = await this.getTierPricingNameEls();
+    return Promise.all(els.map(async (el) => (await el.text()).trim()));
+  }
 
   async getTierPricingCardCount(): Promise<number> {
     return (await this.getTierPricingCardEls()).length;

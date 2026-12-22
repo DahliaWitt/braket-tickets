@@ -1,3 +1,4 @@
+import {NgModule, signal} from '@angular/core';
 import {getTestBed} from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -8,6 +9,10 @@ import {
   resetMockAuthClient,
   sharedMockAuthClient,
 } from './testing/mock-auth-client';
+import {
+  CONVEX_AUTH_FAILED,
+  CONVEX_AUTH_READY,
+} from './app/core/utils/convex-auth-ready';
 
 vi.mock('./lib/auth.client', () => ({
   authClient: sharedMockAuthClient,
@@ -16,62 +21,6 @@ vi.mock('./lib/auth.client', () => ({
 beforeEach(() => {
   resetMockAuthClient(sharedMockAuthClient);
 });
-
-function createMemoryStorage(): Storage {
-  const storage = new Map<string, string>();
-
-  return {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      storage.set(key, String(value));
-    },
-    removeItem: (key: string) => {
-      storage.delete(key);
-    },
-    clear: () => {
-      storage.clear();
-    },
-    get length() {
-      return storage.size;
-    },
-    key: (index: number) => [...storage.keys()][index] ?? null,
-  };
-}
-
-// Fix Node.js 22+ native storage overriding jsdom's implementation.
-// Accessing the native localStorage/sessionStorage getters without
-// `--localstorage-file` emits a warning in this runtime, so install memory
-// storage directly instead of probing either window or globalThis first.
-//
-// Known issue — can be removed once resolved upstream:
-//   https://github.com/nodejs/node/issues/60303
-//   https://github.com/vitest-dev/vitest/issues/8757
-if (typeof window !== 'undefined') {
-  const localStorageShim = createMemoryStorage();
-  const sessionStorageShim = createMemoryStorage();
-
-  Object.defineProperty(window, 'localStorage', {
-    value: localStorageShim,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'localStorage', {
-    value: localStorageShim,
-    writable: true,
-    configurable: true,
-  });
-
-  Object.defineProperty(window, 'sessionStorage', {
-    value: sessionStorageShim,
-    writable: true,
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    value: sessionStorageShim,
-    writable: true,
-    configurable: true,
-  });
-}
 
 // Mock matchMedia for JSDOM - BraDarkMode service requires it
 Object.defineProperty(window, 'matchMedia', {
@@ -170,16 +119,6 @@ Object.defineProperty(SVGElement.prototype, 'getBBox', {
   }),
 });
 
-// Polyfill requestSubmit for JSDOM - Angular Signal Forms uses it
-if (
-  typeof HTMLFormElement !== 'undefined' &&
-  !HTMLFormElement.prototype.requestSubmit
-) {
-  HTMLFormElement.prototype.requestSubmit = function () {
-    this.dispatchEvent(new Event('submit', {cancelable: true, bubbles: true}));
-  };
-}
-
 // Mock BroadcastChannel for environments that don't support it (JSDOM)
 if (typeof globalThis.BroadcastChannel === 'undefined') {
   globalThis.BroadcastChannel = class MockBroadcastChannel {
@@ -207,8 +146,24 @@ if (typeof globalThis.BroadcastChannel === 'undefined') {
   };
 }
 
+/**
+ * Specs do not register convex-angular's auth state, so default the Convex
+ * auth gate to "confirmed". Specs that exercise the unconfirmed state provide
+ * `CONVEX_AUTH_READY` themselves, which overrides this default.
+ */
+@NgModule({
+  providers: [
+    {provide: CONVEX_AUTH_FAILED, useValue: signal(false).asReadonly()},
+    {provide: CONVEX_AUTH_READY, useValue: signal(true).asReadonly()},
+  ],
+})
+class ConvexAuthReadyTestingModule {}
+
 // Initialize Angular test environment only if not already initialized
 const testBed = getTestBed();
 if (!testBed.platform) {
-  testBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+  testBed.initTestEnvironment(
+    [BrowserTestingModule, ConvexAuthReadyTestingModule],
+    platformBrowserTesting(),
+  );
 }
