@@ -286,12 +286,7 @@ test.describe('Payment Purchase Flow', () => {
       .poll(async () => (await checkout.getHostText()).toLowerCase(), {
         timeout: 15000,
       })
-      .toContain('access granted');
-    await expect
-      .poll(async () => (await checkout.getHostText()).toLowerCase(), {
-        timeout: 15000,
-      })
-      .toContain('ticket claimed');
+      .toContain('tickets confirmed');
 
     const tickets = await goToMyTickets(page);
     await expect

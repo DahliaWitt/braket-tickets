@@ -1934,7 +1934,7 @@ describe('EventDetailsComponent', () => {
         // Completing the mock payment still confirms a paid order.
         await checkout.clickStripePayButton();
         await fixture.whenStable();
-        expect(await checkout.getHostText()).toContain('Payment successful.');
+        expect(await checkout.getHostText()).toMatch(/payment went through/i);
         expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
       });
 
@@ -2073,8 +2073,8 @@ describe('EventDetailsComponent', () => {
           'tier_doors',
         );
         const text = await checkout.getHostText();
-        expect(text).toContain('Ticket claimed.');
-        expect(text).not.toContain('Payment successful.');
+        expect(text).toMatch(/tickets confirmed/i);
+        expect(text).not.toMatch(/payment went through/i);
       });
     });
   });

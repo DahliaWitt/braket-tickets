@@ -590,9 +590,7 @@ describe('CheckoutSidebarComponent', () => {
       );
       await selectRangeTier(payWhatYouCan, 1500);
 
-      expect(await harness.getPaymentSetupIncompleteText()).toContain(
-        'Paid tickets unavailable',
-      );
+      expect(await harness.isPaymentSetupIncomplete()).toBe(true);
       expect(await harness.isStripePaymentVisible()).toBe(false);
       const emitSpy = vi.spyOn(component.sliderChanged, 'emit');
       await harness.chooseFreeAmount();
@@ -824,10 +822,8 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toMatch(
-        /Ticket claimed\. Your ticket\(s\) have been added to your wallet\./,
-      );
-      expect(text).not.toContain('Payment successful.');
+      expect(text).toMatch(/tickets confirmed/i);
+      expect(text).not.toMatch(/payment went through/i);
     });
 
     it('keeps payment copy for authenticated paid orders', async () => {
@@ -837,9 +833,7 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toContain(
-        'Payment successful. Your tickets have been added to your wallet.',
-      );
+      expect(text).toMatch(/payment went through/i);
     });
   });
 

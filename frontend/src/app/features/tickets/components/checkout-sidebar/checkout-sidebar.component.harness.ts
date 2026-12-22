@@ -403,11 +403,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
-  async getPaymentSetupIncompleteText(): Promise<string | null> {
-    const el = await this._paymentIncomplete();
-    return el ? (await el.text()).trim() : null;
-  }
-
   async canChooseFreeAmount(): Promise<boolean> {
     return (await this._chooseFreeAmount()) !== null;
   }

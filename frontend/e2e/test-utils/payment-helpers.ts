@@ -1,4 +1,4 @@
-import { Page, expect } from '@playwright/test';
+import {Page, expect} from '@playwright/test';
 
 /**
  * Payment Test Helpers
@@ -23,14 +23,14 @@ import { Page, expect } from '@playwright/test';
  */
 export async function fillAndSubmitPayment(page: Page): Promise<void> {
   const payButton = page.getByTestId('stripe-pay-button');
-  await expect(payButton).toBeVisible({ timeout: 15000 });
-  await expect(payButton).toBeEnabled({ timeout: 5000 });
+  await expect(payButton).toBeVisible({timeout: 15000});
+  await expect(payButton).toBeEnabled({timeout: 5000});
   await payButton.click();
 
   const embeddedCheckout = page.getByTestId('stripe-payment-element');
-  await expect(embeddedCheckout).toBeVisible({ timeout: 15000 });
-  await expect(payButton).toHaveText(/complete mock payment/i, { timeout: 5000 });
-  await expect(payButton).toBeEnabled({ timeout: 5000 });
+  await expect(embeddedCheckout).toBeVisible({timeout: 15000});
+  await expect(payButton).toHaveText(/complete mock payment/i, {timeout: 5000});
+  await expect(payButton).toBeEnabled({timeout: 5000});
   await payButton.click();
 }
 
@@ -41,13 +41,19 @@ export async function waitForPaymentSuccess(
   page: Page,
   mode: 'authenticated' | 'guest' = 'authenticated',
 ) {
-  await expect(page.getByText(/Access Granted/i)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/tickets confirmed/i)).toBeVisible({
+    timeout: 15000,
+  });
   if (mode === 'guest') {
-    await expect(page.getByText(/check your email for your tickets/i)).toBeVisible({
+    await expect(
+      page.getByText(/check your email for your tickets/i),
+    ).toBeVisible({
       timeout: 15000,
     });
     return;
   }
 
-  await expect(page.getByText(/Payment successful/i)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/payment went through/i)).toBeVisible({
+    timeout: 30000,
+  });
 }
