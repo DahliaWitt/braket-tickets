@@ -191,7 +191,7 @@ Every Stripe delivery claims a row in `stripe_webhook_events` before any side ef
 - `status = completed`: handler finished successfully. All future redeliveries short-circuit.
 - `status = failed`: either a terminal failure finalized the row, or the reaper promoted a stale pending row after the 96h poison-pill window (`REAPER_FAILURE_TIMEOUT_MS`). Failed rows are preserved for operator inspection, never auto-retried.
 
-Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry.
+Defense-in-depth: `order_financial_events` also dedups on `(orderId, kind, stripeEventId)` via `by_order_and_kind_and_stripeEventId`, so even a hypothetical claim-layer escape cannot double-book a ledger entry. Refund rows dedup on the Stripe refund id instead, because one `charge.refunded` delivery records every refund on the charge.
 
 The reaper runs every 30 minutes (`reap stale Stripe webhook claims` cron → `stripe/webhooks.reapStaleStripeWebhookClaims` → `stripe/_impl/webhook_claims.reapStaleWebhookClaims`) and promotes at most 100 stale pending rows per run (`REAPER_BATCH_SIZE`).
 

@@ -8,6 +8,10 @@ import {logger} from '../../lib/logger';
 import {mapStripeDisputeStatus, summarizeStripeError} from '../../lib/stripe';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {throwAppError} from '../../lib/errors';
+import {
+  generateStripeIdempotencyKey,
+  TICKET_REFUND_OPERATION,
+} from '../../lib/payments/refunds';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. See node_modules/@convex-dev/eslint-plugin no-import-use-node.js (checks target, not importer).
 import {
   extractOrderIdFromCheckoutSession,
@@ -621,66 +625,65 @@ async function handleChargeRefunded(
     return {nonActionable: 'order_not_found'};
   }
 
-  // `charge.amount_refunded` is the cumulative refunded total used to bring
-  // ticket/order state up to date. The ledger row must use the individual
-  // refund object's amount because Stripe webhook delivery is not an ordering
-  // guarantee: a later partial refund can arrive before an earlier one.
-  const refundedAmountCents = charge.amount_refunded ?? charge.amount;
-  const latestRefund = charge.refunds?.data[0];
-  if (!latestRefund) {
+  // Webhook payloads never carry `charge.refunds`: Stripe stopped including it
+  // in API version 2022-11-15.
+  const refunds = await stripe.refunds.list(
+    {
+      charge: charge.id,
+      limit: 100,
+      expand: ['data.balance_transaction'],
+    },
+    connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
+  );
+  if (refunds.data.length === 0) {
     logger.warn('stripe', 'charge.refunded missing refund object', {
       chargeId: charge.id,
     });
     throw new Error('Charge refund event is missing refund details');
   }
-  const ledgerFields = await retrieveRefundLedgerFields(
-    stripe,
-    latestRefund.id,
-    connectedAccountId,
-  );
 
-  await ctx.runMutation(internal.orders.core.applyExternalRefund, {
-    orderId: order._id,
-    refundedAmountCents,
-    stripeRefundId: latestRefund.id,
-    ledgerRefundAmountCents: latestRefund.amount,
-    stripeEventId: event.id,
-    ...ledgerFields,
-  });
-  return {orderId: order._id};
-}
+  // This event can arrive before the app records its own single-ticket refund.
+  // The app's idempotency key names the ticket. Without it,
+  // `applyExternalRefund` cancels the first valid ticket on the order, and the
+  // app then cancels the right one too.
+  const ticketKeyPrefix = `${generateStripeIdempotencyKey(order._id, TICKET_REFUND_OPERATION)}-`;
+  const idempotencyKey = event.request?.idempotency_key;
+  const ticketIdsToRefund = idempotencyKey?.startsWith(ticketKeyPrefix)
+    ? [idempotencyKey.slice(ticketKeyPrefix.length) as Id<'tickets'>]
+    : undefined;
 
-async function retrieveRefundLedgerFields(
-  stripe: Stripe,
-  stripeRefundId: string,
-  connectedAccountId?: string,
-): Promise<{
-  processorFeeCents: number;
-  platformFeeCents: number;
-  connectedAccountNetCents: number;
-}> {
-  const refund = await stripe.refunds.retrieve(
-    stripeRefundId,
-    {expand: ['balance_transaction']},
-    connectedAccountId ? {stripeAccount: connectedAccountId} : undefined,
-  );
-  const balanceTransaction = resolveExpandedBalanceTransaction(
-    refund.balance_transaction,
-  );
-  if (!balanceTransaction) {
-    logger.warn('stripe', 'refund missing balance_transaction', {
-      stripeRefundId,
+  // The event does not say which refund it is about, so apply all of them. The
+  // ledger keeps one row per refund id, so repeats add nothing. Do not pass
+  // `stripeEventId`: the ledger would drop the second refund of one event.
+  for (const refund of refunds.data) {
+    if (refund.status === 'failed' || refund.status === 'canceled') continue;
+
+    const balanceTransaction = resolveExpandedBalanceTransaction(
+      refund.balance_transaction,
+    );
+    if (!balanceTransaction) {
+      logger.warn('stripe', 'refund missing balance_transaction', {
+        stripeRefundId: refund.id,
+      });
+      throw new Error('Refund balance transaction is not available yet');
+    }
+    const ledgerFields =
+      extractBalanceTransactionLedgerFields(balanceTransaction);
+
+    await ctx.runMutation(internal.orders.core.applyExternalRefund, {
+      orderId: order._id,
+      // Cumulative total, which decides how many tickets to cancel. The ledger
+      // row uses the individual refund's amount.
+      refundedAmountCents: charge.amount_refunded,
+      ticketIdsToRefund,
+      stripeRefundId: refund.id,
+      ledgerRefundAmountCents: refund.amount,
+      processorFeeCents: ledgerFields.processorFeeCents,
+      platformFeeCents: ledgerFields.platformFeeCents,
+      connectedAccountNetCents: ledgerFields.connectedAccountNetCents,
     });
-    throw new Error('Refund balance transaction is not available yet');
   }
-
-  const ledgerFields =
-    extractBalanceTransactionLedgerFields(balanceTransaction);
-  return {
-    processorFeeCents: ledgerFields.processorFeeCents,
-    platformFeeCents: ledgerFields.platformFeeCents,
-    connectedAccountNetCents: ledgerFields.connectedAccountNetCents,
-  };
+  return {orderId: order._id};
 }
 
 async function handleChargeDisputeUpdated(

@@ -4,6 +4,12 @@ import Stripe from 'stripe';
 import {dispatchStripeEvent} from './webhook_dispatch';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
+import {
+  generateStripeIdempotencyKey,
+  TICKET_REFUND_OPERATION,
+} from '../../lib/payments/refunds';
+import {api, internal} from '../../_generated/api';
+import {convexTest} from '../../setup.testing';
 
 type DispatchCtx = Parameters<typeof dispatchStripeEvent>[0];
 
@@ -520,42 +526,67 @@ describe('dispatchStripeEvent — dispute funds routing', () => {
 });
 
 describe('dispatchStripeEvent — refunded charge settlement', () => {
-  function chargeRefundedEvent(id: string): Stripe.Event {
+  // Shaped like a real delivery: the charge has no `refunds` field.
+  function chargeRefundedEvent(
+    id: string,
+    overrides: {
+      amountRefunded?: number;
+      paymentIntentId?: string;
+      idempotencyKey?: string;
+    } = {},
+  ): Stripe.Event {
     return {
       id,
       type: 'charge.refunded',
+      request: {
+        id: 'req_refunded',
+        idempotency_key: overrides.idempotencyKey ?? null,
+      },
       data: {
         object: {
           id: 'ch_refunded',
           amount: 5000,
-          amount_refunded: 2500,
-          payment_intent: 'pi_refunded',
-          refunds: {
-            data: [{id: 're_refunded_1', amount: 2500}],
-          },
+          amount_refunded: overrides.amountRefunded ?? 2500,
+          payment_intent: overrides.paymentIntentId ?? 'pi_refunded',
         },
+        previous_attributes: {amount_refunded: 0},
       },
     } as unknown as Stripe.Event;
   }
 
-  it('retrieves the refund balance transaction on the connected account', async () => {
+  function stripeWithRefunds(
+    ...refunds: Array<{
+      id: string;
+      status?: Stripe.Refund['status'];
+      balance_transaction?: null;
+    }>
+  ) {
+    const stripe = mockDeep<Stripe>();
+    stripe.refunds.list.mockResolvedValue({
+      data: refunds.map((refund) => ({
+        amount: 2500,
+        status: 'succeeded',
+        balance_transaction: {
+          amount: -2500,
+          net: -2400,
+          fee_details: [
+            {type: 'stripe_fee', amount: 0},
+            {type: 'application_fee', amount: -100},
+          ],
+        },
+        ...refund,
+      })),
+    } as unknown as Awaited<ReturnType<Stripe['refunds']['list']>>);
+    return stripe;
+  }
+
+  it('looks up the refund on the connected account and records it', async () => {
     const {ctx, runMutation, runQuery} = makeClaimingCtx();
     runQuery.mockResolvedValue({
       _id: 'order_refunded',
       eventId: 'event_refunded',
     });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_1',
-      balance_transaction: {
-        amount: -2500,
-        net: -2400,
-        fee_details: [
-          {type: 'stripe_fee', amount: 0},
-          {type: 'application_fee', amount: -100},
-        ],
-      },
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
+    const stripe = stripeWithRefunds({id: 're_refunded_1'});
 
     await dispatchStripeEvent(
       ctx,
@@ -564,9 +595,8 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       'acct_connect',
     );
 
-    expect(stripe.refunds.retrieve).toHaveBeenCalledWith(
-      're_refunded_1',
-      {expand: ['balance_transaction']},
+    expect(stripe.refunds.list).toHaveBeenCalledWith(
+      expect.objectContaining({charge: 'ch_refunded'}),
       {stripeAccount: 'acct_connect'},
     );
     const refundCalls = mutationCalls(runMutation, isApplyExternalRefund);
@@ -582,74 +612,18 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     });
   });
 
-  it('uses the individual refund amount for ledger movement when cumulative amount is higher', async () => {
-    const {ctx, runMutation, runQuery} = makeClaimingCtx();
-    runQuery.mockResolvedValue({
-      _id: 'order_refunded',
-      eventId: 'event_refunded',
-    });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_2',
-      amount: 2500,
-      balance_transaction: {
-        amount: -2500,
-        net: -2400,
-        fee_details: [
-          {type: 'stripe_fee', amount: 0},
-          {type: 'application_fee', amount: -100},
-        ],
-      },
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
-
-    await dispatchStripeEvent(
-      ctx,
-      {
-        id: 'evt_charge_refunded_out_of_order',
-        type: 'charge.refunded',
-        data: {
-          object: {
-            id: 'ch_refunded',
-            amount: 5000,
-            amount_refunded: 5000,
-            payment_intent: 'pi_refunded',
-            refunds: {
-              data: [{id: 're_refunded_2', amount: 2500}],
-            },
-          },
-        },
-      } as unknown as Stripe.Event,
-      stripe,
-      'acct_connect',
-    );
-
-    const refundCalls = mutationCalls(runMutation, isApplyExternalRefund);
-    expect(refundCalls).toHaveLength(1);
-    expect(refundCalls[0]).toMatchObject({
-      refundedAmountCents: 5000,
-      stripeRefundId: 're_refunded_2',
-      ledgerRefundAmountCents: 2500,
-      connectedAccountNetCents: -2400,
-    });
-  });
-
   it('releases the webhook claim for retry when refund balance transaction is missing', async () => {
     const {ctx, runMutation, runQuery} = makeClaimingCtx();
     runQuery.mockResolvedValue({
       _id: 'order_refunded',
       eventId: 'event_refunded',
     });
-    const stripe = mockDeep<Stripe>();
-    stripe.refunds.retrieve.mockResolvedValue({
-      id: 're_refunded_1',
-      balance_transaction: null,
-    } as unknown as Awaited<ReturnType<Stripe['refunds']['retrieve']>>);
 
     await expect(
       dispatchStripeEvent(
         ctx,
         chargeRefundedEvent('evt_charge_refunded_missing_bt'),
-        stripe,
+        stripeWithRefunds({id: 're_refunded_1', balance_transaction: null}),
         'acct_connect',
       ),
     ).rejects.toThrow('Refund balance transaction is not available yet');
@@ -665,6 +639,132 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
         );
       }),
     ).toBe(true);
+  });
+
+  describe('against the database', () => {
+    async function setupTwoTicketOrder() {
+      const t = convexTest();
+      const userId = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Refund Buyer',
+        email: 'refund-webhook-buyer@example.com',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Refund Webhook Event',
+        price: 2500,
+        totalTickets: 10,
+        maxTicketsPerUser: 4,
+        date: '2030-12-15',
+        visibility: 'public',
+        ticketSalesStatus: 'active',
+        organizerId: await t.mutation(api.testing.communities.seedOrganizer, {
+          name: 'Refund Webhook Organizer',
+          isPlatformOrganizer: true,
+        }),
+      });
+      const {orderId} = await t
+        .withIdentity({subject: userId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 2,
+          tier: 'regular',
+          totalAmount: 5000,
+        });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId,
+        stripePaymentIntentId: 'pi_two_tickets',
+        stripeChargeId: 'ch_refunded',
+        note: 'initial_payment',
+      });
+      const ctx = {
+        runMutation: t.mutation,
+        runQuery: t.query,
+      } as unknown as DispatchCtx;
+      const loadTickets = () =>
+        t.run((db) =>
+          db.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', orderId))
+            .collect(),
+        );
+      const loadRefundRows = () =>
+        t.run((db) =>
+          db.db
+            .query('order_financial_events')
+            .withIndex('by_order_and_kind', (q) =>
+              q.eq('orderId', orderId).eq('kind', 'payment_refunded'),
+            )
+            .collect(),
+        );
+      return {t, ctx, orderId, loadTickets, loadRefundRows};
+    }
+
+    it('records every live refund on the charge once, whichever event arrives', async () => {
+      const {ctx, loadTickets, loadRefundRows} = await setupTwoTicketOrder();
+      const stripe = stripeWithRefunds(
+        {id: 're_second'},
+        {id: 're_failed', status: 'failed'},
+        {id: 're_first'},
+      );
+
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent('evt_second', {
+          amountRefunded: 5000,
+          paymentIntentId: 'pi_two_tickets',
+        }),
+        stripe,
+      );
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent('evt_first', {paymentIntentId: 'pi_two_tickets'}),
+        stripe,
+      );
+
+      expect(
+        (await loadRefundRows()).map((row) => [
+          row.stripeRefundId,
+          row.amountCents,
+        ]),
+      ).toEqual([
+        ['re_second', 2500],
+        ['re_first', 2500],
+      ]);
+      expect((await loadTickets()).map((ticket) => ticket.status)).toEqual([
+        'refunded',
+        'refunded',
+      ]);
+    });
+
+    it('cancels only the refunded ticket when the webhook beats the app', async () => {
+      const {t, ctx, orderId, loadTickets} = await setupTwoTicketOrder();
+      const ticketId = (await loadTickets())[1]!._id;
+
+      await dispatchStripeEvent(
+        ctx,
+        chargeRefundedEvent('evt_before_app', {
+          paymentIntentId: 'pi_two_tickets',
+          idempotencyKey: generateStripeIdempotencyKey(
+            orderId,
+            TICKET_REFUND_OPERATION,
+            ticketId,
+          ),
+        }),
+        stripeWithRefunds({id: 're_ticket'}),
+      );
+      // The app then records the refund it issued.
+      await t.mutation(internal.orders.core.applyExternalRefund, {
+        orderId,
+        refundedAmountCents: 2500,
+        ticketIdsToRefund: [ticketId],
+        stripeRefundId: 're_ticket',
+        ledgerRefundAmountCents: 2500,
+      });
+
+      expect((await loadTickets()).map((ticket) => ticket.status)).toEqual([
+        'valid',
+        'refunded',
+      ]);
+    });
   });
 });
 
