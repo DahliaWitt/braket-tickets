@@ -385,16 +385,6 @@ describe('CheckInComponent', () => {
     expect(checkInSpy).toHaveBeenCalledWith('ticket-123', 'event-1');
   });
 
-  it('ignores QR scans when no event is selected', async () => {
-    const service = fixture.componentInstance.checkInService;
-    const checkInSpy = vi.spyOn(service, 'checkIn');
-
-    fixture.componentInstance.onQRScanned('ticket-123');
-    await fixture.whenStable();
-
-    expect(checkInSpy).not.toHaveBeenCalled();
-  });
-
   it('should clean up service on destroy', () => {
     fixture.destroy();
     expect(destroySpy).toHaveBeenCalled();

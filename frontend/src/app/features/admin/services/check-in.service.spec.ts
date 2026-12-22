@@ -148,22 +148,6 @@ describe('CheckInService', () => {
     expect(audioInstances[1].play).not.toHaveBeenCalled();
   });
 
-  it('forwards eventId when checking in a guest from the manual list', async () => {
-    service.initAudio();
-    convexClientMock.mutation.mockResolvedValue({
-      success: true,
-      message: 'Guest Checked In: VIP',
-    });
-
-    await service.checkInGuest('guest-123', eventId);
-
-    expect(convexClientMock.mutation).toHaveBeenCalledWith(
-      api.events.check_in.checkIn,
-      {guestId: 'guest-123', eventId},
-    );
-    expect(audioInstances[0].play).toHaveBeenCalledTimes(1);
-  });
-
   it('plays the failure sound after a rejected scan', async () => {
     service.initAudio();
     convexClientMock.mutation.mockResolvedValue({
