@@ -479,13 +479,32 @@ jobs:
               return;
             }
 
-            const prev = published[0];
-            const { data: comparison } =
-              await github.rest.repos.compareCommitsWithBasehead({
-                owner,
-                repo,
-                basehead: `${prev.tag}...${deployRef}`,
-              });
+            let prev = null;
+            let comparison = null;
+            for (const candidate of published) {
+              const { data } =
+                await github.rest.repos.compareCommitsWithBasehead({
+                  owner,
+                  repo,
+                  basehead: `${candidate.tag}...${deployRef}`,
+                });
+              if (data.status === 'diverged') {
+                core.warning(
+                  `Skipping ${candidate.tag}: not an ancestor of ${deployRef.slice(0, 8)} (status=diverged, behind_by=${data.behind_by}).`,
+                );
+                continue;
+              }
+              prev = candidate;
+              comparison = data;
+              break;
+            }
+
+            if (!prev || !comparison) {
+              core.setFailed(
+                `No published vX.Y.Z GitHub Release is an ancestor of ${deployRef.slice(0, 8)}.`,
+              );
+              return;
+            }
 
             if (
               comparison.ahead_by === 0 ||
@@ -625,6 +644,33 @@ jobs:
             out.push(
               `**Full Changelog**: https://github.com/${owner}/${repo}/compare/${prev.tag}...${nextTag}`,
             );
+
+            try {
+              const { data: tagRef } = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `tags/${nextTag}`,
+              });
+              let tagCommit = tagRef.object.sha;
+              if (tagRef.object.type === 'tag') {
+                const { data: tagObj } = await github.rest.git.getTag({
+                  owner,
+                  repo,
+                  tag_sha: tagRef.object.sha,
+                });
+                tagCommit = tagObj.object.sha;
+              }
+              if (tagCommit !== deployRef) {
+                core.setFailed(
+                  `Tag ${nextTag} already exists at ${tagCommit.slice(0, 8)}, expected ${deployRef.slice(0, 8)}.`,
+                );
+                return;
+              }
+            } catch (error) {
+              if (error.status !== 404) {
+                throw error;
+              }
+            }
 
             await github.rest.repos.createRelease({
               owner,
