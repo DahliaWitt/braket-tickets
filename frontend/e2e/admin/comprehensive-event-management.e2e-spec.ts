@@ -14,7 +14,6 @@ import {EventEditorHarness} from '../../src/app/features/admin/pages/event-edito
 import {CheckInComponentHarness} from '../../src/app/features/admin/pages/check-in/check-in.component.harness';
 import {ZardSelectComponentHarness} from '../../src/app/ui/components/primitives/select/select.component.harness';
 import {BraToastHarness} from '../../src/app/ui/components/composites/toast/toast.component.harness';
-import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 
 async function setupOrgWithAdmin(
   convexHelper: ConvexHelper,
@@ -257,18 +256,24 @@ test.describe('Comprehensive Admin Event Management', () => {
       await editorHarness.setTotalTickets(totalTickets.toString());
       await editorHarness.setMaxTicketsPerUser(maxTicketsPerUser.toString());
 
-      // Start from the classic preset (regular + supporter + community), then
-      // set each tier's amounts. The tiers are untouched at this point, so the
-      // preset applies without a confirm dialog.
+      // A new event starts with one "Regular" tier; add the other two.
       const tiersEditor = await editorHarness.getTicketTiersEditor();
-      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-      await expect
-        .poll(() => tiersEditor.getTierNames(), {timeout: 5000})
-        .toEqual(CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name));
-      const [regularTier, supporterTier, communityTier] =
-        await tiersEditor.getTiers();
-      await regularTier.setPrice(regularPrice.toString());
+      await (await tiersEditor.getTier(0)).setPrice(regularPrice.toString());
+
+      await tiersEditor.addTier();
+      await expect.poll(() => tiersEditor.getOpenTierIndex()).toBe(1);
+      const supporterTier = await tiersEditor.getTier(1);
+      await supporterTier.setName('Supporter');
+      await supporterTier.setPricingKind('range');
+      await expect.poll(() => supporterTier.getPricingKind()).toBe('range');
       await supporterTier.setMinPrice(supporterMinPrice.toString());
+
+      await tiersEditor.addTier();
+      await expect.poll(() => tiersEditor.getOpenTierIndex()).toBe(2);
+      const communityTier = await tiersEditor.getTier(2);
+      await communityTier.setName('Community');
+      await communityTier.setPricingKind('range');
+      await expect.poll(() => communityTier.getPricingKind()).toBe('range');
       await communityTier.setMinPrice('20');
       await communityTier.setMaxPrice('100');
 
