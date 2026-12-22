@@ -593,30 +593,37 @@ describe('EventEditorComponent', () => {
   });
 
   describe('upload abort behavior', () => {
-    it('should not show error toast when upload is aborted', async () => {
-      const abortError = new DOMException(
-        'The operation was aborted.',
-        'AbortError',
+    async function abortDuringUpload(abort: () => void): Promise<void> {
+      eventsServiceMock.updateWithPoster = vi.fn(async (...args: unknown[]) => {
+        const signal = args[3] as AbortSignal;
+        await new Promise((resolve) => {
+          signal.addEventListener('abort', resolve);
+        });
+        throw new DOMException('Upload aborted', 'AbortError');
+      });
+      component.onPosterFileChanged(
+        new File(['content'], 'poster.jpg', {type: 'image/jpeg'}),
       );
-      eventsServiceMock.updateWithPoster.mockRejectedValueOnce(abortError);
-
-      component.eventModel.update((m) => ({
-        ...m,
-        title: 'Test Event',
-        date: getFutureDate(31),
-      }));
       await fixture.whenStable();
 
-      const file = new File(['content'], 'poster.jpg', {type: 'image/jpeg'});
-      component.onPosterFileChanged(file);
-      await fixture.whenStable();
+      const submitPromise = component.onSubmit('draft');
+      abort();
+      await submitPromise;
+    }
 
-      await component.onSubmit('draft');
-      await fixture.whenStable();
+    it('says the event was not saved when the poster is cancelled', async () => {
+      await abortDuringUpload(() => component.onPosterFileChanged(null));
 
-      // Should NOT show error toast for abort
-      expect(toastErrorSpy).not.toHaveBeenCalled();
+      expect(toastErrorSpy).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/not saved/),
+      );
       expect(component.isSubmitting()).toBe(false);
+    });
+
+    it('stays quiet when the page closes during the upload', async () => {
+      await abortDuringUpload(() => fixture.destroy());
+
+      expect(toastErrorSpy).not.toHaveBeenCalled();
     });
 
     it('installs the saved event when the poster is cleared after its upload', async () => {
