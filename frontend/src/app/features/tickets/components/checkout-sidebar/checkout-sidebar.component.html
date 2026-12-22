@@ -490,7 +490,7 @@
         <p
           class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
         >
-          Processing Transaction...<br />
+          processing your payment...<br />
           <span
             class="mt-2 block text-2xs text-muted-foreground normal-case opacity-70"
             >Please do not refresh the page</span
@@ -510,7 +510,8 @@
           <h3
             class="font-display text-2xl tracking-tight text-success uppercase"
           >
-            Access Granted
+            see you there
+            <span class="normal-case" aria-hidden="true">\o/</span>
           </h3>
           @if (isGuest()) {
             <p
@@ -524,8 +525,8 @@
             >
               {{
                 totalAmount() === 0
-                  ? 'Ticket claimed. Your ticket(s) have been added to your wallet.'
-                  : 'Payment successful. Your tickets have been added to your wallet.'
+                  ? 'your tickets are ready'
+                  : 'payment went through. your tickets are ready'
               }}
             </p>
           }
@@ -561,7 +562,7 @@
           <h3
             class="font-display text-2xl tracking-tight text-destructive-text uppercase"
           >
-            Transaction Failed
+            payment didn't go through
           </h3>
           <p
             class="mx-auto max-w-[250px] font-mono text-sm wrap-break-word text-destructive-text"

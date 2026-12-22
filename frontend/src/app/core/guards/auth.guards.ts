@@ -37,7 +37,7 @@ export function createAccessDeniedRedirect(
   router: Router,
   toast: BraToastService,
 ) {
-  toast.error('Access denied');
+  toast.error("you don't have access to that page");
   return router.createUrlTree(['/']);
 }
 
