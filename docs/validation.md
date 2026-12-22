@@ -190,9 +190,12 @@ With no remote, every task runs on the runner's empty local cache. A missing
 secret never fails the run. A push to `develop` can replay the queue's passing
 tasks when their inputs match and the stored signatures verify.
 
-Each Playwright runner first runs the task with `E2E_REPLAY_ONLY=1`. A cache
-hit replays the passing log. On a miss, `scripts/e2e.ts` exits immediately.
-That runner installs browsers and runs its selection. A dry run can report
+Each Playwright runner first probes the cache with `E2E_REPLAY_ONLY=1`. Full-suite
+shards probe their own `E2E_SHARD` key; filtered PR runs (`E2E_GREP` non-empty)
+probe every full-suite shard (`E2E_GREP=""` with `E2E_SHARD=1/2` and `2/2`)
+because ordinary PRs are read-only and writers only populate full-suite shards.
+A cache hit replays the cached pass. On a miss, `scripts/e2e.ts` exits immediately,
+and that runner installs browsers and runs its selection. A dry run can report
 a remote `HIT` without checking the artifact's signature.
 
 Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#turborepo-remote-cache).
