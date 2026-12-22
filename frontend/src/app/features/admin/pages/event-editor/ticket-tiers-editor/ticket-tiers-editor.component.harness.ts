@@ -82,7 +82,7 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     return (await (await this.titleText()).text()).trim();
   }
 
-  /** Header second line: subtext preview, "no subtext", or the row's problem. */
+  /** Header second line: the subtext, the row's problem, or blank. */
   async getSummary(): Promise<string> {
     return (await this.item()).getSummary();
   }
@@ -150,14 +150,6 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     await (await this.form()).setLimit(value);
   }
 
-  async getBuyersPayText(): Promise<string> {
-    return (await this.form()).getBuyersPayText();
-  }
-
-  async isBuyersPayError(): Promise<boolean> {
-    return (await this.form()).isBuyersPayError();
-  }
-
   async isSalesStopped(): Promise<boolean> {
     return (await this.form()).isSalesStopped();
   }
@@ -166,8 +158,8 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     await (await this.form()).setSalesStopped(stopped);
   }
 
-  async isVettedOnlyDisabled(): Promise<boolean> {
-    return (await this.form()).isVettedOnlyDisabled();
+  async isVettedOnlyOffered(): Promise<boolean> {
+    return (await this.form()).isVettedOnlyOffered();
   }
 
   async setVettedOnly(vettedOnly: boolean): Promise<void> {
@@ -201,10 +193,6 @@ export class EventTicketTierRowHarness extends ComponentHarness {
 
   async setDetails(value: string): Promise<void> {
     await (await this.form()).setDetails(value);
-  }
-
-  async getNameSuggestions(): Promise<string[]> {
-    return (await this.form()).getNameSuggestions();
   }
 
   async moveUp(): Promise<void> {

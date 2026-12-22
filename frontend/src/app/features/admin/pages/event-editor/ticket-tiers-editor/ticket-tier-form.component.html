@@ -6,7 +6,6 @@
     >tier name</label
   >
   <input
-    #nameInput
     type="text"
     data-testid="ticket-tier-name"
     [id]="ids().name"
@@ -27,29 +26,6 @@
     >
       {{ message }}
     </p>
-  }
-  @if (showSuggestions()) {
-    <div
-      class="flex flex-wrap items-center gap-1.5"
-      data-testid="ticket-tier-name-suggestions"
-    >
-      <span class="mr-1 font-mono text-2xs text-muted-foreground"
-        >common names</span
-      >
-      @for (name of nameSuggestions(); track name) {
-        <button
-          z-button
-          zType="outline"
-          zSize="sm"
-          type="button"
-          data-testid="ticket-tier-name-suggestion"
-          (click)="pickSuggestion(name)"
-          class="font-normal"
-        >
-          {{ name }}
-        </button>
-      }
-    </div>
   }
 </div>
 
@@ -89,6 +65,15 @@
           [attr.aria-describedby]="priceDescribedBy('price')"
         />
       </bra-input-affix>
+      @if (fieldError('price'); as message) {
+        <p
+          [id]="ids().error"
+          data-testid="ticket-tier-error"
+          class="text-xs text-destructive-text uppercase"
+        >
+          {{ message }}
+        </p>
+      }
     </div>
   } @else {
     <div class="min-w-0 space-y-2">
@@ -206,34 +191,60 @@
     }
   </div>
 }
-<div
-  class="mt-4 flex items-baseline justify-between gap-4 border-y border-border py-2.5"
->
-  <span
-    class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
-    aria-hidden="true"
-    >buyers pay</span
-  >
-  <span
-    [id]="ids().pay"
-    data-testid="ticket-tier-buyers-pay"
-    class="text-right font-mono text-sm"
-    [class.text-destructive-text]="pricingError()"
-    [class.text-muted-foreground]="!pricingError() && !pricing().complete"
-    [class.text-foreground]="!pricingError() && pricing().complete"
-    ><span class="sr-only">buyers pay: </span>
-    @if (pricingError(); as message) {
-      <span
-        [id]="ids().error"
-        data-testid="ticket-tier-error"
-        class="uppercase"
-        >{{ message }}</span
-      >
-    } @else {
-      {{ buyersPay() }}
+<!-- One price is already in its input, so only a range repeats what buyers pay. -->
+@if (tier().pricingKind === 'range' || take()) {
+  <div class="mt-4 space-y-1.5 border-y border-border py-2.5">
+    @if (tier().pricingKind === 'range') {
+      <div class="flex items-baseline justify-between gap-4">
+        <span
+          class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          aria-hidden="true"
+          >buyers pay</span
+        >
+        <span
+          [id]="ids().pay"
+          data-testid="ticket-tier-buyers-pay"
+          class="text-right font-mono text-sm"
+          [class.text-destructive-text]="pricingError()"
+          [class.text-muted-foreground]="!pricingError() && !pricing().complete"
+          [class.text-foreground]="!pricingError() && pricing().complete"
+          ><span class="sr-only">buyers pay: </span>
+          @if (pricingError(); as message) {
+            <span
+              [id]="ids().error"
+              data-testid="ticket-tier-error"
+              class="uppercase"
+              >{{ message }}</span
+            >
+          } @else {
+            {{ buyersPay() }}
+          }
+        </span>
+      </div>
     }
-  </span>
-</div>
+    @if (take(); as amount) {
+      <div class="flex items-baseline justify-between gap-4">
+        <span
+          class="font-mono text-2xs tracking-wider text-muted-foreground uppercase"
+          aria-hidden="true"
+          >you get</span
+        >
+        <span
+          [id]="ids().take"
+          data-testid="ticket-tier-take"
+          class="text-right font-mono text-sm text-foreground"
+          ><span class="sr-only">you get: </span>{{ amount }}</span
+        >
+      </div>
+      <p
+        data-testid="ticket-tier-take-fees"
+        class="font-mono text-2xs text-muted-foreground"
+      >
+        estimate for a one-ticket order, after {{ takeFees() }}.
+      </p>
+    }
+  </div>
+}
 
 <!-- Sales -->
 <bra-rule-heading [level]="5" class="mt-6 mb-3">sales</bra-rule-heading>
@@ -281,21 +292,17 @@
     {{ help }}
   </p>
 }
-<!-- Disabled unless the event is public: otherwise it already sells only to vetted members. The stored flag stays. -->
-<div class="mt-4">
-  <z-switch
-    data-testid="ticket-tier-vetted-toggle"
-    [zChecked]="tier().vettedOnly"
-    [zDisabled]="!eventIsPublic()"
-    (zCheckedChange)="patch({vettedOnly: $event})"
-  >
-    <span class="font-sans text-sm font-normal">vetted members only</span>
-  </z-switch>
-</div>
-@if (!eventIsPublic()) {
-  <p class="mt-1 font-mono text-2xs text-muted-foreground">
-    no effect: this event already sells only to vetted members.
-  </p>
+<!-- Only on a public event: any other already sells only to vetted members. The stored flag stays. -->
+@if (eventIsPublic()) {
+  <div class="mt-4">
+    <z-switch
+      data-testid="ticket-tier-vetted-toggle"
+      [zChecked]="tier().vettedOnly"
+      (zCheckedChange)="patch({vettedOnly: $event})"
+    >
+      <span class="font-sans text-sm font-normal">vetted members only</span>
+    </z-switch>
+  </div>
 }
 
 <!-- At checkout -->

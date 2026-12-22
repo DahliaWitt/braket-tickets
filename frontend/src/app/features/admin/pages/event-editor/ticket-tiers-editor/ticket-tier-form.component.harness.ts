@@ -52,9 +52,6 @@ export class EventTicketTierFormHarness extends ComponentHarness {
   private readonly nameInput = this.locatorFor(
     '[data-testid="ticket-tier-name"]',
   );
-  private readonly nameSuggestionButtons = this.locatorForAll(
-    '[data-testid="ticket-tier-name-suggestion"]',
-  );
   private readonly pricingControl = this.locatorFor(BraSegmentedControlHarness);
   private readonly priceInput = this.locatorFor(
     '[data-testid="ticket-tier-price"]',
@@ -71,8 +68,14 @@ export class EventTicketTierFormHarness extends ComponentHarness {
   private readonly limitInput = this.locatorFor(
     '[data-testid="ticket-tier-limit"]',
   );
-  private readonly buyersPay = this.locatorFor(
+  private readonly buyersPay = this.locatorForOptional(
     '[data-testid="ticket-tier-buyers-pay"]',
+  );
+  private readonly take = this.locatorForOptional(
+    '[data-testid="ticket-tier-take"]',
+  );
+  private readonly takeFees = this.locatorForOptional(
+    '[data-testid="ticket-tier-take-fees"]',
   );
   private readonly salesToggle = this.locatorFor(
     new HarnessPredicate(ZardSwitchHarness, {
@@ -94,7 +97,7 @@ export class EventTicketTierFormHarness extends ComponentHarness {
   private readonly salesHelp = this.locatorForOptional(
     '[data-testid="ticket-tier-sales-help"]',
   );
-  private readonly vettedToggle = this.locatorFor(
+  private readonly vettedToggle = this.locatorForOptional(
     new HarnessPredicate(ZardSwitchHarness, {
       selector: '[data-testid="ticket-tier-vetted-toggle"]',
     }),
@@ -141,10 +144,6 @@ export class EventTicketTierFormHarness extends ComponentHarness {
 
   async setName(value: string): Promise<void> {
     await replaceText(await this.nameInput(), value);
-  }
-
-  async isNameFocused(): Promise<boolean> {
-    return (await this.nameInput()).isFocused();
   }
 
   /** Focuses and leaves an input without typing, as tabbing through does. */
@@ -217,22 +216,6 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     return input;
   }
 
-  /** Quick-pick names shown while the name is blank. */
-  async getNameSuggestions(): Promise<string[]> {
-    const buttons = await this.nameSuggestionButtons();
-    return Promise.all(buttons.map(async (b) => (await b.text()).trim()));
-  }
-
-  async pickNameSuggestion(name: string): Promise<void> {
-    for (const button of await this.nameSuggestionButtons()) {
-      if ((await button.text()).trim() === name) {
-        await button.click();
-        return;
-      }
-    }
-    throw new Error(`No suggested tier name "${name}"`);
-  }
-
   /** The checked pricing option, or null when neither is checked. */
   async getPricingKind(): Promise<'fixed' | 'range' | null> {
     const value = await (await this.pricingControl()).getSelectedValue();
@@ -285,15 +268,26 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     await replaceText(await this.limitInput(), value);
   }
 
-  /** The "buyers pay" readout: "$25.00", "free", or the pricing problem. */
-  async getBuyersPayText(): Promise<string> {
-    const text = (await (await this.buyersPay()).text()).trim();
-    return text.replace(/^buyers pay:\s*/, '');
+  /** A range's "buyers pay" readout or pricing problem; null for one price. */
+  async getBuyersPayText(): Promise<string | null> {
+    const text = await textOf(await this.buyersPay());
+    return text?.replace(/^buyers pay:\s*/, '') ?? null;
+  }
+
+  /** What the organizer keeps, or null when it is not shown. */
+  async getTakeText(): Promise<string | null> {
+    const text = await textOf(await this.take());
+    return text?.replace(/^you get:\s*/, '') ?? null;
+  }
+
+  async getTakeFeesText(): Promise<string | null> {
+    return textOf(await this.takeFees());
   }
 
   /** Whether the readout shows a validation problem in the error colour. */
   async isBuyersPayError(): Promise<boolean> {
-    return (await this.buyersPay()).hasClass('text-destructive-text');
+    const readout = await this.buyersPay();
+    return (await readout?.hasClass('text-destructive-text')) ?? false;
   }
 
   async isSalesStopped(): Promise<boolean> {
@@ -310,13 +304,14 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     }
   }
 
-  /** Whether "vetted members only" is off because the event is not public. */
-  async isVettedOnlyDisabled(): Promise<boolean> {
-    return (await this.vettedToggle()).isDisabled();
+  /** Whether "vetted members only" is shown, which it is on public events. */
+  async isVettedOnlyOffered(): Promise<boolean> {
+    return (await this.vettedToggle()) !== null;
   }
 
   async setVettedOnly(vettedOnly: boolean): Promise<void> {
     const toggle = await this.vettedToggle();
+    if (!toggle) throw new Error('"vetted members only" is not shown');
     if ((await toggle.isChecked()) !== vettedOnly) {
       await toggle.toggle();
       await waitForHarnessCondition(

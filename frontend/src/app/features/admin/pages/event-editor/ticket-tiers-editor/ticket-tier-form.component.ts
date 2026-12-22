@@ -28,7 +28,13 @@ import {
   type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
+  PLATFORM_FEE_PERCENT,
+  STRIPE_FIXED_CENTS,
+  STRIPE_RATE,
+} from '@shared/pricing/fees';
+import {
   describeTicketTierDraftPricing,
+  describeTicketTierDraftTake,
   parseTicketTierDraftLimit,
   SALES_NOT_COUNTED,
   ticketTierLimitWarnings,
@@ -89,8 +95,6 @@ export class EventTicketTierFormComponent {
   readonly canDelete = input(false);
   /** Why "delete tier" is not offered, shown in its place. */
   readonly deleteBlockedReason = input<string | null>(null);
-  /** Quick-pick names offered while the name is blank. */
-  readonly nameSuggestions = input<readonly string[]>([]);
   /** Event capacity, for limit warnings. Null when unknown or invalid. */
   readonly totalTickets = input<number | null>(null);
   /**
@@ -98,6 +102,8 @@ export class EventTicketTierFormComponent {
    * members only" change who can buy the tier.
    */
   readonly eventIsPublic = input(false);
+  /** Platform-owned events pay no platform fee. */
+  readonly isPlatformOrganizer = input(false);
   /** Fields the organizer has left, whose errors may show. */
   readonly touched = input<ReadonlySet<TicketTierFormField>>(new Set());
   /** Show errors on every field: a save was tried, or the tier was left. */
@@ -117,8 +123,6 @@ export class EventTicketTierFormComponent {
   protected readonly maxDetailsLength = MAX_TICKET_TIER_DETAILS_LENGTH;
 
   private readonly injector = inject(Injector);
-  private readonly nameInput =
-    viewChild<ElementRef<HTMLInputElement>>('nameInput');
   private readonly detailsInput =
     viewChild<ElementRef<HTMLTextAreaElement>>('detailsInput');
   private readonly detailsRevealed = signal(false);
@@ -136,6 +140,7 @@ export class EventTicketTierFormComponent {
       default: `${base}-default`,
       limit: `${base}-limit`,
       pay: `${base}-pay`,
+      take: `${base}-take`,
       description: `${base}-description`,
       count: `${base}-description-count`,
       details: `${base}-details`,
@@ -145,16 +150,24 @@ export class EventTicketTierFormComponent {
     };
   });
 
-  protected readonly showSuggestions = computed(
-    () => this.tier().name.trim() === '' && this.nameSuggestions().length > 0,
-  );
-
   protected readonly pricing = computed(() =>
     describeTicketTierDraftPricing(this.tier()),
   );
   protected readonly buyersPay = computed(() => {
     const pricing = this.pricing();
     return pricing.complete ? pricing.buyersPay : pricing.message;
+  });
+  /** What the organizer keeps, or null when there is nothing to show. */
+  protected readonly take = computed(() =>
+    describeTicketTierDraftTake(this.tier(), {
+      isPlatformOrganizer: this.isPlatformOrganizer(),
+    }),
+  );
+  protected readonly takeFees = computed(() => {
+    const stripe = `stripe's ${(STRIPE_RATE * 100).toFixed(1)}% + $${(STRIPE_FIXED_CENTS / 100).toFixed(2)}`;
+    return this.isPlatformOrganizer()
+      ? stripe
+      : `${stripe} and the platform's ${PLATFORM_FEE_PERCENT}% fee`;
   });
 
   /**
@@ -240,12 +253,15 @@ export class EventTicketTierFormComponent {
   }
 
   /**
-   * Price inputs point at the error when it is theirs, otherwise at the
-   * buyers-pay line, which shows the error instead of a price while one is up.
+   * Price inputs point at the error when it is theirs. Otherwise a range points
+   * at the buyers-pay line, which shows the error instead of a price while one
+   * is up, and one price points at what the organizer gets.
    */
   protected priceDescribedBy(field: TicketTierPriceField): string | null {
     if (this.fieldError(field)) return this.ids().error;
-    return this.pricingError() ? null : this.ids().pay;
+    if (this.pricingError()) return null;
+    if (field === 'price') return this.take() ? this.ids().take : null;
+    return this.ids().pay;
   }
 
   protected limitDescribedBy(): string | null {
@@ -258,14 +274,6 @@ export class EventTicketTierFormComponent {
 
   protected touch(field: TicketTierFormField): void {
     if (!this.touched().has(field)) this.fieldTouched.emit(field);
-  }
-
-  /** Fills the name and puts focus back in it, since the chips disappear. */
-  protected pickSuggestion(name: string): void {
-    this.patch({name});
-    afterNextRender(() => this.nameInput()?.nativeElement.focus(), {
-      injector: this.injector,
-    });
   }
 
   protected updateField(field: TicketTierDraftTextField, event: Event): void {
