@@ -260,7 +260,7 @@ export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
     inputHint:
       'paste your ra export or upload a csv, one ticket per row. quantity columns are ignored',
     emptyState:
-      'no external tickets yet. import your ra list to check them in at the door alongside braket tickets',
+      'imported tickets from other platforms can be checked in at the door alongside braket tickets',
     confirmLabel: 'import tickets',
     overCapMessage: (max) =>
       `that's more than ${max} rows. split the file and import it in a few passes`,
