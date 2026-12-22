@@ -1,5 +1,5 @@
 ---
-globs: frontend/e2e/**, frontend/src/**, backend/convex/**, scripts/e2e.ts, scripts/select-affected-e2e.ts, scripts/run-affected-e2e.ts, scripts/e2e-serve.ts, scripts/e2e-run.ts, scripts/lib/ConvexBackend.ts, scripts/lib/AngularFrontend.ts, frontend/scripts/*.ts, frontend/src/types/braket-runtime.d.ts
+globs: frontend/e2e/**, frontend/src/**, backend/convex/**, scripts/e2e.ts, scripts/ci-plan.ts, scripts/e2e-serve.ts, scripts/e2e-run.ts, scripts/lib/ConvexBackend.ts, scripts/lib/AngularFrontend.ts, frontend/scripts/*.ts, frontend/src/types/braket-runtime.d.ts
 ---
 
 # E2E Testing Rules

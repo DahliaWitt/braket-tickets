@@ -1,36 +1,17 @@
-import {execFileSync} from 'child_process';
-import * as path from 'path';
-import {fileURLToPath} from 'url';
-
-const PROJECT_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../..',
-);
-
 /**
- * Returns the git ref to diff against for validation scripts.
+ * Returns the git ref to diff against for local validation scripts.
  *
  * Priority:
  * 1. Explicit --base CLI arg (passed by caller)
  * 2. VALIDATE_BASE_SHA env var (set by pre-push hook from the remote ref)
- * 3. The branch's configured upstream
- * 4. 'origin/develop' as fallback
+ * 3. 'origin/develop' as default base (so pushed feature branches still diff
+ *    against develop rather than their own pushed upstream tip)
  */
 export function resolveValidationBaseRef(explicitBase?: string): string {
   if (explicitBase) return explicitBase;
 
-  const envBase = process.env['VALIDATE_BASE_SHA'];
+  const envBase = process.env['VALIDATE_BASE_SHA']?.trim();
   if (envBase) return envBase;
 
-  try {
-    return execFileSync(
-      'git',
-      ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'],
-      {stdio: ['ignore', 'pipe', 'ignore'], cwd: PROJECT_ROOT},
-    )
-      .toString()
-      .trim();
-  } catch {
-    return 'origin/develop';
-  }
+  return 'origin/develop';
 }
