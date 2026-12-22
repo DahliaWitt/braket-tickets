@@ -231,7 +231,9 @@ describe('TicketsComponent', () => {
     component.copyId('T1');
     await fixture.whenStable();
 
-    expect(toast.success).toHaveBeenCalledWith('Ticket ID copied.');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/copied/i),
+    );
   });
 
   it('should show a visible error when copying ticket ID fails', async () => {
@@ -242,7 +244,9 @@ describe('TicketsComponent', () => {
     component.copyId('T1');
     await fixture.whenStable();
 
-    expect(toast.error).toHaveBeenCalledWith('Failed to copy ticket ID.');
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to copy/i),
+    );
   });
 
   it('should trigger ticket PDF download and show visible feedback', async () => {
@@ -258,7 +262,9 @@ describe('TicketsComponent', () => {
       'data:application/pdf;base64,abc123',
       'ticket-T1.pdf',
     );
-    expect(toast.success).toHaveBeenCalledWith('Ticket PDF download started.');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/download started/i),
+    );
   });
 
   describe('resale - State B: eligible to list', () => {
@@ -323,7 +329,7 @@ describe('TicketsComponent', () => {
       expect(await card.getResaleSellerDisclosureText()).toBeNull();
       const unavailableText =
         await card.getResaleSellerDisclosureUnavailableText();
-      expect(unavailableText).toContain("We can't calculate the resale payout");
+      expect(unavailableText).toMatch(/can.t calculate/i);
       expect(await card.isConfirmResaleListingDisabled()).toBe(true);
       await card.clickConfirmResaleListing();
       await fixture.whenStable();

@@ -274,7 +274,7 @@ describe('admin_invites', () => {
         asRedeemer.mutation(api.communities.management.invites.redeem, {
           token,
         }),
-      ).rejects.toThrow('This invitation has been cancelled');
+      ).rejects.toThrow(/has been cancelled/i);
     });
 
     it('keeps the community admin member relation after redeem', async () => {

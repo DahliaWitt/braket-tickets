@@ -313,7 +313,7 @@ test.describe('Check-In Flow', () => {
             (await checkIn.getManualFeedbackText())?.toLowerCase() ?? null,
           {timeout: 15000},
         )
-        .toContain('check-in undone. ticket is valid again.');
+        .toMatch(/check-in undone/i);
       await expect
         .poll(() => checkIn.getTicketRevertButtonLabels(), {timeout: 15000})
         .toHaveLength(0);

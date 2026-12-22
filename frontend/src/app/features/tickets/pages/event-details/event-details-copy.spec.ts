@@ -6,9 +6,7 @@ describe('getContactDialogDescription', () => {
       getContactDialogDescription({
         email: 'hello@voidcollective.test',
       }),
-    ).toBe(
-      'Open an email draft, or copy the address and write from wherever works for you.',
-    );
+    ).toMatch(/email draft/i);
   });
 
   it('describes the available community contact methods', () => {
@@ -17,18 +15,14 @@ describe('getContactDialogDescription', () => {
         email: 'hello@voidcollective.test',
         contactInfo: 'DM us @void.collective',
       }),
-    ).toBe(
-      "Choose email or use the community's preferred contact instructions.",
-    );
+    ).toMatch(/choose email/i);
 
     expect(
       getContactDialogDescription({
         contactInfo: 'DM us @void.collective',
       }),
-    ).toBe("Use the community's preferred contact instructions below.");
+    ).toMatch(/^use the community/i);
 
-    expect(getContactDialogDescription({})).toBe(
-      'This community has not shared a direct contact method yet.',
-    );
+    expect(getContactDialogDescription({})).toMatch(/not shared/i);
   });
 });

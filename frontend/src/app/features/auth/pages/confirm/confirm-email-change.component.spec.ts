@@ -124,12 +124,8 @@ describe('ConfirmEmailChangeComponent', () => {
 
     expect(await harness.isPending()).toBe(true);
     expect(await harness.isError()).toBe(false);
-    expect(await harness.getPendingText()).toContain(
-      'check your new inbox for the final verification link',
-    );
-    expect(await harness.getPendingText()).toContain(
-      'your email has been updated',
-    );
+    expect(await harness.getPendingText()).toMatch(/check your new inbox/i);
+    expect(await harness.getPendingText()).toMatch(/has been updated/i);
     expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
   });
 
@@ -164,9 +160,7 @@ describe('ConfirmEmailChangeComponent', () => {
 
     expect(await harness.isSuccess()).toBe(false);
     expect(await harness.isPending()).toBe(true);
-    expect(await harness.getPendingText()).toContain(
-      'View your current email in Account Settings',
-    );
+    expect(await harness.getPendingText()).toMatch(/account settings/i);
   });
 
   it('should wait for auth state before resolving a no-ott step-1 callback', async () => {

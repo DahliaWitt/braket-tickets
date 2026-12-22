@@ -75,12 +75,6 @@ export class ArticleComponentHarness extends ComponentHarness {
     return (await this.getNotFoundState()) !== null;
   }
 
-  async getNotFoundStateText(): Promise<string> {
-    const notFound = await this.getNotFoundState();
-    if (!notFound) return '';
-    return (await notFound.text()).trim();
-  }
-
   async isManifestLoadingVisible(): Promise<boolean> {
     return (await this.getManifestLoadingState()) !== null;
   }

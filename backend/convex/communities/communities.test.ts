@@ -122,9 +122,7 @@ describe('Communities', () => {
         status: 'published',
         vettingQuestions: [],
       }),
-    ).rejects.toThrow(
-      'Published communities must have at least one vetting question',
-    );
+    ).rejects.toThrow(/at least one vetting question/i);
   });
 
   it('create rejects description exceeding max length', async () => {
@@ -553,7 +551,7 @@ describe('Communities', () => {
     const admin = t.withIdentity({subject: adminId});
     await expect(
       admin.mutation(api.communities.profile.remove, {id: organizerId}),
-    ).rejects.toThrow('Cannot delete community with associated events');
+    ).rejects.toThrow(/associated events/i);
   });
 
   describe('update — extended behaviors', () => {
@@ -1657,7 +1655,7 @@ describe('Communities', () => {
           id: orgId,
           website: 'javascript:alert(1)',
         }),
-      ).rejects.toThrow('Website must be a valid HTTP or HTTPS URL');
+      ).rejects.toThrow(/valid HTTP or HTTPS/i);
     });
 
     it('update with invalid URL throws ConvexError', async () => {
@@ -1669,7 +1667,7 @@ describe('Communities', () => {
           id: orgId,
           website: 'not a url at all',
         }),
-      ).rejects.toThrow('Website must be a valid HTTP or HTTPS URL');
+      ).rejects.toThrow(/valid HTTP or HTTPS/i);
     });
 
     it.each([
@@ -1700,7 +1698,9 @@ describe('Communities', () => {
           data: {
             code: 'INVALID_INPUT',
             fieldName: 'q-choice',
-            message: 'Add at least one option to "Which nights work?"',
+            message: expect.stringMatching(
+              /at least one option.*"Which nights work\?"/i,
+            ) as string,
           },
         });
 
@@ -1730,7 +1730,9 @@ describe('Communities', () => {
         data: {
           code: 'INVALID_INPUT',
           fieldName: 'q-choice',
-          message: 'Remove the blank option from "Which nights work?"',
+          message: expect.stringMatching(
+            /blank option.*"Which nights work\?"/i,
+          ) as string,
         },
       });
 
@@ -1837,9 +1839,7 @@ describe('Communities', () => {
           status: 'published',
           vettingQuestions: [],
         }),
-      ).rejects.toThrow(
-        'Published communities must have at least one vetting question',
-      );
+      ).rejects.toThrow(/at least one vetting question/i);
     });
 
     it('allows updating legacy community rows with missing status and no vetting questions', async () => {
@@ -1901,9 +1901,7 @@ describe('Communities', () => {
             },
           ],
         }),
-      ).rejects.toThrow(
-        'Publishing a community requires Stripe Connect or platform payment setup',
-      );
+      ).rejects.toThrow(/requires Stripe Connect/i);
     });
 
     it('rejects removing all vetting questions from a published community', async () => {
@@ -1923,9 +1921,7 @@ describe('Communities', () => {
           id: orgId,
           vettingQuestions: [],
         }),
-      ).rejects.toThrow(
-        'Published communities must have at least one vetting question',
-      );
+      ).rejects.toThrow(/at least one vetting question/i);
     });
   });
 

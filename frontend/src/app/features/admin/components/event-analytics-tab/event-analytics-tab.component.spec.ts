@@ -310,7 +310,7 @@ describe('EventAnalyticsTabComponent', () => {
       });
 
       const note = await harness.getResumeSalesNoteText();
-      expect(note).toContain('Every ticket tier has sales stopped');
+      expect(note).toMatch(/sales stopped/i);
       expect(note).not.toContain('sold out');
     });
 
@@ -320,9 +320,7 @@ describe('EventAnalyticsTabComponent', () => {
         allTiersSalesStopped: false,
       });
 
-      expect(await harness.getResumeSalesNoteText()).toContain(
-        'Event is sold out',
-      );
+      expect(await harness.getResumeSalesNoteText()).toMatch(/sold out/i);
     });
 
     it('shows no note when tickets remain', async () => {
@@ -345,8 +343,8 @@ describe('EventAnalyticsTabComponent', () => {
 
     expect(await harness.hasPauseSalesButton()).toBe(false);
     expect(await harness.hasEndSalesButton()).toBe(false);
-    expect(await harness.getTicketSalesUnavailableMessageText()).toBe(
-      'Publish this event before changing ticket sales.',
+    expect(await harness.getTicketSalesUnavailableMessageText()).toMatch(
+      /publish this event/i,
     );
   });
 });

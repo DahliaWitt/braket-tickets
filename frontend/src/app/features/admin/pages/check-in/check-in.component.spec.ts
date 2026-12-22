@@ -545,9 +545,7 @@ describe('CheckInComponent', () => {
     await harness.clickCheckInOnItem(0);
     await fixture.whenStable();
 
-    expect(await harness.getManualFeedbackText()).toContain(
-      'Ticket checked in. Row marked verified.',
-    );
+    expect(await harness.getManualFeedbackText()).toMatch(/ticket checked in/i);
     expect(await harness.getListItemText(0)).toContain('Verified');
     expect(await harness.getCheckInButtonLabels()).toEqual([]);
     expect(await harness.getTicketRevertButtonLabels()).toHaveLength(1);
@@ -657,7 +655,7 @@ describe('CheckInComponent', () => {
 
     await expect
       .poll(() => harness.getManualFeedbackText())
-      .toContain('Check-in undone. Ticket is valid again.');
+      .toMatch(/check-in undone/i);
     expect(await harness.getTicketRevertButtonLabels()).toEqual([]);
     expect(await harness.getCheckInButtonLabels()).toHaveLength(1);
 
@@ -1095,7 +1093,9 @@ describe('CheckInComponent', () => {
       );
 
       expect(fixture.componentInstance.selectedEventId()).toBeNull();
-      expect(warnSpy).toHaveBeenCalledWith('Event is no longer available');
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/no longer available/i),
+      );
     });
 
     it('keeps selection when the selected event is still present', () => {

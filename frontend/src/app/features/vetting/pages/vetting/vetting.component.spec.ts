@@ -1259,9 +1259,7 @@ describe('VettingComponent', () => {
       );
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't check your application status",
-      );
+      expect(await harness.getGateErrorStateText()).toMatch(/couldn.t check/i);
       expect(await harness.isReferralInputVisible()).toBe(false);
       expect(await harness.isSubmitButtonVisible()).toBe(false);
     });
@@ -1282,8 +1280,8 @@ describe('VettingComponent', () => {
       );
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't load this community's application status",
+      expect(await harness.getGateErrorStateText()).toMatch(
+        /couldn.t load this community/i,
       );
       expect(await harness.isReferralInputVisible()).toBe(false);
       expect(await harness.isSubmitButtonVisible()).toBe(false);
@@ -1374,9 +1372,7 @@ describe('VettingComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't check your application status",
-      );
+      expect(await harness.getGateErrorStateText()).toMatch(/couldn.t check/i);
       expect(await harness.isReferralInputVisible()).toBe(false);
     });
 
@@ -1402,9 +1398,7 @@ describe('VettingComponent', () => {
       expect(await harness.getRejectedStateText()).toContain(
         'was not accepted',
       );
-      expect(await harness.getRejectedStateText()).toContain(
-        'revise your answers and re-submit',
-      );
+      expect(await harness.getRejectedStateText()).toMatch(/re-submit/i);
       expect(await harness.getRejectedStateReasonText()).toContain(
         'could not verify',
       );

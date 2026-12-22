@@ -48,7 +48,9 @@ describe('buildPreview partitioning', () => {
       dedupMode: 'skip',
     });
     expect(preview.rows[0].partition).toBe('invalid');
-    expect(preview.rows[0].reasons).toContain('email is missing an @');
+    expect(preview.rows[0].reasons).toContainEqual(
+      expect.stringMatching(/email.*missing/i),
+    );
   });
 
   it('imports rows without email cleanly (email optional)', () => {

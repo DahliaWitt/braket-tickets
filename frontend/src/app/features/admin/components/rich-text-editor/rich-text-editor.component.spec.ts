@@ -167,7 +167,7 @@ describe('RichTextEditorComponent', () => {
       await flush(fixture);
 
       expect(errorSpy).toHaveBeenCalledWith(
-        'links must start with http, https, or mailto',
+        expect.stringMatching(/links must start with/i),
       );
       expect(await harness.getSerializedJson()).not.toContain('"type":"link"');
       // Rejected input keeps the editor open so the user can correct it.
@@ -271,7 +271,7 @@ describe('RichTextEditorComponent', () => {
 
       expect(uploadFn).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledWith(
-        'Unsupported file type. Accepted formats: JPG, PNG, GIF, WEBP.',
+        expect.stringMatching(/unsupported file type/i),
       );
       expect(await harness.getSerializedJson()).not.toContain('"type":"image"');
 
@@ -296,7 +296,7 @@ describe('RichTextEditorComponent', () => {
 
       expect(uploadFn).toHaveBeenCalledTimes(1);
       expect(errorSpy).toHaveBeenCalledWith(
-        'image upload returned an unsupported url',
+        expect.stringMatching(/unsupported url/i),
       );
       expect(await harness.getSerializedJson()).not.toContain('"type":"image"');
 

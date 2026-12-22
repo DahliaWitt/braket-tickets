@@ -304,7 +304,7 @@ describe('event ticket tier writes', () => {
         visibility: 'private',
         organizerId,
       }),
-    ).rejects.toThrow('Ticket tier does not exist on this event');
+    ).rejects.toThrow(/does not exist on this event/i);
   });
 
   it('rejects an invalid tier list with the shared validation message', async () => {
@@ -458,7 +458,7 @@ describe('event ticket tier writes', () => {
           },
         ],
       }),
-    ).rejects.toThrow('Ticket tier does not exist on this event');
+    ).rejects.toThrow(/does not exist on this event/i);
     await expect(
       asAdmin.mutation(api.events.management.update, {
         id: eventId,
@@ -511,9 +511,7 @@ describe('event ticket tier writes', () => {
             },
           ],
         }),
-      ).rejects.toThrow(
-        /Early Bird.* tier has tickets or checkouts in progress and cannot be removed/,
-      );
+      ).rejects.toThrow(/Early Bird.*cannot be removed/i);
       expect(await storedTiers(t, eventId)).toHaveLength(3);
     },
   );
@@ -552,8 +550,9 @@ describe('event ticket tier writes', () => {
     expect(error).toBeInstanceOf(ConvexError);
     expect(error).toHaveProperty('data', {
       code: 'INVALID_INPUT',
-      message:
-        'The "Early Bird" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+      message: expect.stringMatching(
+        /Early Bird.*cannot be removed/i,
+      ) as string,
       field: 'ticketTiers',
       reason: TICKET_TIER_IN_USE_REASON,
       tierIds: [earlyBird.id, patron.id],

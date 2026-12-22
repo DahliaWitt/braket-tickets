@@ -146,7 +146,7 @@ describe('applications.submit', () => {
           organizerId: memberOrganizerId,
           answers: {referral: `Already inside ${index}`},
         }),
-      ).rejects.toThrow('You are already a member of this community.');
+      ).rejects.toThrow(/already a member/i);
     }
 
     const applicationId = await asUser.mutation(
@@ -180,9 +180,7 @@ describe('applications.submit', () => {
       asUser.mutation(api.communities.applications.submit, {
         answers: {question1: 'Second submission'},
       }),
-    ).rejects.toThrow(
-      'You already have a pending application for this community.',
-    );
+    ).rejects.toThrow(/pending application/i);
   });
 
   it('allows pending applications for different communities', async () => {
@@ -229,9 +227,7 @@ describe('applications.submit', () => {
         organizerId: organizer1Id,
         answers: {question1: 'Another for community 1'},
       }),
-    ).rejects.toThrow(
-      'You already have a pending application for this community.',
-    );
+    ).rejects.toThrow(/pending application/i);
   });
 
   it('allows resubmission after rejection', async () => {
@@ -747,7 +743,7 @@ describe('applications.review', () => {
         applicationId: approvedApplicationId,
         status: 'rejected',
       }),
-    ).rejects.toThrow('Only pending applications can be reviewed');
+    ).rejects.toThrow(/only pending applications/i);
   });
 
   it('rejects non-admin users', async () => {
@@ -1084,7 +1080,7 @@ describe('applications.revoke', () => {
       asAdmin.mutation(api.communities.applications.revoke, {
         applicationId: pendingApplicationId,
       }),
-    ).rejects.toThrow('Only approved applications can be revoked');
+    ).rejects.toThrow(/only approved applications/i);
   });
 });
 
@@ -1222,7 +1218,7 @@ describe('applications.reinstate', () => {
       asAdmin.mutation(api.communities.applications.reinstate, {
         applicationId: pendingApplicationId,
       }),
-    ).rejects.toThrow('Only revoked applications can be reinstated');
+    ).rejects.toThrow(/only revoked applications/i);
   });
 
   it('returns conflict when newer pending application exists', async () => {

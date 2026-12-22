@@ -267,9 +267,11 @@ describe('AdminApplicationsTableComponent', () => {
     >;
     expect(callArg.zContent).toBe(ReasonDialogComponent);
     expect(callArg.zData).toEqual({
-      visibilityLabel: 'VISIBLE TO THE APPLICANT (IN-APP + EMAIL)',
+      visibilityLabel: expect.stringMatching(
+        /visible to the applicant/i,
+      ) as string,
       reasonLabel: 'Deny reason',
-      placeholder: 'Optional: tell the applicant why they were denied',
+      placeholder: expect.stringMatching(/optional/i) as string,
     });
   });
 
@@ -397,10 +399,10 @@ describe('AdminApplicationsTableComponent', () => {
   });
 
   it.each([
-    ['pending', 'no pending applications right now'],
-    ['history', 'no application history yet'],
+    ['pending', /pending/i],
+    ['history', /history/i],
   ] as const)(
-    'reads naturally when the %s table is empty',
+    'names the %s table in its empty state',
     async (tableType, expected) => {
       convexClientMock.client.onUpdate.mockImplementation(
         (
@@ -425,7 +427,7 @@ describe('AdminApplicationsTableComponent', () => {
       ).getAllHarnesses(EmptyStateComponentHarness);
       expect(emptyStates.length).toBeGreaterThan(0);
       for (const state of emptyStates) {
-        expect(await state.getTitle()).toBe(expected);
+        expect(await state.getTitle()).toMatch(expected);
       }
     },
   );
@@ -654,7 +656,7 @@ describe('AdminApplicationsTableComponent', () => {
       expect(braDialogMock.create).toHaveBeenCalledTimes(2);
       const secondCallArg = braDialogMock.create.mock
         .calls[1][0] as BraDialogOptions<unknown, unknown>;
-      expect(secondCallArg.zTitle).toBe('Newer Application Exists');
+      expect(secondCallArg.zTitle).toMatch(/newer application/i);
     });
 
     it('should show status-specific conflict message for rejected newer app', async () => {

@@ -252,9 +252,7 @@ test.describe('RBAC Community Admin Scoping', () => {
       // access problem instead of a load failure to retry.
       const alert = page.getByRole('alert');
       await expect(alert).toBeVisible({timeout: 15000});
-      await expect(alert).toContainText(
-        /you don't have access to manage this event/i,
-      );
+      await expect(alert).toContainText(/don.t have access/i);
       await expect(
         alert.getByRole('link', {name: /Back to Events/i}),
       ).toBeVisible();

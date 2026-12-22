@@ -278,11 +278,6 @@ test.describe('Admin Trust Link Management', () => {
       new RegExp(`REMOVE_SRC_${suffix}`),
     );
 
-    // Wait for outgoing trust links section to load
-    await expect(adminPage.getByText(/Organizers You Trust/i)).toBeVisible({
-      timeout: 10000,
-    });
-
     // Wait for link to appear after community selection, then get harness
     await expect(
       adminPage

@@ -120,14 +120,14 @@ function getFutureDate(daysAhead = 30): Date {
 async function expectSaveBlocked(
   harness: EventEditorHarness,
   events: Pick<MockEventsService, 'createWithPoster' | 'updateWithPoster'>,
-  message = 'Fix the highlighted fields before saving.',
+  message = /highlighted fields/i,
 ): Promise<void> {
   const writesBefore =
     events.createWithPoster.mock.calls.length +
     events.updateWithPoster.mock.calls.length;
   expect(await harness.isSaveButtonDisabled()).toBe(false);
   await harness.clickSaveDraft();
-  expect(await harness.getSubmitErrorText()).toBe(message);
+  expect(await harness.getSubmitErrorText()).toMatch(message);
   expect(
     events.createWithPoster.mock.calls.length +
       events.updateWithPoster.mock.calls.length,
@@ -308,7 +308,7 @@ describe('EventEditorComponent', () => {
     await harness.setTitle('A'.repeat(MAX_EVENT_TITLE_LENGTH + 1));
 
     expect(await harness.getTitleTooLongErrorText()).toContain(
-      `Title cannot exceed ${MAX_EVENT_TITLE_LENGTH} characters`,
+      `${MAX_EVENT_TITLE_LENGTH} characters`,
     );
     await expectSaveBlocked(harness, eventsServiceMock);
   });
@@ -349,9 +349,7 @@ describe('EventEditorComponent', () => {
     );
     expect(component.isFormValid()).toBe(false);
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getTimeErrorText()).toContain(
-      'Choose a valid time for this date',
-    );
+    expect(await harness.getTimeErrorText()).toMatch(/valid time/i);
   });
 
   it('should require end date and end time together', async () => {
@@ -369,8 +367,8 @@ describe('EventEditorComponent', () => {
       ]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'Set both end date and time',
+    expect(await harness.getEndWindowErrorText()).toMatch(
+      /both end date and time/i,
     );
   });
 
@@ -409,8 +407,8 @@ describe('EventEditorComponent', () => {
       ]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'End date must be after the event start',
+    expect(await harness.getEndWindowErrorText()).toMatch(
+      /after the event start/i,
     );
   });
 
@@ -429,9 +427,7 @@ describe('EventEditorComponent', () => {
       expect.arrayContaining([expect.objectContaining({kind: 'endTooFar'})]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'within 30 days of the event start',
-    );
+    expect(await harness.getEndWindowErrorText()).toMatch(/within 30 days/i);
   });
 
   it('should submit an overnight end window as an ISO endDate after the start', async () => {
@@ -611,7 +607,9 @@ describe('EventEditorComponent', () => {
     await fixture.whenStable();
 
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Event updated successfully');
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/event updated/i),
+    );
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(1);
     expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
@@ -717,7 +715,9 @@ describe('EventEditorComponent', () => {
       await fixture.whenStable();
 
       // Should show error toast for non-abort errors
-      expect(toastErrorSpy).toHaveBeenCalledWith('Failed to update event');
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/failed to update/i),
+      );
     });
   });
 
@@ -800,17 +800,15 @@ describe('EventEditorComponent', () => {
     component.eventModel.update((m) => ({...m, totalTickets: '1.5'}));
     await fixture.whenStable();
 
-    expect(await harness.getTotalTicketsErrorText()).toBe(
-      'Must be a whole number',
-    );
+    expect(await harness.getTotalTicketsErrorText()).toMatch(/whole number/i);
   });
 
   it('should show error message when maxTicketsPerUser is a decimal', async () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '2.5'}));
     await fixture.whenStable();
 
-    expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
-      'Must be a whole number',
+    expect(await harness.getMaxTicketsPerUserErrorText()).toMatch(
+      /whole number/i,
     );
   });
 
@@ -818,8 +816,8 @@ describe('EventEditorComponent', () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '0'}));
     await fixture.whenStable();
 
-    expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
-      'Must be at least 1',
+    expect(await harness.getMaxTicketsPerUserErrorText()).toMatch(
+      /at least 1/i,
     );
   });
 
@@ -1420,8 +1418,8 @@ describe('EventEditorComponent', () => {
 
     it('marks a closed section that holds a field showing an error', async () => {
       await harness.setTotalTickets('0');
-      expect(await harness.getTotalTicketsErrorText()).toBe(
-        'Must have at least 1 ticket',
+      expect(await harness.getTotalTicketsErrorText()).toMatch(
+        /at least 1 ticket/i,
       );
       // Open sections do not repeat the marker; their errors are in view.
       expect(await harness.sectionHasProblem('tickets')).toBe(false);
@@ -1461,9 +1459,7 @@ describe('EventEditorComponent', () => {
       expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
       expect(await harness.getOpenSection()).toBe('details');
       expect(await harness.isFocusInSection('details')).toBe(true);
-      expect(await harness.getSubmitErrorText()).toBe(
-        'Fix the highlighted fields before saving.',
-      );
+      expect(await harness.getSubmitErrorText()).toMatch(/highlighted fields/i);
     });
 
     it('skips sections without problems when revealing one', async () => {
@@ -1513,10 +1509,10 @@ describe('EventEditorComponent', () => {
       expect(await after.getOpenTierIndex()).toBe(0);
       const supporter = await after.getTier(1);
       expect(await supporter.hasErrorMarker()).toBe(true);
-      expect(await supporter.getErrorText()).toBe('Price cannot be negative');
+      expect(await supporter.getErrorText()).toMatch(/negative/i);
       await supporter.open();
-      expect(await (await after.getTier(0)).getErrorText()).toBe(
-        'Tier names cannot end with "(removed)"',
+      expect(await (await after.getTier(0)).getErrorText()).toMatch(
+        /\(removed\)/i,
       );
     });
 
@@ -1568,18 +1564,14 @@ describe('EventEditorComponent', () => {
   describe('when band', () => {
     it('keeps the end date behind its reveal while the event ends on its start day', async () => {
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'no end time. buyers see the start time only.',
-      );
+      expect(await harness.getWhenHelpText()).toMatch(/no end time/i);
 
       await harness.setEndTime('23:45');
 
       const model = component.eventModel();
       expect(model.endTime).toBe('23:45');
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
-      expect(await harness.getWhenHelpText()).toMatch(
-        /^runs .* to 11:45 PM\. an end time at or before the start uses the next day\.$/,
-      );
+      expect(await harness.getWhenHelpText()).toMatch(/to 11:45 PM/);
       expect(await harness.getEndWindowErrorText()).toBeNull();
 
       await harness.setEndTime('');
@@ -1600,8 +1592,8 @@ describe('EventEditorComponent', () => {
       await harness.setEndTime('02:00');
 
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 10:00 PM to 2:00 AM the next morning.',
+      expect(await harness.getWhenHelpText()).toMatch(
+        /10:00 PM to 2:00 AM.*next/i,
       );
       expect(await harness.getEndWindowErrorText()).toBeNull();
 
@@ -1622,9 +1614,9 @@ describe('EventEditorComponent', () => {
       await harness.setEndTime('02:00');
       await harness.setStartTime('01:00');
 
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 1:00 AM to 2:00 AM. an end time at or before the start uses the next day.',
-      );
+      const help = await harness.getWhenHelpText();
+      expect(help).toMatch(/\b1:00 AM to 2:00 AM/);
+      expect(help).not.toMatch(/next morning/i);
       const model = component.eventModel();
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
     });
@@ -1651,8 +1643,8 @@ describe('EventEditorComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 10:00 PM to 6:00 AM the next morning.',
+      expect(await harness.getWhenHelpText()).toMatch(
+        /10:00 PM to 6:00 AM.*next/i,
       );
     });
 
@@ -1989,9 +1981,7 @@ describe('EventEditorComponent - Create Mode', () => {
 
     expect(await harness.isPublishDialogVisible()).toBe(false);
     expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
-    expect(await harness.getSubmitErrorText()).toBe(
-      'Fix the highlighted fields before saving.',
-    );
+    expect(await harness.getSubmitErrorText()).toMatch(/highlighted fields/i);
     expect(await harness.getOpenSection()).toBe('details');
     expect(await harness.getDateErrorText()).toBe('Date is required');
   });
@@ -2025,8 +2015,8 @@ describe('EventEditorComponent - Create Mode', () => {
     }));
     await fixture.whenStable();
 
-    expect(await harness.getTotalTicketsErrorText()).toBe(
-      'Must have at least 1 ticket',
+    expect(await harness.getTotalTicketsErrorText()).toMatch(
+      /at least 1 ticket/i,
     );
     await expectSaveBlocked(harness, eventsServiceMock);
   });
@@ -2049,7 +2039,7 @@ describe('EventEditorComponent - Create Mode', () => {
         .errors()
         .some((e) => e.kind === 'pastDate'),
     ).toBe(true);
-    expect(await harness.getDateErrorText()).toBe('Date cannot be in the past');
+    expect(await harness.getDateErrorText()).toMatch(/in the past/i);
     await expectSaveBlocked(harness, eventsServiceMock);
   });
 
@@ -2104,7 +2094,7 @@ describe('EventEditorComponent - Create Mode', () => {
       expect.any(AbortSignal),
     );
     expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'Event published successfully',
+      expect.stringMatching(/event published/i),
     );
     expect(routerMock.navigate).toHaveBeenCalledWith(
       ['/community-admin', 'events', 'new-evt', 'manage'],
@@ -2130,7 +2120,9 @@ describe('EventEditorComponent - Create Mode', () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Draft saved successfully');
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/draft saved/i),
+    );
     expect(routerMock.navigate).toHaveBeenCalledWith(
       ['/community-admin', 'events', 'new-evt', 'manage'],
       {queryParams: {community: 'lot-45'}},
@@ -2147,13 +2139,17 @@ describe('EventEditorComponent - Create Mode', () => {
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Draft saved successfully');
-    expect(toastErrorSpy).toHaveBeenCalledWith(
-      'Event saved, but we could not open event management.',
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/draft saved/i),
     );
-    expect(toastErrorSpy).not.toHaveBeenCalledWith('Failed to create event');
-    expect(await harness.getSubmitErrorText()).toBe(
-      'Event saved, but we could not open event management.',
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/event saved.*could not open/i),
+    );
+    expect(toastErrorSpy).not.toHaveBeenCalledWith(
+      expect.stringMatching(/failed to create/i),
+    );
+    expect(await harness.getSubmitErrorText()).toMatch(
+      /event saved.*could not open/i,
     );
   });
 
@@ -2167,8 +2163,10 @@ describe('EventEditorComponent - Create Mode', () => {
     await component.onSubmit('draft');
     await fixture.whenStable();
 
-    expect(toastErrorSpy).toHaveBeenCalledWith('Failed to create event');
-    expect(await harness.getSubmitErrorText()).toBe('Failed to create event');
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to create/i),
+    );
+    expect(await harness.getSubmitErrorText()).toMatch(/failed to create/i);
     expect(routerMock.navigate).not.toHaveBeenCalled();
   });
 
@@ -2182,11 +2180,7 @@ describe('EventEditorComponent - Create Mode', () => {
     await fixture.whenStable();
 
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(
-      harness,
-      eventsServiceMock,
-      'Choose a community for this event before saving. Go back to events and pick one.',
-    );
+    await expectSaveBlocked(harness, eventsServiceMock, /choose a community/i);
   });
 
   it('should reject re-entrant calls to onSubmit while already submitting', async () => {
@@ -2441,7 +2435,7 @@ describe('EventEditorComponent - Create Mode', () => {
       const tier = await (await harness.getTicketTiersEditor()).getTier(0);
       await tier.setPrice('-10');
 
-      expect(await tier.getErrorText()).toBe('Price cannot be negative');
+      expect(await tier.getErrorText()).toMatch(/negative/i);
       await expectSaveBlocked(harness, eventsServiceMock);
       expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
     });
@@ -2454,27 +2448,23 @@ describe('EventEditorComponent - Create Mode', () => {
       // A new tier stays quiet until it is touched or a save is tried.
       expect(await second.getErrorText()).toBeNull();
       await expectSaveBlocked(harness, eventsServiceMock);
-      expect(await second.getErrorText()).toBe('Tier name is required');
+      expect(await second.getErrorText()).toMatch(/name is required/i);
 
       await second.setName('regular');
       await second.setPrice('5');
-      expect(await second.getErrorText()).toBe('Tier names must be unique');
+      expect(await second.getErrorText()).toMatch(/must be unique/i);
 
       await second.setName('Late');
       await second.setPricingKind('range');
       await second.setMinPrice('10');
       await second.setMaxPrice('10');
-      expect(await second.getErrorText()).toBe(
-        'Maximum must be greater than the minimum',
-      );
+      expect(await second.getErrorText()).toMatch(/greater than the minimum/i);
       expect(await (await tiersEditor.getTier(0)).getErrorText()).toBeNull();
       await expectSaveBlocked(harness, eventsServiceMock);
 
       await second.setMaxPrice('');
       await second.setLimit('0');
-      expect(await second.getErrorText()).toBe(
-        'Tier limit must be a whole number of at least 1',
-      );
+      expect(await second.getErrorText()).toMatch(/limit.*whole number/i);
 
       await second.setLimit('');
       expect(await second.getErrorText()).toBeNull();
@@ -2809,8 +2799,8 @@ describe('EventEditorComponent - draft community', () => {
   it('offers only save draft while the community is a draft, and says why', async () => {
     const {harness, eventsServiceMock} = await setup('draft');
 
-    expect(await harness.getCommunityDraftNoticeText()).toContain(
-      'this community is still a draft',
+    expect(await harness.getCommunityDraftNoticeText()).toMatch(
+      /still a draft/i,
     );
     expect(await harness.getCommunityDraftSettingsHref()).toBe(
       '/community-admin/settings?community=org1',

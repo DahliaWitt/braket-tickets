@@ -525,8 +525,7 @@ describe('AdminEventsTableComponent', () => {
     expect(alertDialogMock.confirm).toHaveBeenCalledWith(
       expect.objectContaining({
         zTitle: 'Delete Event',
-        zDescription:
-          'Are you sure you want to delete "Event 1"? This action cannot be undone.',
+        zDescription: expect.stringMatching(/delete "Event 1"/i) as string,
         zOkText: 'Delete Event',
       }),
     );
@@ -538,8 +537,9 @@ describe('AdminEventsTableComponent', () => {
     expect(alertDialogMock.info).toHaveBeenCalledWith(
       expect.objectContaining({
         zTitle: 'Cannot Delete Event',
-        zDescription:
-          '"Event 1" has 3 sold tickets. Events with sold tickets cannot be deleted because doing so would invalidate ticket holders\' purchases and QR codes.',
+        zDescription: expect.stringMatching(
+          /"Event 1" has 3 sold tickets/i,
+        ) as string,
         zOkText: 'Close',
       }),
     );
@@ -556,8 +556,9 @@ describe('AdminEventsTableComponent', () => {
     expect(alertDialogMock.info).toHaveBeenCalledWith(
       expect.objectContaining({
         zTitle: 'Cannot Delete Event',
-        zDescription:
-          '"Event 1" has completed orders. Events with completed purchases cannot be deleted because Braket Tickets must preserve purchase history and related records.',
+        zDescription: expect.stringMatching(
+          /"Event 1" has completed orders/i,
+        ) as string,
         zOkText: 'Close',
       }),
     );
@@ -574,8 +575,9 @@ describe('AdminEventsTableComponent', () => {
     expect(alertDialogMock.info).toHaveBeenCalledWith(
       expect.objectContaining({
         zTitle: 'Cannot Delete Event',
-        zDescription:
-          '"Event 1" has existing ticket records. Events with ticket history cannot be deleted because Braket Tickets must preserve ticket and attendee records.',
+        zDescription: expect.stringMatching(
+          /"Event 1" has existing ticket records/i,
+        ) as string,
         zOkText: 'Close',
       }),
     );

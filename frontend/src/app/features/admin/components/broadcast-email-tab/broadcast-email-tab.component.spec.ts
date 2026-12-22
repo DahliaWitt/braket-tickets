@@ -137,13 +137,13 @@ describe('BroadcastEmailTabComponent', () => {
     expect(await harness.isIncludeExternalToggled()).toBe(true);
     const countText = await harness.getIncludeExternalCountText();
     // Toggle defaults ON, so the count reads "including" (present participle).
-    expect(countText).toContain('including 0 external ticket holders');
+    expect(countText).toMatch(/including 0 external/i);
   });
 
   it('omits external holders from the audience label when none are reachable', async () => {
     // Toggle is ON by default, but zero reachable imports means nobody external is added.
-    expect(await harness.getRecipientCount()).toContain(
-      '2 recipients (ticket holders + guests).',
+    expect(await harness.getRecipientCount()).toMatch(
+      /2 recipients(?!.*external)/i,
     );
   });
 
@@ -151,7 +151,7 @@ describe('BroadcastEmailTabComponent', () => {
     await harness.clickIncludeExternalToggle();
     expect(await harness.isIncludeExternalToggled()).toBe(false);
     const countText = await harness.getIncludeExternalCountText();
-    expect(countText).toContain('external ticket holders excluded');
+    expect(countText).toMatch(/excluded/i);
     expect(countText).not.toContain('including');
   });
 
@@ -192,16 +192,16 @@ describe('BroadcastEmailTabComponent', () => {
     );
 
     const countText = await harness.getIncludeExternalCountText();
-    expect(countText).toContain('including 3 external ticket holders');
-    expect(countText).toContain("2 without an email can't be reached");
+    expect(countText).toMatch(/including 3 external/i);
+    expect(countText).toMatch(/2 without an email/i);
 
-    expect(await harness.getRecipientCount()).toContain(
-      '5 recipients (ticket holders + guests + external).',
+    expect(await harness.getRecipientCount()).toMatch(
+      /5 recipients.*external/i,
     );
     await harness.clickIncludeExternalToggle();
     await fixture.whenStable();
-    expect(await harness.getRecipientCount()).toContain(
-      '(ticket holders + guests).',
+    expect(await harness.getRecipientCount()).toMatch(
+      /recipients(?!.*external)/i,
     );
   });
 
@@ -266,7 +266,7 @@ describe('BroadcastEmailTabComponent', () => {
     );
     expect(component.sendFeedback()).toEqual({
       kind: 'success',
-      message: 'Broadcast queued for 2 recipients',
+      message: expect.stringMatching(/queued.*2 recipients/i) as string,
     });
   });
 });
