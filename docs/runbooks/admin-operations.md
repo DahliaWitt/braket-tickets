@@ -46,7 +46,7 @@ These are the current check-in failure messages:
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
 - `Ticket is NOT valid. It is being resold, and someone else is buying it right now.`
-- `Wrong event. This <ticket|guest pass> is for <event title>. Do NOT allow entry.`
+- `This <ticket|guest pass> is for a different event, <event title>.`
 
 `Ticket not found` and `Guest ticket not found` are returned uniformly when
 either the record truly does not exist, the caller lacks scan authority for
