@@ -46,10 +46,6 @@ export const buttonVariants = cva(
       zDisabled: {
         true: 'pointer-events-none cursor-not-allowed',
       },
-      zGlow: {
-        true: '',
-        false: '',
-      },
     },
     compoundVariants: [
       {
@@ -76,30 +72,6 @@ export const buttonVariants = cva(
         zLoading: true,
         class:
           'cursor-wait border border-border bg-muted text-muted-foreground shadow-none',
-      },
-      {
-        zType: 'default',
-        zGlow: true,
-        class:
-          'font-display tracking-wider uppercase shadow-[0_2px_10px_-2px_hsl(var(--primary)/0.5),0_0_25px_-5px_hsl(var(--primary)/0.15)]',
-      },
-      {
-        zType: 'success',
-        zGlow: true,
-        class:
-          'font-display tracking-wider uppercase shadow-[0_2px_10px_-2px_hsl(var(--success)/0.5),0_0_25px_-5px_hsl(var(--success)/0.15)]',
-      },
-      {
-        zType: 'destructive',
-        zGlow: true,
-        class:
-          'font-display tracking-wider uppercase shadow-[0_2px_10px_-2px_hsl(var(--destructive)/0.5),0_0_25px_-5px_hsl(var(--destructive)/0.15)]',
-      },
-      {
-        zType: 'secondary',
-        zGlow: true,
-        class:
-          'font-display tracking-wider uppercase shadow-[0_2px_10px_-2px_hsl(var(--secondary)/0.5),0_0_25px_-5px_hsl(var(--secondary)/0.15)]',
       },
     ],
     defaultVariants: {
