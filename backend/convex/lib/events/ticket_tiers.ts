@@ -49,11 +49,24 @@ const LEGACY_SUPPORTER_START_ABOVE_REGULAR_CENTS = 100;
 
 function sanitizeLegacyCents(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return 0;
-  const cents = Math.min(
-    MAX_TICKET_PRICE_CENTS,
-    Math.max(0, Math.round(value)),
-  );
-  return cents === 0 ? 0 : Math.max(MIN_STRIPE_CHARGE_CENTS, cents);
+  return Math.min(MAX_TICKET_PRICE_CENTS, Math.max(0, Math.round(value)));
+}
+
+/** Raises paid amounts to Stripe's minimum charge. $0 stays free. */
+function raiseToMinCharge(
+  pricing: EventTicketTier['pricing'],
+): EventTicketTier['pricing'] {
+  const raise = (cents: number) =>
+    cents === 0 ? 0 : Math.max(MIN_STRIPE_CHARGE_CENTS, cents);
+  if (pricing.kind === 'fixed') {
+    return {kind: 'fixed', priceCents: raise(pricing.priceCents)};
+  }
+  const minCents = raise(pricing.minCents);
+  if (pricing.maxCents === undefined) return {...pricing, minCents};
+  const maxCents = raise(pricing.maxCents);
+  return maxCents > minCents
+    ? {...pricing, minCents, maxCents}
+    : {kind: 'fixed', priceCents: minCents};
 }
 
 function deriveLegacySupporterPricing(
@@ -67,7 +80,6 @@ function deriveLegacySupporterPricing(
   const minCents = Math.min(
     MAX_TICKET_PRICE_CENTS,
     Math.max(
-      MIN_STRIPE_CHARGE_CENTS,
       configuredCents,
       regularPriceCents + LEGACY_SUPPORTER_MIN_ABOVE_REGULAR_CENTS,
     ),
@@ -156,7 +168,11 @@ export function deriveLegacyTicketTiers(
     });
   }
 
-  return tiers;
+  // Last, so the rules above compare the amounts the event was saved with.
+  return tiers.map((tier) => ({
+    ...tier,
+    pricing: raiseToMinCharge(tier.pricing),
+  }));
 }
 
 /**

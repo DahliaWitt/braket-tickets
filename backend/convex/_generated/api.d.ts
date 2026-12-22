@@ -3104,6 +3104,12 @@ export declare const api: {
         },
         null
       >;
+      overrideTierPrice: FunctionReference<
+        "mutation",
+        "public",
+        { eventId: Id<"events">; priceCents: number; tierId: string },
+        null
+      >;
       seedEvent: FunctionReference<
         "mutation",
         "public",

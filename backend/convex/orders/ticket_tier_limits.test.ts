@@ -1712,16 +1712,10 @@ describe('resale holds when the organizer resumes primary sales', () => {
       ],
     });
     // Saves refuse a 25c tier, but one stored before that rule can still exist.
-    await t.run(async (ctx) => {
-      const event = await ctx.db.get('events', eventId);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: a tier the current save rules refuse.
-      await ctx.db.patch('events', eventId, {
-        ticketTiers: event?.ticketTiers?.map((tier) =>
-          tier.id === EARLY
-            ? {...tier, pricing: {kind: 'fixed' as const, priceCents: 25}}
-            : tier,
-        ),
-      });
+    await t.mutation(api.testing.events.overrideTierPrice, {
+      eventId,
+      tierId: EARLY,
+      priceCents: 25,
     });
     const sellerId = await createUser(t, 'Quarter Seller');
     const buyerId = await createUser(t, 'Quarter Buyer');

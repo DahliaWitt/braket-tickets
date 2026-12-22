@@ -1043,6 +1043,26 @@ describe('ticketTierStats on getForEdit', () => {
       pricing: {kind: 'fixed', priceCents: 1500},
       salesStopped: true,
     });
+    // Both bounds rise to $0.50, but the tier was stopped and must stay so.
+    const invertedBelowMinCharge = deriveLegacyTicketTiers({
+      price: 49,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 40,
+      slidingScaleMax: 20,
+    });
+    expect(
+      invertedBelowMinCharge.map(({pricing, salesStopped}) => ({
+        pricing,
+        salesStopped,
+      })),
+    ).toEqual([
+      {pricing: {kind: 'fixed', priceCents: 50}, salesStopped: undefined},
+      {
+        pricing: {kind: 'range', minCents: 50, defaultCents: 149},
+        salesStopped: undefined,
+      },
+      {pricing: {kind: 'fixed', priceCents: 50}, salesStopped: true},
+    ]);
     const equalBounds = deriveLegacyTicketTiers({
       price: 2000,
       slidingScaleEnabled: true,
