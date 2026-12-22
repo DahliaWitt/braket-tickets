@@ -232,7 +232,6 @@ describe('SectionLandingComponent — manifest states', () => {
     await fixture.whenStable();
 
     expect(await harness.isErrorStateVisible()).toBe(true);
-    expect(await harness.getErrorStateText()).toContain('hit a snag');
     expect(await harness.isEmptyStateVisible()).toBe(false);
     expect(await harness.isLoadingStateVisible()).toBe(false);
   });

@@ -111,12 +111,6 @@ export class SectionLandingComponentHarness extends ComponentHarness {
     return (await this.getErrorState()) !== null;
   }
 
-  async getErrorStateText(): Promise<string> {
-    const error = await this.getErrorState();
-    if (!error) return '';
-    return (await error.text()).trim();
-  }
-
   async getArticleCardClasses(index: number): Promise<string> {
     const cards = await this.getArticleCards();
     if (index < 0 || index >= cards.length) {

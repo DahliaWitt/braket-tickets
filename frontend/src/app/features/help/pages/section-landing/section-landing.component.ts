@@ -65,10 +65,10 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
           <h2
             class="mb-4 font-display text-2xl font-bold tracking-tight text-destructive-text uppercase"
           >
-            hit a snag
+            couldn't load these articles
           </h2>
           <p class="font-sans text-lg text-muted-foreground">
-            couldn't load articles. try refreshing
+            refresh to try again
           </p>
         </div>
       } @else if (!manifestLoaded()) {

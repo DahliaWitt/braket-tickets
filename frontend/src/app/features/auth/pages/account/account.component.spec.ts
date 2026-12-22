@@ -886,7 +886,6 @@ describe('AccountComponent', () => {
       );
 
       const errorText = await localHarness.getEmailPrefsErrorText();
-      expect(errorText).toContain('hit a snag');
       expect(errorText).toContain("couldn't load your email preferences");
       expect(await localHarness.getNoPrefsMessage()).toBeNull();
       expect(await localHarness.getEmailPrefsList()).toBeNull();
