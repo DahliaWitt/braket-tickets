@@ -183,7 +183,7 @@ describe('rewriteShellHtml', () => {
     expect(html).toContain('<title>Warehouse Rager · Braket</title>');
     expect(getMetaContent(html, OG_TITLE_TAG)).toBe('Warehouse Rager · Braket');
     expect(getMetaContent(html, OG_DESCRIPTION_TAG)).toBe(
-      'Aug 14, 9:00 PM – Aug 15, 2:00 AM · The Warehouse · A very good time indeed.',
+      'Aug 14, 9:00 PM – Aug 15, 2:00 AM · The Warehouse - A very good time indeed.',
     );
     expect(getMetaContent(html, OG_IMAGE_TAG)).toBe(
       'https://files.convex.cloud/poster.png',
