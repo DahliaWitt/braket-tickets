@@ -25,7 +25,6 @@ import {
   MAX_TICKET_TIER_DETAILS_LENGTH,
   MAX_TICKET_TIER_NAME_LENGTH,
   type TicketTierPricing,
-  type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
   PLATFORM_FEE_PERCENT,
@@ -40,6 +39,7 @@ import {
   ticketTierLimitWarnings,
   ticketTierPricingProblem,
   type TicketTierDraft,
+  type TicketTierDraftError,
   type TicketTierDraftTextField,
   type TicketTierPriceField,
 } from '../event-editor.form-model';
@@ -89,7 +89,7 @@ export class EventTicketTierFormComponent {
   /** Name used in accessible labels ("supporter pricing"). */
   readonly label = input.required<string>();
   /** The list's first validation problem when it is about this tier. */
-  readonly error = input<TicketTierValidationError | null>(null);
+  readonly error = input<TicketTierDraftError | null>(null);
   /** Tickets sold, or null while the count is not known yet. */
   readonly soldCount = input<number | null>(0);
   readonly canDelete = input(false);
