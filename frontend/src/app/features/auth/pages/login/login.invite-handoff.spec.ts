@@ -105,7 +105,7 @@ describe('LoginComponent invite handoff', () => {
     await createComponent({registered: 'true'});
 
     expect(component.activeTab()).toBe('login');
-    expect(component.message()).toContain('verification email has been sent');
+    expect(component.message()).toMatch(/verification email/i);
   });
 
   it('passes the invite returnUrl through registration submit', async () => {

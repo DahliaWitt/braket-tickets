@@ -121,18 +121,6 @@ export class DashboardComponentHarness extends ComponentHarness {
     return this.countByTestId('dashboard-vetting-lock');
   }
 
-  /** Get the "find your people" heading text (new user state). */
-  async getNewUserHeading(): Promise<string | null> {
-    const headings = await this.locatorForAll('h1')();
-    for (const h of headings) {
-      const text = await h.text();
-      if (text.toLowerCase().includes('find your people')) {
-        return text.trim();
-      }
-    }
-    return null;
-  }
-
   /** Check whether the error state block is rendered. */
   async hasErrorState(): Promise<boolean> {
     const el = await this.locatorForOptional(

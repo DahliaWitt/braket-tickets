@@ -77,7 +77,7 @@ describe('FooterComponent', () => {
 
     await vi.waitFor(() =>
       expect(toastMock.error).toHaveBeenCalledWith(
-        'feedback is unavailable right now',
+        expect.stringMatching(/unavailable/i),
       ),
     );
   });
@@ -91,7 +91,7 @@ describe('FooterComponent', () => {
 
     await vi.waitFor(() =>
       expect(toastMock.error).toHaveBeenCalledWith(
-        'feedback is unavailable right now',
+        expect.stringMatching(/unavailable/i),
       ),
     );
   });

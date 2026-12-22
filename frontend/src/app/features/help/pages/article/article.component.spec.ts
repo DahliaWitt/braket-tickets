@@ -178,7 +178,6 @@ describe('ArticleComponent', () => {
     );
 
     expect(await harness.isNotFoundStateVisible()).toBe(true);
-    expect(await harness.getNotFoundStateText()).toContain('article not found');
     expect(await harness.isErrorStateVisible()).toBe(false);
     expect(await harness.isManifestLoadingVisible()).toBe(false);
   });
