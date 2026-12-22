@@ -307,6 +307,13 @@ function isNonNegativeInteger(value: number): boolean {
 
 const MAX_TICKET_PRICE_LABEL = `$${(MAX_TICKET_PRICE_CENTS / 100).toLocaleString('en-US')}`;
 
+const MIN_PAID_PRICE_LABEL = `$0 or at least $${(MIN_STRIPE_CHARGE_CENTS / 100).toFixed(2)}`;
+
+/** More than free, but less than a card can be charged for one ticket. */
+function isBelowMinCharge(cents: number): boolean {
+  return cents > 0 && cents < MIN_STRIPE_CHARGE_CENTS;
+}
+
 /** First problem with one tier's pricing, or `null`. */
 export function validateTicketTierPricing(
   pricing: TicketTierPricing,
@@ -315,12 +322,18 @@ export function validateTicketTierPricing(
     if (!isNonNegativeInteger(pricing.priceCents)) {
       return 'Price must be zero or more';
     }
+    if (isBelowMinCharge(pricing.priceCents)) {
+      return `Price must be ${MIN_PAID_PRICE_LABEL}`;
+    }
     return pricing.priceCents > MAX_TICKET_PRICE_CENTS
       ? `Price must be ${MAX_TICKET_PRICE_LABEL} or less`
       : null;
   }
   if (!isNonNegativeInteger(pricing.minCents)) {
     return 'Minimum must be zero or more';
+  }
+  if (isBelowMinCharge(pricing.minCents)) {
+    return `Minimum must be ${MIN_PAID_PRICE_LABEL}`;
   }
   if (pricing.minCents > MAX_TICKET_PRICE_CENTS) {
     return `Minimum must be ${MAX_TICKET_PRICE_LABEL} or less`;
@@ -335,6 +348,9 @@ export function validateTicketTierPricing(
     if (pricing.maxCents <= pricing.minCents) {
       return 'Maximum must be greater than the minimum';
     }
+    if (isBelowMinCharge(pricing.maxCents)) {
+      return `Maximum must be at least $${(MIN_STRIPE_CHARGE_CENTS / 100).toFixed(2)}`;
+    }
   }
   if (pricing.defaultCents === undefined) {
     return null;
@@ -344,6 +360,9 @@ export function validateTicketTierPricing(
   }
   if (pricing.defaultCents < pricing.minCents) {
     return 'Default must be at least the minimum';
+  }
+  if (isBelowMinCharge(pricing.defaultCents)) {
+    return `Default must be ${MIN_PAID_PRICE_LABEL}`;
   }
   if (pricing.defaultCents > MAX_TICKET_PRICE_CENTS) {
     return `Default must be ${MAX_TICKET_PRICE_LABEL} or less`;
