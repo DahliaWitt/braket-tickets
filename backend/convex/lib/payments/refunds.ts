@@ -2,7 +2,7 @@ import {
   calculatePlatformFee,
   calculateStripeFee,
   PLATFORM_FEE_PERCENT,
-} from '../../lib/stripe';
+} from '@shared/pricing/fees';
 
 export function getProcessorFeeCents(args: {
   amount: number;

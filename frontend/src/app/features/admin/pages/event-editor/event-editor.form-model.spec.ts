@@ -5,6 +5,7 @@ import {
   createDefaultTicketTierDrafts,
   createTicketTierDrafts,
   describeTicketTierDraftPricing,
+  describeTicketTierDraftTake,
   eventSaveArgs,
   parseTicketTierDraftLimit,
   parseTotalTickets,
@@ -624,6 +625,22 @@ describe('ticket tier drafts', () => {
         });
       },
     );
+  });
+
+  describe('describeTicketTierDraftTake', () => {
+    it.each([
+      [draft({pricingKind: 'range', minPrice: '100'}), '$94.80 or more'],
+      [
+        draft({pricingKind: 'range', minPrice: '0', maxPrice: '100'}),
+        '$0.00 to $94.80',
+      ],
+      [draft({price: '0'}), null],
+      [draft({price: ''}), null],
+    ])('estimates %#', (input, take) => {
+      expect(
+        describeTicketTierDraftTake(input, {isPlatformOrganizer: false}),
+      ).toBe(take);
+    });
   });
 
   describe('ticketTierPricingProblem', () => {

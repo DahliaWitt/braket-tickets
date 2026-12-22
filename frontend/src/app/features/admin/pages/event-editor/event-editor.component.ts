@@ -443,6 +443,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   private readonly communityDraft = injectCommunityDraft(this.eventOrganizerId);
   readonly isCommunityDraft = this.communityDraft.isDraft;
+  readonly isPlatformOrganizer = this.communityDraft.isPlatformOrganizer;
 
   readonly communitySettingsQueryParams = computed(() => ({
     community: this.eventOrganizerId(),

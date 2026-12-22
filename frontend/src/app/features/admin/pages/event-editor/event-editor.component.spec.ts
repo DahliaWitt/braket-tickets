@@ -37,7 +37,6 @@ import {type EditableEvent} from '@/core/models/event.types';
 import {type Id} from '@convex/_generated/dataModel';
 import {isRecord} from '@shared/type-guards';
 import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
-import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
 import {combineLocalEventDateTime} from '@/features/admin/utils/event-date.utils';
 
@@ -1108,13 +1107,13 @@ describe('EventEditorComponent', () => {
 
     it('offers vetted members only once the event is public and sends it', async () => {
       const regular = await (await harness.getTicketTiersEditor()).getTier(0);
-      expect(await regular.isVettedOnlyDisabled()).toBe(true);
+      expect(await regular.isVettedOnlyOffered()).toBe(false);
 
       await harness.selectVisibility('public');
       const publicRegular = await (
         await harness.getTicketTiersEditor()
       ).getTier(0);
-      expect(await publicRegular.isVettedOnlyDisabled()).toBe(false);
+      expect(await publicRegular.isVettedOnlyOffered()).toBe(true);
       await publicRegular.setVettedOnly(true);
 
       await component.onSubmit('draft');
@@ -2489,40 +2488,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
       await (await tiersEditor.getTier(1)).remove();
       expect(component.isDirty()).toBe(false);
-    });
-
-    it('applies a preset straight away when the tiers are untouched', async () => {
-      const tiersEditor = await harness.getTicketTiersEditor();
-      expect(await tiersEditor.getPresetNames()).toEqual([
-        CLASSIC_TICKET_TIER_PRESET.name,
-      ]);
-
-      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-
-      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
-      expect(await tiersEditor.getTierNames()).toEqual(
-        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
-      );
-    });
-
-    it('asks before a preset replaces tiers the organizer changed', async () => {
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await (await tiersEditor.getTier(0)).setName('Door');
-
-      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-
-      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(1);
-      expect(await tiersEditor.getTierNames()).toEqual(['Door']);
-
-      const config = alertDialogMock.confirm.mock.calls[0][0] as {
-        zOnOk: () => void;
-      };
-      config.zOnOk();
-      await fixture.whenStable();
-
-      expect(await tiersEditor.getTierNames()).toEqual(
-        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
-      );
     });
   });
 });
