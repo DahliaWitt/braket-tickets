@@ -188,14 +188,19 @@ export async function getRefundableAmountForOrder(
     }
   }
   const validTicketCount = validTickets.length;
+  const financial = await loadOrderFinancial(ctx.db, orderId);
+  const validTicketShares = tickets.reduce(
+    (total, ticket, index) =>
+      isValidTicketStatus(ticket.status)
+        ? total + calculateTicketShareCents(order, index)
+        : total,
+    0,
+  );
 
   return {
-    refundableAmount: tickets.reduce(
-      (total, ticket, index) =>
-        isValidTicketStatus(ticket.status)
-          ? total + calculateTicketShareCents(order, index)
-          : total,
-      0,
+    refundableAmount: Math.min(
+      validTicketShares,
+      Math.max(0, order.amountCents - (financial?.refundedAmountCents ?? 0)),
     ),
     validTicketCount,
     totalTicketCount,

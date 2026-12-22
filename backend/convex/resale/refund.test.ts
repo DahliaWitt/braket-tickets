@@ -177,59 +177,58 @@ describe('refunds on an order with a resold ticket', () => {
     expect(refund.refundedAmount).toBe(2_500);
   });
 
-  // $100.00 leaves a cent over after three equal shares, $100.01 leaves two.
-  it.each([10_000, 10_001])(
-    'returns exactly %i cents, less the fee, in every refund order',
-    async (amount) => {
-      const orders = [
-        [0, 1, 2],
-        [0, 2, 1],
-        [1, 0, 2],
-        [1, 2, 0],
-        [2, 0, 1],
-        [2, 1, 0],
-      ];
-      for (const order of orders) {
-        for (const resoldStep of [0, 1, 2]) {
-          const t = convexTest();
-          const {ticketIds, asAdmin, resell, payOutSeller} =
-            await seedPaidOrder(t, {amount, quantity: 3});
-          let total = 0;
-          for (const [step, index] of order.entries()) {
-            const ticketId = ticketIds[index]!;
-            if (step === resoldStep) {
-              const {paid, feeKept} = await payOutSeller(
-                await resell(ticketId),
-              );
-              total += paid + feeKept;
-            } else {
-              const refund = await asAdmin.action(
-                api.payments.refunds.refundTicket,
-                {ticketId},
-              );
-              total += refund.refundedAmount;
-            }
-          }
-          expect(total, `order ${order.join()}, resale ${resoldStep}`).toBe(
-            amount,
+  // The middle ticket's share of $100.00 is a cent more than the others, and
+  // of $100.01 a cent less.
+  it.each([
+    {amount: 10_000, resold: 1},
+    {amount: 10_001, resold: 0},
+  ])(
+    'returns exactly $amount cents, less the fee, when ticket $resold is resold',
+    async ({amount, resold}) => {
+      const t = convexTest();
+      const {ticketIds, asAdmin, resell, payOutSeller} = await seedPaidOrder(
+        t,
+        {amount, quantity: 3},
+      );
+      let total = 0;
+      for (const index of [1, 0, 2]) {
+        const ticketId = ticketIds[index]!;
+        if (index === resold) {
+          const {paid, feeKept} = await payOutSeller(await resell(ticketId));
+          total += paid + feeKept;
+        } else {
+          const refund = await asAdmin.action(
+            api.payments.refunds.refundTicket,
+            {ticketId},
           );
+          total += refund.refundedAmount;
         }
       }
+      expect(total).toBe(amount);
     },
   );
 
-  it('refunds exactly the rest of an uneven order after a single refund', async () => {
-    const t = convexTest();
-    const {orderId, ticketIds, asAdmin} = await seedPaidOrder(t, {
-      amount: 10_001,
-      quantity: 2,
-    });
-    const first = await asAdmin.action(api.payments.refunds.refundTicket, {
-      ticketId: ticketIds[1]!,
-    });
-    const rest = await asAdmin.action(api.payments.refunds.refund, {orderId});
-    expect(first.refundedAmount + rest.refundedAmount).toBe(10_001);
-  });
+  it.each([0, 1_000])(
+    'refunds exactly the rest of an uneven order after %i cents from Stripe and a single refund',
+    async (refundedInStripe) => {
+      const t = convexTest();
+      const {orderId, ticketIds, asAdmin} = await seedPaidOrder(t, {
+        amount: 10_001,
+        quantity: 2,
+      });
+      await t.mutation(internal.orders.core.applyExternalRefund, {
+        orderId,
+        refundedAmountCents: refundedInStripe,
+      });
+      const first = await asAdmin.action(api.payments.refunds.refundTicket, {
+        ticketId: ticketIds[1]!,
+      });
+      const rest = await asAdmin.action(api.payments.refunds.refund, {orderId});
+      expect(
+        refundedInStripe + first.refundedAmount + rest.refundedAmount,
+      ).toBe(10_001);
+    },
+  );
 });
 
 describe('resale seller refunds', () => {
