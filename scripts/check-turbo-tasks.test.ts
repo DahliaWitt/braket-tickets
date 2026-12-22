@@ -3,7 +3,7 @@
 import {execFileSync} from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import {describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it} from 'vitest';
 import {
   BACKEND_TEST_TASK,
   BUILD_CI_TASK,
@@ -128,29 +128,35 @@ describe('Turborepo task wiring', () => {
     expect(undeclared).toEqual([]);
   });
 
-  it('hashes sandbox_contract.test.ts in backend#test:stripe-contracts and excludes audit/markdown in frontend#test:e2e:full', () => {
-    const turboBin = path.join(REPO_ROOT, 'node_modules', '.bin', 'turbo');
-    const raw = execFileSync(
-      turboBin,
-      ['run', STRIPE_CONTRACTS_TASK, E2E_TASK, '--dry=json'],
-      {cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024},
-    );
-    const parsed = JSON.parse(raw.slice(raw.indexOf('{'))) as {
-      tasks: {taskId: string; inputs: Record<string, string>}[];
-    };
+  describe('resolved task input contracts', () => {
+    let tasksById: Map<string, Record<string, string>>;
 
-    const stripeTask = parsed.tasks.find(
-      (t) => t.taskId === STRIPE_CONTRACTS_TASK,
-    );
-    expect(stripeTask?.inputs).toHaveProperty(
-      'convex/stripe/sandbox_contract.test.ts',
-    );
+    beforeAll(() => {
+      const turboBin = path.join(REPO_ROOT, 'node_modules', '.bin', 'turbo');
+      const raw = execFileSync(
+        turboBin,
+        ['run', STRIPE_CONTRACTS_TASK, E2E_TASK, '--dry=json'],
+        {cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024},
+      );
+      const parsed = JSON.parse(raw.slice(raw.indexOf('{'))) as {
+        tasks: {taskId: string; inputs: Record<string, string>}[];
+      };
+      tasksById = new Map(parsed.tasks.map((t) => [t.taskId, t.inputs]));
+    });
 
-    const e2eTask = parsed.tasks.find((t) => t.taskId === E2E_TASK);
-    expect(e2eTask?.inputs).not.toHaveProperty('e2e/audit/audit.e2e-spec.ts');
-    expect(e2eTask?.inputs).not.toHaveProperty('e2e/AGENTS.md');
-    expect(e2eTask?.inputs).toHaveProperty(
-      'e2e/payments/purchase-flow.e2e-spec.ts',
-    );
+    it('hashes convex/stripe/sandbox_contract.test.ts in backend#test:stripe-contracts', () => {
+      expect(tasksById.get(STRIPE_CONTRACTS_TASK)).toHaveProperty(
+        'convex/stripe/sandbox_contract.test.ts',
+      );
+    });
+
+    it('excludes audit specs and markdown while hashing standard specs in frontend#test:e2e:full', () => {
+      const e2eInputs = tasksById.get(E2E_TASK);
+      expect(e2eInputs).not.toHaveProperty('e2e/audit/audit.e2e-spec.ts');
+      expect(e2eInputs).not.toHaveProperty('e2e/AGENTS.md');
+      expect(e2eInputs).toHaveProperty(
+        'e2e/payments/purchase-flow.e2e-spec.ts',
+      );
+    });
   });
 });

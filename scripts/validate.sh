@@ -100,8 +100,42 @@ TEST_TASKS=('frontend#test' 'backend#test' '//#test:eslint-rules' '//#test:root'
 GUARD_TASKS=('frontend#check:realtime' 'backend#check:logging')
 BUILD_TASKS=('frontend#build')
 
+# Fast (~25ms) guard so misspelled `validate.sh run <task>` arguments fail
+# instead of exiting 0 as a Turborepo no-op.
+validate_turbo_tasks() {
+  node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const dirs = [".", "frontend", "backend", "shared", "scripts"];
+    const byPkg = new Map();
+    const allScripts = new Set();
+    for (const dir of dirs) {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+      const scripts = new Set(Object.keys(pkg.scripts ?? {}));
+      byPkg.set(dir === "." ? "//" : pkg.name, scripts);
+      for (const s of scripts) allScripts.add(s);
+    }
+    const missing = [];
+    for (const taskId of process.argv.slice(1)) {
+      const idx = taskId.indexOf("#");
+      if (idx > 0) {
+        const pkg = taskId.slice(0, idx);
+        const task = taskId.slice(idx + 1);
+        if (!byPkg.get(pkg)?.has(task)) missing.push(taskId);
+      } else if (!allScripts.has(taskId)) {
+        missing.push(taskId);
+      }
+    }
+    if (missing.length > 0) {
+      console.error("Missing package.json script for Turborepo task(s): " + missing.join(", "));
+      process.exit(1);
+    }
+  ' "$@"
+}
+
 # Usage: run_turbo <task>...
 run_turbo() {
+  validate_turbo_tasks "$@" || return 1
   local quoted=()
   local task
   for task in "$@"; do
