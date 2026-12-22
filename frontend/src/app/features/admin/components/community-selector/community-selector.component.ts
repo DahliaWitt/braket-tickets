@@ -89,12 +89,18 @@ interface CommunityOption {
           }
         </select>
         @if (showDefaultPreference()) {
+          <!-- Disabled here means "already the default", so keep it readable. -->
           <button
             type="button"
             z-button
             zType="secondary"
             data-testid="set-default-community"
-            class="shrink-0 px-3 py-1.5 font-mono text-2xs tracking-widest uppercase"
+            [class]="[
+              'shrink-0 px-3 py-1.5 font-mono text-2xs tracking-widest uppercase',
+              isSelectedDefault()
+                ? 'border-secondary bg-secondary text-secondary-foreground dark:bg-secondary'
+                : '',
+            ]"
             [disabled]="isSelectedDefault() || isSavingDefault()"
             [attr.aria-pressed]="isSelectedDefault()"
             [attr.aria-label]="
