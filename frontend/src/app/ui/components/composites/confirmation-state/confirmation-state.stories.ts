@@ -155,8 +155,7 @@ export const SocialSigninSuccess: Story = {
     template: `
       <app-confirmation-state
         icon="check"
-        title="You are in"
-        description="Your session is ready. Head inside."
+        title="You're signed in"
         variant="success"
       >
         <button
@@ -164,7 +163,7 @@ export const SocialSigninSuccess: Story = {
           type="button"
           class="w-full font-display uppercase tracking-wider bg-foreground text-background hover:bg-foreground/90"
         >
-          Head Inside
+          Continue
         </button>
       </app-confirmation-state>
     `,

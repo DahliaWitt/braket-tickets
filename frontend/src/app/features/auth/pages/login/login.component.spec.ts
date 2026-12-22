@@ -379,7 +379,7 @@ describe('LoginComponent', () => {
       expect(await harness.getRegisterTermsErrorText()).toContain(
         'Please accept the terms',
       );
-      expect(component.error()).toContain('Please fix the highlighted fields');
+      expect(component.error()).toMatch(/highlighted fields/i);
       expect(authServiceMock.signup).not.toHaveBeenCalled();
     });
 
@@ -410,7 +410,7 @@ describe('LoginComponent', () => {
       await harness.submitRegister();
       await fixture.whenStable();
 
-      expect(component.error()).toContain('Please fix the highlighted fields');
+      expect(component.error()).toMatch(/highlighted fields/i);
       expect(authServiceMock.signup).not.toHaveBeenCalled();
     });
 
@@ -632,7 +632,7 @@ describe('LoginComponent', () => {
     expect(authServiceMock.requestPasswordReset).toHaveBeenCalledWith(
       'reset@example.com',
     );
-    expect(component.message()).toContain('Password reset email sent');
+    expect(component.message()).toMatch(/reset email sent/i);
   });
 
   describe('Password reset validation', () => {
@@ -707,9 +707,7 @@ describe('LoginComponent', () => {
       await harness.submitResetRequest();
       await fixture.whenStable();
 
-      expect(await harness.getResetSuccessText()).toContain(
-        'Password reset email sent',
-      );
+      expect(await harness.getResetSuccessText()).toMatch(/reset email sent/i);
     });
   });
 

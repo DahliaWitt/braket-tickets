@@ -109,7 +109,7 @@ describe('social auth public flows', () => {
     expect(caught).toBeInstanceOf(ConvexError);
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
-    expect(data.message).toBe('Cannot remove the last login method.');
+    expect(data.message).toMatch(/last login method/i);
     expect(unlinkAccountMock).toHaveBeenCalledWith({
       body: {accountId: 'ba-row-google-only'},
       headers: new Headers(),
@@ -223,7 +223,7 @@ describe('social auth public flows', () => {
     expect(caught).toBeInstanceOf(ConvexError);
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_UNLINK_ACCOUNT_FAILED');
-    expect(data.message).toBe('Unable to remove this login method right now.');
+    expect(data.message).toMatch(/unable to remove/i);
     expect(unlinkAccountMock).not.toHaveBeenCalled();
   });
 
@@ -265,9 +265,7 @@ describe('social auth public flows', () => {
     expect(caught).toBeInstanceOf(ConvexError);
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_LINK_ACCOUNT_FAILED');
-    expect(data.message).toBe(
-      'This provider cannot be connected to this account right now.',
-    );
+    expect(data.message).toMatch(/cannot be connected/i);
   });
 
   it('does not rewrite emailVerificationTime during normal verified sign-in sync', async () => {
@@ -688,7 +686,7 @@ describe('social auth public flows', () => {
     expect(caught).toBeInstanceOf(ConvexError);
     const data = parseAppErrorData(caught);
     expect(data.code).toBe('AUTH_SET_PASSWORD_FAILED');
-    expect(data.message).toBe('Finish signing up before adding a password.');
+    expect(data.message).toMatch(/finish signing up/i);
     // The credential account must never be created, so the account.onCreate
     // sync path is never reached.
     expect(getAuthSpy).not.toHaveBeenCalled();

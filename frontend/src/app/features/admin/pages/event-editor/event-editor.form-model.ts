@@ -17,12 +17,14 @@ import {
   listTicketTierErrors,
   validateTicketTierPricing,
   type EventTicketTier,
+  type TicketTierErrorCode,
   type TicketTierId,
   type TicketTierInput,
   type TicketTierPricing,
   type TicketTierTemplate,
   type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
+import {estimateOrganizerTakeCents} from '@shared/pricing/fees';
 
 /**
  * Pure form-model helpers for the event editor: the string-based form shape,
@@ -441,8 +443,22 @@ export function ticketTierDraftsEqual(
 /** The price input a pricing problem belongs to. */
 export type TicketTierPriceField = 'price' | 'min' | 'default' | 'max';
 
+/** The shared tier rules, plus amounts the text inputs could not be read as. */
+export type TicketTierDraftErrorCode =
+  | TicketTierErrorCode
+  | `${TicketTierPriceField}_${'blank' | 'negative' | 'unreadable'}`;
+
+/** A shared validation error, or one from parsing a draft's text inputs. */
+export interface TicketTierDraftError extends Omit<
+  TicketTierValidationError,
+  'code'
+> {
+  code: TicketTierDraftErrorCode;
+}
+
 export interface TicketTierPricingProblem {
   field: TicketTierPriceField;
+  code: TicketTierDraftErrorCode;
   message: string;
   /** A required amount is blank, rather than filled in wrong. */
   incomplete: boolean;
@@ -456,10 +472,19 @@ function parseTierAmount(
   const parsed = parseStrictUsdCents(value);
   if (parsed.valid) return {cents: parsed.cents};
   if (parsed.reason === 'blank') {
-    return {field, message: blankMessage, incomplete: true};
+    return {
+      field,
+      code: `${field}_blank`,
+      message: blankMessage,
+      incomplete: true,
+    };
   }
   return {
     field,
+    code:
+      parsed.reason === 'negative'
+        ? `${field}_negative`
+        : `${field}_unreadable`,
     message:
       invalidUsdAmountError(value)?.message ?? INVALID_USD_AMOUNT_MESSAGE,
     incomplete: false,
@@ -527,9 +552,9 @@ function checkTicketTierPricing(
 ): TicketTierPricing | TicketTierPricingProblem {
   const pricing = parseTicketTierPricing(draft);
   if ('message' in pricing) return pricing;
-  const message = validateTicketTierPricing(pricing);
-  return message
-    ? {field: sharedPricingProblemField(pricing), message, incomplete: false}
+  const error = validateTicketTierPricing(pricing);
+  return error
+    ? {field: sharedPricingProblemField(pricing), ...error, incomplete: false}
     : pricing;
 }
 
@@ -573,8 +598,8 @@ const TIER_ERROR_FIELD_ORDER: Record<
 > = {tiers: 0, name: 1, pricing: 2, limit: 3, description: 4, details: 5};
 
 function isEarlierTierError(
-  a: TicketTierValidationError,
-  b: TicketTierValidationError,
+  a: TicketTierDraftError,
+  b: TicketTierDraftError,
 ): boolean {
   const indexA = a.index ?? -1;
   const indexB = b.index ?? -1;
@@ -587,9 +612,9 @@ export type TicketTierDraftsResult =
   | {
       valid: false;
       /** The earliest problem, where a blocked save sends the organizer. */
-      error: TicketTierValidationError;
+      error: TicketTierDraftError;
       /** The list-level problem, then the first problem of each tier. */
-      errors: TicketTierValidationError[];
+      errors: TicketTierDraftError[];
     };
 
 /**
@@ -602,16 +627,26 @@ export type TicketTierDraftsResult =
 export function resolveTicketTierDrafts(
   drafts: readonly TicketTierDraft[],
 ): TicketTierDraftsResult {
-  const parseErrors: TicketTierValidationError[] = [];
+  const parseErrors: TicketTierDraftError[] = [];
 
   const tiers = drafts.map((draft, index): TicketTierInput => {
     const pricing = parseTicketTierPricing(draft);
     const limit = parseTicketTierLimit(draft.limit);
     if ('message' in pricing) {
-      parseErrors.push({index, field: 'pricing', message: pricing.message});
+      parseErrors.push({
+        index,
+        field: 'pricing',
+        code: pricing.code,
+        message: pricing.message,
+      });
     }
     if ('message' in limit) {
-      parseErrors.push({index, field: 'limit', message: limit.message});
+      parseErrors.push({
+        index,
+        field: 'limit',
+        code: 'limit_invalid',
+        message: limit.message,
+      });
     }
     const description = draft.showDescription ? draft.description.trim() : '';
     const details = draft.details.trim();
@@ -634,7 +669,7 @@ export function resolveTicketTierDrafts(
   });
 
   // Earliest problem per tier (`null` key = the list), from both sources.
-  const earliest = new Map<number | null, TicketTierValidationError>();
+  const earliest = new Map<number | null, TicketTierDraftError>();
   for (const error of [...listTicketTierErrors(tiers), ...parseErrors]) {
     const current = earliest.get(error.index);
     if (!current || isEarlierTierError(error, current)) {
@@ -704,6 +739,26 @@ export function describeTicketTierDraftPricing(
       ? ''
       : `, starts at ${formatTierAmount(pricing.defaultCents)}`;
   return {complete: true, buyersPay: `${rowPrice}${startsAt}`, rowPrice};
+}
+
+/**
+ * What the organizer keeps from a one-ticket order at this draft's price:
+ * "$4.45", "$56.76 or more", "$18.72 to $94.80". Null while the price is not
+ * valid, and for a tier that is always free.
+ */
+export function describeTicketTierDraftTake(
+  draft: TicketTierDraft,
+  organizer: {isPlatformOrganizer: boolean},
+): string | null {
+  const pricing = checkTicketTierPricing(draft);
+  if ('message' in pricing) return null;
+  if (pricing.kind === 'fixed' && pricing.priceCents === 0) return null;
+  const take = (cents: number) =>
+    USD_WITH_CENTS.format(estimateOrganizerTakeCents(cents, organizer) / 100);
+  if (pricing.kind === 'fixed') return take(pricing.priceCents);
+  return pricing.maxCents === undefined
+    ? `${take(pricing.minCents)} or more`
+    : `${take(pricing.minCents)} to ${take(pricing.maxCents)}`;
 }
 
 /** Per-tier inputs for {@link ticketTierCapacityWarnings}. */

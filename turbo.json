@@ -2,7 +2,7 @@
   "$schema": "./node_modules/turbo/schema.json",
   "ui": "stream",
   "remoteCache": {"signature": true},
-  "globalDependencies": ["tsconfig.base.json"],
+  "globalDependencies": ["tsconfig.base.json", ".nvmrc"],
   "globalEnv": ["CI"],
   "globalPassThroughEnv": [
     "DOPPLER_INJECTED",

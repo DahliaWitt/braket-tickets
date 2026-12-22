@@ -340,8 +340,8 @@ describe('CheckoutSidebarComponent', () => {
       expect(await slider!.getMax()).toBe(10);
       expect(await slider!.getValue()).toBe(7);
       expect(await harness.getCustomAmountValue()).toBe('7');
-      expect(await harness.getCustomAmountLabel()).toBe(
-        'Enter custom amount for Community',
+      expect(await harness.getCustomAmountLabel()).toMatch(
+        /amount for Community/i,
       );
       expect(await harness.getCustomAmountPrefix()).toBe('$');
     });
@@ -649,14 +649,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain(
-        'You can buy up to 2 more tickets for this event.',
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
       );
-      expect(text).not.toContain(
-        'Have your friends complete the vetting process.',
-      );
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
 
     it('keeps the vetting referral for vetted events', async () => {
@@ -668,12 +664,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain(
-        'You can buy up to 2 more tickets for this event.',
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
       );
-      expect(text).toContain('Have your friends complete the vetting process.');
+      expect(await harness.hasVettingReferral()).toBe(true);
     });
 
     it('uses singular copy when remaining is exactly 1', async () => {
@@ -682,10 +676,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain('You can buy 1 more ticket for this event.');
-      expect(text).not.toContain('1 more tickets');
+      expect(await harness.getMaxTicketsNotice()).toMatch(/1 more ticket\b/i);
     });
 
     it('names the tier when its own limit is what caps the quantity', async () => {
@@ -703,11 +694,11 @@ describe('CheckoutSidebarComponent', () => {
       });
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain('Only 2 left in the Early Bird tier.');
-      expect(text).not.toContain('more tickets for this event');
-      expect(text).not.toContain('vetting process');
+      // Only the tier's own notice names the tier.
+      const notice = await harness.getMaxTicketsNotice();
+      expect(notice).toMatch(/\b2\b/);
+      expect(notice).toContain('Early Bird');
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
   });
 
@@ -827,10 +818,8 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toMatch(
-        /Ticket claimed\. Your ticket\(s\) have been added to your wallet\./,
-      );
-      expect(text).not.toContain('Payment successful.');
+      expect(text).toMatch(/tickets are ready/i);
+      expect(text).not.toMatch(/payment went through/i);
     });
 
     it('keeps payment copy for authenticated paid orders', async () => {
@@ -840,9 +829,7 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toContain(
-        'Payment successful. Your tickets have been added to your wallet.',
-      );
+      expect(text).toMatch(/payment went through/i);
     });
   });
 

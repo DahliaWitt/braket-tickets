@@ -5,6 +5,7 @@ import {
   LEGACY_TICKET_TIER_IDS,
   LEGACY_TICKET_TIER_NAMES,
   MAX_TICKET_PRICE_CENTS,
+  MIN_STRIPE_CHARGE_CENTS,
   REGULAR_TIER_DESCRIPTION,
   SUPPORTER_TIER_DESCRIPTION,
   SUPPORTER_TIER_DETAILS,
@@ -40,7 +41,8 @@ type LegacyPricingFields = Omit<EventTicketTierSource, 'ticketTiers'>;
  * cent over) and at least the supporter default. The old checkout started the
  * buyer at the default, or at $1 above regular when the default was unset or
  * not above it. Both rules carry over so a legacy event accepts the same
- * amounts it did before.
+ * amounts it did before, except paid amounts under Stripe's minimum charge:
+ * those rise to it, since one ticket could not be paid for below it.
  */
 const LEGACY_SUPPORTER_MIN_ABOVE_REGULAR_CENTS = 1;
 const LEGACY_SUPPORTER_START_ABOVE_REGULAR_CENTS = 100;
@@ -48,6 +50,23 @@ const LEGACY_SUPPORTER_START_ABOVE_REGULAR_CENTS = 100;
 function sanitizeLegacyCents(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return 0;
   return Math.min(MAX_TICKET_PRICE_CENTS, Math.max(0, Math.round(value)));
+}
+
+/** Raises paid amounts to Stripe's minimum charge. $0 stays free. */
+function raiseToMinCharge(
+  pricing: EventTicketTier['pricing'],
+): EventTicketTier['pricing'] {
+  const raise = (cents: number) =>
+    cents === 0 ? 0 : Math.max(MIN_STRIPE_CHARGE_CENTS, cents);
+  if (pricing.kind === 'fixed') {
+    return {kind: 'fixed', priceCents: raise(pricing.priceCents)};
+  }
+  const minCents = raise(pricing.minCents);
+  if (pricing.maxCents === undefined) return {...pricing, minCents};
+  const maxCents = raise(pricing.maxCents);
+  return maxCents > minCents
+    ? {...pricing, minCents, maxCents}
+    : {kind: 'fixed', priceCents: minCents};
 }
 
 function deriveLegacySupporterPricing(
@@ -149,7 +168,11 @@ export function deriveLegacyTicketTiers(
     });
   }
 
-  return tiers;
+  // Last, so the rules above compare the amounts the event was saved with.
+  return tiers.map((tier) => ({
+    ...tier,
+    pricing: raiseToMinCharge(tier.pricing),
+  }));
 }
 
 /**

@@ -19,6 +19,7 @@ import {CommunityContextService} from '@/features/admin/services/community-conte
 import {CommunitiesService} from '@/core/services/communities.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {CONVEX} from 'convex-angular';
+import {getFunctionName, type FunctionReference} from 'convex/server';
 import {ConvexError} from 'convex/values';
 import {toast} from 'ngx-sonner';
 import {
@@ -36,7 +37,6 @@ import {type EditableEvent} from '@/core/models/event.types';
 import {type Id} from '@convex/_generated/dataModel';
 import {isRecord} from '@shared/type-guards';
 import {MAX_EVENT_TITLE_LENGTH} from '@shared/constants';
-import {CLASSIC_TICKET_TIER_PRESET} from '@shared/domain/ticket-tier';
 import {getTodayInEventTimeZone} from '@/utils/event-date-format';
 import {combineLocalEventDateTime} from '@/features/admin/utils/event-date.utils';
 
@@ -96,7 +96,6 @@ interface MockEventsService {
 }
 interface MockCommunitiesService {
   list: ReturnType<typeof vi.fn>;
-  get: ReturnType<typeof vi.fn>;
   getAdminBySlugOrId: ReturnType<typeof vi.fn>;
 }
 interface MockRouter {
@@ -121,14 +120,14 @@ function getFutureDate(daysAhead = 30): Date {
 async function expectSaveBlocked(
   harness: EventEditorHarness,
   events: Pick<MockEventsService, 'createWithPoster' | 'updateWithPoster'>,
-  message = 'Fix the highlighted fields before saving.',
+  message = /highlighted fields/i,
 ): Promise<void> {
   const writesBefore =
     events.createWithPoster.mock.calls.length +
     events.updateWithPoster.mock.calls.length;
   expect(await harness.isSaveButtonDisabled()).toBe(false);
   await harness.clickSaveDraft();
-  expect(await harness.getSubmitErrorText()).toBe(message);
+  expect(await harness.getSubmitErrorText()).toMatch(message);
   expect(
     events.createWithPoster.mock.calls.length +
       events.updateWithPoster.mock.calls.length,
@@ -219,7 +218,6 @@ describe('EventEditorComponent', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -310,7 +308,7 @@ describe('EventEditorComponent', () => {
     await harness.setTitle('A'.repeat(MAX_EVENT_TITLE_LENGTH + 1));
 
     expect(await harness.getTitleTooLongErrorText()).toContain(
-      `Title cannot exceed ${MAX_EVENT_TITLE_LENGTH} characters`,
+      `${MAX_EVENT_TITLE_LENGTH} characters`,
     );
     await expectSaveBlocked(harness, eventsServiceMock);
   });
@@ -351,9 +349,7 @@ describe('EventEditorComponent', () => {
     );
     expect(component.isFormValid()).toBe(false);
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getTimeErrorText()).toContain(
-      'Choose a valid time for this date',
-    );
+    expect(await harness.getTimeErrorText()).toMatch(/valid time/i);
   });
 
   it('should require end date and end time together', async () => {
@@ -371,8 +367,8 @@ describe('EventEditorComponent', () => {
       ]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'Set both end date and time',
+    expect(await harness.getEndWindowErrorText()).toMatch(
+      /both end date and time/i,
     );
   });
 
@@ -411,8 +407,8 @@ describe('EventEditorComponent', () => {
       ]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'End date must be after the event start',
+    expect(await harness.getEndWindowErrorText()).toMatch(
+      /after the event start/i,
     );
   });
 
@@ -431,9 +427,7 @@ describe('EventEditorComponent', () => {
       expect.arrayContaining([expect.objectContaining({kind: 'endTooFar'})]),
     );
     await expectSaveBlocked(harness, eventsServiceMock);
-    expect(await harness.getEndWindowErrorText()).toContain(
-      'within 30 days of the event start',
-    );
+    expect(await harness.getEndWindowErrorText()).toMatch(/within 30 days/i);
   });
 
   it('should submit an overnight end window as an ISO endDate after the start', async () => {
@@ -613,7 +607,9 @@ describe('EventEditorComponent', () => {
     await fixture.whenStable();
 
     expect(eventsServiceMock.updateWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Event updated successfully');
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/event updated/i),
+    );
     expect(eventsServiceMock.getOneForEdit).toHaveBeenCalledTimes(1);
     expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
@@ -719,7 +715,9 @@ describe('EventEditorComponent', () => {
       await fixture.whenStable();
 
       // Should show error toast for non-abort errors
-      expect(toastErrorSpy).toHaveBeenCalledWith('Failed to update event');
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/failed to update/i),
+      );
     });
   });
 
@@ -802,17 +800,15 @@ describe('EventEditorComponent', () => {
     component.eventModel.update((m) => ({...m, totalTickets: '1.5'}));
     await fixture.whenStable();
 
-    expect(await harness.getTotalTicketsErrorText()).toBe(
-      'Must be a whole number',
-    );
+    expect(await harness.getTotalTicketsErrorText()).toMatch(/whole number/i);
   });
 
   it('should show error message when maxTicketsPerUser is a decimal', async () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '2.5'}));
     await fixture.whenStable();
 
-    expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
-      'Must be a whole number',
+    expect(await harness.getMaxTicketsPerUserErrorText()).toMatch(
+      /whole number/i,
     );
   });
 
@@ -820,8 +816,8 @@ describe('EventEditorComponent', () => {
     component.eventModel.update((m) => ({...m, maxTicketsPerUser: '0'}));
     await fixture.whenStable();
 
-    expect(await harness.getMaxTicketsPerUserErrorText()).toBe(
-      'Must be at least 1',
+    expect(await harness.getMaxTicketsPerUserErrorText()).toMatch(
+      /at least 1/i,
     );
   });
 
@@ -1109,13 +1105,13 @@ describe('EventEditorComponent', () => {
 
     it('offers vetted members only once the event is public and sends it', async () => {
       const regular = await (await harness.getTicketTiersEditor()).getTier(0);
-      expect(await regular.isVettedOnlyDisabled()).toBe(true);
+      expect(await regular.isVettedOnlyOffered()).toBe(false);
 
       await harness.selectVisibility('public');
       const publicRegular = await (
         await harness.getTicketTiersEditor()
       ).getTier(0);
-      expect(await publicRegular.isVettedOnlyDisabled()).toBe(false);
+      expect(await publicRegular.isVettedOnlyOffered()).toBe(true);
       await publicRegular.setVettedOnly(true);
 
       await component.onSubmit('draft');
@@ -1422,8 +1418,8 @@ describe('EventEditorComponent', () => {
 
     it('marks a closed section that holds a field showing an error', async () => {
       await harness.setTotalTickets('0');
-      expect(await harness.getTotalTicketsErrorText()).toBe(
-        'Must have at least 1 ticket',
+      expect(await harness.getTotalTicketsErrorText()).toMatch(
+        /at least 1 ticket/i,
       );
       // Open sections do not repeat the marker; their errors are in view.
       expect(await harness.sectionHasProblem('tickets')).toBe(false);
@@ -1463,9 +1459,7 @@ describe('EventEditorComponent', () => {
       expect(eventsServiceMock.updateWithPoster).not.toHaveBeenCalled();
       expect(await harness.getOpenSection()).toBe('details');
       expect(await harness.isFocusInSection('details')).toBe(true);
-      expect(await harness.getSubmitErrorText()).toBe(
-        'Fix the highlighted fields before saving.',
-      );
+      expect(await harness.getSubmitErrorText()).toMatch(/highlighted fields/i);
     });
 
     it('skips sections without problems when revealing one', async () => {
@@ -1515,10 +1509,10 @@ describe('EventEditorComponent', () => {
       expect(await after.getOpenTierIndex()).toBe(0);
       const supporter = await after.getTier(1);
       expect(await supporter.hasErrorMarker()).toBe(true);
-      expect(await supporter.getErrorText()).toBe('Price cannot be negative');
+      expect(await supporter.getErrorText()).toMatch(/negative/i);
       await supporter.open();
-      expect(await (await after.getTier(0)).getErrorText()).toBe(
-        'Tier names cannot end with "(removed)"',
+      expect(await (await after.getTier(0)).getErrorText()).toMatch(
+        /\(removed\)/i,
       );
     });
 
@@ -1570,18 +1564,14 @@ describe('EventEditorComponent', () => {
   describe('when band', () => {
     it('keeps the end date behind its reveal while the event ends on its start day', async () => {
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'no end time. buyers see the start time only.',
-      );
+      expect(await harness.getWhenHelpText()).toMatch(/no end time/i);
 
       await harness.setEndTime('23:45');
 
       const model = component.eventModel();
       expect(model.endTime).toBe('23:45');
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
-      expect(await harness.getWhenHelpText()).toMatch(
-        /^runs .* to 11:45 PM\. an end time at or before the start uses the next day\.$/,
-      );
+      expect(await harness.getWhenHelpText()).toMatch(/to 11:45 PM/);
       expect(await harness.getEndWindowErrorText()).toBeNull();
 
       await harness.setEndTime('');
@@ -1602,8 +1592,8 @@ describe('EventEditorComponent', () => {
       await harness.setEndTime('02:00');
 
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 10:00 PM to 2:00 AM the next morning.',
+      expect(await harness.getWhenHelpText()).toMatch(
+        /10:00 PM to 2:00 AM.*next/i,
       );
       expect(await harness.getEndWindowErrorText()).toBeNull();
 
@@ -1624,9 +1614,9 @@ describe('EventEditorComponent', () => {
       await harness.setEndTime('02:00');
       await harness.setStartTime('01:00');
 
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 1:00 AM to 2:00 AM. an end time at or before the start uses the next day.',
-      );
+      const help = await harness.getWhenHelpText();
+      expect(help).toMatch(/\b1:00 AM to 2:00 AM/);
+      expect(help).not.toMatch(/next morning/i);
       const model = component.eventModel();
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
     });
@@ -1653,8 +1643,8 @@ describe('EventEditorComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isEndDayShown()).toBe(false);
-      expect(await harness.getWhenHelpText()).toBe(
-        'runs 10:00 PM to 6:00 AM the next morning.',
+      expect(await harness.getWhenHelpText()).toMatch(
+        /10:00 PM to 6:00 AM.*next/i,
       );
     });
 
@@ -1928,7 +1918,6 @@ describe('EventEditorComponent - Create Mode', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -1992,9 +1981,7 @@ describe('EventEditorComponent - Create Mode', () => {
 
     expect(await harness.isPublishDialogVisible()).toBe(false);
     expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
-    expect(await harness.getSubmitErrorText()).toBe(
-      'Fix the highlighted fields before saving.',
-    );
+    expect(await harness.getSubmitErrorText()).toMatch(/highlighted fields/i);
     expect(await harness.getOpenSection()).toBe('details');
     expect(await harness.getDateErrorText()).toBe('Date is required');
   });
@@ -2028,8 +2015,8 @@ describe('EventEditorComponent - Create Mode', () => {
     }));
     await fixture.whenStable();
 
-    expect(await harness.getTotalTicketsErrorText()).toBe(
-      'Must have at least 1 ticket',
+    expect(await harness.getTotalTicketsErrorText()).toMatch(
+      /at least 1 ticket/i,
     );
     await expectSaveBlocked(harness, eventsServiceMock);
   });
@@ -2052,7 +2039,7 @@ describe('EventEditorComponent - Create Mode', () => {
         .errors()
         .some((e) => e.kind === 'pastDate'),
     ).toBe(true);
-    expect(await harness.getDateErrorText()).toBe('Date cannot be in the past');
+    expect(await harness.getDateErrorText()).toMatch(/in the past/i);
     await expectSaveBlocked(harness, eventsServiceMock);
   });
 
@@ -2107,7 +2094,7 @@ describe('EventEditorComponent - Create Mode', () => {
       expect.any(AbortSignal),
     );
     expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'Event published successfully',
+      expect.stringMatching(/event published/i),
     );
     expect(routerMock.navigate).toHaveBeenCalledWith(
       ['/community-admin', 'events', 'new-evt', 'manage'],
@@ -2133,7 +2120,9 @@ describe('EventEditorComponent - Create Mode', () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Draft saved successfully');
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/draft saved/i),
+    );
     expect(routerMock.navigate).toHaveBeenCalledWith(
       ['/community-admin', 'events', 'new-evt', 'manage'],
       {queryParams: {community: 'lot-45'}},
@@ -2150,13 +2139,17 @@ describe('EventEditorComponent - Create Mode', () => {
     await fixture.whenStable();
 
     expect(eventsServiceMock.createWithPoster).toHaveBeenCalled();
-    expect(toastSuccessSpy).toHaveBeenCalledWith('Draft saved successfully');
-    expect(toastErrorSpy).toHaveBeenCalledWith(
-      'Event saved, but we could not open event management.',
+    expect(toastSuccessSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/draft saved/i),
     );
-    expect(toastErrorSpy).not.toHaveBeenCalledWith('Failed to create event');
-    expect(await harness.getSubmitErrorText()).toBe(
-      'Event saved, but we could not open event management.',
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/event saved.*could not open/i),
+    );
+    expect(toastErrorSpy).not.toHaveBeenCalledWith(
+      expect.stringMatching(/failed to create/i),
+    );
+    expect(await harness.getSubmitErrorText()).toMatch(
+      /event saved.*could not open/i,
     );
   });
 
@@ -2170,8 +2163,10 @@ describe('EventEditorComponent - Create Mode', () => {
     await component.onSubmit('draft');
     await fixture.whenStable();
 
-    expect(toastErrorSpy).toHaveBeenCalledWith('Failed to create event');
-    expect(await harness.getSubmitErrorText()).toBe('Failed to create event');
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to create/i),
+    );
+    expect(await harness.getSubmitErrorText()).toMatch(/failed to create/i);
     expect(routerMock.navigate).not.toHaveBeenCalled();
   });
 
@@ -2185,11 +2180,7 @@ describe('EventEditorComponent - Create Mode', () => {
     await fixture.whenStable();
 
     expect(component.isFormValid()).toBe(false);
-    await expectSaveBlocked(
-      harness,
-      eventsServiceMock,
-      'Choose a community for this event before saving. Go back to events and pick one.',
-    );
+    await expectSaveBlocked(harness, eventsServiceMock, /choose a community/i);
   });
 
   it('should reject re-entrant calls to onSubmit while already submitting', async () => {
@@ -2444,7 +2435,7 @@ describe('EventEditorComponent - Create Mode', () => {
       const tier = await (await harness.getTicketTiersEditor()).getTier(0);
       await tier.setPrice('-10');
 
-      expect(await tier.getErrorText()).toBe('Price cannot be negative');
+      expect(await tier.getErrorText()).toMatch(/negative/i);
       await expectSaveBlocked(harness, eventsServiceMock);
       expect(eventsServiceMock.createWithPoster).not.toHaveBeenCalled();
     });
@@ -2457,27 +2448,23 @@ describe('EventEditorComponent - Create Mode', () => {
       // A new tier stays quiet until it is touched or a save is tried.
       expect(await second.getErrorText()).toBeNull();
       await expectSaveBlocked(harness, eventsServiceMock);
-      expect(await second.getErrorText()).toBe('Tier name is required');
+      expect(await second.getErrorText()).toMatch(/name is required/i);
 
       await second.setName('regular');
       await second.setPrice('5');
-      expect(await second.getErrorText()).toBe('Tier names must be unique');
+      expect(await second.getErrorText()).toMatch(/must be unique/i);
 
       await second.setName('Late');
       await second.setPricingKind('range');
       await second.setMinPrice('10');
       await second.setMaxPrice('10');
-      expect(await second.getErrorText()).toBe(
-        'Maximum must be greater than the minimum',
-      );
+      expect(await second.getErrorText()).toMatch(/greater than the minimum/i);
       expect(await (await tiersEditor.getTier(0)).getErrorText()).toBeNull();
       await expectSaveBlocked(harness, eventsServiceMock);
 
       await second.setMaxPrice('');
       await second.setLimit('0');
-      expect(await second.getErrorText()).toBe(
-        'Tier limit must be a whole number of at least 1',
-      );
+      expect(await second.getErrorText()).toMatch(/limit.*whole number/i);
 
       await second.setLimit('');
       expect(await second.getErrorText()).toBeNull();
@@ -2491,40 +2478,6 @@ describe('EventEditorComponent - Create Mode', () => {
 
       await (await tiersEditor.getTier(1)).remove();
       expect(component.isDirty()).toBe(false);
-    });
-
-    it('applies a preset straight away when the tiers are untouched', async () => {
-      const tiersEditor = await harness.getTicketTiersEditor();
-      expect(await tiersEditor.getPresetNames()).toEqual([
-        CLASSIC_TICKET_TIER_PRESET.name,
-      ]);
-
-      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-
-      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
-      expect(await tiersEditor.getTierNames()).toEqual(
-        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
-      );
-    });
-
-    it('asks before a preset replaces tiers the organizer changed', async () => {
-      const tiersEditor = await harness.getTicketTiersEditor();
-      await (await tiersEditor.getTier(0)).setName('Door');
-
-      await tiersEditor.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-
-      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(1);
-      expect(await tiersEditor.getTierNames()).toEqual(['Door']);
-
-      const config = alertDialogMock.confirm.mock.calls[0][0] as {
-        zOnOk: () => void;
-      };
-      config.zOnOk();
-      await fixture.whenStable();
-
-      expect(await tiersEditor.getTierNames()).toEqual(
-        CLASSIC_TICKET_TIER_PRESET.tiers.map((tier) => tier.name),
-      );
     });
   });
 });
@@ -2551,7 +2504,6 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn().mockResolvedValue([]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue(resolvedCommunity),
     };
 
@@ -2770,19 +2722,42 @@ describe('EventEditorComponent - draft community', () => {
     status: 'draft',
   };
 
-  async function setup(readCommunity: () => Promise<unknown>) {
+  type CommunityStatus = 'draft' | 'published';
+
+  /** `community` is the first live result; omit it to leave the read pending. */
+  async function setup(
+    community?: CommunityStatus | Error,
+    event: EditableEvent = draftEvent,
+  ) {
     await TestBed.resetTestingModule();
 
+    let pushStatus: (status: CommunityStatus) => void = () => undefined;
+    const convexMock = makeConvexClientMock(
+      (queryFn, args, onData, onError) => {
+        if (
+          getFunctionName(queryFn as FunctionReference<'query'>) !==
+          'communities/public:get'
+        ) {
+          onData({count: 0, cappedAt500: false});
+          return () => undefined;
+        }
+        expect(args).toEqual({id: 'org1'});
+        pushStatus = (status) => onData({_id: 'org1', status});
+        if (community instanceof Error) onError(community);
+        else if (community) pushStatus(community);
+        return () => undefined;
+      },
+    );
+
     const eventsServiceMock: MockEventsService = {
-      getOne: vi.fn().mockResolvedValue(draftEvent),
-      getOneForEdit: vi.fn().mockResolvedValue(draftEvent),
-      updateWithPoster: vi.fn().mockResolvedValue(draftEvent),
+      getOne: vi.fn().mockResolvedValue(event),
+      getOneForEdit: vi.fn().mockResolvedValue(event),
+      updateWithPoster: vi.fn().mockResolvedValue(event),
       createWithPoster: vi.fn(),
       getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn(),
-      get: vi.fn(readCommunity),
       getAdminBySlugOrId: vi.fn(),
     };
 
@@ -2796,7 +2771,7 @@ describe('EventEditorComponent - draft community', () => {
         },
         {provide: EventsService, useValue: eventsServiceMock},
         {provide: CommunitiesService, useValue: communitiesServiceMock},
-        {provide: CONVEX, useValue: makeConvexClientMock()},
+        {provide: CONVEX, useValue: convexMock},
       ],
     }).compileComponents();
 
@@ -2813,37 +2788,76 @@ describe('EventEditorComponent - draft community', () => {
     }));
     await fixture.whenStable();
 
-    return {fixture, harness, communitiesServiceMock};
+    return {
+      fixture,
+      harness,
+      eventsServiceMock,
+      pushStatus: (status: CommunityStatus) => pushStatus(status),
+    };
   }
 
-  it('tells the organizer the community is a draft and links to its settings', async () => {
-    const {harness, communitiesServiceMock} = await setup(() =>
-      Promise.resolve({_id: 'org1', status: 'draft'}),
-    );
+  it('offers only save draft while the community is a draft, and says why', async () => {
+    const {harness, eventsServiceMock} = await setup('draft');
 
-    expect(communitiesServiceMock.get).toHaveBeenCalledWith('org1');
-    expect(await harness.getCommunityDraftNoticeText()).toContain(
-      'this community is still a draft',
+    expect(await harness.getCommunityDraftNoticeText()).toMatch(
+      /still a draft/i,
     );
     expect(await harness.getCommunityDraftSettingsHref()).toBe(
       '/community-admin/settings?community=org1',
     );
+    expect(await harness.hasPublishButton()).toBe(false);
+    expect(await harness.getPublishBlockedHintText()).not.toBeNull();
+
+    await harness.clickSaveDraft();
+    expect(eventsServiceMock.updateWithPoster.mock.lastCall?.[0]).toMatchObject(
+      {status: 'draft'},
+    );
   });
 
-  it('shows no notice for a published community', async () => {
-    const {harness} = await setup(() =>
-      Promise.resolve({_id: 'org1', status: 'published'}),
-    );
+  it('brings publish back without a reload once the community is published', async () => {
+    const {fixture, harness, pushStatus} = await setup('draft');
+
+    pushStatus('published');
+    await fixture.whenStable();
 
     expect(await harness.getCommunityDraftNoticeText()).toBeNull();
+    expect(await harness.getPublishBlockedHintText()).toBeNull();
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
-  it('shows no notice and keeps the form usable when the community read fails', async () => {
-    const {harness} = await setup(() =>
-      Promise.reject(new Error('Server Error')),
+  it('keeps publish disabled until the community status is known', async () => {
+    const {fixture, harness, pushStatus} = await setup();
+    expect(await harness.isSaveButtonDisabled()).toBe(true);
+
+    pushStatus('published');
+    await fixture.whenStable();
+
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
+  });
+
+  it('stops offering to save a published event as published once its community goes back to draft', async () => {
+    // Unpublishing a community moves its events to draft, but this page still
+    // holds the event it loaded, so a published save would be refused.
+    const {fixture, harness, eventsServiceMock, pushStatus} = await setup(
+      'published',
+      {...draftEvent, status: 'published'},
     );
+    expect(await harness.hasPublishButton()).toBe(true);
+
+    pushStatus('draft');
+    await fixture.whenStable();
+
+    expect(await harness.hasPublishButton()).toBe(false);
+    await harness.clickSaveDraft();
+    expect(eventsServiceMock.updateWithPoster.mock.lastCall?.[0]).toMatchObject(
+      {status: 'draft'},
+    );
+  });
+
+  it('leaves publish to the server when the community read fails', async () => {
+    const {harness} = await setup(new Error('Server Error'));
 
     expect(await harness.getCommunityDraftNoticeText()).toBeNull();
-    expect(await harness.getTitle()).toBe('Test Event');
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 });

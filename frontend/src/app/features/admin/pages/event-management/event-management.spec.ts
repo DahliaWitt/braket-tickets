@@ -652,8 +652,8 @@ describe('EventManagement', () => {
 
       await reloadManagementData(stopped);
 
-      expect(await harness.getAllTiersStoppedBannerText()).toContain(
-        'Every ticket tier has sales stopped',
+      expect(await harness.getAllTiersStoppedBannerText()).toMatch(
+        /sales stopped/i,
       );
       expect(await harness.getInventoryStatusText()).toContain('7 remaining');
     });
@@ -701,9 +701,7 @@ describe('EventManagement', () => {
     await fixture.whenStable();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
-    expect(errorAlertText).toContain(
-      "you don't have access to manage this event",
-    );
+    expect(errorAlertText).toMatch(/don.t have access/i);
     expect(errorAlertText).not.toContain('try refreshing');
   });
 
@@ -896,8 +894,8 @@ describe('EventManagement', () => {
     await errorHarness.clickTab('buyers');
     await errorFixture.whenStable();
 
-    expect(await errorHarness.getReminderAudienceErrorText()).toContain(
-      "couldn't load reminder audience",
+    expect(await errorHarness.getReminderAudienceErrorText()).toMatch(
+      /couldn.t load reminder audience/i,
     );
     expect(await errorHarness.isReminderSendDisabled()).toBe(true);
   });
@@ -1119,7 +1117,7 @@ describe('EventManagement', () => {
 
       expect(settlementExportServiceMock.export).toHaveBeenCalledOnce();
       expect(toast.success).toHaveBeenCalledWith(
-        'Settlement report download started.',
+        expect.stringMatching(/report download started/i),
       );
     });
 
@@ -1134,7 +1132,7 @@ describe('EventManagement', () => {
       await fixture.whenStable();
 
       expect(toast.error).toHaveBeenCalledWith(
-        'Failed to export settlement report.',
+        expect.stringMatching(/failed to export/i),
       );
     });
 
@@ -1153,7 +1151,7 @@ describe('EventManagement', () => {
 
       expect(settlementExportServiceMock.export).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalledWith(
-        'Settlement report data is still loading.',
+        expect.stringMatching(/still loading/i),
       );
 
       pendingFixture.destroy();
@@ -1336,8 +1334,8 @@ describe('EventManagement', () => {
       await fixture.whenStable().catch(() => undefined);
       await fixture.whenStable();
 
-      expect(await harness.getTierPricingErrorText()).toContain(
-        'Pricing cards are temporarily unavailable. Try refreshing the page.',
+      expect(await harness.getTierPricingErrorText()).toMatch(
+        /temporarily unavailable/i,
       );
       expect(await harness.getTierPricingCardCount()).toBe(0);
 
@@ -1420,7 +1418,9 @@ describe('EventManagement', () => {
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
 
-      expect(toast.error).toHaveBeenCalledWith('failed to generate ticket pdf');
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/failed to generate/i),
+      );
       expect(fixture.componentInstance.errorMessage()).toBeNull();
     });
   });

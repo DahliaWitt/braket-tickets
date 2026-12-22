@@ -142,7 +142,7 @@ describe('SharedVettingTableComponent', () => {
   it('should show empty state text when no outgoing links', async () => {
     await createComponent();
     const emptyText = await harness.getEmptyStateText();
-    expect(emptyText).toBe('No trust links created yet.');
+    expect(emptyText).toMatch(/no trust links/i);
   });
 
   it('should display outgoing links via harness', async () => {

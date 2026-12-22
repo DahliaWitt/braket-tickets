@@ -398,6 +398,35 @@ export const seedEventWithMismatchedInventory = testingMutation({
 });
 
 /**
+ * Stores a fixed price on one tier without the save rules, for tiers saved
+ * before a rule existed, such as one priced under Stripe's minimum charge.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const overrideTierPrice = testingMutation({
+  args: {
+    eventId: v.id('events'),
+    tierId: v.string(),
+    priceCents: v.number(),
+  },
+  returns: v.null(),
+  handler: async ({db}, {eventId, tierId, priceCents}) => {
+    const event = await db.get('events', eventId);
+    if (!event?.ticketTiers?.some((tier) => tier.id === tierId)) {
+      throwInvalidInput('Tier not found on event', {field: 'tierId'});
+    }
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Intentionally stores a price that current save rules refuse
+    await db.patch('events', eventId, {
+      ticketTiers: event.ticketTiers.map((tier) =>
+        tier.id === tierId
+          ? {...tier, pricing: {kind: 'fixed' as const, priceCents}}
+          : tier,
+      ),
+    });
+    return null;
+  },
+});
+
+/**
  * Overwrites an event's inventory counters, including the per-tier split.
  * Simulates counter drift for the backfill tests; no production mutation sets
  * these directly.

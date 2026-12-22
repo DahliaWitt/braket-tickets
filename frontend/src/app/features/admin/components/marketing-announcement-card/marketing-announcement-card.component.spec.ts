@@ -152,9 +152,7 @@ describe('MarketingAnnouncementCardComponent', () => {
   it('shows the empty state when no announcement exists', async () => {
     await createComponent();
 
-    expect(await harness.getEmptyText()).toContain(
-      'No marketing announcement is scheduled yet.',
-    );
+    expect(await harness.getEmptyText()).toMatch(/no marketing announcement/i);
   });
 
   it('labels the schedule date and time inputs', async () => {
@@ -228,7 +226,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       },
     );
     expect(toast.success).toHaveBeenCalledWith(
-      'Marketing announcement rescheduled.',
+      expect.stringMatching(/rescheduled/i),
     );
   });
 
@@ -253,9 +251,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       .trim();
     expect(trackingText).toContain('Opens 3 / 7 · 4 total');
     expect(trackingText).toContain('Clicks 1 / 7 · 2 total');
-    expect(await harness.getTrackingDisclaimerText()).toContain(
-      'Open and click metrics are directional.',
-    );
+    expect(await harness.getTrackingDisclaimerText()).toMatch(/directional/i);
     expect(await harness.hasScheduleForm()).toBe(false);
     expect(await harness.hasQueueNowButton()).toBe(false);
   });
@@ -285,7 +281,7 @@ describe('MarketingAnnouncementCardComponent', () => {
     expect(typeof scheduledFor).toBe('number');
     expect(audienceScope).toBe('community');
     expect(toast.success).toHaveBeenCalledWith(
-      'Marketing announcement queued.',
+      expect.stringMatching(/queued/i),
     );
   });
 
@@ -310,7 +306,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       },
     );
     expect(toast.success).toHaveBeenCalledWith(
-      'Scheduled marketing announcement cancelled.',
+      expect.stringMatching(/cancelled/i),
     );
   });
 

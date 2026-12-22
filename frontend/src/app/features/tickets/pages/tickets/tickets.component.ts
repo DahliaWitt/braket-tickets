@@ -550,7 +550,7 @@ interface TicketResaleInfo {
                 <div class="md:col-span-2">
                   <app-empty-state
                     title="no tickets yet"
-                    description="your next night out isn't on the books yet. go find one."
+                    description="tickets you buy will show up here."
                   >
                     <z-button
                       routerLink="/"

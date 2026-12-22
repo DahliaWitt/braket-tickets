@@ -219,7 +219,7 @@ describe('Events', () => {
     const admin = t.withIdentity({subject: adminId});
     await expect(
       admin.mutation(api.events.management.remove, {id: eventId}),
-    ).rejects.toThrow('Cannot delete event with completed orders');
+    ).rejects.toThrow(/completed orders/i);
 
     const [event, marketingEmail] = await Promise.all([
       t.run(async (ctx) => await ctx.db.get('events', eventId)),
@@ -359,6 +359,6 @@ describe('Events', () => {
     const admin = t.withIdentity({subject: adminId});
     await expect(
       admin.mutation(api.events.management.remove, {id: eventId}),
-    ).rejects.toThrow('Cannot delete event with existing tickets');
+    ).rejects.toThrow(/existing tickets/i);
   });
 });

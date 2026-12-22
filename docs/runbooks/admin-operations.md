@@ -46,6 +46,7 @@ These are the current check-in failure messages:
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
 - `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
+- `Wrong event. This <ticket|guest pass> is for <event title>. Do NOT allow entry.`
 
 `Ticket not found` and `Guest ticket not found` are returned uniformly when
 either the record truly does not exist, the caller lacks scan authority for

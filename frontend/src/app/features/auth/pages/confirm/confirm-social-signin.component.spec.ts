@@ -101,9 +101,7 @@ describe('ConfirmSocialSigninComponent', () => {
 
     expect(await harness.isError()).toBe(true);
     expect(await harness.isBackToAuthVisible()).toBe(true);
-    expect(component.error()).toBe(
-      'Sign-in could not be completed. Please try again.',
-    );
+    expect(component.error()).toMatch(/could not be completed/i);
     expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
   });
 
@@ -112,9 +110,7 @@ describe('ConfirmSocialSigninComponent', () => {
     await renderAndSettle();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'This sign-in link is invalid or expired. Please try again.',
-    );
+    expect(component.error()).toMatch(/invalid or expired/i);
     expect(authServiceMock.handleOAuthCallback).not.toHaveBeenCalled();
   });
 

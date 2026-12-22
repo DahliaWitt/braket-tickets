@@ -294,10 +294,38 @@ export function getTicketTierAmountError(
   return null;
 }
 
+/** Which pricing rule failed, prefixed with the amount that broke it. */
+export type TicketTierPricingErrorCode =
+  | `${'price' | 'min' | 'max' | 'default'}_${'invalid' | 'below_min_charge' | 'above_cap'}`
+  | 'max_not_above_min'
+  | 'default_below_min'
+  | 'default_above_max';
+
+/** Which tier rule failed. Branch on this, never on the message. */
+export type TicketTierErrorCode =
+  | 'no_tiers'
+  | 'too_many_tiers'
+  | 'duplicate_id'
+  | 'name_required'
+  | 'name_invisible_characters'
+  | 'name_too_long'
+  | 'name_reserved_suffix'
+  | 'duplicate_name'
+  | 'description_too_long'
+  | 'details_too_long'
+  | 'limit_invalid'
+  | TicketTierPricingErrorCode;
+
+export interface TicketTierPricingError {
+  code: TicketTierPricingErrorCode;
+  message: string;
+}
+
 export interface TicketTierValidationError {
   /** Index of the offending tier, or `null` for a list-level problem. */
   index: number | null;
   field: 'tiers' | 'name' | 'description' | 'details' | 'pricing' | 'limit';
+  code: TicketTierErrorCode;
   message: string;
 }
 
@@ -307,52 +335,104 @@ function isNonNegativeInteger(value: number): boolean {
 
 const MAX_TICKET_PRICE_LABEL = `$${(MAX_TICKET_PRICE_CENTS / 100).toLocaleString('en-US')}`;
 
+const MIN_PAID_PRICE_LABEL = `$0 or at least $${(MIN_STRIPE_CHARGE_CENTS / 100).toFixed(2)}`;
+
+/** More than free, but less than a card can be charged for one ticket. */
+function isBelowMinCharge(cents: number): boolean {
+  return cents > 0 && cents < MIN_STRIPE_CHARGE_CENTS;
+}
+
 /** First problem with one tier's pricing, or `null`. */
 export function validateTicketTierPricing(
   pricing: TicketTierPricing,
-): string | null {
+): TicketTierPricingError | null {
   if (pricing.kind === 'fixed') {
     if (!isNonNegativeInteger(pricing.priceCents)) {
-      return 'Price must be zero or more';
+      return {code: 'price_invalid', message: 'Price must be zero or more'};
+    }
+    if (isBelowMinCharge(pricing.priceCents)) {
+      return {
+        code: 'price_below_min_charge',
+        message: `Price must be ${MIN_PAID_PRICE_LABEL}`,
+      };
     }
     return pricing.priceCents > MAX_TICKET_PRICE_CENTS
-      ? `Price must be ${MAX_TICKET_PRICE_LABEL} or less`
+      ? {
+          code: 'price_above_cap',
+          message: `Price must be ${MAX_TICKET_PRICE_LABEL} or less`,
+        }
       : null;
   }
   if (!isNonNegativeInteger(pricing.minCents)) {
-    return 'Minimum must be zero or more';
+    return {code: 'min_invalid', message: 'Minimum must be zero or more'};
+  }
+  if (isBelowMinCharge(pricing.minCents)) {
+    return {
+      code: 'min_below_min_charge',
+      message: `Minimum must be ${MIN_PAID_PRICE_LABEL}`,
+    };
   }
   if (pricing.minCents > MAX_TICKET_PRICE_CENTS) {
-    return `Minimum must be ${MAX_TICKET_PRICE_LABEL} or less`;
+    return {
+      code: 'min_above_cap',
+      message: `Minimum must be ${MAX_TICKET_PRICE_LABEL} or less`,
+    };
   }
   if (pricing.maxCents !== undefined) {
     if (!isNonNegativeInteger(pricing.maxCents)) {
-      return 'Maximum must be zero or more';
+      return {code: 'max_invalid', message: 'Maximum must be zero or more'};
     }
     if (pricing.maxCents > MAX_TICKET_PRICE_CENTS) {
-      return `Maximum must be ${MAX_TICKET_PRICE_LABEL} or less`;
+      return {
+        code: 'max_above_cap',
+        message: `Maximum must be ${MAX_TICKET_PRICE_LABEL} or less`,
+      };
     }
     if (pricing.maxCents <= pricing.minCents) {
-      return 'Maximum must be greater than the minimum';
+      return {
+        code: 'max_not_above_min',
+        message: 'Maximum must be greater than the minimum',
+      };
+    }
+    if (isBelowMinCharge(pricing.maxCents)) {
+      return {
+        code: 'max_below_min_charge',
+        message: `Maximum must be at least $${(MIN_STRIPE_CHARGE_CENTS / 100).toFixed(2)}`,
+      };
     }
   }
   if (pricing.defaultCents === undefined) {
     return null;
   }
   if (!isNonNegativeInteger(pricing.defaultCents)) {
-    return 'Default must be zero or more';
+    return {code: 'default_invalid', message: 'Default must be zero or more'};
   }
   if (pricing.defaultCents < pricing.minCents) {
-    return 'Default must be at least the minimum';
+    return {
+      code: 'default_below_min',
+      message: 'Default must be at least the minimum',
+    };
+  }
+  if (isBelowMinCharge(pricing.defaultCents)) {
+    return {
+      code: 'default_below_min_charge',
+      message: `Default must be ${MIN_PAID_PRICE_LABEL}`,
+    };
   }
   if (pricing.defaultCents > MAX_TICKET_PRICE_CENTS) {
-    return `Default must be ${MAX_TICKET_PRICE_LABEL} or less`;
+    return {
+      code: 'default_above_cap',
+      message: `Default must be ${MAX_TICKET_PRICE_LABEL} or less`,
+    };
   }
   if (
     pricing.maxCents !== undefined &&
     pricing.defaultCents > pricing.maxCents
   ) {
-    return 'Default must be at most the maximum';
+    return {
+      code: 'default_above_max',
+      message: 'Default must be at most the maximum',
+    };
   }
   return null;
 }
@@ -391,18 +471,29 @@ function validateTicketTier(
 ): TicketTierValidationError | null {
   if (tier.id !== undefined) {
     if (seenIds.has(tier.id)) {
-      return {index, field: 'tiers', message: 'Tier IDs must be unique'};
+      return {
+        index,
+        field: 'tiers',
+        code: 'duplicate_id',
+        message: 'Tier IDs must be unique',
+      };
     }
     seenIds.add(tier.id);
   }
   const name = tier.name.trim();
   if (name.length === 0) {
-    return {index, field: 'name', message: 'Tier name is required'};
+    return {
+      index,
+      field: 'name',
+      code: 'name_required',
+      message: 'Tier name is required',
+    };
   }
   if (INVISIBLE_CONTROL_OR_FORMAT_RE.test(name)) {
     return {
       index,
       field: 'name',
+      code: 'name_invisible_characters',
       message: 'Tier name contains unsupported invisible characters',
     };
   }
@@ -410,6 +501,7 @@ function validateTicketTier(
     return {
       index,
       field: 'name',
+      code: 'name_too_long',
       message: `Tier name must be ${MAX_TICKET_TIER_NAME_LENGTH} characters or fewer`,
     };
   }
@@ -418,11 +510,17 @@ function validateTicketTier(
     return {
       index,
       field: 'name',
+      code: 'name_reserved_suffix',
       message: `Tier names cannot end with "${REMOVED_TIER_SUFFIX}"`,
     };
   }
   if (seenNames.has(nameKey)) {
-    return {index, field: 'name', message: 'Tier names must be unique'};
+    return {
+      index,
+      field: 'name',
+      code: 'duplicate_name',
+      message: 'Tier names must be unique',
+    };
   }
   seenNames.add(nameKey);
 
@@ -433,6 +531,7 @@ function validateTicketTier(
     return {
       index,
       field: 'description',
+      code: 'description_too_long',
       message: `Tier subtext must be ${MAX_TICKET_TIER_DESCRIPTION_LENGTH} characters or fewer`,
     };
   }
@@ -444,13 +543,14 @@ function validateTicketTier(
     return {
       index,
       field: 'details',
+      code: 'details_too_long',
       message: `Tier details must be ${MAX_TICKET_TIER_DETAILS_LENGTH} characters or fewer`,
     };
   }
 
   const pricingError = validateTicketTierPricing(tier.pricing);
   if (pricingError) {
-    return {index, field: 'pricing', message: pricingError};
+    return {index, field: 'pricing', ...pricingError};
   }
 
   if (
@@ -460,6 +560,7 @@ function validateTicketTier(
     return {
       index,
       field: 'limit',
+      code: 'limit_invalid',
       message: 'Tier limit must be a whole number of at least 1',
     };
   }
@@ -479,12 +580,14 @@ export function listTicketTierErrors(
     errors.push({
       index: null,
       field: 'tiers',
+      code: 'no_tiers',
       message: 'Add at least one ticket tier',
     });
   } else if (tiers.length > MAX_TICKET_TIERS_PER_EVENT) {
     errors.push({
       index: null,
       field: 'tiers',
+      code: 'too_many_tiers',
       message: `An event can have at most ${MAX_TICKET_TIERS_PER_EVENT} ticket tiers`,
     });
   }

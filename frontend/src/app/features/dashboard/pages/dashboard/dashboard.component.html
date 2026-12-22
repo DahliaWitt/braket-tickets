@@ -663,7 +663,10 @@
         </section>
       } @else {
         <!-- No events empty state -->
-        <div class="fade-in fade-in-delay-2 py-12 text-center">
+        <div
+          data-testid="dashboard-events-empty"
+          class="fade-in fade-in-delay-2 py-12 text-center"
+        >
           <p class="font-mono text-sm text-muted-foreground">
             nothing on the calendar yet — keep an eye out
           </p>

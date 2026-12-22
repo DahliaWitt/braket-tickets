@@ -60,10 +60,16 @@ export const buttonVariants = cva(
           'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none dark:bg-primary/90 dark:hover:bg-primary/85',
       },
       {
-        zType: 'default',
+        zType: ['default', 'destructive', 'secondary', 'success'],
         zDisabled: true,
         class:
-          'cursor-not-allowed border border-border bg-muted text-muted-foreground shadow-none',
+          'cursor-not-allowed border border-border bg-muted text-muted-foreground shadow-none dark:bg-muted',
+      },
+      {
+        // Callers often recolor these types, so fade them instead of setting colors.
+        zType: ['outline', 'ghost', 'link'],
+        zDisabled: true,
+        class: 'opacity-50',
       },
       {
         zType: 'default',

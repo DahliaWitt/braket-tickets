@@ -12,7 +12,8 @@
  *   pnpm test:e2e -- e2e/auth.e2e-spec.ts # run a specific file
  *
  * E2E_GREP selects the reduced PR tier. E2E_SHARD splits full CI runs.
- * turbo.json hashes both so each selection replays only its own results.
+ * turbo.json hashes both so a partial run never replays as a full run (filtered
+ * CI runs may still replay a cached full-suite pass via run-e2e/action.yml).
  */
 
 import {spawnSync} from 'child_process';

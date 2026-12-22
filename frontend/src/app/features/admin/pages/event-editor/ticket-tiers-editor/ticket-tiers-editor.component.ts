@@ -33,7 +33,6 @@ import {
   TICKET_TIER_PRESETS,
   type TicketTierId,
   type TicketTierPreset,
-  type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
   createBlankTicketTierDraft,
@@ -46,6 +45,7 @@ import {
   UNTITLED_TICKET_TIER_NAME,
   vettedOnlyTierShare,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTierFormComponent,
@@ -55,14 +55,11 @@ import {
 /** Sold count and removability per saved tier id, from `getForEdit`. */
 export type TicketTierStatsById = EditableEvent['ticketTierStats'];
 
-/** Quick-pick names offered for a tier with a blank name. */
-export const TICKET_TIER_NAME_SUGGESTIONS: readonly string[] = [
-  'Early bird',
-  'General',
-  'Door',
-  'Supporter',
-  'Community',
-];
+/**
+ * Offers "[ create from preset ]". Off while there is only one built-in preset
+ * to pick; turn it on once there are more, such as per-community presets.
+ */
+const TICKET_TIER_PRESETS_ENABLED = false;
 
 /** Shown in place of "delete tier" on the only tier. */
 export const LAST_TIER_DELETE_REASON =
@@ -89,7 +86,7 @@ interface TierRow {
   soldOut: boolean;
   canDelete: boolean;
   deleteBlockedReason: string | null;
-  error: TicketTierValidationError | null;
+  error: TicketTierDraftError | null;
   /** Whether the collapsed row may mark `error` yet. */
   errorShown: boolean;
   touched: ReadonlySet<TicketTierFormField>;
@@ -137,15 +134,19 @@ export class EventTicketTiersEditorComponent {
    * Validation problems from the parent's shared-rule check: at most one
    * without an index (the list) and one per tier.
    */
-  readonly errors = input<readonly TicketTierValidationError[]>([]);
+  readonly errors = input<readonly TicketTierDraftError[]>([]);
   /** Whether the list differs from what was loaded, so a preset would discard work. */
   readonly hasUnsavedChanges = input(false);
   /** Presets offered to the organizer. Built-ins today; per-community presets later. */
-  readonly presets = input<readonly TicketTierPreset[]>(TICKET_TIER_PRESETS);
+  readonly presets = input<readonly TicketTierPreset[]>(
+    TICKET_TIER_PRESETS_ENABLED ? TICKET_TIER_PRESETS : [],
+  );
   /** The event's total tickets field, for non-blocking tier limit warnings. */
   readonly totalTickets = input<string | number | null>(null);
   /** The event's visibility as picked in the editor, saved or not. */
   readonly eventVisibility = input<EventVisibility>(EVENT_VISIBILITY.PRIVATE);
+  /** Platform-owned events pay no platform fee. */
+  readonly isPlatformOrganizer = input(false);
   /** The page tried to save, so every tier error shows. */
   readonly saveAttempted = input(false);
 
@@ -262,9 +263,7 @@ export class EventTicketTiersEditorComponent {
       const touched = touchedByKey.get(tier.key) ?? NO_FIELDS_TOUCHED;
       const rowError = errorByIndex.get(index) ?? null;
       const duplicateInteracted =
-        rowError !== null &&
-        rowError.field === 'name' &&
-        rowError.message === 'Tier names must be unique' &&
+        rowError?.code === 'duplicate_name' &&
         interactedNameKeys.has(getTicketTierNameKey(tier.name));
       const revealErrors =
         saveAttempted || visited.has(tier.key) || duplicateInteracted;
@@ -275,7 +274,7 @@ export class EventTicketTiersEditorComponent {
         summary:
           tier.showDescription && tier.description.trim() !== ''
             ? tier.description.trim()
-            : 'no subtext',
+            : '',
         price: pricing.complete
           ? pricing.rowPrice
           : pricing.incomplete
@@ -444,18 +443,6 @@ export class EventTicketTiersEditorComponent {
       next.set(key, new Set(byKey.get(key)).add(field));
       return next;
     });
-  }
-
-  /** Names offered to `key`'s tier: the fixed list minus names other tiers use. */
-  protected nameSuggestions(key: string): string[] {
-    const used = new Set(
-      this.tiers()
-        .filter((tier) => tier.key !== key)
-        .map((tier) => getTicketTierNameKey(tier.name)),
-    );
-    return TICKET_TIER_NAME_SUGGESTIONS.filter(
-      (name) => !used.has(getTicketTierNameKey(name)),
-    );
   }
 
   protected replaceTier(next: TicketTierDraft): void {
