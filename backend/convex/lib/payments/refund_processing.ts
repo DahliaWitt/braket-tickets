@@ -113,6 +113,8 @@ export async function executeStoredProcessorRefund(
     orderId: Id<'ticket_orders'>;
     amountCents: number;
     reason: string;
+    /** Set when the refund is for one ticket. */
+    ticketId?: Id<'tickets'>;
     loggerScope?: string;
     failureLogLabel?: string;
     failureMessage?: string;
@@ -141,6 +143,7 @@ export async function executeStoredProcessorRefund(
       amountCents: args.amountCents,
       reason: args.reason,
       idempotencyKey: args.stripeIdempotencyKey,
+      ...(args.ticketId ? {ticketId: args.ticketId} : {}),
       ...(connectInfo.connectedAccountId
         ? {connectedAccountId: connectInfo.connectedAccountId}
         : {}),

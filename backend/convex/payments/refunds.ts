@@ -14,10 +14,7 @@ import {
   assertValidListingTransition,
   buildCancellationPatch,
 } from '../lib/resale_listing_transitions';
-import {
-  generateStripeIdempotencyKey,
-  TICKET_REFUND_OPERATION,
-} from '../lib/payments/refunds';
+import {generateStripeIdempotencyKey} from '../lib/payments/refunds';
 import {
   refundableAmountValidator,
   refundResultValidator,
@@ -94,6 +91,9 @@ async function executeAndApplyOrderRefund(
       amountCents: args.refundAmountCents,
       reason: args.stripeReason,
       stripeIdempotencyKey: args.stripeIdempotencyKey,
+      ...(args.ticketIdsToRefund.length === 1
+        ? {ticketId: args.ticketIdsToRefund[0]}
+        : {}),
     });
   }
 
@@ -557,7 +557,7 @@ export const refundTicket = action({
       stripeReason: 'Admin refund single ticket',
       stripeIdempotencyKey: generateStripeIdempotencyKey(
         orderId,
-        TICKET_REFUND_OPERATION,
+        'refund-ticket',
         args.ticketId,
       ),
     });

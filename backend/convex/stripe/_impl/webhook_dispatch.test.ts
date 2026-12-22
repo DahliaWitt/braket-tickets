@@ -4,10 +4,6 @@ import Stripe from 'stripe';
 import {dispatchStripeEvent} from './webhook_dispatch';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {logger} from '../../lib/logger';
-import {
-  generateStripeIdempotencyKey,
-  TICKET_REFUND_OPERATION,
-} from '../../lib/payments/refunds';
 import {api, internal} from '../../_generated/api';
 import {convexTest} from '../../setup.testing';
 
@@ -529,19 +525,11 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   // Shaped like a real delivery: the charge has no `refunds` field.
   function chargeRefundedEvent(
     id: string,
-    overrides: {
-      amountRefunded?: number;
-      paymentIntentId?: string;
-      idempotencyKey?: string;
-    } = {},
+    overrides: {amountRefunded?: number; paymentIntentId?: string} = {},
   ): Stripe.Event {
     return {
       id,
       type: 'charge.refunded',
-      request: {
-        id: 'req_refunded',
-        idempotency_key: overrides.idempotencyKey ?? null,
-      },
       data: {
         object: {
           id: 'ch_refunded',
@@ -558,6 +546,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
     ...refunds: Array<{
       id: string;
       status?: Stripe.Refund['status'];
+      metadata?: Stripe.Metadata;
       balance_transaction?: null;
     }>
   ) {
@@ -566,6 +555,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       data: refunds.map((refund) => ({
         amount: 2500,
         status: 'succeeded',
+        metadata: {},
         balance_transaction: {
           amount: -2500,
           net: -2400,
@@ -642,7 +632,7 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
   });
 
   describe('against the database', () => {
-    async function setupTwoTicketOrder() {
+    async function setupOrder(quantity: number) {
       const t = convexTest();
       const userId = await t.mutation(api.testing.users.createUserDirectly, {
         name: 'Refund Buyer',
@@ -665,13 +655,13 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
         .withIdentity({subject: userId})
         .mutation(api.orders.core.open, {
           eventId,
-          quantity: 2,
+          quantity,
           tier: 'regular',
-          totalAmount: 5000,
+          totalAmount: quantity * 2500,
         });
       await t.action(internal.orders.core.settlePaidOrderFromStripe, {
         orderId,
-        stripePaymentIntentId: 'pi_two_tickets',
+        stripePaymentIntentId: 'pi_refund_order',
         stripeChargeId: 'ch_refunded',
         note: 'initial_payment',
       });
@@ -698,8 +688,8 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       return {t, ctx, orderId, loadTickets, loadRefundRows};
     }
 
-    it('records every live refund on the charge once, whichever event arrives', async () => {
-      const {ctx, loadTickets, loadRefundRows} = await setupTwoTicketOrder();
+    it('records both refunds when the first event arrives after the second refund', async () => {
+      const {ctx, loadTickets, loadRefundRows} = await setupOrder(2);
       const stripe = stripeWithRefunds(
         {id: 're_second'},
         {id: 're_failed', status: 'failed'},
@@ -708,15 +698,15 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
 
       await dispatchStripeEvent(
         ctx,
-        chargeRefundedEvent('evt_second', {
-          amountRefunded: 5000,
-          paymentIntentId: 'pi_two_tickets',
-        }),
+        chargeRefundedEvent('evt_first', {paymentIntentId: 'pi_refund_order'}),
         stripe,
       );
       await dispatchStripeEvent(
         ctx,
-        chargeRefundedEvent('evt_first', {paymentIntentId: 'pi_two_tickets'}),
+        chargeRefundedEvent('evt_second', {
+          amountRefunded: 5000,
+          paymentIntentId: 'pi_refund_order',
+        }),
         stripe,
       );
 
@@ -735,32 +725,33 @@ describe('dispatchStripeEvent — refunded charge settlement', () => {
       ]);
     });
 
-    it('cancels only the refunded ticket when the webhook beats the app', async () => {
-      const {t, ctx, orderId, loadTickets} = await setupTwoTicketOrder();
-      const ticketId = (await loadTickets())[1]!._id;
+    it('cancels one ticket per refund when the webhook beats the app', async () => {
+      const {t, ctx, orderId, loadTickets} = await setupOrder(3);
+      const ticketId = (await loadTickets())[2]!._id;
 
+      // A dashboard refund, and the app's refund of the third ticket.
       await dispatchStripeEvent(
         ctx,
         chargeRefundedEvent('evt_before_app', {
-          paymentIntentId: 'pi_two_tickets',
-          idempotencyKey: generateStripeIdempotencyKey(
-            orderId,
-            TICKET_REFUND_OPERATION,
-            ticketId,
-          ),
+          amountRefunded: 5000,
+          paymentIntentId: 'pi_refund_order',
         }),
-        stripeWithRefunds({id: 're_ticket'}),
+        stripeWithRefunds(
+          {id: 're_dashboard'},
+          {id: 're_app', metadata: {ticketId}},
+        ),
       );
-      // The app then records the refund it issued.
+      // The app then records its own refund.
       await t.mutation(internal.orders.core.applyExternalRefund, {
         orderId,
         refundedAmountCents: 2500,
         ticketIdsToRefund: [ticketId],
-        stripeRefundId: 're_ticket',
+        stripeRefundId: 're_app',
         ledgerRefundAmountCents: 2500,
       });
 
       expect((await loadTickets()).map((ticket) => ticket.status)).toEqual([
+        'refunded',
         'valid',
         'refunded',
       ]);

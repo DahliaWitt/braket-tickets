@@ -796,6 +796,7 @@ export async function processStripeRefundImpl(
     idempotencyKey: string;
     connectedAccountId?: string;
     refundApplicationFee?: boolean;
+    ticketId?: Id<'tickets'>;
   },
 ): Promise<{
   success: boolean;
@@ -822,6 +823,8 @@ export async function processStripeRefundImpl(
     expand: ['balance_transaction'],
     ...(args.reason ? {reason: 'requested_by_customer' as const} : {}),
     ...(args.refundApplicationFee ? {refund_application_fee: true} : {}),
+    // Tells the `charge.refunded` webhook which ticket to cancel.
+    ...(args.ticketId ? {metadata: {ticketId: args.ticketId}} : {}),
   };
   const requestOptions: Stripe.RequestOptions = {
     idempotencyKey: args.idempotencyKey,

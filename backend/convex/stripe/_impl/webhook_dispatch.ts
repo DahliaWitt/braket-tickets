@@ -8,10 +8,6 @@ import {logger} from '../../lib/logger';
 import {mapStripeDisputeStatus, summarizeStripeError} from '../../lib/stripe';
 import {STRIPE_WEBHOOK_IN_FLIGHT_CODE} from '../../lib/stripe_webhook_errors';
 import {throwAppError} from '../../lib/errors';
-import {
-  generateStripeIdempotencyKey,
-  TICKET_REFUND_OPERATION,
-} from '../../lib/payments/refunds';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. See node_modules/@convex-dev/eslint-plugin no-import-use-node.js (checks target, not importer).
 import {
   extractOrderIdFromCheckoutSession,
@@ -642,22 +638,29 @@ async function handleChargeRefunded(
     throw new Error('Charge refund event is missing refund details');
   }
 
-  // This event can arrive before the app records its own single-ticket refund.
-  // The app's idempotency key names the ticket. Without it,
-  // `applyExternalRefund` cancels the first valid ticket on the order, and the
-  // app then cancels the right one too.
-  const ticketKeyPrefix = `${generateStripeIdempotencyKey(order._id, TICKET_REFUND_OPERATION)}-`;
-  const idempotencyKey = event.request?.idempotency_key;
-  const ticketIdsToRefund = idempotencyKey?.startsWith(ticketKeyPrefix)
-    ? [idempotencyKey.slice(ticketKeyPrefix.length) as Id<'tickets'>]
-    : undefined;
+  // Record every refund on the charge, because the event does not say which one
+  // it is about. The total comes from the same list: `charge.amount_refunded`
+  // is a snapshot that can miss a refund recorded here, and that refund's own
+  // event would then cancel nothing.
+  const liveRefunds = refunds.data.filter(
+    (refund) => refund.status !== 'failed' && refund.status !== 'canceled',
+  );
+  const refundedAmountCents = liveRefunds.reduce(
+    (total, refund) => total + refund.amount,
+    0,
+  );
 
-  // The event does not say which refund it is about, so apply all of them. The
-  // ledger keeps one row per refund id, so repeats add nothing. Do not pass
-  // `stripeEventId`: the ledger would drop the second refund of one event.
-  for (const refund of refunds.data) {
-    if (refund.status === 'failed' || refund.status === 'canceled') continue;
-
+  // Refunds that name a ticket go first. The rest cancel the first valid
+  // tickets, up to the total, so they must see the named ones as cancelled.
+  // The app names the ticket when it refunds a single one, because this event
+  // can arrive before the app records that refund.
+  const ticketIdOf = (refund: Stripe.Refund) =>
+    refund.metadata?.['ticketId'] as Id<'tickets'> | undefined;
+  for (const refund of [
+    ...liveRefunds.filter((r) => ticketIdOf(r)),
+    ...liveRefunds.filter((r) => !ticketIdOf(r)),
+  ]) {
+    const ticketId = ticketIdOf(refund);
     const balanceTransaction = resolveExpandedBalanceTransaction(
       refund.balance_transaction,
     );
@@ -672,10 +675,9 @@ async function handleChargeRefunded(
 
     await ctx.runMutation(internal.orders.core.applyExternalRefund, {
       orderId: order._id,
-      // Cumulative total, which decides how many tickets to cancel. The ledger
-      // row uses the individual refund's amount.
-      refundedAmountCents: charge.amount_refunded,
-      ticketIdsToRefund,
+      refundedAmountCents,
+      ticketIdsToRefund: ticketId ? [ticketId] : undefined,
+      // No `stripeEventId`: the ledger would drop the second refund of an event.
       stripeRefundId: refund.id,
       ledgerRefundAmountCents: refund.amount,
       processorFeeCents: ledgerFields.processorFeeCents,

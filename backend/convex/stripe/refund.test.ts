@@ -1,6 +1,6 @@
 import {describe, expect, it, vi, beforeEach, afterEach} from 'vitest';
 import {convexTest} from '../setup.testing';
-import {internal} from '../_generated/api';
+import {api, internal} from '../_generated/api';
 
 const {stripeCtor, refundsCreateMock, refundsRetrieveMock} = vi.hoisted(() => ({
   stripeCtor: vi.fn(function StripeMock(this: unknown, _secretKey: string) {
@@ -152,6 +152,53 @@ describe('processStripeRefund', () => {
     // Direct charges: no reverse_transfer — there is no transfer to reverse.
     const [refundParams] = refundsCreateMock.mock.calls[0] ?? [];
     expect(refundParams).not.toHaveProperty('reverse_transfer');
+  });
+
+  it('names the ticket on a single-ticket refund so the webhook cancels the same one', async () => {
+    const t = convexTest();
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Refund Admin',
+      email: 'refund-metadata-admin@example.com',
+      isRootAdmin: true,
+    });
+    const asAdmin = t.withIdentity({subject: adminId});
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Refund Metadata Event',
+      price: 2500,
+      totalTickets: 10,
+      maxTicketsPerUser: 4,
+      date: '2030-12-15',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+      organizerId: await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Refund Metadata Organizer',
+        isPlatformOrganizer: true,
+      }),
+    });
+    const {orderId} = await asAdmin.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 2,
+      tier: 'regular',
+      totalAmount: 5000,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId,
+      stripePaymentIntentId: 'pi_refund_metadata',
+      stripeChargeId: 'ch_refund_metadata',
+      note: 'initial_payment',
+    });
+    const tickets = await t.query(
+      internal.tickets.public.getTicketsByOrderInternal,
+      {orderId},
+    );
+    const ticketId = tickets[1]!._id;
+
+    await asAdmin.action(api.payments.refunds.refundTicket, {ticketId});
+
+    expect(refundsCreateMock).toHaveBeenCalledTimes(1);
+    expect(refundsCreateMock.mock.calls[0]?.[0]).toMatchObject({
+      metadata: {ticketId},
+    });
   });
 
   it('omits reverse_transfer and refund_application_fee for platform-only refunds', async () => {

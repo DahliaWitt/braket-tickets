@@ -116,12 +116,6 @@ export function calculateRetainedPlatformFeeCents(
   return calculatePlatformFee(retainedGrossAmountCents, PLATFORM_FEE_PERCENT);
 }
 
-/**
- * Idempotency key operation for a single-ticket refund. The key ends with the
- * ticket id, and the `charge.refunded` webhook reads it back from there.
- */
-export const TICKET_REFUND_OPERATION = 'refund-ticket';
-
 export function generateStripeIdempotencyKey(
   subjectId: string,
   operation: string,
