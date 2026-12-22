@@ -1,17 +1,19 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class CompleteSocialSignupComponentHarness extends ComponentHarness {
   static hostSelector = 'app-complete-social-signup';
 
-  private getTermsCheckbox = this.locatorForOptional(
-    'input[type="checkbox"]',
-  );
+  private getTermsCheckbox = this.locatorForOptional('input[type="checkbox"]');
   private getFinishButton = this.locatorForOptional('button[type="button"]');
   private getInlineError = this.locatorForOptional(
     '[data-testid="social-signup-inline-error"]',
   );
-  private getErrorState = this.locatorForOptional('app-confirmation-state[variant="error"]');
-  private getBackToLoginLink = this.locatorForOptional('a[routerLink="/login"]');
+  private getErrorState = this.locatorForOptional(
+    'app-confirmation-state[variant="error"]',
+  );
+  private getBackToLoginLink = this.locatorForOptional(
+    'a[routerLink="/login"]',
+  );
 
   /** Whether the error card state is visible (session expired or submit failure). */
   async isErrorState(): Promise<boolean> {
@@ -44,19 +46,19 @@ export class CompleteSocialSignupComponentHarness extends ComponentHarness {
     }
   }
 
-  /** Whether the "Finish Setup" button is present (form state only). */
+  /** Whether the "Create account" button is present (form state only). */
   async isFinishButtonPresent(): Promise<boolean> {
     return (await this.getFinishButton()) !== null;
   }
 
-  /** Whether the "Finish Setup" button is disabled. */
+  /** Whether the "Create account" button is disabled. */
   async isFinishButtonDisabled(): Promise<boolean> {
     const btn = await this.getFinishButton();
     if (!btn) return true;
     return (await btn.getProperty<boolean>('disabled')) ?? false;
   }
 
-  /** Clicks the "Finish Setup" button. */
+  /** Clicks the "Create account" button. */
   async clickFinish(): Promise<void> {
     const btn = await this.getFinishButton();
     if (btn) {
