@@ -26,9 +26,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   private getEmptyStateEl = this.locatorForOptional(
     '[data-testid="empty-state"]',
   );
-  private getEmptyStateTextEl = this.locatorForOptional(
-    '[data-testid="empty-state-text"]',
-  );
   private getApplicationsTableEl = this.locatorForOptional(
     'app-admin-applications-table',
   );
@@ -95,13 +92,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   /** Returns true when at least one z-skeleton is present. */
   async hasSkeletons(): Promise<boolean> {
     return (await this.getSkeletonsAll()).length > 0;
-  }
-
-  /** Returns the text of the empty-state label, or null if not present. */
-  async getEmptyStateText(): Promise<string | null> {
-    const el = await this.getEmptyStateTextEl();
-    if (!el) return null;
-    return (await el.text()).trim();
   }
 
   /** Returns true when the empty state container is present. */
@@ -199,13 +189,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   /** Returns true when the magic links info card is present. */
   async hasMagicLinksInfo(): Promise<boolean> {
     return (await this.getMagicLinksInfoEl()) !== null;
-  }
-
-  /** Returns the text content of the magic links info card, or null if not present. */
-  async getMagicLinksInfoText(): Promise<string | null> {
-    const el = await this.getMagicLinksInfoEl();
-    if (!el) return null;
-    return (await el.text()).trim();
   }
 
   private getMagicLinkDesktopLabelEl = this.locatorForOptional(

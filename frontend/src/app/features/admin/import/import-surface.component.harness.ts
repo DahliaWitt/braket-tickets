@@ -101,10 +101,6 @@ export class ImportSurfaceComponentHarness extends ComponentHarness {
     '[data-testid="import-file-label"]',
   );
 
-  async getTitleText(): Promise<string> {
-    return (await this.getTitle()).text();
-  }
-
   /** The step marker currently flagged active. */
   async getActiveStep(): Promise<string | null> {
     const markers = await this.getStepMarkers();

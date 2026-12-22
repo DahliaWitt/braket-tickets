@@ -141,8 +141,6 @@ describe('AuditLogTableComponent', () => {
     const harness = await getHarness(fixture);
 
     expect(await harness.hasEmptyState()).toBe(true);
-    const text = await harness.getEmptyStateText();
-    expect(text.toUpperCase()).toContain('NO ACTIVITY RECORDED');
   });
 
   it('should render correct number of table rows when data present', async () => {

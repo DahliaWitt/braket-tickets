@@ -74,10 +74,6 @@ export class AuditLogTableHarness extends ComponentHarness {
   async hasEmptyState(): Promise<boolean> {
     return (await this.getEmptyEl()) !== null;
   }
-  async getEmptyStateText(): Promise<string> {
-    const el = await this.getEmptyEl();
-    return el ? (await el.text()).trim() : '';
-  }
 
   // Skeletons
   private getSkeletonEls = this.locatorForAll('[data-testid="skeleton-row"]');

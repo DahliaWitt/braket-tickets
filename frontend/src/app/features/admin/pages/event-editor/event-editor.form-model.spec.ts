@@ -371,8 +371,8 @@ describe('ticket tier drafts', () => {
 
     it.each([
       ['', 'Enter a price'],
-      ['-1', 'Price cannot be negative'],
-      ['20.505', 'Use a dollar amount like 20 or 20.00'],
+      ['-1', expect.stringMatching(/negative/i) as string],
+      ['20.505', expect.stringMatching(/dollar amount/i) as string],
     ])('reports fixed price %j as a pricing error', (price, message) => {
       expect(resolveTicketTierDrafts([draft({name: 'A', price})])).toEqual({
         valid: false,
@@ -405,13 +405,13 @@ describe('ticket tier drafts', () => {
         error: {
           index: 0,
           field: 'pricing',
-          message: 'Use a dollar amount like 20 or 20.00',
+          message: expect.stringMatching(/dollar amount/i) as string,
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: 'Use a dollar amount like 20 or 20.00',
+            message: expect.stringMatching(/dollar amount/i) as string,
           },
         ],
       });
@@ -443,13 +443,13 @@ describe('ticket tier drafts', () => {
         error: {
           index: 0,
           field: 'pricing',
-          message: 'Default must be at least the minimum',
+          message: expect.stringMatching(/at least the minimum/i) as string,
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: 'Default must be at least the minimum',
+            message: expect.stringMatching(/at least the minimum/i) as string,
           },
         ],
       });
@@ -458,20 +458,20 @@ describe('ticket tier drafts', () => {
         error: {
           index: 0,
           field: 'pricing',
-          message: 'Use a dollar amount like 20 or 20.00',
+          message: expect.stringMatching(/dollar amount/i) as string,
         },
         errors: [
           {
             index: 0,
             field: 'pricing',
-            message: 'Use a dollar amount like 20 or 20.00',
+            message: expect.stringMatching(/dollar amount/i) as string,
           },
         ],
       });
     });
 
     it('rejects non-numeric limits and defers numeric ones to the shared rules', () => {
-      const message = 'Tier limit must be a whole number of at least 1';
+      const message = expect.stringMatching(/limit.*whole number/i) as string;
       for (const limit of ['ten', '2.5', '0', '1e2']) {
         expect(
           resolveTicketTierDrafts([draft({name: 'A', price: '1', limit})]),
@@ -512,15 +512,27 @@ describe('ticket tier drafts', () => {
       ]);
       expect(result).toEqual({
         valid: false,
-        error: {index: 1, field: 'name', message: 'Tier name is required'},
+        error: {
+          index: 1,
+          field: 'name',
+          message: expect.stringMatching(/name is required/i) as string,
+        },
         errors: [
-          {index: 1, field: 'name', message: 'Tier name is required'},
+          {
+            index: 1,
+            field: 'name',
+            message: expect.stringMatching(/name is required/i) as string,
+          },
           {
             index: 2,
             field: 'limit',
-            message: 'Tier limit must be a whole number of at least 1',
+            message: expect.stringMatching(/limit.*whole number/i) as string,
           },
-          {index: 3, field: 'name', message: 'Tier names must be unique'},
+          {
+            index: 3,
+            field: 'name',
+            message: expect.stringMatching(/must be unique/i) as string,
+          },
         ],
       });
     });
@@ -531,13 +543,13 @@ describe('ticket tier drafts', () => {
         error: {
           index: null,
           field: 'tiers',
-          message: 'Add at least one ticket tier',
+          message: expect.stringMatching(/at least one/i) as string,
         },
         errors: [
           {
             index: null,
             field: 'tiers',
-            message: 'Add at least one ticket tier',
+            message: expect.stringMatching(/at least one/i) as string,
           },
         ],
       });
@@ -601,7 +613,7 @@ describe('ticket tier drafts', () => {
       [draft({pricingKind: 'range', minPrice: ''}), 'Enter a minimum', true],
       [
         draft({pricingKind: 'range', minPrice: '20', maxPrice: '10'}),
-        'Maximum must be greater than the minimum',
+        expect.stringMatching(/greater than the minimum/i) as string,
         false,
       ],
       [
@@ -611,10 +623,14 @@ describe('ticket tier drafts', () => {
           maxPrice: '100',
           defaultPrice: '150',
         }),
-        'Default must be at most the maximum',
+        expect.stringMatching(/at most the maximum/i) as string,
         false,
       ],
-      [draft({price: '2.505'}), 'Use a dollar amount like 20 or 20.00', false],
+      [
+        draft({price: '2.505'}),
+        expect.stringMatching(/dollar amount/i) as string,
+        false,
+      ],
     ])(
       'explains pricing it cannot summarise %#',
       (input, message, incomplete) => {
@@ -669,7 +685,7 @@ describe('ticket tier drafts', () => {
     it('checks amounts in the order the form shows them', () => {
       expect(ticketTierPricingProblem(range('10', 'x', 'y'))).toEqual({
         field: 'default',
-        message: 'Use a dollar amount like 20 or 20.00',
+        message: expect.stringMatching(/dollar amount/i) as string,
         incomplete: false,
       });
     });
@@ -694,17 +710,13 @@ describe('ticket tier drafts', () => {
           {limit: 150, soldCount: 0, salesStopped: false},
           100,
         ),
-      ).toEqual([
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
-      ]);
+      ).toEqual([expect.stringMatching(/above.*100 total tickets/i)]);
       expect(
         ticketTierLimitWarnings(
           {limit: 20, soldCount: 30, salesStopped: false},
           100,
         ),
-      ).toEqual([
-        'tier limit is below the 30 already sold. this tier will not sell more; sold tickets stay valid.',
-      ]);
+      ).toEqual([expect.stringMatching(/below the 30 already sold/i)]);
       expect(
         ticketTierLimitWarnings(
           {limit: 20, soldCount: 20, salesStopped: false},

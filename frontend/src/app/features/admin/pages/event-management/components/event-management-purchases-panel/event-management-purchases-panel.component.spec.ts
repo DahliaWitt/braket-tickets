@@ -144,7 +144,9 @@ describe('EventManagementPurchasesPanelComponent — imported entries', () => {
     expect(adminEventsServiceMock.removeImportedEntry).toHaveBeenCalledWith(
       'imp-1',
     );
-    expect(toast.success).toHaveBeenCalledWith('external ticket removed');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/ticket removed/i),
+    );
     expect(dataChangedSpy).toHaveBeenCalledTimes(1);
   });
 

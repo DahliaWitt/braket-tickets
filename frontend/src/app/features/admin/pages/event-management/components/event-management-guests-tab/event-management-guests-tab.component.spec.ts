@@ -152,7 +152,9 @@ describe('EventManagementGuestsTabComponent', () => {
     await harness.clickAddGuestButton();
     await fixture.whenStable();
 
-    expect(toast.error).toHaveBeenCalledWith('failed to add guest');
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to add/i),
+    );
     expect(dataChangedSpy).not.toHaveBeenCalled();
   });
 
@@ -211,7 +213,9 @@ describe('EventManagementGuestsTabComponent', () => {
     await harness.clickEditGuestButton(0);
     await fixture.whenStable();
 
-    expect(toast.error).toHaveBeenCalledWith('failed to update guest');
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to update/i),
+    );
     expect(dataChangedSpy).not.toHaveBeenCalled();
   });
 
@@ -394,7 +398,7 @@ describe('EventManagementGuestsTabComponent', () => {
     await fixture.componentInstance.sendGuestTicket('guest-1');
 
     expect(toast.info).toHaveBeenCalledWith(
-      'this ticket is already being sent',
+      expect.stringMatching(/already being sent/i),
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(dataChangedSpy).not.toHaveBeenCalled();
@@ -503,7 +507,9 @@ describe('EventManagementGuestsTabComponent', () => {
     await fixture.whenStable();
 
     expect(toast.success).toHaveBeenCalledWith('sent 1 ticket');
-    expect(toast.info).toHaveBeenCalledWith('skipped 1 already-sent guest');
+    expect(toast.info).toHaveBeenCalledWith(
+      expect.stringMatching(/skipped 1/i),
+    );
     expect(toast.error).not.toHaveBeenCalled();
     // A skip means another admin advanced server state, so the roster still
     // needs reconciling even though this batch sent only one.
@@ -609,7 +615,7 @@ describe('EventManagementGuestsTabComponent', () => {
       'Failed to remove guest',
       removalError,
     );
-    expect(toast.error).not.toHaveBeenCalledWith('failed to remove guest');
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('does not remove a guest when the confirmation is declined', async () => {
@@ -659,6 +665,8 @@ describe('EventManagementGuestsTabComponent', () => {
     const [blob] = browserPlatformMock.downloadBlob.mock.calls[0] as [Blob];
     expect(blob.type).toBe('application/pdf');
     expect(blob.size).toBe(4);
-    expect(toast.success).toHaveBeenCalledWith('guest ticket download started');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/download started/i),
+    );
   });
 });

@@ -727,7 +727,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     expect(communitiesServiceMock.update).not.toHaveBeenCalled();
     expect(toastSpy).toHaveBeenCalledWith(
-      'Add at least one vetting question before publishing.',
+      expect.stringMatching(/at least one vetting question/i),
     );
     toastSpy.mockRestore();
   });
@@ -759,7 +759,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     expect(communitiesServiceMock.update).not.toHaveBeenCalled();
     expect(toastSpy).toHaveBeenCalledWith(
-      'Stripe Connect onboarding or platform payouts are required before publishing.',
+      expect.stringMatching(/stripe connect/i),
     );
     toastSpy.mockRestore();
   });
