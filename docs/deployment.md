@@ -110,11 +110,11 @@ Check GitHub Actions for the `CI` run on `develop`, then open the `Deploy Develo
 
 ### Promoting to Production
 
-When cutting a named release, run the manual `Prepare Release` workflow first. Merge the Release Please PR into `develop`, then promote `develop` to `main`.
+Promote `develop` to `main` with a merge commit (non-releasable title, e.g. `chore(release): promote develop to main`):
 
 ```bash
 git checkout main
-git merge develop
+git merge --no-ff develop -m "chore(release): promote develop to main"
 git push origin main
 ```
 
