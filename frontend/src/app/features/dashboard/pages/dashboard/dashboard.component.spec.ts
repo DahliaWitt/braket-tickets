@@ -538,6 +538,16 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
+      const loadedFile = 'https://example.com/poster-640.jpg';
+      fixture.componentInstance.onPosterLoad(posterEvent._id, {
+        target: {
+          currentSrc: loadedFile,
+          naturalWidth: 800,
+          naturalHeight: 1000,
+        },
+      } as unknown as Event);
+
+      expect(await harness.getPosterBackdropSources()).toEqual([loadedFile]);
       expect(await harness.getPosterCount()).toBe(1);
       expect(await harness.getPosterBackdropCount()).toBe(1);
       expect(await harness.posterBackdropsAreDecorative()).toBe(true);

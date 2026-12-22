@@ -567,16 +567,15 @@
                     class="relative max-h-[48rem] w-full overflow-hidden bg-card md:h-56 md:w-auto md:max-w-sm"
                     [style.aspect-ratio]="posterAspectRatio(event._id)"
                   >
-                    <img
-                      [ngSrc]="event.posterUrl"
-                      alt=""
-                      aria-hidden="true"
-                      data-testid="dashboard-poster-backdrop"
-                      fill
-                      ngSrcset="320w"
-                      sizes="64px"
-                      class="scale-125 object-cover opacity-60 blur-xl saturate-150"
-                    />
+                    @if (posterBackdropSrc(event._id); as backdropSrc) {
+                      <img
+                        [src]="backdropSrc"
+                        alt=""
+                        aria-hidden="true"
+                        data-testid="dashboard-poster-backdrop"
+                        class="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-xl saturate-150"
+                      />
+                    }
                     <div class="absolute inset-0 bg-background/40"></div>
                     <img
                       [ngSrc]="event.posterUrl"
