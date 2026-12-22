@@ -1590,7 +1590,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         {
           id: EARLY,
           name: 'Sliding',
-          pricing: {kind: 'range', minCents: 10, maxCents: 2000},
+          pricing: {kind: 'range', minCents: 0, maxCents: 2000},
         },
       ],
     });
@@ -1701,7 +1701,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         {
           id: EARLY,
           name: 'Quarter',
-          pricing: {kind: 'fixed', priceCents: 25},
+          pricing: {kind: 'fixed', priceCents: 50},
           limit: 2,
         },
         {
@@ -1710,6 +1710,18 @@ describe('resale holds when the organizer resumes primary sales', () => {
           pricing: {kind: 'fixed', priceCents: 2000},
         },
       ],
+    });
+    // Saves refuse a 25c tier, but one stored before that rule can still exist.
+    await t.run(async (ctx) => {
+      const event = await ctx.db.get('events', eventId);
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Test seed: a tier the current save rules refuse.
+      await ctx.db.patch('events', eventId, {
+        ticketTiers: event?.ticketTiers?.map((tier) =>
+          tier.id === EARLY
+            ? {...tier, pricing: {kind: 'fixed' as const, priceCents: 25}}
+            : tier,
+        ),
+      });
     });
     const sellerId = await createUser(t, 'Quarter Seller');
     const buyerId = await createUser(t, 'Quarter Buyer');

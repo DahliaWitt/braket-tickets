@@ -679,6 +679,7 @@ Publishing an event requires the parent community to be published. Publishing th
 - Image fails upload: form retains state, admin can retry.
 - Only one end field is set, or the end is not after the start: save is blocked with a field-level error.
 - A tier has a problem: save is blocked, the tickets section and that tier's row open, and focus moves to the invalid field.
+- A tier price, bound, or default is between $0.01 and $0.49: save is blocked, because a card cannot be charged less than $0.50. $0 is allowed.
 - The server refuses to remove a tier that has tickets or open checkouts: it names the refused tiers in the error data (`reason: 'tier_in_use'`, `tierIds`), and those tiers come back in the list so the admin can stop their sales instead.
 - Reloading or closing the tab with unsaved edits: the browser asks to confirm first.
 
