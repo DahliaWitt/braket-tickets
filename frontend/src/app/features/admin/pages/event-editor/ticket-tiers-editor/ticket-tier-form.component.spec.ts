@@ -29,8 +29,8 @@ import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
       [soldCount]="soldCount()"
       [canDelete]="canDelete()"
       [deleteBlockedReason]="deleteBlockedReason()"
-      [nameSuggestions]="suggestions"
       [totalTickets]="totalTickets()"
+      [isPlatformOrganizer]="isPlatformOrganizer()"
       [touched]="touched()"
       [revealErrors]="revealErrors()"
       inputClasses="input"
@@ -54,9 +54,9 @@ class HostComponent {
   readonly canDelete = signal(false);
   readonly deleteBlockedReason = signal<string | null>(null);
   readonly totalTickets = signal<number | null>(100);
+  readonly isPlatformOrganizer = signal(false);
   readonly touched = signal<ReadonlySet<TicketTierFormField>>(new Set());
   readonly revealErrors = signal(false);
-  readonly suggestions = ['General', 'Door'];
   deleted = 0;
   doneCount = 0;
 
@@ -82,23 +82,6 @@ describe('EventTicketTierFormComponent', () => {
       EventTicketTierFormHarness,
     );
     await fixture.whenStable();
-  });
-
-  it('offers suggested names only while the name is blank', async () => {
-    expect(await form.getNameSuggestions()).toEqual([]);
-    await form.setName('');
-    expect(await form.getNameSuggestions()).toEqual(['General', 'Door']);
-    await form.pickNameSuggestion('General');
-    expect(host.tier().name).toBe('General');
-  });
-
-  it('puts focus back in the name after a suggestion, since the chips go away', async () => {
-    await form.setName('');
-    await form.pickNameSuggestion('Door');
-    await fixture.whenStable();
-
-    expect(await form.getNameSuggestions()).toEqual([]);
-    expect(await form.isNameFocused()).toBe(true);
   });
 
   describe('buyers pay', () => {
@@ -141,6 +124,30 @@ describe('EventTicketTierFormComponent', () => {
       );
       expect(await form.isBuyersPayError()).toBe(true);
     });
+  });
+
+  it('leaves out "buyers pay" for one price and describes the input with the take', async () => {
+    await form.setPricingKind('fixed');
+    await form.setPrice('5');
+    expect(await form.getBuyersPayText()).toBeNull();
+    expect(await form.getFieldDescription('price')).toBe('you get: $4.45');
+
+    await form.setPrice('');
+    expect(await form.getFieldDescription('price')).toBeNull();
+  });
+
+  it('shows what the organizer keeps, without the platform fee on platform-owned events', async () => {
+    await form.setMinPrice('100');
+    expect(await form.getTakeText()).toBe('$94.80 or more');
+    expect(await form.getTakeFeesText()).toContain("the platform's 2% fee");
+
+    host.isPlatformOrganizer.set(true);
+    await fixture.whenStable();
+    expect(await form.getTakeText()).toBe('$96.80 or more');
+    expect(await form.getTakeFeesText()).not.toContain('platform');
+
+    await form.setMinPrice('');
+    expect(await form.getTakeText()).toBeNull();
   });
 
   describe('pricing errors', () => {

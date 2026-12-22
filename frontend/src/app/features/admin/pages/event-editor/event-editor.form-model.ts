@@ -23,6 +23,7 @@ import {
   type TicketTierTemplate,
   type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
+import {estimateOrganizerTakeCents} from '@shared/pricing/fees';
 
 /**
  * Pure form-model helpers for the event editor: the string-based form shape,
@@ -704,6 +705,26 @@ export function describeTicketTierDraftPricing(
       ? ''
       : `, starts at ${formatTierAmount(pricing.defaultCents)}`;
   return {complete: true, buyersPay: `${rowPrice}${startsAt}`, rowPrice};
+}
+
+/**
+ * What the organizer keeps from a one-ticket order at this draft's price:
+ * "$4.45", "$56.76 or more", "$18.72 to $94.80". Null while the price is not
+ * valid, and for a tier that is always free.
+ */
+export function describeTicketTierDraftTake(
+  draft: TicketTierDraft,
+  organizer: {isPlatformOrganizer: boolean},
+): string | null {
+  const pricing = checkTicketTierPricing(draft);
+  if ('message' in pricing) return null;
+  if (pricing.kind === 'fixed' && pricing.priceCents === 0) return null;
+  const take = (cents: number) =>
+    USD_WITH_CENTS.format(estimateOrganizerTakeCents(cents, organizer) / 100);
+  if (pricing.kind === 'fixed') return take(pricing.priceCents);
+  return pricing.maxCents === undefined
+    ? `${take(pricing.minCents)} or more`
+    : `${take(pricing.minCents)} to ${take(pricing.maxCents)}`;
 }
 
 /** Per-tier inputs for {@link ticketTierCapacityWarnings}. */
