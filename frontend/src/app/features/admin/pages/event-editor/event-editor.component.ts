@@ -62,6 +62,7 @@ import {
   signalFormFieldHasError,
   signalFormFieldErrorMessage,
 } from '@/utils/signal-form';
+import {injectCommunityDraft} from './event-editor.community-draft';
 import {eventFormSchema} from './event-editor.form-schema';
 import {
   type EditorSectionFlags,
@@ -440,30 +441,12 @@ export class EventEditorComponent implements HasUnsavedChanges {
     () => this.eventModel().organizerId,
   );
 
-  /**
-   * The event's community, read once like the editor's other data. The backend
-   * refuses to publish events while the community is a draft
-   * (lib/events/community_guards.ts). This read only drives the notice that
-   * tells the organizer where to fix that; it never blocks a save, so a stale
-   * or failed read leaves the backend's own error as the fallback.
-   */
-  private readonly communityResource = resource({
-    params: () => {
-      const organizerId = this.eventOrganizerId();
-      return organizerId ? {id: organizerId as Id<'organizers'>} : undefined;
-    },
-    loader: async ({params}) => {
-      try {
-        return await this.communitiesService.get(params.id);
-      } catch (error) {
-        logger.warn('Could not read community status for the editor', error);
-        throw error;
-      }
-    },
-  });
+  private readonly communityDraft = injectCommunityDraft(this.eventOrganizerId);
+  readonly isCommunityDraft = this.communityDraft.isDraft;
 
-  readonly isCommunityDraft = computed(
-    () => safeResourceValue(this.communityResource)?.status === 'draft',
+  /** Only "save draft" is offered, unless the event is somehow live already. */
+  readonly isPublishBlocked = computed(
+    () => this.isCommunityDraft() && this.event()?.status !== 'published',
   );
 
   readonly communitySettingsQueryParams = computed(() => ({
@@ -509,6 +492,16 @@ export class EventEditorComponent implements HasUnsavedChanges {
    */
   readonly saveUnavailable = computed(
     () => this.isSubmitting() || this.isCommunityScopeResolving(),
+  );
+
+  /**
+   * Publish also waits for the community status, so it cannot be pressed in
+   * the moment before the editor learns the community is a draft.
+   */
+  readonly publishUnavailable = computed(
+    () =>
+      this.saveUnavailable() ||
+      (this.communityDraft.isPending() && this.event()?.status !== 'published'),
   );
 
   isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
