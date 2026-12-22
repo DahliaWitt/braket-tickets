@@ -122,12 +122,13 @@ test.describe('Magic Link Invite Flow', () => {
     // Navigate to the invite page as authenticated user
     await page.goto(`/invite/${token}`);
 
-    // Should show "verifying access" briefly then transition to success
+    // Should show "checking your invite" briefly then transition to success
     await expect(page.getByRole('heading', {name: 'Welcome'})).toBeVisible({
       timeout: 15000,
     });
-    // Check for lowercase "access granted" text in the component
-    await expect(page.getByText('access granted')).toBeVisible();
+    await expect(
+      page.getByText(`vetted for ML Redeem Org ${suffix}`),
+    ).toBeVisible();
 
     // Toast should confirm redemption — assert BEFORE the 2-second redirect timer fires
     // (component calls setTimeout(navigate, 2000) on success)

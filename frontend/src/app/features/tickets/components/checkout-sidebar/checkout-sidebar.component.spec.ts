@@ -821,8 +821,8 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toMatch(/ticket claimed/i);
-      expect(text).not.toContain('Payment successful.');
+      expect(text).toMatch(/tickets are ready/i);
+      expect(text).not.toMatch(/payment went through/i);
     });
 
     it('keeps payment copy for authenticated paid orders', async () => {
@@ -832,7 +832,7 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toMatch(/payment successful/i);
+      expect(text).toMatch(/payment went through/i);
     });
   });
 
