@@ -19,6 +19,7 @@ import {CommunityContextService} from '@/features/admin/services/community-conte
 import {CommunitiesService} from '@/core/services/communities.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {CONVEX} from 'convex-angular';
+import {getFunctionName, type FunctionReference} from 'convex/server';
 import {ConvexError} from 'convex/values';
 import {toast} from 'ngx-sonner';
 import {
@@ -96,7 +97,6 @@ interface MockEventsService {
 }
 interface MockCommunitiesService {
   list: ReturnType<typeof vi.fn>;
-  get: ReturnType<typeof vi.fn>;
   getAdminBySlugOrId: ReturnType<typeof vi.fn>;
 }
 interface MockRouter {
@@ -219,7 +219,6 @@ describe('EventEditorComponent', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -1928,7 +1927,6 @@ describe('EventEditorComponent - Create Mode', () => {
         {_id: 'org1', name: 'Community 1', email: 'org1@example.com'},
         {_id: 'org2', name: 'Community 2', email: 'org2@example.com'},
       ]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue({
         _id: 'org1',
         name: 'Community 1',
@@ -2551,7 +2549,6 @@ describe('EventEditorComponent - Create Mode Community Query Scope', () => {
 
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn().mockResolvedValue([]),
-      get: vi.fn().mockResolvedValue({_id: 'org1', status: 'published'}),
       getAdminBySlugOrId: vi.fn().mockResolvedValue(resolvedCommunity),
     };
 
@@ -2770,19 +2767,42 @@ describe('EventEditorComponent - draft community', () => {
     status: 'draft',
   };
 
-  async function setup(readCommunity: () => Promise<unknown>) {
+  type CommunityStatus = 'draft' | 'published';
+
+  /** `community` is the first live result; omit it to leave the read pending. */
+  async function setup(
+    community?: CommunityStatus | Error,
+    event: EditableEvent = draftEvent,
+  ) {
     await TestBed.resetTestingModule();
 
+    let pushStatus: (status: CommunityStatus) => void = () => undefined;
+    const convexMock = makeConvexClientMock(
+      (queryFn, args, onData, onError) => {
+        if (
+          getFunctionName(queryFn as FunctionReference<'query'>) !==
+          'communities/public:get'
+        ) {
+          onData({count: 0, cappedAt500: false});
+          return () => undefined;
+        }
+        expect(args).toEqual({id: 'org1'});
+        pushStatus = (status) => onData({_id: 'org1', status});
+        if (community instanceof Error) onError(community);
+        else if (community) pushStatus(community);
+        return () => undefined;
+      },
+    );
+
     const eventsServiceMock: MockEventsService = {
-      getOne: vi.fn().mockResolvedValue(draftEvent),
-      getOneForEdit: vi.fn().mockResolvedValue(draftEvent),
-      updateWithPoster: vi.fn().mockResolvedValue(draftEvent),
+      getOne: vi.fn().mockResolvedValue(event),
+      getOneForEdit: vi.fn().mockResolvedValue(event),
+      updateWithPoster: vi.fn().mockResolvedValue(event),
       createWithPoster: vi.fn(),
       getPosterUrl: vi.fn().mockReturnValue('mock-url'),
     };
     const communitiesServiceMock: MockCommunitiesService = {
       list: vi.fn(),
-      get: vi.fn(readCommunity),
       getAdminBySlugOrId: vi.fn(),
     };
 
@@ -2796,7 +2816,7 @@ describe('EventEditorComponent - draft community', () => {
         },
         {provide: EventsService, useValue: eventsServiceMock},
         {provide: CommunitiesService, useValue: communitiesServiceMock},
-        {provide: CONVEX, useValue: makeConvexClientMock()},
+        {provide: CONVEX, useValue: convexMock},
       ],
     }).compileComponents();
 
@@ -2813,37 +2833,76 @@ describe('EventEditorComponent - draft community', () => {
     }));
     await fixture.whenStable();
 
-    return {fixture, harness, communitiesServiceMock};
+    return {
+      fixture,
+      harness,
+      eventsServiceMock,
+      pushStatus: (status: CommunityStatus) => pushStatus(status),
+    };
   }
 
-  it('tells the organizer the community is a draft and links to its settings', async () => {
-    const {harness, communitiesServiceMock} = await setup(() =>
-      Promise.resolve({_id: 'org1', status: 'draft'}),
-    );
+  it('offers only save draft while the community is a draft, and says why', async () => {
+    const {harness, eventsServiceMock} = await setup('draft');
 
-    expect(communitiesServiceMock.get).toHaveBeenCalledWith('org1');
     expect(await harness.getCommunityDraftNoticeText()).toContain(
       'this community is still a draft',
     );
     expect(await harness.getCommunityDraftSettingsHref()).toBe(
       '/community-admin/settings?community=org1',
     );
+    expect(await harness.hasPublishButton()).toBe(false);
+    expect(await harness.getPublishBlockedHintText()).not.toBeNull();
+
+    await harness.clickSaveDraft();
+    expect(eventsServiceMock.updateWithPoster.mock.lastCall?.[0]).toMatchObject(
+      {status: 'draft'},
+    );
   });
 
-  it('shows no notice for a published community', async () => {
-    const {harness} = await setup(() =>
-      Promise.resolve({_id: 'org1', status: 'published'}),
-    );
+  it('brings publish back without a reload once the community is published', async () => {
+    const {fixture, harness, pushStatus} = await setup('draft');
+
+    pushStatus('published');
+    await fixture.whenStable();
 
     expect(await harness.getCommunityDraftNoticeText()).toBeNull();
+    expect(await harness.getPublishBlockedHintText()).toBeNull();
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
-  it('shows no notice and keeps the form usable when the community read fails', async () => {
-    const {harness} = await setup(() =>
-      Promise.reject(new Error('Server Error')),
+  it('keeps publish disabled until the community status is known', async () => {
+    const {fixture, harness, pushStatus} = await setup();
+    expect(await harness.isSaveButtonDisabled()).toBe(true);
+
+    pushStatus('published');
+    await fixture.whenStable();
+
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
+  });
+
+  it('stops offering to save a published event as published once its community goes back to draft', async () => {
+    // Unpublishing a community moves its events to draft, but this page still
+    // holds the event it loaded, so a published save would be refused.
+    const {fixture, harness, eventsServiceMock, pushStatus} = await setup(
+      'published',
+      {...draftEvent, status: 'published'},
     );
+    expect(await harness.hasPublishButton()).toBe(true);
+
+    pushStatus('draft');
+    await fixture.whenStable();
+
+    expect(await harness.hasPublishButton()).toBe(false);
+    await harness.clickSaveDraft();
+    expect(eventsServiceMock.updateWithPoster.mock.lastCall?.[0]).toMatchObject(
+      {status: 'draft'},
+    );
+  });
+
+  it('leaves publish to the server when the community read fails', async () => {
+    const {harness} = await setup(new Error('Server Error'));
 
     expect(await harness.getCommunityDraftNoticeText()).toBeNull();
-    expect(await harness.getTitle()).toBe('Test Event');
+    expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 });
