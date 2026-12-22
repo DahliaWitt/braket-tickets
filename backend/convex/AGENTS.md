@@ -28,7 +28,7 @@ Follow these rules so we do not recreate god files:
 - Do not import one registered-function module from another registered-function module
 - Do not import another feature's `/_impl/**` (private implementation). The ESLint rules enforce this.
 - Repeated literal unions and return-shape fragments must be centralized instead of redefined across files
-- Provider-specific payment helpers belong in `convex/lib/stripe.ts`
+- Provider-specific payment helpers belong in `convex/lib/stripe.ts`; fee rates and fee math belong in `shared/pricing/fees.ts`, which the event editor also reads
 - When a top-level file starts mixing multiple concerns, extract before it becomes a god file
 - Use `takeFromQuery(...)` for bounded async-iterable reads and `collectAllQueryUnsafe(...)` only for deliberate full scans
 - If a full scan remains necessary, keep it in a helper with a comment explaining why an exact full read is required

@@ -364,11 +364,7 @@
                   >where</bra-rule-heading
                 >
                 <div class="space-y-2">
-                  <label
-                    for="location"
-                    class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                    >location</label
-                  >
+                  <label for="location" class="sr-only">location</label>
                   <input
                     type="text"
                     id="location"
@@ -452,7 +448,6 @@
                     step="1"
                     (wheel)="preventNumericInputWheel($event)"
                     placeholder="4"
-                    aria-describedby="max-tickets-help"
                     [class]="
                       inputClasses +
                       (maxTicketsErrorShown() ? ' ' + errorClasses : '')
@@ -474,12 +469,6 @@
                   }
                 </div>
               </div>
-              <p
-                id="max-tickets-help"
-                class="mt-2 font-mono text-2xs text-muted-foreground"
-              >
-                most tickets one buyer can get. default is 4.
-              </p>
 
               <button
                 z-button
@@ -502,6 +491,7 @@
                   [saveAttempted]="submitted()"
                   [totalTickets]="eventModel().totalTickets"
                   [eventVisibility]="eventModel().visibility"
+                  [isPlatformOrganizer]="isPlatformOrganizer()"
                   [inputClasses]="inputClasses"
                   [errorClasses]="errorClasses"
                 />
@@ -728,11 +718,7 @@
             }}</span>
             <ng-template zAccordionContent>
               <fieldset class="min-w-0 space-y-2" [disabled]="isSubmitting()">
-                <label
-                  for="description"
-                  class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                  >description</label
-                >
+                <label for="description" class="sr-only">description</label>
                 <textarea
                   id="description"
                   [formField]="eventForm.description"
