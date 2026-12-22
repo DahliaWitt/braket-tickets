@@ -369,7 +369,7 @@
                     vetted community
                   </p>
                   <p class="text-sm leading-relaxed text-muted-foreground">
-                    Tickets unavailable — community vetting required.
+                    you need to be vetted by this community to buy tickets
                   </p>
                   @if (isGuest()) {
                     <a
@@ -404,10 +404,8 @@
             >
               @if (canChooseFreeAmount()) {
                 <p class="text-muted-foreground">
-                  Paid tickets unavailable — payment setup incomplete
-                </p>
-                <p class="text-sm text-muted-foreground">
-                  This rate can be free. Set the amount to $0 to claim a ticket.
+                  the organizer can't take payments right now, but you can still
+                  get this ticket for free
                 </p>
                 <z-button
                   data-testid="payment-setup-choose-free"
@@ -419,7 +417,8 @@
                 </z-button>
               } @else {
                 <p class="text-muted-foreground">
-                  Tickets unavailable — payment setup incomplete
+                  tickets aren't available right now. the organizer can't take
+                  payments yet
                 </p>
               }
             </div>
@@ -568,7 +567,7 @@
           <h3
             class="font-display text-2xl tracking-tight text-destructive-text uppercase"
           >
-            payment didn't go through
+            couldn't complete checkout
           </h3>
           <p
             class="mx-auto max-w-[250px] font-mono text-sm wrap-break-word text-destructive-text"

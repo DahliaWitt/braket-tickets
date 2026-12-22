@@ -133,12 +133,9 @@ export class TicketReminderTabComponent {
     () => this.reminderAudience()?.recipientCount ?? 0,
   );
   readonly reminderAudienceError = computed(() => {
-    const error = this.reminderAudienceQuery.error();
-    if (!error) return null;
-    const message = extractErrorMessage(error);
-    return message
-      ? `couldn't load reminder audience — ${message}`
-      : "couldn't load reminder audience";
+    return this.reminderAudienceQuery.error()
+      ? "couldn't load the reminder audience. refresh to try again"
+      : null;
   });
   readonly reminderMissingCommunity = computed(
     () => this.reminderAudience()?.missingOrganizer ?? false,

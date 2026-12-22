@@ -68,11 +68,8 @@ const POLISHED_REDEEM_ERROR_MESSAGES = new Set([
             <h1
               class="font-display text-2xl font-bold text-foreground uppercase"
             >
-              you're in
+              you're now a community admin
             </h1>
-            <p class="font-mono text-muted-foreground">
-              You're now a community admin.
-            </p>
             <a routerLink="/community-admin" z-button class="mt-4">
               Go to Dashboard
             </a>

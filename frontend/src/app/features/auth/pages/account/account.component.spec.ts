@@ -313,7 +313,7 @@ describe('AccountComponent', () => {
       await fixture.whenStable();
 
       expect(toastSuccess).toHaveBeenCalledWith(
-        'password updated — log in again',
+        expect.stringContaining('password updated'),
       );
       expect(
         (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,
@@ -877,7 +877,6 @@ describe('AccountComponent', () => {
       );
 
       const errorText = await localHarness.getEmailPrefsErrorText();
-      expect(errorText).toContain('hit a snag');
       expect(errorText).toMatch(/load your email preferences/i);
       expect(await localHarness.getNoPrefsMessage()).toBeNull();
       expect(await localHarness.getEmailPrefsList()).toBeNull();

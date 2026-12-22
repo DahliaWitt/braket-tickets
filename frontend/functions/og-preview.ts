@@ -122,7 +122,7 @@ function buildDescriptionText(preview: PublicEventPreview): string {
   const head = preview.location
     ? `${preview.dateLabel} · ${preview.location}`
     : preview.dateLabel;
-  return preview.description ? `${head} — ${preview.description}` : head;
+  return preview.description ? `${head} - ${preview.description}` : head;
 }
 
 function rewriteMetaContent(

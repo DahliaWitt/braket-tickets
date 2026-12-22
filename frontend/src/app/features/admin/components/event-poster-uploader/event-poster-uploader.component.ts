@@ -283,9 +283,9 @@ export class EventPosterUploaderComponent {
 
   protected readonly uploadZoneAriaLabel = computed(() => {
     if (this.effectivePosterUrl()) {
-      return 'Change event poster — click or drag a new image here';
+      return 'Change event poster. Click or drag a new image here';
     }
-    return 'Upload event poster — click or drag an image here';
+    return 'Upload event poster. Click or drag an image here';
   });
 
   // ── Drag-and-drop handlers ───────────────────────────────────────────────────

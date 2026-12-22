@@ -195,7 +195,7 @@ export class EventManagementGuestsTabComponent {
       this.importReport.set(
         buildImportErrorReport(
           error,
-          "couldn't add those guests — try again in a bit",
+          "couldn't add those guests. try again in a bit",
         ),
       );
     }

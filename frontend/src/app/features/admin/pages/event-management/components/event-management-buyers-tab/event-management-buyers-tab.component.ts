@@ -138,7 +138,7 @@ export class EventManagementBuyersTabComponent {
       this.importReport.set(
         buildImportErrorReport(
           error,
-          "couldn't import those tickets — try again in a bit",
+          "couldn't import those tickets. try again in a bit",
         ),
       );
     }

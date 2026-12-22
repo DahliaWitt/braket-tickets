@@ -134,14 +134,6 @@ export class DashboardComponentHarness extends ComponentHarness {
     return !!el;
   }
 
-  /** Get the error state heading text. */
-  async getErrorStateHeading(): Promise<string | null> {
-    const el = await this.locatorForOptional(
-      '[data-testid="dashboard-error-state"] h2',
-    )();
-    return el ? (await el.text()).trim() : null;
-  }
-
   /** Check whether the "Try Again" button is present in the error state. */
   async hasTryAgainButton(): Promise<boolean> {
     const errorState = await this.locatorForOptional(

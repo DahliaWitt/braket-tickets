@@ -393,19 +393,17 @@ export class AttendeeRosterTableComponent {
         const data = err.data as Record<string, unknown>;
         if (data['code'] === 'EXPORT_TOO_LARGE') {
           toast.error(
-            'roster too large to export — contact support for a chunked export',
+            'this roster is too big to export. contact support for help',
           );
         } else if (data['code'] === 'RATE_LIMITED') {
-          toast.error(
-            "slow down — you've hit the export limit, try again in an hour",
-          );
+          toast.error("you've hit the export limit. try again in an hour");
         } else if (data['code'] === 'FORBIDDEN') {
           toast.error("you don't have permission to export this roster");
         } else {
-          toast.error('something went wrong exporting — try again?');
+          toast.error("couldn't export the roster. try again");
         }
       } else {
-        toast.error('something went wrong exporting — try again?');
+        toast.error("couldn't export the roster. try again");
       }
       logger.error('[AttendeeRosterTable] Export failed', err);
     } finally {

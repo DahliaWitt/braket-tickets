@@ -156,13 +156,10 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
           <h1
             class="font-display text-2xl font-bold tracking-tight uppercase sm:text-3xl"
           >
-            Welcome
+            you're vetted
           </h1>
           <p class="mono-label text-xs text-muted-foreground">
-            you're vetted
-            @if (communityName(); as name) {
-              for {{ name }}
-            }
+            you can see their events and buy tickets now
           </p>
           <a
             routerLink="/"
@@ -308,7 +305,9 @@ export class InviteComponent {
       } else if (result.alreadyRedeemed) {
         toast.success("You've already used this link");
       } else {
-        toast.success("you're in — welcome to the community");
+        toast.success(
+          `you've joined ${this.communityName() ?? 'the community'}`,
+        );
       }
 
       // Redirect to home after a brief delay so the user sees the success state
