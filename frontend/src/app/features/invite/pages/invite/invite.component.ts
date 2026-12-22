@@ -88,8 +88,7 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
                 <span
                   data-testid="invite-community-name"
                   class="font-semibold text-foreground"
-                  >{{ communityName() }}</span
-                >.
+                  >{{ communityName() }}</span>.
               } @else {
                 for this community.
               }
@@ -134,13 +133,13 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
               zType="loader-circle"
               class="h-8 w-8 animate-spin text-primary"
             />
-            <span class="sr-only">Verifying access...</span>
+            <span class="sr-only">checking your invite...</span>
           </div>
           <p
             class="mono-label text-xs text-muted-foreground"
             aria-hidden="true"
           >
-            verifying access
+            checking your invite
           </p>
         </div>
       }
@@ -159,7 +158,12 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
           >
             Welcome
           </h1>
-          <p class="mono-label text-xs text-muted-foreground">access granted</p>
+          <p class="mono-label text-xs text-muted-foreground">
+            you're vetted
+            @if (communityName(); as name) {
+              for {{ name }}
+            }
+          </p>
           <a
             routerLink="/"
             class="mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-sm tracking-wider text-primary uppercase hover:underline"
