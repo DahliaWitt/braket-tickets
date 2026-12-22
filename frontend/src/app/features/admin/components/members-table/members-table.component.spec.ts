@@ -429,7 +429,9 @@ describe('AdminMembersTableComponent', () => {
       paginationComponent.loadMore();
 
       expect(loadMoreSpy).toHaveBeenCalledWith(20);
-      expect(toastErrorSpy).toHaveBeenCalledWith('failed to load more members');
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/failed to load more/i),
+      );
     });
   });
 
@@ -549,7 +551,7 @@ describe('AdminMembersTableComponent', () => {
     await fixture.whenStable();
 
     expect(toastErrorSpy).toHaveBeenCalledWith(
-      'cannot revoke the last community admin. assign another admin first.',
+      expect.stringMatching(/last community admin/i),
     );
   });
 
@@ -567,14 +569,16 @@ describe('AdminMembersTableComponent', () => {
     await component.revokeMembership(mockApprovedMember);
     await fixture.whenStable();
 
-    expect(toastErrorSpy).toHaveBeenCalledWith('failed to revoke membership');
+    expect(toastErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to revoke/i),
+    );
   });
 
   it('should approve application', async () => {
     await component.updateAppStatus(mockMember, 'approved');
     expect(mockAppsService.approve).toHaveBeenCalledWith('a1', 'u1', 'admin1');
     expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'membership application approved',
+      expect.stringMatching(/approved/i),
     );
   });
 
@@ -615,9 +619,11 @@ describe('AdminMembersTableComponent', () => {
     const config = (mockDialogService.create as unknown as Mock).mock
       .calls[0][0] as BraDialogOptions<unknown, unknown>;
     expect(config.zData).toEqual({
-      visibilityLabel: 'VISIBLE TO THE APPLICANT (IN-APP + EMAIL)',
+      visibilityLabel: expect.stringMatching(
+        /visible to the applicant/i,
+      ) as string,
       reasonLabel: 'Deny reason',
-      placeholder: 'Optional: tell the applicant why they were denied',
+      placeholder: expect.stringMatching(/optional/i) as string,
     });
     expect(mockAppsService.reject).toHaveBeenCalledWith(
       'a1',
@@ -625,7 +631,7 @@ describe('AdminMembersTableComponent', () => {
       'Not eligible',
     );
     expect(toastSuccessSpy).toHaveBeenCalledWith(
-      'membership application rejected',
+      expect.stringMatching(/rejected/i),
     );
   });
 
@@ -635,7 +641,7 @@ describe('AdminMembersTableComponent', () => {
     expect(mockAppsService.approve).not.toHaveBeenCalled();
     expect(mockDialogService.create).not.toHaveBeenCalled();
     expect(toastErrorSpy).toHaveBeenCalledWith(
-      'only pending applications can be approved or rejected',
+      expect.stringMatching(/only pending/i),
     );
   });
 

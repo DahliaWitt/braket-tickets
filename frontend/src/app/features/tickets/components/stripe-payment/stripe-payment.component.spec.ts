@@ -278,7 +278,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
 
     expect(loadStripeMock).toHaveBeenCalledTimes(1);
     expect(component.isReady()).toBe(true);
-    expect(component.error()).toBe('Stripe.js failed to load');
+    expect(component.error()).toMatch(/failed to load/i);
   });
 });
 

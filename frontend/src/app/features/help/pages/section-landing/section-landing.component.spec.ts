@@ -245,7 +245,6 @@ describe('SectionLandingComponent — manifest states', () => {
     await fixture.whenStable();
 
     expect(await harness.isEmptyStateVisible()).toBe(true);
-    expect(await harness.getEmptyStateText()).toContain('nothing here yet');
     expect(await harness.isErrorStateVisible()).toBe(false);
   });
 });

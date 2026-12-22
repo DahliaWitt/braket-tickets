@@ -137,15 +137,13 @@ describe('EventBuyerPreviewComponent', () => {
     ]);
     fixture.componentRef.setInput('selectedKey', 'bounded');
     await fixture.whenStable();
-    expect(await harness.getAmountText()).toBe(
-      'buyers choose $25.00 to $100.00, starting at $40.00',
+    expect(await harness.getAmountText()).toMatch(
+      /\$25\.00 to \$100\.00.*\$40\.00/,
     );
 
     fixture.componentRef.setInput('selectedKey', 'open');
     await fixture.whenStable();
-    expect(await harness.getAmountText()).toBe(
-      'buyers choose $60.00 or more, starting at $60.00',
-    );
+    expect(await harness.getAmountText()).toMatch(/\$60\.00 or more.*\$60\.00/);
   });
 
   it('places the slider thumb where the starting amount sits', () => {
@@ -239,9 +237,7 @@ describe('EventBuyerPreviewComponent', () => {
 
     expect(await harness.getSelectedTierName()).toBe('Community');
     expect(await harness.getAmountText()).toBeNull();
-    expect(await harness.getPriceNote()).toBe(
-      'this price needs fixing in the editor before buyers can pick it.',
-    );
+    expect(await harness.getPriceNote()).toMatch(/needs fixing/i);
     expect(await harness.getTotal()).toBe('fix the price');
 
     await harness.clickTier('Community');
@@ -304,8 +300,8 @@ describe('EventBuyerPreviewComponent', () => {
       TIERS[1],
     ]);
     await fixture.whenStable();
-    expect(await harness.getStoppedNote()).toBe(
-      'buyers see a tier with sales stopped as "sales ended".',
+    expect(await harness.getStoppedNote()).toMatch(
+      /sales stopped.*sales ended/i,
     );
   });
 

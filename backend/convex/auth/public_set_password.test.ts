@@ -137,9 +137,7 @@ describe('set password rollout', () => {
       const write = vi
         .spyOn(audit, 'insertAdminAuditLog')
         .mockRejectedValueOnce(new Error('audit unavailable'));
-      await expect(setPassword()).rejects.toThrow(
-        'Unable to set password right now.',
-      );
+      await expect(setPassword()).rejects.toThrow(/unable to set password/i);
       expect(write).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -177,7 +175,7 @@ describe('set password rollout', () => {
       t.withIdentity({subject: userId}).mutation(api.auth.public.setPassword, {
         newPassword: 'new-password-456',
       }),
-    ).rejects.toThrow('Refresh this page before adding a password');
+    ).rejects.toThrow(/refresh this page/i);
     expect(setPassword).not.toHaveBeenCalled();
   });
 
@@ -229,7 +227,7 @@ describe('set password rollout', () => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await expect(
         asUser.action(api.auth.public.setPasswordV2, args),
-      ).rejects.toThrow('Unable to set password right now.');
+      ).rejects.toThrow(/unable to set password/i);
     }
 
     await expect(

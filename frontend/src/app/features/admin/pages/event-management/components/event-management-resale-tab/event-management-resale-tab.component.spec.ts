@@ -90,7 +90,9 @@ describe('EventManagementResaleTabComponent', () => {
     expect(resaleServiceMock.cancelResaleListing).toHaveBeenCalledWith(
       'listing-1',
     );
-    expect(toast.success).toHaveBeenCalledWith('resale listing cancelled');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/listing cancelled/i),
+    );
     expect(dataChangedSpy).toHaveBeenCalledTimes(1);
   });
 

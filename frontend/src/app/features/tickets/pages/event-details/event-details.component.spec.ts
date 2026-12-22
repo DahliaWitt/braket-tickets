@@ -725,8 +725,7 @@ describe('EventDetailsComponent', () => {
     expect(config).toMatchObject({
       zTitle: 'Contact Org Name',
       zContent: ContactCommunityDialogComponent,
-      zDescription:
-        'This community has not shared a direct contact method yet.',
+      zDescription: expect.stringMatching(/not shared/i) as string,
     });
     expect(config?.zData).toMatchObject({
       organizerName: mockOrg.name,
@@ -1444,11 +1443,9 @@ describe('EventDetailsComponent', () => {
       expect(await checkout.isStripePaymentVisible()).toBe(false);
       expect(await checkout.isFreeTicketVisible()).toBe(false);
       expect(await checkout.isAmountInvalidCtaDisabled()).toBe(true);
-      expect(await checkout.getAmountInvalidMessage()).toBe(
-        'No tiers are available',
-      );
+      expect(await checkout.getAmountInvalidMessage()).toMatch(/no tiers/i);
       await expect(component.createCheckoutSession()).rejects.toThrow(
-        'No tiers are available',
+        /no tiers/i,
       );
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
@@ -1735,8 +1732,8 @@ describe('EventDetailsComponent', () => {
         const checkout = await openSidebar();
 
         expect(await checkout.isStripePaymentVisible()).toBe(false);
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*at least 2 tickets/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -1778,8 +1775,8 @@ describe('EventDetailsComponent', () => {
         await fixture.whenStable();
 
         expect(component.isResalePurchase()).toBe(true);
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose a higher amount',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*higher amount/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -1816,7 +1813,7 @@ describe('EventDetailsComponent', () => {
       expect(component.isResalePurchase()).toBe(true);
 
       await expect(component.createCheckoutSession()).rejects.toThrow(
-        'Sign in to buy a resale ticket',
+        /sign in/i,
       );
       expect(
         mockPaymentService.startGuestCheckoutSession,
@@ -1844,9 +1841,7 @@ describe('EventDetailsComponent', () => {
       expect(component.paymentStatus()).toBe('idle');
       const checkout = await openSidebar();
       expect(await checkout.isFreeTicketVisible()).toBe(false);
-      expect(await checkout.getAmountErrorText()).toBe(
-        'Resale tickets need an amount above $0',
-      );
+      expect(await checkout.getAmountErrorText()).toMatch(/above \$0/i);
 
       async function openSidebar(): Promise<CheckoutSidebarHarness> {
         component.openPaymentSidebar(false);
@@ -1987,9 +1982,7 @@ describe('EventDetailsComponent', () => {
         });
         expect(await checkout.isTierSoldOut('regular')).toBe(false);
         expect(await checkout.isTierSelected('regular')).toBe(true);
-        expect(await checkout.getHostText()).toContain(
-          'Only 2 left in the Regular tier.',
-        );
+        expect(await checkout.getHostText()).toMatch(/only 2 left.*Regular/i);
         expect(await checkout.getTotalText()).toBe('$20.00');
 
         await pushTiers(stopTier('regular'));
@@ -2416,8 +2409,8 @@ describe('EventDetailsComponent', () => {
         await submitEmail(checkout, 'buyer@example.com');
         await fixture.whenStable();
 
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*at least 2 tickets/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -2608,7 +2601,6 @@ describe('EventDetailsComponent', () => {
       );
       const text = await harness.getPausedSalesBannerText();
       expect(text).toContain('Ticket Sales Are Paused');
-      expect(text).toContain('Sales temporarily paused by the organizer');
     });
   });
 

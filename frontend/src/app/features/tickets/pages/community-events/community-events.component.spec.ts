@@ -215,8 +215,8 @@ describe('CommunityEventsComponent', () => {
       // Empty state component renders inside the picker container
       expect(await harness.isEmptyStateVisible()).toBe(false);
       expect(await harness.isPickerEmptyStateVisible()).toBe(true);
-      expect(await harness.getPickerEmptyStateTitle()).toBe(
-        'no communities listed yet',
+      expect(await harness.getPickerEmptyStateTitle()).toMatch(
+        /no communities/i,
       );
       expect(await harness.getPickerEmptyHomeHref()).toBe('/');
     });

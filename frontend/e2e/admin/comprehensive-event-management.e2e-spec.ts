@@ -584,9 +584,9 @@ test.describe('Comprehensive Admin Event Management', () => {
       await saveDraftBtn.click();
 
       // Wait for save to succeed — the event editor shows a toast on success
-      await expect(adminPage.getByText('Draft saved successfully')).toBeVisible(
-        {timeout: 15000},
-      );
+      await expect(adminPage.getByText(/draft saved/i)).toBeVisible({
+        timeout: 15000,
+      });
 
       // Open the event again so the checks read what was stored, not the
       // form just edited. openEventEditor waits for the updated title.

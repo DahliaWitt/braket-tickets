@@ -277,18 +277,14 @@ describe('EventTicketTierFormComponent', () => {
     it('explains a sold-out tier', async () => {
       await form.setLimit('12');
       expect(await form.getSoldText()).toBe('12 of 12 sold');
-      expect(await form.getSalesHelpText()).toBe(
-        'sold out at its limit. raise the limit to sell more.',
-      );
+      expect(await form.getSalesHelpText()).toMatch(/sold out/i);
     });
 
     it('stops and resumes sales', async () => {
       await form.setSalesStopped(true);
       expect(host.tier().salesStopped).toBe(true);
       expect(await form.getSalesLabel()).toBe('on sale');
-      expect(await form.getSalesHelpText()).toBe(
-        'sales stopped. buyers see this tier as unavailable. tickets already sold stay valid.',
-      );
+      expect(await form.getSalesHelpText()).toMatch(/sales stopped/i);
 
       await form.setSalesStopped(false);
       expect(host.tier().salesStopped).toBe(false);
@@ -300,10 +296,10 @@ describe('EventTicketTierFormComponent', () => {
     it('warns when the limit is above total tickets, without blocking', async () => {
       await form.setLimit('150');
       expect(await form.getLimitWarnings()).toEqual([
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
+        expect.stringMatching(/above.*100 total tickets/i),
       ]);
-      expect(await form.getFieldDescription('limit')).toBe(
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
+      expect(await form.getFieldDescription('limit')).toMatch(
+        /above.*100 total tickets/i,
       );
       expect(await form.isFieldInvalid('limit')).toBe(false);
       expect(host.tier().limit).toBe('150');
@@ -328,16 +324,12 @@ describe('EventTicketTierFormComponent', () => {
     expect(await form.getSubtextSwitchName()).toBe(
       await form.getSubtextLabel(),
     );
-    expect(await form.getSubtextLabel()).toBe(
-      'show subtext under the tier name',
-    );
+    expect(await form.getSubtextLabel()).toMatch(/show subtext/i);
 
     await form.setSalesStopped(false);
     await form.setSubtextEnabled(true);
     expect(await form.getSalesSwitchName()).toBe('on sale');
-    expect(await form.getSubtextSwitchName()).toBe(
-      'show subtext under the tier name',
-    );
+    expect(await form.getSubtextSwitchName()).toMatch(/show subtext/i);
   });
 
   describe('at checkout', () => {

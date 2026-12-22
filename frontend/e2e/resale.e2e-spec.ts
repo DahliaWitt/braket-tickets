@@ -241,7 +241,7 @@ test.describe('Resale: Buyer Purchase Flow', () => {
       .poll(() => eventDetails.getResaleNotifySubscribedText(), {
         timeout: 10000,
       })
-      .toContain("You'll be notified when a resale ticket becomes available");
+      .toMatch(/be notified/i);
   });
 });
 

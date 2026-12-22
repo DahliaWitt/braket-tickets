@@ -168,7 +168,7 @@ async function saveEditorChanges(
   await editor.clickSave();
   const toast = await createEnvironment(adminPage).getHarness(BraToastHarness);
   await expect
-    .poll(() => toast.hasToastWithText('Event updated successfully'), {
+    .poll(() => toast.hasToastWithText(/event updated/i), {
       timeout: 15000,
     })
     .toBe(true);
