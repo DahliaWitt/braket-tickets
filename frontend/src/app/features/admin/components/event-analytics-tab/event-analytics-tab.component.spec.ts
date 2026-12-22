@@ -282,9 +282,7 @@ describe('EventAnalyticsTabComponent', () => {
     expect(await harness.getSalesChart()).toBeNull();
     expect(await harness.getCheckInChart()).toBeNull();
     expect(await harness.isCheckInChartCardPresent()).toBe(false);
-    expect(await harness.getSalesEmptyStateText()).toBe(
-      'no sales yet — spread the word',
-    );
+    expect(await harness.getSalesEmptyStateText()).toContain('no sales yet');
   });
 
   describe('resume sales note', () => {

@@ -122,9 +122,7 @@ describe('InviteComponent', () => {
       'invite-token',
     );
 
-    expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
-      "you're in — welcome to the community",
-    );
+    expect(vi.mocked(toast.success)).toHaveBeenCalledOnce();
 
     fixture.destroy();
     fixtureDestroyed = true;

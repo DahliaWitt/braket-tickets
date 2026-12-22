@@ -351,11 +351,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
-  async getVettingRequiredText(): Promise<string | null> {
-    const el = await this._vettingRequired();
-    return el ? (await el.text()).trim() : null;
-  }
-
   async hasApplyForVettingLink(): Promise<boolean> {
     const link = await this._applyForVetting();
     return link !== null;

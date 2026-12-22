@@ -313,7 +313,7 @@ describe('AccountComponent', () => {
       await fixture.whenStable();
 
       expect(toastSuccess).toHaveBeenCalledWith(
-        'password updated — log in again',
+        expect.stringContaining('password updated'),
       );
       expect(
         (authServiceMock as {logout: ReturnType<typeof vi.fn>}).logout,

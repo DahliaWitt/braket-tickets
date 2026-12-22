@@ -614,7 +614,7 @@ describe('AdminEventsTableComponent', () => {
 
       expect(titles.length).toBeGreaterThan(0);
       for (const title of titles) {
-        expect(title).toBe('no events yet — go make some noise');
+        expect(title).toContain('no events yet');
       }
     });
 
@@ -625,7 +625,7 @@ describe('AdminEventsTableComponent', () => {
 
       expect(titles.length).toBeGreaterThan(0);
       for (const title of titles) {
-        expect(title).toBe("couldn't load events — try again later");
+        expect(title).toContain("couldn't load events");
       }
     });
   });

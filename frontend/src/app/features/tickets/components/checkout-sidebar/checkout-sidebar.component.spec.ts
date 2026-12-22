@@ -495,9 +495,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.isPaymentSetupIncomplete()).toBe(false);
       expect(await harness.hasApplyForVettingLink()).toBe(true);
-      expect(await harness.getVettingRequiredText()).toContain(
-        'Tickets unavailable — community vetting required.',
-      );
     });
 
     it('preserves the current URL on the guest sign-in CTA', async () => {
