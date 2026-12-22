@@ -1472,6 +1472,56 @@ describe('ticketCheckIn.checkIn — external ticket fallback', () => {
     expect(res.imported).toBeUndefined();
   });
 
+  it('refuses a ticket or guest pass scanned at a different event and leaves it unused', async () => {
+    const t = convexTest();
+    const {adminId, organizerId, eventId} = await seedEventWithAdmin(t);
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    const scannedEventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Tonight',
+      date: '2026-02-01',
+      price: 2500,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId,
+    });
+    const attendeeId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Wrong Night Buyer',
+      email: `wrong-night-${Date.now()}@test.com`,
+    });
+    const ticketId = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: attendeeId,
+      eventId,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+
+    const res = await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId,
+      eventId: scannedEventId,
+    });
+    expect(res.success).toBe(false);
+
+    const ticket = await t.run((ctx) => ctx.db.get('tickets', ticketId));
+    expect(ticket?.status).toBe('valid');
+
+    const guestId = await t.mutation(api.testing.guests.seedGuest, {
+      eventId,
+      name: 'Wrong Night Guest',
+      type: 'artist guest',
+    });
+    const guestRes = await asAdmin.mutation(api.events.check_in.checkIn, {
+      guestId,
+      eventId: scannedEventId,
+    });
+    expect(guestRes.success).toBe(false);
+
+    const guest = await t.run((ctx) => ctx.db.get('guests', guestId));
+    expect(guest?.checkedInAt).toBeUndefined();
+  });
+
   it('leaves invalid payloads as invalid when no eventId is provided', async () => {
     const t = convexTest();
     const {adminId, eventId} = await seedEventWithAdmin(t);

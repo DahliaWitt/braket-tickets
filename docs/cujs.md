@@ -566,6 +566,7 @@ Door staff are the people who actually let attendees in. The journey is short bu
 
 - Already-used ticket: clearly flagged. Staff has the option to revert (see 5.3) if it was a mistake.
 - Refunded or transferred ticket: refused with explanation.
+- Ticket or guest pass for a different event than the one selected: refused, and it stays valid for its own event.
 - Camera permission denied: the manual list remains available.
 
 **Code anchors**
