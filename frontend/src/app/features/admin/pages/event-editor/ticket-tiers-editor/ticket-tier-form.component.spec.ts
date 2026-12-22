@@ -7,10 +7,10 @@ import {
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it} from 'vitest';
-import {type TicketTierValidationError} from '@shared/domain/ticket-tier';
 import {
   createBlankTicketTierDraft,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTierFormComponent,
@@ -49,7 +49,7 @@ class HostComponent {
     pricingKind: 'range',
     minPrice: '60',
   });
-  readonly error = signal<TicketTierValidationError | null>(null);
+  readonly error = signal<TicketTierDraftError | null>(null);
   readonly soldCount = signal<number | null>(12);
   readonly canDelete = signal(false);
   readonly deleteBlockedReason = signal<string | null>(null);
@@ -103,6 +103,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'name',
+        code: 'name_required',
         message: 'Tier name is required',
       });
       host.revealErrors.set(true);
@@ -116,6 +117,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'max_not_above_min',
         message: 'Maximum must be greater than the minimum',
       });
       await form.setMaxPrice('10');
@@ -155,6 +157,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'max_not_above_min',
         message: 'Maximum must be greater than the minimum',
       });
       await form.setMaxPrice('10');
@@ -172,6 +175,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'default_unreadable',
         message: 'Use a dollar amount like 20 or 20.00',
       });
       await form.setDefaultPrice('1e2');
@@ -193,6 +197,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'price_negative',
         message: 'Price cannot be negative',
       });
       await form.setPrice('-1');
@@ -209,6 +214,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'name',
+        code: 'name_required',
         message: 'Tier name is required',
       });
       await fixture.whenStable();
@@ -236,7 +242,12 @@ describe('EventTicketTierFormComponent', () => {
     });
 
     it('keeps a blank price quiet on a new tier', async () => {
-      host.error.set({index: 0, field: 'pricing', message: 'Enter a minimum'});
+      host.error.set({
+        index: 0,
+        field: 'pricing',
+        code: 'min_blank',
+        message: 'Enter a minimum',
+      });
       host.tier.update((tier) => ({...tier, minPrice: ''}));
       await fixture.whenStable();
 

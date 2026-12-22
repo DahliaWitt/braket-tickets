@@ -33,7 +33,6 @@ import {
   TICKET_TIER_PRESETS,
   type TicketTierId,
   type TicketTierPreset,
-  type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
   createBlankTicketTierDraft,
@@ -46,6 +45,7 @@ import {
   UNTITLED_TICKET_TIER_NAME,
   vettedOnlyTierShare,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTierFormComponent,
@@ -86,7 +86,7 @@ interface TierRow {
   soldOut: boolean;
   canDelete: boolean;
   deleteBlockedReason: string | null;
-  error: TicketTierValidationError | null;
+  error: TicketTierDraftError | null;
   /** Whether the collapsed row may mark `error` yet. */
   errorShown: boolean;
   touched: ReadonlySet<TicketTierFormField>;
@@ -134,7 +134,7 @@ export class EventTicketTiersEditorComponent {
    * Validation problems from the parent's shared-rule check: at most one
    * without an index (the list) and one per tier.
    */
-  readonly errors = input<readonly TicketTierValidationError[]>([]);
+  readonly errors = input<readonly TicketTierDraftError[]>([]);
   /** Whether the list differs from what was loaded, so a preset would discard work. */
   readonly hasUnsavedChanges = input(false);
   /** Presets offered to the organizer. Built-ins today; per-community presets later. */
@@ -263,9 +263,7 @@ export class EventTicketTiersEditorComponent {
       const touched = touchedByKey.get(tier.key) ?? NO_FIELDS_TOUCHED;
       const rowError = errorByIndex.get(index) ?? null;
       const duplicateInteracted =
-        rowError !== null &&
-        rowError.field === 'name' &&
-        rowError.message === 'Tier names must be unique' &&
+        rowError?.code === 'duplicate_name' &&
         interactedNameKeys.has(getTicketTierNameKey(tier.name));
       const revealErrors =
         saveAttempted || visited.has(tier.key) || duplicateInteracted;
