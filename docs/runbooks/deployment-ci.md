@@ -16,7 +16,6 @@ Source of truth:
 - `turbo.json`
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
-- `.github/workflows/release.yml`
 - `.github/workflows/skills-update.yml`
 - `.github/mergify.yml`
 - `.github/renovate.json`
@@ -26,7 +25,7 @@ Jump to:
 
 - [Fix a failing CI job](#fix-a-failing-ci-job)
 - [Turborepo remote cache](#turborepo-remote-cache)
-- [Fix Release Please automation](#fix-release-please-automation)
+- [GitHub Releases and merge policy](#github-releases-and-merge-policy)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [Vendored agent skills updates](#vendored-agent-skills-updates)
@@ -44,7 +43,6 @@ Jump to:
 | Workflow                   | Trigger                                                                                    | Jobs                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e-shards` and `e2e`                |
-| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                           |
 | `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-backup`, `record-deployment`, `publish-release` |
 | `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `record-deployment`                         |
 | `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                 |
@@ -151,8 +149,8 @@ How PRs enter the `develop` merge queue:
 
 Two ordered `queue_rules` lanes handle `develop`:
 
-- **`deps` lane (matched first):** Matches `author = renovate[bot]` or PR titles matching `^chore\(deps(-dev)?\):`. Uses `merge_method: merge-batch`, `branch_protection_injection_mode: queue`, `commit_message_format` (`title: pr-title`, `body: empty`), `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 2 min`. Because `-conflict` is omitted from `auto_merge_conditions`, `merge_protections`, and `deps.queue_conditions`, conflicting Renovate and dependency PRs can still enter the queue so `conflict_resolvers: [{auto: true}]` resolves `package.json` and `pnpm-lock.yaml` conflicts directly inside the batch branch. Keeping `branch_protection_injection_mode: queue` keeps E2E and all required checks running on individual PRs before queueing. Because `release-please-config.json` hides `chore` commits, `merge-batch` merge commits do not pollute Release Please changelogs.
-- **`develop` lane (fallback):** Matches all non-dependency PRs. Keeps `merge_method: squash`, `-conflict`, `pr-title` with an empty commit body, `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 1 min`, so Release Please changelogs stay clean and solo PRs merge without waiting 2 minutes.
+- **`deps` lane (matched first):** Matches `author = renovate[bot]` or PR titles matching `^chore\(deps(-dev)?\):`. Uses `merge_method: merge-batch`, `branch_protection_injection_mode: queue`, `commit_message_format` (`title: pr-title`, `body: empty`), `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 2 min`. Because `-conflict` is omitted from `auto_merge_conditions`, `merge_protections`, and `deps.queue_conditions`, conflicting Renovate and dependency PRs can still enter the queue so `conflict_resolvers: [{auto: true}]` resolves `package.json` and `pnpm-lock.yaml` conflicts directly inside the batch branch. Keeping `branch_protection_injection_mode: queue` keeps E2E and all required checks running on individual PRs before queueing. The `publish-release` job in `.github/workflows/deploy.yml` filters out `chore` PRs and bot authors, so `merge-batch` merges do not clutter GitHub Release notes.
+- **`develop` lane (fallback):** Matches all non-dependency PRs. Keeps `merge_method: squash`, `-conflict`, `pr-title` with an empty commit body, `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 1 min`, so generated GitHub Release notes stay clean and solo PRs merge without waiting 2 minutes.
 
 Security and approval rules enforced by `.github/mergify.yml`:
 
@@ -259,43 +257,18 @@ ssh whiterose 'uptime && free -h && df -h /var/lib/docker /mnt/user /'
 
 If a new runner container starts but GitHub rejects it with `The runner registration has been deleted from the server, please re-configure`, remove only the affected new runner container, clear that runner's persistent volume, and recreate it from the compose project. Do not clear volumes for active runners that may be running jobs.
 
-## Fix Release Please automation
+## GitHub Releases and merge policy
 
-The `Prepare Release` workflow is manual. Run it before promoting `develop` to `main` when the changelog, manifest, and version should be refreshed. It sets `target-branch: develop` so Release Please prepares the release on the integration branch instead of creating a second post-promotion commit on `main`.
+GitHub Releases are the sole changelog; Release Please and `CHANGELOG.md` were retired so release tags always match the commit deployed from `main`. After `record-deployment` succeeds, the `publish-release` job in [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) finds the highest published `vX.Y.Z` release, skips if the deployed SHA has no commits ahead of that tag, calls GitHub's `generateReleaseNotes` API for `<prevTag>...<deployRef>`, groups non-bot conventional PRs into sections (`Features`, `Bug Fixes`, `Performance`, `Code Refactoring`, `Documentation`, `Tests`, `CI/CD`, hiding `chore`/`style`/`build` unless breaking), bumps the version, and creates the release with `GITHUB_TOKEN`.
 
-After the Release Please PR has merged into `develop`, promote `develop` to `main` with a merge commit. The production deploy workflow publishes the GitHub Release only after the production deployment succeeds. A GitHub Release should therefore mean that the release manifest version reached production.
+Pre-`1.0.0` version bumps match the former Release Please config: breaking changes (`!` in the conventional PR title) bump minor (`0.(minor+1).0`); all other changes bump patch. From `1.0.0` onward, breaking bumps major, `feat` bumps minor, and everything else bumps patch.
 
-`RELEASE_PLEASE_TOKEN` needs repository-scoped `Contents: Read and write`, `Pull requests: Read and write`, and `Issues: Read and write` permissions so the manual preparation workflow can open or update Release Please PRs. Release publishing uses the production deploy workflow's `GITHUB_TOKEN` after deployment succeeds.
-
-The repository Actions workflow permission must allow GitHub Actions to create and approve pull requests. Verify it with:
-
-```bash
-gh api repos/DahliaWitt/braket-tickets/actions/permissions/workflow --jq '.'
-```
-
-Expected values:
-
-```json
-{
-  "default_workflow_permissions": "write",
-  "can_approve_pull_request_reviews": true
-}
-```
-
-The repository auto-merge setting can stay enabled for ordinary pull requests, but the release lane no longer depends on an automatic Release Please PR merge to `main`:
-
-```bash
-gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge,default_branch}'
-```
-
-Release Please reads conventional commits from `develop` history when it builds the release preparation PR body and `CHANGELOG.md`. This repository uses a Git Flow-style branch model, so promotion PRs from `develop` to `main` must preserve branch ancestry with merge commits. Feature PRs into `develop` should use squash merge with a curated conventional PR title. Promotion PRs into `main` should use a merge commit, not squash or rebase, and their titles should be non-releasable, for example `chore(release): promote develop to main`.
-
-The repository merge settings are part of the Release Please contract:
+To keep release note generation and branch promotions clean:
 
 - Merge commits are enabled so `develop` can be promoted to `main` without rewriting commit SHAs.
 - Rebase merges are disabled because they rewrite `develop` commits on `main` and make later `develop` -> `main` PRs look much larger than they are.
 - Squash merges stay enabled for feature PRs into `develop`.
-- Merge and squash commit bodies are blank so Release Please does not parse duplicate conventional commit messages from PR bodies or branch commit lists.
+- Merge and squash commit bodies are blank. Promotion PRs into `main` use non-releasable titles such as `chore(release): promote develop to main`.
 
 Verify the merge policy with:
 

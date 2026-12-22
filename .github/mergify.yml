@@ -92,7 +92,7 @@ queue_rules:
     # Injects develop's GitHub required status checks and review rules into both
     # queue entry and final merge checks (E2E stays required on individual PRs).
     branch_protection_injection_mode: queue
-    # Dependency PRs use chore(deps)/chore(deps-dev) (hidden in Release Please),
+    # Dependency PRs use chore(deps)/chore(deps-dev) (hidden by publish-release),
     # so merge-batch lets conflict_resolvers resolve package.json and
     # pnpm-lock.yaml conflicts inside the batch branch without touching PR branches.
     merge_method: merge-batch
@@ -125,11 +125,11 @@ queue_rules:
 
   - name: develop
     # queue_rules is evaluated in order, so all non-dependency PRs fall through
-    # to `develop` for clean Release Please changelogs and fast solo-PR merges.
+    # to `develop` for clean GitHub Release notes and fast solo-PR merges.
     # Injects develop's GitHub required status checks and review rules into both
     # queue entry and final merge checks.
     branch_protection_injection_mode: queue
-    # Keep develop history aligned with the Release Please contract
+    # Keep develop history aligned with GitHub Releases and merge policy
     # (see docs/runbooks/deployment-ci.md). main promotions stay manual merge commits.
     merge_method: squash
     commit_message_format:
