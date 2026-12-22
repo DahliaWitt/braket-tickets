@@ -38,5 +38,12 @@ export function injectCommunityDraft(organizerId: Signal<string>) {
   const isDraft = computed(
     () => !isPending() && !query.error() && query.data()?.status === 'draft',
   );
-  return {isDraft, isPending};
+  /**
+   * Platform-owned communities pay no platform fee. False until the community
+   * is read, so an estimate of what the organizer earns never runs high.
+   */
+  const isPlatformOrganizer = computed(
+    () => !query.error() && query.data()?.isPlatformOrganizer === true,
+  );
+  return {isDraft, isPending, isPlatformOrganizer};
 }

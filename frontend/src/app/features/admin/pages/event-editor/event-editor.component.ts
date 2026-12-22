@@ -443,6 +443,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
 
   private readonly communityDraft = injectCommunityDraft(this.eventOrganizerId);
   readonly isCommunityDraft = this.communityDraft.isDraft;
+  readonly isPlatformOrganizer = this.communityDraft.isPlatformOrganizer;
 
   readonly communitySettingsQueryParams = computed(() => ({
     community: this.eventOrganizerId(),
@@ -710,14 +711,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
   /** Key of the tier row open in the tier editor (and selected in the buyer view). */
   readonly openTierKey = signal<string | null>(null);
   readonly tierStats = computed(() => this.event()?.ticketTierStats ?? {});
-  /**
-   * Platform-owned events pay no platform fee. Until the community is read, the
-   * fee counts, so the estimate never runs high.
-   */
-  readonly isPlatformOrganizer = computed(
-    () =>
-      safeResourceValue(this.communityResource)?.isPlatformOrganizer ?? false,
-  );
   readonly previewTiers = computed(() =>
     toPreviewTicketTiers(this.ticketTiers()),
   );
