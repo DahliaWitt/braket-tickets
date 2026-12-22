@@ -88,13 +88,12 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
                 <span
                   data-testid="invite-community-name"
                   class="font-semibold text-foreground"
-                  >{{ communityName() }}</span
-                >.
+                  >{{ communityName() }}</span>.
               } @else {
                 for this community.
               }
               <span class="font-bold text-foreground"
-                >Only share with trusted comrades.</span
+                >Only share it with people you'd vouch for.</span
               >
             </p>
             <p class="mono-label text-2xs text-muted-foreground">
