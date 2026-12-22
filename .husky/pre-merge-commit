@@ -8,5 +8,5 @@ case "${GIT_REFLOG_ACTION:-}" in
     ;;
 esac
 
-echo "Running validation before merge (LLM-selected E2E)..."
+echo "Running validation before merge (Turborepo affected E2E)..."
 ./scripts/validate.sh all 1200

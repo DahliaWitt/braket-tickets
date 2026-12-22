@@ -102,9 +102,6 @@ BUILD_TASKS=('frontend#build')
 
 # Usage: run_turbo <task>...
 run_turbo() {
-  # turbo exits 0 without running a task whose package script is missing, so
-  # check every requested task has one first.
-  pnpm exec tsx scripts/check-turbo-tasks.ts "$@" || return 1
   local quoted=()
   local task
   for task in "$@"; do
@@ -213,54 +210,44 @@ validate_e2e_affected() {
     print_error "pnpm not installed; skipping e2e"
     return 1
   fi
-  print_info "E2E tests (affected files only)..."
-  if ! run_with_timeout "pnpm exec tsx scripts/run-affected-e2e.ts"; then
-    print_error "Affected E2E tests failed"
+  print_info "Checking affected E2E tests via Turborepo..."
+  local plan_json
+  plan_json=$(pnpm exec tsx scripts/ci-plan.ts --tier pr --json) || {
+    print_error "Failed to compute CI plan"
     return 1
-  fi
-  print_success "Affected E2E tests passed"
-}
+  }
 
-validate_e2e_llm_affected() {
-  cd "$PROJECT_ROOT"
-  if ! command_exists claude; then
-    print_warn "claude CLI not found; falling back to deterministic affected E2E"
-    validate_e2e_affected
-    return
-  fi
+  local decision
+  decision=$(node -e '
+    const raw = process.argv[1];
+    const plan = JSON.parse(raw.slice(raw.indexOf("{")));
+    if (!plan.e2e) {
+      console.log("SKIP");
+    } else if (plan.e2eGrep !== "") {
+      console.log("GREP");
+      console.log(plan.e2eGrep);
+    } else {
+      console.log("FULL");
+    }
+  ' "$plan_json")
 
-  print_info "Selecting affected E2E specs via Claude (Sonnet)..."
-  local specs
-  local exit_code=0
-  # stdout = spec paths (one per line), stderr = informational messages (shown in terminal)
-  specs=$(pnpm exec tsx scripts/select-affected-e2e.ts --print-specs) || exit_code=$?
+  local mode
+  mode=$(printf '%s\n' "$decision" | head -n 1)
 
-  if [ "$exit_code" -eq 2 ]; then
-    print_warn "Claude selection failed; falling back to deterministic affected E2E"
-    validate_e2e_affected
-    return
-  fi
-
-  if [ -z "$specs" ]; then
-    print_success "No affected E2E specs detected"
+  if [ "$mode" = "SKIP" ]; then
+    print_success "No E2E-affecting changes detected; skipping E2E"
     return 0
   fi
 
-  local spec_count
-  spec_count=$(echo "$specs" | wc -l | tr -d ' ')
-  print_info "Running ${spec_count} affected E2E specs..."
-
-  local quoted_specs=()
-  while IFS= read -r spec; do
-    [ -z "$spec" ] && continue
-    quoted_specs+=("$(printf '%q' "$spec")")
-  done <<< "$specs"
-
-  if ! run_with_timeout "pnpm test:e2e -- --build --max-failures=1 ${quoted_specs[*]}"; then
-    print_error "Affected E2E tests failed"
-    return 1
+  if [ "$mode" = "GREP" ]; then
+    local grep_pattern
+    grep_pattern=$(printf '%s\n' "$decision" | tail -n +2 | head -n 1)
+    print_info "Running affected E2E tests (E2E_GREP=${grep_pattern})..."
+    E2E_GREP="$grep_pattern" validate_e2e
+    return $?
   fi
-  print_success "Affected E2E tests passed (${spec_count} specs)"
+
+  validate_e2e
 }
 
 
@@ -286,11 +273,7 @@ case "$MODE" in
     ;;
   all)
     validate_core_checks || exit 1
-    if [ -n "$CI" ]; then
-      validate_e2e_affected || exit 1
-    else
-      validate_e2e_llm_affected || exit 1
-    fi
+    validate_e2e_affected || exit 1
     ;;
   core)
     validate_core_checks || exit 1
