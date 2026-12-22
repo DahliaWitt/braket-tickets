@@ -26,13 +26,42 @@ runs:
 
     - name: Replay a cached E2E result
       id: replay
-      # A cache hit replays the passing log without running anything. On a
+      # A cache hit replays the cached pass without running anything. On a
       # miss (or an artifact whose signature does not match), E2E_REPLAY_ONLY
       # makes scripts/e2e.ts exit at once, and the steps below install the
       # browsers and run the suite.
+      #
+      # Ordinary PRs are read-only against the remote cache, and CI writers
+      # only ever populate full-suite shards (E2E_GREP="" with E2E_SHARD=1/N..N/N).
+      # Because the full suite across all shards is a superset of any filtered
+      # PR run, probe every full-suite shard before running Playwright.
       shell: bash
       run: |
-        if E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
+        # LINT.IfChange
+        FULL_SUITE_SHARDS=2
+        # LINT.ThenChange("../../workflows/ci.yml")
+
+        replay_full_suite_shards() {
+          local total="$1"
+          local shard
+          for ((shard = 1; shard <= total; shard++)); do
+            echo "Probing cached full-suite E2E shard ${shard}/${total}..."
+            if ! E2E_REPLAY_ONLY=1 E2E_GREP='' E2E_SHARD="${shard}/${total}" ./scripts/validate.sh e2e; then
+              return 1
+            fi
+          done
+          return 0
+        }
+
+        if [[ -n "${E2E_GREP:-}" ]]; then
+          if replay_full_suite_shards "$FULL_SUITE_SHARDS"; then
+            echo "All ${FULL_SUITE_SHARDS} full-suite E2E shards replayed from cache; skipping filtered run."
+            echo "replayed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No cached full-suite pass for these inputs; running the filtered suite."
+            echo "replayed=false" >> "$GITHUB_OUTPUT"
+          fi
+        elif E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e; then
           echo "replayed=true" >> "$GITHUB_OUTPUT"
         else
           echo "No cached pass for these inputs; running the suite."
