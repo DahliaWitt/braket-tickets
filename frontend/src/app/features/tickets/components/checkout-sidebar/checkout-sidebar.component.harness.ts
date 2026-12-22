@@ -29,6 +29,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   private _increaseQty = this.locatorForOptional(
     '[data-testid="checkout-increase-qty"]',
   );
+  private _maxTicketsNotice = this.locatorForOptional(
+    '[data-testid="checkout-max-tickets-notice"]',
+  );
+  private _vettingReferral = this.locatorForOptional(
+    '[data-testid="checkout-max-tickets-notice"] [data-testid="checkout-vetting-referral"]',
+  );
   private _customAmount = this.locatorForOptional(
     '[data-testid="checkout-custom-amount"]',
   );
@@ -177,6 +183,17 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isIncreaseDisabled(): Promise<boolean> {
     const btn = await this._increaseQty();
     return btn ? ((await btn.getProperty<boolean>('disabled')) ?? false) : true;
+  }
+
+  /** Note under the quantity once it is at its maximum, or null. */
+  async getMaxTicketsNotice(): Promise<string | null> {
+    const el = await this._maxTicketsNotice();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Whether that note also suggests friends get vetted to buy their own. */
+  async hasVettingReferral(): Promise<boolean> {
+    return (await this._vettingReferral()) !== null;
   }
 
   // --- Tier Selection ---
