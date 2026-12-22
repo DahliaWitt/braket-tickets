@@ -383,7 +383,7 @@ describe('EventManagementGuestsTabComponent', () => {
     fixture.destroy();
     await sendPromise;
 
-    expect(toast.success).not.toHaveBeenCalledWith('ticket sent');
+    expect(toast.success).not.toHaveBeenCalled();
     expect(dataChangedSpy).not.toHaveBeenCalled();
     expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('NG0953');
   });
@@ -593,7 +593,7 @@ describe('EventManagementGuestsTabComponent', () => {
     resolveRemoval?.();
     await lastConfirmRun;
 
-    expect(toast.success).not.toHaveBeenCalledWith('guest removed');
+    expect(toast.success).not.toHaveBeenCalled();
     expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('NG0953');
   });
 

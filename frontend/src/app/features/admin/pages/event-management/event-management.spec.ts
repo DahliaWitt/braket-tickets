@@ -701,7 +701,7 @@ describe('EventManagement', () => {
     await fixture.whenStable();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
-    expect(errorAlertText).toMatch(/have access/i);
+    expect(errorAlertText).toMatch(/don.t have access/i);
     expect(errorAlertText).not.toContain('try refreshing');
   });
 

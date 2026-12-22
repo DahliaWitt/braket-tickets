@@ -9,7 +9,6 @@ import {ComponentHarness} from '@angular/cdk/testing';
 export class ImportSurfaceComponentHarness extends ComponentHarness {
   static hostSelector = 'app-import-surface';
 
-  private readonly getTitle = this.locatorFor('[data-testid="import-title"]');
   private readonly getPasteInput = this.locatorFor(
     '[data-testid="import-paste-input"]',
   );

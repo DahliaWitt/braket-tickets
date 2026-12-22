@@ -701,6 +701,7 @@ describe('EventTicketTiersEditorComponent', () => {
         zOnOk: () => void;
       };
       expect(second.zDescription).toMatch(/"Early \+ Door".*the saved tiers/i);
+      expect(second.zDescription).not.toMatch(/unsaved|may have sales/i);
       second.zOnOk();
       await fixture.whenStable();
       expect(await harness.getTierNames()).toEqual(['Early', 'Door']);
@@ -833,7 +834,7 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(alertDialogMock.confirm).toHaveBeenCalledWith(
         expect.objectContaining({
           zDescription: expect.stringMatching(
-            /"Pay what you can".*the saved tiers/i,
+            /"Pay what you can".*the saved tiers(?!.*(unsaved|may have sales))/i,
           ) as string,
         }),
       );

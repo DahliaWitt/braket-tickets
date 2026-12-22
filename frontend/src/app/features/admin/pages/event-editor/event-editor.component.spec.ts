@@ -1614,7 +1614,9 @@ describe('EventEditorComponent', () => {
       await harness.setEndTime('02:00');
       await harness.setStartTime('01:00');
 
-      expect(await harness.getWhenHelpText()).toMatch(/1:00 AM to 2:00 AM/);
+      const help = await harness.getWhenHelpText();
+      expect(help).toMatch(/\b1:00 AM to 2:00 AM/);
+      expect(help).not.toMatch(/next morning/i);
       const model = component.eventModel();
       expect(model.endDate?.toDateString()).toBe(model.date?.toDateString());
     });

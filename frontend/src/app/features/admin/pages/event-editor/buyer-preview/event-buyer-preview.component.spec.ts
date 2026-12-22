@@ -300,7 +300,9 @@ describe('EventBuyerPreviewComponent', () => {
       TIERS[1],
     ]);
     await fixture.whenStable();
-    expect(await harness.getStoppedNote()).toMatch(/sales stopped/i);
+    expect(await harness.getStoppedNote()).toMatch(
+      /sales stopped.*sales ended/i,
+    );
   });
 
   it('still opens a stopped tier, and highlights it once open', async () => {

@@ -454,6 +454,7 @@ describe('eventBroadcasts.send', () => {
     expect(payload?.subject).toBe('Compliance Check');
     expect(payload?.html).toContain('/api/unsubscribe?token=');
     expect(payload?.html).toContain('/account#email-preferences');
+    expect(payload?.html).not.toMatch(/have an account with us/i);
     expect(payload?.text).toContain('/api/unsubscribe?token=');
     expect(payload?.text).toContain('/account#email-preferences');
     expect(payload?.headers?.['List-Unsubscribe']).toContain(

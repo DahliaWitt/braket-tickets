@@ -1163,8 +1163,8 @@ describe('redeem mutation', () => {
     expect(first.success).toBe(true);
     expect(first.alreadyRedeemed).toBe(false);
 
-    // Second redemption (idempotent) — user is now a member, so the member
-    // message takes priority over the "already used this link" message.
+    // Second redemption (idempotent): the user is now a member too, so both
+    // flags are set.
     const second = await asRedeemer.mutation(
       api.communities.invite_links.redeem,
       {
@@ -1185,7 +1185,7 @@ describe('redeem mutation', () => {
     expect(redemptions).toHaveLength(1);
   });
 
-  it('idempotency: already redeemed but membership removed shows alreadyRedeemed message (BRA-363)', async () => {
+  it('idempotency: already redeemed but membership removed reports alreadyRedeemed (BRA-363)', async () => {
     const t = convexTest();
     const {linkId, organizerId, redeemerId, asRedeemer} =
       await setupRedeemScenario(t);
@@ -1205,8 +1205,7 @@ describe('redeem mutation', () => {
       await removeMember(ctx, redeemerId, organizerId);
     });
 
-    // Second redemption — they redeemed before but are no longer a member,
-    // so the "already used this link" message is correct here.
+    // Second redemption: they redeemed before but are no longer a member.
     const second = await asRedeemer.mutation(
       api.communities.invite_links.redeem,
       {

@@ -242,10 +242,10 @@ describe('validateTicketTiers', () => {
   });
 
   it.each([
-    [400, expect.stringMatching(/at least the minimum/i) as string],
-    [1100, expect.stringMatching(/at most the maximum/i) as string],
-    [-100, expect.stringMatching(/zero or more/i) as string],
-    [750.5, expect.stringMatching(/zero or more/i) as string],
+    [400, expect.stringMatching(/default.*at least the minimum/i) as string],
+    [1100, expect.stringMatching(/default.*at most the maximum/i) as string],
+    [-100, expect.stringMatching(/default.*zero or more/i) as string],
+    [750.5, expect.stringMatching(/default.*zero or more/i) as string],
   ])('rejects a default of %s cents', (defaultCents, message) => {
     expect(
       validateTicketTiers([
