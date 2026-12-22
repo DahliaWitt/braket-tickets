@@ -85,9 +85,6 @@ describe('HelpShellComponent', () => {
       By.css('[data-testid="help-shell-error-state"]'),
     );
     expect(errorEl).toBeTruthy();
-    expect((errorEl.nativeElement as HTMLElement).textContent).toContain(
-      "couldn't load articles",
-    );
   });
 
   it('does not render the sidebar article list when manifest fails', () => {

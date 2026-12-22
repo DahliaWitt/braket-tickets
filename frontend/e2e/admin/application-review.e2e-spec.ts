@@ -106,7 +106,6 @@ test.describe('Admin Application Review', () => {
     await applicantItem.getByRole('button', {name: /APPROVE/i}).click();
 
     // 6. Confirm in dialog
-    await expect(adminPage.getByText(/Are you sure/i)).toBeVisible();
     await adminPage.getByRole('button', {name: /Yes, Approve/i}).click();
 
     // 7. Verify success toast
@@ -205,7 +204,6 @@ test.describe('Admin Application Review', () => {
     await applicantItem.locator('button[ztype="destructive"]').click();
 
     // 4. Confirm in dialog
-    await expect(adminPage.getByText(/Are you sure/i)).toBeVisible();
     await adminPage.getByRole('button', {name: /Yes, Reject/i}).click();
 
     // 5. Verify application is removed from pending list

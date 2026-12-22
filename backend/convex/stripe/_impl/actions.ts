@@ -204,7 +204,7 @@ async function requireStripeConnectedOrganizer(
   if (!organizer.stripeConnectedAccountId) {
     throwInvalidState(
       ErrorMessages.INVALID_STATE(
-        'organizer does not have a Stripe account — create one first',
+        'organizer does not have a Stripe account. create one first',
       ),
     );
   }

@@ -1,4 +1,4 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ConfirmSocialSigninComponentHarness extends ComponentHarness {
   static hostSelector = 'app-confirm-social-signin';
@@ -32,12 +32,12 @@ export class ConfirmSocialSigninComponentHarness extends ComponentHarness {
     return (await this.getErrorState()) !== null;
   }
 
-  /** Whether the "Head Inside" continue button is visible (success state only). */
+  /** Whether the "Continue" button is visible (success state only). */
   async isHeadInsideButtonVisible(): Promise<boolean> {
     return (await this.getHeadInsideButton()) !== null;
   }
 
-  /** Clicks the "Head Inside" button to proceed into the app. */
+  /** Clicks the "Continue" button to proceed into the app. */
   async clickHeadInside(): Promise<void> {
     const btn = await this.getHeadInsideButton();
     if (btn) {

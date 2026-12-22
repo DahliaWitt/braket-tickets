@@ -385,7 +385,7 @@ export class EventManagement {
    * Combined error state: action errors + load errors from any of the four
    * management resources. The first structured `MANAGEMENT_DATA_TOO_LARGE`
    * or `FORBIDDEN` message wins because it is more actionable than the
-   * generic "try refreshing" fallback. Load errors are
+   * generic "refresh to try again" fallback. Load errors are
    * logged once each by the constructor effect, not here.
    */
   readonly errorMessage = computed(() => {
@@ -408,7 +408,7 @@ export class EventManagement {
     }
 
     if (resourceErrors.some((error) => error != null)) {
-      return "couldn't load event data — try refreshing";
+      return "couldn't load this event. refresh to try again";
     }
 
     return null;

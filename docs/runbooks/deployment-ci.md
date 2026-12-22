@@ -16,7 +16,6 @@ Source of truth:
 - `turbo.json`
 - `.github/workflows/deploy.yml`
 - `.github/workflows/deploy-preview.yml`
-- `.github/workflows/release.yml`
 - `.github/workflows/skills-update.yml`
 - `.github/mergify.yml`
 - `.github/renovate.json`
@@ -26,7 +25,7 @@ Jump to:
 
 - [Fix a failing CI job](#fix-a-failing-ci-job)
 - [Turborepo remote cache](#turborepo-remote-cache)
-- [Fix Release Please automation](#fix-release-please-automation)
+- [GitHub Releases and merge policy](#github-releases-and-merge-policy)
 - [Auto-merge and branch updates](#auto-merge-and-branch-updates)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [Vendored agent skills updates](#vendored-agent-skills-updates)
@@ -41,13 +40,12 @@ Jump to:
 
 ## Pipeline Map
 
-| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-check`, conditional `e2e-shards` and `e2e`                |
-| `Prepare Release`          | Manual `workflow_dispatch`                                                                 | Opens or updates a Release Please preparation PR against `develop` with `RELEASE_PLEASE_TOKEN`                           |
-| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-backup`, `record-deployment`, `publish-release` |
-| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `record-deployment`                         |
-| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                 |
+| Workflow                   | Trigger                                                                                    | Jobs                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `CI`                       | Pushes to `main` or `develop`; pull requests targeting `main` or `develop`                 | `plan`, conditional `lint`, `test`, `stripe-contracts`, `build`, `storybook`, `e2e-shards`, `e2e`, plus `ci-gate` and `merge-queue-gate` |
+| `Deploy to Production`     | `workflow_run` after successful `CI` push runs on `main`, or manual `workflow_dispatch`    | `deploy-context`, `changes`, `deploy-convex`, `deploy-frontend`, `deploy-backup`, `record-deployment`, `publish-release`                 |
+| `Deploy Preview (develop)` | `workflow_run` after successful `CI` push runs on `develop`, or manual `workflow_dispatch` | `deploy-context`, `changes`, `deploy-convex-dev`, `deploy-frontend-preview`, `record-deployment`                                         |
+| `Skills Update`            | Mondays 14:17 UTC (`schedule`), or manual `workflow_dispatch`                              | `update`                                                                                                                                 |
 
 PRs do not deploy. Automatic deploys use `workflow_run` and only pass `deploy-context` after a successful branch-push CI run on `main` or `develop`. Pull request CI completions cannot pass the deploy-context event guard.
 
@@ -61,14 +59,16 @@ When troubleshooting automatic deploys, start from the parent `CI` run on the br
 
 CI on `develop` is split so the same work does not run three times (on the PR, in the merge queue, and after the merge):
 
-| Run                                                       | Frontend unit tests                  | E2E                                                                                                                | Everything else |
-| --------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------- |
-| Ordinary PR to `develop`                                  | Affected specs (see [`test`](#test)) | `@smoke` tests on Chromium and Mobile Chrome, plus changed specs (see [`e2e-check` and `e2e`](#e2e-check-and-e2e)) | Runs            |
-| Merge-queue PR (`mergify/merge-queue/*`)                  | Full suite with coverage             | Full suite, unless the gate ignores every changed file                                                             | Runs            |
-| Push to `develop` after a queue run                       | Replays the queue run's pass         | Replays the queue run's pass                                                                                       | Replays         |
-| Any other push to `develop`, push to `main`, PR to `main` | Full suite with coverage             | Full suite                                                                                                         | Runs            |
+| Run                                                       | Frontend unit tests                              | E2E                                                                                                                                                                          | Everything else           |
+| --------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Ordinary PR to `develop`                                  | Full suite with coverage when `frontend` changed | `@smoke` on Chromium and Mobile Chrome for app changes, plus edited specs (or replays a cached full-suite pass when E2E inputs match; see [`plan` and `e2e`](#plan-and-e2e)) | Affected Turbo tasks only |
+| Merge-queue PR (`mergify/merge-queue/*`)                  | Full suite with coverage when `frontend` changed | Full 2-shard suite when `frontend#test:e2e:full` is affected                                                                                                                 | Affected Turbo tasks only |
+| Push to `develop` after a queue run                       | Runs all jobs (replays the queue run's pass)     | Runs all jobs (replays the queue run's pass)                                                                                                                                 | Replays                   |
+| Any other push to `develop`, push to `main`, PR to `main` | Full suite with coverage                         | Full 2-shard suite                                                                                                                                                           | Runs all jobs             |
 
-The rule that picks the reduced PR tier lives in [`scripts/lib/ci-tier.ts`](../../scripts/lib/ci-tier.ts) and is shared by both test selectors.
+Branch pushes always run all jobs (rather than diffing `before..after`) so a docs-only push cannot conclude green on top of an earlier failed or cancelled push and trigger a full-tree deploy. Tasks that already passed in the merge queue replay from the remote cache in milliseconds.
+
+The tier rule lives in [`scripts/lib/ci-tier.ts`](../../scripts/lib/ci-tier.ts). Affected-job selection for every CI job lives in [`scripts/ci-plan.ts`](../../scripts/ci-plan.ts), which queries Turborepo's task-input graph (`turbo query affected` with `futureFlags.affectedUsingTaskInputs: true`).
 
 CI runs lint, tests, builds and each E2E shard as Turborepo tasks. A merge-queue run writes each passing task to the [remote cache](#turborepo-remote-cache). The squash commit that lands on `develop` has the same files, so its push run computes the same task hashes and replays those results instead of running them again. Each runner executing a Turbo task still checks out and installs dependencies, so a fully replayed `develop` run takes a few minutes instead of seconds. It concludes `success`, so `Deploy Preview (develop)` starts as usual.
 
@@ -86,24 +86,25 @@ A replayed `test` job restores the coverage files from the cache, so every `deve
 
 Hosted runners are ephemeral, so jobs restore caches explicitly. The shared composite action [`.github/actions/setup-node-pnpm`](../../.github/actions/setup-node-pnpm/action.yml) installs pnpm plus the `.nvmrc` Node version, resolves the pnpm store path and pnpm major version dynamically, and restores the store via `actions/cache/restore` without saving it, using the key `pnpm-store-<os>-v<major>-<lockfile-hash>`. Only the `build` job persists the pnpm store with `actions/cache/save` after `pnpm install --frozen-lockfile`, gated on `push` events to `develop` or `main` when the primary key misses. Keeping PR runs restore-only stops PR-scoped pnpm stores from crossing GitHub's 10 GB cache cap and evicting the `develop` baseline or Playwright browser cache, and saving from one job removes the multi-job cache save race on pushes. The `build` job and each Playwright runner also restore the Angular build cache at `frontend/.angular/cache` via `actions/cache`, and each Playwright runner caches browsers at `~/.cache/ms-playwright` keyed on the resolved Playwright version. On a replay, that runner skips browser installation and both cache restores. Because the Angular CLI disables its build cache under CI, `build` and the Playwright runners enable it at runtime with `ng config cli.cache.environment all`, keeping that setting scoped to hosted CI jobs so self-hosted deploy builds on Whiterose do not switch to persistent incremental caching.
 
-The `e2e-check` gate intentionally has no `needs:` on `lint`/`test`/`build`: E2E starts in parallel with the fan-out, so wall-clock is `max(fan-out, e2e)` instead of their sum. A run that fails lint can waste both shards of a full run, bounded on PRs by the `cancel-in-progress` concurrency group on re-push (`cancel-in-progress` applies to `pull_request` events only, not branch pushes). `stripe-contracts` keeps `needs: [lint]` to conserve Stripe sandbox API quota.
+Every heavy job (`lint`, `test`, `build`, `storybook`, `e2e-shards`, `e2e`) fans out in parallel immediately after the ~10s `plan` job, so wall-clock is `plan + max(fan-out, e2e)`. Unaffected jobs skip without booting a runner. A run that fails lint can waste E2E runners, bounded on PRs by the `cancel-in-progress` concurrency group on re-push. `stripe-contracts` keeps `needs: [plan, lint]` to conserve Stripe sandbox API quota.
 
-Branch protection on both `develop` and `main` requires these checks before merge:
+Branch protection on both `develop` and `main` currently requires these checks before merge:
 
 - `Lint + Typecheck (ESLint + tsc)`
 - `Unit Tests`
 - `Stripe Sandbox Contracts`
 - `Build Frontend`
-- `E2E Gate`
+- `E2E Gate` (temporary display name of the `plan` job)
 - `E2E Tests`
 - `Mergify Merge Protections`
 
-**Storybook required status check:** the `storybook` CI job (`Build Storybook`) is enabled in `.github/workflows/ci.yml` on `@storybook/angular-vite` (Storybook 11). `Build Storybook` was removed from the `develop` and `main` required status checks on 2026-07-08 while the job was disabled for Angular 22. Once this change is on `develop` and `main`, re-add `Build Storybook` to branch protection on both branches:
+**Cutover to single `CI Gate` check:** `.github/workflows/ci.yml` emits a single aggregator check (`CI Gate`) that passes when `plan` succeeds with valid outputs and every downstream job is `success` or `skipped`. Once this workflow is live on `develop` and `main`, re-run CI on any open PRs that have not yet reported `CI Gate`, then collapse the six per-job checks above into `CI Gate` (keeping `Mergify Merge Protections`):
 
 ```bash
 for branch in develop main; do
-  gh api -X POST "repos/DahliaWitt/braket-tickets/branches/$branch/protection/required_status_checks/contexts" \
-    -f 'contexts[]=Build Storybook'
+  gh api -X PUT "repos/DahliaWitt/braket-tickets/branches/$branch/protection/required_status_checks/contexts" \
+    -f 'contexts[]=CI Gate' \
+    -f 'contexts[]=Mergify Merge Protections'
 done
 ```
 
@@ -151,8 +152,8 @@ How PRs enter the `develop` merge queue:
 
 Two ordered `queue_rules` lanes handle `develop`:
 
-- **`deps` lane (matched first):** Matches `author = renovate[bot]` or PR titles matching `^chore\(deps(-dev)?\):`. Uses `merge_method: merge-batch`, `branch_protection_injection_mode: queue`, `commit_message_format` (`title: pr-title`, `body: empty`), `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 2 min`. Because `-conflict` is omitted from `auto_merge_conditions`, `merge_protections`, and `deps.queue_conditions`, conflicting Renovate and dependency PRs can still enter the queue so `conflict_resolvers: [{auto: true}]` resolves `package.json` and `pnpm-lock.yaml` conflicts directly inside the batch branch. Keeping `branch_protection_injection_mode: queue` keeps E2E and all required checks running on individual PRs before queueing. Because `release-please-config.json` hides `chore` commits, `merge-batch` merge commits do not pollute Release Please changelogs.
-- **`develop` lane (fallback):** Matches all non-dependency PRs. Keeps `merge_method: squash`, `-conflict`, `pr-title` with an empty commit body, `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 1 min`, so Release Please changelogs stay clean and solo PRs merge without waiting 2 minutes.
+- **`deps` lane (matched first):** Matches `author = renovate[bot]` or PR titles matching `^chore\(deps(-dev)?\):`. Uses `merge_method: merge-batch`, `branch_protection_injection_mode: queue`, `commit_message_format` (`title: pr-title`, `body: empty`), `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 2 min`. Because `-conflict` is omitted from `auto_merge_conditions`, `merge_protections`, and `deps.queue_conditions`, conflicting Renovate and dependency PRs can still enter the queue so `conflict_resolvers: [{auto: true}]` resolves `package.json` and `pnpm-lock.yaml` conflicts directly inside the batch branch. Keeping `branch_protection_injection_mode: queue` keeps E2E and all required checks running on individual PRs before queueing. The `publish-release` job in `.github/workflows/deploy.yml` filters out `chore` PRs and bot authors, so `merge-batch` merges do not clutter GitHub Release notes.
+- **`develop` lane (fallback):** Matches all non-dependency PRs. Keeps `merge_method: squash`, `-conflict`, `pr-title` with an empty commit body, `batch_size` `min: 1` / `max: 5`, and `batch_max_wait_time: 1 min`, so generated GitHub Release notes stay clean and solo PRs merge without waiting 2 minutes.
 
 Security and approval rules enforced by `.github/mergify.yml`:
 
@@ -259,43 +260,18 @@ ssh whiterose 'uptime && free -h && df -h /var/lib/docker /mnt/user /'
 
 If a new runner container starts but GitHub rejects it with `The runner registration has been deleted from the server, please re-configure`, remove only the affected new runner container, clear that runner's persistent volume, and recreate it from the compose project. Do not clear volumes for active runners that may be running jobs.
 
-## Fix Release Please automation
+## GitHub Releases and merge policy
 
-The `Prepare Release` workflow is manual. Run it before promoting `develop` to `main` when the changelog, manifest, and version should be refreshed. It sets `target-branch: develop` so Release Please prepares the release on the integration branch instead of creating a second post-promotion commit on `main`.
+GitHub Releases are the sole changelog; Release Please and `CHANGELOG.md` were retired so release tags always match the commit deployed from `main`. After `record-deployment` succeeds, the `publish-release` job in [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) finds the highest published `vX.Y.Z` release, skips if the deployed SHA has no commits ahead of that tag, calls GitHub's `generateReleaseNotes` API for `<prevTag>...<deployRef>`, groups non-bot conventional PRs into sections (`Features`, `Bug Fixes`, `Performance`, `Code Refactoring`, `Documentation`, `Tests`, `CI/CD`, hiding `chore`/`style`/`build` unless breaking), bumps the version, and creates the release with `GITHUB_TOKEN`.
 
-After the Release Please PR has merged into `develop`, promote `develop` to `main` with a merge commit. The production deploy workflow publishes the GitHub Release only after the production deployment succeeds. A GitHub Release should therefore mean that the release manifest version reached production.
+Pre-`1.0.0` version bumps match the former Release Please config: breaking changes (`!` in the conventional PR title) bump minor (`0.(minor+1).0`); all other changes bump patch. From `1.0.0` onward, breaking bumps major, `feat` bumps minor, and everything else bumps patch.
 
-`RELEASE_PLEASE_TOKEN` needs repository-scoped `Contents: Read and write`, `Pull requests: Read and write`, and `Issues: Read and write` permissions so the manual preparation workflow can open or update Release Please PRs. Release publishing uses the production deploy workflow's `GITHUB_TOKEN` after deployment succeeds.
-
-The repository Actions workflow permission must allow GitHub Actions to create and approve pull requests. Verify it with:
-
-```bash
-gh api repos/DahliaWitt/braket-tickets/actions/permissions/workflow --jq '.'
-```
-
-Expected values:
-
-```json
-{
-  "default_workflow_permissions": "write",
-  "can_approve_pull_request_reviews": true
-}
-```
-
-The repository auto-merge setting can stay enabled for ordinary pull requests, but the release lane no longer depends on an automatic Release Please PR merge to `main`:
-
-```bash
-gh api repos/DahliaWitt/braket-tickets --jq '{allow_auto_merge,default_branch}'
-```
-
-Release Please reads conventional commits from `develop` history when it builds the release preparation PR body and `CHANGELOG.md`. This repository uses a Git Flow-style branch model, so promotion PRs from `develop` to `main` must preserve branch ancestry with merge commits. Feature PRs into `develop` should use squash merge with a curated conventional PR title. Promotion PRs into `main` should use a merge commit, not squash or rebase, and their titles should be non-releasable, for example `chore(release): promote develop to main`.
-
-The repository merge settings are part of the Release Please contract:
+To keep release note generation and branch promotions clean:
 
 - Merge commits are enabled so `develop` can be promoted to `main` without rewriting commit SHAs.
 - Rebase merges are disabled because they rewrite `develop` commits on `main` and make later `develop` -> `main` PRs look much larger than they are.
 - Squash merges stay enabled for feature PRs into `develop`.
-- Merge and squash commit bodies are blank so Release Please does not parse duplicate conventional commit messages from PR bodies or branch commit lists.
+- Merge and squash commit bodies are blank. Promotion PRs into `main` use non-releasable titles such as `chore(release): promote develop to main`.
 
 Verify the merge policy with:
 
@@ -383,17 +359,11 @@ The `lint` job checks out with `fetch-depth: 0` so the merge-base exists.
 
 ### `test`
 
-The `test` job runs the root Vitest suite (`//#test:root`: every `scripts/` and `shared/` test, including the CI test selectors' own tests, the generated-asset mirror tests in `scripts/lib/mirror-directory.test.ts`, and the coupling-check tests in `scripts/check-ifttt-diff.test.ts`), the ESLint rule tests, frontend unit tests, Convex unit tests (`backend#test:coverage`), and coverage assertions. The mirror tests guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run at the same time. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites the `frontend/dist/frontend` output that `pnpm --filter frontend build` produces and Wrangler deploys.
+The `test` job runs only the affected unit test tasks reported by `plan`: root Vitest (`//#test:root`), ESLint rule tests (`//#test:eslint-rules`), frontend unit tests with coverage (`frontend#test:coverage`), and Convex unit tests with coverage (`backend#test:coverage`). On PRs where none of those tasks are affected (for example docs-only or root config PRs), `test` is skipped and no coverage upload occurs for that PR; branch pushes always run all jobs (replaying warm queue passes) and upload both flags to Codecov.
 
-Frontend unit tests run through [`scripts/run-affected-frontend-tests.ts`](../../scripts/run-affected-frontend-tests.ts) in one of three modes:
+When `frontend#test:coverage` or `backend#test:coverage` runs, Turborepo caches and restores `coverage/coverage-final.json`, the job fails hard if the report is missing, and Codecov receives the matching flag upload. The absolute coverage floors are the Vitest `thresholds` in [`backend/vitest.config.ts`](../../backend/vitest.config.ts) and [`frontend/vitest.config.ts`](../../frontend/vitest.config.ts).
 
-- **`related`:** On ordinary pull requests targeting `develop` with scoped `frontend/src/`, `frontend/functions/`, or non-spec `frontend/e2e/` `.ts` changes, the script runs `pnpm run pretest`, maps any changed `.html`, `.css`, or `.scss` file to its owning component `.ts` file (via `templateUrl`, `styleUrl`, and `styleUrls`, plus `legal-version-sync.spec.ts` for legal templates), and runs `vitest related <files...> --run --passWithNoTests` without `--coverage`. Frontend coverage assertion and Codecov upload are skipped; Convex coverage still uploads.
-- **`skip`:** On ordinary pull requests targeting `develop` with no frontend unit-test-relevant changes (such as docs, backend files outside `backend/convex/_generated/`, `frontend/e2e/**/*.e2e-spec.ts`, `frontend/public/`, Storybook config/MDX stories, or frontend tool configs), the script exits cleanly without booting Vitest.
-- **`full`:** On Mergify merge-queue PRs (`mergify/merge-queue/*`), pull requests targeting `main` (or any non-`develop` base), branch pushes to `develop` or `main`, missing `BASE_SHA`, git diff errors, unrecognized `frontend/src/` files, unresolvable `.html`/`.css`/`.scss` assets, or global trigger edits (`.nvmrc`, `.github/actions/setup-node-pnpm/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `frontend/package.json`, `frontend/vitest.config.ts`, `frontend/src/test-setup.ts`, `frontend/src/testing/mock-auth-client.ts`, `frontend/src/declarations.d.ts`, `frontend/angular.json`, `frontend/.postcssrc.json`, `frontend/tsconfig*.json`, `frontend/scripts/**`, `shared/**`, `backend/convex/_generated/**`, `.github/workflows/ci.yml`, `scripts/run-affected-frontend-tests.ts`, `scripts/lib/ci-tier.ts`, `scripts/with-env.ts`), the script runs the full suite with coverage as the cached `frontend#test:coverage` task (`./scripts/validate.sh run frontend#test:coverage`), enforces `frontend/coverage/coverage-final.json`, and uploads the `frontend` flag to Codecov. A cache hit restores that file.
-
-Before merge, only the Mergify merge queue (and PRs targeting `main`) runs the full frontend `--coverage` suite; merging directly through GitHub skips that pre-merge backstop and relies on the post-merge `develop` push run.
-
-Codecov reporting is set in [`codecov.yml`](../../codecov.yml). The `codecov/project/convex` and `codecov/project/frontend` statuses fail only when a flag's coverage drops more than 1% below the base commit. The patch status (80%) is informational and never fails. Codecov posts its PR comment only when project coverage drops, so a PR that leaves a few changed lines uncovered gets no comment. The absolute coverage floors are the Vitest `thresholds` in [`backend/vitest.config.ts`](../../backend/vitest.config.ts) and [`frontend/vitest.config.ts`](../../frontend/vitest.config.ts), which fail the `test` job whenever that suite runs with `--coverage` (frontend only in `full` mode).
+The mirror tests in `scripts/lib/mirror-directory.test.ts` guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run concurrently. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites `frontend/dist/frontend`.
 
 Local repro:
 
@@ -402,14 +372,11 @@ pnpm test:frontend
 pnpm test:convex
 ```
 
-To inspect which mode the frontend selector picks against a base ref without running Vitest:
+To inspect which CI jobs and unit suites `plan` selects for the current branch:
 
 ```bash
-GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=develop GITHUB_HEAD_REF=your-branch \
-  pnpm exec tsx scripts/run-affected-frontend-tests.ts --dry-run --base origin/develop
+pnpm ci:plan --tier pr --base origin/develop
 ```
-
-If coverage artifacts are missing in CI, start by fixing the underlying test failure. The workflow fails hard when `backend/coverage/coverage-final.json` is not emitted, and fails hard in `full` mode when `frontend/coverage/coverage-final.json` is not emitted.
 
 ### `stripe-contracts`
 
@@ -442,42 +409,41 @@ For CSS size regressions, check the Tailwind sources in [the app stylesheet](../
 
 CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
-### `e2e-check` and `e2e`
+### `plan` and `e2e`
 
-`e2e-check` decides whether `e2e` runs and which specs it runs:
-
-```bash
-npx tsx scripts/run-affected-e2e.ts --check-only
-```
-
-The script picks one of two tiers from the GitHub event:
-
-- **`pr`** (ordinary pull requests targeting `develop`): a reduced run on the `chromium` and `Mobile Chrome` projects. `Mobile Chrome` only ever runs `@smoke` tests; WebKit and Mobile Safari wait for the queue.
-  - An app change (`frontend/src/`, `backend/convex/`, dependencies, or anything else the `full` tier would run the suite for) runs the tests tagged `@smoke`.
-  - Changed `frontend/e2e/**/*.e2e-spec.ts` files also run in full on `chromium`.
-  - A change to any other file under `frontend/e2e/` or to `frontend/playwright.config.ts` runs the whole suite on every project.
-  - The job passes the selection to Playwright as one `--grep` pattern, for example `@smoke|payments/purchase-flow\.e2e-spec\.ts`.
-- **`full`** (Mergify merge-queue PRs, pull requests targeting `main`, branch pushes, local runs): any change outside the ignore list (docs, `.github/`, editor config) and the test-only list runs the whole suite. This is the run that gates the merge.
-
-An app change that breaks a test outside the smoke set therefore fails in the merge queue, not on the PR: Mergify removes the PR from the queue and reports the failing check on it. Reproduce locally with the commands in [`.claude/rules/e2e.md`](../../.claude/rules/e2e.md). Tag a test `@smoke` to make it run on every PR; the same tag also selects the tests that run on the mobile and WebKit projects.
-
-To see what a tier selects for the current branch without running anything:
+`plan` queries Turborepo's task-input graph (`turbo query affected` with `futureFlags.affectedUsingTaskInputs: true`) to decide which CI jobs run, and narrows E2E on ordinary PRs:
 
 ```bash
-GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=develop GITHUB_HEAD_REF=your-branch \
-  npx tsx scripts/run-affected-e2e.ts --check-only
+npx --yes tsx scripts/ci-plan.ts --github-output
 ```
 
-When `should_run=true`, the selector's `grep` output determines how many runners start Playwright.
+When `frontend#test:e2e:full` is not affected in `turbo.json` (for example docs, `.coderabbit.yaml`, or unit-test-only edits), `e2e` is `false` and neither `e2e-shards` nor `e2e` boots a runner. When `frontend#test:e2e:full` is affected, `scripts/ci-plan.ts` picks one of two tiers via [`scripts/lib/ci-tier.ts`](../../scripts/lib/ci-tier.ts):
+
+- **`pr`** (ordinary pull requests targeting `develop`): a reduced run on `chromium` and `Mobile Chrome` (`Mobile Chrome` runs `@smoke` only; WebKit and Mobile Safari wait for the queue).
+  - App, Convex, shared, dependency, or E2E-harness changes run `@smoke`.
+  - Edited `frontend/e2e/**/*.e2e-spec.ts` files also run in full on `chromium` (spec-only edits skip `@smoke`).
+  - Changes to `frontend/playwright.config.ts` or non-spec files under `frontend/e2e/` run the full 2-shard suite on every project.
+  - Passed to Playwright as one `--grep` pattern, e.g. `@smoke|payments/purchase-flow\.e2e-spec\.ts`.
+- **`full`** (Mergify merge-queue PRs, pull requests targeting `main`, branch pushes, CI workflow changes): runs the full 2-shard suite (on merge-queue PRs and PRs to `main`, only when `frontend#test:e2e:full` is affected; on branch pushes, always — replaying warm queue passes from the remote cache).
+
+An app change that breaks a test outside `@smoke` fails in the merge queue, not on the PR: Mergify removes the PR from the queue and reports the failing check. Reproduce locally with [`.claude/rules/e2e.md`](../../.claude/rules/e2e.md).
+
+To inspect what `plan` selects locally without running anything:
+
+```bash
+pnpm ci:plan --tier pr --base origin/develop
+```
+
+When `e2e=true`, `e2e_grep` determines how many runners start Playwright:
 
 - A nonempty pattern runs one filtered suite in `E2E Tests` (`e2e`).
-- An empty pattern starts `e2e-shards` with `E2E_SHARD=1/2` and `2/2`. Each runner starts its own Convex backend and runs Playwright setup. Both shards finish even if one fails. The required `E2E Tests` job then needs a runner briefly to check the matrix result. It skips checkout and dependency installation. A failed, cancelled or skipped matrix blocks a full run.
+- An empty pattern starts `e2e-shards` with `E2E_SHARD=1/2` and `2/2`. Each runner starts its own Convex backend and runs Playwright setup. Both shards finish even if one fails. `E2E Tests` then verifies both shards succeeded.
 
-[The shared E2E action](../../.github/actions/run-e2e/action.yml) first runs `E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e`. Turbo hashes both `E2E_GREP` and `E2E_SHARD`, so each shard can replay independently. If replay fails, that runner installs browsers and runs `./scripts/validate.sh e2e 1680`. Each shard that runs Playwright uploads its own report (`playwright-report-1` or `playwright-report-2`). Failure logs use the same suffix on `e2e-logs`. Filtered runs keep the unsuffixed artifact names.
+[The shared E2E action](../../.github/actions/run-e2e/action.yml) probes the cache with `E2E_REPLAY_ONLY=1 ./scripts/validate.sh e2e` before installing browsers. Turbo hashes both `E2E_GREP` and `E2E_SHARD`, so each full-suite shard replays independently. Because ordinary PRs are read-only (`remote:r`) and CI writers only ever populate full-suite shards (`E2E_GREP=""`, `E2E_SHARD=1/2` and `2/2`), filtered PR runs (`E2E_GREP` non-empty) probe every full-suite shard instead; when all shards replay with valid signatures, the filtered run skips Playwright. If replay fails, that runner installs browsers and runs `./scripts/validate.sh e2e 1680`. Each shard that runs Playwright uploads its own report (`playwright-report-1` or `playwright-report-2`). Failure logs use the same suffix on `e2e-logs`. Filtered runs keep the unsuffixed artifact names.
 
-To reproduce a shard locally, use `ALL_BROWSERS=1 PW_WORKERS=2 E2E_SHARD=1/2 ./scripts/validate.sh e2e`. Substitute `2/2` for the second shard. Leave `E2E_SHARD` unset for an unsharded run or a smoke run (`ALL_BROWSERS=1 E2E_GREP=@smoke ./scripts/validate.sh e2e`).
+To reproduce a shard locally, use `ALL_BROWSERS=1 PW_WORKERS=2 E2E_SHARD=1/2 ./scripts/validate.sh e2e`. Leave `E2E_SHARD` unset for an unsharded run or a smoke run (`ALL_BROWSERS=1 E2E_GREP=@smoke ./scripts/validate.sh e2e`).
 
-If `e2e` is skipped unexpectedly, inspect the `e2e-check` output first: it prints the tier and the reason for each changed file. The deploy path is not blocked by a skipped `e2e` job when the gate decides nothing relevant changed.
+If `e2e` (or any other job) is skipped unexpectedly, inspect the `plan` job logs first: it prints the tier, git diff range, reason, and affected task list. A skipped job does not block branch protection or automatic deploys.
 
 ## Turborepo remote cache
 
@@ -818,7 +784,7 @@ act is best suited for validating individual jobs (especially `lint`). Heavier j
 
 - **Apple Silicon OOM**: x86_64 emulation consumes significantly more memory. The Angular build (`build` job) is OOM-killed (exit 137) under default Docker Desktop memory limits. Increase Docker Desktop memory to 8+ GB or validate builds natively.
 - **Codecov upload**: The `test` job's Codecov upload fails because act copies files instead of running `git clone`, so the container has no `.git` directory. The tests themselves pass — the failure is cosmetic.
-- **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `e2e-check` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
+- **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `plan` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
 - **WebKit system deps**: The Playwright install step (`playwright install --with-deps`) installs OS packages via apt; this works but adds ~60s to startup.
 - **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are fallback-only.
 

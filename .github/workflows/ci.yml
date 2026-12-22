@@ -33,6 +33,8 @@ env:
 jobs:
   lint:
     name: Lint + Typecheck (ESLint + tsc)
+    needs: [plan]
+    if: ${{ needs.plan.outputs.lint == 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -47,7 +49,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `pnpm lint` (via lint:ifttt) runs scripts/check-ifttt-diff.ts, which diffs from
+          # `//#lint:ifttt` runs scripts/check-ifttt-diff.ts, which diffs from
           # merge-base(HEAD, BASE_SHA). A depth-1 clone has neither, so the check fails.
           fetch-depth: 0
       - name: Setup pnpm + Node
@@ -60,20 +62,31 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Check Convex generated files are fresh
-        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+        if: ${{ needs.plan.outputs.convex_generated == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
         run: ./scripts/validate.sh run '//#check:convex-generated'
-      - name: Lint (root eslint + convex eslint + authz boundaries + event-time drift + ifttt-lint)
+      - name: Lint (affected scopes + ifttt-lint)
+        if: ${{ needs.plan.outputs.lint_tasks != '' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: ./scripts/validate.sh lint
-      - name: Typecheck (every package)
-        run: ./scripts/validate.sh typecheck
-
+          TURBO_TASKS: ${{ needs.plan.outputs.lint_tasks }}
+        run: |
+          read -r -a tasks <<< "$TURBO_TASKS"
+          ./scripts/validate.sh run "${tasks[@]}"
+      - name: Typecheck (affected packages)
+        if: ${{ needs.plan.outputs.typecheck_tasks != '' }}
+        env:
+          TURBO_TASKS: ${{ needs.plan.outputs.typecheck_tasks }}
+        run: |
+          read -r -a tasks <<< "$TURBO_TASKS"
+          ./scripts/validate.sh run "${tasks[@]}"
       - name: Enforce Convex sanitized logging
+        if: ${{ needs.plan.outputs.logging == 'true' }}
         run: ./scripts/validate.sh run backend#check:logging
 
   test:
     name: Unit Tests
+    needs: [plan]
+    if: ${{ needs.plan.outputs.test == 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -86,8 +99,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - name: Setup pnpm + Node
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
@@ -98,25 +109,28 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm install --frozen-lockfile
       - name: Unit tests (scripts, shared, ESLint rules)
-        run: ./scripts/validate.sh run '//#test:root' '//#test:eslint-rules'
+        if: ${{ needs.plan.outputs.root_test_tasks != '' }}
+        env:
+          TURBO_TASKS: ${{ needs.plan.outputs.root_test_tasks }}
+        run: |
+          read -r -a tasks <<< "$TURBO_TASKS"
+          ./scripts/validate.sh run "${tasks[@]}"
       - name: Unit tests (frontend)
         id: frontend_tests
-        # On normal PRs targeting develop, runs affected specs via `vitest related`
-        # (with .html/.css/.scss -> owning component .ts mapping) without --coverage.
-        # Runs the full --coverage suite on Mergify merge-queue PRs, main PRs,
-        # branch pushes, and global/high-blast-radius changes, as the cached
-        # frontend#test:coverage task.
-        run: pnpm exec tsx scripts/run-affected-frontend-tests.ts
+        if: ${{ needs.plan.outputs.frontend_tests == 'true' }}
+        # Cached by Turborepo; a cache hit restores coverage/coverage-final.json.
+        run: ./scripts/validate.sh run frontend#test:coverage
         env:
           CONVEX_URL: https://placeholder.convex.cloud
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Unit tests (convex)
+        id: convex_tests
+        if: ${{ needs.plan.outputs.backend_tests == 'true' }}
         # JSON reporter and outputFile are configured in backend/vitest.config.ts
         # when CI=true. A cache hit restores coverage/coverage-final.json.
         run: ./scripts/validate.sh run backend#test:coverage
       - name: Assert frontend coverage report exists
         id: assert_frontend_coverage
-        if: ${{ always() && steps.frontend_tests.outputs.mode == 'full' }}
+        if: ${{ needs.plan.outputs.frontend_tests == 'true' && steps.frontend_tests.outcome == 'success' }}
         run: |
           test -f frontend/coverage/coverage-final.json || {
             echo "Missing frontend coverage report: frontend/coverage/coverage-final.json"
@@ -124,7 +138,7 @@ jobs:
           }
       - name: Assert convex coverage report exists
         id: assert_convex_coverage
-        if: always()
+        if: ${{ needs.plan.outputs.backend_tests == 'true' && steps.convex_tests.outcome == 'success' }}
         run: |
           test -f backend/coverage/coverage-final.json || {
             echo "Missing convex coverage report: backend/coverage/coverage-final.json"
@@ -132,7 +146,7 @@ jobs:
             exit 1
           }
       - name: Upload frontend coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.frontend_tests.outputs.mode == 'full' && steps.assert_frontend_coverage.outcome == 'success' }}
+        if: ${{ env.CODECOV_TOKEN != '' && steps.assert_frontend_coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}
@@ -151,7 +165,7 @@ jobs:
           # enforced by the assert_*_coverage steps above.
           fail_ci_if_error: false
       - name: Upload convex coverage to Codecov
-        if: ${{ always() && env.CODECOV_TOKEN != '' && steps.assert_convex_coverage.outcome == 'success' }}
+        if: ${{ env.CODECOV_TOKEN != '' && steps.assert_convex_coverage.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ env.CODECOV_TOKEN }}
@@ -165,11 +179,11 @@ jobs:
 
   stripe-contracts:
     name: Stripe Sandbox Contracts
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+    # Gated on lint to conserve Stripe sandbox API quota on obviously-broken pushes.
+    needs: [plan, lint]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.stripe == 'true' && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    # Gated on lint to conserve Stripe sandbox API quota on obviously-broken pushes.
-    needs: [lint]
     # Stripe sandbox contracts must always run against sandbox/test credentials.
     # Pin this job to the GitHub "development" environment (Doppler stg sync).
     environment:
@@ -194,6 +208,8 @@ jobs:
 
   build:
     name: Build Frontend
+    needs: [plan]
+    if: ${{ needs.plan.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -265,22 +281,26 @@ jobs:
       - name: Report bundle size
         if: always()
         run: |
-          echo "## Frontend Build" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "- build outcome: \`${{ steps.build_frontend.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Bundle Size Analysis" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -s frontend/reports/bundle-size.json ]; then
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat frontend/reports/bundle-size.json >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "size-limit did not produce a JSON report. See the build step logs." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          {
+            echo "## Frontend Build"
+            echo ""
+            printf '%s\n' "- build outcome: \`${{ steps.build_frontend.outcome }}\`"
+            echo ""
+            echo "## Bundle Size Analysis"
+            echo ""
+            if [ -s frontend/reports/bundle-size.json ]; then
+              echo '```json'
+              cat frontend/reports/bundle-size.json
+              echo '```'
+            else
+              echo "size-limit did not produce a JSON report. See the build step logs."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   storybook:
     name: Build Storybook
+    needs: [plan]
+    if: ${{ needs.plan.outputs.storybook == 'true' }}
     runs-on: ubuntu-latest
     # Headroom over the self-hosted era: a cold hosted runner (empty pnpm store
     # and Angular cache after eviction) needs the extra minutes.
@@ -305,41 +325,24 @@ jobs:
         env:
           CONVEX_URL: https://placeholder.convex.cloud
 
-  e2e-check:
-    name: E2E Gate
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # Intentionally no `needs:` on lint/test/build — E2E starts in parallel with
-    # the fan-out so wall-clock is max(fan-out, e2e), not their sum.
-    #
-    # Two tiers (scripts/run-affected-e2e.ts): ordinary PRs to develop run the
-    # @smoke tests on Chromium and Mobile Chrome for an app change, plus any
-    # specs they changed.
-    # Merge-queue PRs, PRs to main, and branch pushes run the whole suite for
-    # any change that can affect the app, so the full suite gates each merge.
-    outputs:
-      should_run: ${{ steps.check.outputs.should_run }}
-      grep: ${{ steps.check.outputs.grep }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Check affected E2E tests
-        id: check
-        run: npx tsx scripts/run-affected-e2e.ts --check-only
-
+  # Intentionally no `needs:` on lint/test/build — E2E starts in parallel with
+  # the fan-out right after `plan`, so wall-clock is max(fan-out, e2e).
+  #
+  # Two tiers (scripts/ci-plan.ts + scripts/lib/ci-tier.ts): ordinary PRs to
+  # develop run `@smoke` tests on Chromium and Mobile Chrome for an app change,
+  # plus any specs they edited. Merge-queue PRs, PRs to main, and branch pushes
+  # run the full sharded suite whenever `frontend#test:e2e:full` is affected.
   e2e-shards:
     name: E2E shard ${{ matrix.shard }}
-    needs: [e2e-check]
+    needs: [plan]
     # An empty grep selects the full suite, including PRs that change Playwright config.
-    if: ${{ needs.e2e-check.outputs.should_run == 'true' && needs.e2e-check.outputs.grep == '' }}
+    if: ${{ needs.plan.outputs.e2e == 'true' && needs.plan.outputs.e2e_grep == '' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     strategy:
       fail-fast: false
       matrix:
+        # LINT.IfChange
         shard: [1, 2]
+        # LINT.ThenChange("../actions/run-e2e/action.yml")
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Never expose production environment secrets to pull_request workflows.
@@ -348,7 +351,7 @@ jobs:
       name: ${{ github.event_name == 'pull_request' && 'development' || github.ref_name == 'main' && 'production' || 'development' }}
       deployment: false
     env: &e2e-env
-      E2E_GREP: ${{ needs.e2e-check.outputs.grep }}
+      E2E_GREP: ${{ needs.plan.outputs.e2e_grep }}
       # Safety defaults: E2E must target a local ephemeral Convex backend.
       # e2e.ts will replace these with per-run ephemeral ports.
       CONVEX_URL: http://127.0.0.1:3210
@@ -373,19 +376,19 @@ jobs:
         with:
           artifact-suffix: -${{ matrix.shard }}
 
-  # Branch protection requires this exact check name. Run filtered tests here
-  # so a smoke run uses one runner and needs no separate reporting job.
+  # Branch protection requires this exact check name until cut over to `CI Gate`.
+  # Run filtered tests here so a smoke run uses one runner and needs no separate reporting job.
   e2e:
     name: E2E Tests
-    needs: [e2e-check, e2e-shards]
-    if: ${{ always() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.should_run == 'true' }}
+    needs: [plan, e2e-shards]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.e2e == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: *e2e-environment
     env: *e2e-env
     steps:
       - name: Require both full-suite shards to pass
-        if: ${{ needs.e2e-check.outputs.grep == '' }}
+        if: ${{ needs.plan.outputs.e2e_grep == '' }}
         env:
           SHARD_RESULT: ${{ needs.e2e-shards.result }}
         run: |
@@ -395,29 +398,122 @@ jobs:
           fi
 
       - name: Checkout code
-        if: ${{ needs.e2e-check.outputs.grep != '' }}
+        if: ${{ needs.plan.outputs.e2e_grep != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run filtered E2E tests
-        if: ${{ needs.e2e-check.outputs.grep != '' }}
+        if: ${{ needs.plan.outputs.e2e_grep != '' }}
         uses: ./.github/actions/run-e2e
+
+  # Single source of truth for CI job gating: queries Turborepo's task-input
+  # graph (`turbo query affected` with `affectedUsingTaskInputs: true`).
+  # Temporarily keeps the `E2E Gate` display name until branch protection on
+  # `develop` and `main` cuts over from the 6 per-job checks to `CI Gate`.
+  plan:
+    name: E2E Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # `plan` only queries the local git/Turbo graph and needs no remote cache
+    # secrets; blank them so npx tooling never sees cache credentials.
+    env:
+      TURBO_TOKEN: ''
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ''
+    outputs:
+      lint: ${{ steps.plan.outputs.lint }}
+      convex_generated: ${{ steps.plan.outputs.convex_generated }}
+      lint_tasks: ${{ steps.plan.outputs.lint_tasks }}
+      typecheck_tasks: ${{ steps.plan.outputs.typecheck_tasks }}
+      logging: ${{ steps.plan.outputs.logging }}
+      test: ${{ steps.plan.outputs.test }}
+      root_test_tasks: ${{ steps.plan.outputs.root_test_tasks }}
+      frontend_tests: ${{ steps.plan.outputs.frontend_tests }}
+      backend_tests: ${{ steps.plan.outputs.backend_tests }}
+      stripe: ${{ steps.plan.outputs.stripe }}
+      build: ${{ steps.plan.outputs.build }}
+      storybook: ${{ steps.plan.outputs.storybook }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      e2e_grep: ${{ steps.plan.outputs.e2e_grep }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Compute affected CI jobs via Turborepo
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tsx_version=$(node -p '
+            const raw = require("./package.json").devDependencies?.tsx ?? "";
+            const ver = raw.replace(/^[\^~]/, "");
+            if (!/^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(ver)) process.exit(1);
+            ver;
+          ')
+          npx --yes "tsx@${tsx_version}" scripts/ci-plan.ts --github-output
+
+  # Single required status check for branch protection (once cut over from the
+  # 6 per-job checks). Passes when `plan` succeeds and every downstream job is
+  # `success` or `skipped`.
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs:
+      [plan, lint, test, stripe-contracts, build, storybook, e2e-shards, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require affected CI jobs to pass
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_LINT: ${{ needs.plan.outputs.lint }}
+          PLAN_E2E: ${{ needs.plan.outputs.e2e }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Plan result: $PLAN_RESULT (lint=$PLAN_LINT e2e=$PLAN_E2E)"
+          echo "Job results: $RESULTS"
+          if [[ "$PLAN_RESULT" != success ]]; then
+            echo "::error::CI plan job did not succeed ($PLAN_RESULT)."
+            exit 1
+          fi
+          if [[ "$PLAN_LINT" != "true" && "$PLAN_LINT" != "false" ]] || [[ "$PLAN_E2E" != "true" && "$PLAN_E2E" != "false" ]]; then
+            echo "::error::CI plan produced missing or invalid outputs (lint='$PLAN_LINT', e2e='$PLAN_E2E')."
+            exit 1
+          fi
+          if jq -e 'any(.[]; . == "failure" or . == "cancelled")' <<<"$RESULTS" > /dev/null; then
+            echo "::error::One or more CI jobs failed or were cancelled."
+            exit 1
+          fi
 
   merge-queue-gate:
     name: Merge Queue Gate
     # The `develop` queue rule in .github/mergify.yml requires this check on the
     # queue draft PR. Only `mergify/merge-queue/*` runs report it, so a PR's own
-    # reduced-tier checks can never satisfy the merge (see the merge_queue note).
+    # reduced-tier E2E checks can never satisfy the merge (see the merge_queue note).
     if: ${{ always() && startsWith(github.head_ref, 'mergify/merge-queue/') }}
-    needs: [lint, test, stripe-contracts, build, storybook, e2e-check, e2e]
+    needs:
+      [plan, lint, test, stripe-contracts, build, storybook, e2e-shards, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every full-suite job to pass
-        # `e2e` is skipped when the E2E gate finds no change that can affect
-        # the app, so a skipped job passes; a failed or cancelled one does not.
+        # Unaffected jobs are skipped by `plan`, so a skipped job passes; a
+        # failed or cancelled one (or a failed/empty `plan`) does not.
         env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_LINT: ${{ needs.plan.outputs.lint }}
+          PLAN_E2E: ${{ needs.plan.outputs.e2e }}
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
+          echo "Plan result: $PLAN_RESULT (lint=$PLAN_LINT e2e=$PLAN_E2E)"
           echo "Job results: $RESULTS"
+          if [[ "$PLAN_RESULT" != success ]]; then
+            echo "::error::CI plan job did not succeed ($PLAN_RESULT)."
+            exit 1
+          fi
+          if [[ "$PLAN_LINT" != "true" && "$PLAN_LINT" != "false" ]] || [[ "$PLAN_E2E" != "true" && "$PLAN_E2E" != "false" ]]; then
+            echo "::error::CI plan produced missing or invalid outputs (lint='$PLAN_LINT', e2e='$PLAN_E2E')."
+            exit 1
+          fi
           if jq -e 'any(.[]; . == "failure" or . == "cancelled")' <<<"$RESULTS" > /dev/null; then
             echo "::error::A full-suite job failed or was cancelled."
             exit 1

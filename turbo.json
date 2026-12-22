@@ -2,7 +2,15 @@
   "$schema": "./node_modules/turbo/schema.json",
   "ui": "stream",
   "remoteCache": {"signature": true},
-  "globalDependencies": ["tsconfig.base.json"],
+  "futureFlags": {"affectedUsingTaskInputs": true},
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "tsconfig.json",
+    "package.json",
+    "pnpm-workspace.yaml",
+    ".nvmrc",
+    ".github/actions/setup-node-pnpm/**"
+  ],
   "globalEnv": ["CI"],
   "globalPassThroughEnv": [
     "DOPPLER_INJECTED",
@@ -89,6 +97,10 @@
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!e2e/**/*.e2e-spec.ts",
+        "!**/*.stories.ts",
+        "!src/stories/**",
+        "!playwright.config.ts",
         "$TURBO_ROOT$/scripts/with-env.ts",
         "$TURBO_ROOT$/scripts/lib/**"
       ],
@@ -106,6 +118,10 @@
       "passThroughEnv": ["BUILD_TIMESTAMP"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!e2e/**/*.e2e-spec.ts",
+        "!**/*.stories.ts",
+        "!src/stories/**",
+        "!playwright.config.ts",
         "$TURBO_ROOT$/scripts/with-env.ts",
         "$TURBO_ROOT$/scripts/lib/**"
       ],
@@ -225,15 +241,19 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!e2e/audit/**",
+        "!**/*.md",
         "!**/*.spec.ts",
         "!**/*.stories.ts",
         "$TURBO_ROOT$/scripts/e2e.ts",
         "$TURBO_ROOT$/scripts/with-env.ts",
         "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/.github/actions/run-e2e/**",
         "$TURBO_ROOT$/convex.json",
         "$TURBO_ROOT$/backend/package.json",
         "$TURBO_ROOT$/backend/convex/**",
         "$TURBO_ROOT$/shared/**",
+        "!$TURBO_ROOT$/backend/convex/**/*.md",
         "!$TURBO_ROOT$/backend/convex/**/*.test.ts",
         "!$TURBO_ROOT$/shared/**/*.test.ts",
         "!$TURBO_ROOT$/scripts/lib/**/*.test.ts",
@@ -274,6 +294,12 @@
         "@braket/shared#sources",
         "@braket/scripts#sources"
       ],
+      "inputs": [
+        "*.{js,mjs,cjs,ts,tsx}",
+        "eslint-rules/**",
+        "backend/eslint-rules/**",
+        "package.json"
+      ],
       "outputs": []
     },
     "//#lint:ifttt": {
@@ -286,6 +312,7 @@
         "@braket/shared#sources",
         "@braket/scripts#sources"
       ],
+      "inputs": ["*.{ts,tsx,html}", "package.json"],
       "outputs": []
     },
     "//#build:docs-manifest": {
@@ -312,6 +339,7 @@
         "@braket/shared#sources",
         "@braket/scripts#sources"
       ],
+      "inputs": ["vitest.config.ts", "package.json"],
       "outputs": []
     },
     "//#check:convex-generated": {

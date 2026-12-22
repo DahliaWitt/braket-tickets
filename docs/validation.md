@@ -12,12 +12,12 @@ This project uses layered validation: automatic checks run continuously, manual 
 
 ## Automatic (No Action Required)
 
-| Layer                 | Trigger      | Blocks? | Details                                                                 |
-| --------------------- | ------------ | ------- | ----------------------------------------------------------------------- |
-| VS Code TypeScript    | As you type  | No      | Red squiggles in Problems panel                                         |
-| Pre-commit hook       | `git commit` | Yes     | Staged-scope frontend + Convex typecheck (cached)                       |
-| Pre-merge-commit hook | `git merge`  | Yes     | Full `validate.sh all`: lint, typecheck, tests, build, LLM-selected E2E |
-| GitHub Actions CI     | Push / PR    | Yes     | Lint, tests, Stripe contracts, builds, E2E; replays unchanged checks    |
+| Layer                 | Trigger      | Blocks? | Details                                                              |
+| --------------------- | ------------ | ------- | -------------------------------------------------------------------- |
+| VS Code TypeScript    | As you type  | No      | Red squiggles in Problems panel                                      |
+| Pre-commit hook       | `git commit` | Yes     | Staged-scope frontend + Convex typecheck (cached)                    |
+| Pre-merge-commit hook | `git merge`  | Yes     | Full `validate.sh all`: lint, typecheck, tests, build, affected E2E  |
+| GitHub Actions CI     | Push / PR    | Yes     | Lint, tests, Stripe contracts, builds, E2E; replays unchanged checks |
 
 **Setup**: Git hooks are installed automatically by Husky when you run `pnpm install`.
 
@@ -27,11 +27,11 @@ This project uses layered validation: automatic checks run continuously, manual 
 
 ```bash
 pnpm validate               # lint + typecheck + tests + build + Convex codegen freshness
-./scripts/validate.sh all   # pnpm validate + LLM-selected E2E (local) or affected E2E (CI)
+./scripts/validate.sh all   # pnpm validate + Turborepo-affected E2E
 ./scripts/validate.sh full  # pnpm validate + full E2E suite (all specs, cached)
 ./scripts/validate.sh fast   # staged-scope realtime guard + typecheck(s)
 ./scripts/validate.sh test   # unit tests only (frontend, convex, ESLint rules, root Vitest)
-pnpm affected-e2e            # LLM-selected E2E only (standalone, requires Claude CLI)
+pnpm ci:plan --tier pr   # inspect which CI jobs and E2E scope will run for this branch
 TURBO_FORCE=true pnpm validate  # rerun every check, ignoring cached results
 ```
 
@@ -62,21 +62,17 @@ pnpm test:e2e:run --grep "test"  # Run against already-running servers
 
 Do NOT run `npx playwright test` directly — it bypasses the backend harness.
 
-### LLM-Selected E2E (Local)
+### Affected CI & E2E Plan (Turborepo)
 
-Uses Claude (Sonnet) to analyze the git diff and select only affected specs:
+`scripts/ci-plan.ts` queries Turborepo's task-input graph (`turbo query affected` with `affectedUsingTaskInputs: true`) so local validation and CI use the same `turbo.json` inputs:
 
 ```bash
-pnpm affected-e2e              # Select + print command
-pnpm affected-e2e --run        # Select + run (requires serve running)
-pnpm affected-e2e --base main  # Diff against specific ref
+pnpm ci:plan --tier pr        # Print affected CI jobs and E2E selection
+pnpm ci:plan --base origin/main --json
+./scripts/validate.sh affected   # Skip if unaffected, run edited specs, or run cached E2E
 ```
 
-This is also used by `validate.sh all` locally (and the pre-merge-commit hook).
-If the `claude` CLI is unavailable, E2E is skipped locally — CI catches regressions.
-
-For agent-driven runs, use `pnpm affected-e2e` directly. The selector owns its
-Claude prompt inline; there is no separate Claude slash command to maintain.
+This is also used by `validate.sh all` and the pre-merge-commit hook.
 
 ### Browser Testing
 
@@ -88,8 +84,10 @@ cd frontend && pnpm start
 ## validate.sh Modes
 
 Every mode runs its checks as Turborepo tasks, in parallel, and stops at the
-first failure. The exceptions are `affected` and the E2E step of `all`: they
-pick specs from the git diff, so they always run.
+first failure. `affected` and the E2E step of `all` ask `scripts/ci-plan.ts`
+which E2E scope applies: unaffected changes skip E2E, and affected runs execute
+through Turborepo (`E2E_GREP` for `@smoke`/edited specs, or full) so warm passes
+replay from the local cache.
 
 | Mode        | What it runs                                                                                            |
 | ----------- | ------------------------------------------------------------------------------------------------------- |
@@ -101,7 +99,7 @@ pick specs from the git diff, so they always run.
 | `e2e`       | Full E2E suite against an E2E build (cached)                                                            |
 | `affected`  | Affected E2E tests only                                                                                 |
 | `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness                                |
-| `all`       | core + LLM-selected E2E (local) / affected E2E (CI)                                                     |
+| `all`       | core + Turborepo-affected E2E                                                                           |
 | `full`      | core + full E2E suite                                                                                   |
 | `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`                         |
 
@@ -190,9 +188,12 @@ With no remote, every task runs on the runner's empty local cache. A missing
 secret never fails the run. A push to `develop` can replay the queue's passing
 tasks when their inputs match and the stored signatures verify.
 
-Each Playwright runner first runs the task with `E2E_REPLAY_ONLY=1`. A cache
-hit replays the passing log. On a miss, `scripts/e2e.ts` exits immediately.
-That runner installs browsers and runs its selection. A dry run can report
+Each Playwright runner first probes the cache with `E2E_REPLAY_ONLY=1`. Full-suite
+shards probe their own `E2E_SHARD` key; filtered PR runs (`E2E_GREP` non-empty)
+probe every full-suite shard (`E2E_GREP=""` with `E2E_SHARD=1/2` and `2/2`)
+because ordinary PRs are read-only and writers only populate full-suite shards.
+A cache hit replays the cached pass. On a miss, `scripts/e2e.ts` exits immediately,
+and that runner installs browsers and runs its selection. A dry run can report
 a remote `HIT` without checking the artifact's signature.
 
 Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#turborepo-remote-cache).
@@ -205,9 +206,10 @@ Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#tu
    `$TURBO_DEFAULT$` or a `dependsOn` on another package's `sources` or
    `transit` task: those follow `.gitignore`. Explicit globs do not, so a glob
    such as `shared/**` also hashes `shared/.turbo/` logs unless you exclude them.
-3. Add the task to the matching list at the top of `scripts/validate.sh`.
-   `scripts/check-turbo-tasks.ts` fails validation if a listed task has no
-   script. Without that check, `turbo` would skip the task and still exit 0.
+3. Add the task to the matching list in `scripts/validate.sh` and `scripts/ci-plan.ts`.
+   `scripts/check-turbo-tasks.test.ts` fails `//#test:root` if a referenced task
+   has no package script or `turbo.json` declaration. Without that guard, `turbo`
+   would skip the task and still exit 0.
 4. Prove the inputs: make a breaking edit in each file the check reads and
    confirm `pnpm validate` reruns the check and fails.
 
@@ -221,36 +223,40 @@ The help-center manifest that `scripts/build-docs-manifest.ts` writes under
 manifest from `docs/**` and `frontend/public/docs/**`, so malformed frontmatter
 still fails validation. If the help center turns on, add
 `$TURBO_ROOT$/docs/**` and `$TURBO_ROOT$/scripts/build-docs-manifest.ts` to the
-inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`.
+inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`, and
+remove `!**/*.md` from `frontend#test:e2e:full`.
 
 ## CI Structure
 
 ```
 ci.yml
-├── lint (Convex generated files, ESLint scopes + file coupling, typecheck, sanitized logging)
-│   └── stripe-contracts (Stripe sandbox contract tests)
-├── test (root + ESLint rule tests, frontend unit tests, Convex unit tests, Codecov)
-├── build (frontend production build with stats + size-limit)
-├── storybook (Storybook build)
-├── e2e-check (affected test detector)
-│   ├── e2e-shards (two parallel jobs for a full run)
-│   └── e2e (checks both shards or runs the filtered suite)
-└── merge-queue-gate (merge-queue drafts only; needs every job above)
+├── plan (Turborepo task-input affected query — gates every job below)
+│   ├── lint (affected Convex codegen, ESLint scopes, ifttt-lint, typecheck, logging)
+│   │   └── stripe-contracts (affected Stripe sandbox contract tests)
+│   ├── test (affected root, ESLint rule, frontend coverage, Convex coverage + Codecov)
+│   ├── build (affected frontend production build with stats + size-limit)
+│   ├── storybook (affected Storybook build)
+│   ├── e2e-shards (two parallel runners for full affected E2E runs)
+│   └── e2e (checks both shards or runs filtered PR `@smoke`/edited-spec E2E)
+├── ci-gate (single required status check: passes on success or skipped)
+└── merge-queue-gate (merge-queue drafts only; enforces two-step full E2E)
 ```
 
-CI runs lint, tests, builds and each E2E shard as Turborepo tasks through
-`./scripts/validate.sh`, so a task whose inputs already passed replays from the
-[remote cache](#remote-cache-in-ci).
+CI runs `plan` first (`scripts/ci-plan.ts`) using Turborepo's task-input graph
+(`affectedUsingTaskInputs: true`), so unaffected jobs never boot a runner. Jobs
+that do run execute Turborepo tasks through `./scripts/validate.sh` and replay
+matching hashes from the [remote cache](#remote-cache-in-ci).
 
 **Job Details**:
 
-- `lint`: Runs `//#check:convex-generated` (skipped on fork PRs), `./scripts/validate.sh lint`, `./scripts/validate.sh typecheck`, and `backend#check:logging`. `lint:ifttt` reads the git diff, so it is never cached.
-- `test`: Runs `//#test:root` and `//#test:eslint-rules`, frontend tests through `scripts/run-affected-frontend-tests.ts` (`frontend#test:coverage` in `full` mode), and `backend#test:coverage`.
-- `stripe-contracts`: Runs `backend#test:stripe-contracts`; needs `lint` to pass
-- `e2e-check`: Detects affected E2E tests and the tier; starts in parallel with the other jobs
-- `e2e-shards`: Splits the full suite across two runners with two workers and a separate Convex backend on each.
-- `e2e`: Reports the required `E2E Tests` check. It requires both shards to pass for a full run, runs filtered tests itself or skips when no tests apply.
-- `merge-queue-gate`: Runs only on `mergify/merge-queue/*` drafts and fails if any other job failed or was cancelled. The `develop` queue rule requires it, so no PR merges on its own reduced-tier checks (see [Two-step CI](runbooks/deployment-ci.md#two-step-ci-and-the-remote-cache)).
+- `plan`: Queries `turbo query affected` against the PR/push diff and outputs which jobs and task subsets apply (temporarily keeps display name `E2E Gate` until branch protection cuts over to `CI Gate`).
+- `lint`: Runs `//#lint:ifttt` plus only the affected `//#check:convex-generated`, ESLint scopes, typechecks, and `backend#check:logging`.
+- `test`: Runs only the affected unit suites (`//#test:root`, `//#test:eslint-rules`, `frontend#test:coverage`, `backend#test:coverage`) and uploads emitted coverage to Codecov.
+- `stripe-contracts`: Runs `backend#test:stripe-contracts` when backend code changed; needs `plan` and `lint`.
+- `e2e-shards`: Splits full affected E2E runs across two runners (`PW_WORKERS=2` + isolated local Convex backend each).
+- `e2e`: Reports `E2E Tests`. Requires both shards on full runs, runs `@smoke` / edited specs on ordinary `develop` PRs, or skips when `frontend#test:e2e:full` is unaffected.
+- `ci-gate`: Runs `if: always()` and passes when `plan` succeeds and every downstream job is `success` or `skipped`.
+- `merge-queue-gate`: Runs only on `mergify/merge-queue/*` drafts and fails if `plan` failed or any job failed or was cancelled. The `develop` queue rule requires it, so no PR merges on reduced PR E2E checks (see [Two-step CI](runbooks/deployment-ci.md#two-step-ci-and-the-remote-cache)).
 
 ## Troubleshooting
 

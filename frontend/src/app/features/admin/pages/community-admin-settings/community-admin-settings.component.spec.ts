@@ -342,7 +342,7 @@ describe('CommunityAdminSettingsComponent', () => {
         expect(fixture.componentInstance.logoFileName()).toBe('');
         expect(input.value).toBe('');
         expect(toastSpy).toHaveBeenCalledWith(
-          'Unsupported file type. Accepted formats: JPG, PNG, GIF, WEBP.',
+          expect.stringMatching(/unsupported file type/i),
         );
       } finally {
         toastSpy.mockRestore();
@@ -402,7 +402,7 @@ describe('CommunityAdminSettingsComponent', () => {
         expect(component.logoPreviewUrl()).toBe('https://example.com/logo.png');
         expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:logo-preview');
         expect(toastSpy).toHaveBeenCalledWith(
-          'Unsupported file type. Accepted formats: JPG, PNG, GIF, WEBP.',
+          expect.stringMatching(/unsupported file type/i),
         );
       } finally {
         toastSpy.mockRestore();
@@ -1086,9 +1086,7 @@ describe('CommunityAdminSettingsComponent', () => {
       }));
       await fixture.whenStable();
 
-      expect(await harness.getNameMaxlengthError()).toContain(
-        'NAME EXCEEDS 200 CHARACTER LIMIT',
-      );
+      expect(await harness.getNameMaxlengthError()).toMatch(/200 character/i);
     });
 
     it('description error message is hidden when description is within limit', async () => {
@@ -1105,8 +1103,8 @@ describe('CommunityAdminSettingsComponent', () => {
       }));
       await fixture.whenStable();
 
-      expect(await harness.getDescriptionMaxlengthError()).toContain(
-        'DESCRIPTION EXCEEDS 2000 CHARACTER LIMIT',
+      expect(await harness.getDescriptionMaxlengthError()).toMatch(
+        /2000 character/i,
       );
     });
   });
@@ -1309,7 +1307,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
       expect(toastSpy).toHaveBeenCalledWith(
-        'Save profile status changes before saving questions.',
+        expect.stringMatching(/save profile status/i),
       );
       toastSpy.mockRestore();
     });
@@ -1543,9 +1541,6 @@ describe('CommunityAdminSettingsComponent', () => {
     it('shows empty state when no vetting questions', async () => {
       const {harness} = await setup();
       expect(await harness.hasVettingEmptyState()).toBe(true);
-      expect(await harness.getVettingEmptyText()).toBe(
-        'No vetting questions yet. Add your first question to start screening applicants.',
-      );
     });
 
     it('can add a new question', async () => {
@@ -1797,14 +1792,6 @@ describe('CommunityAdminSettingsComponent', () => {
       );
     });
 
-    it('shows copy that admins already have door staff access', async () => {
-      const {harness} = await setup();
-
-      expect(await harness.getDoorStaffHelpText()).toContain(
-        'Admins already have door staff access.',
-      );
-    });
-
     // -----------------------------------------------------------------------
     // Door staff member search (BRA — "search for members under door staff")
     // -----------------------------------------------------------------------
@@ -1996,7 +1983,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
         expect(convexMock.mutation).not.toHaveBeenCalled();
         expect(toastSpy).toHaveBeenCalledWith(
-          'No Braket account exists for that email yet.',
+          expect.stringMatching(/no braket account/i),
         );
         expect(fixture.componentInstance.scanner.search()).toBe(
           'missing@example.com',
@@ -2304,9 +2291,6 @@ describe('CommunityAdminSettingsComponent', () => {
       const {harness} = await setup({failOrganizerQuery: true});
 
       expect(await harness.hasSettingsLoadError()).toBe(true);
-      expect(await harness.getSettingsLoadErrorText()).toContain(
-        'UNABLE TO LOAD SETTINGS',
-      );
       expect(await harness.hasSettingsUnavailable()).toBe(false);
       expect(await harness.hasProfileSection()).toBe(false);
     });

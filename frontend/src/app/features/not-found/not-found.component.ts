@@ -28,8 +28,10 @@ import {OUTLINE_MONO_CTA_CLASS} from '@/features/shared/outline-cta';
               oopsie woopsie, uwu
             </p>
             <p class="text-lg leading-relaxed text-muted-foreground md:text-xl">
-              this page doesn't exist. no fucky wucky to fix — the url just goes
-              nowhere.
+              either i fucked up or u did.
+              <span class="whitespace-nowrap" aria-hidden="true"
+                >¯\\_(ツ)_/¯</span
+              >
             </p>
             <p class="mono-label text-2xs text-muted-foreground">
               error 404 · page not found

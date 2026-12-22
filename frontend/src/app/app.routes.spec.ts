@@ -225,7 +225,9 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith('Access denied');
+      expect(mockToastService.error).toHaveBeenCalledWith(
+        expect.stringMatching(/don't have access/i),
+      );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);
     });
   });
@@ -304,7 +306,9 @@ describe('app.routes', () => {
       });
 
       expect(result).toEqual({path: '/'});
-      expect(mockToastService.error).toHaveBeenCalledWith('Access denied');
+      expect(mockToastService.error).toHaveBeenCalledWith(
+        expect.stringMatching(/don't have access/i),
+      );
       expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);
     });
   });

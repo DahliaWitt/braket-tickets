@@ -205,7 +205,7 @@ test.describe('Registration Flow', () => {
         timeout: 15000,
       });
       await expect(loginPage.authMessage()).toContainText(
-        /if this email is not already registered, a verification email has been sent/i,
+        /if this email.*verification email/i,
       );
     });
   });

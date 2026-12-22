@@ -72,11 +72,6 @@ export class LandingComponentHarness extends ComponentHarness {
     return el !== null;
   }
 
-  async getEventsErrorText(): Promise<string | null> {
-    const el = await this._eventsError();
-    return el ? (await el.text()).trim() : null;
-  }
-
   async getEventsText(): Promise<string | null> {
     const el = await this._eventsSection();
     return el ? (await el.text()).trim() : null;

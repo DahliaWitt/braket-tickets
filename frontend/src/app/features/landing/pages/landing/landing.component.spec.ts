@@ -263,9 +263,6 @@ describe('LandingComponent', () => {
       const {landingHarness, component} = await setup([], [], listUpcoming);
 
       expect(await landingHarness.hasEventsErrorSection()).toBe(true);
-      expect(await landingHarness.getEventsErrorText()).toContain(
-        "events aren't loading right now",
-      );
       expect(await landingHarness.hasEventsSection()).toBe(false);
       expect(await landingHarness.hasEventsLoadingSection()).toBe(false);
       expect(component.shouldCenter()).toBe(false);

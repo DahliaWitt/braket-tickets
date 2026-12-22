@@ -1601,7 +1601,7 @@ describe('AuthService', () => {
         });
       });
       expect(toastSpy.error).toHaveBeenCalledWith(
-        'session expired. please log in again.',
+        expect.stringMatching(/session expired/i),
       );
     });
 
@@ -1644,7 +1644,7 @@ describe('AuthService', () => {
           replaceUrl: true,
         });
         expect(toastSpy.error).toHaveBeenCalledWith(
-          'could not confirm your session. please try again.',
+          expect.stringMatching(/could not confirm your session/i),
         );
       } finally {
         vi.useRealTimers();

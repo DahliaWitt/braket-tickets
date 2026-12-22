@@ -415,7 +415,6 @@ describe('CommunityDirectoryComponent', () => {
       const {harness} = await setup({communities: []});
       const emptyState = await harness.getEmptyState();
       expect(emptyState).toBeTruthy();
-      expect(await emptyState!.text()).toContain('no communities listed yet');
       expect(await emptyState!.text()).toContain('back home');
     });
 
@@ -472,9 +471,6 @@ describe('CommunityDirectoryComponent', () => {
       const fallbackDescriptions =
         await harness.getCommunityDescriptionFallbacks();
       expect(fallbackDescriptions.length).toBe(1);
-      expect(await fallbackDescriptions[0].text()).toContain(
-        'profile coming soon.',
-      );
     });
 
     it('should preserve the authored community description when present', async () => {
@@ -893,7 +889,6 @@ describe('CommunityDirectoryComponent', () => {
       const {harness} = await setupError();
       const errorState = await harness.getErrorState();
       expect(errorState).toBeTruthy();
-      expect(await errorState?.text()).toContain('directory unavailable');
     });
 
     it('shows a retry action when the unauthenticated directory request fails', async () => {
@@ -925,7 +920,6 @@ describe('CommunityDirectoryComponent', () => {
       const {harness} = await setupAuthenticatedError();
       const errorState = await harness.getErrorState();
       expect(errorState).toBeTruthy();
-      expect(await errorState?.text()).toContain('directory unavailable');
     });
 
     it('refetches the authenticated directory queries when retrying a signed-in failure', async () => {

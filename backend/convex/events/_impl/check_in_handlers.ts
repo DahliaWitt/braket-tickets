@@ -115,6 +115,14 @@ function getScanSource(isEditor: boolean): CheckInScanSource {
   return isEditor ? 'admin-ui' : 'door-scanner';
 }
 
+/**
+ * The scanner works on one event at a time. A ticket or guest pass for another
+ * event is refused, so it is still unused at the event it belongs to.
+ */
+function wrongEventMessage(kind: 'ticket' | 'guest pass', title: string) {
+  return `Wrong event. This ${kind} is for ${title}. Do NOT allow entry.`;
+}
+
 function failCheckIn(args: {
   message: string;
   ticket?: TicketResult;
@@ -329,6 +337,12 @@ export async function checkIn(
 
     const {event, auditSource} = authorization;
 
+    if (scannedEventId && scannedEventId !== ticket.eventId) {
+      return failCheckIn({
+        message: wrongEventMessage('ticket', event.title),
+      });
+    }
+
     if (!isValidTicketStatus(ticket.status)) {
       return failCheckIn({
         message: `Ticket is ${ticket.status}. Cannot check in.`,
@@ -365,8 +379,7 @@ export async function checkIn(
       if (isPendingResaleListingStatus(activeResaleListing.status)) {
         return failCheckIn({
           message:
-            'RESALE IN PROGRESS — This ticket is currently being purchased by another user. ' +
-            'The ticket holder has listed this ticket for resale. Do NOT allow entry.',
+            'Ticket is NOT valid. It is being resold, and someone else is buying it right now.',
         });
       }
 
@@ -483,6 +496,12 @@ export async function checkIn(
     if (!authorization.success) return authorization.response;
 
     const {event, auditSource} = authorization;
+
+    if (scannedEventId && scannedEventId !== guest.eventId) {
+      return failCheckIn({
+        message: wrongEventMessage('guest pass', event.title),
+      });
+    }
 
     if (guest.checkedInAt) {
       return failCheckIn({

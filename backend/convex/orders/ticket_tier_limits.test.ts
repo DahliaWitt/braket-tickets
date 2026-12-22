@@ -1590,7 +1590,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         {
           id: EARLY,
           name: 'Sliding',
-          pricing: {kind: 'range', minCents: 10, maxCents: 2000},
+          pricing: {kind: 'range', minCents: 0, maxCents: 2000},
         },
       ],
     });
@@ -1701,7 +1701,7 @@ describe('resale holds when the organizer resumes primary sales', () => {
         {
           id: EARLY,
           name: 'Quarter',
-          pricing: {kind: 'fixed', priceCents: 25},
+          pricing: {kind: 'fixed', priceCents: 50},
           limit: 2,
         },
         {
@@ -1710,6 +1710,12 @@ describe('resale holds when the organizer resumes primary sales', () => {
           pricing: {kind: 'fixed', priceCents: 2000},
         },
       ],
+    });
+    // Saves refuse a 25c tier, but one stored before that rule can still exist.
+    await t.mutation(api.testing.events.overrideTierPrice, {
+      eventId,
+      tierId: EARLY,
+      priceCents: 25,
     });
     const sellerId = await createUser(t, 'Quarter Seller');
     const buyerId = await createUser(t, 'Quarter Buyer');

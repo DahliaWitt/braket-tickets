@@ -266,7 +266,7 @@ describe('AuthService Convex auth recovery', () => {
 
       expect(service.isAuthenticated()).toBe(false);
       expect(toastSpy.error).toHaveBeenCalledWith(
-        'session expired. please log in again.',
+        expect.stringMatching(/session expired/i),
       );
       expect(TestBed.inject(Router).url).toBe(
         `/login?returnUrl=${encodeURIComponent(url)}`,

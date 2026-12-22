@@ -90,11 +90,8 @@ type CommunityListItem = FunctionReturnType<
               <h2
                 class="font-display text-2xl font-bold tracking-tight text-foreground"
               >
-                directory unavailable
+                couldn&apos;t load communities
               </h2>
-              <p class="max-w-md text-sm leading-relaxed text-muted-foreground">
-                couldn&apos;t load communities right now. give it another shot.
-              </p>
             </div>
             <button
               data-testid="community-directory-retry"
@@ -290,7 +287,6 @@ type CommunityListItem = FunctionReturnType<
             data-testid="empty-state"
             class="block py-16"
             title="no communities listed yet"
-            description="new communities land here first. check back soon."
           >
             <a
               routerLink="/"

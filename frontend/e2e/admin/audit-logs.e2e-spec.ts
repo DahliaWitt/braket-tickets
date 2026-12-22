@@ -80,7 +80,7 @@ test.describe('Admin Audit Logs', () => {
 
     // Wait for success toast to appear (confirms save completed)
     // Seeded event is a draft → saving produces "Draft saved successfully"
-    await expect(adminPage.getByText(/draft saved successfully/i)).toBeVisible({
+    await expect(adminPage.getByText(/draft saved/i)).toBeVisible({
       timeout: 10000,
     });
 

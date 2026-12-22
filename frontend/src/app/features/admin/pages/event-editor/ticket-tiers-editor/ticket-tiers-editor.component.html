@@ -180,7 +180,7 @@
               [class.text-muted-foreground]="!row.soldOut"
               >{{ row.soldText }}</span
             >
-            @if (row.tier.vettedOnly) {
+            @if (eventIsPublic() && row.tier.vettedOnly) {
               <span
                 class="flex items-center gap-1 text-2xs text-muted-foreground"
                 ><z-icon
@@ -199,9 +199,9 @@
               [soldCount]="row.soldCount"
               [canDelete]="row.canDelete"
               [deleteBlockedReason]="row.deleteBlockedReason"
-              [nameSuggestions]="nameSuggestions(row.tier.key)"
               [totalTickets]="capacity()"
               [eventIsPublic]="eventIsPublic()"
+              [isPlatformOrganizer]="isPlatformOrganizer()"
               [touched]="row.touched"
               [revealErrors]="row.revealErrors"
               [inputClasses]="inputClasses()"

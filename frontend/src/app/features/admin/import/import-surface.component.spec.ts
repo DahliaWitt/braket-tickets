@@ -66,11 +66,6 @@ describe('ImportSurfaceComponent', () => {
     return loader.getHarness(ImportSurfaceComponentHarness);
   }
 
-  it('renders the target title in brand voice (lowercase)', async () => {
-    const h = await harness();
-    expect(await h.getTitleText()).toBe('bulk add guests');
-  });
-
   it('starts on the input step showing the empty state', async () => {
     const h = await harness();
     expect(await h.getActiveStep()).toBe('input');

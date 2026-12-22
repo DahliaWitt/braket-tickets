@@ -36,7 +36,10 @@ type ConfirmationVariant = keyof typeof VARIANT_STYLES;
           <z-icon [zType]="icon()" [class]="iconClass()" />
         }
       </div>
-      <h2 class="font-display text-xl tracking-wide text-foreground uppercase">
+      <h2
+        class="font-display text-xl tracking-wide text-foreground uppercase"
+        [class.sr-only]="titleHidden()"
+      >
         {{ title() }}
       </h2>
       @if (description()) {
@@ -54,6 +57,9 @@ export class ConfirmationStateComponent {
 
   /** Heading text below the icon. */
   readonly title = input.required<string>();
+
+  /** Hides the heading visually but keeps it for screen readers. */
+  readonly titleHidden = input(false);
 
   /** Optional description paragraph below the heading. */
   readonly description = input<string>();

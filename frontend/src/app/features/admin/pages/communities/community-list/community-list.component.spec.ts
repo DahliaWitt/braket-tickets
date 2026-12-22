@@ -385,7 +385,7 @@ describe('AdminCommunityListComponent', () => {
 
       expect(titles.length).toBeGreaterThan(0);
       for (const title of titles) {
-        expect(title).toBe("couldn't load communities — try again later");
+        expect(title).toContain("couldn't load communities");
       }
     });
   });

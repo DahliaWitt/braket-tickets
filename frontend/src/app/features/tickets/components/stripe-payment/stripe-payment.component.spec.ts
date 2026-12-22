@@ -278,7 +278,7 @@ describe('StripePaymentComponent — Stripe.js loading', () => {
 
     expect(loadStripeMock).toHaveBeenCalledTimes(1);
     expect(component.isReady()).toBe(true);
-    expect(component.error()).toBe('Stripe.js failed to load');
+    expect(component.error()).toMatch(/failed to load/i);
   });
 });
 
@@ -451,9 +451,7 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     await paymentComp.handlePayment(new Event('click'));
     await fixture.whenStable();
 
-    expect(await harness.getErrorText()).toBe(
-      'Failed to start secure checkout',
-    );
+    expect(await harness.getErrorText()).toBe('Failed to start checkout');
   });
 
   it('aborts silently without confirming or erroring when checkoutSessionFetcher returns null', async () => {

@@ -45,7 +45,7 @@ const MANAGEMENT_ACCESS_DENIED_MESSAGE =
 
 /**
  * Copy for a FORBIDDEN refusal from a management read. The generic load error
- * says "try refreshing", which cannot help when the account lacks access.
+ * says "refresh to try again", which cannot help when the account lacks access.
  */
 export function getManagementAccessDeniedMessage(
   error: unknown,
