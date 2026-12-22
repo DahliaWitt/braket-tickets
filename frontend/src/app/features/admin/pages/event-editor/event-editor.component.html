@@ -70,7 +70,10 @@
       <form
         class="fade-in"
         novalidate
-        (submit)="save('published'); $event.preventDefault()"
+        (submit)="
+          save(isCommunityDraft() ? 'draft' : 'published');
+          $event.preventDefault()
+        "
       >
         <!-- Blocks saving whichever section is open, so it sits above them all. -->
         @if (createCommunityScopeMessage(); as scopeMessage) {
@@ -753,6 +756,14 @@
             >
               {{ submitError() }}
             </p>
+          } @else if (isCommunityDraft()) {
+            <!-- The notice up top can be scrolled away by the time someone looks for publish. -->
+            <p
+              data-testid="publish-blocked-hint"
+              class="order-0 text-xs text-muted-foreground sm:mr-auto sm:self-center"
+            >
+              you can publish this event once the community is published.
+            </p>
           }
 
           <button
@@ -767,10 +778,10 @@
             Cancel
           </button>
 
-          <!-- Save Draft / Unpublish -->
+          <!-- Save Draft / Unpublish. The main action while publishing is blocked. -->
           <button
             z-button
-            zType="outline"
+            [zType]="isCommunityDraft() ? 'default' : 'outline'"
             type="button"
             (click)="save('draft')"
             [zLoading]="isSubmitting()"
@@ -779,29 +790,31 @@
             data-testid="save-draft-btn"
           >
             {{
-              event()?.status === 'published'
+              event()?.status === 'published' && !isCommunityDraft()
                 ? '[ unpublish ]'
                 : '[ save draft ]'
             }}
           </button>
 
           <!-- Publish / Save Changes -->
-          <button
-            z-button
-            zType="default"
-            type="button"
-            (click)="save('published')"
-            [zLoading]="isSubmitting()"
-            [zDisabled]="saveUnavailable()"
-            class="order-1 w-full font-mono text-2xs tracking-widest uppercase transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
-            data-testid="publish-save-btn"
-          >
-            {{
-              event()?.status === 'published'
-                ? '[ save changes ]'
-                : '[ publish ]'
-            }}
-          </button>
+          @if (!isCommunityDraft()) {
+            <button
+              z-button
+              zType="default"
+              type="button"
+              (click)="save('published')"
+              [zLoading]="isSubmitting()"
+              [zDisabled]="publishUnavailable()"
+              class="order-1 w-full font-mono text-2xs tracking-widest uppercase transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
+              data-testid="publish-save-btn"
+            >
+              {{
+                event()?.status === 'published'
+                  ? '[ save changes ]'
+                  : '[ publish ]'
+              }}
+            </button>
+          }
         </div>
       </form>
     }
