@@ -129,6 +129,8 @@ describe('CheckInService', () => {
     expect(removeEventListenerSpy).toHaveBeenCalledTimes(4);
   });
 
+  const eventId = 'event-1' as Id<'events'>;
+
   it('plays the success sound after a validated scan', async () => {
     service.initAudio();
     convexClientMock.mutation.mockResolvedValue({
@@ -136,14 +138,30 @@ describe('CheckInService', () => {
       message: 'Successfully checked in',
     });
 
-    await service.checkIn('ticket-123');
+    await service.checkIn('ticket-123', eventId);
 
     expect(convexClientMock.mutation).toHaveBeenCalledWith(
       api.events.check_in.checkIn,
-      {ticketId: 'ticket-123'},
+      {ticketId: 'ticket-123', eventId},
     );
     expect(audioInstances[0].play).toHaveBeenCalledTimes(1);
     expect(audioInstances[1].play).not.toHaveBeenCalled();
+  });
+
+  it('forwards eventId when checking in a guest from the manual list', async () => {
+    service.initAudio();
+    convexClientMock.mutation.mockResolvedValue({
+      success: true,
+      message: 'Guest Checked In: VIP',
+    });
+
+    await service.checkInGuest('guest-123', eventId);
+
+    expect(convexClientMock.mutation).toHaveBeenCalledWith(
+      api.events.check_in.checkIn,
+      {guestId: 'guest-123', eventId},
+    );
+    expect(audioInstances[0].play).toHaveBeenCalledTimes(1);
   });
 
   it('plays the failure sound after a rejected scan', async () => {
@@ -153,7 +171,7 @@ describe('CheckInService', () => {
       message: 'Cannot check in',
     });
 
-    await service.checkIn('ticket-123');
+    await service.checkIn('ticket-123', eventId);
 
     expect(audioInstances[1].play).toHaveBeenCalledTimes(1);
   });
@@ -166,7 +184,7 @@ describe('CheckInService', () => {
       message: 'Successfully checked in',
     });
 
-    await service.checkIn('ticket-123');
+    await service.checkIn('ticket-123', eventId);
 
     expect(audioInstances[0].play).not.toHaveBeenCalled();
     expect(audioInstances[1].play).not.toHaveBeenCalled();
@@ -182,7 +200,7 @@ describe('CheckInService', () => {
       message: 'Successfully checked in',
     });
 
-    await service.checkIn('ticket-123');
+    await service.checkIn('ticket-123', eventId);
 
     expect(service.showEnableSoundFallback()).toBe(true);
   });
@@ -197,7 +215,7 @@ describe('CheckInService', () => {
       message: 'Successfully checked in',
     });
 
-    await service.checkIn('ticket-123');
+    await service.checkIn('ticket-123', eventId);
     await service.enableSoundFromGesture();
 
     expect(service.showEnableSoundFallback()).toBe(false);

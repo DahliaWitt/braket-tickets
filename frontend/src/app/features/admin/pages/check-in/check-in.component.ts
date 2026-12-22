@@ -368,18 +368,17 @@ export class CheckInComponent implements OnInit {
 
   /** Called by the scanner child when a QR code is detected. */
   onQRScanned(data: string): void {
+    const eventId = this.selectedEventId();
+    if (!eventId) return;
     this.checkInService.triggerHaptic();
-    // Forward the scanned event so the external-ticket fallback can resolve
-    // RA-style barcodes against this event's imported entries.
-    void this.checkInService.checkIn(data, this.selectedEventId() ?? undefined);
+    void this.checkInService.checkIn(data, eventId);
   }
 
   /** Check in a ticket from the manual list. */
   async checkInTicket(scanData: string): Promise<void> {
-    await this.checkInService.checkIn(
-      scanData,
-      this.selectedEventId() ?? undefined,
-    );
+    const eventId = this.selectedEventId();
+    if (!eventId) return;
+    await this.checkInService.checkIn(scanData, eventId);
     this.applyManualCheckInResult('ticket', scanData, this.lastResult());
   }
 
@@ -408,7 +407,9 @@ export class CheckInComponent implements OnInit {
 
   /** Check in a guest from the guest list. */
   async checkInGuest(guestId: string): Promise<void> {
-    await this.checkInService.checkInGuest(guestId);
+    const eventId = this.selectedEventId();
+    if (!eventId) return;
+    await this.checkInService.checkInGuest(guestId, eventId);
     this.applyManualCheckInResult('guest', guestId, this.lastResult());
   }
 

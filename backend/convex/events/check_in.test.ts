@@ -39,11 +39,24 @@ describe('ticketCheckIn.checkIn', () => {
         name: 'Admin User',
         email: 'admin@example.com',
       });
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'QR Test Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'QR Test Event',
+        date: '2026-01-01',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
 
       const asAdmin = t.withIdentity({subject: adminId});
 
       const ticketRes = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId: 'invalid-id-string',
+        eventId,
       });
 
       expect(ticketRes.success).toBe(false);
@@ -56,11 +69,24 @@ describe('ticketCheckIn.checkIn', () => {
       const adminId = await createRootAdmin(t, {
         name: 'Admin User',
       });
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'QR Guest Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'QR Guest Event',
+        date: '2026-01-01',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
 
       const asAdmin = t.withIdentity({subject: adminId});
 
       const guestRes = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId: 'invalid-id-string',
+        eventId,
       });
 
       expect(guestRes.success).toBe(false);
@@ -113,6 +139,7 @@ describe('ticketCheckIn.checkIn', () => {
       // orgs by diffing response shapes.
       const result = await asUser.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
       expect(result.success).toBe(false);
       expect(result.message).toBe('Ticket not found');
@@ -120,10 +147,23 @@ describe('ticketCheckIn.checkIn', () => {
 
     it('throws for unauthenticated users', async () => {
       const t = convexTest();
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Unauth Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Unauth Event',
+        date: '2026-01-01',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
 
       await expect(
         t.mutation(api.events.check_in.checkIn, {
           ticketId: 'some-id',
+          eventId,
         }),
       ).rejects.toThrow('Unauthenticated');
     });
@@ -173,6 +213,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -240,6 +281,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(false);
@@ -290,6 +332,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(false);
@@ -333,6 +376,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -392,6 +436,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId,
       });
 
       expect(result.success).toBe(false);
@@ -432,6 +477,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId,
       });
 
       expect(result.success).toBe(false);
@@ -446,10 +492,24 @@ describe('ticketCheckIn.checkIn', () => {
       const adminId = await createRootAdmin(t, {
         name: 'Admin',
       });
+      const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+        name: 'Edge Case Org',
+      });
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Edge Case Event',
+        date: '2026-01-01',
+        price: 2500,
+        totalTickets: 100,
+        status: 'published',
+        visibility: 'public',
+        organizerId: orgId,
+      });
 
       const asAdmin = t.withIdentity({subject: adminId});
 
-      const result = await asAdmin.mutation(api.events.check_in.checkIn, {});
+      const result = await asAdmin.mutation(api.events.check_in.checkIn, {
+        eventId,
+      });
 
       expect(result.success).toBe(false);
       expect(result.message).toBe('No ticket or guest ID provided');
@@ -497,6 +557,7 @@ describe('ticketCheckIn.checkIn', () => {
         const asAdmin = t.withIdentity({subject: adminId});
         const result = await asAdmin.mutation(api.events.check_in.checkIn, {
           ticketId,
+          eventId,
         });
 
         expect(result.success).toBe(true);
@@ -540,6 +601,7 @@ describe('ticketCheckIn.checkIn', () => {
         const asAdmin = t.withIdentity({subject: adminId});
         const result = await asAdmin.mutation(api.events.check_in.checkIn, {
           guestId,
+          eventId,
         });
 
         expect(result.success).toBe(true);
@@ -594,6 +656,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asDoor = t.withIdentity({subject: doorId});
       const result = await asDoor.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -658,6 +721,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asDoor.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId: event2Id,
       });
       expect(result.success).toBe(false);
       expect(result.message).toBe('Ticket not found');
@@ -699,6 +763,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asDoor = t.withIdentity({subject: doorId});
       const result = await asDoor.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -754,6 +819,7 @@ describe('ticketCheckIn.checkIn', () => {
 
       const result = await asDoor.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId: event2Id,
       });
       expect(result.success).toBe(false);
       expect(result.message).toBe('Guest ticket not found');
@@ -794,6 +860,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asScanner = t.withIdentity({subject: scannerId});
       const result = await asScanner.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
       expect(result.success).toBe(false);
       expect(result.message).toBe('Ticket not found');
@@ -834,6 +901,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asScanner = t.withIdentity({subject: scannerId});
       const result = await asScanner.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
       expect(result.success).toBe(false);
       expect(result.message).toBe('Ticket not found');
@@ -877,6 +945,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asAdmin = t.withIdentity({subject: adminId});
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
       expect(result.success).toBe(true);
       expect(result.ticket?.status).toBe('used');
@@ -922,6 +991,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asAdmin = t.withIdentity({subject: adminId});
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -973,6 +1043,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asAdmin = t.withIdentity({subject: adminId});
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         guestId,
+        eventId,
       });
 
       expect(result.success).toBe(true);
@@ -1026,6 +1097,7 @@ describe('ticketCheckIn.checkIn', () => {
       const asAdmin = t.withIdentity({subject: adminId});
       const result = await asAdmin.mutation(api.events.check_in.checkIn, {
         ticketId,
+        eventId,
       });
 
       expect(result.success).toBe(false);
@@ -1087,7 +1159,7 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
 
     const beforeTs = Date.now();
     const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId});
+    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId, eventId});
 
     const after = await t.run((ctx) => ctx.db.get('events', eventId));
     expect(after?.checkedInCount).toBe(1);
@@ -1126,7 +1198,10 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     });
 
     const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId: ticket2});
+    await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: ticket2,
+      eventId: eventId2,
+    });
 
     const after = await t.run((ctx) => ctx.db.get('events', eventId2));
     expect(after?.checkedInCount).toBe(4);
@@ -1139,7 +1214,7 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     const asAdmin = t.withIdentity({subject: adminId});
 
     // First check in
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId});
+    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId, eventId});
     const afterCheckIn = await t.run((ctx) => ctx.db.get('events', eventId));
     const lastCheckInAtAfterCheckIn = afterCheckIn?.lastCheckInAt;
     expect(afterCheckIn?.checkedInCount).toBe(1);
@@ -1171,7 +1246,7 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
 
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId});
+    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId, eventId});
     await asAdmin.mutation(api.events.check_in.revertCheckIn, {ticketId});
 
     await finishAllScheduledFunctions(t);
@@ -1471,25 +1546,289 @@ describe('ticketCheckIn.checkIn — external ticket fallback', () => {
     expect(res.ticket).toBeDefined();
     expect(res.imported).toBeUndefined();
   });
+});
 
-  it('leaves invalid payloads as invalid when no eventId is provided', async () => {
+describe('ticketCheckIn.checkIn — event scoping (wrong-event scans)', () => {
+  it('rejects a same-community ticket for a different event without burning the ticket, resale listing, or counters', async () => {
+    vi.useFakeTimers();
     const t = convexTest();
-    const {adminId, eventId} = await seedEventWithAdmin(t);
+
+    const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Door Staff',
+      email: 'door-wrong-event@test.com',
+    });
+    const attendeeId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Sunday Attendee',
+      email: 'sunday@test.com',
+    });
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Shared Org',
+    });
+    const eventA = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Friday Night',
+      date: '2030-06-01',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+    });
+    const eventB = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Sunday Night',
+      date: '2030-06-03',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+      resaleEnabled: true,
+    });
+    const ticketB = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: attendeeId,
+      eventId: eventB,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const listingId = await t.mutation(api.testing.resale.seedResaleListing, {
+      ticketId: ticketB,
+      eventId: eventB,
+      sellerId: attendeeId,
+      status: 'listed',
+    });
+    await seedCommunityScanner(t, doorId, orgId);
+
+    const asDoor = t.withIdentity({subject: doorId});
+    const result = await asDoor.mutation(api.events.check_in.checkIn, {
+      ticketId: ticketB,
+      eventId: eventA,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.ticket).toBeUndefined();
+    expect(result.message).toContain('Wrong event');
+    expect(result.message).toContain('Sunday Night');
+    expect(result.message).toContain('Friday Night');
+
+    await finishAllScheduledFunctions(t);
+
+    const [storedTicket, storedListing, storedEventA, storedEventB, auditLogs] =
+      await t.run(async (ctx) =>
+        Promise.all([
+          ctx.db.get('tickets', ticketB),
+          ctx.db.get('resale_listings', listingId),
+          ctx.db.get('events', eventA),
+          ctx.db.get('events', eventB),
+          ctx.db.query('adminAuditLogs').collect(),
+        ]),
+      );
+
+    expect(storedTicket?.status).toBe('valid');
+    expect(storedTicket?.checkedInAt).toBeUndefined();
+    expect(storedTicket?.checkedInBy).toBeUndefined();
+    expect(storedListing?.status).toBe('listed');
+    expect(storedListing?.cancelledAt).toBeUndefined();
+    expect(storedEventA?.checkedInCount).toBeUndefined();
+    expect(storedEventB?.checkedInCount).toBeUndefined();
+    expect(storedEventB?.lastCheckInAt).toBeUndefined();
+    expect(auditLogs).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it('rejects a same-community guest pass for a different event without checking the guest in', async () => {
+    const t = convexTest();
+
+    const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Door Staff',
+      email: 'door-guest-wrong-event@test.com',
+    });
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Shared Org',
+    });
+    const eventA = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Friday Night',
+      date: '2030-06-01',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+    });
+    const eventB = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Sunday Night',
+      date: '2030-06-03',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+      resaleEnabled: true,
+    });
+    const guestB = await t.mutation(api.testing.guests.seedGuest, {
+      eventId: eventB,
+      name: 'Sunday Guest',
+      type: 'guest',
+    });
+    await seedCommunityScanner(t, doorId, orgId);
+
+    const asDoor = t.withIdentity({subject: doorId});
+    const result = await asDoor.mutation(api.events.check_in.checkIn, {
+      guestId: guestB,
+      eventId: eventA,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.guest).toBeUndefined();
+    expect(result.message).toContain('Wrong event');
+    expect(result.message).toContain('Sunday Night');
+    expect(result.message).toContain('Friday Night');
+
+    const storedGuest = await t.run((ctx) => ctx.db.get('guests', guestB));
+    expect(storedGuest?.checkedInAt).toBeUndefined();
+    expect(storedGuest?.checkedInBy).toBeUndefined();
+  });
+
+  it('returns uniform not-found when scanning another community ticket or guest', async () => {
+    const t = convexTest();
+
+    const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Org1 Door',
+      email: 'org1-door@test.com',
+    });
+    const attendeeId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Org2 Attendee',
+      email: 'org2-attendee@test.com',
+    });
+    const org1Id = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Org 1',
+    });
+    const org2Id = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Org 2',
+    });
+    const org1Event = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Org 1 Show',
+      date: '2030-06-01',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: org1Id,
+    });
+    const org2Event = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Secret Org 2 Party',
+      date: '2030-06-03',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: org2Id,
+    });
+    const org2Ticket = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: attendeeId,
+      eventId: org2Event,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    const org2Guest = await t.mutation(api.testing.guests.seedGuest, {
+      eventId: org2Event,
+      name: 'Org 2 VIP',
+      type: 'guest',
+    });
+    await seedCommunityScanner(t, doorId, org1Id);
+
+    const asDoor = t.withIdentity({subject: doorId});
+    const ticketRes = await asDoor.mutation(api.events.check_in.checkIn, {
+      ticketId: org2Ticket,
+      eventId: org1Event,
+    });
+    expect(ticketRes.success).toBe(false);
+    expect(ticketRes.message).toBe('Ticket not found');
+    expect(ticketRes.message).not.toContain('Secret Org 2 Party');
+
+    const guestRes = await asDoor.mutation(api.events.check_in.checkIn, {
+      guestId: org2Guest,
+      eventId: org1Event,
+    });
+    expect(guestRes.success).toBe(false);
+    expect(guestRes.message).toBe('Guest ticket not found');
+    expect(guestRes.message).not.toContain('Secret Org 2 Party');
+
+    const [storedTicket, storedGuest] = await t.run(async (ctx) =>
+      Promise.all([
+        ctx.db.get('tickets', org2Ticket),
+        ctx.db.get('guests', org2Guest),
+      ]),
+    );
+    expect(storedTicket?.status).toBe('valid');
+    expect(storedGuest?.checkedInAt).toBeUndefined();
+  });
+
+  it('preserves draft lifecycle gate on wrong-event scans (not-found for scanner, wrong-event for admin)', async () => {
+    const t = convexTest();
+
+    const adminId = await createRootAdmin(t, {
+      name: 'Root Admin',
+      email: 'admin-draft-mismatch@test.com',
+    });
+    const doorId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Door Staff',
+      email: 'door-draft-mismatch@test.com',
+    });
+    const attendeeId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Draft Attendee',
+      email: 'draft-attendee@test.com',
+    });
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Lifecycle Org',
+    });
+    const publishedEvent = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Published Show',
+      date: '2030-06-01',
+      price: 2000,
+      totalTickets: 100,
+      status: 'published',
+      visibility: 'public',
+      organizerId: orgId,
+    });
+    const draftEvent = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Secret Draft Show',
+      date: '2030-06-05',
+      price: 2000,
+      totalTickets: 100,
+      status: 'draft',
+      visibility: 'public',
+      organizerId: orgId,
+    });
+    const draftTicket = await t.mutation(api.testing.tickets.seedTicket, {
+      userId: attendeeId,
+      eventId: draftEvent,
+      status: 'valid',
+      tier: 'regular',
+      trustSource: 'open_access',
+    });
+    await seedCommunityScanner(t, doorId, orgId);
+
+    const asDoor = t.withIdentity({subject: doorId});
+    const scannerRes = await asDoor.mutation(api.events.check_in.checkIn, {
+      ticketId: draftTicket,
+      eventId: publishedEvent,
+    });
+    expect(scannerRes.success).toBe(false);
+    expect(scannerRes.message).toBe('Ticket not found');
+
     const asAdmin = t.withIdentity({subject: adminId});
-
-    await asAdmin.mutation(api.events.imported_tickets.importBatch, {
-      eventId,
-      batchKey: 'ext-noevent-1',
-      dedupMode: 'skip',
-      rows: [{name: 'Unreachable', externalRef: 'NOEVENT-BC'}],
+    const adminRes = await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: draftTicket,
+      eventId: publishedEvent,
     });
+    expect(adminRes.success).toBe(false);
+    expect(adminRes.message).toContain('Wrong event');
+    expect(adminRes.message).toContain('Secret Draft Show');
 
-    // Without eventId the fallback cannot scope the lookup → invalid.
-    const res = await asAdmin.mutation(api.events.check_in.checkIn, {
-      ticketId: 'NOEVENT-BC',
-    });
-    expect(res.success).toBe(false);
-    expect(res.imported).toBeUndefined();
-    expect(res.message).toContain('Invalid Ticket QR Code');
+    const storedTicket = await t.run((ctx) =>
+      ctx.db.get('tickets', draftTicket),
+    );
+    expect(storedTicket?.status).toBe('valid');
   });
 });

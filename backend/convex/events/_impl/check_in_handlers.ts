@@ -24,7 +24,7 @@ import {
   isValidTicketStatus,
   isUsedTicketStatus,
 } from '../../lib/validators/ticketing';
-import {EVENT_DATE_TIME_ZONE} from '../../lib/timezone';
+import {EVENT_DATE_TIME_ZONE, formatEventDateTime} from '../../lib/timezone';
 
 const platformTimeFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: EVENT_DATE_TIME_ZONE,
@@ -184,36 +184,74 @@ async function loadCheckInAuthorization(
 }
 
 /**
+ * Builds the rejection response when a scanned ticket or guest belongs to a
+ * different event than the one selected on the scanner.
+ *
+ * Security boundary: only reveal the record's actual event when the caller is
+ * also authorized to scan that event (for example, another published event in
+ * the same community). For another organizer's event, a draft/cancelled event
+ * scanned by door staff, or an orphaned event, return the uniform not-found
+ * response so callers cannot probe ticket existence across tenants.
+ */
+async function buildWrongEventCheckInFailure(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<'users'>;
+    recordEventId: Id<'events'>;
+    scannedEvent: Doc<'events'>;
+    recordLabel: 'ticket' | 'guest pass';
+    notFoundMessage: string;
+    missingEventLogMessage: string;
+  },
+): Promise<CheckInResult> {
+  const recordEvent = await ctx.db.get('events', args.recordEventId);
+  if (!recordEvent) {
+    logger.error('ticket_check_in', args.missingEventLogMessage, {
+      userId: args.userId,
+      operation: 'check-in',
+    });
+    return failCheckIn({message: args.notFoundMessage});
+  }
+
+  if (!(await canScanEvent(ctx, args.userId, recordEvent))) {
+    return failCheckIn({message: args.notFoundMessage});
+  }
+
+  const formattedDate = formatEventDateTime(recordEvent);
+  return failCheckIn({
+    message: `Wrong event — this ${args.recordLabel} is for "${recordEvent.title}" (${formattedDate}), not "${args.scannedEvent.title}".`,
+  });
+}
+
+/**
  * External ticket fallback for the scanner. Runs ONLY after native ticket/guest
- * resolution has failed to find a match, and ONLY when the caller supplied the
- * scanned `eventId` (the scanner is always event-scoped). Exact-matches the raw
- * payload against importedTicketHolders.externalRef for that single event and
- * checks it in via the shared imported check-in logic (same scan authorization
- * as native tickets). Returns `null` when nothing matches so the caller keeps
- * the existing invalid-ticket behavior.
+ * resolution has failed to find a match. Exact-matches the raw payload against
+ * importedTicketHolders.externalRef for the scanned event only and checks it in
+ * via the shared imported check-in logic (same scan authorization as native
+ * tickets). Returns `null` when nothing matches so the caller keeps the
+ * existing invalid-ticket behavior.
  */
 async function tryExternalTicketFallback(
   ctx: MutationCtx,
   args: {
-    eventId: Id<'events'> | null;
+    event: Doc<'events'>;
     payload: string;
     userId: Id<'users'>;
   },
 ): Promise<CheckInResult | null> {
-  if (!args.eventId) return null;
-
   const resolution = await resolveAndCheckInByExternalRef(ctx, {
-    eventId: args.eventId,
+    eventId: args.event._id,
     externalRef: args.payload,
     userId: args.userId,
   });
   if (!resolution.matched) return null;
 
   const {result} = resolution;
-  const event = await ctx.db.get('events', args.eventId);
-  const eventShape = event
-    ? {title: event.title, date: event.date, location: event.location}
-    : undefined;
+  const eventShape = {
+    title: args.event.title,
+    date: args.event.date,
+    location: args.event.location,
+  };
 
   if (!result.success) {
     return failCheckIn({message: result.message});
@@ -235,7 +273,7 @@ async function tryExternalTicketFallback(
     ...(entry.checkedInBy !== undefined
       ? {checkedInBy: entry.checkedInBy}
       : {}),
-    ...(eventShape ? {event: eventShape} : {}),
+    event: eventShape,
   };
 
   if (alreadyCheckedIn) {
@@ -260,20 +298,35 @@ export async function checkIn(
   args: {
     ticketId?: string;
     guestId?: string;
-    eventId?: string;
+    eventId: Id<'events'>;
   },
 ): Promise<CheckInResult> {
   const user = await requireUser(ctx);
   const userId = user._id;
+
+  const defaultNotFoundMessage =
+    args.guestId && !args.ticketId
+      ? 'Guest ticket not found'
+      : 'Ticket not found';
+
+  // Authorize on the selected event BEFORE touching ticket, guest, or imported
+  // records so unauthorized callers cannot probe IDs or barcode formats.
+  const scannedAuthorization = await loadCheckInAuthorization(ctx, {
+    userId,
+    eventId: args.eventId,
+    missingEventLogMessage: 'check-in attempted against missing selected event',
+    operation: 'check-in',
+    notFoundMessage: defaultNotFoundMessage,
+  });
+  if (!scannedAuthorization.success) return scannedAuthorization.response;
+
+  const {event: scannedEvent, auditSource} = scannedAuthorization;
 
   const ticketId = args.ticketId
     ? ctx.db.normalizeId('tickets', args.ticketId)
     : null;
   const guestId = args.guestId
     ? ctx.db.normalizeId('guests', args.guestId)
-    : null;
-  const scannedEventId = args.eventId
-    ? ctx.db.normalizeId('events', args.eventId)
     : null;
 
   // The raw payload for the external fallback: the scanner sends the barcode as
@@ -284,7 +337,7 @@ export async function checkIn(
   const tryFallback = async (): Promise<CheckInResult | null> => {
     if (rawPayload === null) return null;
     return tryExternalTicketFallback(ctx, {
-      eventId: scannedEventId,
+      event: scannedEvent,
       payload: rawPayload,
       userId,
     });
@@ -318,16 +371,18 @@ export async function checkIn(
       });
     }
 
-    const authorization = await loadCheckInAuthorization(ctx, {
-      userId,
-      eventId: ticket.eventId,
-      missingEventLogMessage: 'orphaned ticket references missing event',
-      operation: 'check-in',
-      notFoundMessage: 'Ticket not found',
-    });
-    if (!authorization.success) return authorization.response;
+    if (ticket.eventId !== args.eventId) {
+      return buildWrongEventCheckInFailure(ctx, {
+        userId,
+        recordEventId: ticket.eventId,
+        scannedEvent,
+        recordLabel: 'ticket',
+        notFoundMessage: 'Ticket not found',
+        missingEventLogMessage: 'orphaned ticket references missing event',
+      });
+    }
 
-    const {event, auditSource} = authorization;
+    const event = scannedEvent;
 
     if (!isValidTicketStatus(ticket.status)) {
       return failCheckIn({
@@ -473,16 +528,18 @@ export async function checkIn(
       });
     }
 
-    const authorization = await loadCheckInAuthorization(ctx, {
-      userId,
-      eventId: guest.eventId,
-      missingEventLogMessage: 'orphaned guest references missing event',
-      operation: 'check-in',
-      notFoundMessage: 'Guest ticket not found',
-    });
-    if (!authorization.success) return authorization.response;
+    if (guest.eventId !== args.eventId) {
+      return buildWrongEventCheckInFailure(ctx, {
+        userId,
+        recordEventId: guest.eventId,
+        scannedEvent,
+        recordLabel: 'guest pass',
+        notFoundMessage: 'Guest ticket not found',
+        missingEventLogMessage: 'orphaned guest references missing event',
+      });
+    }
 
-    const {event, auditSource} = authorization;
+    const event = scannedEvent;
 
     if (guest.checkedInAt) {
       return failCheckIn({

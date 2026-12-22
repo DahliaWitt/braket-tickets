@@ -35,7 +35,7 @@ Jump to:
 
 ## Diagnose a failed check-in
 
-The door and admin flows both use `events/check_in.checkIn`. The mutation accepts either `ticketId` or `guestId`.
+The door and admin flows both use `events/check_in.checkIn`. The mutation requires the selected `eventId` along with either `ticketId` or `guestId`.
 
 These are the current check-in failure messages:
 
@@ -43,13 +43,15 @@ These are the current check-in failure messages:
 - `Invalid Guest QR Code`
 - `Ticket not found`
 - `Guest ticket not found`
+- `Wrong event — this <ticket|guest pass> is for "<event title>" (<date>), not "<selected event title>".`
 - `Ticket is <status>. Cannot check in.`
 - `Guest already checked in at <time>`
 - `RESALE IN PROGRESS — This ticket is currently being purchased by another user. The ticket holder has listed this ticket for resale. Do NOT allow entry.`
 
 `Ticket not found` and `Guest ticket not found` are returned uniformly when
 either the record truly does not exist, the caller lacks scan authority for
-the event, or the referenced event row is missing (data-corruption case).
+the selected event (or for the record's event on a cross-event scan), or the
+referenced event row is missing (data-corruption case).
 The uniform response prevents cross-organizer ticket enumeration. When
 debugging, inspect the `adminAuditLogs` table and server logs for
 `[ticket_check_in] orphaned ticket` or `[ticket_check_in] orphaned guest`
@@ -69,7 +71,8 @@ For a guest incident, inspect these tables:
 
 Keep these verified behaviors in mind:
 
-- root admins, event admins, and scanners for that specific event can check in
+- root admins, community admins, and community scanners for the event's organizer (published events only) can check in
+- check-in requires the selected `eventId` and rejects tickets or guest passes belonging to another event before modifying state or resale listings
 - a `listed` resale listing is auto-cancelled so the seller can check in
 - a `pending` resale listing blocks entry
 - a successful ticket check-in sets the ticket status to `used`

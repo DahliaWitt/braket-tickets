@@ -15,6 +15,9 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn> & {
 type RevertCheckInResult = FunctionReturnType<
   typeof api.events.check_in.revertCheckIn
 >;
+type CheckInEventId = FunctionArgs<
+  typeof api.events.check_in.checkIn
+>['eventId'];
 type RevertCheckInTicketId = FunctionArgs<
   typeof api.events.check_in.revertCheckIn
 >['ticketId'];
@@ -79,15 +82,14 @@ export class CheckInService {
   }
 
   /**
-   * Check in via QR scan data (ticket ID or guest ID encoded in the scan).
+   * Check in via QR scan data (ticket ID, guest ID, or external barcode).
    *
-   * `eventId` is the scanned event context. It is forwarded to the mutation so
-   * that when native ticket/guest resolution fails, the raw payload can be
-   * exact-matched against external (imported) ticket barcodes for THIS event
-   * only. Passing it is what enables scanning RA-style external tickets.
+   * `eventId` is the required active event selected on the scanner. The backend
+   * rejects native tickets and guests belonging to any other event and scopes
+   * the external-ticket barcode fallback to this event only.
    */
-  async checkIn(scanData: string, eventId?: string): Promise<void> {
-    if (!scanData || this.isProcessing()) return;
+  async checkIn(scanData: string, eventId: CheckInEventId): Promise<void> {
+    if (!scanData || !eventId || this.isProcessing()) return;
 
     const parsed = parseQRScanData(scanData);
     if (!parsed) return;
@@ -101,12 +103,12 @@ export class CheckInService {
     try {
       const res = await (ticketId
         ? this.convex.mutation(api.events.check_in.checkIn, {
-            ticketId: ticketId,
-            ...(eventId ? {eventId} : {}),
+            ticketId,
+            eventId,
           })
         : this.convex.mutation(api.events.check_in.checkIn, {
             guestId: guestId as Id<'guests'>,
-            ...(eventId ? {eventId} : {}),
+            eventId,
           }));
 
       this.lastResult.set(res);
@@ -129,14 +131,15 @@ export class CheckInService {
   }
 
   /** Check in a guest directly by ID (from the guest list tap). */
-  async checkInGuest(guestId: string): Promise<void> {
-    if (this.isProcessing()) return;
+  async checkInGuest(guestId: string, eventId: CheckInEventId): Promise<void> {
+    if (!eventId || this.isProcessing()) return;
     this.isProcessing.set(true);
     this.lastResult.set(null);
 
     try {
       const res = await this.convex.mutation(api.events.check_in.checkIn, {
-        guestId: guestId,
+        guestId,
+        eventId,
       });
       this.lastResult.set(res);
 

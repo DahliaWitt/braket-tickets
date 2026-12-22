@@ -345,6 +345,12 @@ describe('CheckInComponent', () => {
   });
 
   it('should show error when scanning fails', async () => {
+    fixture.componentInstance.checkInModel.update((m) => ({
+      ...m,
+      eventId: 'event-1',
+    }));
+    await fixture.whenStable();
+
     (convexClientMock.mutation as unknown as Mock).mockResolvedValue({
       success: false,
       message: 'Ticket is used. Cannot check in.',
@@ -361,7 +367,13 @@ describe('CheckInComponent', () => {
     expect(AudioMock).toHaveBeenCalledWith('/ticketscanfail.mp3');
   });
 
-  it('should delegate QR scan to checkInService via onQRScanned', async () => {
+  it('should delegate QR scan to checkInService with the selected event via onQRScanned', async () => {
+    fixture.componentInstance.checkInModel.update((m) => ({
+      ...m,
+      eventId: 'event-1',
+    }));
+    await fixture.whenStable();
+
     const service = fixture.componentInstance.checkInService;
     const checkInSpy = vi.spyOn(service, 'checkIn');
     const hapticSpy = vi.spyOn(service, 'triggerHaptic');
@@ -370,9 +382,17 @@ describe('CheckInComponent', () => {
     await fixture.whenStable();
 
     expect(hapticSpy).toHaveBeenCalled();
-    // Scan data is forwarded along with the selected event context (undefined
-    // here since no event is selected in this test) for the external fallback.
-    expect(checkInSpy).toHaveBeenCalledWith('ticket-123', undefined);
+    expect(checkInSpy).toHaveBeenCalledWith('ticket-123', 'event-1');
+  });
+
+  it('ignores QR scans when no event is selected', async () => {
+    const service = fixture.componentInstance.checkInService;
+    const checkInSpy = vi.spyOn(service, 'checkIn');
+
+    fixture.componentInstance.onQRScanned('ticket-123');
+    await fixture.whenStable();
+
+    expect(checkInSpy).not.toHaveBeenCalled();
   });
 
   it('should clean up service on destroy', () => {

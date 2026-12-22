@@ -15,12 +15,10 @@ export const checkIn = mutation({
   args: {
     ticketId: v.optional(v.string()),
     guestId: v.optional(v.string()),
-    // The scanned event context. Required for the external-ticket fallback:
-    // when native ticket/guest resolution fails, the raw payload is exact-
-    // matched against importedTicketHolders.externalRef for THIS event only.
-    // Optional so native ticket/guest scans (which carry their own event via
-    // the resolved record) remain unchanged.
-    eventId: v.optional(v.string()),
+    // Required scanned event context. Enforced on native tickets, guests, and
+    // the external-ticket fallback so door staff cannot check in a record that
+    // belongs to a different event than the one selected on the scanner.
+    eventId: v.id('events'),
   },
   returns: v.object({
     success: v.boolean(),
