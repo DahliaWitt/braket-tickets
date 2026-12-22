@@ -13,7 +13,7 @@ Your profile, email, password, and social logins all live on the Account Setting
 
 ## Display name
 
-This is what other people see — on tickets, in community member lists, anywhere your name appears. Change it from the Profile card whenever you want.
+This is what other people see on tickets, in community member lists, anywhere your name appears. Change it from the Profile card whenever you want.
 
 ## Email address
 

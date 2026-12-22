@@ -365,7 +365,7 @@ export async function checkIn(
       if (isPendingResaleListingStatus(activeResaleListing.status)) {
         return failCheckIn({
           message:
-            'RESALE IN PROGRESS — This ticket is currently being purchased by another user. ' +
+            'RESALE IN PROGRESS. This ticket is currently being purchased by another user. ' +
             'The ticket holder has listed this ticket for resale. Do NOT allow entry.',
         });
       }

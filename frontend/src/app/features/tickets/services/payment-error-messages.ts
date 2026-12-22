@@ -41,11 +41,11 @@ const PAYMENT_ERROR_MESSAGES = {
     'That order is too large for one payment. Choose fewer tickets or a lower amount.',
   RATE_LIMITED: 'Too many attempts, try again later',
   ORGANIZER_STRIPE_NOT_CONNECTED:
-    'Tickets are unavailable — the organizer has not connected their payment account. Please contact the organizer.',
+    'Tickets are unavailable because the organizer has not connected their payment account. Please contact the organizer.',
   ORGANIZER_STRIPE_CHARGES_DISABLED:
-    'Tickets are unavailable — the organizer\u2019s payment account is not fully enabled. Please contact the organizer.',
+    'Tickets are unavailable because the organizer\u2019s payment account is not fully enabled. Please contact the organizer.',
   ORGANIZER_STRIPE_ONBOARDING_INCOMPLETE:
-    'Tickets are unavailable — the organizer\u2019s payment account onboarding is incomplete. Please contact the organizer.',
+    'Tickets are unavailable because the organizer\u2019s payment account onboarding is incomplete. Please contact the organizer.',
   ORDER_CONNECTED_ACCOUNT_MISMATCH:
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',

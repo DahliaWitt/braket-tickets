@@ -137,7 +137,7 @@ export class TicketReminderTabComponent {
     if (!error) return null;
     const message = extractErrorMessage(error);
     return message
-      ? `couldn't load reminder audience — ${message}`
+      ? `couldn't load reminder audience: ${message}`
       : "couldn't load reminder audience";
   });
   readonly reminderMissingCommunity = computed(

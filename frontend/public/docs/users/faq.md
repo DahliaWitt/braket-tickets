@@ -21,7 +21,7 @@ Find the community (through the directory, an event page, or a friend's link) an
 
 Depends on the community. Some admins review applications within hours, others take a few days. You can check your status from your dashboard anytime.
 
-## I was rejected — can I reapply?
+## I was rejected. Can I reapply?
 
 That's up to the community. If the admins included a reason, read it carefully. Some communities allow reapplication, others don't.
 
@@ -31,15 +31,15 @@ If you have an account, check your Tickets page. If you checked out as a guest, 
 
 ## Can I get a refund?
 
-Refunds are handled by each community's admins — there's no platform-wide refund policy. Reach out to the event organizer if you need one.
+Refunds are handled by each community's admins, and there's no platform-wide refund policy. Reach out to the event organizer if you need one.
 
-## I can't make it — can I give my ticket to someone else?
+## I can't make it. Can I give my ticket to someone else?
 
 You can't transfer a ticket directly, but you can [list it for resale](./resale-and-waitlist.md). Someone else buys it at face value, you get your money back, and they get a fresh ticket.
 
 ## What's the waitlist?
 
-If an event is sold out, you can subscribe to resale notifications. When someone lists a ticket for resale, you'll get an email. It's first come, first served — subscribing doesn't reserve anything. More in the [Resale and waitlist](./resale-and-waitlist.md) guide.
+If an event is sold out, you can subscribe to resale notifications. When someone lists a ticket for resale, you'll get an email. It's first come, first served, and subscribing doesn't reserve anything. More in the [Resale and waitlist](./resale-and-waitlist.md) guide.
 
 ## How do I change my email or password?
 
@@ -47,7 +47,7 @@ From your [Account Settings](./your-account.md) page. Email changes require veri
 
 ## Can I link Google or Discord to my account?
 
-Yes — head to [Account Settings](./your-account.md) and look for the Social Accounts section. You can link and unlink Google and Discord there.
+Yes. Head to [Account Settings](./your-account.md) and look for the Social Accounts section. You can link and unlink Google and Discord there.
 
 ## What do I show at the door?
 

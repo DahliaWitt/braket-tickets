@@ -93,7 +93,7 @@ export function buildPreview(
     // Weak name+email hint (buyer target only): informational, never skips.
     if (partition === 'valid' && weakKey !== null && strongKey === null) {
       if (existingWeak.has(weakKey) || seenWeak.has(weakKey)) {
-        reasons.push('possible duplicate — same name and email');
+        reasons.push('possible duplicate: same name and email');
       }
     }
 

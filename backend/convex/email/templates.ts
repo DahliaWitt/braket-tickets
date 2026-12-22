@@ -1205,7 +1205,7 @@ export function refundConfirmationTemplate(args: {
 
   const ticketsLine =
     args.ticketsRefunded === 0
-      ? 'No tickets were cancelled for this refund — it only adjusted the payment.'
+      ? 'No tickets were cancelled for this refund. It only adjusted the payment.'
       : someTicketsRemain
         ? args.ticketsRefunded === 1
           ? '1 of your tickets has been cancelled and can no longer be used for entry.'

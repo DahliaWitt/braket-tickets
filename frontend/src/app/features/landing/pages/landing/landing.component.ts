@@ -109,7 +109,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
             class="fade-in fade-in-delay-1 border-t border-border py-6"
           >
             <p class="text-sm text-muted-foreground">
-              events aren't loading right now — refresh to try again
+              events aren't loading right now. refresh to try again
             </p>
           </section>
         } @else if (visibleEvents().length > 0) {

@@ -9,7 +9,7 @@ access: public
 
 # Refunds
 
-Sometimes you need to give someone their money back. Refunds are admin-initiated from the [event management page](./managing-events.md) — buyers can't self-service refund through Braket.
+Sometimes you need to give someone their money back. Refunds are admin-initiated from the [event management page](./managing-events.md). Buyers can't self-service refund through Braket.
 
 ## How to issue a refund
 
@@ -30,13 +30,13 @@ You can refund individual tickets or all tickets in an order. The refund goes ba
 
 ## Processing fees
 
-Stripe keeps its processing fee from the original charge when you issue a refund. The buyer gets the full ticket price back, but the fee Stripe already took is gone. Nothing we can do about that one — it's Stripe's policy.
+Stripe keeps its processing fee from the original charge when you issue a refund. The buyer gets the full ticket price back, but the fee Stripe already took is gone. Nothing we can do about that one. It's Stripe's policy.
 
 ## Refunds and the payout hold
 
 Braket holds payouts for 3 days after an event (see [Payout schedule](./payout-schedule.md)). One reason for this hold is to cover refunds and chargebacks that come in shortly after the event.
 
-If you issue a refund during the hold period, the math just adjusts — less money goes out when the payout runs. If you refund after the payout has already been sent, Stripe deducts the amount from your connected account balance.
+If you issue a refund during the hold period, the math just adjusts and less money goes out when the payout runs. If you refund after the payout has already been sent, Stripe deducts the amount from your connected account balance.
 
 ## When to refund
 

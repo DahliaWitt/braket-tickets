@@ -168,7 +168,7 @@ export class BroadcastEmailTabComponent {
     if (!error) return null;
     const message = extractErrorMessage(error);
     return message
-      ? `couldn't load audience — ${message}`
+      ? `couldn't load audience: ${message}`
       : "couldn't load audience";
   });
 
@@ -183,7 +183,7 @@ export class BroadcastEmailTabComponent {
     if (!error) return null;
     const message = extractErrorMessage(error);
     return message
-      ? `couldn't load broadcast history — ${message}`
+      ? `couldn't load broadcast history: ${message}`
       : "couldn't load broadcast history";
   });
 

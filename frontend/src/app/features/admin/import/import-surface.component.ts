@@ -165,7 +165,7 @@ import type {
         @case ('mapping') {
           <div class="flex flex-col gap-4">
             <p class="text-sm text-muted-foreground">
-              we couldn't line up your columns automatically — match them here,
+              we couldn't line up your columns automatically. match them here,
               then continue.
             </p>
             <div class="flex flex-col gap-3">
@@ -588,7 +588,7 @@ export class ImportSurfaceComponent {
       // Route through the central PII-scrubbing logger — never log row contents.
       logger.error('import: failed to read uploaded file', error);
       this.parseError.set(
-        'couldn’t read that file — try pasting the rows instead',
+        'couldn’t read that file. try pasting the rows instead',
       );
     } finally {
       // Reset the input so re-selecting the same file re-triggers change.
@@ -632,11 +632,11 @@ export class ImportSurfaceComponent {
     if (result.ok) return '';
     switch (result.error.code) {
       case 'no-rows-found':
-        return 'no rows found — paste some rows or upload a csv first';
+        return 'no rows found. paste some rows or upload a csv first';
       case 'no-name-column':
-        return 'we need a name column — map one before continuing';
+        return 'we need a name column. map one before continuing';
       case 'duplicate-headers':
-        return 'some column names repeat — map them by hand to continue';
+        return 'some column names repeat. map them by hand to continue';
     }
   }
 

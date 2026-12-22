@@ -24,11 +24,11 @@ If you save as a draft, the event won't be visible to anyone until you publish.
 
 Who can see and buy tickets depends on the visibility you set:
 
-| Visibility            | Who can see it                        | Who can buy tickets          |
-| --------------------- | ------------------------------------- | ---------------------------- |
-| **Private**           | Vetted members only                   | Vetted members only          |
-| **Public (viewable)** | Anyone, including signed-out visitors | Vetted members only          |
-| **Public**            | Anyone                                | Anyone — no vetting required |
+| Visibility            | Who can see it                        | Who can buy tickets         |
+| --------------------- | ------------------------------------- | --------------------------- |
+| **Private**           | Vetted members only                   | Vetted members only         |
+| **Public (viewable)** | Anyone, including signed-out visitors | Vetted members only         |
+| **Public**            | Anyone                                | Anyone, no vetting required |
 
 On a **Public** event, you can also mark a tier **vetted members only**, such as a members price. Only members of your community, or of a community it trusts, can buy that tier. Everyone else sees it locked. Once a public event has a vetted-members-only tier, resale on that event is for vetted members only too, on every tier.
 
@@ -36,9 +36,9 @@ On a **Public** event, you can also mark a tier **vetted members only**, such as
 
 Events have three states: draft, published, and cancelled.
 
-A draft is just for you — nobody else can see it. Publish when you're ready and the event goes live according to your visibility setting, tickets on sale. If you need to cancel, the event gets pulled from public pages (existing ticket holders can still see the cancellation, but no new sales happen).
+A draft is just for you. Nobody else can see it. Publish when you're ready and the event goes live according to your visibility setting, tickets on sale. If you need to cancel, the event gets pulled from public pages (existing ticket holders can still see the cancellation, but no new sales happen).
 
-Cancelled events stick around in your admin dashboard for reference. They don't disappear — they just stop being public.
+Cancelled events stick around in your admin dashboard for reference. They don't disappear. They just stop being public.
 
 ## The management page
 
@@ -48,7 +48,7 @@ The page has a payout status banner at the top (for paid Stripe events) and five
 
 The **Analytics** tab shows ticket sales over time, revenue breakdown by tier, and how much capacity is left.
 
-**Buyers** lists everyone who bought a ticket — name, email, tier, payment status. This is also where you issue refunds — select a ticket, hit refund, done. See [Refunds](./refunds.md).
+**Buyers** lists everyone who bought a ticket: name, email, tier, payment status. This is also where you issue refunds: select a ticket, hit refund, done. See [Refunds](./refunds.md).
 
 **Guests** is your manual door list. Anyone you've added outside of ticket sales shows up here.
 

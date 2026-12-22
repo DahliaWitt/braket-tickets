@@ -88,8 +88,7 @@ type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
                 <span
                   data-testid="invite-community-name"
                   class="font-semibold text-foreground"
-                  >{{ communityName() }}</span
-                >.
+                  >{{ communityName() }}</span>.
               } @else {
                 for this community.
               }
@@ -304,7 +303,7 @@ export class InviteComponent {
       } else if (result.alreadyRedeemed) {
         toast.success("You've already used this link");
       } else {
-        toast.success("you're in — welcome to the community");
+        toast.success("you're in! welcome to the community");
       }
 
       // Redirect to home after a brief delay so the user sees the success state

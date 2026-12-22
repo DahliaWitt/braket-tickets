@@ -79,7 +79,7 @@ import {safeResourceValue} from '@/utils/resource';
             data-testid="help-shell-error-state"
             role="alert"
           >
-            couldn't load articles — try refreshing
+            couldn't load articles. try refreshing
           </p>
         } @else {
           <app-help-sidebar

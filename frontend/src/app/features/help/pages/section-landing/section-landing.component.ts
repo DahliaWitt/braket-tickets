@@ -68,7 +68,7 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
             hit a snag
           </h2>
           <p class="font-sans text-lg text-muted-foreground">
-            couldn't load articles — try refreshing
+            couldn't load articles. try refreshing
           </p>
         </div>
       } @else if (!manifestLoaded()) {
@@ -124,7 +124,7 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
           <app-empty-state
             data-testid="section-empty-state"
             title="nothing here yet"
-            description="no articles in this section yet — check back soon"
+            description="no articles in this section yet"
             isStatus
           />
         }

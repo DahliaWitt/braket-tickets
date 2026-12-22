@@ -492,7 +492,7 @@ export class MarketingAnnouncementCardComponent {
     const error = this.queries.errors().recipientCount;
     if (!error) return null;
     return error instanceof Error && error.message
-      ? `couldn't load marketing audience — ${error.message}`
+      ? `couldn't load marketing audience: ${error.message}`
       : "couldn't load marketing audience";
   });
 
@@ -500,7 +500,7 @@ export class MarketingAnnouncementCardComponent {
     const error = this.queries.errors().announcementStatus;
     if (!error) return null;
     return error instanceof Error && error.message
-      ? `couldn't load announcement status — ${error.message}`
+      ? `couldn't load announcement status: ${error.message}`
       : "couldn't load announcement status";
   });
 

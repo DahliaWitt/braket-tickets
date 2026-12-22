@@ -75,7 +75,7 @@ import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton
           hit a snag
         </h2>
         <p class="mb-8 font-sans text-lg text-muted-foreground">
-          couldn't load this article — try again later
+          couldn't load this article. try again later
         </p>
         <a
           routerLink="/help"

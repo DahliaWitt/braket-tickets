@@ -342,7 +342,7 @@ export class AdminCommunityListComponent {
   /** A failed query also yields no rows, so say so instead of "no communities yet". */
   protected readonly emptyStateTitle = computed(() =>
     this.communitiesQuery.error()
-      ? "couldn't load communities — try again later"
+      ? "couldn't load communities. try again later"
       : 'no communities yet',
   );
 
