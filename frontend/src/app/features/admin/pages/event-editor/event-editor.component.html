@@ -71,7 +71,7 @@
         class="fade-in"
         novalidate
         (submit)="
-          save(isPublishBlocked() ? 'draft' : 'published');
+          save(isCommunityDraft() ? 'draft' : 'published');
           $event.preventDefault()
         "
       >
@@ -756,7 +756,7 @@
             >
               {{ submitError() }}
             </p>
-          } @else if (isPublishBlocked()) {
+          } @else if (isCommunityDraft()) {
             <!-- The notice up top can be scrolled away by the time someone looks for publish. -->
             <p
               data-testid="publish-blocked-hint"
@@ -781,7 +781,7 @@
           <!-- Save Draft / Unpublish. The main action while publishing is blocked. -->
           <button
             z-button
-            [zType]="isPublishBlocked() ? 'default' : 'outline'"
+            [zType]="isCommunityDraft() ? 'default' : 'outline'"
             type="button"
             (click)="save('draft')"
             [zLoading]="isSubmitting()"
@@ -790,14 +790,14 @@
             data-testid="save-draft-btn"
           >
             {{
-              event()?.status === 'published'
+              event()?.status === 'published' && !isCommunityDraft()
                 ? '[ unpublish ]'
                 : '[ save draft ]'
             }}
           </button>
 
           <!-- Publish / Save Changes -->
-          @if (!isPublishBlocked()) {
+          @if (!isCommunityDraft()) {
             <button
               z-button
               zType="default"

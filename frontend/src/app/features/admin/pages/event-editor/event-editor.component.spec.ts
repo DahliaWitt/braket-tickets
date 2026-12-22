@@ -2880,16 +2880,22 @@ describe('EventEditorComponent - draft community', () => {
     expect(await harness.isSaveButtonDisabled()).toBe(false);
   });
 
-  it('still saves changes to an event that is already published', async () => {
-    const {harness, eventsServiceMock} = await setup('draft', {
-      ...draftEvent,
-      status: 'published',
-    });
+  it('stops offering to save a published event as published once its community goes back to draft', async () => {
+    // Unpublishing a community moves its events to draft, but this page still
+    // holds the event it loaded, so a published save would be refused.
+    const {fixture, harness, eventsServiceMock, pushStatus} = await setup(
+      'published',
+      {...draftEvent, status: 'published'},
+    );
+    expect(await harness.hasPublishButton()).toBe(true);
 
-    await harness.clickSave();
+    pushStatus('draft');
+    await fixture.whenStable();
 
+    expect(await harness.hasPublishButton()).toBe(false);
+    await harness.clickSaveDraft();
     expect(eventsServiceMock.updateWithPoster.mock.lastCall?.[0]).toMatchObject(
-      {status: 'published'},
+      {status: 'draft'},
     );
   });
 

@@ -444,11 +444,6 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private readonly communityDraft = injectCommunityDraft(this.eventOrganizerId);
   readonly isCommunityDraft = this.communityDraft.isDraft;
 
-  /** Only "save draft" is offered, unless the event is somehow live already. */
-  readonly isPublishBlocked = computed(
-    () => this.isCommunityDraft() && this.event()?.status !== 'published',
-  );
-
   readonly communitySettingsQueryParams = computed(() => ({
     community: this.eventOrganizerId(),
   }));
@@ -499,9 +494,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
    * the moment before the editor learns the community is a draft.
    */
   readonly publishUnavailable = computed(
-    () =>
-      this.saveUnavailable() ||
-      (this.communityDraft.isPending() && this.event()?.status !== 'published'),
+    () => this.saveUnavailable() || this.communityDraft.isPending(),
   );
 
   isFieldInvalid<T>(field: MaybeFieldTree<T>): boolean {
