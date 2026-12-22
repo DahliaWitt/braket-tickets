@@ -81,6 +81,7 @@ export interface HeaderAction {
     <header class="relative z-50">
       <a
         href="#main-content"
+        (click)="skipToContent($event)"
         class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:border focus:border-ring focus:bg-background focus:px-4 focus:py-2 focus:font-bold focus:text-foreground focus:shadow-lg focus-visible:ring-2 focus-visible:ring-primary"
       >
         Skip to main content
@@ -251,6 +252,16 @@ export class HeaderComponent {
     this.destroyRef.onDestroy(() => {
       this.doc.body.style.overflow = '';
     });
+  }
+
+  /** With `<base href="/">`, following the link would load the home page. */
+  skipToContent(event: Event) {
+    event.preventDefault();
+    const main = this.doc.querySelector('main');
+    if (!main) return;
+    main.tabIndex = -1;
+    main.style.outline = 'none';
+    main.focus();
   }
 
   toggleMobileMenu() {
