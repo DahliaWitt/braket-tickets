@@ -247,7 +247,7 @@ describe('EventPosterUploaderComponent', () => {
       expect(component.fileName()).toBe('');
       expect(component.posterPreviewUrl()).toBeNull();
       expect(toastSpy).toHaveBeenCalledWith(
-        'Unsupported file type. Accepted formats: JPG, PNG, GIF, WEBP.',
+        expect.stringMatching(/unsupported file type/i),
       );
     });
 
@@ -283,7 +283,7 @@ describe('EventPosterUploaderComponent', () => {
       );
       expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:old-preview');
       expect(toastSpy).toHaveBeenCalledWith(
-        'Unsupported file type. Accepted formats: JPG, PNG, GIF, WEBP.',
+        expect.stringMatching(/unsupported file type/i),
       );
     });
   });

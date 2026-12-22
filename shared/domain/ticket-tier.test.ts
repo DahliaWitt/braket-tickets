@@ -21,6 +21,7 @@ import {
   validateTicketTierPricing,
   validateTicketTiers,
   type TicketTierInput,
+  type TicketTierPricing,
 } from './ticket-tier';
 
 const fixed = (priceCents: number, name = 'General'): TicketTierInput => ({
@@ -58,7 +59,7 @@ describe('validateTicketTiers', () => {
     expect(validateTicketTiers([])).toEqual({
       index: null,
       field: 'tiers',
-      message: 'Add at least one ticket tier',
+      message: expect.stringMatching(/at least one/i) as string,
     });
   });
 
@@ -77,7 +78,7 @@ describe('validateTicketTiers', () => {
     expect(validateTicketTiers([fixed(1000), fixed(1000, '   ')])).toEqual({
       index: 1,
       field: 'name',
-      message: 'Tier name is required',
+      message: expect.stringMatching(/name is required/i) as string,
     });
     expect(
       validateTicketTiers([
@@ -100,6 +101,7 @@ describe('validateTicketTiers', () => {
     ).toEqual({
       index: 1,
       field: 'name',
+      // Exact on purpose: ticket-tiers-editor.component.ts compares this text.
       message: 'Tier names must be unique',
     });
   });
@@ -114,7 +116,7 @@ describe('validateTicketTiers', () => {
       expect(validateTicketTiers([fixed(1000), fixed(2000, name)])).toEqual({
         index: 1,
         field: 'name',
-        message: 'Tier names cannot end with "(removed)"',
+        message: expect.stringMatching(/\(removed\)/i) as string,
       });
     }
     expect(
@@ -136,7 +138,7 @@ describe('validateTicketTiers', () => {
       ).toEqual({
         index: 1,
         field: 'name',
-        message: 'Tier names must be unique',
+        message: expect.stringMatching(/names must be unique/i) as string,
       });
     }
   });
@@ -198,7 +200,7 @@ describe('validateTicketTiers', () => {
       ).toEqual({
         index: 0,
         field: 'pricing',
-        message: 'Maximum must be greater than the minimum',
+        message: expect.stringMatching(/greater than the minimum/i) as string,
       });
     }
   });
@@ -240,10 +242,10 @@ describe('validateTicketTiers', () => {
   });
 
   it.each([
-    [400, 'Default must be at least the minimum'],
-    [1100, 'Default must be at most the maximum'],
-    [-100, 'Default must be zero or more'],
-    [750.5, 'Default must be zero or more'],
+    [400, expect.stringMatching(/default.*at least the minimum/i) as string],
+    [1100, expect.stringMatching(/default.*at most the maximum/i) as string],
+    [-100, expect.stringMatching(/default.*zero or more/i) as string],
+    [750.5, expect.stringMatching(/default.*zero or more/i) as string],
   ])('rejects a default of %s cents', (defaultCents, message) => {
     expect(
       validateTicketTiers([
@@ -259,7 +261,7 @@ describe('validateTicketTiers', () => {
     expect(validateTicketTiers([{...fixed(1000), limit}])).toEqual({
       index: 0,
       field: 'limit',
-      message: 'Tier limit must be a whole number of at least 1',
+      message: expect.stringMatching(/limit.*whole number/i) as string,
     });
   });
 });
@@ -453,24 +455,41 @@ describe('ticket price cap', () => {
     ).toBeNull();
   });
 
+  it.each<[TicketTierPricing, string | null]>([
+    [{kind: 'fixed', priceCents: 0}, null],
+    [{kind: 'fixed', priceCents: 50}, null],
+    [{kind: 'fixed', priceCents: 49}, 'Price must be $0 or at least $0.50'],
+    [{kind: 'range', minCents: 1}, 'Minimum must be $0 or at least $0.50'],
+    [
+      {kind: 'range', minCents: 0, maxCents: 49},
+      'Maximum must be at least $0.50',
+    ],
+    [
+      {kind: 'range', minCents: 0, defaultCents: 49},
+      'Default must be $0 or at least $0.50',
+    ],
+  ])('requires paid amounts a card can be charged: %o', (pricing, message) => {
+    expect(validateTicketTierPricing(pricing)).toBe(message);
+  });
+
   it('rejects each pricing amount above the cap', () => {
     const over = MAX_TICKET_PRICE_CENTS + 1;
-    expect(validateTicketTierPricing({kind: 'fixed', priceCents: over})).toBe(
-      'Price must be $10,000 or less',
-    );
-    expect(validateTicketTierPricing({kind: 'range', minCents: over})).toBe(
-      'Minimum must be $10,000 or less',
+    expect(
+      validateTicketTierPricing({kind: 'fixed', priceCents: over}),
+    ).toMatch(/^price.*\$10,000/i);
+    expect(validateTicketTierPricing({kind: 'range', minCents: over})).toMatch(
+      /^minimum.*\$10,000/i,
     );
     expect(
       validateTicketTierPricing({kind: 'range', minCents: 0, maxCents: over}),
-    ).toBe('Maximum must be $10,000 or less');
+    ).toMatch(/^maximum.*\$10,000/i);
     expect(
       validateTicketTierPricing({
         kind: 'range',
         minCents: 0,
         defaultCents: over,
       }),
-    ).toBe('Default must be $10,000 or less');
+    ).toMatch(/^default.*\$10,000/i);
   });
 });
 
@@ -483,9 +502,21 @@ describe('listTicketTierErrors', () => {
       fixed(1000, 'door'),
     ]);
     expect(errors).toEqual([
-      {index: 0, field: 'name', message: 'Tier name is required'},
-      {index: 2, field: 'pricing', message: 'Price must be zero or more'},
-      {index: 3, field: 'name', message: 'Tier names must be unique'},
+      {
+        index: 0,
+        field: 'name',
+        message: expect.stringMatching(/name is required/i) as string,
+      },
+      {
+        index: 2,
+        field: 'pricing',
+        message: expect.stringMatching(/price.*zero or more/i) as string,
+      },
+      {
+        index: 3,
+        field: 'name',
+        message: expect.stringMatching(/names must be unique/i) as string,
+      },
     ]);
     expect(validateTicketTiers([fixed(1000, ''), fixed(1000, 'Door')])).toEqual(
       errors[0],
@@ -501,9 +532,15 @@ describe('listTicketTierErrors', () => {
       {
         index: null,
         field: 'tiers',
-        message: `An event can have at most ${MAX_TICKET_TIERS_PER_EVENT} ticket tiers`,
+        message: expect.stringContaining(
+          `at most ${MAX_TICKET_TIERS_PER_EVENT}`,
+        ) as string,
       },
-      {index: 3, field: 'name', message: 'Tier name is required'},
+      {
+        index: 3,
+        field: 'name',
+        message: expect.stringMatching(/name is required/i) as string,
+      },
     ]);
   });
 
@@ -512,7 +549,7 @@ describe('listTicketTierErrors', () => {
       expect(validateTicketTiers([fixed(1000, badName)])).toEqual({
         index: 0,
         field: 'name',
-        message: 'Tier name contains unsupported invisible characters',
+        message: expect.stringMatching(/invisible characters/i) as string,
       });
     }
   });
@@ -526,12 +563,12 @@ describe('listTicketTierErrors', () => {
     ).toEqual({
       index: 1,
       field: 'name',
-      message: 'Tier names must be unique',
+      message: expect.stringMatching(/names must be unique/i) as string,
     });
     expect(validateTicketTiers([fixed(1000, 'General （removed）')])).toEqual({
       index: 0,
       field: 'name',
-      message: 'Tier names cannot end with "(removed)"',
+      message: expect.stringMatching(/\(removed\)/i) as string,
     });
   });
 
@@ -544,7 +581,7 @@ describe('listTicketTierErrors', () => {
     ).toEqual({
       index: 1,
       field: 'tiers',
-      message: 'Tier IDs must be unique',
+      message: expect.stringMatching(/IDs must be unique/i) as string,
     });
   });
 
@@ -556,7 +593,9 @@ describe('listTicketTierErrors', () => {
     ).toEqual({
       index: 0,
       field: 'name',
-      message: `Tier name must be ${MAX_TICKET_TIER_NAME_LENGTH} characters or fewer`,
+      message: expect.stringContaining(
+        `${MAX_TICKET_TIER_NAME_LENGTH} characters`,
+      ) as string,
     });
     expect(
       validateTicketTiers([
@@ -568,7 +607,9 @@ describe('listTicketTierErrors', () => {
     ).toEqual({
       index: 0,
       field: 'description',
-      message: `Tier subtext must be ${MAX_TICKET_TIER_DESCRIPTION_LENGTH} characters or fewer`,
+      message: expect.stringContaining(
+        `${MAX_TICKET_TIER_DESCRIPTION_LENGTH} characters`,
+      ) as string,
     });
     expect(
       validateTicketTiers([
@@ -580,7 +621,9 @@ describe('listTicketTierErrors', () => {
     ).toEqual({
       index: 0,
       field: 'details',
-      message: `Tier details must be ${MAX_TICKET_TIER_DETAILS_LENGTH} characters or fewer`,
+      message: expect.stringContaining(
+        `${MAX_TICKET_TIER_DETAILS_LENGTH} characters`,
+      ) as string,
     });
   });
 

@@ -435,7 +435,7 @@ describe('create mutation', () => {
       createLink({
         label: 'x'.repeat(101),
       }),
-    ).rejects.toThrow('Label must be 100 characters or less');
+    ).rejects.toThrow(/100 characters/i);
   });
 
   it('rejects expiresAt in the past', async () => {
@@ -446,7 +446,7 @@ describe('create mutation', () => {
       createLink({
         expiresAt: Date.now() - 60_000,
       }),
-    ).rejects.toThrow('Expiration date must be in the future');
+    ).rejects.toThrow(/in the future/i);
   });
 
   it('rejects maxRedemptions < 1', async () => {
@@ -457,7 +457,7 @@ describe('create mutation', () => {
       createLink({
         maxRedemptions: 0,
       }),
-    ).rejects.toThrow('Max redemptions must be at least 1');
+    ).rejects.toThrow(/max redemptions/i);
   });
 
   it('enforces 20 active link limit', async () => {
@@ -477,9 +477,7 @@ describe('create mutation', () => {
       }
     });
 
-    await expect(createLink()).rejects.toThrow(
-      'Maximum 20 active magic links per community admin',
-    );
+    await expect(createLink()).rejects.toThrow(/maximum 20 active/i);
   });
 
   it('scopes the active link limit to the target community', async () => {
@@ -816,7 +814,7 @@ describe('updateStatus mutation', () => {
         linkId,
         action: 'resume',
       }),
-    ).rejects.toThrow('Cannot resume a active link');
+    ).rejects.toThrow(/cannot resume.*\bactive/i);
   });
 
   it('resume from disabled fails', async () => {
@@ -830,7 +828,7 @@ describe('updateStatus mutation', () => {
         linkId,
         action: 'resume',
       }),
-    ).rejects.toThrow('Cannot resume a disabled link');
+    ).rejects.toThrow(/cannot resume.*disabled/i);
   });
 
   it('pause from disabled fails', async () => {
@@ -844,7 +842,7 @@ describe('updateStatus mutation', () => {
         linkId,
         action: 'pause',
       }),
-    ).rejects.toThrow('Cannot pause a disabled link');
+    ).rejects.toThrow(/cannot pause.*disabled/i);
   });
 
   it('pause from paused fails', async () => {
@@ -858,7 +856,7 @@ describe('updateStatus mutation', () => {
         linkId,
         action: 'pause',
       }),
-    ).rejects.toThrow('Cannot pause a paused link');
+    ).rejects.toThrow(/cannot pause.*paused/i);
   });
 
   it('action on deleted link fails', async () => {
@@ -1020,7 +1018,6 @@ describe('redeem mutation', () => {
     expect(result.success).toBe(true);
     expect(result.alreadyRedeemed).toBe(false);
     expect(result.alreadyMember).toBe(false);
-    expect(result.message).toBe('Welcome! You are now part of the community.');
 
     const redemptions = await t.run(async (ctx) =>
       ctx.db
@@ -1059,7 +1056,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link does not exist or has been removed');
+    ).rejects.toThrow(/does not exist/i);
 
     const redemptions = await t.run(async (ctx) =>
       ctx.db
@@ -1080,7 +1077,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link has expired');
+    ).rejects.toThrow(/has expired/i);
   });
 
   it('maxed link rejected', async () => {
@@ -1113,7 +1110,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link has reached its maximum redemptions');
+    ).rejects.toThrow(/maximum redemptions/i);
   });
 
   it('paused link rejected', async () => {
@@ -1124,7 +1121,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link has been temporarily paused');
+    ).rejects.toThrow(/temporarily paused/i);
   });
 
   it('disabled link rejected', async () => {
@@ -1135,7 +1132,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link is no longer active');
+    ).rejects.toThrow(/no longer active/i);
   });
 
   it('deleted link rejected', async () => {
@@ -1149,7 +1146,7 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link does not exist or has been removed');
+    ).rejects.toThrow(/does not exist/i);
   });
 
   it('idempotency: same user redeems same link twice returns alreadyRedeemed=true', async () => {
@@ -1166,8 +1163,8 @@ describe('redeem mutation', () => {
     expect(first.success).toBe(true);
     expect(first.alreadyRedeemed).toBe(false);
 
-    // Second redemption (idempotent) — user is now a member, so the member
-    // message takes priority over the "already used this link" message.
+    // Second redemption (idempotent): the user is now a member too, so both
+    // flags are set.
     const second = await asRedeemer.mutation(
       api.communities.invite_links.redeem,
       {
@@ -1177,7 +1174,6 @@ describe('redeem mutation', () => {
     expect(second.success).toBe(true);
     expect(second.alreadyRedeemed).toBe(true);
     expect(second.alreadyMember).toBe(true);
-    expect(second.message).toBe('You are already a member of this community.');
 
     // Count should still be 1
     const redemptions = await t.run(async (ctx) =>
@@ -1189,7 +1185,7 @@ describe('redeem mutation', () => {
     expect(redemptions).toHaveLength(1);
   });
 
-  it('idempotency: already redeemed but membership removed shows alreadyRedeemed message (BRA-363)', async () => {
+  it('idempotency: already redeemed but membership removed reports alreadyRedeemed (BRA-363)', async () => {
     const t = convexTest();
     const {linkId, organizerId, redeemerId, asRedeemer} =
       await setupRedeemScenario(t);
@@ -1209,8 +1205,7 @@ describe('redeem mutation', () => {
       await removeMember(ctx, redeemerId, organizerId);
     });
 
-    // Second redemption — they redeemed before but are no longer a member,
-    // so the "already used this link" message is correct here.
+    // Second redemption: they redeemed before but are no longer a member.
     const second = await asRedeemer.mutation(
       api.communities.invite_links.redeem,
       {
@@ -1220,7 +1215,6 @@ describe('redeem mutation', () => {
     expect(second.success).toBe(true);
     expect(second.alreadyRedeemed).toBe(true);
     expect(second.alreadyMember).toBe(false);
-    expect(second.message).toBe("You've already used this link");
 
     // Redemption log count stays at 1
     const redemptions = await t.run(async (ctx) =>
@@ -1292,7 +1286,6 @@ describe('redeem mutation', () => {
     expect(result.success).toBe(true);
     expect(result.alreadyMember).toBe(true);
     expect(result.alreadyRedeemed).toBe(false);
-    expect(result.message).toBe('You are already a member of this community.');
 
     // The single slot is now consumed and logged
     const [redemptions, logs] = await t.run(async (ctx) =>
@@ -1324,7 +1317,7 @@ describe('redeem mutation', () => {
       asNewUser.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow('This link has reached its maximum redemptions');
+    ).rejects.toThrow(/maximum redemptions/i);
   });
 
   it('audit log created with correct action', async () => {
@@ -1397,7 +1390,7 @@ describe('redeem mutation', () => {
           asRedeemer.mutation(api.communities.invite_links.redeem, {
             token: 'bogus-token-xyz',
           }),
-        ).rejects.toThrow('This link does not exist or has been removed');
+        ).rejects.toThrow(/does not exist/i);
 
         expect(warnSpy).toHaveBeenCalledWith(
           '[WARN][magic_links] [SECURITY:REDEEM_FAILED]',

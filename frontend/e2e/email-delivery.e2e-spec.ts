@@ -236,7 +236,7 @@ test.describe('Email Delivery & Content Verification', () => {
       .toBe(true);
     await dupHarness.submitEmailChange();
 
-    await expect(page.getByText('Email address already in use')).toBeVisible({
+    await expect(page.getByText(/already in use/i)).toBeVisible({
       timeout: 15000,
     });
   });

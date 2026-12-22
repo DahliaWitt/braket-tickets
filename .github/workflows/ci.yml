@@ -339,7 +339,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # LINT.IfChange
         shard: [1, 2]
+        # LINT.ThenChange("../actions/run-e2e/action.yml")
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Never expose production environment secrets to pull_request workflows.

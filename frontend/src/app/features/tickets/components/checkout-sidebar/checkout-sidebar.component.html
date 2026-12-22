@@ -297,13 +297,12 @@
             class="space-y-4 rounded-lg border border-border bg-muted/30 p-6"
           >
             @if (checkoutLocked()) {
-              <div
-                class="rounded-lg border border-primary/30 bg-primary/10 p-3"
-              >
+              <div class="rounded-lg border border-info/30 bg-info/10 p-3">
                 <p
-                  class="font-mono text-2xs tracking-[0.18em] text-primary uppercase"
+                  class="font-mono text-2xs tracking-[0.18em] text-info-text uppercase"
                 >
-                  Reservation locked while secure checkout is active
+                  Reservation locked while checkout is active. To change your
+                  tickets, close checkout and start again.
                 </p>
               </div>
             }
@@ -431,7 +430,7 @@
                 [zDisabled]="true"
                 class="w-full border-none bg-primary py-6 font-display tracking-widest uppercase opacity-60"
               >
-                Continue to Secure Checkout
+                Continue to Payment
               </z-button>
               <p
                 role="alert"

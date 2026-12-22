@@ -45,9 +45,7 @@ export async function waitForPaymentSuccess(
     timeout: 15000,
   });
   if (mode === 'guest') {
-    await expect(
-      page.getByText(/check your email for your tickets/i),
-    ).toBeVisible({
+    await expect(page.getByText(/email for your tickets/i)).toBeVisible({
       timeout: 15000,
     });
     return;

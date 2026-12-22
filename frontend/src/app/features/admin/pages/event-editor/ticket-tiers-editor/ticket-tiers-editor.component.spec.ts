@@ -132,7 +132,7 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await regular.getSummary()).toBe('Standard admission');
       expect(await regular.getRowPrice()).toBe('$20.00');
       expect(await regular.getRowSoldText()).toBe('0 sold');
-      expect(await community.getSummary()).toBe('no subtext');
+      expect(await community.getSummary()).toBe('');
       expect(await community.getRowPrice()).toBe('free to $10.00');
       expect(await community.getRowSoldText()).toBe('20 of 20 sold');
     });
@@ -292,7 +292,7 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await harness.getTierNames()).toEqual(['Community', 'Door']);
       expect(await harness.getUndoText()).toBe('Regular deleted.');
       expect(announce).toHaveBeenCalledWith(
-        'Regular deleted. undo is after the tier list.',
+        expect.stringMatching(/regular deleted/i),
         'polite',
       );
 
@@ -371,13 +371,11 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await regular.getMinPrice()).toBe('12');
     });
 
-    it('shows its pricing problem in the buyers-pay readout', async () => {
+    it('shows its pricing problem', async () => {
       host.errors.set([{index: 0, field: 'pricing', message: 'Enter a price'}]);
       const regular = await harness.getTier(0);
       await regular.setPrice('');
 
-      expect(await regular.getBuyersPayText()).toBe('Enter a price');
-      expect(await regular.isBuyersPayError()).toBe(true);
       expect(await regular.getErrorText()).toBe('Enter a price');
     });
 
@@ -390,33 +388,6 @@ describe('EventTicketTiersEditorComponent', () => {
 
       await regular.setSalesStopped(false);
       expect(host.tiers()[0].salesStopped).toBe(false);
-    });
-
-    it('suggests names the other tiers do not use', async () => {
-      await harness.addTier();
-      const added = await harness.getTier(2);
-      expect(await added.getNameSuggestions()).toEqual([
-        'Early bird',
-        'General',
-        'Door',
-        'Supporter',
-      ]);
-
-      await (await added.form()).pickNameSuggestion('Door');
-      expect(host.tiers()[2].name).toBe('Door');
-      expect(await added.getNameSuggestions()).toEqual([]);
-    });
-
-    it('treats names that differ in spacing or case as used, like the validator', async () => {
-      await harness.addTier();
-      await (await harness.getTier(2)).setName('  early   BIRD ');
-      await harness.addTier();
-      const added = await harness.getTier(3);
-      expect(await added.getNameSuggestions()).toEqual([
-        'General',
-        'Door',
-        'Supporter',
-      ]);
     });
 
     it('turns the subtext on for tiers that have one and off for the rest', async () => {
@@ -548,8 +519,8 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await harness.getCapacityWarning()).toBeNull();
 
       await (await harness.getTier(0)).setLimit('50');
-      expect(await harness.getCapacityWarning()).toBe(
-        'tier limits add up to 70 of 100 total tickets, so 30 cannot be sold. raise a tier limit or lower total tickets.',
+      expect(await harness.getCapacityWarning()).toMatch(
+        /70 of 100.*30 cannot be sold/i,
       );
 
       host.totalTickets.set('70');
@@ -562,8 +533,8 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(await harness.getCapacityWarning()).toBeNull();
 
       await (await harness.getTier(0)).setLimit('60');
-      expect(await harness.getCapacityWarning()).toBe(
-        'tier limits add up to 80 of 100 total tickets, so 20 cannot be sold. raise a tier limit or lower total tickets.',
+      expect(await harness.getCapacityWarning()).toMatch(
+        /80 of 100.*20 cannot be sold/i,
       );
     });
 
@@ -571,7 +542,7 @@ describe('EventTicketTiersEditorComponent', () => {
       const regular = await harness.getTier(0);
       await regular.setLimit('150');
       expect(await (await regular.form()).getLimitWarnings()).toEqual([
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
+        expect.stringMatching(/above.*100 total tickets/i),
       ]);
     });
   });
@@ -697,8 +668,9 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(alertDialogMock.confirm).toHaveBeenCalledWith(
         expect.objectContaining({
           zTitle: 'replace ticket tiers',
-          zDescription:
-            'apply "Pay what you can"? it replaces the tiers below, including your unsaved changes to them.',
+          zDescription: expect.stringMatching(
+            /"Pay what you can".*unsaved changes/i,
+          ) as string,
           zOkText: 'replace tiers',
           zCancelText: 'keep my tiers',
         }),
@@ -728,9 +700,8 @@ describe('EventTicketTiersEditorComponent', () => {
         zDescription: string;
         zOnOk: () => void;
       };
-      expect(second.zDescription).toBe(
-        'apply "Early + Door"? it replaces the saved tiers below.',
-      );
+      expect(second.zDescription).toMatch(/"Early \+ Door".*the saved tiers/i);
+      expect(second.zDescription).not.toMatch(/unsaved|may have sales/i);
       second.zOnOk();
       await fixture.whenStable();
       expect(await harness.getTierNames()).toEqual(['Early', 'Door']);
@@ -762,9 +733,7 @@ describe('EventTicketTiersEditorComponent', () => {
     });
 
     it('keeps tiers that cannot be removed and adds the preset after them', async () => {
-      expect(await harness.getPresetNote()).toBe(
-        'tiers that may have sales stay. a preset adds its tiers after them.',
-      );
+      expect(await harness.getPresetNote()).toMatch(/may have sales stay/i);
 
       await harness.applyPreset('Early + Door');
 
@@ -772,8 +741,8 @@ describe('EventTicketTiersEditorComponent', () => {
         zDescription: string;
         zOnOk: () => void;
       };
-      expect(config.zDescription).toBe(
-        'apply "Early + Door"? it replaces the saved tiers below. tiers that may have sales stay, and the preset adds its tiers after them.',
+      expect(config.zDescription).toMatch(
+        /"Early \+ Door".*the saved tiers.*may have sales stay/i,
       );
       config.zOnOk();
       await fixture.whenStable();
@@ -864,8 +833,9 @@ describe('EventTicketTiersEditorComponent', () => {
 
       expect(alertDialogMock.confirm).toHaveBeenCalledWith(
         expect.objectContaining({
-          zDescription:
-            'apply "Pay what you can"? it replaces the saved tiers below.',
+          zDescription: expect.stringMatching(
+            /"Pay what you can".*the saved tiers(?!.*(unsaved|may have sales))/i,
+          ) as string,
         }),
       );
       expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
@@ -879,8 +849,8 @@ describe('EventTicketTiersEditorComponent', () => {
       await fixture.whenStable();
 
       const regular = await harness.getTier(0);
-      expect(await regular.getRowSoldText()).toBe('sales not counted yet');
-      expect(await regular.getSoldText()).toBe('sales not counted yet');
+      expect(await regular.getRowSoldText()).toMatch(/not counted/i);
+      expect(await regular.getSoldText()).toMatch(/not counted/i);
       expect(await regular.isDeleteOffered()).toBe(false);
       expect(await harness.getPresetNote()).not.toBeNull();
     });

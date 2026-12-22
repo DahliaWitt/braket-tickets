@@ -118,8 +118,8 @@ describe('ContactCommunityDialogComponent', () => {
 
     expect(await harness.hasEmailSection()).toBe(false);
     expect(await harness.hasContactInfoSection()).toBe(false);
-    expect(await harness.getFallbackText()).toContain(
-      'Signal House has not shared a direct contact method yet',
+    expect(await harness.getFallbackText()).toMatch(
+      /Signal House has not shared/i,
     );
   });
 });

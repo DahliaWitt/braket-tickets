@@ -65,7 +65,7 @@ describe('Email Change (Better Auth)', () => {
 
     expect(changeEmailMock).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(false);
-    expect(result.message).toBe('Email change is currently unavailable');
+    expect(result.message).toMatch(/currently unavailable/i);
 
     // pendingEmail must be rolled back and the failure audited.
     const appUser = await t.run(async (ctx) => await ctx.db.get(userId));
@@ -391,7 +391,7 @@ describe('Email Change (Better Auth)', () => {
       callbackURL: 'http://localhost:4200/confirm/email-change',
     });
     expect(result.success).toBe(false);
-    expect(result.message).toBe('Email address already in use');
+    expect(result.message).toMatch(/already in use/i);
 
     const appUser = await t.run(async (ctx) => {
       return await ctx.db.get(userId);
@@ -442,7 +442,7 @@ describe('Email Change (Better Auth)', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('Email address already in use');
+      expect(result.message).toMatch(/already in use/i);
       expect(getAuthSpy).not.toHaveBeenCalled();
     } finally {
       getAuthSpy.mockRestore();
@@ -484,7 +484,7 @@ describe('Email Change (Better Auth)', () => {
 
     expect(result).toEqual({
       success: false,
-      message: 'Email address already in use',
+      message: expect.stringMatching(/already in use/i) as string,
     });
     expect(changeEmailMock).not.toHaveBeenCalled();
 
@@ -540,7 +540,7 @@ describe('Email Change (Better Auth)', () => {
 
       expect(result).toEqual({
         success: false,
-        message: 'Email change is currently unavailable',
+        message: expect.stringMatching(/currently unavailable/i) as string,
       });
       expect(changeEmailMock).not.toHaveBeenCalled();
 

@@ -120,6 +120,9 @@ already store in `tier`.
 The derived supporter tier accepts what the old backend accepted: at least
 `supporterDefaultPrice` and at least one cent above `price`. Checkout starts at
 the larger of `supporterDefaultPrice` and `price` + $1, as the old checkout did.
+Legacy amounts from $0.01 to $0.49 become $0.50, Stripe's minimum charge, because
+the tier rules refuse them and the backfill stops on a tier that breaks a rule.
+A free `price` therefore gives a supporter minimum of $0.50.
 
 New orders record `ticket_orders.tierPricingKind` (the tier's pricing kind when
 the order opened) for the price-spread stats. Older orders are not backfilled:

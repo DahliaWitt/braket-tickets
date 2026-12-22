@@ -17,8 +17,7 @@ describe('ticket_template', () => {
     expect(
       formatTicketDateParts(new Date('2026-02-27T07:30:00.000Z').getTime()),
     ).toEqual({
-      weekday: 'THU',
-      isoDate: '2026.02.26',
+      date: 'Thursday, February 26',
       time: '11:30 PM',
     });
   });

@@ -259,6 +259,10 @@ export class EventEditorHarness extends ComponentHarness {
     '[data-testid="community-draft-notice"]',
   );
 
+  private getPublishBlockedHint = this.locatorForOptional(
+    '[data-testid="publish-blocked-hint"]',
+  );
+
   private getCommunityDraftSettingsLink = this.locatorForOptional(
     '[data-testid="community-draft-settings-link"]',
   );
@@ -303,6 +307,20 @@ export class EventEditorHarness extends ComponentHarness {
     // Fallback to checking the attribute
     const attr = await button.getAttribute('disabled');
     return attr !== null;
+  }
+
+  /** Whether the publish button ("[ save changes ]" once published) is offered. */
+  async hasPublishButton(): Promise<boolean> {
+    return (
+      (await this.locatorForOptional('[data-testid="publish-save-btn"]')()) !==
+      null
+    );
+  }
+
+  /** The footer line that says why publish is missing, or null. */
+  async getPublishBlockedHintText(): Promise<string | null> {
+    const hint = await this.getPublishBlockedHint();
+    return hint ? (await hint.text()).trim() : null;
   }
 
   async clickSave() {

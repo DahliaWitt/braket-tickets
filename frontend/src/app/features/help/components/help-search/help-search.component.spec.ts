@@ -112,9 +112,7 @@ describe('HelpSearchComponent', () => {
     await fixture.whenStable();
 
     expect(await harness.getResultCount()).toBe(0);
-    expect(await harness.getNoResultsMessageText()).toContain(
-      'no matching articles found',
-    );
+    expect(await harness.getNoResultsMessageText()).toMatch(/no matching/i);
   });
 
   describe('dropdown dismissal', () => {

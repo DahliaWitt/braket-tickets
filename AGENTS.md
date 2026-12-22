@@ -124,7 +124,7 @@ Ticketing and community vetting platform.
 ## Test retention
 
 - Verify every behavior change. For fixes, reproduce the failure before the fix and confirm it passes afterward when feasible. Existing tests, temporary checks and before/after observations count. A test written to reproduce a fix stays temporary unless it meets the next rule. Keeping no new tests is valid.
-- Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
+- **No test bloat.** Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case that covers the same behavior; don't pack unrelated behaviors into one test. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
 - When a change alters a high-consequence area (authorization or community isolation, payments and refunds, ticket inventory and check-in, migrations or irreversible writes), confirm a test fails if that rule regresses. Remove or weaken a test in these areas only when another check fails on the same fault. Never weaken an assertion just to pass.
 - To check that a test can fail, plant the bug in a temporary copy of the code and confirm the test fails. Leave the shared working tree untouched.
 
@@ -132,7 +132,7 @@ Ticketing and community vetting platform.
 
 - Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when, after the PR, no remaining test fails on a high-consequence regression it caught.
 - Ask for a new test only for a finding in a high-consequence area. For any other bug, ask for the fix and proof that it works.
-- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into an existing case or move it down a layer.
+- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into a case that covers the same behavior or move it down a layer.
 - Flag an assertion that passes with the behavior broken: an empty fixture behind a "returns nothing" check, an expected value computed by the code under test, or a fixture value equal to the default.
 
 ## When Stuck

@@ -772,7 +772,7 @@ describe('CommunityAdminComponent', () => {
   describe('no community assigned', () => {
     it('shows empty state when selectedCommunityId is null and not loading', async () => {
       const {harness} = await setup({isLoading: false, selectedId: null});
-      expect(await harness.getEmptyStateText()).toBe('NO COMMUNITY ASSIGNED');
+      expect(await harness.hasEmptyState()).toBe(true);
     });
 
     it('does not render tab content when no community is assigned', async () => {
@@ -844,8 +844,6 @@ describe('CommunityAdminComponent', () => {
     it('shows the magic links info card', async () => {
       const {harness} = await setup({tab: 'magic-links'});
       expect(await harness.hasMagicLinksInfo()).toBe(true);
-      const text = await harness.getMagicLinksInfoText();
-      expect(text).toContain('A shortcut past the application process');
     });
 
     it('uses level-two headings for mobile magic-link cards', async () => {
@@ -1057,8 +1055,8 @@ describe('CommunityAdminComponent', () => {
       expect(await harness.getMagicLinkActionAriaLabels()).not.toContain(
         'Copy link VIP Access',
       );
-      expect(await harness.getMagicLinkCopyUnavailableNotes()).toContain(
-        'Full link only available right after creation.',
+      expect(await harness.getMagicLinkCopyUnavailableNotes()).toContainEqual(
+        expect.stringMatching(/right after creation/i),
       );
     });
 
@@ -1166,7 +1164,7 @@ describe('CommunityAdminComponent', () => {
 
       expect(convexMock.mutation).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledWith(
-        'Max redemptions must be at least 1',
+        expect.stringMatching(/max redemptions/i),
       );
       expect(await harness.hasCreateDialog()).toBe(true);
       expect(await (await harness.createButton()).isDisabled()).toBe(false);
@@ -1537,9 +1535,11 @@ describe('CommunityAdminComponent', () => {
 
       // Consolidated onError must map the 'links' key to the active-links copy,
       // not the past-links copy.
-      expect(errorSpy).toHaveBeenCalledWith('Failed to load your magic links');
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/your magic links/i),
+      );
       expect(errorSpy).not.toHaveBeenCalledWith(
-        'Failed to load past magic links',
+        expect.stringMatching(/past magic links/i),
       );
     });
 
@@ -1550,9 +1550,11 @@ describe('CommunityAdminComponent', () => {
       const {fixture} = await setup({tab: 'magic-links', failLinksPast: true});
       await fixture.whenStable();
 
-      expect(errorSpy).toHaveBeenCalledWith('Failed to load past magic links');
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/past magic links/i),
+      );
       expect(errorSpy).not.toHaveBeenCalledWith(
-        'Failed to load your magic links',
+        expect.stringMatching(/your magic links/i),
       );
     });
   });
@@ -2262,7 +2264,7 @@ describe('CommunityAdminComponent', () => {
 
       expect(ctx.selectedCommunityId()).toBe(orgB);
       expect(toastWarningSpy).toHaveBeenCalledWith(
-        'Your admin access to Alpha Crew was removed.',
+        expect.stringMatching(/Alpha Crew/),
       );
 
       // Revoke orgB when its display name is NOT resolved -> toast uses fallback copy.
@@ -2273,7 +2275,7 @@ describe('CommunityAdminComponent', () => {
 
       expect(ctx.selectedCommunityId()).toBe(orgC);
       expect(toastWarningSpy).toHaveBeenCalledWith(
-        'Your admin access to the previous community was removed.',
+        expect.stringMatching(/previous community/i),
       );
     });
 
@@ -2519,8 +2521,8 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     authFailed.set(true);
     await fixture.whenStable();
     expect(await harness.hasLoadingState()).toBe(false);
-    expect(await harness.getCommunitiesLoadError()).toContain(
-      "couldn't verify your session",
+    expect(await harness.getCommunitiesLoadError()).toMatch(
+      /verify your session/i,
     );
     expect(fixture.componentInstance.isDirty()).toBe(true);
     await harness.retryCommunityLoad();

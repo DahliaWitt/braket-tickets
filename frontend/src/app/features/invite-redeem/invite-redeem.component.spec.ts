@@ -183,9 +183,7 @@ describe('InviteRedeemComponent', () => {
     const errorText = await harness.getErrorText();
 
     expect(await harness.isErrorVisible()).toBe(true);
-    expect(errorText).toBe(
-      'This invitation link is invalid or has expired. Please request a new invite.',
-    );
+    expect(errorText).toMatch(/invalid or has expired/i);
     expect(errorText).not.toContain('ConvexError');
     expect(errorText).not.toContain('INVALID_TOKEN');
     expect(errorText).not.toContain('Request ID');
@@ -219,7 +217,7 @@ describe('InviteRedeemComponent', () => {
     const errorText = await harness.getErrorText();
 
     expect(await harness.isErrorVisible()).toBe(true);
-    expect(errorText).toBe('Failed to accept invitation.');
+    expect(errorText).toMatch(/failed to accept/i);
     expect(errorText).not.toContain('ConvexError');
     expect(errorText).not.toContain('INTERNAL_SERVER_ERROR');
     expect(errorText).not.toContain('Request ID');

@@ -97,12 +97,6 @@ export class SectionLandingComponentHarness extends ComponentHarness {
     return (await this.getEmptyState()) !== null;
   }
 
-  async getEmptyStateText(): Promise<string> {
-    const empty = await this.getEmptyState();
-    if (!empty) return '';
-    return (await empty.text()).trim();
-  }
-
   async isLoadingStateVisible(): Promise<boolean> {
     return (await this.getLoadingState()) !== null;
   }

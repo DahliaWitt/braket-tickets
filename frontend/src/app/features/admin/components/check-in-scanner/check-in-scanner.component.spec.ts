@@ -154,8 +154,8 @@ describe('CheckInScannerComponent', () => {
     await failingFixture.whenStable();
 
     const errorText = await failingHarness.getCameraStartupErrorText();
-    expect(errorText).toContain('Camera could not start');
-    expect(errorText).toContain('Check browser camera permission');
+    expect(errorText).toMatch(/could not start/i);
+    expect(errorText).toMatch(/camera permission/i);
     expect(failingFixture.componentInstance.hasCamera()).toBe(true);
   });
 });
