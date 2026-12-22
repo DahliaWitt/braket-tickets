@@ -287,7 +287,6 @@ type CommunityListItem = FunctionReturnType<
             data-testid="empty-state"
             class="block py-16"
             title="no communities listed yet"
-            description="new communities land here first. check back soon."
           >
             <a
               routerLink="/"

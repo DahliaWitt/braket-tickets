@@ -105,7 +105,6 @@ import {queryLoadState} from '@/utils/resource';
                 <app-empty-state
                   data-testid="community-picker-empty"
                   title="no communities listed yet"
-                  description="new communities land here first."
                 >
                   <a
                     data-testid="community-picker-empty-home"
@@ -223,10 +222,7 @@ import {queryLoadState} from '@/utils/resource';
               </div>
             }
             <div data-testid="community-events-empty">
-              <app-empty-state
-                title="nothing coming up"
-                description="no events on the calendar yet."
-              >
+              <app-empty-state title="nothing coming up">
                 <a
                   data-testid="community-events-empty-browse"
                   routerLink="/events"
