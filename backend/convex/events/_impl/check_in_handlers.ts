@@ -120,7 +120,7 @@ function getScanSource(isEditor: boolean): CheckInScanSource {
  * event is refused, so it is still unused at the event it belongs to.
  */
 function wrongEventMessage(kind: 'ticket' | 'guest pass', title: string) {
-  return `Wrong event. This ${kind} is for ${title}. Do NOT allow entry.`;
+  return `This ${kind} is for a different event, ${title}.`;
 }
 
 function failCheckIn(args: {
