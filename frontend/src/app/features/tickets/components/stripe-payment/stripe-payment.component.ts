@@ -214,7 +214,7 @@ export class StripePaymentComponent implements AfterViewInit {
       this.error.set(
         error instanceof Error
           ? error.message
-          : 'Failed to initialize secure checkout',
+          : 'Failed to initialize checkout',
       );
     } finally {
       this.isInitializing.set(false);
@@ -349,9 +349,7 @@ export class StripePaymentComponent implements AfterViewInit {
         }
         logger.error('Embedded checkout failed to start', error);
         const message =
-          error instanceof Error
-            ? error.message
-            : 'Failed to start secure checkout';
+          error instanceof Error ? error.message : 'Failed to start checkout';
         this.error.set(message);
         this.paymentError.emit(message);
       } finally {
