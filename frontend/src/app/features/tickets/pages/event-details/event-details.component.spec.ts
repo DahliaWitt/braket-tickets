@@ -1982,7 +1982,9 @@ describe('EventDetailsComponent', () => {
         });
         expect(await checkout.isTierSoldOut('regular')).toBe(false);
         expect(await checkout.isTierSelected('regular')).toBe(true);
-        expect(await checkout.getHostText()).toMatch(/only 2 left.*Regular/i);
+        const notice = await checkout.getMaxTicketsNotice();
+        expect(notice).toMatch(/\b2\b/);
+        expect(notice).toContain('Regular');
         expect(await checkout.getTotalText()).toBe('$20.00');
 
         await pushTiers(stopTier('regular'));
