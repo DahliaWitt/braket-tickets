@@ -38,8 +38,8 @@ type ConfirmState = 'loading' | 'success' | 'error';
             @case ('loading') {
               <app-confirmation-state
                 icon="loader-circle"
-                title="Just a moment..."
-                description="We are matching your provider sign-in with Braket Tickets. If this is your first time here, the house rules are next."
+                title="Signing you in..."
+                description="This should only take a second."
                 variant="loading"
                 [loading]="true"
               />
@@ -47,8 +47,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
             @case ('success') {
               <app-confirmation-state
                 icon="check"
-                title="You are in"
-                description="Your session is ready. Head inside."
+                title="You're signed in"
                 variant="success"
               >
                 <button
@@ -57,7 +56,7 @@ type ConfirmState = 'loading' | 'success' | 'error';
                   class="w-full font-display tracking-wider uppercase"
                   (click)="continueToApp()"
                 >
-                  Head Inside
+                  Continue
                 </button>
               </app-confirmation-state>
             }
