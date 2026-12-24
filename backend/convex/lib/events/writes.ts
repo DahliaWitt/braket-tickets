@@ -196,7 +196,8 @@ export function validateUpdateEventInput(args: UpdateEventInput) {
 
   if (
     args.resaleFeePct !== undefined &&
-    (args.resaleFeePct < 0 || args.resaleFeePct > 100)
+    // Written this way round so that NaN is rejected too.
+    !(args.resaleFeePct >= 0 && args.resaleFeePct <= 100)
   ) {
     throwInvalidInput('Resale fee percentage must be between 0 and 100', {
       field: 'resaleFeePct',
