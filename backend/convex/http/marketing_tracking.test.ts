@@ -1,3 +1,4 @@
+import {ConvexError} from 'convex/values';
 import {describe, expect, it, vi} from 'vitest';
 import type {ActionCtx} from '../_generated/server';
 import {createMarketingTrackingHandlers} from './_impl/marketing_tracking';
@@ -49,5 +50,33 @@ describe('createMarketingTrackingHandlers', () => {
     expect((ctx.runMutation as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toEqual({
       token: 'shared-token',
     });
+  });
+
+  it('asks mail apps to retry a one-click unsubscribe only when the write failed', async () => {
+    const handlers = createMarketingTrackingHandlers({
+      allowedOrigins: [],
+      effectiveSiteUrl: 'https://braket.gay',
+      emailSiteUrl: 'https://braket.gay',
+    });
+    const statusWhenMutationThrows = async (error: Error) => {
+      const ctx = {
+        runMutation: vi.fn().mockRejectedValue(error),
+      } as unknown as ActionCtx;
+      const response = await handlers.handleMarketingOneClickPost(
+        ctx,
+        new Request('https://braket.gay/api/unsubscribe/one-click?token=t', {
+          method: 'POST',
+        }),
+      );
+      return response.status;
+    };
+
+    expect(await statusWhenMutationThrows(new Error('Server Error'))).toBe(500);
+    // Refusals such as ADMIN_CANNOT_OPT_OUT would fail again on every retry.
+    expect(
+      await statusWhenMutationThrows(
+        new ConvexError({code: 'ADMIN_CANNOT_OPT_OUT'}),
+      ),
+    ).toBe(200);
   });
 });
