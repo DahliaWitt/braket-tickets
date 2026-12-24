@@ -1530,6 +1530,15 @@ describe('CommunityAdminSettingsComponent', () => {
         'Shorten each option to 200 characters',
       ]);
       expect(await harness.isSaveVettingDisabled()).toBe(true);
+      expect(await harness.getQuestionFieldError('question', 0)).toBeNull();
+      expect(await harness.getQuestionFieldError('options', 0)).toBe(
+        'Shorten each option to 200 characters',
+      );
+
+      // Short text hides the options input, so its leftovers cannot block.
+      fixture.componentInstance.onQuestionTypeChange(0, 'text');
+      expect(await harness.getQuestionProblems()).toEqual([]);
+      expect(await harness.isSaveVettingDisabled()).toBe(false);
     });
 
     it('onRequiredChange toggles required flag and marks dirty (BRA-135)', async () => {

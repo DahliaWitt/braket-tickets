@@ -7,6 +7,12 @@ export function needsVettingOptions(type: string | undefined): boolean {
   return type === 'select' || type === 'checkbox';
 }
 
+/** What is wrong with a vetting question, and which of its fields to fix. */
+export interface VettingQuestionProblem {
+  field: 'question' | 'options';
+  message: string;
+}
+
 /**
  * What stops a vetting question from being saved, in words for the person
  * editing it, or null. The server refuses with it and the editors show it at
@@ -16,26 +22,41 @@ export function vettingQuestionProblem(question: {
   question: string;
   type: string;
   options?: readonly string[];
-}): string | null {
+}): VettingQuestionProblem | null {
   if (question.question.trim() === '') {
-    return 'Fill in or remove the empty question';
+    return {field: 'question', message: 'Fill in or remove the empty question'};
   }
   if (question.question.length > MAX_VETTING_QUESTION_LENGTH) {
-    return `Shorten the question to ${MAX_VETTING_QUESTION_LENGTH} characters`;
+    return {
+      field: 'question',
+      message: `Shorten the question to ${MAX_VETTING_QUESTION_LENGTH} characters`,
+    };
   }
   const options = question.options ?? [];
   if (options.length > MAX_VETTING_OPTIONS) {
-    return `Use at most ${MAX_VETTING_OPTIONS} options`;
+    return {
+      field: 'options',
+      message: `Use at most ${MAX_VETTING_OPTIONS} options`,
+    };
   }
   if (options.some((option) => option.length > MAX_VETTING_OPTION_LENGTH)) {
-    return `Shorten each option to ${MAX_VETTING_OPTION_LENGTH} characters`;
+    return {
+      field: 'options',
+      message: `Shorten each option to ${MAX_VETTING_OPTION_LENGTH} characters`,
+    };
   }
   if (!needsVettingOptions(question.type)) return null;
   if (options.length === 0) {
-    return `Add at least one option to "${question.question}"`;
+    return {
+      field: 'options',
+      message: `Add at least one option to "${question.question}"`,
+    };
   }
   if (options.some((option) => option.trim() === '')) {
-    return `Remove the blank option from "${question.question}"`;
+    return {
+      field: 'options',
+      message: `Remove the blank option from "${question.question}"`,
+    };
   }
   return null;
 }

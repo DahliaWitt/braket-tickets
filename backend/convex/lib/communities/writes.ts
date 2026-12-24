@@ -81,7 +81,9 @@ function validateCommunityVettingQuestions(
 
   for (const question of vettingQuestions) {
     const problem = vettingQuestionProblem(question);
-    if (problem) throwInvalidInput(problem, {fieldName: question.id});
+    if (problem) {
+      throwInvalidInput(problem.message, {fieldName: question.id});
+    }
   }
 }
 

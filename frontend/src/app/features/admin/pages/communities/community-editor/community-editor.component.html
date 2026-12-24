@@ -280,6 +280,7 @@
             track question.id;
             let i = $index
           ) {
+            @let problem = questionProblems().get(question.id);
             <div
               class="relative space-y-4 rounded-lg border border-border bg-muted/50 p-4"
               data-testid="vetting-question"
@@ -302,6 +303,9 @@
                   <input
                     zInput
                     [id]="'question-' + i"
+                    [zStatus]="
+                      problem?.field === 'question' ? 'error' : undefined
+                    "
                     [value]="question.question"
                     (input)="onQuestionFieldChange(i, 'question', $event)"
                     placeholder="E.g., Why do you want to join?"
@@ -339,6 +343,9 @@
                   <input
                     zInput
                     [id]="'options-' + i"
+                    [zStatus]="
+                      problem?.field === 'options' ? 'error' : undefined
+                    "
                     [value]="question.optionsString"
                     (input)="onQuestionFieldChange(i, 'optionsString', $event)"
                     placeholder="Option 1, Option 2, ..."
@@ -360,13 +367,14 @@
                   >Required Question</label
                 >
               </div>
-              @if (questionProblems().get(question.id); as problem) {
+              @if (problem) {
                 <p
+                  [id]="problem.field + '-' + i + '-error'"
                   data-testid="question-problem"
                   role="alert"
                   class="pl-1 font-sans text-xs text-destructive-text"
                 >
-                  {{ problem }}
+                  {{ problem.message }}
                 </p>
               }
             </div>

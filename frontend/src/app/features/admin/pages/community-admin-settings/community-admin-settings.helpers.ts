@@ -5,7 +5,11 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
-import {vettingQuestionProblem} from '@shared/domain/vetting-question';
+import {
+  needsVettingOptions,
+  vettingQuestionProblem,
+  type VettingQuestionProblem,
+} from '@shared/domain/vetting-question';
 import type {BraSegmentedOption} from '@ui/components/primitives/segmented-control/segmented-control.component';
 
 export interface CommunityProfileFormValue {
@@ -83,10 +87,13 @@ export function normalizeVettingQuestionsForSave(
   options?: string[];
 }[] {
   return questions.map((q) => {
-    const options = q.optionsString
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => !!s);
+    // The options input is hidden for other types, so leftovers are not sent.
+    const options = needsVettingOptions(q.type)
+      ? q.optionsString
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => !!s)
+      : [];
 
     return {
       id: q.id || crypto.randomUUID(),
@@ -101,8 +108,8 @@ export function normalizeVettingQuestionsForSave(
 /** What stops the save, by question id. Checks the questions as they are sent. */
 export function vettingQuestionProblems(
   questions: VettingQuestionFormValue[],
-): Map<string, string> {
-  const problems = new Map<string, string>();
+): Map<string, VettingQuestionProblem> {
+  const problems = new Map<string, VettingQuestionProblem>();
   for (const question of normalizeVettingQuestionsForSave(questions)) {
     const problem = vettingQuestionProblem(question);
     if (problem) problems.set(question.id, problem);

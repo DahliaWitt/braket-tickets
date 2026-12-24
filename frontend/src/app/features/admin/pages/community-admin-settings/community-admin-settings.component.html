@@ -707,6 +707,7 @@
 
       <div class="ph-no-capture space-y-4">
         @for (question of vettingModel(); track question.id; let i = $index) {
+          @let problem = questionProblems().get(question.id);
           <div
             data-testid="vetting-question"
             class="group space-y-4 rounded-lg border border-border bg-muted/50 p-4"
@@ -724,6 +725,9 @@
                       zInput
                       autocomplete="off"
                       [id]="'settings-question-' + i"
+                      [zStatus]="
+                        problem?.field === 'question' ? 'error' : undefined
+                      "
                       [value]="question.question"
                       placeholder="E.g., Why do you want to join?"
                       (input)="onQuestionFieldChange(i, 'question', $event)"
@@ -766,6 +770,9 @@
                       zInput
                       autocomplete="off"
                       [id]="'settings-options-' + i"
+                      [zStatus]="
+                        problem?.field === 'options' ? 'error' : undefined
+                      "
                       [value]="question.optionsString"
                       placeholder="Option 1, Option 2, ..."
                       (input)="
@@ -790,13 +797,14 @@
                   >
                 </div>
 
-                @if (questionProblems().get(question.id); as problem) {
+                @if (problem) {
                   <p
+                    [id]="'settings-' + problem.field + '-' + i + '-error'"
                     data-testid="question-problem"
                     role="alert"
                     class="pl-1 font-sans text-xs text-destructive-text"
                   >
-                    {{ problem }}
+                    {{ problem.message }}
                   </p>
                 }
               </div>

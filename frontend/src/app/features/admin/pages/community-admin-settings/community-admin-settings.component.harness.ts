@@ -341,6 +341,17 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     return Promise.all(problems.map((problem) => problem.text()));
   }
 
+  /** The error text a vetting field points to, or null when it is valid. */
+  async getQuestionFieldError(
+    field: 'question' | 'options',
+    index: number,
+  ): Promise<string | null> {
+    const input = await this.locatorFor(`#settings-${field}-${index}`)();
+    if ((await input.getAttribute('aria-invalid')) !== 'true') return null;
+    const errorId = await input.getAttribute('aria-describedby');
+    return (await this.locatorFor(`#${errorId}`)()).text();
+  }
+
   async clickAddQuestion(): Promise<void> {
     const btn = await this._addQuestion();
     await btn.click();
