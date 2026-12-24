@@ -5,6 +5,11 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
+import {
+  needsVettingOptions,
+  vettingQuestionProblem,
+  type VettingQuestionProblem,
+} from '@shared/domain/vetting-question';
 import type {BraSegmentedOption} from '@ui/components/primitives/segmented-control/segmented-control.component';
 
 export interface CommunityProfileFormValue {
@@ -82,12 +87,13 @@ export function normalizeVettingQuestionsForSave(
   options?: string[];
 }[] {
   return questions.map((q) => {
-    const options = q.optionsString
+    // The options input is hidden for other types, so leftovers are not sent.
+    const options = needsVettingOptions(q.type)
       ? q.optionsString
           .split(',')
           .map((s) => s.trim())
           .filter((s) => !!s)
-      : (q.options ?? []);
+      : [];
 
     return {
       id: q.id || crypto.randomUUID(),
@@ -97,6 +103,18 @@ export function normalizeVettingQuestionsForSave(
       options: options.length > 0 ? options : undefined,
     };
   });
+}
+
+/** What stops the save, by question id. Checks the questions as they are sent. */
+export function vettingQuestionProblems(
+  questions: VettingQuestionFormValue[],
+): Map<string, VettingQuestionProblem> {
+  const problems = new Map<string, VettingQuestionProblem>();
+  for (const question of normalizeVettingQuestionsForSave(questions)) {
+    const problem = vettingQuestionProblem(question);
+    if (problem) problems.set(question.id, problem);
+  }
+  return problems;
 }
 
 export function addVettingQuestion(
@@ -150,10 +168,6 @@ export function onVettingQuestionRequiredChange(
 ): VettingQuestionFormValue[] {
   questions[index].required = checked;
   return [...questions];
-}
-
-export function needsVettingOptions(type: string | undefined): boolean {
-  return type === 'select' || type === 'checkbox';
 }
 
 /** Draft/published choices; published stays enabled once set so a blocked state is visible. */

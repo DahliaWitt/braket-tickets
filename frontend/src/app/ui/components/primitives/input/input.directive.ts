@@ -60,11 +60,11 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
 
   protected readonly isInvalid = computed(() => this.zStatus() === 'error');
 
-  protected readonly describedBy = computed(() => {
-    const status = this.zStatus();
+  // Not a computed: the id can change while the status stays the same.
+  protected describedBy(): string | null {
     const id = this.elementRef.nativeElement.id;
-    return status === 'error' && id ? `${id}-error` : null;
-  });
+    return this.isInvalid() && id ? `${id}-error` : null;
+  }
 
   private valueInitialized = false;
 
