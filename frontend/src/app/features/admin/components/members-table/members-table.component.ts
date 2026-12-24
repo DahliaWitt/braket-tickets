@@ -282,8 +282,8 @@ export class AdminMembersTableComponent {
     this.dialog.create<ReasonDialogComponent, {visibilityLabel: string}>({
       zTitle: 'Revoke Membership',
       zDescription: member.isCommunityAdmin
-        ? `Are you sure you want to revoke membership for ${member.user['name']}? this will also revoke their community admin role and remove their ticket access.`
-        : `Are you sure you want to revoke membership for ${member.user['name']}? this will remove their ticket access.`,
+        ? `Are you sure you want to revoke membership for ${member.user['name']}? this will also revoke their community admin role and remove their ticket access and any door staff role.`
+        : `Are you sure you want to revoke membership for ${member.user['name']}? this will remove their ticket access and any door staff role.`,
       zOkText: 'Yes, Revoke',
       zOkDestructive: true,
       zCancelText: 'Cancel',

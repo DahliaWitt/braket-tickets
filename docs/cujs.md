@@ -1017,7 +1017,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 1. Admin opens the Members tab.
 2. Admin searches by name or email and reviews member details.
-3. Admin revokes access. The member loses purchase eligibility for that community immediately.
+3. Admin revokes access. The member immediately loses purchase eligibility and every role in that community, door staff included.
 4. Audit log records the revocation with attribution.
 
 **Failure modes**

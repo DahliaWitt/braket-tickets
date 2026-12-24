@@ -4,6 +4,8 @@ import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {
   removeMember,
   isCommunityAdmin,
+  isCommunityMember,
+  isCommunityScanner,
   listCommunityAdminIds,
   revokeCommunityAdminRole,
 } from '../../lib/authz';
@@ -29,7 +31,9 @@ type MembershipMutationCtx = MutationCtx;
  * 3. If they lose manage access as a result, cancels their pending admin invites,
  *    deactivates their magic links, and deletes their admin notification preferences.
  * 4. Logs a community_admin.revoke audit entry.
- * 5. Calls removeMember to remove the member edge.
+ *
+ * A member's remaining roles in the community, door staff included, go with the
+ * member edge. Losing the door staff role gets its own audit entry.
  *
  * Returns `{adminRevoked: boolean}` so callers can gate additional side effects.
  */
@@ -99,9 +103,21 @@ export async function removeMemberWithAdminCascade(
     });
   }
 
+  const losesScannerRole =
+    (await isCommunityMember(ctx, args.userId, args.organizerId)) &&
+    (await isCommunityScanner(ctx, args.userId, args.organizerId));
   await removeMember(ctx, args.userId, args.organizerId, {
     actorId: args.actorId,
   });
+  if (losesScannerRole) {
+    await insertAdminAuditLog(ctx, {
+      adminId: args.actorId,
+      action: 'community_scanner.revoke',
+      organizerId: args.organizerId,
+      targetUserId: args.userId,
+      source: args.auditSource ?? 'membership-cascade',
+    });
+  }
 
   return {adminRevoked: isAdmin};
 }
