@@ -898,6 +898,9 @@ describe('EventEditorComponent', () => {
     expect(await harness.areDetailsLocked()).toBe(false);
     expect(await harness.areTicketsLocked()).toBe(false);
     expect(component.isDirty()).toBe(false);
+    const poster = await harness.getPosterUploader();
+    expect(await poster.hasCurrentImage()).toBe(true);
+    expect(await poster.hasClearButton()).toBe(false);
   });
 
   describe('when the editor moves to another event mid-save', () => {
