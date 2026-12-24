@@ -80,7 +80,6 @@ export const recordTransientFailure = internalMutation({
         failureCount: 1,
         windowStartedAt: now,
         updatedAt: now,
-        openUntil: undefined,
       });
       return null;
     }
