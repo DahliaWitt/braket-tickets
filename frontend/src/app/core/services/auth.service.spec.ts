@@ -765,6 +765,19 @@ describe('AuthService', () => {
     });
   });
 
+  describe('loginWithSocial', () => {
+    it('rejects when the auth server refuses to start the sign-in', async () => {
+      vi.mocked(authClient.signIn.social).mockResolvedValue({
+        data: null,
+        error: {message: 'Internal Server Error'} as Error,
+      });
+
+      await expect(service.loginWithSocial('google')).rejects.toThrow(
+        'Social sign-in failed',
+      );
+    });
+  });
+
   describe('logout', () => {
     it('should call authClient.signOut and navigate', async () => {
       vi.mocked(authClient.signOut).mockResolvedValue(undefined);
