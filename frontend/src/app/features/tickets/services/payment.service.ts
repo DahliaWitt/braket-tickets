@@ -44,6 +44,12 @@ export class PaymentService {
   private auth = inject(AuthService);
   private guestSessionTokens = inject(GuestSessionTokenStoreService);
 
+  /**
+   * The last paid order a page confirmed, by event. The server returns any
+   * newer one.
+   */
+  readonly seenPaidOrderIds = new Map<string, Id<'ticket_orders'>>();
+
   private readonly authScope = computed(() => {
     if (!this.auth.isAuthenticated()) {
       return null;
@@ -205,6 +211,7 @@ export class PaymentService {
           quantity,
           tier,
           totalAmount,
+          seenOrderId: this.seenPaidOrderIds.get(eventId),
         }),
       checkoutTheme,
     );
@@ -238,6 +245,7 @@ export class PaymentService {
           tier,
           totalAmount,
           termsAccepted,
+          seenOrderId: this.seenPaidOrderIds.get(eventId),
         }),
       checkoutTheme,
       sessionToken,
@@ -265,6 +273,7 @@ export class PaymentService {
           eventId: convexEventId,
           tier,
           totalAmount,
+          seenOrderId: this.seenPaidOrderIds.get(eventId),
         }),
       checkoutTheme,
     );

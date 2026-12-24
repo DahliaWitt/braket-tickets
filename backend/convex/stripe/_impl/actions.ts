@@ -93,7 +93,7 @@ const REFUND_BALANCE_TRANSACTION_INITIAL_BACKOFF_MS = 500;
 
 export type TicketOrderCheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
-  clientSecret: string;
+  clientSecret: string | null;
   stripeCheckoutSessionId: string;
   expiresAt: number;
   connectedAccountId: string | null;
@@ -336,6 +336,116 @@ async function releaseCheckoutOrderForRestart(
   });
 }
 
+function toAlreadyPaidResult(
+  order: Pick<
+    TicketOrderDoc,
+    '_id' | 'stripeCheckoutSessionId' | 'expiresAt' | 'connectedAccountId'
+  >,
+): TicketOrderCheckoutSessionResult {
+  return {
+    orderId: order._id,
+    clientSecret: null,
+    stripeCheckoutSessionId: order.stripeCheckoutSessionId ?? '',
+    expiresAt: order.expiresAt,
+    connectedAccountId: order.connectedAccountId ?? null,
+  };
+}
+
+function throwPaymentPending(): never {
+  throwPaymentAppError(
+    'PAYMENT_PENDING',
+    "We're still checking your earlier payment. Please don't pay again.",
+  );
+}
+
+/**
+ * Expires the session if it is open and returns its latest state. Stripe
+ * refuses to expire a session that is no longer open and gives that error no
+ * `code`, so only reading the session again tells whether it was paid.
+ */
+async function closeCheckoutSession(
+  stripe: Stripe,
+  session: Stripe.Checkout.Session,
+  requestOptions: Stripe.RequestOptions | undefined,
+): Promise<Stripe.Checkout.Session> {
+  if (session.status !== 'open') return session;
+  try {
+    return await stripe.checkout.sessions.expire(
+      session.id,
+      {},
+      requestOptions,
+    );
+  } catch (expireError: unknown) {
+    logger.warn(
+      'stripe',
+      'Checkout session could not be expired, reading it again',
+      summarizeStripeError(expireError),
+      {stripeCheckoutSessionId: session.id},
+    );
+  }
+  try {
+    return await withRetry(() =>
+      stripe.checkout.sessions.retrieve(session.id, {}, requestOptions),
+    );
+  } catch (retrieveError: unknown) {
+    logger.error(
+      'stripe',
+      'Checkout session state is unknown after a failed expire',
+      summarizeStripeError(retrieveError),
+      {stripeCheckoutSessionId: session.id},
+    );
+    throwPaymentPending();
+  }
+}
+
+/**
+ * Makes sure Stripe can no longer take money for an order this one replaced.
+ * Returns the already-paid result if the buyer paid for one of those.
+ */
+async function closeReplacedCheckouts(
+  ctx: ActionCtx,
+  args: {orderId: Id<'ticket_orders'>; sessionToken?: string},
+): Promise<TicketOrderCheckoutSessionResult | null> {
+  const replaced = await ctx.runQuery(
+    internal.orders.core.listReplacedCheckoutSessions,
+    {orderId: args.orderId, now: Date.now()},
+  );
+  const stripe = getStripeClient();
+  for (const checkout of replaced) {
+    const {stripeCheckoutSessionId: checkoutSessionId, connectedAccountId} =
+      checkout;
+    const requestOptions = connectedAccountId
+      ? {stripeAccount: connectedAccountId}
+      : undefined;
+    const session = await closeCheckoutSession(
+      stripe,
+      await withRetry(() =>
+        stripe.checkout.sessions.retrieve(
+          checkoutSessionId,
+          {},
+          requestOptions,
+        ),
+      ),
+      requestOptions,
+    );
+    if (session.status === 'expired') continue;
+    if (session.payment_status !== 'paid') throwPaymentPending();
+    const settled = await syncTicketOrderCheckoutSessionImpl(ctx, {
+      checkoutSessionId,
+      sessionToken: args.sessionToken,
+    });
+    // Anything else means the payment could not be kept and was refunded.
+    if (settled.state === 'completed') {
+      return toAlreadyPaidResult({
+        ...checkout,
+        _id: settled.orderId,
+        expiresAt: settled.expiresAt,
+      });
+    }
+  }
+  return null;
+}
+
 export async function startTicketOrderCheckoutSessionImpl(
   ctx: ActionCtx,
   args: {
@@ -346,6 +456,9 @@ export async function startTicketOrderCheckoutSessionImpl(
 ): Promise<TicketOrderCheckoutSessionResult> {
   const {identity, order} = await resolveOwnedOrderForCheckout(ctx, args);
   const checkoutTheme = args.checkoutTheme ?? 'light';
+  if (order.state === 'completed') {
+    return toAlreadyPaidResult(order);
+  }
   if (order.state !== 'open') {
     throwPaymentAppError(
       'ORDER_NOT_OPEN',
@@ -417,26 +530,36 @@ export async function startTicketOrderCheckoutSessionImpl(
 
     await assertGuestCheckoutAccess();
 
-    if (existingSession.status !== 'expired') {
-      if (existingSession.status !== 'open') {
-        throwPaymentAppError(
-          'INVALID_STATE',
-          'This checkout session is no longer available',
-        );
+    if (
+      existingSession.status === 'open' &&
+      hasCurrentCheckoutBranding(existingSession, checkoutTheme)
+    ) {
+      return {
+        orderId: order._id,
+        clientSecret: getCheckoutSessionClientSecret(existingSession),
+        stripeCheckoutSessionId: existingSession.id,
+        expiresAt: safeExpiresAtMs,
+        connectedAccountId: orderConnectedAccountId,
+      };
+    }
+    const closedSession = await closeCheckoutSession(
+      stripe,
+      existingSession,
+      retrieveOptions,
+    );
+    if (closedSession.status !== 'expired') {
+      // Paid, but the webhook has not told us yet.
+      const settled = await syncTicketOrderCheckoutSessionImpl(ctx, {
+        checkoutSessionId,
+        sessionToken: args.sessionToken,
+      });
+      if (settled.state === 'completed') {
+        return toAlreadyPaidResult(order);
       }
-      if (hasCurrentCheckoutBranding(existingSession, checkoutTheme)) {
-        return {
-          orderId: order._id,
-          clientSecret: getCheckoutSessionClientSecret(existingSession),
-          stripeCheckoutSessionId: existingSession.id,
-          expiresAt: safeExpiresAtMs,
-          connectedAccountId: orderConnectedAccountId,
-        };
-      }
-      await stripe.checkout.sessions.expire(
-        existingSession.id,
-        {},
-        retrieveOptions,
+      if (settled.state === 'open') throwPaymentPending();
+      throwPaymentAppError(
+        'INVALID_STATE',
+        'This checkout session is no longer available',
       );
     }
     const cleared = await ctx.runMutation(
@@ -487,6 +610,11 @@ export async function startTicketOrderCheckoutSessionImpl(
       expiresAt: safeExpiresAtMs,
       connectedAccountId: orderConnectedAccountId,
     };
+  }
+
+  const alreadyPaid = await closeReplacedCheckouts(ctx, args);
+  if (alreadyPaid) {
+    return alreadyPaid;
   }
 
   const loadedOrganizer = await ctx.runQuery(

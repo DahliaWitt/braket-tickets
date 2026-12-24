@@ -92,9 +92,10 @@ export class CheckoutSidebarComponent {
   readonly isOpen = model.required<boolean>();
   readonly initialized = input.required<boolean>();
   readonly paymentStatus = input.required<
-    'idle' | 'processing' | 'success' | 'error'
+    'idle' | 'processing' | 'checking' | 'success' | 'error'
   >();
   readonly paymentErrorMessage = input.required<string | null>();
+  readonly successNote = input<string | null>(null);
   readonly ticketQuantity = input.required<number>();
   /** Tier being bought; `null` only when no tier can be chosen. */
   readonly selectedTier = input.required<EventTicketTier | null>();

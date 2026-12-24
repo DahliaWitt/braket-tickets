@@ -36,6 +36,8 @@ const PAYMENT_ERROR_MESSAGES = {
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
   LISTING_UNAVAILABLE: 'This resale listing is no longer available',
   INVALID_STATE: 'This checkout could not be completed',
+  PAYMENT_PENDING:
+    'We\u2019re still checking your earlier payment. Please don\u2019t pay again.',
   PRICE_MISMATCH: 'Price has changed, please refresh',
   ORDER_TOTAL_TOO_HIGH:
     'That order is too large for one payment. Choose fewer tickets or a lower amount.',

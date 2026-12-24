@@ -17,7 +17,7 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {getActiveGuestSession} from '../../lib/guest_sessions/lifecycle';
 import {
-  listOpenOrdersForOwnerAndEvent,
+  listOrdersForOwnerAndEvent,
   type OrderOwnerKey,
 } from '../../lib/orders/release';
 import {
@@ -346,7 +346,7 @@ async function listOwnUnexpiredOpenOrders(
   if (!owner) {
     return [];
   }
-  const orders = await listOpenOrdersForOwnerAndEvent(db, owner, eventId);
+  const orders = await listOrdersForOwnerAndEvent(db, owner, eventId, 'open');
   return orders.filter((order) => order.expiresAt > now);
 }
 

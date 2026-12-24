@@ -2282,6 +2282,7 @@ export declare const api: {
         {
           eventId: Id<"events">;
           quantity: number;
+          seenOrderId?: Id<"ticket_orders">;
           tier: string;
           totalAmount: number;
         },
@@ -2297,6 +2298,7 @@ export declare const api: {
         {
           eventId: Id<"events">;
           quantity: number;
+          seenOrderId?: Id<"ticket_orders">;
           sessionToken: string;
           termsAccepted: boolean;
           tier: string;
@@ -2311,7 +2313,12 @@ export declare const api: {
       openResale: FunctionReference<
         "mutation",
         "public",
-        { eventId: Id<"events">; tier: string; totalAmount: number },
+        {
+          eventId: Id<"events">;
+          seenOrderId?: Id<"ticket_orders">;
+          tier: string;
+          totalAmount: number;
+        },
         {
           expiresAt: number;
           orderId: Id<"ticket_orders">;
@@ -2327,7 +2334,7 @@ export declare const api: {
           sessionToken?: string;
         },
         {
-          clientSecret: string;
+          clientSecret: string | null;
           connectedAccountId: string | null;
           expiresAt: number;
           orderId: Id<"ticket_orders">;
@@ -5655,7 +5662,7 @@ export declare const internal: {
           stripeCheckoutSessionId: string;
         },
         {
-          clientSecret: string;
+          clientSecret: string | null;
           connectedAccountId: string | null;
           expiresAt: number;
           orderId: Id<"ticket_orders">;
@@ -5825,6 +5832,12 @@ export declare const internal: {
           trustViaOrganizerId?: Id<"organizers">;
           userId?: Id<"users">;
         } | null
+      >;
+      listReplacedCheckoutSessions: FunctionReference<
+        "query",
+        "internal",
+        { now: number; orderId: Id<"ticket_orders"> },
+        Array<{ connectedAccountId?: string; stripeCheckoutSessionId: string }>
       >;
       markLateInvalidRefunded: FunctionReference<
         "mutation",
@@ -6173,7 +6186,7 @@ export declare const internal: {
           sessionToken?: string;
         },
         {
-          clientSecret: string;
+          clientSecret: string | null;
           connectedAccountId: string | null;
           expiresAt: number;
           orderId: Id<"ticket_orders">;

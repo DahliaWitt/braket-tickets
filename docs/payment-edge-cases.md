@@ -72,27 +72,30 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 - `orders.open` is rate-limited
 - same-owner equivalent open orders are reused
 - same-owner changed quantity/tier supersedes the previous open order atomically
+- before Stripe creates a session for the new order, `closeReplacedCheckouts` in `backend/convex/stripe/_impl/actions.ts` settles or closes the buyer's earlier sessions for that event. While Stripe can't confirm one, checkout stops with `PAYMENT_PENDING` and no new session is created
 - `orders.startCheckout` uses a Stripe idempotency key derived from `orderId`
 - binding a Checkout Session to an order accepts the same session ID and rejects conflicting ones
 
 ### Expected Result
 
-| Race                                   | Result                                                   |
-| -------------------------------------- | -------------------------------------------------------- |
-| two buyers want last ticket            | one order succeeds, one fails after OCC retry            |
-| same buyer opens identical order twice | existing order reused                                    |
-| same buyer changes quantity/tier       | old order released as `superseded`, new order created    |
-| same order starts Checkout twice       | one Stripe session survives, both callers converge on it |
+| Race                                   | Result                                                                           |
+| -------------------------------------- | -------------------------------------------------------------------------------- |
+| two buyers want last ticket            | one order succeeds, one fails after OCC retry                                    |
+| same buyer opens identical order twice | existing order reused                                                            |
+| same buyer's earlier order proves paid | that order is kept and no new session is created                                 |
+| same buyer changes quantity/tier       | old order released as `superseded`, its Stripe session closed, new order created |
+| same order starts Checkout twice       | one Stripe session survives, both callers converge on it                         |
 
 ## 4. Late Success After Local Expiry
 
 ### Runtime Behavior
 
-This happens when Stripe reports a successful payment after the local order was already released for `expired`.
+This happens when Stripe reports a successful payment after the local order was already released as `expired` or `superseded`.
 
 ### Policy
 
-- fulfill if the order was released for `expired` and the business constraints are still valid
+- fulfill if the order was released as `expired` or `superseded` and the business constraints are still valid. An unpaid order that replaced it is released
+- refund the late payment if the buyer has since completed another paid order for the event
 - otherwise auto-refund
 
 ### Prerequisite gate
@@ -120,7 +123,7 @@ A late payment on an expired order, primary or resale, completes in a nested mut
 - resale: no buyer ticket, the seller keeps a `valid` ticket, no seller refund is queued, and the listing is left as it was before the attempt. A listing that was `listed` stays `listed`. A listing already `pending` (for another buyer, or left on this order by an earlier failure) stays `pending`.
 - primary: no ticket is issued and `soldCount` is unchanged.
 
-A released order of either kind whose release reason is anything other than `expired` (for example `late_invalid`) never completes, even if its payment webhook is redelivered.
+A released order of either kind with any other release reason (for example `late_invalid`) never completes, even if its payment webhook is redelivered.
 
 ### Fallback
 
@@ -149,6 +152,7 @@ If those conditions fail:
 | duplicate `checkout.session.expired`     | first release wins, later deliveries no-op |
 | sync endpoint completes before webhook   | later webhook no-ops                       |
 | webhook arrives before landing-page sync | sync sees already-completed order          |
+| Stripe's form is done, order still open  | page keeps checking, never says it is paid |
 
 ## 6. Refund and Dispute Edge Cases
 

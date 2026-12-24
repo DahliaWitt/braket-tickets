@@ -63,6 +63,9 @@ describe('PaymentService', () => {
         expiresAt: Date.now() + 1_000,
       });
 
+      service.seenPaidOrderIds
+        .set('event_1', 'order_paid' as Id<'ticket_orders'>)
+        .set('event_2', 'order_other_event' as Id<'ticket_orders'>);
       const result = await service.startPrimaryCheckoutSession(
         'event_1',
         2,
@@ -78,6 +81,7 @@ describe('PaymentService', () => {
           quantity: 2,
           tier: 'regular',
           totalAmount: 2000,
+          seenOrderId: 'order_paid',
         }),
       );
       expect(convexClientMock.action).toHaveBeenCalledWith(
@@ -90,6 +94,23 @@ describe('PaymentService', () => {
         clientSecret: 'cs_secret_123',
       });
       expect(result.expiresAt).toEqual(expect.any(Number));
+    });
+
+    it('asks the buyer not to pay again while an earlier payment is pending', async () => {
+      convexClientMock.mutation.mockResolvedValueOnce({orderId: 'order_123'});
+      convexClientMock.action.mockRejectedValueOnce(
+        new ConvexError({code: 'PAYMENT_PENDING', message: 'raw server text'}),
+      );
+
+      await expect(
+        service.startPrimaryCheckoutSession(
+          'event_1',
+          1,
+          'regular',
+          1000,
+          'light',
+        ),
+      ).rejects.toThrow(/don.t pay again/);
     });
 
     it('maps SOLD_OUT to a user-friendly message', async () => {

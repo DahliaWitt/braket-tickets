@@ -56,17 +56,20 @@ export async function patchOrderState(
   });
 }
 
-export async function listOpenOrdersForOwnerAndEvent(
+/** Newest first. */
+export async function listOrdersForOwnerAndEvent(
   db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
+  state: Doc<'ticket_orders'>['state'],
 ): Promise<Array<Doc<'ticket_orders'>>> {
   if (owner.type === 'user') {
     return await db
       .query('ticket_orders')
       .withIndex('by_owner_user_event_state', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', 'open'),
+        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', state),
       )
+      .order('desc')
       .take(20);
   }
 
@@ -76,8 +79,9 @@ export async function listOpenOrdersForOwnerAndEvent(
       q
         .eq('guestSessionId', owner.guestSessionId)
         .eq('eventId', eventId)
-        .eq('state', 'open'),
+        .eq('state', state),
     )
+    .order('desc')
     .take(20);
 }
 
@@ -133,7 +137,12 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
   eventId: Id<'events'>,
   now: number,
 ): Promise<Array<Doc<'ticket_orders'>>> {
-  const orders = await listOpenOrdersForOwnerAndEvent(ctx.db, owner, eventId);
+  const orders = await listOrdersForOwnerAndEvent(
+    ctx.db,
+    owner,
+    eventId,
+    'open',
+  );
   const stillOpen: Array<Doc<'ticket_orders'>> = [];
   for (const order of orders) {
     if (order.expiresAt <= now) {

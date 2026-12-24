@@ -35,6 +35,9 @@ export const ORDER_RELEASE_GRACE_MS = 2 * 60 * 1000;
  */
 export const STRIPE_CHECKOUT_EXPIRY_BUFFER_MS = 90 * 1000;
 
+/** How long Stripe keeps retrying a live webhook we did not acknowledge. */
+export const STRIPE_WEBHOOK_RETRY_MS = 3 * 24 * 60 * 60 * 1000;
+
 /**
  * Default currency for orders and financial events.
  *

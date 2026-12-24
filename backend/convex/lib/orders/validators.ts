@@ -104,7 +104,8 @@ export const openOrderResultValidator = v.object({
 
 export const checkoutSessionResultValidator = v.object({
   orderId: v.id('ticket_orders'),
-  clientSecret: v.string(),
+  /** Null when the buyer has already paid for `orderId`: nothing to charge. */
+  clientSecret: v.union(v.string(), v.null()),
   stripeCheckoutSessionId: v.string(),
   expiresAt: v.number(),
   /**

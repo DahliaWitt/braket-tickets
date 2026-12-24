@@ -34,7 +34,7 @@ export const startTicketOrderCheckoutSession = internalAction({
   },
   returns: v.object({
     orderId: v.id('ticket_orders'),
-    clientSecret: v.string(),
+    clientSecret: v.union(v.string(), v.null()),
     stripeCheckoutSessionId: v.string(),
     expiresAt: v.number(),
     connectedAccountId: v.union(v.string(), v.null()),

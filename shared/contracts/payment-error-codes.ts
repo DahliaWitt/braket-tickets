@@ -19,6 +19,8 @@ export const PAYMENT_ERROR_CODES = [
   'EVENT_UNAVAILABLE',
   'LISTING_UNAVAILABLE',
   'INVALID_STATE',
+  /** Stripe has not settled an earlier payment yet, so no checkout is opened. */
+  'PAYMENT_PENDING',
   'PRICE_MISMATCH',
   /** The order total exceeds what one card charge can carry. */
   'ORDER_TOTAL_TOO_HIGH',

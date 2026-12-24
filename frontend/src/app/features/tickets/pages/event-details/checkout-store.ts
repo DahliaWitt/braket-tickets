@@ -141,9 +141,9 @@ export class CheckoutStore {
   private readonly auth = inject(AuthService);
   private readonly sources = signal<CheckoutSources | null>(null);
 
-  readonly paymentStatus = signal<'idle' | 'processing' | 'success' | 'error'>(
-    'idle',
-  );
+  readonly paymentStatus = signal<
+    'idle' | 'processing' | 'checking' | 'success' | 'error'
+  >('idle');
   readonly paymentErrorMessage = signal<string | null>(null);
   /**
    * Tickets the buyer asked for. Brought down to {@link maxTickets} when that

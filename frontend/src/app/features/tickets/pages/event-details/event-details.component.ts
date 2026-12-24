@@ -16,9 +16,12 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {NgOptimizedImage} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectQueries, skipToken} from 'convex-angular';
+import {injectQueries, injectQuery, skipToken} from 'convex-angular';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
-import {PaymentService} from '@/features/tickets/services/payment.service';
+import {
+  type CheckoutSessionResponse,
+  PaymentService,
+} from '@/features/tickets/services/payment.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {type Application} from '@/features/vetting/models/application.model';
 import {CommunitiesService} from '@/core/services/communities.service';
@@ -51,8 +54,11 @@ import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {ContactCommunityDialogComponent} from './contact-community-dialog.component';
 import {EventDetailsSidebarFocusService} from './event-details-sidebar-focus.service';
 import {EventTicketStatusComponent} from './event-ticket-status.component';
-import {awaitCheckoutSettlement} from './checkout-settlement';
-import {CheckoutStore} from './checkout-store';
+import {
+  awaitCheckoutSettlement,
+  type CheckoutSettlementState,
+} from './checkout-settlement';
+import {CheckoutStore, type SessionCreation} from './checkout-store';
 import {getContactDialogDescription} from './event-details-copy';
 import {EventDatePipe} from '@/utils/event-date.pipe';
 import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
@@ -382,6 +388,7 @@ export class EventDetailsComponent {
   );
   readonly paymentStatus = this.checkoutStore.paymentStatus;
   readonly paymentErrorMessage = this.checkoutStore.paymentErrorMessage;
+  readonly successNote = signal<string | null>(null);
   readonly ticketQuantity = this.checkoutStore.ticketQuantity;
   private readonly initializedEventId = signal<string | null>(null);
   readonly checkoutQuantity = this.checkoutStore.checkoutQuantity;
@@ -441,6 +448,26 @@ export class EventDetailsComponent {
       resaleTierIds: this.resaleTierIds,
       lockedTierIds: this.lockedTierIds,
     });
+
+    // Follows an order the page is still checking until it is paid or released.
+    injectQuery(
+      api.orders.core.getCheckoutStatus,
+      () => {
+        const orderId = this.activeOrderId();
+        if (this.paymentStatus() !== 'checking' || !orderId) return skipToken;
+        return {
+          orderId: orderId as Id<'ticket_orders'>,
+          sessionToken: this.checkoutSessionToken(),
+        };
+      },
+      {
+        onSuccess: ({orderId, state}) => {
+          if (orderId === this.activeOrderId()) {
+            this.showSettlement(orderId, state);
+          }
+        },
+      },
+    );
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({
       read: () => {
@@ -706,14 +733,7 @@ export class EventDetailsComponent {
           checkoutTheme,
           this.guestTermsAccepted(),
         );
-        if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
-          return null;
-        }
-        return {
-          clientSecret: result.clientSecret,
-          connectedAccountId: result.connectedAccountId,
-          orderId: result.orderId,
-        };
+        return this.activateCheckoutSession(creation, result);
       }
 
       const result = committed.isResale
@@ -731,72 +751,91 @@ export class EventDetailsComponent {
             checkoutTheme,
           );
 
-      if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
-        return null;
-      }
-      return {
-        clientSecret: result.clientSecret,
-        connectedAccountId: result.connectedAccountId,
-        orderId: result.orderId,
-      };
+      return this.activateCheckoutSession(creation, result);
     } finally {
       this.checkoutStore.endSessionCreation(creation);
     }
   };
+
+  private activateCheckoutSession(
+    creation: SessionCreation,
+    result: CheckoutSessionResponse,
+  ) {
+    if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
+      return null;
+    }
+    const {clientSecret, connectedAccountId, orderId} = result;
+    if (clientSecret === null) {
+      this.showPaid(
+        orderId,
+        "your payment already went through, so you weren't charged again. to buy more, close this and check out again",
+      );
+      return null;
+    }
+    return {clientSecret, connectedAccountId, orderId};
+  }
+
+  private showPaid(orderId: string, note: string | null): void {
+    this.paymentService.seenPaidOrderIds.set(
+      this.eventId(),
+      orderId as Id<'ticket_orders'>,
+    );
+    this.paymentService.triggerRefresh();
+    this.successNote.set(note);
+    this.paymentStatus.set('success');
+  }
+
   async onStripePaymentConfirmed() {
     const orderId = this.activeOrderId();
     const checkoutSessionId = this.activeCheckoutSessionId();
     if (!orderId || !checkoutSessionId) return;
 
     const targetEventId = this.eventId();
-    const sessionToken =
-      this.checkoutStore.activeSessionGuestToken() ??
-      (this.auth.user() ? undefined : (this.guestSessionToken() ?? undefined));
-
     this.paymentStatus.set('processing');
 
+    let state: CheckoutSettlementState;
     try {
-      const finalState = await awaitCheckoutSettlement({
+      state = await awaitCheckoutSettlement({
         paymentService: this.paymentService,
         orderId,
         checkoutSessionId,
-        sessionToken,
+        sessionToken: this.checkoutSessionToken(),
       });
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      if (finalState === 'completed') {
-        this.paymentService.triggerRefresh();
-        this.paymentStatus.set('success');
-        return;
-      }
+    } catch {
+      // Without our server's answer the page can't say whether it was paid.
+      state = 'open';
+    }
+    if (this.eventId() !== targetEventId || this.activeOrderId() !== orderId) {
+      return;
+    }
+    this.showSettlement(orderId, state);
+  }
 
-      if (finalState === 'released') {
-        this.paymentStatus.set('error');
-        this.paymentErrorMessage.set(
-          'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
-        );
-        return;
-      }
-
+  /**
+   * Stripe's form also completes while a payment is still running, so only the
+   * order can say it was paid. An open order shows as `checking`, and the page
+   * follows it from there.
+   */
+  private showSettlement(orderId: string, state: CheckoutSettlementState) {
+    if (state === 'completed') {
+      this.showPaid(orderId, null);
+    } else if (state === 'released') {
       this.paymentStatus.set('error');
       this.paymentErrorMessage.set(
-        'Your payment is still being confirmed. Please refresh your tickets shortly.',
+        'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
       );
-    } catch (error: unknown) {
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
+    } else {
+      this.paymentStatus.set('checking');
     }
   }
+
+  private checkoutSessionToken(): string | undefined {
+    return (
+      this.checkoutStore.activeSessionGuestToken() ??
+      (this.auth.user() ? undefined : (this.guestSessionToken() ?? undefined))
+    );
+  }
+
   retryPayment() {
     this.checkoutStore.retryPayment();
   }
@@ -847,6 +886,7 @@ export class EventDetailsComponent {
         // Closing checkout mid-claim drops the claim: its outcome must not
         // replace a checkout opened since.
         if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
+        this.successNote.set(null);
         this.paymentStatus.set('success');
       } catch (error: unknown) {
         if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;

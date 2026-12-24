@@ -49,6 +49,8 @@ When investigating a ticketing incident, check these in order:
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing
 - `ticket_orders.state = completed` means tickets were issued or resale completed
 - `ticket_orders.state = released` means the hold is gone and the order no longer blocks inventory
+- The event page says a payment went through only once the order is `completed`, which needs `payment_status: paid` from Stripe. A session with status `complete` can still have [`payment_status: unpaid`](https://docs.stripe.com/api/checkout/sessions/object). Until the order is `completed` or `released`, the page says "we're still checking your payment" and follows it.
+- Before it opens a checkout, the server settles or closes the buyer's earlier ones for the event. It returns a paid order the page hasn't shown yet instead of opening a new one. While Stripe can't confirm an earlier payment, it opens nothing and returns `PAYMENT_PENDING`. See [payment edge cases](../payment-edge-cases.md#3-double-click-or-concurrent-checkout-starts).
 - For primary orders, `event_inventory.heldCount` should equal the sum of open primary `ticket_orders.quantity` for the event, and when `event_inventory.tierCounts` is present each tier's `heldCount` should equal that tier's open primary `ticket_orders.quantity`
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
 
@@ -139,7 +141,7 @@ The check is read-only. `drift` is `storedHeldCount - openPrimaryHeldCount`. Eve
 pnpm convex run --prod orders:syncCheckoutSession '{"checkoutSessionId":"<checkout_session_id>"}'
 ```
 
-- If the order was already released because it expired:
+- If the order was already released because it expired or the buyer replaced it:
   - if capacity/listing is still valid, the sync path should complete it
   - otherwise the system should append `late_payment_after_release` and auto-refund
 - If the order is `completed` but tickets are missing, escalate immediately; that should not happen under the transactional completion path

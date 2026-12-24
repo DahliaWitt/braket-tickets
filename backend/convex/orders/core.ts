@@ -46,6 +46,7 @@ import {
   recordFinancialEventHandler,
   applyExternalRefundHandler,
   clearCheckoutSessionHandler,
+  listReplacedCheckoutSessionsHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -62,6 +63,7 @@ export const open = mutation({
     quantity: v.number(),
     tier: ticketTierIdValidator,
     totalAmount: v.number(),
+    seenOrderId: v.optional(v.id('ticket_orders')),
   },
   returns: openOrderResultValidator,
   handler: openHandler,
@@ -75,6 +77,7 @@ export const openForGuest = mutation({
     tier: ticketTierIdValidator,
     totalAmount: v.number(),
     termsAccepted: v.boolean(),
+    seenOrderId: v.optional(v.id('ticket_orders')),
   },
   returns: openOrderResultValidator,
   handler: openForGuestHandler,
@@ -85,6 +88,7 @@ export const openResale = mutation({
     eventId: v.id('events'),
     tier: ticketTierIdValidator,
     totalAmount: v.number(),
+    seenOrderId: v.optional(v.id('ticket_orders')),
   },
   returns: openOrderResultValidator,
   handler: openResaleHandler,
@@ -215,6 +219,17 @@ export const assertGuestCheckoutAccess = internalQuery({
   },
   returns: v.null(),
   handler: assertGuestCheckoutAccessHandler,
+});
+
+export const listReplacedCheckoutSessions = internalQuery({
+  args: {orderId: v.id('ticket_orders'), now: v.number()},
+  returns: v.array(
+    v.object({
+      stripeCheckoutSessionId: v.string(),
+      connectedAccountId: v.optional(v.string()),
+    }),
+  ),
+  handler: listReplacedCheckoutSessionsHandler,
 });
 
 export const bindCheckoutSession = internalMutation({

@@ -44,6 +44,7 @@ import {
 import {
   type OrderOwnerKey,
   cleanupExpiredOpenOrdersForOwnerAndEvent,
+  listOrdersForOwnerAndEvent,
   releaseOpenOrder,
 } from './release';
 import {assertOrderTrustMetadata} from './trust';
@@ -118,6 +119,35 @@ function isEquivalentOpenOrder(
     order.amountCents === args.amountCents &&
     order.resaleListingId === args.resaleListingId
   );
+}
+
+/**
+ * The buyer's latest paid order for this event, if it completed within the hold
+ * window, still has an active ticket, and isn't `seenOrderId`.
+ */
+async function findUnseenPaidOrder(
+  db: MutationCtx['db'],
+  owner: OrderOwnerKey,
+  args: {eventId: Id<'events'>; seenOrderId?: Id<'ticket_orders'>},
+  now: number,
+): Promise<Doc<'ticket_orders'> | null> {
+  const completed = await listOrdersForOwnerAndEvent(
+    db,
+    owner,
+    args.eventId,
+    'completed',
+  );
+  const latest = completed.find((order) => order.amountCents > 0);
+  if (!latest?.completedAt || latest._id === args.seenOrderId) return null;
+  if (latest.completedAt <= now - ORDER_HOLD_EXPIRATION_MS) return null;
+  // A refund or resale takes the tickets but leaves the order completed.
+  const tickets = await db
+    .query('tickets')
+    .withIndex('by_order', (q) => q.eq('orderId', latest._id))
+    .take(200);
+  return tickets.some((ticket) => isActiveTicketStatus(ticket.status))
+    ? latest
+    : null;
 }
 
 async function countActiveGuestTicketsForSession(
@@ -445,12 +475,18 @@ export async function openPrimaryOrderState(
      * ticket. Omitted for paid checkout opens.
      */
     idempotencyKey?: string;
+    /** The last paid order the buyer's page confirmed to them. */
+    seenOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   assertPositiveInteger(args.quantity, 'Quantity');
 
   const now = args.now ?? Date.now();
   const owner = getOwnerKey(args.identity);
+  if (args.amountCents > 0) {
+    const paidOrder = await findUnseenPaidOrder(ctx.db, owner, args, now);
+    if (paidOrder) return paidOrder;
+  }
   const existingOrders = await cleanupExpiredOpenOrdersForOwnerAndEvent(
     ctx,
     owner,
@@ -617,6 +653,7 @@ export async function openResaleOrderState(
     tier: TicketTierId;
     amountCents: number;
     now?: number;
+    seenOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   if (args.identity.type !== 'user') {
@@ -628,6 +665,8 @@ export async function openResaleOrderState(
 
   const now = args.now ?? Date.now();
   const owner = getOwnerKey(args.identity);
+  const paidOrder = await findUnseenPaidOrder(ctx.db, owner, args, now);
+  if (paidOrder) return paidOrder;
   const existingOrders = await cleanupExpiredOpenOrdersForOwnerAndEvent(
     ctx,
     owner,

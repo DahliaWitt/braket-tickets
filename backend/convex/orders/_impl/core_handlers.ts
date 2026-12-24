@@ -33,7 +33,12 @@ import {
   openResaleOrderState,
 } from '../../lib/orders/open';
 import {getPrimaryHeldInventoryReconciliation} from '../../lib/orders/inventory_reconciliation';
-import {releaseOpenOrder, releaseOrderState} from '../../lib/orders/release';
+import {
+  listOrdersForOwnerAndEvent,
+  releaseOpenOrder,
+  releaseOrderState,
+  type OrderOwnerKey,
+} from '../../lib/orders/release';
 import {
   assertValidListingTransition,
   buildCancellationPatch,
@@ -59,7 +64,10 @@ import {
 import {takeFromQuery} from '../../lib/query_scan';
 import {emailReplyTo} from '../../lib/resend_component';
 import {refundConfirmationTemplate} from '../../email/templates';
-import {ORDER_RELEASE_GRACE_MS} from '../../lib/constants';
+import {
+  ORDER_RELEASE_GRACE_MS,
+  STRIPE_WEBHOOK_RETRY_MS,
+} from '../../lib/constants';
 import {LEGAL_TERMS_VERSION} from '@shared/constants';
 
 type CheckoutFailureStage =
@@ -70,6 +78,7 @@ type OpenArgs = {
   quantity: number;
   tier: TicketTierId;
   totalAmount: number;
+  seenOrderId?: Id<'ticket_orders'>;
 };
 
 type OpenForGuestArgs = OpenArgs & {
@@ -77,7 +86,7 @@ type OpenForGuestArgs = OpenArgs & {
   termsAccepted: boolean;
 };
 type OpenResaleArgs = Omit<OpenArgs, 'quantity'>;
-type ClaimFreeTicketArgs = Omit<OpenArgs, 'totalAmount'> & {
+type ClaimFreeTicketArgs = Omit<OpenArgs, 'totalAmount' | 'seenOrderId'> & {
   // Optional for rollout backward-compat: old website clients loaded before
   // this deploy call without the key. Absent behaves as a fresh claim.
   idempotencyKey?: string;
@@ -189,7 +198,7 @@ type GetHeldInventoryReconciliationArgs = {eventId: Id<'events'>};
 
 type CheckoutSessionResult = {
   orderId: Id<'ticket_orders'>;
-  clientSecret: string;
+  clientSecret: string | null;
   stripeCheckoutSessionId: string;
   expiresAt: number;
   connectedAccountId: string | null;
@@ -398,6 +407,7 @@ export async function openHandler(ctx: MutationCtx, args: OpenArgs) {
     quantity: args.quantity,
     tier: args.tier,
     amountCents: args.totalAmount,
+    seenOrderId: args.seenOrderId,
   });
 
   return toOpenOrderResult(order);
@@ -426,6 +436,7 @@ export async function openForGuestHandler(
     quantity: args.quantity,
     tier: args.tier,
     amountCents: args.totalAmount,
+    seenOrderId: args.seenOrderId,
     ...termsEvidence,
   });
 
@@ -452,6 +463,7 @@ export async function openResaleHandler(
     eventId: args.eventId,
     tier: args.tier,
     amountCents: args.totalAmount,
+    seenOrderId: args.seenOrderId,
   });
 
   return toOpenOrderResult(order);
@@ -703,6 +715,11 @@ export async function bindCheckoutSessionHandler(
       'Order is already bound to a different Checkout Session',
     );
   }
+  // Replaced while Stripe was creating the session. Nobody has its secret yet,
+  // so refusing it here keeps it from ever being paid.
+  if (order.state !== 'open' && !order.stripeCheckoutSessionId) {
+    throwOrderError('ORDER_NOT_OPEN', 'This reservation is no longer open');
+  }
 
   const resolvedExpiresAt =
     args.expiresAt !== undefined && args.expiresAt > order.expiresAt
@@ -775,6 +792,80 @@ export async function releaseForPaymentFailureHandler(
   return null;
 }
 
+function getOrderOwnerKey(order: Doc<'ticket_orders'>): OrderOwnerKey | null {
+  if (order.userId) return {type: 'user', userId: order.userId};
+  return order.guestSessionId
+    ? {type: 'guest', guestSessionId: order.guestSessionId}
+    : null;
+}
+
+/**
+ * Checkout Sessions of this buyer's earlier orders for the same event. Stripe
+ * can still take a payment for them, or have taken one we have not heard of.
+ */
+export async function listReplacedCheckoutSessionsHandler(
+  ctx: QueryCtx,
+  args: {orderId: Id<'ticket_orders'>; now: number},
+) {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  const owner = order && getOrderOwnerKey(order);
+  if (!owner) return [];
+  const released = await listOrdersForOwnerAndEvent(
+    ctx.db,
+    owner,
+    order.eventId,
+    'released',
+  );
+  return released.flatMap((earlier) =>
+    earlier.stripeCheckoutSessionId &&
+    earlier.releaseReason !== 'late_invalid' &&
+    (earlier.releasedAt ?? 0) > args.now - STRIPE_WEBHOOK_RETRY_MS
+      ? [
+          {
+            stripeCheckoutSessionId: earlier.stripeCheckoutSessionId,
+            connectedAccountId: earlier.connectedAccountId,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * A payment for a released order beats the unpaid order that replaced it. If
+ * the replacement is paid too, throwing sends this payment to the refund path.
+ */
+async function releaseUnpaidReplacement(
+  ctx: MutationCtx,
+  order: Doc<'ticket_orders'>,
+): Promise<void> {
+  const owner = getOrderOwnerKey(order);
+  if (!owner) return;
+  const completed = await listOrdersForOwnerAndEvent(
+    ctx.db,
+    owner,
+    order.eventId,
+    'completed',
+  );
+  const releasedAt = order.releasedAt ?? 0;
+  if (
+    completed.some(
+      ({amountCents, completedAt}) =>
+        amountCents > 0 && (completedAt ?? 0) >= releasedAt,
+    )
+  ) {
+    throwOrderError('INVALID_STATE', 'The replacement order is already paid');
+  }
+  const replacements = await listOrdersForOwnerAndEvent(
+    ctx.db,
+    owner,
+    order.eventId,
+    'open',
+  );
+  for (const replacement of replacements) {
+    await releaseOpenOrder(ctx.db, replacement, 'superseded', Date.now());
+  }
+}
+
 export async function completeReleasedOrderHandler(
   ctx: MutationCtx,
   args: PrepareStripeOrderSettlementArgs,
@@ -782,6 +873,10 @@ export async function completeReleasedOrderHandler(
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) {
     throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  if (order.state === 'released') {
+    await releaseUnpaidReplacement(ctx, order);
   }
 
   const completion = {

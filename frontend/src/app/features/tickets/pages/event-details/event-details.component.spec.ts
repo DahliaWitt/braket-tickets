@@ -80,6 +80,7 @@ interface AvailabilityForEventDetails {
 }
 
 interface MockPaymentServiceForEventDetails {
+  seenPaidOrderIds: Map<string, string>;
   startPrimaryCheckoutSession: Mock<
     (
       eventId: string,
@@ -90,7 +91,7 @@ interface MockPaymentServiceForEventDetails {
     ) => Promise<{
       orderId: string;
       stripeCheckoutSessionId: string;
-      clientSecret: string;
+      clientSecret: string | null;
       connectedAccountId: string | null;
     }>
   >;
@@ -317,6 +318,7 @@ describe('EventDetailsComponent', () => {
     mockConvexClient.client.onUpdate = onUpdate;
 
     mockPaymentService = {
+      seenPaidOrderIds: new Map(),
       startPrimaryCheckoutSession: vi.fn().mockResolvedValue({
         orderId: 'order_123',
         stripeCheckoutSessionId: 'cs_123',
@@ -2176,6 +2178,101 @@ describe('EventDetailsComponent', () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  describe('a payment our server has not confirmed', () => {
+    let pushOrderState: (state: 'open' | 'completed' | 'released') => void;
+    let followedArgs: unknown;
+
+    async function payAndStayUnconfirmed(): Promise<CheckoutSidebarHarness> {
+      type OnUpdate = (
+        ref: unknown,
+        args: Record<string, unknown>,
+        onData: (data: unknown) => void,
+      ) => () => void;
+      const answerOtherQueries =
+        mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
+      mockConvexClient.onUpdate.mockImplementation(((ref, args, onData) => {
+        if (!('orderId' in args)) return answerOtherQueries(ref, args, onData);
+        followedArgs = args;
+        pushOrderState = (state) => onData({orderId: args['orderId'], state});
+        return () => void 0;
+      }) satisfies OnUpdate);
+      mockPaymentService.syncCheckoutSession.mockRejectedValueOnce(
+        new Error('Connection lost while action was in flight'),
+      );
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      component.activeOrderId.set('order_123');
+      component.activeCheckoutSessionId.set('cs_123');
+      component.checkoutStore.activeSessionGuestToken.set('guest_session_123');
+
+      await component.onStripePaymentConfirmed();
+      await fixture.whenStable();
+      return TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+    }
+
+    async function expectStillChecking(checkout: CheckoutSidebarHarness) {
+      const text = await checkout.getHostText();
+      expect(text).toContain("please don't pay again");
+      expect(text).not.toContain('payment went through');
+      expect(await checkout.isRetryVisible()).toBe(false);
+    }
+
+    it('is not called paid until the order is, and offers no second try', async () => {
+      const checkout = await payAndStayUnconfirmed();
+      await expectStillChecking(checkout);
+      expect(followedArgs).toEqual({
+        orderId: 'order_123',
+        sessionToken: 'guest_session_123',
+      });
+
+      pushOrderState('open');
+      await fixture.whenStable();
+      await expectStillChecking(checkout);
+
+      pushOrderState('completed');
+      await fixture.whenStable();
+      expect(await checkout.getHostText()).toContain('payment went through');
+    });
+
+    it('promises no tickets once the order is released', async () => {
+      const checkout = await payAndStayUnconfirmed();
+
+      pushOrderState('released');
+      await fixture.whenStable();
+
+      const text = await checkout.getHostText();
+      expect(text).toContain('Stripe will refund it automatically');
+      expect(text).not.toMatch(/payment went through|tickets are ready/);
+    });
+
+    it('does not reach a checkout the buyer has closed', async () => {
+      await payAndStayUnconfirmed();
+
+      component.closePaymentSidebar();
+      pushOrderState('completed');
+
+      expect(component.paymentStatus()).toBe('idle');
+    });
+  });
+
+  it('shows the payment that already went through instead of a new checkout', async () => {
+    await fixture.whenStable();
+    mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+      orderId: 'order_paid',
+      stripeCheckoutSessionId: 'cs_paid',
+      clientSecret: null,
+      connectedAccountId: null,
+    });
+
+    expect(await component.createCheckoutSession()).toBeNull();
+
+    expect(component.paymentStatus()).toBe('success');
+    expect(component.successNote()).toContain("weren't charged again");
   });
 
   describe('guest checkout fork', () => {

@@ -484,7 +484,9 @@
         </div>
       }
       <!-- end @else (isGuest() && !guestEmail()) -->
-    } @else if (paymentStatus() === 'processing') {
+    } @else if (
+      paymentStatus() === 'processing' || paymentStatus() === 'checking'
+    ) {
       <div class="flex h-full flex-col items-center justify-center space-y-6">
         <div class="relative" role="status" aria-label="Processing payment">
           <div class="h-16 w-16 rounded-full border-2 border-border"></div>
@@ -495,10 +497,18 @@
         <p
           class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
         >
-          processing your payment...<br />
+          {{
+            paymentStatus() === 'checking'
+              ? "we're still checking your payment"
+              : 'processing your payment...'
+          }}<br />
           <span
             class="mt-2 block text-2xs text-muted-foreground normal-case opacity-70"
-            >Please do not refresh the page</span
+            >{{
+              paymentStatus() === 'checking'
+                ? "please don't pay again. this page will update by itself"
+                : 'Please do not refresh the page'
+            }}</span
           >
         </p>
       </div>
@@ -522,16 +532,18 @@
             <p
               class="mx-auto max-w-[250px] font-sans text-sm text-muted-foreground"
             >
-              check your email for your tickets
+              {{ successNote() }}
+              <span class="block">check your email for your tickets</span>
             </p>
           } @else {
             <p
               class="mx-auto max-w-[250px] font-sans text-sm text-muted-foreground"
             >
               {{
-                totalAmount() === 0
-                  ? 'your tickets are ready'
-                  : 'payment went through. your tickets are ready'
+                successNote() ??
+                  (totalAmount() === 0
+                    ? 'your tickets are ready'
+                    : 'payment went through. your tickets are ready')
               }}
             </p>
           }

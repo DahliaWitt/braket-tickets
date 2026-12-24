@@ -2,6 +2,7 @@ import {convexTest} from '../setup.testing';
 import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import {getFunctionName} from 'convex/server';
 import type {Value} from 'convex/values';
+import type Stripe from 'stripe';
 import {mock} from 'vitest-mock-extended';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -678,6 +679,26 @@ describe('Stripe checkout creation and recovery', () => {
     }
   });
 
+  it('keeps the order open when Stripe completed the session but not the payment', async () => {
+    const t = convexTest();
+    const sessionToken = 'sync-guest-still-paying';
+    const {orderId} = await openGuestOrderForCheckout(t, sessionToken);
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_still_paying',
+      metadata: {orderId},
+      status: 'complete',
+      payment_status: 'unpaid',
+      payment_intent: {id: 'pi_still_paying', latest_charge: null},
+    });
+
+    const status = await t.action(api.orders.core.syncCheckoutSession, {
+      checkoutSessionId: 'cs_still_paying',
+      sessionToken,
+    });
+
+    expect(status.state).toBe('open');
+  });
+
   it('rejects checkout sync binding when the guest token rotates during Stripe retrieval', async () => {
     const t = convexTest();
     const oldToken = 'sync-guest-before-rotation';
@@ -777,6 +798,401 @@ describe('Stripe checkout creation and recovery', () => {
       }),
     ).resolves.toMatchObject({
       clientSecret: `${checkoutSessionId}_secret_mock`,
+    });
+  });
+
+  it('settles a paid checkout the webhook has not reported yet instead of opening another', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Buyer', 'paid-unsettled@example.com');
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+    const purchase = {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    };
+    const {orderId} = await asUser.mutation(api.orders.core.open, purchase);
+    await asUser.action(api.orders.core.startCheckout, {orderId});
+    checkoutSessionsRetrieveMock.mockResolvedValue({
+      id: 'cs_test_checkout_123',
+      client_reference_id: orderId,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: {id: 'pi_unsettled', latest_charge: 'ch_unsettled'},
+    });
+    chargesRetrieveMock.mockResolvedValue({balance_transaction: null});
+
+    const retry = await asUser.mutation(api.orders.core.open, purchase);
+    const checkout = await asUser.action(api.orders.core.startCheckout, {
+      orderId: retry.orderId,
+    });
+
+    expect(checkout).toMatchObject({orderId, clientSecret: null});
+    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('completed');
+  });
+
+  it('keeps the payment for a replaced order instead of charging for its replacement', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Buyer', 'paid-replaced@example.com');
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+    const open = (quantity: number) =>
+      asUser.mutation(api.orders.core.open, {
+        eventId,
+        quantity,
+        tier: 'regular',
+        totalAmount: 2500 * quantity,
+      });
+    const {orderId} = await open(2);
+    await asUser.action(api.orders.core.startCheckout, {orderId});
+    checkoutSessionsRetrieveMock.mockResolvedValue({
+      id: 'cs_test_checkout_123',
+      client_reference_id: orderId,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: {id: 'pi_replaced', latest_charge: 'ch_replaced'},
+    });
+    chargesRetrieveMock.mockResolvedValue({balance_transaction: null});
+
+    const replacement = await open(1);
+    const checkout = await asUser.action(api.orders.core.startCheckout, {
+      orderId: replacement.orderId,
+    });
+
+    expect(checkout).toMatchObject({orderId, clientSecret: null});
+    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+    const after = await t.run(async (ctx) => ({
+      paid: await ctx.db.get('ticket_orders', orderId),
+      replacement: await ctx.db.get('ticket_orders', replacement.orderId),
+      inventory: await ctx.db
+        .query('event_inventory')
+        .filter((q) => q.eq(q.field('eventId'), eventId))
+        .unique(),
+    }));
+    expect(after.paid?.state).toBe('completed');
+    expect(after.replacement?.state).toBe('released');
+    expect(after.inventory).toMatchObject({heldCount: 0, soldCount: 2});
+  });
+
+  it('never leaves two checkouts of one buyer payable', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Buyer', 'checkout-buyer@example.com');
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+    const open = (quantity: number) =>
+      asUser.mutation(api.orders.core.open, {
+        eventId,
+        quantity,
+        tier: 'regular',
+        totalAmount: 2500 * quantity,
+      });
+    const first = await open(1);
+    await asUser.action(api.orders.core.startCheckout, {
+      orderId: first.orderId,
+    });
+
+    const second = await open(2);
+    checkoutSessionsRetrieveMock.mockResolvedValue({
+      id: 'cs_test_checkout_123',
+      status: 'open',
+      payment_status: 'unpaid',
+    });
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_test_checkout_123',
+      status: 'complete',
+      payment_status: 'unpaid',
+    });
+    await expect(
+      asUser.action(api.orders.core.startCheckout, {
+        orderId: second.orderId,
+      }),
+    ).rejects.toThrow('still checking your earlier payment');
+    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+
+    // This order is released while Stripe is creating its session.
+    checkoutSessionsExpireMock.mockResolvedValue({status: 'expired'});
+    checkoutSessionsCreateMock.mockImplementationOnce(async () => {
+      await t.mutation(internal.orders.core.expire, {
+        orderId: second.orderId,
+        force: true,
+      });
+      return {id: 'cs_late', client_secret: 'cs_late_secret', status: 'open'};
+    });
+    await expect(
+      asUser.action(api.orders.core.startCheckout, {
+        orderId: second.orderId,
+      }),
+    ).rejects.toThrow('This reservation is no longer open');
+    expect(checkoutSessionsExpireMock).toHaveBeenLastCalledWith(
+      'cs_test_checkout_123',
+      {},
+      undefined,
+    );
+  });
+
+  describe('earlier checkouts on an organizer account', () => {
+    const ACCOUNT = 'acct_earlier_checkouts';
+    type FakeSession = Pick<
+      Stripe.Checkout.Session,
+      'id' | 'status' | 'payment_status' | 'metadata' | 'client_secret'
+    >;
+    let sessions: Map<string, FakeSession>;
+
+    function stripeError(statusCode: number, message: string, code?: string) {
+      return Object.assign(new Error(message), {
+        type: 'StripeInvalidRequestError',
+        rawType: 'invalid_request_error',
+        statusCode,
+        code,
+      });
+    }
+
+    function findSession(id: string, options?: Stripe.RequestOptions) {
+      const session = sessions.get(id);
+      if (!session || options?.stripeAccount !== ACCOUNT) {
+        throw stripeError(
+          404,
+          `No such checkout.session: ${id}`,
+          'resource_missing',
+        );
+      }
+      return session;
+    }
+
+    // Statuses and error bodies match recorded Stripe sandbox responses.
+    beforeEach(() => {
+      sessions = new Map();
+      checkoutSessionsCreateMock.mockImplementation(
+        async (params: Stripe.Checkout.SessionCreateParams) => {
+          const id = `cs_${sessions.size + 1}`;
+          const session = {
+            id,
+            status: 'open',
+            payment_status: 'unpaid',
+            metadata: params.metadata as Stripe.Metadata,
+            branding_settings: params.branding_settings,
+            payment_intent: {id: `pi_${id}`, latest_charge: `ch_${id}`},
+            client_secret: `${id}_secret`,
+          } as const;
+          sessions.set(id, session);
+          return session;
+        },
+      );
+      checkoutSessionsRetrieveMock.mockImplementation(
+        async (id: string, _params: unknown, options?: Stripe.RequestOptions) =>
+          findSession(id, options),
+      );
+      checkoutSessionsExpireMock.mockImplementation(
+        async (
+          id: string,
+          _params: unknown,
+          options?: Stripe.RequestOptions,
+        ) => {
+          const session = findSession(id, options);
+          if (session.status !== 'open') {
+            throw stripeError(
+              400,
+              `Only Checkout Sessions with a status in ["open"] can be expired. This Checkout Session has a status of \`${session.status}\`.`,
+            );
+          }
+          session.status = 'expired';
+          return session;
+        },
+      );
+      chargesRetrieveMock.mockResolvedValue({balance_transaction: null});
+    });
+
+    async function createBuyer(buyer: 'user' | 'guest') {
+      const t = convexTest();
+      const organizerId = await t.mutation(
+        api.testing.communities.seedOrganizer,
+        {
+          name: 'Connected Organizer',
+          isPlatformOrganizer: false,
+          stripeConnectedAccountId: ACCOUNT,
+          stripeOnboardingStatus: 'complete',
+          stripeChargesEnabled: true,
+          stripePayoutsEnabled: true,
+        },
+      );
+      const eventId = await t.mutation(api.testing.events.seedEvent, {
+        title: 'Connected Event',
+        price: 2500,
+        totalTickets: 10,
+        date: '2030-12-15',
+        visibility: 'public',
+        organizerId,
+      });
+      const purchase = (quantity: number) => ({
+        eventId,
+        quantity,
+        tier: 'regular',
+        totalAmount: 2500 * quantity,
+      });
+      const getOrder = (orderId: Id<'ticket_orders'>) =>
+        t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+      type StartArgs = {
+        orderId: Id<'ticket_orders'>;
+        checkoutTheme?: 'light' | 'dark';
+      };
+
+      if (buyer === 'guest') {
+        const sessionToken = 'earlier-checkouts-guest';
+        await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+          email: 'earlier-guest@example.com',
+          sessionToken,
+        });
+        return {
+          t,
+          getOrder,
+          open: (quantity: number) =>
+            t.mutation(api.orders.core.openForGuest, {
+              ...purchase(quantity),
+              sessionToken,
+              termsAccepted: true,
+            }),
+          start: (args: StartArgs) =>
+            t.action(api.orders.core.startCheckout, {...args, sessionToken}),
+        };
+      }
+      const userId = await createUser(t, 'Buyer', 'earlier-user@example.com');
+      const asUser = t.withIdentity({subject: userId});
+      return {
+        t,
+        getOrder,
+        open: (quantity: number) =>
+          asUser.mutation(api.orders.core.open, purchase(quantity)),
+        start: (args: StartArgs) =>
+          asUser.action(api.orders.core.startCheckout, args),
+      };
+    }
+
+    it.each(['user', 'guest'] as const)(
+      'closes all of them before a %s gets a new one',
+      async (buyer) => {
+        const {t, open, start} = await createBuyer(buyer);
+        for (const [quantity, id] of [
+          [1, 'cs_earlier_a'],
+          [2, 'cs_earlier_b'],
+        ] as const) {
+          const {orderId} = await open(quantity);
+          sessions.set(id, {
+            id,
+            status: 'open',
+            payment_status: 'unpaid',
+            metadata: {orderId},
+            client_secret: `${id}_secret`,
+          });
+          await t.mutation(internal.orders.core.bindCheckoutSession, {
+            orderId,
+            stripeCheckoutSessionId: id,
+          });
+        }
+
+        // A minute later, so the rate limit allows a third order.
+        vi.useFakeTimers({toFake: ['Date'], now: Date.now() + 60_000});
+        const {orderId} = await open(3).finally(() => vi.useRealTimers());
+        const checkout = await start({orderId});
+
+        expect(
+          [...sessions.values()].map(({id, status}) => [id, status]),
+        ).toEqual([
+          ['cs_earlier_a', 'expired'],
+          ['cs_earlier_b', 'expired'],
+          [checkout.stripeCheckoutSessionId, 'open'],
+        ]);
+      },
+    );
+
+    describe.each([
+      {checkout: 'replaced', buyer: 'user'},
+      {checkout: 'replaced', buyer: 'guest'},
+      {checkout: 'restarted', buyer: 'guest'},
+    ] as const)(
+      'a $checkout $buyer checkout that Stripe refuses to expire',
+      ({checkout, buyer}) => {
+        async function startAgain(
+          becomes: Pick<FakeSession, 'status' | 'payment_status'>,
+        ) {
+          const {getOrder, open, start} = await createBuyer(buyer);
+          const {orderId} = await open(1);
+          const {stripeCheckoutSessionId} = await start({orderId});
+          const nextOrderId =
+            checkout === 'restarted' ? orderId : (await open(2)).orderId;
+          // Its state is no longer the one we read.
+          const expire = checkoutSessionsExpireMock.getMockImplementation();
+          checkoutSessionsExpireMock.mockImplementationOnce(
+            async (id: string, ...rest: unknown[]) => {
+              Object.assign(sessions.get(id) ?? {}, becomes);
+              return expire?.(id, ...rest) as unknown;
+            },
+          );
+          return {
+            orderId,
+            nextOrderId,
+            stripeCheckoutSessionId,
+            getOrder,
+            result: start({orderId: nextOrderId, checkoutTheme: 'dark'}),
+          };
+        }
+
+        it('keeps the order if it was paid', async () => {
+          const {orderId, result, getOrder} = await startAgain({
+            status: 'complete',
+            payment_status: 'paid',
+          });
+
+          expect(await result).toMatchObject({orderId, clientSecret: null});
+          expect((await getOrder(orderId))?.state).toBe('completed');
+          expect(sessions.size).toBe(1);
+        });
+
+        it('opens a new session if it had expired', async () => {
+          const {nextOrderId, stripeCheckoutSessionId, result} =
+            await startAgain({status: 'expired', payment_status: 'unpaid'});
+
+          const next = await result;
+          expect(next.orderId).toBe(nextOrderId);
+          expect(next.clientSecret).toBeTruthy();
+          expect(next.stripeCheckoutSessionId).not.toBe(
+            stripeCheckoutSessionId,
+          );
+        });
+
+        it('reports a pending payment if it is complete but unpaid', async () => {
+          const {result} = await startAgain({
+            status: 'complete',
+            payment_status: 'unpaid',
+          });
+
+          await expect(result).rejects.toMatchObject({
+            data: {code: 'PAYMENT_PENDING'},
+          });
+          expect(sessions.size).toBe(1);
+        });
+      },
+    );
+
+    it('opens nothing while Stripe cannot say what state one is in', async () => {
+      const {open, start} = await createBuyer('user');
+      await start({orderId: (await open(1)).orderId});
+      const {orderId} = await open(2);
+      const unreadable = stripeError(403, 'The account cannot be read');
+
+      checkoutSessionsRetrieveMock.mockRejectedValueOnce(unreadable);
+      await expect(start({orderId})).rejects.toThrow();
+
+      checkoutSessionsExpireMock.mockRejectedValueOnce(unreadable);
+      checkoutSessionsRetrieveMock
+        .mockImplementationOnce(async (id: string) => sessions.get(id))
+        .mockRejectedValueOnce(unreadable);
+      await expect(start({orderId})).rejects.toMatchObject({
+        data: {code: 'PAYMENT_PENDING'},
+      });
+      expect(sessions.size).toBe(1);
     });
   });
 

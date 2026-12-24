@@ -53,6 +53,19 @@ async function enqueueTicketEmailForOrder(
  */
 export type ReleasedOrderCompletion = 'caller-rolls-back-on-throw';
 
+/**
+ * A payment can land after its order expired or was replaced by another choice.
+ * Any other released order has already been refunded or abandoned, so
+ * redelivering its payment must not issue a ticket.
+ */
+function canCompleteAfterRelease(
+  order: Pick<Doc<'ticket_orders'>, 'releaseReason'>,
+): boolean {
+  return (
+    order.releaseReason === 'expired' || order.releaseReason === 'superseded'
+  );
+}
+
 type CompleteOrderArgs = {
   orderId: Id<'ticket_orders'>;
   stripePaymentIntentId?: string;
@@ -114,9 +127,9 @@ export async function completePrimaryOrderState(
         sold: order.quantity,
       }),
     });
-  } else if (order.releaseReason === 'expired') {
+  } else if (canCompleteAfterRelease(order)) {
     assertEventStillFulfillable(event);
-    // An expired hold no longer protects its tier from removal. If the
+    // A released hold no longer protects its tier from removal. If the
     // organizer removed it since, refund instead of issuing tickets for a
     // tier the event does not have.
     if (!findEventTicketTier(event, order.tier)) {
@@ -268,15 +281,12 @@ export async function completeResaleOrderState(
     throwOrderError('LISTING_UNAVAILABLE', 'Resale listing not found');
   }
 
-  // Only open orders and orders released by checkout expiry can complete.
-  // Any other released order (late_invalid, payment_failed, ...) has already
-  // been refunded or abandoned, so redelivering its payment must not issue a
-  // ticket. Mirrors the guard in completePrimaryOrderState.
-  if (order.state === 'released' && order.releaseReason !== 'expired') {
+  // Mirrors the guard in completePrimaryOrderState.
+  if (order.state === 'released' && !canCompleteAfterRelease(order)) {
     throwOrderError('INVALID_STATE', 'Order can no longer be completed');
   }
 
-  if (order.state === 'released' && order.releaseReason === 'expired') {
+  if (order.state === 'released') {
     if (isListedResaleListingStatus(listing.status)) {
       if (!order.userId) {
         throwOrderError('INVALID_STATE', 'Resale order missing buyer userId');

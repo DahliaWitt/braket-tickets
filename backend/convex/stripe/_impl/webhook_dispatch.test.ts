@@ -61,7 +61,10 @@ function paymentIntentFailedEvent(
   };
 }
 
-function checkoutSessionCompletedEvent(id: string): Stripe.Event {
+function checkoutSessionCompletedEvent(
+  id: string,
+  paymentStatus: Stripe.Checkout.Session.PaymentStatus = 'paid',
+): Stripe.Event {
   return {
     id,
     object: 'event',
@@ -74,7 +77,7 @@ function checkoutSessionCompletedEvent(id: string): Stripe.Event {
     data: {
       object: {
         id: 'cs_test',
-        payment_status: 'paid',
+        payment_status: paymentStatus,
         metadata: {orderId: 'order_checkout'},
         payment_intent: 'pi_checkout',
       },
@@ -250,6 +253,24 @@ describe('dispatchStripeEvent — payment_intent.succeeded log-only behavior', (
     // Post-V2 design: checkout.session.completed is canonical. Even with a
     // resolved orderId, no settle action should be dispatched from
     // payment_intent.succeeded.
+    expect(runQuery).toHaveBeenCalledTimes(1);
+    expect(runAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatchStripeEvent — checkout.session.completed before the payment is', () => {
+  it('does not settle the order while the payment is still running', async () => {
+    const {ctx, runAction, runQuery} = makeClaimingCtx();
+    runQuery.mockResolvedValueOnce('order_checkout');
+
+    await dispatchStripeEvent(
+      ctx,
+      checkoutSessionCompletedEvent('evt_checkout_unpaid', 'unpaid'),
+      NOOP_STRIPE,
+      'acct_connect',
+    );
+
+    // Stops at the payment status, before it looks up the order to settle.
     expect(runQuery).toHaveBeenCalledTimes(1);
     expect(runAction).not.toHaveBeenCalled();
   });
