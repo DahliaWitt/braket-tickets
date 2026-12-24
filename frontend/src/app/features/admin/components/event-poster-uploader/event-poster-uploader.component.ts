@@ -331,7 +331,9 @@ export class EventPosterUploaderComponent {
     const fileList = inputTarget.files;
     const file = fileList ? fileList[0] : null;
     if (!(file instanceof File)) return;
-    this.handleFile(file, inputTarget);
+    // Browsers skip `change` when the same file is picked again, so forget it.
+    inputTarget.value = '';
+    this.handleFile(file);
   }
 
   clearFile(): void {
@@ -341,12 +343,9 @@ export class EventPosterUploaderComponent {
 
   // ── Shared file handling ─────────────────────────────────────────────────────
 
-  private handleFile(file: File, input?: HTMLInputElement): void {
+  private handleFile(file: File): void {
     if (!isAcceptedImageMimeType(file.type)) {
       this.clearSelectedFileState();
-      if (input) {
-        input.value = '';
-      }
       toast.error(getUnsupportedImageTypeMessage());
       this.fileChanged.emit(null);
       return;
