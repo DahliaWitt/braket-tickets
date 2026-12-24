@@ -310,7 +310,7 @@ interface TicketResaleInfo {
                               in queue
                             </p>
                           </div>
-                        } @else {
+                        } @else if (isEventSoldOut(ticket.eventId) === false) {
                           <!-- State C: Listed + Not Sold Out (queued) -->
                           <div
                             data-testid="queued-banner"
@@ -649,13 +649,9 @@ export class TicketsComponent {
     return merged;
   });
 
-  /** True when either the tickets query or any availability chunk has errored */
+  /** Only the tickets query counts: availability is just for the resale banners. */
   readonly hasLoadError = computed(
-    () =>
-      !!this.paymentService.ticketsResource.error() ||
-      Object.values(this.availabilityQueries.statuses()).some(
-        (s) => s === 'error',
-      ),
+    () => !!this.paymentService.ticketsResource.error(),
   );
 
   /** Realtime resale listings for the user's tickets, keyed by event */
@@ -733,14 +729,9 @@ export class TicketsComponent {
     );
   }
 
-  /** Check if an event is sold out */
-  isEventSoldOut(eventId: string): boolean {
-    const avail = this.availabilityMap();
-    const eventAvail = avail[eventId];
-    if (eventAvail && 'isSoldOut' in eventAvail) {
-      return eventAvail.isSoldOut;
-    }
-    return false;
+  /** Undefined until availability has loaded, or if that request fails. */
+  isEventSoldOut(eventId: string): boolean | undefined {
+    return this.availabilityMap()[eventId]?.isSoldOut;
   }
 
   /** Get the number of resale listings in queue for an event */
