@@ -754,7 +754,7 @@ export function eventBroadcastTemplate(args: {
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
                font-family: 'Inter', sans-serif;">
-      © 2026 Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
+      © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
                font-family: 'Inter', sans-serif;">
@@ -1043,7 +1043,7 @@ export function eventAnnouncementTemplate(args: {
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
                font-family: 'Inter', sans-serif;">
-      © 2026 Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
+      © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
                font-family: 'Inter', sans-serif;">
