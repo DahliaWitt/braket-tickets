@@ -1168,7 +1168,7 @@ export async function applyExternalRefundHandler(
  * read bounded — this runs inside the refund state application, which must
  * never exceed transaction limits after Stripe has already moved money.
  */
-const RESALE_LISTING_SCAN_LIMIT = 20;
+const TICKET_LISTING_SCAN_LIMIT = 20;
 
 /**
  * True when this money-only refund amount matches an in-flight resale
@@ -1192,7 +1192,7 @@ async function matchesInFlightResaleSellerPayout(
         .query('resale_listings')
         .withIndex('by_ticket', (q) => q.eq('ticketId', ticket._id))
         .order('desc'),
-      RESALE_LISTING_SCAN_LIMIT,
+      TICKET_LISTING_SCAN_LIMIT,
     );
     const matched = listings.some(
       (listing) =>
