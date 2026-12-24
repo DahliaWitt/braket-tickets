@@ -105,7 +105,10 @@ export interface HeaderAction {
         </a>
 
         <!-- Desktop Navigation -->
-        <nav aria-label="Main" class="hidden items-center gap-4 md:flex">
+        <nav
+          aria-label="Main"
+          class="hidden flex-wrap items-center justify-end gap-x-4 gap-y-2 md:flex"
+        >
           @for (item of navItems(); track item.label) {
             @if (item.routerLink) {
               <a
