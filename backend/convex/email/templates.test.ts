@@ -401,6 +401,31 @@ describe('resaleAvailableTemplate', () => {
   });
 });
 
+it('shows an ampersand in the event title as typed in the inbox', () => {
+  const event = {title: 'Drum & Bass', date: '2026-05-01T20:00:00.000Z'};
+  const ticket = purchasedTicketTemplate(
+    event,
+    'Buyer',
+    'https://qr.example/ticket.png',
+  );
+  const resale = resaleAvailableTemplate(event, 'evt_1');
+  const reminder = ticketPurchaseReminderTemplate({
+    event: {_id: 'evt_1', ...event},
+    organizer: {id: 'org_1', name: 'Night Shift'},
+    message: 'Doors at 8',
+    siteUrl: 'https://braket.gay',
+    unsubToken: 'unsub-token',
+    preferenceCenterUrl: 'https://braket.gay/account#email-preferences',
+  });
+
+  expect(ticket.subject).toBe('Your ticket for Drum & Bass');
+  expect(resale.subject).toBe('Resale ticket available for Drum & Bass');
+  for (const {html} of [ticket, resale, reminder]) {
+    expect(html).toContain('Drum &amp; Bass');
+    expect(html).not.toContain('&amp;amp;');
+  }
+});
+
 describe('resaleSoldTemplate', () => {
   const event = {
     title: 'Late Night Resale',
