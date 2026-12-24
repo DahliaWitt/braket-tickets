@@ -24,6 +24,9 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
   private getVettingQuestions = this.locatorForAll(
     '[data-testid="vetting-question"]',
   );
+  private getQuestionProblemElements = this.locatorForAll(
+    '[data-testid="question-problem"]',
+  );
   private getVettingEmpty = this.locatorForOptional(
     '[data-testid="vetting-empty"]',
   );
@@ -133,6 +136,11 @@ export class AdminCommunityEditorComponentHarness extends ComponentHarness {
   async getVettingQuestionCount(): Promise<number> {
     const questions = await this.getVettingQuestions();
     return questions.length;
+  }
+
+  async getQuestionProblems(): Promise<string[]> {
+    const problems = await this.getQuestionProblemElements();
+    return Promise.all(problems.map((problem) => problem.text()));
   }
 
   async isVettingEmptyVisible(): Promise<boolean> {

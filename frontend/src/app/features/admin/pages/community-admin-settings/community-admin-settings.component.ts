@@ -64,7 +64,6 @@ import {
   isOrganizerQueryLoading,
   isProfileDirty,
   moveVettingQuestion,
-  needsVettingOptions,
   publicationStatusOptions,
   normalizeVettingQuestionsForSave,
   onVettingQuestionFieldChange,
@@ -73,7 +72,9 @@ import {
   removeVettingQuestion,
   ScannerSearchState,
   type VettingQuestionFormValue,
+  vettingQuestionProblems,
 } from './community-admin-settings.helpers';
+import {needsVettingOptions} from '@shared/domain/vetting-question';
 import {
   grantCommunityAdmin,
   grantCommunityScanner,
@@ -648,9 +649,7 @@ export class CommunityAdminSettingsComponent {
     this.vettingDirty.set(true);
   }
 
-  needsOptions(type: string | undefined): boolean {
-    return needsVettingOptions(type);
-  }
+  protected readonly needsOptions = needsVettingOptions;
 
   onQuestionTypeChange(index: number, value: string | string[]): void {
     if (typeof value !== 'string') return;
@@ -660,6 +659,10 @@ export class CommunityAdminSettingsComponent {
     this.vettingDirty.set(true);
   }
 
+  /** Empty until there is an edit to save. */
+  readonly questionProblems = computed(() =>
+    vettingQuestionProblems(this.vettingDirty() ? this.vettingModel() : []),
+  );
   readonly hasVettingQuestions = computed(() => this.vettingModel().length > 0);
   readonly canSetPublishedStatus = computed(() => this.hasVettingQuestions());
   readonly hasBlockedPublishedState = computed(
