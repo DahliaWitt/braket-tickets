@@ -559,12 +559,12 @@ describe('TicketsComponent', () => {
       expect(await harness.hasErrorState()).toBe(false);
     });
 
-    it('should set hasLoadError when an availability chunk subscription errors', async () => {
+    it('should keep the ticket on screen when only availability errors', async () => {
       // Route the getBatchAvailability subscription to its error callback while
-      // leaving resale subscriptions healthy — a single errored chunk must
-      // surface the branded error state. Emit on a microtask so injectQueries
-      // has registered the active subscription (real Convex never emits
-      // synchronously from onUpdate).
+      // leaving resale subscriptions healthy. Emit on a microtask so
+      // injectQueries has registered the active subscription (real Convex never
+      // emits synchronously from onUpdate).
+      let availabilityArrives: (value: unknown) => void = () => undefined;
       convexClientMock.onUpdate = vi.fn(
         (
           query: unknown,
@@ -573,12 +573,13 @@ describe('TicketsComponent', () => {
           onError?: (err: Error) => void,
         ) => {
           if (isBatchAvailabilityQuery(query)) {
+            availabilityArrives = onData;
             queueMicrotask(() =>
               onError?.(new Error('availability sync failed')),
             );
             return () => void 0;
           }
-          onData({});
+          onData({E1: [{_id: 'listing-1', ticketId: 'T1', status: 'listed'}]});
           return () => void 0;
         },
       );
@@ -589,9 +590,15 @@ describe('TicketsComponent', () => {
       await Promise.resolve();
       await fixture.whenStable();
 
-      expect(component.hasLoadError()).toBe(true);
-      expect(await harness.hasErrorState()).toBe(true);
-      expect(await harness.getTicketCount()).toBe(0);
+      expect(await harness.hasErrorState()).toBe(false);
+      const card = await harness.getTicketCard(0);
+      expect(await card.getStatusBadgeText()).toBe('LISTED');
+      // Without availability, "queued, 0 listings" would be a guess.
+      expect(await card.hasQueuedBanner()).toBe(false);
+
+      availabilityArrives({E1: {isSoldOut: false, resaleAvailable: 1}});
+      await fixture.whenStable();
+      expect(await card.hasQueuedBanner()).toBe(true);
     });
   });
 });
