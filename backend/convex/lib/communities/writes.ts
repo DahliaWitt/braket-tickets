@@ -4,6 +4,7 @@ import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {derivePublicationStatus} from '../../lib/community_status';
 import {generateSlug, ensureUniqueSlug} from '../../lib/slugify';
 import {isCommunitySlug} from '@shared/domain/community-slug';
+import {vettingQuestionProblem} from '@shared/domain/vetting-question';
 import {assertUploadConfirmed} from '../../lib/upload_validation';
 import {applyClearableField} from '../../lib/patch';
 import {
@@ -14,9 +15,6 @@ import {
   MAX_COMMUNITY_NAME_LENGTH,
   MAX_COMMUNITY_SLUG_LENGTH,
   MAX_COMMUNITY_WEBSITE_LENGTH,
-  MAX_VETTING_OPTION_LENGTH,
-  MAX_VETTING_QUESTION_LENGTH,
-  validateArrayField,
   validateStringLength,
 } from '../../lib/validation';
 import {
@@ -82,37 +80,8 @@ function validateCommunityVettingQuestions(
   if (!vettingQuestions) return;
 
   for (const question of vettingQuestions) {
-    validateStringLength(
-      question.question,
-      'Question',
-      MAX_VETTING_QUESTION_LENGTH,
-    );
-    if (question.type === 'select' || question.type === 'checkbox') {
-      const options = question.options ?? [];
-      // Applicants cannot answer a choice question with no choices, and the
-      // submit validator rejects any answer to it.
-      if (options.length === 0) {
-        throwInvalidInput(`Add at least one option to "${question.question}"`, {
-          fieldName: question.id,
-        });
-      }
-      // The editor trims and drops blank options before saving. Hold direct
-      // callers to the same rule so applicants never get an unlabeled choice.
-      if (options.some((option) => option.trim() === '')) {
-        throwInvalidInput(
-          `Remove the blank option from "${question.question}"`,
-          {fieldName: question.id},
-        );
-      }
-    }
-    if (question.options) {
-      validateArrayField(
-        question.options,
-        'Options',
-        50,
-        MAX_VETTING_OPTION_LENGTH,
-      );
-    }
+    const problem = vettingQuestionProblem(question);
+    if (problem) throwInvalidInput(problem, {fieldName: question.id});
   }
 }
 

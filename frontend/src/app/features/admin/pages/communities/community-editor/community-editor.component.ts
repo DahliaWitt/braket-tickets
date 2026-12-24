@@ -62,10 +62,11 @@ import {
   normalizeVettingQuestionsForSave,
   addVettingQuestion,
   removeVettingQuestion,
-  needsVettingOptions,
   publicationStatusOptions,
   type VettingQuestionFormValue,
+  vettingQuestionProblems,
 } from '../../community-admin-settings/community-admin-settings.helpers';
+import {needsVettingOptions} from '@shared/domain/vetting-question';
 import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
 
 type StripeOnboardingStatus = NonNullable<
@@ -73,7 +74,6 @@ type StripeOnboardingStatus = NonNullable<
 >;
 
 const vettingQuestionSchema = schema<VettingQuestionFormValue>((question) => {
-  required(question.question);
   required(question.type);
 });
 
@@ -148,6 +148,22 @@ export class AdminCommunityEditorComponent {
    * question rules cannot block an edit to the name or status.
    */
   private readonly loadedVettingQuestionsKey = signal<string | null>(null);
+  private readonly vettingQuestionsChanged = computed(
+    () =>
+      JSON.stringify(
+        normalizeVettingQuestionsForSave(
+          this.communityModel().vettingQuestions,
+        ),
+      ) !== this.loadedVettingQuestionsKey(),
+  );
+  /** Empty while the questions are unchanged, because then none are sent. */
+  readonly questionProblems = computed(() =>
+    vettingQuestionProblems(
+      this.vettingQuestionsChanged()
+        ? this.communityModel().vettingQuestions
+        : [],
+    ),
+  );
 
   readonly isEditMode = computed(() => !!this.communityId());
 
@@ -176,7 +192,10 @@ export class AdminCommunityEditorComponent {
   );
   readonly isSubmitDisabled = computed(
     () =>
-      this.f().invalid() || this.isSaving() || this.hasBlockedPublishedState(),
+      this.f().invalid() ||
+      this.questionProblems().size > 0 ||
+      this.isSaving() ||
+      this.hasBlockedPublishedState(),
   );
 
   // Platform organizer state
@@ -410,7 +429,7 @@ export class AdminCommunityEditorComponent {
 
   async onSubmit() {
     this.submitted.set(true);
-    if (this.f().invalid()) return;
+    if (this.f().invalid() || this.questionProblems().size > 0) return;
 
     const publishGuardMessage = this.getPublishGuardMessage();
     if (publishGuardMessage) {
@@ -441,8 +460,7 @@ export class AdminCommunityEditorComponent {
       };
 
       if (this.isEditMode()) {
-        const questionsChanged =
-          JSON.stringify(vettingQuestions) !== this.loadedVettingQuestionsKey();
+        const questionsChanged = this.vettingQuestionsChanged();
         await this.communitiesService.update({
           id: this.communityId()!,
           ...payload,

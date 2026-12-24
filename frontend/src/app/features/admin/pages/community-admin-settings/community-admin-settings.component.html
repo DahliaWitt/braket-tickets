@@ -789,6 +789,16 @@
                     >Required Question</label
                   >
                 </div>
+
+                @if (questionProblems().get(question.id); as problem) {
+                  <p
+                    data-testid="question-problem"
+                    role="alert"
+                    class="pl-1 font-sans text-xs text-destructive-text"
+                  >
+                    {{ problem }}
+                  </p>
+                }
               </div>
               <div class="flex shrink-0 flex-col gap-1">
                 <button
@@ -848,6 +858,7 @@
             [zLoading]="isSavingVetting()"
             [zDisabled]="
               isSavingVetting() ||
+              questionProblems().size > 0 ||
               hasUnsavedStatusChange() ||
               (profileModel().status === 'published' &&
                 vettingModel().length === 0)

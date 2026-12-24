@@ -360,6 +360,15 @@
                   >Required Question</label
                 >
               </div>
+              @if (questionProblems().get(question.id); as problem) {
+                <p
+                  data-testid="question-problem"
+                  role="alert"
+                  class="pl-1 font-sans text-xs text-destructive-text"
+                >
+                  {{ problem }}
+                </p>
+              }
             </div>
           } @empty {
             <app-empty-state

@@ -1484,7 +1484,7 @@ describe('CommunityAdminSettingsComponent', () => {
     });
 
     it('onQuestionFieldChange updates optionsString (BRA-135)', async () => {
-      const {fixture} = await setup({
+      const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
@@ -1496,8 +1496,7 @@ describe('CommunityAdminSettingsComponent', () => {
               question: 'Pick one',
               type: 'select',
               required: false,
-              options: [],
-              optionsString: '',
+              options: ['A', 'B'],
             },
           ],
         },
@@ -1514,6 +1513,23 @@ describe('CommunityAdminSettingsComponent', () => {
         'A, B, C',
       );
       expect(fixture.componentInstance.vettingDirty()).toBe(true);
+      expect(await harness.isSaveVettingDisabled()).toBe(false);
+
+      fixture.componentInstance.onQuestionFieldChange(0, 'optionsString', {
+        target: {value: ''},
+      } as unknown as Event);
+      expect(await harness.getQuestionProblems()).toEqual([
+        'Add at least one option to "Pick one"',
+      ]);
+      expect(await harness.isSaveVettingDisabled()).toBe(true);
+
+      fixture.componentInstance.onQuestionFieldChange(0, 'optionsString', {
+        target: {value: `A, ${'x'.repeat(201)}`},
+      } as unknown as Event);
+      expect(await harness.getQuestionProblems()).toEqual([
+        'Shorten each option to 200 characters',
+      ]);
+      expect(await harness.isSaveVettingDisabled()).toBe(true);
     });
 
     it('onRequiredChange toggles required flag and marks dirty (BRA-135)', async () => {
@@ -1550,6 +1566,10 @@ describe('CommunityAdminSettingsComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.getQuestionCount()).toBe(1);
+      expect(await harness.getQuestionProblems()).toEqual([
+        'Fill in or remove the empty question',
+      ]);
+      expect(await harness.isSaveVettingDisabled()).toBe(true);
       expect(await harness.hasVettingEmptyState()).toBe(false);
     });
 

@@ -334,6 +334,13 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     '[data-testid="save-vetting"]',
   );
 
+  async getQuestionProblems(): Promise<string[]> {
+    const problems = await this.locatorForAll(
+      '[data-testid="question-problem"]',
+    )();
+    return Promise.all(problems.map((problem) => problem.text()));
+  }
+
   async clickAddQuestion(): Promise<void> {
     const btn = await this._addQuestion();
     await btn.click();
