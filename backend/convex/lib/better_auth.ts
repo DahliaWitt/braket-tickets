@@ -467,7 +467,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
 
           if (conflictingUser) {
             throw new Error(
-              `Cannot complete email change: email ${nextEmail} is already used by another user`,
+              'Cannot complete email change: email is already used by another user',
             );
           }
 
