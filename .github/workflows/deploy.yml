@@ -530,13 +530,14 @@ jobs:
             const SECTIONS = [
               ['feat', 'Features'],
               ['fix', 'Bug Fixes'],
+              ['style', 'Design'],
               ['perf', 'Performance'],
               ['refactor', 'Code Refactoring'],
               ['docs', 'Documentation'],
               ['test', 'Tests'],
               ['ci', 'CI/CD'],
             ];
-            const HIDDEN_TYPES = new Set(['chore', 'style', 'build']);
+            const HIDDEN_TYPES = new Set(['chore', 'build']);
             const BOT_AUTHORS = new Set([
               'renovate[bot]',
               'dependabot[bot]',
