@@ -29,7 +29,6 @@ vi.mock('ngx-sonner', () => ({
 
 interface InviteComponentWithRedeem {
   redeemLink(token: string): Promise<void>;
-  redirectTimeoutId: ReturnType<typeof setTimeout> | null;
 }
 
 interface RedeemMutationResult {
@@ -133,31 +132,27 @@ describe('InviteComponent', () => {
     expect(navigateSpy).not.toHaveBeenCalled();
   });
 
-  it('clears the delayed redirect when the view leaves success before the timeout fires', async () => {
+  it('keeps the success view and redirects when redeeming takes the last use', async () => {
     mockRedeemResult(convexClient, {
       alreadyMember: false,
       alreadyRedeemed: false,
     });
 
-    const inviteComponent = component as unknown as InviteComponentWithRedeem;
-
-    await inviteComponent.redeemLink('invite-token');
-
-    expect(inviteComponent.redirectTimeoutId).not.toBeNull();
+    await (component as unknown as InviteComponentWithRedeem).redeemLink(
+      'invite-token',
+    );
 
     emitValidationResult?.({
       valid: false,
-      error: 'invalid',
+      error: 'maxed',
     });
     // Fake timers stall the zoneless scheduler, so whenStable() would deadlock.
     fixture.detectChanges();
-    TestBed.tick();
 
-    expect(clearTimeoutSpy).toHaveBeenCalled();
-    expect(inviteComponent.redirectTimeoutId).toBeNull();
+    expect(component.viewState()).toBe('success');
 
     await vi.advanceTimersByTimeAsync(2_100);
 
-    expect(navigateSpy).not.toHaveBeenCalled();
+    expect(navigateSpy).toHaveBeenCalledWith(['/']);
   });
 });

@@ -207,13 +207,13 @@ export class InviteComponent {
     const result = this.validationResult.data();
     if (!result) return 'loading';
 
-    // Link is invalid/expired/etc
-    if (!result.valid) return 'error';
-
-    // Redemption already in flight or done
+    // Checked before validity: redeeming the last use makes the link invalid
     if (this.redemptionStatus() === 'redeeming') return 'redeeming';
     if (this.redemptionStatus() === 'success') return 'success';
     if (this.redemptionStatus() === 'error') return 'error';
+
+    // Link is invalid/expired/etc
+    if (!result.valid) return 'error';
 
     // Valid link, user not authenticated -- show sign-in options
     if (!this.auth.isAuthenticated()) return 'options';
