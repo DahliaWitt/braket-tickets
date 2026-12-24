@@ -202,6 +202,19 @@ describe('EventPosterUploaderComponent', () => {
       vi.restoreAllMocks();
     });
 
+    it('resets the native input so the same file can be picked again', async () => {
+      const {host, component} = await setup();
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
+
+      const file = new File(['data'], 'flyer.png', {type: 'image/png'});
+      const target = {files: [file], value: 'C:\\fakepath\\flyer.png'};
+      component.onFileChange({target} as unknown as globalThis.Event);
+
+      expect(target.value).toBe('');
+      expect(host.lastEmittedFile).toBe(file);
+      vi.restoreAllMocks();
+    });
+
     it('sets fileName after selecting a file', async () => {
       const {component} = await setup();
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
