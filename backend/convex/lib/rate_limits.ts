@@ -74,8 +74,8 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Magic link creation: 5 per community admin per minute.
   createMagicLink: {kind: 'fixed window', rate: 5, period: MINUTE},
 
-  // Magic link redemption: 10 per IP per hour.
-  // Prevents brute-force token guessing from a single IP.
+  // Magic link redemption: 10 per user per hour.
+  // Prevents brute-force token guessing from a single account.
   redeemMagicLink: {kind: 'fixed window', rate: 10, period: HOUR},
 
   // Guest session initiation: 5 tokenless entries per email per hour. Valid
@@ -167,21 +167,6 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // File upload confirmation: 10 validations per user per minute.
   // Matches generateUpload cadence — one confirm per upload URL.
   confirmUpload: {kind: 'fixed window', rate: 10, period: MINUTE},
-
-  // Stripe Connect: 3 account creations per organizer per hour.
-  // Creating Stripe accounts is expensive and rarely needs retries.
-  stripeCreateAccount: {kind: 'fixed window', rate: 3, period: HOUR},
-
-  // Stripe Connect V2: 10 embedded-component Account Sessions per organizer
-  // per hour. Sessions are used to render Account Onboarding, Account
-  // Management, Payments, and Documents components in-app; the frontend may
-  // reopen them across tabs/refreshes. Replaces the v1 `stripeOnboardingLink`
-  // and `stripeExpressDashboardLink` rate limit buckets.
-  stripeAccountSession: {kind: 'fixed window', rate: 10, period: HOUR},
-
-  // Stripe Connect: 10 status checks per organizer per hour.
-  // Polling after onboarding return is common.
-  stripeCheckStatus: {kind: 'fixed window', rate: 10, period: HOUR},
 
   // Admin invite creation: 5 per root admin per hour.
   createAdminInvite: {kind: 'fixed window', rate: 5, period: HOUR},
