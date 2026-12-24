@@ -105,7 +105,7 @@ type CommunityListItem = FunctionReturnType<
         } @else if (communities().length > 0) {
           <div
             data-testid="community-list"
-            class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+            class="grid grid-cols-1 gap-3 wrap-break-word md:grid-cols-2 lg:grid-cols-3"
           >
             @for (
               community of communities();
