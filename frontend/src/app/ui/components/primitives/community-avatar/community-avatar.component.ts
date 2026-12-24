@@ -15,8 +15,7 @@ import {
   type BraCommunityAvatarVariants,
 } from './community-avatar.variants';
 import {mergeClasses} from '@ui/utils/merge-classes';
-
-const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+import {nameInitial} from '@ui/utils/name-initial';
 
 @Component({
   selector: 'bra-community-avatar',
@@ -85,10 +84,7 @@ export class BraCommunityAvatarComponent {
   // so only object-fit is load-bearing here.
   protected readonly imageClasses = computed(() => 'object-cover');
 
-  protected readonly initial = computed(() => {
-    const first = graphemes.segment(this.name().trim()).containing(0);
-    return first?.segment.toUpperCase() ?? '?';
-  });
+  protected readonly initial = computed(() => nameInitial(this.name()));
 
   protected readonly fallbackClasses = computed(() =>
     mergeClasses(

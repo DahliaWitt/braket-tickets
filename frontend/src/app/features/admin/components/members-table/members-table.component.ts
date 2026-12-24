@@ -30,6 +30,7 @@ import {logger} from '@/utils/logger';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
+import {nameInitial} from '@ui/utils/name-initial';
 
 type MemberFilter = 'all' | 'ours' | 'shared';
 
@@ -72,6 +73,7 @@ export class AdminMembersTableComponent {
 
   /** Shared admin date format for the joined column (desktop + mobile). */
   protected readonly ADMIN_DATE = ADMIN_DATE;
+  protected readonly nameInitial = nameInitial;
 
   /**
    * Rows with a mutation in flight, keyed by member user id. Guards the
