@@ -1283,7 +1283,7 @@ export class AuthService implements ConvexAuthProvider {
   ): Promise<void> {
     const destination = sanitizeInternalReturnUrl(returnUrl);
 
-    await this.authClient.signIn.social({
+    const {error} = await this.authClient.signIn.social({
       provider,
       callbackURL: buildAuthCallbackUrl(
         '/confirm/social-signin',
@@ -1291,6 +1291,7 @@ export class AuthService implements ConvexAuthProvider {
         this.browser.absoluteUrl('/'),
       ),
     });
+    if (error) throw new Error('Social sign-in failed', {cause: error});
   }
 
   /**
