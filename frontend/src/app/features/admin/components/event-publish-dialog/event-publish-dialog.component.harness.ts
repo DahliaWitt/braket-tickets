@@ -18,6 +18,9 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
   private getRecipientCountEl = this.locatorForOptional(
     '[data-testid="recipient-count"]',
   );
+  private getLastSentEl = this.locatorForOptional(
+    '[data-testid="announcement-last-sent"]',
+  );
   private getAnnouncementRadios = this.locatorForAll(
     'input[name="announcement"]',
   );
@@ -114,5 +117,10 @@ export class EventPublishDialogComponentHarness extends ComponentHarness {
   async getRecipientCount(): Promise<number | null> {
     const el = await this.getRecipientCountEl();
     return el ? Number.parseInt(await el.text(), 10) : null;
+  }
+
+  async getLastSentText(): Promise<string | null> {
+    const el = await this.getLastSentEl();
+    return el ? el.text() : null;
   }
 }
