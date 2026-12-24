@@ -716,6 +716,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   );
   readonly buyerViewShown = computed(() => this.openSection() === 'tickets');
 
+  private readonly posterUploader = viewChild(EventPosterUploaderComponent);
   private readonly tiersEditor = viewChild(EventTicketTiersEditorComponent);
 
   private readonly buyerSheetTemplate =
@@ -960,6 +961,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.hasPosterChange.set(false);
         // The page may be gone or show another event by now; leave it alone.
         if (!this.destroyRef.destroyed && this.id() === submittedId) {
+          this.posterUploader()?.clearFile();
           this.editEventResource.set(this.toLoadedState(saved));
         }
       }
