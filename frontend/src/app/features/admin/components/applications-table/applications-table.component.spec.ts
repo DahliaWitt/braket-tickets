@@ -178,6 +178,18 @@ describe('AdminApplicationsTableComponent', () => {
     expect(component.allApplications().length).toBe(1);
   });
 
+  it('shows the whole leading emoji as the avatar initial', async () => {
+    latestOnData?.([
+      {
+        ...mockApps[0],
+        user: {...mockApps[0].user, name: '👩‍🎤 Ziggy'} as Application['user'],
+      },
+    ]);
+    await fixture.whenStable();
+
+    expect((await harness.getRowTexts())[0]).toMatch(/^👩‍🎤\s+👩‍🎤 Ziggy/);
+  });
+
   it('should open dialog and approve application', async () => {
     await component.updateStatus(mockApps[0], 'approved');
     await fixture.whenStable();
