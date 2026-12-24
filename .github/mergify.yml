@@ -69,7 +69,6 @@ merge_queue:
   # #409 and #435 merged this way. The `develop` rule's merge condition on
   # `Merge Queue Gate`, a job only queue runs report, makes it two-step, so every
   # PR gets a draft PR. Do not remove it without changing ci-tier.ts.
-  mode: serial
   # Each full draft uses two hosted runners for E2E alone.
   # Three drafts leave room for PR and push jobs under GitHub Pro's 40-job limit.
   max_parallel_checks: 3
