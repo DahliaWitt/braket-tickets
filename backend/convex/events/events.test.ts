@@ -1087,6 +1087,26 @@ describe('Event write validation', () => {
     ).rejects.toThrow('Total tickets cannot be zero');
   });
 
+  it('update rejects a resale fee that is not a number', async () => {
+    const {t, asAdmin, organizerId} = await setupEventWriteValidation();
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Existing Event',
+      date: '2030-12-15T20:00:00.000Z',
+      price: 1000,
+      totalTickets: 50,
+      status: 'draft',
+      visibility: 'public',
+      organizerId,
+    });
+
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleFeePct: NaN,
+      }),
+    ).rejects.toThrow('Resale fee percentage must be between 0 and 100');
+  });
+
   it('update rejects maxTicketsPerUser = 0', async () => {
     const {t, asAdmin, organizerId} = await setupEventWriteValidation();
     const eventId = await t.mutation(api.testing.events.seedEvent, {
