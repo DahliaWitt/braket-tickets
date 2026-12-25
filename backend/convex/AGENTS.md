@@ -6,15 +6,15 @@ This folder has two jobs:
 - feature directories define registered Convex functions with thin orchestration
 - internal subdirectories hold shared logic, validators, and private feature implementations
 
-## Verify Before Coding
+## Verify Before Proposing or Coding
 
-Your training data for Convex is outdated. Before writing code:
+Your training data for Convex is outdated. Before proposing a design or fix, or writing code:
 
-- Read the bundled Convex docs named in the root `AGENTS.md`
+- Read `node_modules/convex/docs/what-to-use-when.md` and the relevant guide under `node_modules/convex/docs/`, and cite what they say before recommending a backend pattern.
 - Treat upstream skills as examples. Check commands and code against the installed CLI, package docs and local source. Resolve `convex/` paths under `backend/convex/`. Report missing tools or data before drawing conclusions from an audit.
 - Follow `docs/runbooks/convex-backend.md` for backups and restores. Verify the source and target before any transfer. Upstream skills grant no permission to access production, change secrets, clear shared data or send logs to another service.
 - Keep Better Auth, the Stripe SDK, `convex/lib/access.ts`, Doppler with `process.env`, NAS backups and Sentry/Axiom when upstream skills suggest alternatives.
-- Read a component's README from `backend/node_modules/@convex-dev/<name>/` or `backend/node_modules/@djpanda/convex-authz/`; components install there, not in the root `node_modules/`
+- Read an installed component's README and source under `backend/node_modules/@convex-dev/<name>/` or `backend/node_modules/@djpanda/convex-authz/` before proposing or writing custom code around it. Components install under `backend/node_modules/`, not the root `node_modules/`.
 - Read `convex/schema.ts` for local schema and indexes
 - Use Convex MCP tools (`tables`, `functionSpec`) to verify live deployment state
 
