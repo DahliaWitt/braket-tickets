@@ -1,6 +1,7 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {requireEventWithInventory} from './inventory';
+import {ACTIVE_TICKET_STATUSES} from '../validators/ticketing';
 import type {TicketTierId} from '@shared/domain/ticket-tier';
 
 type InventoryReconciliationReadCtx = {
@@ -17,8 +18,6 @@ export type InventoryHoldReconciliation = {
 };
 
 type TicketTierCounts = NonNullable<Doc<'event_inventory'>['tierCounts']>;
-
-const ACTIVE_TICKET_STATUSES = ['valid', 'used'] as const;
 
 function addToTier(
   countByTier: Map<TicketTierId, number>,
