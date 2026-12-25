@@ -265,22 +265,6 @@ describe('VettingComponent', () => {
     expect(await harness.isGateLoadingStateVisible()).toBe(true);
   });
 
-  it('should have invalid form and disabled submit button initially', async () => {
-    expect(fixture.componentInstance.formInitialized()).toBe(true);
-    expect(fixture.componentInstance.vettingForm().invalid()).toBe(true);
-    expect(await harness.isSubmitDisabled()).toBe(true);
-  });
-
-  it('should apply high-contrast text styles to text entry fields', async () => {
-    const referralClasses = await harness.getReferralInputClasses();
-    const whyJoinClasses = await harness.getWhyJoinInputClasses();
-
-    expect(referralClasses).toContain('text-foreground');
-    expect(referralClasses).toContain('bg-input');
-    expect(whyJoinClasses).toContain('text-foreground');
-    expect(whyJoinClasses).toContain('bg-input');
-  });
-
   describe('Code of Conduct agreement', () => {
     it('hides the agreement and does not require conduct when no code of conduct is set', async () => {
       (
@@ -1106,21 +1090,6 @@ describe('VettingComponent', () => {
       expect(fixture.componentInstance.errorMsg()).toContain(errorMessage);
     });
 
-    it('should extract clean message from ConvexError', async () => {
-      (
-        appsServiceMock as {create: ReturnType<typeof vi.fn>}
-      ).create.mockRejectedValueOnce(
-        new ConvexError('You already have a pending application.'),
-      );
-
-      await fixture.componentInstance.onSubmit();
-      await fixture.whenStable();
-
-      expect(fixture.componentInstance.errorMsg()).toBe(
-        'You already have a pending application.',
-      );
-    });
-
     // Production redacts the message to "Server Error"; only `data` survives.
     function prodConvexError(
       data: Record<string, string>,
@@ -1326,37 +1295,6 @@ describe('VettingComponent', () => {
 
       expect(await harness.isPendingStateVisible()).toBe(true);
       expect(await harness.isSubmitDisabled()).toBe(true); // form not shown
-    });
-
-    it('should show approved state when user has an approved application', async () => {
-      existingApplicationDoc = {
-        _id: 'app-456',
-        _creationTime: Date.now(),
-        userId: '123',
-        status: 'approved',
-        answers: {},
-      };
-
-      fixture = TestBed.createComponent(VettingComponent);
-      fixture.componentRef.setInput('id', 'org-123');
-      await fixture.whenStable();
-
-      harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        VettingComponentHarness,
-      );
-
-      expect(await harness.isApprovedStateVisible()).toBe(true);
-      expect(await harness.isSubmitDisabled()).toBe(true); // form not shown
-    });
-
-    it('should show form when user has no existing application', async () => {
-      // Default mock returns null - form should show
-      expect(await harness.isPendingStateVisible()).toBe(false);
-      expect(await harness.isApprovedStateVisible()).toBe(false);
-      // Form elements should be present
-      expect(fixture.componentInstance.formInitialized()).toBe(true);
-      expect(await harness.isReferralInputVisible()).toBe(true);
     });
 
     it('reacts live when the existing-application subscription pushes an approval', async () => {

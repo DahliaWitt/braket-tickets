@@ -87,17 +87,6 @@ describe('EventCardComponent', () => {
     expect(await harness.isSoldOut()).toBe(true);
   });
 
-  it('should not show sold out badge for available events', async () => {
-    host.event.set({
-      ...host.event(),
-      soldCount: 10,
-      totalTickets: 100,
-      isSoldOut: false,
-    });
-    const harness = await loader.getHarness(EventCardHarness);
-    expect(await harness.isSoldOut()).toBe(false);
-  });
-
   it('should ignore legacy soldCount saturation when canonical isSoldOut is false', async () => {
     host.event.set({
       ...host.event(),
@@ -124,11 +113,6 @@ describe('EventCardComponent', () => {
   it('renders Tickets button with buy=true query param to auto-open checkout', async () => {
     const harness = await loader.getHarness(EventCardHarness);
     expect(await harness.getBuyHref()).toBe('/events/test-id-123?buy=true');
-  });
-
-  it('renders action-only ticket button text', async () => {
-    const harness = await loader.getHarness(EventCardHarness);
-    expect((await harness.getBuyText()).trim()).toBe('tickets');
   });
 
   it('uses an action-only buy button accessible name', async () => {

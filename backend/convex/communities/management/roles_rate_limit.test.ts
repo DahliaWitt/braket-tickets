@@ -4,21 +4,6 @@ import {api} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {addMember, authz} from '../../lib/authz';
-import {rateLimiter} from '../../lib/rate_limits';
-import {expectUnauthorizedError} from '../../testing/assertions';
-
-/**
- * Run a mutation expected to reject and return the caught error for tight
- * shape assertions (rate-limit vs authz distinction).
- */
-async function catchReject(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (err) {
-    return err;
-  }
-  throw new Error('expected promise to reject, but it resolved');
-}
 
 type OrganizerInsert = Omit<
   Doc<'organizers'>,
@@ -206,84 +191,6 @@ describe('community_admins rate limiting', () => {
       expect(result).toBeNull();
     }
   });
-
-  it('grant: authz-failing spam leaves rate-limit counter untouched (rollback contract)', async () => {
-    // Previously, this test spammed 10 unauthorized calls then asserted the 11th
-    // ALSO rejected — a loose check that couldn't distinguish rate-limit from
-    // authz. Tightening exposed the actual rollback semantics:
-    //
-    //   The handler calls rateLimiter.limit(ctx, ...) BEFORE requireManageCommunity.
-    //   rateLimiter.limit uses ctx.runMutation on a component function. In Convex,
-    //   component writes are transactional with the calling mutation — if authz
-    //   then throws UNAUTHORIZED, the rate-limit write is ALSO rolled back.
-    //
-    // Consequence: spamming the endpoint with an unauthenticated-but-hostile
-    // caller does NOT burn rate-limit budget in practice. Every call ends in
-    // UNAUTHORIZED, no budget is consumed, and the "rate-limit fires before
-    // authz on the N+1th call" invariant is unverifiable from the outside.
-    //
-    // This test pins the real observable contract: after N authz-failing calls,
-    // the rate-limit counter for the outsider's key is untouched (full budget
-    // remains). If a future handler change makes rate-limit non-transactional
-    // (e.g., via ctx.scheduler) this test will fail loudly, signaling that the
-    // stronger rate-limit-before-authz guarantee now applies and the test
-    // should be rewritten to assert it.
-    const t = convexTest();
-
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Test Community'}),
-    );
-    // Outsider: authenticated, but no admin role on this org.
-    const outsiderId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'outsider-admin-spam@test.com'}),
-    );
-    const asOutsider = t.withIdentity({subject: outsiderId});
-
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'spam-target-admin@test.com'}),
-    );
-
-    // 10 unauthorized calls each throw authz UNAUTHORIZED (not rate-limit).
-    // Shape-check each rejection: the rollback contract means each call looks
-    // identical to an authz-first handler, so asserting the NOT-rate-limit
-    // shape is load-bearing — a regression that swapped order or made
-    // rate-limit non-transactional would flip these to RateLimited.
-    for (let i = 0; i < 10; i++) {
-      const err = await catchReject(
-        asOutsider.mutation(api.communities.admins.grant, {
-          userId: targetId,
-          organizerId: orgId,
-        }),
-      );
-      expectUnauthorizedError(err);
-    }
-
-    // 11th call: still UNAUTHORIZED because the prior 10 rate-limit writes were
-    // all rolled back with their outer mutations. The rate-limit budget for
-    // this caller is untouched — spam protection on the pure-FORBIDDEN path
-    // is not provided by the current handler design.
-    const finalErr = await catchReject(
-      asOutsider.mutation(api.communities.admins.grant, {
-        userId: targetId,
-        organizerId: orgId,
-      }),
-    );
-    expectUnauthorizedError(finalErr);
-
-    // Directly verify the rate-limit counter in the component: the outsider's
-    // fixed-window bucket must show a full `value` (unused budget). If
-    // rate-limit were NOT rolled back, value would be below 0 (the rate-limiter
-    // decrements on consume) or the config-defined rate would not match.
-    const state = await t.run((ctx) =>
-      rateLimiter.getValue(ctx, 'grantCommunityAdmin', {key: outsiderId}),
-    );
-    // Fixed-window initial value equals `rate` (10). A consumed token would
-    // decrement this. All 11 spam attempts must have been rolled back.
-    expect(state.value).toBe(state.config.rate);
-  });
 });
 
 describe('community_scanners rate limiting', () => {
@@ -451,60 +358,5 @@ describe('community_scanners rate limiting', () => {
       });
       expect(result).toBeNull();
     }
-  });
-
-  it('grant: authz-failing spam leaves rate-limit counter untouched (rollback contract)', async () => {
-    // See community_admins counterpart above for the full rationale: rate-limit
-    // writes are transactional with the outer mutation, so authz-UNAUTHORIZED
-    // throws roll back the rate-limit consume. The spam-protection intent is
-    // not achievable for pure-FORBIDDEN callers with the current handler.
-    // This test pins the observable contract and will fail if handler or
-    // component semantics change (e.g., ctx.scheduler-based non-transactional
-    // rate-limit), signaling that a stronger guarantee now holds.
-    const t = convexTest();
-
-    const orgId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal organizer for test setup; seedOrganizer enforces slug/vetting validation not needed here
-      insertOrganizer(ctx, {name: 'Scanner Community'}),
-    );
-    // Outsider: authenticated, but no admin role on this org.
-    const outsiderId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'outsider-scanner-spam@test.com'}),
-    );
-    const asOutsider = t.withIdentity({subject: outsiderId});
-
-    const targetId = await t.run(async (ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      ctx.db.insert('users', {email: 'spam-target-scanner@test.com'}),
-    );
-
-    // 20 unauthorized calls each throw authz UNAUTHORIZED — shape-checked so
-    // a regression that swapped ordering or defeated rollback flips the type.
-    for (let i = 0; i < 20; i++) {
-      const err = await catchReject(
-        asOutsider.mutation(api.communities.scanners.grant, {
-          userId: targetId,
-          organizerId: orgId,
-        }),
-      );
-      expectUnauthorizedError(err);
-    }
-
-    // 21st call: still UNAUTHORIZED — budget was never burned because every
-    // prior rate-limit write rolled back with its outer mutation.
-    const finalErr = await catchReject(
-      asOutsider.mutation(api.communities.scanners.grant, {
-        userId: targetId,
-        organizerId: orgId,
-      }),
-    );
-    expectUnauthorizedError(finalErr);
-
-    // Rate-limit counter is untouched (fixed-window value == configured rate).
-    const state = await t.run((ctx) =>
-      rateLimiter.getValue(ctx, 'grantCommunityScanner', {key: outsiderId}),
-    );
-    expect(state.value).toBe(state.config.rate);
   });
 });

@@ -36,15 +36,9 @@ describe('BraDropdownMenuContentComponent', () => {
     view.destroy();
   });
 
-  it('should keep host hidden and render menu classes through computed signal', () => {
+  it('should keep host hidden', () => {
     const hostElement = fixture.nativeElement as HTMLElement;
-    const classes = (
-      component as unknown as {
-        contentClasses: () => string;
-      }
-    ).contentClasses;
 
     expect(hostElement.style.display).toBe('none');
-    expect(classes()).toContain('custom-menu-content');
   });
 });

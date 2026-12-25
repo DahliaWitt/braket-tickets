@@ -35,10 +35,6 @@ export class AuditLogTableHarness extends ComponentHarness {
     const el = await this.getCategorySelect();
     return (await el.getProperty<string>('value')) ?? '';
   }
-  async getFilterCategoryClass(): Promise<string> {
-    const el = await this.getCategorySelect();
-    return (await el.getAttribute('class')) ?? '';
-  }
   async setFilterCategory(value: string): Promise<void> {
     const el = await this.getCategorySelect();
     await el.setInputValue(value);
@@ -47,10 +43,6 @@ export class AuditLogTableHarness extends ComponentHarness {
   async getFilterTimeWindow(): Promise<string> {
     const el = await this.getTimeSelect();
     return (await el.getProperty<string>('value')) ?? '';
-  }
-  async getFilterTimeWindowClass(): Promise<string> {
-    const el = await this.getTimeSelect();
-    return (await el.getAttribute('class')) ?? '';
   }
   async setFilterTimeWindow(value: string): Promise<void> {
     const el = await this.getTimeSelect();

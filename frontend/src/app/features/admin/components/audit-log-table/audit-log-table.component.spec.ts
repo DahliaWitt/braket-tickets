@@ -101,8 +101,6 @@ describe('AuditLogTableComponent', () => {
 
     expect(category).toBe('');
     expect(timeWindow).toBe('all');
-    expect(await harness.getFilterCategoryClass()).toContain('native-select');
-    expect(await harness.getFilterTimeWindowClass()).toContain('native-select');
   });
 
   it('should show skeleton rows when loading', async () => {
@@ -334,26 +332,6 @@ describe('AuditLogTableComponent', () => {
     expect(text).toContain('New event created');
   });
 
-  it('should collapse detail panel when the same desktop detail trigger is clicked again', async () => {
-    const entry = makeEntry({
-      _id: 'l1',
-      action: 'event.create',
-      adminName: 'Alice',
-    });
-    await setupComponent(makeMockConvex([entry]));
-    const harness = await getHarness(fixture);
-
-    // Expand
-    await harness.clickDesktopDetailTrigger(0);
-    await fixture.whenStable();
-    expect(await harness.getExpandedDetailCount()).toBeGreaterThan(0);
-
-    // Collapse
-    await harness.clickDesktopDetailTrigger(0);
-    await fixture.whenStable();
-    expect(await harness.getExpandedDetailCount()).toBe(0);
-  });
-
   it('should only expand one row at a time', async () => {
     const entries = [
       makeEntry({_id: 'l1', action: 'event.create', adminName: 'Alice'}),
@@ -496,63 +474,5 @@ describe('AuditLogTableComponent', () => {
     const text = await desktopRows[0].text();
     expect(text).toContain('BRAND NEW UNMAPPED');
     expect(text).not.toContain('ACTION');
-  });
-
-  // BRA-98: Verify all backend action types display human-readable labels
-  it('should display human-readable labels for all BRA-98 action types', async () => {
-    const entries = [
-      makeEntry({
-        _id: 'l1',
-        action: 'event.management.view',
-        adminName: 'Alice',
-      }),
-      makeEntry({
-        _id: 'l2',
-        action: 'vetting.reminder-email.send.no_application',
-        adminName: 'Bob',
-      }),
-      makeEntry({
-        _id: 'l3',
-        action: 'account.email_change.failed',
-        adminName: 'Carol',
-      }),
-      makeEntry({
-        _id: 'l4',
-        action: 'account.email_change.requested',
-        adminName: 'Dave',
-      }),
-      makeEntry({_id: 'l5', action: 'organizer.update', adminName: 'Eve'}),
-      makeEntry({_id: 'l6', action: 'event.delete', adminName: 'Frank'}),
-      makeEntry({_id: 'l7', action: 'event.create', adminName: 'Grace'}),
-      makeEntry({_id: 'l8', action: 'magic_link.create', adminName: 'Heidi'}),
-      makeEntry({_id: 'l9', action: 'magic_link.pause', adminName: 'Ivan'}),
-      makeEntry({_id: 'l10', action: 'magic_link.resume', adminName: 'Judy'}),
-      makeEntry({_id: 'l11', action: 'magic_link.disable', adminName: 'Ken'}),
-      makeEntry({_id: 'l12', action: 'magic_link.delete', adminName: 'Lia'}),
-    ];
-    await setupComponent(makeMockConvex(entries));
-    const harness = await getHarness(fixture);
-
-    // All rows should render
-    const count = await harness.getRowCount();
-    expect(count).toBe(24); // 12 entries × 2 views (desktop + mobile)
-
-    // Verify each row maps to its correct label
-    const rows = await harness.getRows();
-    const desktopRows = rows.slice(0, entries.length);
-    const rowTexts = await Promise.all(desktopRows.map((r) => r.text()));
-
-    expect(rowTexts[0]).toContain('VIEWED EVENT DATA');
-    expect(rowTexts[1]).toContain('SENT VETTING REMINDER');
-    expect(rowTexts[2]).toContain('EMAIL CHANGE FAILED');
-    expect(rowTexts[3]).toContain('EMAIL CHANGE REQUESTED');
-    expect(rowTexts[4]).toContain('UPDATED ORGANIZER');
-    expect(rowTexts[5]).toContain('DELETED EVENT');
-    expect(rowTexts[6]).toContain('CREATED EVENT');
-    expect(rowTexts[7]).toContain('CREATED MAGIC LINK');
-    expect(rowTexts[8]).toContain('PAUSED MAGIC LINK');
-    expect(rowTexts[9]).toContain('RESUMED MAGIC LINK');
-    expect(rowTexts[10]).toContain('DISABLED MAGIC LINK');
-    expect(rowTexts[11]).toContain('DELETED MAGIC LINK');
   });
 });

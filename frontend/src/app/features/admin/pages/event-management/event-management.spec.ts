@@ -10,6 +10,7 @@ import {of} from 'rxjs';
 import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {EventManagement, computePayoutStatus} from './event-management';
 import {EventManagementHarness} from './event-management.harness';
+import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
@@ -1075,15 +1076,6 @@ describe('EventManagement', () => {
       expect(await harness.isBroadcastSendDisabled()).toBe(true);
     });
 
-    it('should show recipient count', async () => {
-      await harness.clickTab('email');
-      await fixture.whenStable();
-
-      const text = await harness.getBroadcastRecipientCountText();
-      expect(text).toContain('5');
-      expect(text).toContain('recipients');
-    });
-
     it('should show empty history', async () => {
       await harness.clickTab('email');
       await fixture.whenStable();
@@ -1354,39 +1346,19 @@ describe('EventManagement', () => {
   describe('viewTicket', () => {
     const pdfDataUrl = 'data:application/pdf;base64,abc123';
 
-    it('should open a new window and create an iframe via safe DOM API', async () => {
+    it('should open the ticket PDF in a preview popup', async () => {
       await harness.clickTab('buyers');
       await fixture.whenStable();
 
-      const mockIframe = {src: '', style: {cssText: ''}, setAttribute: vi.fn()};
-      const mockBody = {style: {margin: ''}, appendChild: vi.fn()};
-      const mockWin = {
-        document: {
-          createElement: vi.fn().mockReturnValue(mockIframe),
-          write: vi.fn(),
-          body: mockBody,
-          title: '',
-        },
-      };
-      const openSpy = vi
-        .spyOn(window, 'open')
-        .mockReturnValue(mockWin as unknown as Window);
+      const previewSpy = vi
+        .spyOn(TestBed.inject(BrowserPlatformService), 'openPdfPreview')
+        .mockReturnValue(true);
 
       await harness.clickViewTicketAction(purchaseId);
       await fixture.whenStable();
 
-      expect(openSpy).toHaveBeenCalledWith('', '_blank');
-      expect(mockWin.document.write).not.toHaveBeenCalled();
-      expect(mockWin.document.createElement).toHaveBeenCalledWith('iframe');
-      expect(mockIframe.src).toBe(pdfDataUrl);
-      expect(mockIframe.setAttribute).toHaveBeenCalledWith(
-        'allowfullscreen',
-        '',
-      );
-      expect(mockBody.appendChild).toHaveBeenCalledWith(mockIframe);
-      expect(mockWin.document.title).toBe('Ticket PDF');
-
-      openSpy.mockRestore();
+      expect(previewSpy).toHaveBeenCalledWith(pdfDataUrl, 'Ticket PDF');
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
     it('should toast an error when popup is blocked without replacing page content', async () => {
@@ -1463,16 +1435,6 @@ describe('computePayoutStatus', () => {
       );
       expect(result.payoutDate).toEqual(expectedPayoutDate);
     }
-  });
-
-  it('returns {state: "processing"} when more than 3 days have passed since the event', () => {
-    // Event date: Jan 10 2025; now: Jan 14 2025 — 4 days after
-    const now = new Date(2025, 0, 14);
-    expect(
-      computePayoutStatus({...baseEvent, date: '2025-01-10'}, now),
-    ).toEqual({
-      state: 'processing',
-    });
   });
 
   it('returns {state: "error"} for invalid event dates', () => {

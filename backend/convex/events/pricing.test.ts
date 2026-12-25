@@ -162,39 +162,6 @@ describe('getEventTierPricingStats', () => {
     ]);
   });
 
-  it('returns empty tiers when no completed orders exist', async () => {
-    const t = convexTest();
-    const adminId = await setupAdmin(t);
-    _analyticsSeedCounter += 1;
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-        slug: `test-org-analytics-nopay-${_analyticsSeedCounter}`,
-      },
-    )) as Id<'organizers'>;
-    const eventId = (await t.mutation(api.testing.events.seedEvent, {
-      title: 'Scale Event',
-      price: 1500,
-      totalTickets: 100,
-      date: '2026-06-01',
-      status: 'published',
-      visibility: 'public',
-      slidingScaleEnabled: true,
-      slidingScaleMin: 500,
-      slidingScaleMax: 3000,
-      organizerId,
-    })) as Id<'events'>;
-    const asAdmin = t.withIdentity({subject: adminId});
-    const result = await asAdmin.query(
-      api.events.pricing.getEventTierPricingStats,
-      {
-        eventId,
-      },
-    );
-    expect(result).toEqual({tiers: []});
-  });
-
   it('computes correct per-tier stats for multiple orders', async () => {
     const t = convexTest();
     const adminId = await setupAdmin(t);

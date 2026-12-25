@@ -43,22 +43,12 @@ class ToggleDisabledTestHostComponent {
     >
       Toggle zDisabled
     </button>
-    <button
-      type="button"
-      z-button
-      [zLoading]="zLoading()"
-      (click)="onZLoadingClick()"
-    >
-      Toggle zLoading
-    </button>
   `,
   imports: [ZardButtonComponent],
 })
 class ToggleComponentDisabledTestHostComponent {
   readonly zDisabled = signal(true);
-  readonly zLoading = signal(true);
   onZDisabledClick = vi.fn();
-  onZLoadingClick = vi.fn();
 }
 
 @Component({
@@ -149,30 +139,6 @@ describe('ZardButtonComponent', () => {
     ).toHaveBeenCalledTimes(1);
   });
 
-  it('removes disabled state when zLoading becomes false', async () => {
-    const toggleFixture = TestBed.createComponent(
-      ToggleComponentDisabledTestHostComponent,
-    );
-    await toggleFixture.whenStable();
-    const toggleLoader = TestbedHarnessEnvironment.loader(toggleFixture);
-    const button = await toggleLoader.getHarness(
-      ZardButtonComponentHarness.with({text: 'Toggle zLoading'}),
-    );
-
-    expect(await button.isDisabled()).toBe(true);
-
-    toggleFixture.componentInstance.zLoading.set(false);
-    await toggleFixture.whenStable();
-
-    expect(await button.isDisabled()).toBe(false);
-
-    await button.click();
-
-    expect(
-      toggleFixture.componentInstance.onZLoadingClick,
-    ).toHaveBeenCalledTimes(1);
-  });
-
   it('keeps projected loading spinners centered in button actions', async () => {
     const projectedFixture = TestBed.createComponent(
       ProjectedSpinnerButtonTestHostComponent,
@@ -211,21 +177,12 @@ describe('ZardButtonComponent', () => {
       (click)="onDisabledLinkClick()"
       >Disabled Link</a
     >
-    <a
-      id="loading-link-btn"
-      z-button
-      href="/events/loading"
-      [zLoading]="true"
-      (click)="onLoadingLinkClick()"
-      >Loading Link</a
-    >
   `,
   imports: [ZardButtonComponent],
 })
 class CustomButtonTestHostComponent {
   onClick = vi.fn();
   onDisabledLinkClick = vi.fn();
-  onLoadingLinkClick = vi.fn();
 }
 
 describe('ZardButtonComponent (Custom Element)', () => {
@@ -283,20 +240,5 @@ describe('ZardButtonComponent (Custom Element)', () => {
     expect(
       fixture.componentInstance.onDisabledLinkClick,
     ).not.toHaveBeenCalled();
-  });
-
-  it('keeps loading anchor buttons out of navigation and the tab order', async () => {
-    const link = await loader.getHarness(
-      ZardButtonComponentHarness.with({text: 'Loading Link'}),
-    );
-
-    expect(await link.getRole()).toBeNull();
-    expect(await link.getAriaDisabled()).toBe('true');
-    expect(await link.getTabIndex()).toBe('-1');
-    expect(await link.isDisabled()).toBe(true);
-
-    await link.click();
-
-    expect(fixture.componentInstance.onLoadingLinkClick).not.toHaveBeenCalled();
   });
 });

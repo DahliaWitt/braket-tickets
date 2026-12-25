@@ -304,11 +304,6 @@ export class CheckInComponentHarness extends ComponentHarness {
     return Boolean(await this.getImportedSection());
   }
 
-  async getImportedEntryCount(): Promise<number> {
-    const entries = await this.getImportedEntries();
-    return entries.length;
-  }
-
   async getImportedEntryTextByName(name: string): Promise<string | null> {
     const entries = await this.getImportedEntries();
     for (const entry of entries) {

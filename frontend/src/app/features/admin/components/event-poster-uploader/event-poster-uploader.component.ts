@@ -110,9 +110,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
               {{ isDragOver() ? 'Release to upload' : 'Drop poster here' }}
             </span>
             @if (!isDragOver()) {
-              <span
-                data-testid="poster-browse-hint"
-                class="font-mono text-2xs text-muted-foreground"
+              <span class="font-mono text-2xs text-muted-foreground"
                 >or click to browse</span
               >
             }

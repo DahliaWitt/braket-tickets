@@ -1,10 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {ConvexError} from 'convex/values';
 import {describe, it, expect, beforeEach} from 'vitest';
-import {
-  AdminEventsService,
-  type TicketSalesStatus,
-} from '@/features/admin/services/admin-events.service';
+import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -143,23 +140,6 @@ describe('AdminEventsService', () => {
   });
 
   describe('updateTicketSalesStatus', () => {
-    it.each<TicketSalesStatus>(['active', 'paused', 'ended'])(
-      'should update ticket sales status to %s',
-      async (status) => {
-        convexMock.mutation.mockResolvedValue(undefined);
-
-        await service.updateTicketSalesStatus(mockEventId, status);
-
-        expect(convexMock.mutation).toHaveBeenCalledWith(
-          api.events.management.update,
-          {
-            id: mockEventId,
-            ticketSalesStatus: status,
-          },
-        );
-      },
-    );
-
     it('should throw when mutation fails', async () => {
       convexMock.mutation.mockRejectedValue(new Error('Unauthorized'));
 

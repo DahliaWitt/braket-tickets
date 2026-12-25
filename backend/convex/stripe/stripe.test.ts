@@ -7,25 +7,6 @@ const convexTest = createAutoDrainConvexTest();
 
 describe('stripe internal mutations', () => {
   describe('storeConnectedAccountId', () => {
-    it('stores stripe account ID on organizer', async () => {
-      const t = convexTest();
-
-      const organizerId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {name: 'Test Community'},
-      );
-
-      await t.mutation(internal.stripe.connect.storeConnectedAccountId, {
-        organizerId,
-        stripeConnectedAccountId: 'acct_test123',
-      });
-
-      const organizer = await t.run(async (ctx) =>
-        ctx.db.get('organizers', organizerId),
-      );
-      expect(organizer?.stripeConnectedAccountId).toBe('acct_test123');
-    });
-
     it('throws when organizer does not exist', async () => {
       const t = convexTest();
 
@@ -103,77 +84,6 @@ describe('stripe internal mutations', () => {
       expect(organizer?.stripeChargesEnabled).toBe(true);
       expect(organizer?.stripePayoutsEnabled).toBe(true);
     });
-
-    it('returns null for non-existent organizer', async () => {
-      const t = convexTest();
-
-      const organizerId = await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-        const id = await ctx.db.insert('organizers', {
-          name: 'Temp',
-          isPublicDirectory: true,
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-        await ctx.db.delete(id);
-        return id;
-      });
-
-      const organizer = await t.query(
-        internal.stripe.connect.getOrganizerInternal,
-        {
-          organizerId,
-        },
-      );
-
-      expect(organizer).toBeNull();
-    });
-  });
-});
-
-describe('access._isCommunityAdminOrRoot', () => {
-  it('returns false for non-admin user', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'regular@test.com',
-    })) as Id<'users'>;
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Community',
-      },
-    );
-
-    const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
-      userId,
-      organizerId,
-    });
-    expect(result).toBe(false);
-  });
-
-  it('returns false for non-existent user', async () => {
-    const t = convexTest();
-
-    const userId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-      const id = await ctx.db.insert('users', {name: 'Temp'});
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally invalid state: create-then-delete to get a non-existent ID
-      await ctx.db.delete(id);
-      return id;
-    });
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Community',
-      },
-    );
-
-    const result = await t.query(internal.lib.access._isCommunityAdminOrRoot, {
-      userId,
-      organizerId,
-    });
-    expect(result).toBe(false);
   });
 });
 

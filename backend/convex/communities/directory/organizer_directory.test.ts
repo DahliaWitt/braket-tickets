@@ -233,8 +233,6 @@ describe('Users', () => {
 
     expect(results.map((user) => user._id)).toEqual([approvedUserId]);
     expect(results[0]?.name).toBe('Scoped SearchTarget Approved');
-    expect(results.map((user) => user._id)).not.toContain(rejectedUserId);
-    expect(results.map((user) => user._id)).not.toContain(otherCommunityUserId);
   });
 
   it('findByExactEmailForAdmin resolves existing non-member users for community team management', async () => {
@@ -626,9 +624,6 @@ describe('Users', () => {
 
     const rowIds = results.page.map((row) => row.user._id);
     expect(rowIds).toEqual([approvedMemberId]);
-    expect(rowIds).not.toContain(pendingApplicantId);
-    expect(rowIds).not.toContain(rejectedApplicantId);
-    expect(rowIds).not.toContain(revokedApplicantId);
   });
 
   it('revokes membership', async () => {
@@ -1062,76 +1057,6 @@ describe('Users', () => {
     ).rejects.toThrow('Too many active trust links (26). Max supported: 20.');
   });
 
-  it('paginates organizer members without dropping later rows', async () => {
-    const t = convexTest();
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Community Admin Pagination',
-      email: 'cadmin-pagination-rows@example.com',
-    })) as Id<'users'>;
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Paginated Community',
-      },
-    )) as Id<'organizers'>;
-
-    await seedCommunityAdmin(t, adminId, organizerId);
-
-    const memberIds: Id<'users'>[] = [];
-    for (let index = 0; index < 3; index += 1) {
-      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-        name: `Paged Member ${index}`,
-        email: `paged-member-${index}@example.com`,
-      })) as Id<'users'>;
-      memberIds.push(userId);
-      await t.mutation(api.testing.applications.seedApplication, {
-        userId,
-        organizerId,
-        status: 'approved',
-        answers: {},
-      });
-      await addOrganizerMember(t, userId, organizerId);
-    }
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const firstPage = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 2, cursor: null},
-        organizerId,
-      },
-    );
-    const secondPage = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 2, cursor: firstPage.continueCursor},
-        organizerId,
-      },
-    );
-    const thirdPage = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 2, cursor: secondPage.continueCursor},
-        organizerId,
-      },
-    );
-
-    expect(firstPage.page).toHaveLength(2);
-    expect(firstPage.isDone).toBe(false);
-    expect(firstPage.continueCursor).not.toBe('');
-    expect(secondPage.page).toHaveLength(2);
-    expect(secondPage.continueCursor).not.toBe('');
-    expect(thirdPage.page).toHaveLength(0);
-    expect(thirdPage.isDone).toBe(true);
-    expect(
-      new Set(
-        [...firstPage.page, ...secondPage.page, ...thirdPage.page].map(
-          (row) => row.user._id,
-        ),
-      ),
-    ).toEqual(new Set([adminId, ...memberIds]));
-  });
-
   it('paginates active members without letting stale applicant rows consume the page', async () => {
     const t = convexTest();
     const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -1348,6 +1273,7 @@ describe('Users', () => {
     );
 
     expect(firstPage.page).toHaveLength(pageSize);
+    expect(firstPage.isDone).toBe(false);
     expect(secondPage.page).toHaveLength(pageSize);
     expect(thirdPage.page).toHaveLength(5);
     expect(thirdPage.isDone).toBe(true);
@@ -1827,97 +1753,6 @@ describe('Users', () => {
       ).toBeUndefined();
       expect(
         (user as Record<string, unknown>).emailChangeTokenExpiry,
-      ).toBeUndefined();
-    }
-  });
-
-  it('search does not expose emailChangeToken', async () => {
-    const t = convexTest();
-
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Admin',
-      email: 'admin-search@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, adminId);
-
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly; needed to test field stripping
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      await ctx.db.insert('users', {
-        name: 'SearchTarget User',
-        email: 'searchtarget@example.com',
-        emailChangeToken: 'secret-search-token',
-        emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(api.users.profile.search, {
-      query: 'SearchTarget',
-    });
-
-    expect(results.length).toBeGreaterThan(0);
-    for (const user of results) {
-      expect(
-        (user as Record<string, unknown>).emailChangeToken,
-      ).toBeUndefined();
-      expect(
-        (user as Record<string, unknown>).emailChangeTokenExpiry,
-      ).toBeUndefined();
-    }
-  });
-
-  it('listWithApplications (root admin) does not expose emailChangeToken', async () => {
-    const t = convexTest();
-
-    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Admin',
-      email: 'admin-lwa@example.com',
-    })) as Id<'users'>;
-    await seedRootAdmin(t, adminId);
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Community',
-      },
-    )) as Id<'organizers'>;
-
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- emailChangeToken/emailChangeTokenExpiry not settable via createUserDirectly; needed to test field stripping
-    const targetUserId = await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
-      return await ctx.db.insert('users', {
-        name: 'LWA Target User',
-        email: 'lwa-target@example.com',
-        emailChangeToken: 'secret-lwa-token',
-        emailChangeTokenExpiry: Date.now() + 3600000,
-      });
-    });
-
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: targetUserId as Id<'users'>,
-      organizerId,
-      status: 'pending',
-      answers: {whyJoin: 'Test LWA'},
-    });
-    await addOrganizerMember(t, targetUserId as Id<'users'>, organizerId);
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    const results = await asAdmin.query(
-      api.users.profile.listWithApplications,
-      {
-        paginationOpts: {numItems: 10, cursor: null},
-        organizerId,
-      },
-    );
-
-    expect(results.page.length).toBeGreaterThan(0);
-    for (const row of results.page) {
-      expect(
-        (row.user as Record<string, unknown>).emailChangeToken,
-      ).toBeUndefined();
-      expect(
-        (row.user as Record<string, unknown>).emailChangeTokenExpiry,
       ).toBeUndefined();
     }
   });

@@ -11,10 +11,15 @@ describe('ReasonDialogComponent', () => {
   let component: ReasonDialogComponent;
   let harness: ReasonDialogHarness;
 
-  async function createComponent(visibilityLabel: string) {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ReasonDialogComponent],
-      providers: [{provide: BRA_MODAL_DATA, useValue: {visibilityLabel}}],
+      providers: [
+        {
+          provide: BRA_MODAL_DATA,
+          useValue: {visibilityLabel: 'VISIBLE TO THE APPLICANT'},
+        },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ReasonDialogComponent);
@@ -25,10 +30,6 @@ describe('ReasonDialogComponent', () => {
       fixture,
       ReasonDialogHarness,
     );
-  }
-
-  beforeEach(async () => {
-    await createComponent('VISIBLE TO THE APPLICANT');
   });
 
   it('should render the textarea', async () => {
@@ -50,21 +51,5 @@ describe('ReasonDialogComponent', () => {
     await harness.setReason('This is the reason');
     await fixture.whenStable();
     expect(component.reason()).toBe('This is the reason');
-  });
-
-  it('should start with an empty reason signal', () => {
-    expect(component.reason()).toBe('');
-  });
-
-  describe('with VISIBLE TO THE MEMBER label', () => {
-    beforeEach(async () => {
-      await TestBed.resetTestingModule();
-      await createComponent('VISIBLE TO THE MEMBER');
-    });
-
-    it('should show "VISIBLE TO THE MEMBER" in helper text', async () => {
-      const label = await harness.getVisibilityLabel();
-      expect(label).toBe('VISIBLE TO THE MEMBER');
-    });
   });
 });

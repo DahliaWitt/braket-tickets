@@ -1,5 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { createSubmitGuard, createClickLock, type SubmitGuard } from './submit-guard';
+import {describe, it, expect, beforeEach} from 'vitest';
+import {
+  createSubmitGuard,
+  createClickLock,
+  type SubmitGuard,
+} from './submit-guard';
 
 describe('submit-guard', () => {
   describe('createSubmitGuard', () => {
@@ -27,10 +31,10 @@ describe('submit-guard', () => {
 
     it('should return the result of the guarded function', async () => {
       const result = await guard.guard(async () => {
-        return { success: true, data: 42 };
+        return {success: true, data: 42};
       });
 
-      expect(result).toEqual({ success: true, data: 42 });
+      expect(result).toEqual({success: true, data: 42});
     });
 
     it('should reset isSubmitting to false after error', async () => {
@@ -66,7 +70,10 @@ describe('submit-guard', () => {
         // Resolve the first
         resolveFirst!('first result');
 
-        const [result1, result2] = await Promise.all([result1Promise, result2Promise]);
+        const [result1, result2] = await Promise.all([
+          result1Promise,
+          result2Promise,
+        ]);
 
         // Both should get the first result (coalesced)
         expect(result1).toBe('first result');
@@ -86,7 +93,7 @@ describe('submit-guard', () => {
       let nonCoalescingGuard: SubmitGuard;
 
       beforeEach(() => {
-        nonCoalescingGuard = createSubmitGuard({ coalesce: false });
+        nonCoalescingGuard = createSubmitGuard({coalesce: false});
       });
 
       it('should return undefined for concurrent calls when coalesce is false', async () => {
@@ -141,16 +148,6 @@ describe('submit-guard', () => {
   });
 
   describe('createClickLock', () => {
-    it('should execute the function and return its result', async () => {
-      const lock = createClickLock();
-
-      const result = await lock(async () => {
-        return 'click result';
-      });
-
-      expect(result).toBe('click result');
-    });
-
     it('should return undefined for concurrent calls', async () => {
       const lock = createClickLock();
       let resolveFirst: ((value: string) => void) | undefined;
@@ -196,18 +193,6 @@ describe('submit-guard', () => {
       // Should be unlocked now
       const result = await lock(async () => 'recovery');
       expect(result).toBe('recovery');
-    });
-
-    it('should handle multiple sequential calls', async () => {
-      const lock = createClickLock();
-      const results: string[] = [];
-
-      for (let i = 0; i < 5; i++) {
-        const result = await lock(async () => `call-${i}`);
-        if (result) results.push(result);
-      }
-
-      expect(results).toEqual(['call-0', 'call-1', 'call-2', 'call-3', 'call-4']);
     });
   });
 });

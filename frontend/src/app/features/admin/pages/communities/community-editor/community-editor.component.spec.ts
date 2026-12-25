@@ -707,7 +707,6 @@ describe('AdminCommunityEditorComponent', () => {
     expect(createArgs['email']).toBeUndefined();
     expect(createArgs['contactInfo']).toBeUndefined();
     expect(createArgs['description']).toBeUndefined();
-    expect(createArgs['email']).not.toBeNull();
   });
 
   it('onSubmit blocks publishing when there are no vetting questions', async () => {
@@ -788,28 +787,6 @@ describe('AdminCommunityEditorComponent', () => {
   });
 
   describe('whitespace-only name (BRA-408)', () => {
-    it('form is invalid when name is whitespace-only', async () => {
-      component.communityModel.update((m) => ({
-        ...m,
-        name: '   ',
-        slug: 'my-community',
-      }));
-      await fixture.whenStable();
-
-      expect(component.f().invalid()).toBe(true);
-    });
-
-    it('save button is disabled when name is whitespace-only', async () => {
-      component.communityModel.update((m) => ({
-        ...m,
-        name: '   ',
-        slug: 'my-community',
-      }));
-      await fixture.whenStable();
-
-      expect(component.isSubmitDisabled()).toBe(true);
-    });
-
     it('does not call communitiesService.create when name is whitespace-only', async () => {
       component.communityModel.set({
         name: '   ',
@@ -821,6 +798,7 @@ describe('AdminCommunityEditorComponent', () => {
         status: 'draft',
         vettingQuestions: [],
       });
+      expect(component.isSubmitDisabled()).toBe(true);
 
       await component.onSubmit();
 

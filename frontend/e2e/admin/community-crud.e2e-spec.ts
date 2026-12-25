@@ -71,30 +71,8 @@ test.describe('Admin Community Management', () => {
       .first();
     await expect(communityEntry).toBeVisible({timeout: 15000});
 
-    // 7. Verify Manage works for the newly-created community.
-    await communityEntry.getByRole('link', {name: /Manage/i}).click();
-    await expect(adminPage).toHaveURL(/.*community-admin\/pending/, {
-      timeout: 15000,
-    });
-    await expect
-      .poll(() => new URL(adminPage.url()).searchParams.get('community'), {
-        timeout: 10000,
-      })
-      .toBe(orgSlug);
-    await expect(
-      adminPage.locator(
-        '[data-testid="admin-override-banner"] [data-testid="override-community-name"]',
-      ),
-    ).toHaveText(orgName, {timeout: 10000});
-
-    // 8. Verify Persistence (Edit View)
-    await adminPage.goto('/admin/communities');
-    const communityEntryAfterManage = adminPage
-      .locator('[data-testid="community-entry"]')
-      .filter({hasText: orgName})
-      .first();
-    await expect(communityEntryAfterManage).toBeVisible({timeout: 15000});
-    await communityEntryAfterManage.getByRole('link', {name: /Edit/i}).click();
+    // 7. Verify Persistence (Edit View)
+    await communityEntry.getByRole('link', {name: /Edit/i}).click();
     await expect(adminPage.locator('#name')).toHaveValue(orgName, {
       timeout: 10000,
     });

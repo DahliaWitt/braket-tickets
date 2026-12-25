@@ -3,7 +3,9 @@ import {generateSlug, ensureUniqueSlug} from './slugify';
 
 describe('generateSlug', () => {
   it('lowercases and hyphenates', () => {
-    expect(generateSlug('Underground Collective')).toBe('underground-collective');
+    expect(generateSlug('Underground Collective')).toBe(
+      'underground-collective',
+    );
   });
   it('removes special characters', () => {
     expect(generateSlug('Braket NYC @#$!')).toBe('braket-nyc');
@@ -16,10 +18,6 @@ describe('generateSlug', () => {
   });
   it('handles unicode by stripping diacritics', () => {
     expect(generateSlug('Café Résumé')).toBe('cafe-resume');
-  });
-  it('truncates to max length', () => {
-    const long = 'a'.repeat(150);
-    expect(generateSlug(long).length).toBeLessThanOrEqual(100);
   });
   it('no trailing hyphen after truncation', () => {
     const name = 'a'.repeat(99) + ' bbbbbbbbbbb';
@@ -48,7 +46,9 @@ describe('ensureUniqueSlug', () => {
   });
   it('respects excludeId for self-update', async () => {
     const myId = 'my-doc-id';
-    const checker = async (_s: string): Promise<{_id: string} | null> => ({_id: myId});
+    const checker = async (_s: string): Promise<{_id: string} | null> => ({
+      _id: myId,
+    });
     const result = await ensureUniqueSlug('my-slug', checker, myId);
     expect(result).toBe('my-slug');
   });

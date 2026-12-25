@@ -80,16 +80,6 @@ describe('StripePaymentComponent', () => {
     expect(await harness.isPaymentElementVisible()).toBe(false);
   });
 
-  it('should not show error initially', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    expect(await harness.getErrorText()).toBeNull();
-  });
-
-  it('should not be in loading state initially', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-    expect(await harness.isLoading()).toBe(false);
-  });
-
   it('mounts embedded checkout after the first click in mock mode', async () => {
     const harness = await loader.getHarness(AppStripePaymentHarness);
 
@@ -101,6 +91,7 @@ describe('StripePaymentComponent', () => {
     expect(host.confirmed).toBe(false);
     expect(await harness.getPayButtonText()).toContain('COMPLETE MOCK PAYMENT');
     expect(await harness.isPaymentElementVisible()).toBe(true);
+    expect(await harness.getPaymentElementText()).toContain('[MOCK]');
   });
 
   it('should emit paymentConfirmed after completing mock checkout', async () => {
@@ -116,16 +107,6 @@ describe('StripePaymentComponent', () => {
 
     expect(host.confirmed).toBe(true);
     expect(host.lastError).toBeNull();
-  });
-
-  it('should show mock indicator text inside the mounted payment element', async () => {
-    const harness = await loader.getHarness(AppStripePaymentHarness);
-
-    await harness.clickPay();
-    await fixture.whenStable();
-
-    expect(await harness.isPaymentElementVisible()).toBe(true);
-    expect(await harness.getPaymentElementText()).toContain('[MOCK]');
   });
 
   it('registers a capture-phase beforeunload listener after mounting and removes it on destroy', async () => {
@@ -336,18 +317,6 @@ describe('StripePaymentComponent — resetKey (BRA-395)', () => {
       (component as unknown as {embeddedCheckout: unknown}).embeddedCheckout,
     ).toBeNull();
   });
-
-  it('does nothing when resetKey increments but no checkout is mounted', async () => {
-    expect(
-      (component as unknown as {embeddedCheckout: unknown}).embeddedCheckout,
-    ).toBeNull();
-
-    // Should not throw
-    fixture.componentRef.setInput('resetKey', 1);
-    await fixture.whenStable();
-
-    expect(component.checkoutMounted()).toBe(false);
-  });
 });
 
 /**
@@ -403,43 +372,23 @@ describe('StripePaymentComponent — fetchClientSecret error handling (BRA-315)'
     return {fixture, host, loader, harness, paymentComp};
   }
 
-  it('surfaces the error message when checkoutSessionFetcher rejects', async () => {
+  it('shows and emits the error, then allows a retry, when checkoutSessionFetcher rejects', async () => {
     const errorMessage = 'Session creation failed — try again';
-    const {fixture, harness, paymentComp} = await setupWithFetcher(async () => {
-      throw new Error(errorMessage);
-    });
+    const {fixture, host, harness, paymentComp} = await setupWithFetcher(
+      async () => {
+        throw new Error(errorMessage);
+      },
+    );
 
     expect(paymentComp.isReady()).toBe(true);
     await paymentComp.handlePayment(new Event('click'));
     await fixture.whenStable();
 
     expect(await harness.getErrorText()).toBe(errorMessage);
-  });
-
-  it('resets processing to false when checkoutSessionFetcher rejects', async () => {
-    const {fixture, harness, paymentComp} = await setupWithFetcher(async () => {
-      throw new Error('Network error');
-    });
-
-    expect(paymentComp.isReady()).toBe(true);
-    await paymentComp.handlePayment(new Event('click'));
-    await fixture.whenStable();
-
-    expect(await harness.isLoading()).toBe(false);
-    expect(await harness.isReady()).toBe(true);
-  });
-
-  it('emits paymentError output when checkoutSessionFetcher rejects', async () => {
-    const errorMessage = 'Checkout session unavailable';
-    const {fixture, host, paymentComp} = await setupWithFetcher(async () => {
-      throw new Error(errorMessage);
-    });
-
-    await paymentComp.handlePayment(new Event('click'));
-    await fixture.whenStable();
-
     expect(host.lastError).toBe(errorMessage);
     expect(host.confirmed).toBe(false);
+    expect(await harness.isLoading()).toBe(false);
+    expect(await harness.isReady()).toBe(true);
   });
 
   it('uses a fallback message when checkoutSessionFetcher rejects with a non-Error', async () => {

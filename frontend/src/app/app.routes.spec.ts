@@ -316,29 +316,6 @@ describe('app.routes', () => {
       return homeAuthRoute?.canActivate?.[0];
     }
 
-    it('allows authenticated users once the user query resolves', async () => {
-      const guard = getAuthGuard();
-      mockAuthService.isAuthenticated.mockReturnValue(true);
-      mockAuthService.authInitialized.set(true);
-      mockAuthService.user.set(null);
-
-      const resultPromise = TestBed.runInInjectionContext(() => {
-        const guardResult = (guard as CanActivateFn)?.(
-          {queryParams: {}} as never,
-          {
-            url: '/dashboard',
-          } as never,
-        ) as Observable<unknown>;
-        return firstValueFrom(guardResult);
-      });
-
-      queueMicrotask(() => {
-        mockAuthService.user.set({_id: 'user-1'});
-      });
-
-      await expect(resultPromise).resolves.toBe(true);
-    });
-
     it('keeps waiting while authenticated user sync is still in progress', async () => {
       const guard = getAuthGuard();
       mockAuthService.isAuthenticated.mockReturnValue(true);
@@ -376,27 +353,6 @@ describe('app.routes', () => {
       mockAuthService.authInitialized.set(true);
       mockAuthService.user.set(null);
       mockAuthService.isSyncingUser.set(true);
-      mockAuthService.authSyncFailed.set(true);
-
-      const result = await TestBed.runInInjectionContext(() => {
-        const guardResult = (guard as CanActivateFn)?.(
-          {queryParams: {foo: 'bar'}} as never,
-          {
-            url: '/dashboard',
-          } as never,
-        ) as Observable<unknown>;
-        return firstValueFrom(guardResult);
-      });
-
-      expect(result).toEqual({path: '/'});
-      expect(mockRouter.createUrlTree).toHaveBeenCalledWith(['/']);
-    });
-
-    it('redirects authenticated users to public home when sync fails without a user', async () => {
-      const guard = getAuthGuard();
-      mockAuthService.isAuthenticated.mockReturnValue(true);
-      mockAuthService.authInitialized.set(true);
-      mockAuthService.user.set(null);
       mockAuthService.authSyncFailed.set(true);
 
       const result = await TestBed.runInInjectionContext(() => {

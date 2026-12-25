@@ -80,31 +80,6 @@ async function seedCommunityAdmin(
   });
 }
 
-async function seedMagicLinkRedemption(
-  t: T,
-  userId: Id<'users'>,
-  organizerId: Id<'organizers'>,
-) {
-  /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- magic_links and magic_link_redemption_log have no seed helpers; this simulates a completed magic link flow for test setup */
-  return t.run(async (ctx) => {
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_links
-    const linkId = await ctx.db.insert('magic_links', {
-      token: `tok-${Math.random()}`,
-      createdBy: userId,
-      organizerId,
-      status: 'active',
-    });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for magic_link_redemption_log
-    await ctx.db.insert('magic_link_redemption_log', {
-      magicLinkId: linkId,
-      userId,
-      redeemedAt: Date.now(),
-    });
-    await addMember(ctx, userId, organizerId);
-  });
-  /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-}
-
 async function seedRootAdmin(t: T, name = 'Admin', email?: string) {
   return t.mutation(api.testing.users.createUserDirectly, {
     name,
@@ -249,6 +224,7 @@ describe('marketing_emails.getRecipientCount', () => {
     expect(result.directCount).toBe(1);
     expect(result.trustLinkedCount).toBe(1);
     expect(result.count).toBe(2);
+    expect(result.totalCount).toBe(2);
   });
 
   it('deduplicates vetted users sharing the same email address', async () => {
@@ -317,7 +293,8 @@ describe('marketing_emails.getRecipientCount', () => {
     const t = convexTest();
     const orgId = await seedOrg(t);
     const userId = await seedUser(t, 'magiclink@test.com');
-    await seedMagicLinkRedemption(t, userId, orgId);
+    // Redeeming an invite link adds a membership without an application row.
+    await t.run((ctx) => addMember(ctx, userId, orgId));
     await seedMarketingPreference(t, {
       userId,
       organizerId: orgId,
@@ -2427,72 +2404,5 @@ describe('sendAnnouncementBatch stores vettedViaOrganizerIds on delivery rows', 
 
     expect(delivery).not.toBeNull();
     expect(delivery?.vettedViaOrganizerIds).toBeUndefined();
-  });
-});
-
-describe('getRecipientCount returns count breakdown', () => {
-  async function setupOrgWithAdmin(t: T) {
-    const orgId = await seedOrg(t, `CountBreak-${crypto.randomUUID()}`);
-    const adminId = await seedUser(
-      t,
-      `admin-countbreak-${crypto.randomUUID()}@test.com`,
-    );
-    await seedCommunityAdmin(t, adminId, orgId);
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Count Breakdown Test',
-      date: '2026-12-01',
-      price: 0,
-      totalTickets: 100,
-      status: 'draft',
-      visibility: 'public',
-      organizerId: orgId,
-    });
-    return {
-      orgId,
-      adminId,
-      eventId,
-      asAdmin: t.withIdentity({subject: adminId}),
-    };
-  }
-
-  it('returns directCount and trustLinkedCount for community_and_trusted scope', async () => {
-    const t = convexTest();
-    const {orgId, eventId, asAdmin} = await setupOrgWithAdmin(t);
-
-    // Direct user
-    const directUser = await seedUser(
-      t,
-      `direct-cnt2-${crypto.randomUUID()}@test.com`,
-    );
-    await approveUser(t, directUser, orgId);
-    await seedMarketingPreference(t, {
-      userId: directUser,
-      organizerId: orgId,
-      optedIn: true,
-    });
-
-    // Trust-linked user via published org
-    const trustedOrgId = await seedPublishedOrg(
-      t,
-      `TrustCnt-${crypto.randomUUID()}`,
-    );
-    await seedTrustLink(t, orgId, trustedOrgId);
-    const trustLinkedUser = await seedUser(
-      t,
-      `trust-cnt2-${crypto.randomUUID()}@test.com`,
-    );
-    await approveUser(t, trustLinkedUser, trustedOrgId);
-    // No preference row — default included
-
-    const result = await asAdmin.query(api.marketing.emails.getRecipientCount, {
-      eventId,
-      audienceScope: 'community_and_trusted',
-    });
-
-    expect(result.directCount).toBe(1);
-    expect(result.trustLinkedCount).toBe(1);
-    expect(result.totalCount).toBe(2);
-    expect(result.count).toBe(2);
-    expect(result.cappedAt500).toBe(false);
   });
 });

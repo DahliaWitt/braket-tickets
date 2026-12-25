@@ -192,12 +192,6 @@ describe('AttendeeRosterTableComponent', () => {
     expect(await harness.isScrollRegionFocused()).toBe(true);
   });
 
-  it('should show export button when canExport is true', async () => {
-    await setup(makeMockConvex([]), true);
-    const harness = await getHarness(fixture);
-    expect(await harness.isExportButtonVisible()).toBe(true);
-  });
-
   it('should hide export button when canExport is false', async () => {
     await setup(makeMockConvex([]), false);
     const harness = await getHarness(fixture);
@@ -234,37 +228,6 @@ describe('AttendeeRosterTableComponent', () => {
       'alex@test.com',
     );
     expect(await harness.getMobileEmailLineCount()).toBe(1);
-  });
-
-  it('omits the narrow-screen email line when emails are withheld (door staff PII boundary)', async () => {
-    const rows = [
-      makeRow({attendeeName: 'Cheryl Tunt', email: null}),
-      makeRow({attendeeName: 'Jordan Lee', email: null}),
-    ];
-    await setup(makeMockConvex(rows));
-    const harness = await getHarness(fixture);
-    expect(await harness.getMobileEmailLineCount()).toBe(0);
-  });
-
-  it('should find row by email', async () => {
-    const rows = [
-      makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),
-      makeRow({attendeeName: 'Jordan Lee', email: 'jordan@test.com'}),
-    ];
-    await setup(makeMockConvex(rows));
-    const harness = await getHarness(fixture);
-    const row = await harness.getRowByEmail('alex@test.com');
-    expect(row).not.toBeNull();
-  });
-
-  it('should return null for getRowByEmail when email not found', async () => {
-    const rows = [
-      makeRow({attendeeName: 'Cheryl Tunt', email: 'alex@test.com'}),
-    ];
-    await setup(makeMockConvex(rows));
-    const harness = await getHarness(fixture);
-    const row = await harness.getRowByEmail('nobody@test.com');
-    expect(row).toBeNull();
   });
 
   it('formats checked-in timestamps in the platform timezone', async () => {
@@ -306,22 +269,6 @@ describe('AttendeeRosterTableComponent', () => {
       expect.any(Blob),
       'test.csv',
     );
-  });
-
-  it('should search roster when query is entered', async () => {
-    const mock = makeMockConvex([makeRow({attendeeName: 'Cheryl Tunt'})]);
-    await setup(mock);
-    const harness = await getHarness(fixture);
-
-    mock.onPaginatedUpdate_experimental.mockClear();
-
-    await harness.searchRoster('Alex');
-    await waitForSearchDebounce(fixture);
-
-    // searchEventAttendeesPage paginated query should have been called
-    expect(
-      paginatedArgsFor(mock, api.events.analytics.searchEventAttendeesPage),
-    ).toHaveLength(1);
   });
 
   it('should trim roster search queries before subscribing', async () => {

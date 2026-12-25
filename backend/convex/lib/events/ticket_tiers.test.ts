@@ -118,7 +118,7 @@ describe('deriveLegacyTicketTiers', () => {
     expect(community.pricing).toEqual({kind: 'range', minCents: 0});
   });
 
-  it('turns a community range with max at or below min into a fixed price', () => {
+  it('turns a community range with equal bounds into a fixed price that stays on sale', () => {
     const community = deriveLegacyTicketTiers({
       price: 2000,
       slidingScaleEnabled: true,
@@ -126,6 +126,7 @@ describe('deriveLegacyTicketTiers', () => {
       slidingScaleMax: 1000,
     })[2];
     expect(community.pricing).toEqual({kind: 'fixed', priceCents: 1000});
+    expect(community.salesStopped).toBeUndefined();
   });
 });
 
@@ -305,26 +306,6 @@ describe('event ticket tier writes', () => {
         organizerId,
       }),
     ).rejects.toThrow(/does not exist on this event/i);
-  });
-
-  it('rejects an invalid tier list with the shared validation message', async () => {
-    const t = convexTest();
-    const {asAdmin, organizerId} = await setupOrganizerAdmin(t);
-
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        title: 'Invalid Tier Event',
-        date: '2030-12-15T20:00:00.000Z',
-        totalTickets: 10,
-        status: 'draft',
-        visibility: 'private',
-        organizerId,
-        ticketTiers: [
-          {name: 'General', pricing: {kind: 'fixed', priceCents: 1000}},
-          {name: 'general', pricing: {kind: 'fixed', priceCents: 2000}},
-        ],
-      }),
-    ).rejects.toThrow('Tier names must be unique');
   });
 
   it('edits kept tiers in place, adds new ones, and follows the submitted order', async () => {
@@ -1031,7 +1012,7 @@ describe('ticketTierStats on getForEdit', () => {
     );
   });
 
-  it('keeps inverted legacy Community bounds stopped while equal bounds stay active', () => {
+  it('keeps inverted legacy Community bounds stopped', () => {
     const inverted = deriveLegacyTicketTiers({
       price: 2000,
       slidingScaleEnabled: true,
@@ -1062,18 +1043,9 @@ describe('ticketTierStats on getForEdit', () => {
       },
       {pricing: {kind: 'fixed', priceCents: 50}, salesStopped: true},
     ]);
-    const equalBounds = deriveLegacyTicketTiers({
-      price: 2000,
-      slidingScaleEnabled: true,
-      slidingScaleMin: 1000,
-      slidingScaleMax: 1000,
-    });
-    expect(
-      equalBounds.find((tier) => tier.id === 'notaflof')?.salesStopped,
-    ).toBeUndefined();
   });
 
-  it('rejects paid tiers under the $0.50 checkout minimum and allocates phantom tickets only to resolved tiers', async () => {
+  it('rejects paid tiers under the $0.50 checkout minimum', async () => {
     const t = convexTest();
     const {organizerId, asAdmin} = await setupOrganizerAdmin(t);
 
@@ -1092,27 +1064,5 @@ describe('ticketTierStats on getForEdit', () => {
         ],
       }),
     ).rejects.toThrow('Price must be $0 or at least $0.50');
-
-    // Phantom ticket seeding without sliding scale allocates only resolved tiers (no notaflof).
-    const phantomEventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'No Sliding Phantom Event',
-      date: '2030-11-14',
-      price: 2000,
-      totalTickets: 50,
-      soldCount: 10,
-      status: 'published',
-      organizerId,
-      visibility: 'public',
-    });
-    const phantomTickets = await t.run(async (ctx) =>
-      ctx.db
-        .query('tickets')
-        .withIndex('by_event_and_tier', (q) => q.eq('eventId', phantomEventId))
-        .collect(),
-    );
-    expect(phantomTickets.length).toBe(10);
-    expect(phantomTickets.some((ticket) => ticket.tier === 'notaflof')).toBe(
-      false,
-    );
   });
 });

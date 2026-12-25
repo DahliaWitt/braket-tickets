@@ -317,38 +317,6 @@ describe('CommunityAdminSettingsComponent', () => {
       );
     });
 
-    it('rejects unsupported logo files like CSV and shows the accepted formats', async () => {
-      const {fixture} = await setup();
-      const toastSpy = vi
-        .spyOn(toast, 'error')
-        .mockImplementation(() => 'toast-id');
-      const host = fixture.nativeElement as unknown as HTMLElement;
-      const input = host.querySelector<HTMLInputElement>('#logoUpload');
-      if (!input) {
-        throw new Error('Expected logo upload input');
-      }
-
-      try {
-        const file = new File(['name,email'], 'logo.csv', {type: 'text/csv'});
-        Object.defineProperty(input, 'files', {
-          configurable: true,
-          value: [file],
-        });
-
-        input.dispatchEvent(new Event('change'));
-        await fixture.whenStable();
-
-        expect(fixture.componentInstance.logoFile()).toBeNull();
-        expect(fixture.componentInstance.logoFileName()).toBe('');
-        expect(input.value).toBe('');
-        expect(toastSpy).toHaveBeenCalledWith(
-          expect.stringMatching(/unsupported file type/i),
-        );
-      } finally {
-        toastSpy.mockRestore();
-      }
-    });
-
     it('clears an existing local logo preview when a replacement file is unsupported', async () => {
       const {fixture} = await setup({
         organizerData: {
@@ -476,46 +444,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(Reflect.has(createArgs, 'returnKind')).toBe(false);
     });
 
-    it('renders the embedded Connect component once the organizer has a Stripe account', async () => {
-      const {harness} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          vettingQuestions: [],
-          stripeConnectedAccountId: 'acct_existing',
-          stripeOnboardingStatus: 'complete',
-          stripeChargesEnabled: true,
-          stripePayoutsEnabled: true,
-          organizerPaymentReady: true,
-        },
-      });
-
-      expect(await harness.hasStripeConnectEmbed()).toBe(true);
-    });
-
-    it('renders the embedded Connect component for a connected-but-incomplete account (BRA-392)', async () => {
-      const {harness} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          vettingQuestions: [],
-          stripeConnectedAccountId: 'acct_existing',
-          stripeOnboardingStatus: 'in_progress',
-          stripeChargesEnabled: false,
-          stripePayoutsEnabled: false,
-          organizerPaymentReady: false,
-        },
-      });
-
-      // Embed is shown even before KYC — account-onboarding component mounts
-      // as the primary path; hosted onboarding CTA is the fallback.
-      expect(await harness.hasStripeConnectEmbed()).toBe(true);
-    });
-
     it('shows onboarding-incomplete status when account is connected but KYC not done (BRA-391)', async () => {
       const {harness} = await setup({
         organizerData: {
@@ -533,6 +461,9 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(await harness.isStripeOnboardingIncomplete()).toBe(true);
       expect(await harness.isStripeConnected()).toBe(false);
+      // The embed is the primary onboarding path, so it shows even before KYC
+      // (BRA-392); the hosted onboarding CTA is the fallback.
+      expect(await harness.hasStripeConnectEmbed()).toBe(true);
     });
 
     it('shows payments-enabled status only when onboarding is complete (BRA-391)', async () => {
@@ -553,6 +484,7 @@ describe('CommunityAdminSettingsComponent', () => {
 
       expect(await harness.isStripeConnected()).toBe(true);
       expect(await harness.isStripeOnboardingIncomplete()).toBe(false);
+      expect(await harness.hasStripeConnectEmbed()).toBe(true);
     });
 
     it('conveys Stripe charges/payouts/user-steps state as visible text, not dot color alone', async () => {
@@ -583,30 +515,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.getStripeUserStepsStateText()).toBe('pending');
     });
 
-    it('shows "Continue Setup on Stripe" CTA for connected-but-incomplete account (BRA-393)', async () => {
-      const {fixture} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          vettingQuestions: [],
-          stripeConnectedAccountId: 'acct_existing',
-          stripeOnboardingStatus: 'in_progress',
-          stripeChargesEnabled: false,
-          stripePayoutsEnabled: false,
-          organizerPaymentReady: false,
-        },
-      });
-
-      const host = fixture.nativeElement as HTMLElement;
-      const cta = host.querySelector(
-        '[data-testid="continue-stripe-onboarding-btn"]',
-      );
-      expect(cta).not.toBeNull();
-    });
-
-    it('continues hosted Stripe onboarding', async () => {
+    it('continues hosted Stripe onboarding for a connected-but-incomplete account (BRA-393)', async () => {
       const originSpy = vi
         .spyOn(BrowserPlatformService.prototype, 'origin')
         .mockReturnValue('https://dev.community.braket.gay');
@@ -724,44 +633,7 @@ describe('CommunityAdminSettingsComponent', () => {
   // -----------------------------------------------------------------------
 
   describe('profile form', () => {
-    it('binds organizer name to profile form', async () => {
-      const {fixture} = await setup();
-      // After effect syncs, the model should reflect organizer data
-      expect(fixture.componentInstance.profileModel().name).toBe(
-        'Test Community',
-      );
-    });
-
-    it('binds organizer email to profile form', async () => {
-      const {fixture} = await setup();
-      expect(fixture.componentInstance.profileModel().email).toBe(
-        'test@example.com',
-      );
-    });
-
-    it('binds organizer contactInfo to profile form', async () => {
-      const {fixture} = await setup();
-      expect(fixture.componentInstance.profileModel().contactInfo).toBe(
-        'Call us',
-      );
-    });
-
-    it('description textarea renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileDescription()).toBe(true);
-    });
-
-    it('website input renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileWebsite()).toBe(true);
-    });
-
-    it('slug input renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileSlug()).toBe(true);
-    });
-
-    it('binds organizer slug to profile form', async () => {
+    it('binds organizer fields to profile form', async () => {
       const {fixture} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -772,32 +644,15 @@ describe('CommunityAdminSettingsComponent', () => {
           vettingQuestions: [],
         },
       });
-      expect(fixture.componentInstance.profileModel().slug).toBe(
-        'test-community',
-      );
+      expect(fixture.componentInstance.profileModel()).toMatchObject({
+        name: 'Test Community',
+        email: 'test@example.com',
+        contactInfo: 'Call us',
+        slug: 'test-community',
+      });
     });
 
-    it('logo label is linked to upload input for accessibility', async () => {
-      const {harness} = await setup();
-      const labelFor = await harness.getLogoLabelFor();
-      const inputId = await harness.getLogoUploadId();
-      expect(labelFor).toBe('logoUpload');
-      expect(inputId).toBe('logoUpload');
-      expect(labelFor).toBe(inputId);
-    });
-
-    it('public directory toggle renders in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasPublicDirectoryToggle()).toBe(true);
-    });
-
-    it('status controls render in profile section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasProfileStatusDraft()).toBe(true);
-      expect(await harness.hasProfileStatusPublished()).toBe(true);
-    });
-
-    it('save button stays disabled after organizer data loads — no false dirty (BRA-136)', async () => {
+    it('save button is disabled on load and after reverting to the loaded values (BRA-136)', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -811,15 +666,8 @@ describe('CommunityAdminSettingsComponent', () => {
         },
       });
 
-      // After data loads, profileDirty should be false (model === pristine)
+      // Loading real values must not mark the profile dirty
       expect(fixture.componentInstance.profileDirty()).toBe(false);
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-    });
-
-    it('save button re-disables when user reverts changes to original values (BRA-136)', async () => {
-      const {fixture, harness} = await setup();
-
-      // Initially disabled
       expect(await harness.isSaveButtonDisabled()).toBe(true);
 
       // User changes name
@@ -828,7 +676,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.isSaveButtonDisabled()).toBe(false);
 
       // User reverts to original name
-      await harness.typeInProfileName('Test Community');
+      await harness.typeInProfileName('Loaded Community');
       await fixture.whenStable();
       expect(await harness.isSaveButtonDisabled()).toBe(true);
     });
@@ -917,7 +765,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(callArgs['slug']).toBeUndefined();
     });
 
-    it('changing status marks profile as dirty', async () => {
+    it('changing status marks profile as dirty and updates the selected option', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
@@ -931,36 +779,14 @@ describe('CommunityAdminSettingsComponent', () => {
         },
       });
       expect(await harness.isSaveButtonDisabled()).toBe(true);
+      expect(await harness.getDraftAriaPressed()).toBe('true');
+      expect(await harness.getPublishedAriaPressed()).toBe('false');
 
       await harness.clickProfileStatusPublished();
       await fixture.whenStable();
 
       expect(fixture.componentInstance.profileModel().status).toBe('published');
       expect(await harness.isSaveButtonDisabled()).toBe(false);
-    });
-
-    it('visibility options report the selected status', async () => {
-      const {fixture, harness} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          status: 'draft',
-          vettingQuestions: [
-            {id: 'q-1', question: 'Why join?', type: 'text', required: true},
-          ],
-        },
-      });
-
-      // Default status is 'draft'
-      expect(await harness.getDraftAriaPressed()).toBe('true');
-      expect(await harness.getPublishedAriaPressed()).toBe('false');
-
-      // Switch to published
-      await harness.clickProfileStatusPublished();
-      await fixture.whenStable();
-
       expect(await harness.getDraftAriaPressed()).toBe('false');
       expect(await harness.getPublishedAriaPressed()).toBe('true');
     });
@@ -971,19 +797,6 @@ describe('CommunityAdminSettingsComponent', () => {
   // -----------------------------------------------------------------------
 
   describe('name and description length validation (BRA-332)', () => {
-    it('shows name char counter with initial count', async () => {
-      const {harness} = await setup();
-      // "Test Community" has 14 chars
-      const counterText = await harness.getNameCharCountText();
-      expect(counterText).toBe('14/200');
-    });
-
-    it('shows description char counter at zero when description is empty', async () => {
-      const {harness} = await setup();
-      const counterText = await harness.getDescriptionCharCountText();
-      expect(counterText).toBe('0/2000');
-    });
-
     it('shows description char counter with loaded description', async () => {
       const description = 'A cool community';
       const {harness} = await setup({
@@ -1034,52 +847,13 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(convexMock.mutation).not.toHaveBeenCalled();
     });
 
-    it('save button is disabled when name exceeds maxLength', async () => {
+    it('caps the name at 200 characters', async () => {
       const {fixture, harness} = await setup();
 
-      // Programmatically set a name exceeding 200 chars to trigger validator
-      const longName = 'A'.repeat(201);
-      fixture.componentInstance.profileModel.update((m) => ({
-        ...m,
-        name: longName,
-      }));
-      await fixture.whenStable();
-
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-    });
-
-    it('save button is disabled when description exceeds maxLength', async () => {
-      const {fixture, harness} = await setup();
-
-      // Programmatically set a description exceeding 2000 chars to trigger validator
-      const longDescription = 'B'.repeat(2001);
-      fixture.componentInstance.profileModel.update((m) => ({
-        ...m,
-        description: longDescription,
-      }));
-      await fixture.whenStable();
-
-      expect(await harness.isSaveButtonDisabled()).toBe(true);
-    });
-
-    it('name maxlength attribute is set to 200', async () => {
-      const {harness} = await setup();
       expect(await harness.getNameInputMaxlength()).toBe('200');
-    });
-
-    it('description maxlength attribute is set to 2000', async () => {
-      const {harness} = await setup();
-      expect(await harness.getDescriptionInputMaxlength()).toBe('2000');
-    });
-
-    it('name error message is hidden when name is within limit', async () => {
-      const {harness} = await setup();
       expect(await harness.getNameMaxlengthError()).toBeNull();
-    });
 
-    it('name error message appears when name exceeds maxLength (programmatic set)', async () => {
-      const {fixture, harness} = await setup();
-
+      // Set in code: the maxlength attribute stops a user typing this much
       fixture.componentInstance.profileModel.update((m) => ({
         ...m,
         name: 'A'.repeat(201),
@@ -1087,15 +861,14 @@ describe('CommunityAdminSettingsComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.getNameMaxlengthError()).toMatch(/200 character/i);
+      expect(await harness.isSaveButtonDisabled()).toBe(true);
     });
 
-    it('description error message is hidden when description is within limit', async () => {
-      const {harness} = await setup();
-      expect(await harness.getDescriptionMaxlengthError()).toBeNull();
-    });
-
-    it('description error message appears when description exceeds maxLength (programmatic set)', async () => {
+    it('caps the description at 2000 characters', async () => {
       const {fixture, harness} = await setup();
+
+      expect(await harness.getDescriptionInputMaxlength()).toBe('2000');
+      expect(await harness.getDescriptionMaxlengthError()).toBeNull();
 
       fixture.componentInstance.profileModel.update((m) => ({
         ...m,
@@ -1106,6 +879,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.getDescriptionMaxlengthError()).toMatch(
         /2000 character/i,
       );
+      expect(await harness.isSaveButtonDisabled()).toBe(true);
     });
   });
 
@@ -1114,66 +888,8 @@ describe('CommunityAdminSettingsComponent', () => {
   // -----------------------------------------------------------------------
 
   describe('label associations (BRA-343)', () => {
-    it('profile name input has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-name')).toBe(true);
-    });
-
-    it('profile email input has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-email')).toBe(true);
-    });
-
-    it('contact info input has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-contactInfo')).toBe(true);
-    });
-
-    it('description textarea has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-description')).toBe(true);
-    });
-
-    it('website input has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-website')).toBe(true);
-    });
-
-    it('url slug input has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-slug')).toBe(true);
-    });
-
-    it('code of conduct textarea has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-codeOfConduct')).toBe(
-        true,
-      );
-    });
-
-    it('public directory checkbox has a programmatic label association', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasLabelForInput('settings-publicDirectory')).toBe(
-        true,
-      );
-    });
-
-    it('admin email input has an aria-label', async () => {
-      const {harness} = await setup();
-      expect(await harness.getInputAriaLabel('admin-email-input')).toBe(
-        'Admin email address',
-      );
-    });
-
-    it('scanner search input has an aria-label', async () => {
-      const {harness} = await setup();
-      expect(await harness.getInputAriaLabel('scanner-search-input')).toBe(
-        'Search door staff members',
-      );
-    });
-
-    it('first vetting question input has a label associated by id', async () => {
-      const {fixture, harness} = await setup({
+    it('every settings input has an accessible label', async () => {
+      const {harness} = await setup({
         organizerData: {
           _id: FAKE_ORG_ID,
           name: 'Test Community',
@@ -1184,8 +900,27 @@ describe('CommunityAdminSettingsComponent', () => {
           ],
         },
       });
-      await fixture.whenStable();
-      expect(await harness.hasLabelForInput('settings-question-0')).toBe(true);
+
+      for (const inputId of [
+        'settings-name',
+        'settings-email',
+        'settings-contactInfo',
+        'settings-description',
+        'settings-website',
+        'settings-slug',
+        'settings-codeOfConduct',
+        'settings-publicDirectory',
+        'logoUpload',
+        'settings-question-0',
+      ]) {
+        expect(await harness.hasLabelForInput(inputId), inputId).toBe(true);
+      }
+      expect(await harness.getInputAriaLabel('admin-email-input')).toBe(
+        'Admin email address',
+      );
+      expect(await harness.getInputAriaLabel('scanner-search-input')).toBe(
+        'Search door staff members',
+      );
     });
   });
 
@@ -1360,15 +1095,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.hasSaveVettingButton()).toBe(false);
     });
 
-    it('save-vetting button appears after addQuestion', async () => {
-      const {fixture, harness} = await setup();
-
-      fixture.componentInstance.addQuestion();
-      await fixture.whenStable();
-
-      expect(await harness.hasSaveVettingButton()).toBe(true);
-    });
-
     it('save-vetting button is disabled when profile status change is unsaved', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
@@ -1401,24 +1127,6 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(fixture.componentInstance.vettingDirty()).toBe(false);
     });
 
-    it('removeQuestion marks vetting as dirty', async () => {
-      const {fixture} = await setup({
-        organizerData: {
-          _id: FAKE_ORG_ID,
-          name: 'Test Community',
-          email: 'test@example.com',
-          contactInfo: 'Call us',
-          vettingQuestions: [
-            {id: 'q-1', question: 'Why join?', type: 'text', required: true},
-          ],
-        },
-      });
-
-      expect(fixture.componentInstance.vettingDirty()).toBe(false);
-      fixture.componentInstance.removeQuestion(0);
-      expect(fixture.componentInstance.vettingDirty()).toBe(true);
-    });
-
     it('removeQuestion does not throw orphan error and preserves remaining questions (BRA-135)', async () => {
       const {fixture, harness} = await setup({
         organizerData: {
@@ -1441,6 +1149,7 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(() => {
         fixture.componentInstance.removeQuestion(1);
       }).not.toThrow();
+      expect(fixture.componentInstance.vettingDirty()).toBe(true);
 
       await fixture.whenStable();
 
@@ -1580,19 +1289,11 @@ describe('CommunityAdminSettingsComponent', () => {
       ]);
       expect(await harness.isSaveVettingDisabled()).toBe(true);
       expect(await harness.hasVettingEmptyState()).toBe(false);
-    });
 
-    it('new questions get a UUID id', async () => {
-      const {fixture} = await setup();
-
+      // The backend rejects two questions that share an id
       fixture.componentInstance.addQuestion();
-      const questions = fixture.componentInstance.vettingModel();
-
-      expect(questions.length).toBe(1);
-      // crypto.randomUUID() returns a string matching UUID format
-      expect(questions[0].id).toMatch(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-      );
+      const [first, second] = fixture.componentInstance.vettingModel();
+      expect(second.id).not.toBe(first.id);
     });
 
     it('onQuestionTypeChange does not throw orphan error (BRA-77)', async () => {
@@ -1744,11 +1445,6 @@ describe('CommunityAdminSettingsComponent', () => {
     it('renders admin list section', async () => {
       const {harness} = await setup();
       expect(await harness.hasAdminList()).toBe(true);
-    });
-
-    it('renders scanner list section', async () => {
-      const {harness} = await setup();
-      expect(await harness.hasScannerList()).toBe(true);
     });
 
     it('shows scanner empty state when no scanners', async () => {
@@ -2191,22 +1887,14 @@ describe('CommunityAdminSettingsComponent', () => {
       expect(await harness.getSelectedNotifMode()).toBe('all');
     });
 
-    it('hides digest hour select when mode is off', async () => {
+    it('shows digest hour select only in Daily digest mode', async () => {
       const {harness} = await setup();
-      await harness.selectNotifMode('off');
+      // Mode is off until a preference is saved
       expect(await harness.hasDigestHourSelect()).toBe(false);
-    });
-
-    it('hides digest hour select when mode is all', async () => {
-      const {harness} = await setup();
-      await harness.selectNotifMode('all');
-      expect(await harness.hasDigestHourSelect()).toBe(false);
-    });
-
-    it('shows digest hour select when Daily digest mode chosen', async () => {
-      const {harness} = await setup();
       await harness.selectNotifMode('digest');
       expect(await harness.hasDigestHourSelect()).toBe(true);
+      await harness.selectNotifMode('all');
+      expect(await harness.hasDigestHourSelect()).toBe(false);
     });
 
     it('calls setMyNotificationPreference on save', async () => {
@@ -2356,24 +2044,6 @@ describe('CommunityAdminSettingsComponent', () => {
       await harness.clickSaveProfile();
 
       expect(toastErrorSpy).toHaveBeenCalledWith('Community not found');
-    });
-
-    it('preserves Request ID and Server Error when saveProfile fails with an unhandled non-ConvexError Server Error', async () => {
-      const {harness, convexMock} = await setup();
-      const toastErrorSpy = vi.spyOn(toast, 'error');
-
-      convexMock.mutation.mockRejectedValueOnce(
-        new Error(
-          '[CONVEX M(communities/profile:update)] [Request ID: abcdef1234567890] Server Error\n  Called by client',
-        ),
-      );
-
-      await harness.setProfileName('Updated Name');
-      await harness.clickSaveProfile();
-
-      expect(toastErrorSpy).toHaveBeenCalledWith(
-        '[Request ID: abcdef1234567890] Server Error',
-      );
     });
 
     it('treats cross-community transition as loading before injectQueries flips status to pending', async () => {

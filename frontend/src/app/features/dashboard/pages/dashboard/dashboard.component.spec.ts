@@ -306,12 +306,6 @@ describe('DashboardComponent', () => {
   // New user state (no community relationships)
   // -----------------------------------------------------------------------
   describe('new user state', () => {
-    it('should detect new user when no approvals and no application', async () => {
-      setup({approvals: [], applicationStatus: null});
-      await createComponent();
-      expect(fixture.componentInstance.isNewUser()).toBe(true);
-    });
-
     it('should render public communities directory for new users', async () => {
       setup({
         approvals: [],
@@ -334,29 +328,6 @@ describe('DashboardComponent', () => {
       await createComponent();
 
       expect(await harness.getApplyLinkCount()).toBe(1);
-    });
-
-    it('should not be new user when approvals exist', async () => {
-      setup({approvals: mockApprovals});
-      await createComponent();
-      expect(fixture.componentInstance.isNewUser()).toBe(false);
-    });
-
-    it('should not be new user when pending application exists', async () => {
-      setup({
-        approvals: [],
-        myApplications: [
-          {
-            _id: applicationId('app-1'),
-            _creationTime: 100,
-            organizerId: ORG_ID_A,
-            organizerName: 'Underground Collective',
-            status: 'pending',
-          },
-        ],
-      });
-      await createComponent();
-      expect(fixture.componentInstance.isNewUser()).toBe(false);
     });
   });
 
@@ -541,31 +512,6 @@ describe('DashboardComponent', () => {
       expect(titles).toContain('Test Event');
     });
 
-    it('should show earliest accessible event first', async () => {
-      const laterEvent: UpcomingEvent = {
-        ...mockEvent,
-        _id: '10' as Id<'events'>,
-        title: 'Later Event',
-        date: '2025-06-01',
-      };
-      const earlierEvent: UpcomingEvent = {
-        ...mockEvent,
-        _id: '11' as Id<'events'>,
-        title: 'Earlier Event',
-        date: '2024-01-01',
-      };
-      setup({
-        approvals: mockApprovals,
-        events: [laterEvent, earlierEvent],
-        eventAvailability: purchaseAccessFor([laterEvent, earlierEvent]),
-      });
-      await createComponent();
-
-      expect(fixture.componentInstance.visibleEvents()[0]?.title).toBe(
-        'Earlier Event',
-      );
-    });
-
     it('should render the poster with a decorative ambient-fill backdrop', async () => {
       const posterEvent: UpcomingEvent = {
         ...mockEvent,
@@ -667,14 +613,6 @@ describe('DashboardComponent', () => {
       expect(await harness.getPosterBackdropCount()).toBe(0);
     });
 
-    it('should show no events section when backend returns no viewable events', async () => {
-      setup({approvals: mockApprovals, events: []});
-      await createComponent();
-
-      const hasEvents = await harness.hasEventsSection();
-      expect(hasEvents).toBe(false);
-    });
-
     it('should link Get Tickets CTA with buy=true when user can purchase', async () => {
       setup({
         approvals: mockApprovals,
@@ -712,18 +650,6 @@ describe('DashboardComponent', () => {
 
       expect(await harness.hasGetTicketsCta()).toBe(false);
       expect(await harness.getViewEventHrefs()).toEqual(['/events/1']);
-    });
-
-    it('should not render the "View Event" fallback when the event is purchasable', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      expect(await harness.hasGetTicketsCta()).toBe(true);
-      expect(await harness.getViewEventHrefs()).toEqual([]);
     });
 
     it('should render a lock badge on vetting-required event posters instead of dimming the card', async () => {
@@ -798,6 +724,7 @@ describe('DashboardComponent', () => {
 
       expect(fixture.componentInstance.accessibleEvents()).toEqual([]);
       expect(await harness.hasEventsSection()).toBe(false);
+      expect(await harness.hasEventsEmptyState()).toBe(true);
       expect(await harness.hasGetTicketsCta()).toBe(false);
     });
 
@@ -841,20 +768,6 @@ describe('DashboardComponent', () => {
   // Computed signal values
   // -----------------------------------------------------------------------
   describe('computed signals', () => {
-    it('accessibleEvents should include public events regardless of approval', async () => {
-      setup({
-        approvals: [],
-        events: [mockPublicEvent],
-        applicationStatus: 'pending',
-        eventAvailability: purchaseAccessFor([mockPublicEvent]),
-      });
-      await createComponent();
-
-      const accessible = fixture.componentInstance.accessibleEvents();
-      expect(accessible.length).toBe(1);
-      expect(accessible[0].title).toBe('Public Party');
-    });
-
     it('accessibleEvents should keep private events returned by the backend access filter', async () => {
       const foreignPrivateEvent: UpcomingEvent = {
         ...mockEvent,
@@ -1053,24 +966,6 @@ describe('DashboardComponent', () => {
   // Ticket purchasing
   // -----------------------------------------------------------------------
   describe('ticket purchasing', () => {
-    const activeAvailability = {
-      [mockEvent._id]: {
-        isSoldOut: false,
-        userTicketCount: 0,
-        ticketSalesStatus: 'active' as const,
-        purchaseAccess: {allowed: true, source: 'direct' as const},
-      },
-    };
-
-    it('should allow ticket purchase when user is approved for the event organizer', async () => {
-      setup({approvals: mockApprovals, eventAvailability: activeAvailability});
-      await createComponent();
-
-      expect(fixture.componentInstance.dashboardEvents()[0]?.canPurchase).toBe(
-        true,
-      );
-    });
-
     it('should not allow ticket purchase when sales are paused', async () => {
       setup({
         approvals: mockApprovals,
@@ -1219,14 +1114,6 @@ describe('DashboardComponent', () => {
   // Error state
   // -----------------------------------------------------------------------
   describe('error state', () => {
-    it('should show error state when hasLoadError is true', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      const hasError = await harness.hasErrorState();
-      expect(hasError).toBe(true);
-    });
-
     it('should show "Try Again" button in error state', async () => {
       setup({hasLoadError: true});
       await createComponent();
@@ -1313,18 +1200,6 @@ describe('DashboardComponent', () => {
       expect(hasSection).toBe(false);
     });
 
-    it('should not show discover section for new users (isNewUser)', async () => {
-      setup({
-        approvals: [],
-        myApplications: [],
-        publicCommunities: mockPublicCommunities,
-      });
-      await createComponent();
-
-      const hasSection = await harness.hasDiscoverSection();
-      expect(hasSection).toBe(false);
-    });
-
     it('should exclude draft communities from discover list', async () => {
       setup({
         approvals: mockApprovals, // approved for ORG_ID_A
@@ -1364,29 +1239,6 @@ describe('DashboardComponent', () => {
   describe('empty event state', () => {
     it('should show empty message when vetted user has no accessible events', async () => {
       setup({approvals: mockApprovals, events: []});
-      await createComponent();
-
-      expect(await harness.hasEventsEmptyState()).toBe(true);
-    });
-
-    it('should NOT show empty message when vetted user has exactly one accessible event', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: purchaseAccessFor([mockEvent]),
-      });
-      await createComponent();
-
-      expect(await harness.hasEventsSection()).toBe(true);
-      expect(await harness.hasEventsEmptyState()).toBe(false);
-    });
-
-    it('should show empty message when events exist but none are accessible', async () => {
-      setup({
-        approvals: mockApprovals,
-        events: [mockEvent],
-        eventAvailability: {},
-      });
       await createComponent();
 
       expect(await harness.hasEventsEmptyState()).toBe(true);

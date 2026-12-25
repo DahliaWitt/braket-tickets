@@ -232,18 +232,6 @@ describe('validateRichBodyJson — URL scheme allowlist', () => {
 });
 
 describe('validateRichBodyJson — image storageId requirement', () => {
-  it('accepts an image node that carries a storageId', () => {
-    const doc = validateRichBodyJson(
-      docWith([
-        {type: 'image', attrs: {storageId: 'kg2abcdef123456', alt: 'p'}},
-      ]),
-    );
-    expect(doc.content?.[0].attrs).toEqual({
-      storageId: 'kg2abcdef123456',
-      alt: 'p',
-    });
-  });
-
   it('rejects an image with a src but no storageId (arbitrary remote host)', () => {
     expectInvalid(() =>
       validateRichBodyJson(

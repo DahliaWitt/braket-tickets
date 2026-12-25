@@ -178,21 +178,6 @@ describe('AdminMembersTableComponent', () => {
     await fixture.whenStable();
   });
 
-  it('should load members on init', async () => {
-    expect(
-      mockConvexClient.client.onPaginatedUpdate_experimental,
-    ).toHaveBeenCalled();
-    await fixture.whenStable();
-    expect(component.members().length).toBe(2);
-  });
-
-  it('should render member filter labels without page-scoped counts', async () => {
-    const harness = await getHarness(fixture);
-    await fixture.whenStable();
-
-    expect(await harness.getFilterLabels()).toEqual(['ALL', 'OURS', 'SHARED']);
-  });
-
   it('should filter members by ours when filter is ours', async () => {
     component.setMemberFilter('ours');
     await fixture.whenStable();
@@ -281,77 +266,17 @@ describe('AdminMembersTableComponent', () => {
     expect(mockMembersService.revokeMembership).not.toHaveBeenCalled();
   });
 
-  it('should render magic-link members as direct community access', async () => {
-    const magicMember: MemberWithApplication = {
-      user: {
-        _id: 'u4' as Id<'users'>,
-        name: 'magic-user',
-        email: 'magic@example.com',
-        _creationTime: 1234567890,
-      },
-      application: null,
-      communityAccessSource: 'magic_link',
-    };
-
-    const magicConvexMock = createMockConvexClient();
-    const magicLoad = vi
-      .fn()
-      .mockImplementation(
-        (
-          _query: unknown,
-          _args: unknown,
-          _options: unknown,
-          onData: (data: unknown) => void,
-        ) => {
-          onData({
-            results: [magicMember],
-            status: 'Exhausted',
-            loadMore: vi.fn().mockReturnValue(false),
-          });
-          return () => {
-            // unsubscribe noop
-          };
-        },
-      );
-    magicConvexMock.onPaginatedUpdate_experimental = magicLoad;
-    magicConvexMock.client.onPaginatedUpdate_experimental = magicLoad;
-
-    TestBed.resetTestingModule();
-    await TestBed.configureTestingModule({
-      imports: [AdminMembersTableComponent],
-      providers: [
-        {provide: MembersService, useValue: mockMembersService},
-        {provide: ApplicationsService, useValue: mockAppsService},
-        {provide: AuthService, useValue: mockAuthService},
-        {provide: CONVEX, useValue: magicConvexMock},
-        {provide: BraDialogService, useValue: mockDialogService},
-      ],
-    }).compileComponents();
-
-    const magicFixture = TestBed.createComponent(AdminMembersTableComponent);
-    const magicComponent = magicFixture.componentInstance;
-    setOrganizerInput(magicFixture);
-    await magicFixture.whenStable();
-
-    expect(magicComponent.hasCommunityAccess(magicMember)).toBe(true);
-    expect(magicComponent.getMemberStatusLabel(magicMember)).toBe('MAGIC LINK');
-    expect(magicComponent.filteredMembers().length).toBe(1);
-  });
-
-  it('should render direct members with an explicit source label', async () => {
-    const directMember: MemberWithApplication = {
-      user: {
-        _id: 'u6' as Id<'users'>,
-        name: 'direct-user',
-        email: 'direct@example.com',
-        _creationTime: 1234567890,
-      },
-      application: null,
-      communityAccessSource: 'direct_member',
-    };
-
-    expect(component.hasCommunityAccess(directMember)).toBe(true);
-    expect(component.getMemberStatusLabel(directMember)).toBe('DIRECT MEMBER');
+  it.each([
+    ['magic_link', 'MAGIC LINK'],
+    ['direct_member', 'DIRECT MEMBER'],
+  ] as const)('labels %s access as %s', (communityAccessSource, label) => {
+    expect(
+      component.getMemberStatusLabel({
+        ...mockMember,
+        application: null,
+        communityAccessSource,
+      }),
+    ).toBe(label);
   });
 
   it('should pass organizerId to query when input is set', async () => {
@@ -433,14 +358,6 @@ describe('AdminMembersTableComponent', () => {
         expect.stringMatching(/failed to load more/i),
       );
     });
-  });
-
-  it('should open dialog when revoking membership', async () => {
-    await component.revokeMembership(mockApprovedMember);
-    expect(mockDialogService.create).toHaveBeenCalled();
-    const config = (mockDialogService.create as unknown as Mock).mock
-      .calls[0][0] as BraDialogOptions<unknown, unknown>;
-    expect(config.zTitle).toBe('Revoke Membership');
   });
 
   it('shows admin warning in revoke dialog for community admin members', async () => {
@@ -1053,10 +970,6 @@ describe('AdminMembersTableComponent', () => {
 
     afterEach(() => {
       vi.useRealTimers();
-    });
-
-    it('should render the search input', async () => {
-      expect(await searchHarness.hasSearchInput()).toBe(true);
     });
 
     it('should pass search term to query after debounce', async () => {
