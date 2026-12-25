@@ -47,7 +47,7 @@ Start with these checks:
 
 1. Check Convex Dashboard logs for failures in `email/` functions.
 2. Check the Resend dashboard for delivery failures or bounces.
-3. Confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, and sender-domain DNS are valid.
+3. Confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`, and sender-domain DNS are valid.
 4. For local or staging preview delivery, confirm `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`.
 
 The table below lists the common causes in the current system:

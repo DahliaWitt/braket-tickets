@@ -263,7 +263,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 ### Test Email Capture
 
-When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP:
+When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP. Staging and production ignore the variable and send real provider requests:
 
 1. **Row Capture**: `backend/convex/lib/email_delivery_wrapper.ts` and `backend/convex/email/resend_actions.ts` write the rendered message to `testEmails`
 2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` polls `testEmails` and renders the captured HTML in the page
