@@ -500,7 +500,7 @@ describe('DashboardDataService', () => {
       });
     });
 
-    it('stays false when an organizer edits a listed event later', async () => {
+    it('stays false when listed events change later', async () => {
       const start = Date.now();
       const now = vi.spyOn(Date, 'now').mockReturnValue(start);
       const deliver = new Map<string, (value: unknown) => void>();
@@ -540,6 +540,14 @@ describe('DashboardDataService', () => {
       ]);
       TestBed.tick();
       expect(service.events()).toHaveLength(3);
+      expect(service.isLoading()).toBe(false);
+
+      // So does the first event after the list was empty.
+      deliver.get(EVENTS)!([]);
+      TestBed.tick();
+      deliver.get(EVENTS)!([mockEvents[0]]);
+      TestBed.tick();
+      expect(service.events()).toHaveLength(1);
       expect(service.isLoading()).toBe(false);
       now.mockRestore();
     });

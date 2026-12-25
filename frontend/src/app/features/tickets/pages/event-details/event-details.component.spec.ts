@@ -48,12 +48,6 @@ const emitAsync = (onData: (data: unknown) => void, value: unknown): void => {
   queueMicrotask(() => onData(value));
 };
 
-const isApplicationQuery = (query: unknown): boolean =>
-  functionReferenceMatches(
-    query,
-    api.communities.applications.getMyApplicationForOrganizer,
-  );
-
 interface MockAuthServiceForEventDetails {
   user: () => {_id: string; name: string} | null;
   userRole: () => string;
@@ -198,7 +192,6 @@ describe('EventDetailsComponent', () => {
   let mockActivatedRoute: MockActivatedRouteForEventDetails;
   let mockDialogService: MockDialogServiceForEventDetails;
   let resaleMutation: Mock<(ref: unknown, args: unknown) => Promise<unknown>>;
-  let applicationStatusByOrganizer: Record<string, string>;
   let organizersById: Record<string, Record<string, unknown>>;
   let mockDarkMode: Pick<BraDarkMode, 'themeMode'>;
   let queryParamMapSubject: BehaviorSubject<ParamMap>;
@@ -271,7 +264,6 @@ describe('EventDetailsComponent', () => {
     eventDocsById = new Map([['1', {...mockEvent}]]);
     availabilityByEventId = new Map([['1', {...defaultAvailability}]]);
 
-    applicationStatusByOrganizer = {org1: 'approved'};
     organizersById = {
       org1: {
         _id: 'org1',
@@ -301,12 +293,6 @@ describe('EventDetailsComponent', () => {
 
         if (functionReferenceMatches(queryRef, api.communities.public.get)) {
           emitAsync(onData, organizersById[typedArgs.id] ?? null);
-          return () => void 0;
-        }
-
-        if (isApplicationQuery(queryRef)) {
-          const status = applicationStatusByOrganizer[typedArgs.organizerId];
-          emitAsync(onData, status ? {status} : null);
           return () => void 0;
         }
 
@@ -544,11 +530,6 @@ describe('EventDetailsComponent', () => {
     expect(component.guestEmail()).toBeNull();
     // No URL navigation — the browser already updated the URL
     expect(mockRouter.navigate).not.toHaveBeenCalled();
-  });
-
-  it('should load application status on init', async () => {
-    await fixture.whenStable();
-    expect(component.applicationStatus()).toBe('approved');
   });
 
   it('reacts to same-component query param updates', async () => {
@@ -2836,39 +2817,6 @@ describe('EventDetailsComponent', () => {
     });
   });
 
-  describe('rejected organizer access', () => {
-    const rejectedPublicEvent = {
-      ...mockEvent,
-      _id: 'rejected-public-1',
-      organizerId: 'org-rejected',
-      visibility: 'public' as const,
-    } as unknown as EventDetail;
-
-    beforeEach(async () => {
-      eventDocsById.set('rejected-public-1', rejectedPublicEvent);
-      availabilityByEventId.set('rejected-public-1', {...defaultAvailability});
-      applicationStatusByOrganizer['org-rejected'] = 'rejected';
-    });
-
-    it('allows rejected users to purchase public events because backend policy is open access', async () => {
-      const rejectedFixture = TestBed.createComponent(EventDetailsComponent);
-      const rejectedComponent = rejectedFixture.componentInstance;
-
-      rejectedFixture.componentRef.setInput('id', 'rejected-public-1');
-      await rejectedFixture.whenStable();
-
-      expect(rejectedComponent.applicationStatus()).toBe('rejected');
-      expect(rejectedComponent.canBuyTickets()).toBe(true);
-
-      const compiled = rejectedFixture.nativeElement as HTMLElement;
-      expect(
-        compiled.querySelector('[data-testid="get-tickets-button"]'),
-      ).not.toBeNull();
-
-      rejectedFixture.destroy();
-    });
-  });
-
   describe('public_viewable event', () => {
     const publicViewableEvent = {
       ...mockEvent,
@@ -3051,10 +2999,6 @@ describe('EventDetailsComponent', () => {
             onError?: (err: Error) => void,
           ) => {
             const typedArgs = args as Record<string, string>;
-            if (isApplicationQuery(queryRef)) {
-              emitAsync(onData, null);
-              return () => void 0;
-            }
             if ('id' in typedArgs) {
               emitAsync(onData, privateEvent);
               return () => void 0;

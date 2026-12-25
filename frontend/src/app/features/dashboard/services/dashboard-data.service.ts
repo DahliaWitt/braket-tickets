@@ -1,4 +1,4 @@
-import {Injectable, inject, computed} from '@angular/core';
+import {Injectable, inject, computed, linkedSignal} from '@angular/core';
 import {injectQueries, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type FunctionArgs} from 'convex/server';
@@ -186,21 +186,37 @@ export class DashboardDataService {
   );
 
   /**
-   * Loading state — true while any core dashboard subscription or availability
-   * chunk awaits its first result, so the dashboard skeleton stays up until
-   * availability arrives. A chunk that reloads because the event set changed
-   * keeps its previous result and does not bring the skeleton back. When logged out or when events()=[] the definitions
-   * collapse to `{}` (no active queries → false), and an errored chunk stops
-   * awaiting → false.
+   * True until the first load for this user finishes, availability included.
+   * Events listed later load their availability behind the page, so a live
+   * update never brings the skeleton back.
    */
   readonly isLoading = computed(
-    () => this.isCoreLoading() || this.isAwaitingAvailability(),
+    () => this.isCoreLoading() || !this.initialLoad().done,
   );
 
+  private readonly initialLoad = linkedSignal<
+    {user: string | null; settled: boolean},
+    {user: string | null; done: boolean}
+  >({
+    source: () => ({
+      user: this.userScope(),
+      settled: !this.isCoreLoading() && !this.isAwaitingAvailability(),
+    }),
+    computation: ({user, settled}, previous) => ({
+      user,
+      done: settled || (previous?.value.user === user && previous.value.done),
+    }),
+  });
+
+  /** Checks every expected chunk, so one that has not subscribed yet counts. */
   private readonly isAwaitingAvailability = computed(() => {
     const results = this.availabilityQueries.results();
-    return Object.entries(this.availabilityQueries.statuses()).some(
-      ([key, status]) => status === 'pending' && results[key] === undefined,
+    const statuses = this.availabilityQueries.statuses();
+    const chunkCount = Math.ceil(
+      this.eventIds().length / MAX_EVENT_IDS_PER_BATCH,
+    );
+    return Array.from({length: chunkCount}, (_, i) => `chunk_${i}`).some(
+      (key) => results[key] === undefined && statuses[key] !== 'error',
     );
   });
 }

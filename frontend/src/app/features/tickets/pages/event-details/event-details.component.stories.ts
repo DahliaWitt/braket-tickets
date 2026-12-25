@@ -53,7 +53,6 @@ interface EventDetailsStoryState {
   userRole: StoryUserRole;
   email: string | null;
   trustResult: StoryTrustResult | null;
-  applicationStatus: string | null;
   organizer: Community | null;
   queryParams: Params;
 }
@@ -168,7 +167,6 @@ const eventDetailsStoryState: EventDetailsStoryState = {
   userRole: 'user',
   email: null,
   trustResult: null,
-  applicationStatus: null,
   organizer: PUBLIC_EVENT.organizer as Community,
   queryParams: {},
 };
@@ -265,14 +263,6 @@ const storyConvexClient = createStoryConvexClient({
       return eventDetailsStoryState.organizer;
     }
     if (
-      queryName ===
-      getFunctionName(api.communities.applications.getMyApplicationForOrganizer)
-    ) {
-      return eventDetailsStoryState.applicationStatus
-        ? {status: eventDetailsStoryState.applicationStatus}
-        : null;
-    }
-    if (
       queryName === getFunctionName(api.communities.trust_links.checkUserTrust)
     ) {
       return eventDetailsStoryState.trustResult;
@@ -310,8 +300,6 @@ function setEventDetailsStoryState(
   eventDetailsStoryState.userRole = nextState.userRole ?? 'user';
   eventDetailsStoryState.email = nextState.email ?? null;
   eventDetailsStoryState.trustResult = nextState.trustResult ?? null;
-  eventDetailsStoryState.applicationStatus =
-    nextState.applicationStatus ?? null;
   eventDetailsStoryState.organizer =
     nextState.organizer ?? (nextState.event.organizer as Community) ?? null;
   eventDetailsStoryState.queryParams = nextState.queryParams ?? {};
@@ -406,7 +394,6 @@ export const VettingRequired: Story = {
       userRole: 'user',
       email: 'guest@braket.test',
       trustResult: {trusted: false, source: 'direct', via: null},
-      applicationStatus: 'pending',
     }),
 };
 
@@ -431,7 +418,6 @@ export const SoldOutWithResale: Story = {
         source: 'shared',
         via: {_id: 'org_archive_hall' as never, name: 'Archive Hall'},
       },
-      applicationStatus: 'approved',
     }),
 };
 
@@ -456,7 +442,6 @@ export const SoldOutGetNotified: Story = {
         source: 'direct',
         via: null,
       },
-      applicationStatus: 'approved',
     }),
 };
 

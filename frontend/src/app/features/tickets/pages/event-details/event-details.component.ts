@@ -163,19 +163,6 @@ export class EventDetailsComponent {
   );
 
   private readonly trustScope = computed(() => this.auth.user()?._id ?? null);
-  private readonly appStatusQuery = injectScopedQuery(
-    api.communities.applications.getMyApplicationForOrganizer,
-    this.trustScope,
-    () => {
-      const organizerId = this.event()?.organizerId;
-      if (!organizerId) return skipToken;
-      return {organizerId};
-    },
-    {
-      onError: (error) =>
-        logger.error('Error loading application status', error),
-    },
-  );
   private readonly trustQuery = injectScopedQuery(
     api.communities.trust_links.checkUserTrust,
     this.trustScope,
@@ -207,10 +194,7 @@ export class EventDetailsComponent {
     () => this.queries.results().event ?? null,
   );
   readonly hasLoadError = computed(
-    () =>
-      !!this.queries.errors().event ||
-      !!this.queries.errors().availability ||
-      !!this.appStatusQuery.error(),
+    () => !!this.queries.errors().event || !!this.queries.errors().availability,
   );
   readonly eventNotFound = computed(
     () => !this.loading() && !this.hasLoadError() && !this.event(),
@@ -235,9 +219,6 @@ export class EventDetailsComponent {
       codeOfConduct: community.codeOfConduct,
     };
   });
-  readonly applicationStatus = computed(
-    () => this.appStatusQuery.data()?.status ?? null,
-  );
   readonly loading = computed(() => {
     // Availability resubscribes when the guest session changes. Keep showing
     // the last result meanwhile instead of the page skeleton; a new event
