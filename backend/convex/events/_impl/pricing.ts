@@ -14,9 +14,12 @@ import {
   countActiveTicketsByOrder,
   loadManagementTickets,
 } from './management_tickets';
+import {MANAGEMENT_DATASET_LIMITS} from '../../lib/management_limits';
 import {requireEventForManage} from '../../lib/access';
 import {
-  loadEventOrderFinancials,
+  loadCompletedEventOrders,
+  loadEventFinancialEvents,
+  summarizeEventOrderFinancials,
   type EventOrderFinancial,
 } from '../../lib/orders/financial_reporting';
 import {LEGACY_TICKET_TIER_IDS} from '@shared/domain/ticket-tier';
@@ -38,12 +41,12 @@ const LEGACY_TIER_PRICING_KIND = new Map<TicketTierId, TierPricingKind>([
  */
 function isBuyerChosenAmount(
   order: Pick<EventOrderFinancial, 'tier' | 'tierPricingKind'>,
-  currentKindById: ReadonlyMap<TicketTierId, TierPricingKind>,
+  ticketTiers: EventTicketTier[],
 ): boolean {
   const kind =
     order.tierPricingKind ??
     LEGACY_TIER_PRICING_KIND.get(order.tier) ??
-    currentKindById.get(order.tier);
+    ticketTiers.find((tier) => tier.id === order.tier)?.pricing.kind;
   return kind === 'range';
 }
 
@@ -61,15 +64,29 @@ export async function getEventTierPricingStats(
 }> {
   const {event} = await requireEventForManage(ctx, args.eventId);
   const ticketTiers = resolveEventTicketTiers(event);
-  const completed = await loadEventOrderFinancials(ctx.db, args.eventId);
+  const ledger = await loadEventFinancialEvents(ctx.db, args.eventId);
+  const remaining = MANAGEMENT_DATASET_LIMITS.pricingOrders - ledger.length;
+  const orders = await loadCompletedEventOrders(
+    ctx.db,
+    args.eventId,
+    remaining,
+  );
+  const completed = summarizeEventOrderFinancials(orders, ledger);
   // Refund amounts alone cannot identify cancelled free tickets or retained resale fees.
   const needsTickets = completed.some(
     (order) =>
+      isBuyerChosenAmount(order, ticketTiers) &&
       order.recognizedQuantity > 0 &&
       (order.refundedAmountCents > 0 || order.capturedAmountCents === 0),
   );
   const counts = needsTickets
-    ? countActiveTicketsByOrder(await loadManagementTickets(ctx, args.eventId))
+    ? countActiveTicketsByOrder(
+        await loadManagementTickets(
+          ctx,
+          args.eventId,
+          remaining - orders.length,
+        ),
+      )
     : undefined;
   return {tiers: buildTierPricingStats(ticketTiers, completed, counts)};
 }
@@ -79,14 +96,11 @@ export function buildTierPricingStats(
   completed: EventOrderFinancial[],
   activeCounts?: ReadonlyMap<Id<'ticket_orders'>, number>,
 ) {
-  const currentKindById = new Map(
-    ticketTiers.map((tier) => [tier.id, tier.pricing.kind]),
-  );
   const amountsByTier = new Map<TicketTierId, number[]>(
     ticketTiers.map((tier) => [tier.id, []]),
   );
   for (const order of completed) {
-    if (!isBuyerChosenAmount(order, currentKindById)) continue;
+    if (!isBuyerChosenAmount(order, ticketTiers)) continue;
     const activeCount =
       activeCounts?.get(order.orderId) ?? order.recognizedQuantity;
     if (activeCount <= 0) {

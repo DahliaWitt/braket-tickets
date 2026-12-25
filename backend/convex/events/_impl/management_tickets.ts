@@ -3,9 +3,14 @@ import type {QueryCtx} from '../../_generated/server';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 import {isActiveTicketStatus} from '../../lib/validators/ticketing';
 
-export function loadManagementTickets(ctx: QueryCtx, eventId: Id<'events'>) {
+export function loadManagementTickets(
+  ctx: QueryCtx,
+  eventId: Id<'events'>,
+  remainingRows?: number,
+) {
   return loadManagementDatasetWithinLimit({
     dataset: 'tickets',
+    remainingRows,
     load: (limit) =>
       ctx.db
         .query('tickets')

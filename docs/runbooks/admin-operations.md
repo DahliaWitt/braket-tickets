@@ -196,14 +196,14 @@ Sales per day groups active tickets by the original order date in the event's ti
 
 The three management queries and the standalone pricing query require manage access. A signed-in user without that permission gets `FORBIDDEN`. The guest and imported-ticket lists use `requireEventForRoster`, so door staff can read the roster of a published event without management access.
 
-The summary calculates pricing from the same orders and tickets it uses for daily sales.
+The summary calculates pricing from the same orders and tickets it uses for daily sales. The standalone pricing query allows 30,000 rows in total across financial events, completed orders and any tickets needed to reconcile free or refunded range-price sales. Fixed-price orders do not trigger ticket reconciliation.
 
 Each surface fails closed when its own dataset would otherwise be truncated and produce incorrect totals. The current hard caps are:
 
 - tickets: 10,000 rows per read for summary, purchases, and pricing reconciliation. Post-event analytics applies the same limit to active checked-in tickets.
 - guests: 5,000 rows (`guests.listByEvent`)
 - orders: 10,000 rows (summary and purchases)
-- order financial events: 20,000 rows (summary + purchases)
+- order financial events: 20,000 rows (summary, purchases and standalone pricing)
 - resale listings: 5,000 rows (resale)
 - resale notifications: 1,000 rows (resale)
 

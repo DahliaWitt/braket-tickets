@@ -22,7 +22,11 @@ import type {
   ManagementResaleData,
   ManagementSummary,
 } from './types';
-import {summarizeEventOrderFinancials} from '../../lib/orders/financial_reporting';
+import {
+  loadCompletedEventOrders,
+  loadEventFinancialEvents,
+  summarizeEventOrderFinancials,
+} from '../../lib/orders/financial_reporting';
 import {toEventDocShape} from '../../lib/events/read_models';
 import {
   isActiveTicketStatus,
@@ -49,26 +53,8 @@ export async function buildManagementSummary(
   const {tickets, financialEvents, completedOrders, importedEntries} =
     await runManagementDatasetLoaders({
       tickets: () => loadManagementTickets(ctx, args.eventId),
-      financialEvents: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orderFinancialEvents',
-          load: (limit) =>
-            ctx.db
-              .query('order_financial_events')
-              .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-              .take(limit),
-        }),
-      completedOrders: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orders',
-          load: (limit) =>
-            ctx.db
-              .query('ticket_orders')
-              .withIndex('by_event_and_state', (q) =>
-                q.eq('eventId', args.eventId).eq('state', 'completed'),
-              )
-              .take(limit),
-        }),
+      completedOrders: () => loadCompletedEventOrders(ctx.db, args.eventId),
+      financialEvents: () => loadEventFinancialEvents(ctx.db, args.eventId),
       // Imported (external) entries are a NON-financial admission roster. They
       // share the guests dataset budget (both are per-event rosters capped well
       // below the transaction read ceiling) and never feed sales/revenue math.
@@ -277,26 +263,8 @@ export async function buildManagementPurchases(
   const {tickets, completedOrders, financialEvents} =
     await runManagementDatasetLoaders({
       tickets: () => loadManagementTickets(ctx, args.eventId),
-      completedOrders: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orders',
-          load: (limit) =>
-            ctx.db
-              .query('ticket_orders')
-              .withIndex('by_event_and_state', (q) =>
-                q.eq('eventId', args.eventId).eq('state', 'completed'),
-              )
-              .take(limit),
-        }),
-      financialEvents: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orderFinancialEvents',
-          load: (limit) =>
-            ctx.db
-              .query('order_financial_events')
-              .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-              .take(limit),
-        }),
+      completedOrders: () => loadCompletedEventOrders(ctx.db, args.eventId),
+      financialEvents: () => loadEventFinancialEvents(ctx.db, args.eventId),
     });
 
   const eventOrders = summarizeEventOrderFinancials(

@@ -517,6 +517,15 @@ describe('getEventTierPricingStats', () => {
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
+    // A free fixed-price ticket must not trigger a scan of all 10,001 range tickets.
+    await seedCompletedOrder(t, {
+      eventId,
+      userId,
+      amountCents: 0,
+      quantity: 1,
+      tier: 'regular',
+    });
+
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.query(
       api.events.pricing.getEventTierPricingStats,
