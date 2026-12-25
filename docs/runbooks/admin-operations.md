@@ -87,7 +87,7 @@ The current behavior is:
 
 `lastCheckInAt` records the latest scan even if someone later reverses it. The recent check-ins list skips refunded tickets before applying its display limit.
 
-The repo does not include a dedicated checked-in counter rebuild task. If `events.checkedInCount` drifts from the number of used tickets, treat that state as a backend repair task.
+If `events.checkedInCount` drifts from the number of `used` tickets, re-run the checked-in counter backfill (`migrations:backfillEventCheckedInCount` with `{"reset":true}`; see [Convex Backend](./convex-backend.md#run-the-backfill-with-the-right-export-path)).
 
 ## Fix a roster mismatch
 

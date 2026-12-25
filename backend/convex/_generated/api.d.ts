@@ -5264,6 +5264,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillEventCheckedInCount: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillEventTicketTiers: FunctionReference<
       "mutation",
       "internal",
@@ -5349,6 +5363,20 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    runPostDeployMigrations: FunctionReference<
       "mutation",
       "internal",
       {

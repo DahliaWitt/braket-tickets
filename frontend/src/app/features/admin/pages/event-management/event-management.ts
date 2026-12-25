@@ -191,9 +191,16 @@ export class EventManagement {
   readonly errorMessage = computed(
     () => this.actionError() ?? this.management.loadError(),
   );
+  readonly canRetryLoad = computed(
+    () => !this.actionError() && this.management.canRetry(),
+  );
   readonly isLoading = computed(
     () => !this.actionError() && this.management.isLoading(),
   );
+
+  protected retryLoad(): void {
+    this.management.retry();
+  }
 
   /** Active tab in the management view */
   readonly activeTab = signal<

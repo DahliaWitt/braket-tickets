@@ -743,6 +743,7 @@ describe('EventManagement', () => {
     );
     expect(errorAlertText).toContain('10000');
     expect(errorAlertText).not.toContain("couldn't load this event");
+    expect(await harness.hasManagementRetryButton()).toBe(false);
   });
 
   it('should tell a signed-in user without manage access that they lack access', async () => {
@@ -755,6 +756,26 @@ describe('EventManagement', () => {
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
     expect(errorAlertText).toMatch(/don.t have access/i);
     expect(errorAlertText).not.toContain('refresh to try again');
+    expect(await harness.hasManagementRetryButton()).toBe(false);
+  });
+
+  it('offers a retry button on transient subscription failures and recovers on click', async () => {
+    emitQueryError(
+      api.events.management.getManagementSummary,
+      new Error('Transient timeout'),
+    );
+    await fixture.whenStable();
+
+    expect(await harness.getManagementLoadErrorText()).toContain(
+      "couldn't load this event",
+    );
+    expect(await harness.hasManagementRetryButton()).toBe(true);
+
+    await harness.clickManagementRetryButton();
+    await fixture.whenStable();
+
+    expect(await harness.getManagementLoadErrorText()).toBeNull();
+    expect(await harness.getTicketsSoldText()).toBe('3 / 10');
   });
 
   it('links each section to its panel and opens only Analytics by default', async () => {

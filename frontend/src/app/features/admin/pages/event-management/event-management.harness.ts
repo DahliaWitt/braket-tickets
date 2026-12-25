@@ -45,6 +45,9 @@ export class EventManagementHarness extends ComponentHarness {
   private readonly getManagementLoadErrorEl = this.locatorForOptional(
     '[data-testid="management-load-error"]',
   );
+  private readonly getManagementRetryButtonEl = this.locatorForOptional(
+    '[data-testid="management-retry-button"]',
+  );
   private readonly getResaleLostProcessingFeesValue = this.locatorForOptional(
     '[data-testid="resale-lost-processing-fees-value"]',
   );
@@ -65,6 +68,18 @@ export class EventManagementHarness extends ComponentHarness {
   async getManagementLoadErrorText(): Promise<string | null> {
     const el = await this.getManagementLoadErrorEl();
     return el ? (await el.text()).trim() : null;
+  }
+
+  async hasManagementRetryButton(): Promise<boolean> {
+    return (await this.getManagementRetryButtonEl()) !== null;
+  }
+
+  async clickManagementRetryButton(): Promise<void> {
+    const el = await this.getManagementRetryButtonEl();
+    if (!el) {
+      throw new Error('Management retry button not found');
+    }
+    await el.click();
   }
 
   /**

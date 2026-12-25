@@ -72,11 +72,14 @@ export async function getEventTierPricingStats(
     remaining,
   );
   const completed = summarizeEventOrderFinancials(orders, ledger);
-  // Refund amounts alone cannot identify cancelled free tickets or retained resale fees.
+  // Refund amounts alone cannot identify cancelled free tickets, retained
+  // resale fees, or external full refunds that preserved checked-in tickets.
+  // Note: reconciling scans the event's ticket dataset (capped at 10k rows
+  // via loadManagementTickets); acceptable while this standalone query has no
+  // UI callers and is slated for removal in a follow-up PR.
   const needsTickets = completed.some(
     (order) =>
       isBuyerChosenAmount(order, ticketTiers) &&
-      order.recognizedQuantity > 0 &&
       (order.refundedAmountCents > 0 || order.capturedAmountCents === 0),
   );
   const counts = needsTickets

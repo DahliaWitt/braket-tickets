@@ -46,16 +46,30 @@
       class="flex flex-col items-start gap-4 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-destructive-text"
     >
       <p>{{ errorMessage() }}</p>
-      <a
-        [routerLink]="backLink()"
-        [queryParams]="routeQueryParams() ?? undefined"
-        class="group flex min-h-6 items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
-      >
-        <span class="transform transition-transform group-hover:-translate-x-1"
-          >←</span
+      <div class="flex flex-wrap items-center gap-4">
+        @if (canRetryLoad()) {
+          <button
+            type="button"
+            z-button
+            zType="outline"
+            data-testid="management-retry-button"
+            (click)="retryLoad()"
+          >
+            Try again
+          </button>
+        }
+        <a
+          [routerLink]="backLink()"
+          [queryParams]="routeQueryParams() ?? undefined"
+          class="group flex min-h-6 items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
-        Back to Events
-      </a>
+          <span
+            class="transform transition-transform group-hover:-translate-x-1"
+            >←</span
+          >
+          Back to Events
+        </a>
+      </div>
     </div>
   } @else if (management.summary(); as data) {
     <div

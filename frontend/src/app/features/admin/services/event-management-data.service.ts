@@ -68,19 +68,27 @@ export class EventManagementDataService {
     const purchases = payload('purchases');
     const resale = payload('resale');
 
-    const loadError = computed(() => {
+    const loadErrorState = computed<{
+      message: string;
+      canRetry: boolean;
+    } | null>(() => {
       const errors = Object.values(queries.errors());
       for (const error of errors) {
         if (!error) continue;
         const message =
           getManagementDataTooLargeMessage(error) ??
           getManagementAccessDeniedMessage(error);
-        if (message) return message;
+        if (message) return {message, canRetry: false};
       }
       return errors.some(Boolean)
-        ? "couldn't load this event. refresh to try again"
+        ? {
+            message: "couldn't load this event. try again or refresh",
+            canRetry: true,
+          }
         : null;
     });
+    const loadError = computed(() => loadErrorState()?.message ?? null);
+    const canRetry = computed(() => loadErrorState()?.canRetry ?? false);
 
     const settlement = computed<SettlementExportInput | null>(() => {
       const data = summary();
@@ -111,6 +119,8 @@ export class EventManagementDataService {
       importedTickets: roster('importedTickets'),
       settlement,
       loadError,
+      canRetry,
+      retry: () => queries.refetch(),
       isLoading: computed(
         () => !!eventId() && !loadError() && (!summary() || !purchases()),
       ),

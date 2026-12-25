@@ -74,6 +74,24 @@ async function seedCompletedOrder(
     trustSource: 'open_access',
   });
 
+  if (
+    orderStatus !== 'refunded' &&
+    args.refundedAmountCents !== undefined &&
+    args.refundedAmountCents > 0
+  ) {
+    const refundedAmountCents = args.refundedAmountCents;
+    await t.run(async (ctx) => {
+      await ctx.db.insert('order_financial_events', {
+        orderId,
+        eventId: args.eventId,
+        currency: 'USD',
+        kind: 'payment_refunded',
+        amountCents: refundedAmountCents,
+        occurredAt: Date.now(),
+      });
+    });
+  }
+
   const ticketStatuses =
     args.ticketStatuses ??
     Array.from({length: args.quantity}, () => 'valid' as const);
@@ -768,6 +786,49 @@ describe('getEventTierPricingStats', () => {
       expect(summary.tierPricingStats).toMatchObject([
         {tier: 'notaflof', count: 1, mean: 1000},
       ]);
+    });
+
+    it('keeps surviving used tickets from an external full refund in both pricing views', async () => {
+      const t = convexTest();
+      const adminId = await setupAdmin(t);
+      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Checked-In Refund Buyer',
+        email: 'checked-in-refund@test.com',
+      })) as Id<'users'>;
+      const eventId = await createSlidingScaleEvent(t);
+
+      // External full refund preserves `used` tickets while setting financial
+      // recognizedQuantity to 0; standalone pricing must still reconcile rows.
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 2500,
+        quantity: 1,
+        tier: 'supporter',
+        orderTier: 'supporter',
+        refundedAmountCents: 2500,
+        ticketStatuses: ['used'],
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const [pricingStats, summary] = await Promise.all([
+        asAdmin.query(api.events.pricing.getEventTierPricingStats, {eventId}),
+        asAdmin.query(api.events.management.getManagementSummary, {eventId}),
+      ]);
+
+      expect(pricingStats.tiers).toEqual([
+        {
+          tier: 'supporter',
+          tierName: 'Supporter',
+          count: 1,
+          min: 2500,
+          max: 2500,
+          mean: 2500,
+          median: 2500,
+          mode: [2500],
+        },
+      ]);
+      expect(summary.tierPricingStats).toEqual(pricingStats.tiers);
     });
   });
 });
