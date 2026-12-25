@@ -48,6 +48,10 @@ import {asStorageId, cleanupReplacedUpload} from '../../lib/upload_validation';
 import {assertCommunityNotDraft} from '../../lib/events/community_guards';
 import {assertEventTotalTicketsUpdateAllowed} from '../../lib/orders/inventory';
 import {releaseOrderState} from '../../lib/orders/release';
+import {
+  isUnresolvedCheckoutSessionOrder,
+  UNRESOLVED_CHECKOUT_SESSION_STATES,
+} from '../../lib/validators/ticketing';
 import {ensureTicketTierCounts} from '../../lib/orders/inventory_reconciliation';
 import {loadTicketTierStats} from '../../lib/events/ticket_tier_stats';
 import {
@@ -125,6 +129,7 @@ async function deleteReleasedOrdersForEvent(
   db: EventCleanupDb,
   eventId: Id<'events'>,
 ): Promise<boolean> {
+  const now = Date.now();
   const releasedOrders = await db
     .query('ticket_orders')
     .withIndex('by_event_and_state', (q) =>
@@ -134,6 +139,14 @@ async function deleteReleasedOrdersForEvent(
   let hasMoreWork = releasedOrders.length === EVENT_CLEANUP_BATCH_SIZE;
 
   for (const order of releasedOrders) {
+    // Never delete an order whose Stripe session is still unresolved: a late
+    // webhook or reconciler needs the row to settle or auto-refund.
+    if (isUnresolvedCheckoutSessionOrder(order, now)) {
+      throwInvalidState(
+        'Cannot delete event while Stripe checkout sessions are still unresolved',
+      );
+    }
+
     const financialEvents = await db
       .query('order_financial_events')
       .withIndex('by_order', (q) => q.eq('orderId', order._id))
@@ -209,6 +222,48 @@ async function hasCompletedOrdersForEvent(
     )
     .first();
   return completedOrder !== null;
+}
+
+async function hasUnresolvedCheckoutSessionsForEvent(
+  db: EventCleanupDb,
+  eventId: Id<'events'>,
+): Promise<boolean> {
+  const indexedMatches = await Promise.all(
+    UNRESOLVED_CHECKOUT_SESSION_STATES.map((sessionState) =>
+      db
+        .query('ticket_orders')
+        .withIndex('by_event_and_sessionState', (q) =>
+          q
+            .eq('eventId', eventId)
+            .eq('stripeCheckoutSessionState', sessionState),
+        )
+        .first(),
+    ),
+  );
+  if (indexedMatches.some((row) => row !== null)) {
+    return true;
+  }
+
+  // Legacy pre-PR-2 orders lack `stripeCheckoutSessionState` while still
+  // carrying a recent `stripeCheckoutSessionId`.
+  const now = Date.now();
+  const [openOrders, releasedOrders] = await Promise.all([
+    db
+      .query('ticket_orders')
+      .withIndex('by_event_and_state', (q) =>
+        q.eq('eventId', eventId).eq('state', 'open'),
+      )
+      .take(EVENT_CLEANUP_BATCH_SIZE),
+    db
+      .query('ticket_orders')
+      .withIndex('by_event_and_state', (q) =>
+        q.eq('eventId', eventId).eq('state', 'released'),
+      )
+      .take(EVENT_CLEANUP_BATCH_SIZE),
+  ]);
+  return [...openOrders, ...releasedOrders].some((order) =>
+    isUnresolvedCheckoutSessionOrder(order, now),
+  );
 }
 
 async function runEventRemovalCleanupBatch(
@@ -608,6 +663,11 @@ export async function remove(
   if (await hasCompletedOrdersForEvent(ctx.db, args.id)) {
     throwInvalidState('Cannot delete event with completed orders');
   }
+  if (await hasUnresolvedCheckoutSessionsForEvent(ctx.db, args.id)) {
+    throwInvalidState(
+      'Cannot delete event while Stripe checkout sessions are still unresolved',
+    );
+  }
 
   if (event.status !== 'cancelled') {
     await ctx.db.patch('events', args.id, {status: 'cancelled'});
@@ -693,6 +753,11 @@ export async function continueEventRemovalCleanup(
 
   if (await hasCompletedOrdersForEvent(ctx.db, args.eventId)) {
     throwInvalidState('Cannot delete event with completed orders');
+  }
+  if (await hasUnresolvedCheckoutSessionsForEvent(ctx.db, args.eventId)) {
+    throwInvalidState(
+      'Cannot delete event while Stripe checkout sessions are still unresolved',
+    );
   }
 
   const hasMoreCleanup = await runEventRemovalCleanupBatch(

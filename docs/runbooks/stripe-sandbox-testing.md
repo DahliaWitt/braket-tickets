@@ -60,7 +60,9 @@ The seeded test event is owned by the connected account resolved for each env (`
 pnpm test:convex:sandbox
 ```
 
-It needs `STRIPE_SECRET_KEY` (an `sk_test_` key) and `STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID`. It runs two tests against that account, and neither creates Stripe objects or sends events to the staging webhook endpoint:
+It needs `STRIPE_SECRET_KEY` (an `sk_test_` key) and `STRIPE_SANDBOX_CONNECTED_ACCOUNT_ID`. It runs four tests. The checkout tests create unpaid sessions and can trigger webhook deliveries on the configured sandbox accounts.
+
+- Platform and direct-charge tests repeat the same creation request, check the session ID and expire the session. The direct-charge test also checks retrieval on the wrong account.
 
 - Stripe accepts the manual payout schedule that `ensureManualPayoutSettings` sets on every new connected account.
 - `checkConnectedAccountStatus` reads the fully onboarded account as `complete`, with charges and payouts enabled. A failure here means the Stripe V2 account response changed, for example after a `stripe` SDK upgrade changed the default API version, or the shared account lost its onboarding.
