@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
+import {type LatestPaidOrder} from '@/features/tickets/services/payment.service';
 import {
   getTicketTierAmountError,
   getTicketTierMaxCents,
@@ -52,7 +53,14 @@ interface CheckoutSources {
    * `null` while it has not loaded. Absent: none.
    */
   lockedTierIds?: Signal<readonly TicketTierId[] | null>;
+  /**
+   * Caller's newest completed paid order with active tickets on this event.
+   */
+  latestPaidOrder?: Signal<LatestPaidOrder | null>;
 }
+
+export type CheckoutPaymentStatus =
+  'idle' | 'processing' | 'checking' | 'unconfirmed' | 'success' | 'error';
 
 /**
  * One attempt to create a checkout session. Hand it back to
@@ -141,10 +149,18 @@ export class CheckoutStore {
   private readonly auth = inject(AuthService);
   private readonly sources = signal<CheckoutSources | null>(null);
 
-  readonly paymentStatus = signal<'idle' | 'processing' | 'success' | 'error'>(
-    'idle',
-  );
+  readonly paymentStatus = signal<CheckoutPaymentStatus>('idle');
   readonly paymentErrorMessage = signal<string | null>(null);
+  private readonly priorPaidOrderOverride = signal<LatestPaidOrder | null>(
+    null,
+  );
+  readonly latestPaidOrder = computed<LatestPaidOrder | null>(() => {
+    const live = this.sources()?.latestPaidOrder?.() ?? null;
+    const override = this.priorPaidOrderOverride();
+    if (!live) return override;
+    if (!override) return live;
+    return override.completedAt >= live.completedAt ? override : live;
+  });
   /**
    * Tickets the buyer asked for. Brought down to {@link maxTickets} when that
    * drops (another tier picked, or availability changed) unless the selection
@@ -654,6 +670,9 @@ export class CheckoutStore {
   }
 
   setGuestSession(email: string, sessionToken: string): void {
+    if (this.holdOwnerGuestToken() !== sessionToken) {
+      this.priorPaidOrderOverride.set(null);
+    }
     this.guestEmail.set(email);
     this.guestSessionToken.set(sessionToken);
     this.holdOwnerGuestToken.set(sessionToken);
@@ -683,6 +702,24 @@ export class CheckoutStore {
     this.guestTermsAccepted.set(accepted);
   }
 
+  private isCurrentCreation(creation: SessionCreation): boolean {
+    return (
+      creation.eventId === (this.event()?._id ?? null) &&
+      this.inFlightCreations().has(creation.id) &&
+      creation.id === this.lastCreationId &&
+      creation.guestSessionToken ===
+        (this.auth.user() ? null : this.guestSessionToken())
+    );
+  }
+
+  recordExistingPaidOrder(
+    creation: SessionCreation,
+    order: LatestPaidOrder,
+  ): void {
+    if (!this.isCurrentCreation(creation)) return;
+    this.priorPaidOrderOverride.set(order);
+  }
+
   resetPaymentForm(): void {
     if (!this.event()) return;
 
@@ -698,6 +735,7 @@ export class CheckoutStore {
     this.customAmountUnparseable.set(false);
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
+    this.priorPaidOrderOverride.set(null);
     this.activeOrderId.set(null);
     this.activeCheckoutSessionId.set(null);
     this.activeConnectedAccountId.set(null);
@@ -712,6 +750,7 @@ export class CheckoutStore {
     this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
+    this.priorPaidOrderOverride.set(null);
     this.guestEmail.set(null);
     this.guestSessionToken.set(null);
     this.activeOrderId.set(null);
@@ -731,6 +770,7 @@ export class CheckoutStore {
     this.endCheckoutAttempts();
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
+    this.priorPaidOrderOverride.set(null);
     this.guestEmail.set(null);
     this.guestSessionToken.set(null);
     this.activeOrderId.set(null);
@@ -800,7 +840,8 @@ export class CheckoutStore {
     // No session came of it, so the next attempt prices from live data.
     if (
       this.inFlightCreations().size === 0 &&
-      this.activeCheckoutSessionId() === null
+      this.activeCheckoutSessionId() === null &&
+      this.paymentStatus() === 'idle'
     ) {
       this.commitment.set(null);
     }
@@ -851,17 +892,34 @@ export class CheckoutStore {
       connectedAccountId: string | null;
     },
   ): boolean {
-    if (
-      creation.eventId !== (this.event()?._id ?? null) ||
-      !this.inFlightCreations().has(creation.id) ||
-      creation.id !== this.lastCreationId
-    ) {
+    if (!this.isCurrentCreation(creation)) {
       return false;
     }
     this.activeOrderId.set(result.orderId);
     this.activeCheckoutSessionId.set(result.stripeCheckoutSessionId);
     this.activeConnectedAccountId.set(result.connectedAccountId);
     this.activeSessionGuestToken.set(creation.guestSessionToken);
+    return true;
+  }
+
+  /**
+   * Adopts an already-complete Stripe session returned via
+   * `ORDER_PAYMENT_CONFIRMING` so the sidebar moves straight into `checking`
+   * against the existing order without mounting a new Stripe session.
+   */
+  adoptConfirmingSession(
+    creation: SessionCreation,
+    details: {orderId: string; stripeCheckoutSessionId: string},
+  ): boolean {
+    if (!this.isCurrentCreation(creation)) {
+      return false;
+    }
+    this.activeOrderId.set(details.orderId);
+    this.activeCheckoutSessionId.set(details.stripeCheckoutSessionId);
+    this.activeConnectedAccountId.set(null);
+    this.activeSessionGuestToken.set(creation.guestSessionToken);
+    this.paymentErrorMessage.set(null);
+    this.paymentStatus.set('checking');
     return true;
   }
 

@@ -25,6 +25,12 @@ export type CheckoutStatusResponse = FunctionReturnType<
   typeof api.orders.core.syncCheckoutSession
 >;
 
+export type LatestPaidOrder = NonNullable<
+  NonNullable<
+    FunctionReturnType<typeof api.events.public.getAvailability>
+  >['latestPaidOrder']
+>;
+
 type TicketQueryResult = FunctionReturnType<
   typeof api.tickets.public.getMyTickets
 >[number];
@@ -187,6 +193,7 @@ export class PaymentService {
     tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>,
   ): Promise<CheckoutSessionResponse> {
     const convexEventId = toEventId(eventId);
     logger.group('Checkout Session (Primary)');
@@ -205,6 +212,7 @@ export class PaymentService {
           quantity,
           tier,
           totalAmount,
+          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
         }),
       checkoutTheme,
     );
@@ -218,6 +226,7 @@ export class PaymentService {
     sessionToken: string,
     checkoutTheme: CheckoutTheme,
     termsAccepted: boolean,
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>,
   ): Promise<CheckoutSessionResponse> {
     const convexEventId = toEventId(eventId);
     logger.group('Checkout Session (Guest)');
@@ -238,6 +247,7 @@ export class PaymentService {
           tier,
           totalAmount,
           termsAccepted,
+          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
         }),
       checkoutTheme,
       sessionToken,
@@ -249,6 +259,7 @@ export class PaymentService {
     tier: CheckoutTierId,
     totalAmount: number,
     checkoutTheme: CheckoutTheme,
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>,
   ): Promise<CheckoutSessionResponse> {
     const convexEventId = toEventId(eventId);
     logger.group('Checkout Session (Resale)');
@@ -265,6 +276,7 @@ export class PaymentService {
           eventId: convexEventId,
           tier,
           totalAmount,
+          ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
         }),
       checkoutTheme,
     );

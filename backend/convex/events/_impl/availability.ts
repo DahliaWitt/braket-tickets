@@ -17,6 +17,10 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {getActiveGuestSession} from '../../lib/guest_sessions/lifecycle';
 import {
+  findLatestActivePaidOrder,
+  type LatestPaidOrderSummary,
+} from '../../lib/orders/open';
+import {
   listOpenOrdersForOwnerAndEvent,
   type OrderOwnerKey,
 } from '../../lib/orders/release';
@@ -33,6 +37,12 @@ import {
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {throwInvalidInput} from '../../lib/errors';
+
+const latestPaidOrderValidator = v.object({
+  orderId: v.id('ticket_orders'),
+  quantity: v.number(),
+  completedAt: v.number(),
+});
 
 const purchaseAccessValidator = v.union(
   v.object({
@@ -89,6 +99,11 @@ export const eventAvailabilityAdminValidator = v.object({
    */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
+  /**
+   * Caller's newest completed paid order with active tickets on this event.
+   * Only populated on the single-event query.
+   */
+  latestPaidOrder: v.optional(latestPaidOrderValidator),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -128,6 +143,11 @@ export const eventAvailabilityUserValidator = v.object({
    */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
+  /**
+   * Caller's newest completed paid order with active tickets on this event.
+   * Only populated on the single-event query.
+   */
+  latestPaidOrder: v.optional(latestPaidOrderValidator),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -160,6 +180,7 @@ export interface AvailabilityShape {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -180,6 +201,7 @@ export interface EventAvailabilityUser {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -224,6 +246,7 @@ export function buildUserAvailability(
       ? {lockedTierIds: base.lockedTierIds}
       : {}),
     resaleEnabled: base.resaleEnabled,
+    ...(base.latestPaidOrder ? {latestPaidOrder: base.latestPaidOrder} : {}),
     purchaseAccess: base.purchaseAccess,
     ...(base.isSubscribedToResaleNotifications !== undefined
       ? {
@@ -490,6 +513,7 @@ function buildAvailabilityBase(args: {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }): AvailabilityShape {
   return {
@@ -507,6 +531,7 @@ function buildAvailabilityBase(args: {
       ? {lockedTierIds: args.lockedTierIds}
       : {}),
     resaleEnabled: args.resaleEnabled,
+    ...(args.latestPaidOrder ? {latestPaidOrder: args.latestPaidOrder} : {}),
     purchaseAccess: args.purchaseAccess,
     ...(args.isSubscribedToResaleNotifications !== undefined
       ? {
@@ -529,6 +554,7 @@ function buildEventAvailabilityResult(args: {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }): EventAvailabilityResult {
   const base = buildAvailabilityBase({
@@ -541,6 +567,7 @@ function buildEventAvailabilityResult(args: {
     lockedTierIds: args.lockedTierIds,
     resaleEnabled: args.resaleEnabled,
     isSubscribedToResaleNotifications: args.isSubscribedToResaleNotifications,
+    latestPaidOrder: args.latestPaidOrder,
     purchaseAccess: args.purchaseAccess,
   });
 
@@ -699,6 +726,11 @@ export async function loadEventAvailability(
   );
   const resaleEnabled = (event.resaleEnabled ?? false) && !resaleRefused;
 
+  const latestPaidOrder = owner
+    ? ((await findLatestActivePaidOrder(ctx.db, owner, args.eventId)) ??
+      undefined)
+    : undefined;
+
   if (!userId) {
     return buildUserAvailability({
       isSoldOut: inventory.isSoldOut,
@@ -710,6 +742,7 @@ export async function loadEventAvailability(
       resaleTierIds: [],
       lockedTierIds,
       resaleEnabled,
+      ...(latestPaidOrder ? {latestPaidOrder} : {}),
       purchaseAccess,
     });
   }
@@ -756,6 +789,7 @@ export async function loadEventAvailability(
     lockedTierIds,
     resaleEnabled,
     isSubscribedToResaleNotifications,
+    ...(latestPaidOrder ? {latestPaidOrder} : {}),
     purchaseAccess,
   });
 }
