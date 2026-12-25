@@ -20,7 +20,10 @@ import {
   normalizeRosterText,
   toRosterStatus,
 } from '../../lib/ticket_roster_projection';
-import {type RosterStatus} from '../../lib/validators/ticketing';
+import {
+  isUsedTicketStatus,
+  type RosterStatus,
+} from '../../lib/validators/ticketing';
 import {throwAppError} from '../../lib/errors';
 import {TICKET_STATUSES, type TicketStatus} from '@shared/domain/ticket-status';
 
@@ -172,13 +175,18 @@ export async function getEventCheckInPostMortem(
   await requireAnalyticsAccess(ctx, args.eventId);
 
   // Range-filtered to checked-in tickets only (undefined sorts before numbers).
-  // eslint-disable-next-line -- bounded by checked-in ticket count for one event
-  const checkedIn = await ctx.db
+  // Filter to active `used` tickets so force-refunded tickets that retained a
+  // historical `checkedInAt` timestamp do not inflate peak-hour or total counts.
+  // eslint-disable-next-line @convex-dev/no-collect-in-query -- bounded by checked-in ticket count for one event
+  const rawCheckedIn = await ctx.db
     .query('tickets')
     .withIndex('by_event_checkedInAt', (q) =>
       q.eq('eventId', args.eventId).gt('checkedInAt', 0),
     )
     .collect();
+  const checkedIn = rawCheckedIn.filter((ticket) =>
+    isUsedTicketStatus(ticket.status),
+  );
   const totalCheckedIn = checkedIn.length;
 
   if (totalCheckedIn === 0) {
@@ -301,17 +309,17 @@ export async function getRecentCheckIns(
 > {
   const {ticketTiers} = await requireAnalyticsAccess(ctx, args.eventId);
 
-  const limit = Math.min(args.limit ?? 20, 100);
+  const limit = Math.min(Math.trunc(args.limit ?? 20), 100);
+  if (!(limit > 0)) return [];
 
-  const tickets = await ctx.db
+  const checkedIn = await stream(ctx.db, schema)
     .query('tickets')
-    .withIndex('by_event_checkedInAt', (q) => q.eq('eventId', args.eventId))
+    .withIndex('by_event_checkedInAt', (q) =>
+      q.eq('eventId', args.eventId).gt('checkedInAt', 0),
+    )
     .order('desc')
+    .filterWith(async (ticket) => isUsedTicketStatus(ticket.status))
     .take(limit);
-
-  const checkedIn = tickets.filter(
-    (ticket) => ticket.checkedInAt !== undefined,
-  );
 
   return Promise.all(
     checkedIn.map(async (ticket) => {

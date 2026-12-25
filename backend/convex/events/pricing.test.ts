@@ -705,5 +705,57 @@ describe('getEventTierPricingStats', () => {
         },
       ]);
     });
+
+    it('excludes cancelled zero-dollar range tickets so counts match management summary', async () => {
+      const t = convexTest();
+      const adminId = await setupAdmin(t);
+      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Free Range Buyer',
+        email: 'free-range@test.com',
+      })) as Id<'users'>;
+      const eventId = await createSlidingScaleEvent(t);
+
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 0,
+        quantity: 1,
+        tier: 'notaflof',
+        orderTier: 'notaflof',
+        ticketStatuses: ['refunded'],
+      });
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 1000,
+        quantity: 1,
+        tier: 'notaflof',
+        orderTier: 'notaflof',
+        ticketStatuses: ['valid'],
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const [pricingStats, summary] = await Promise.all([
+        asAdmin.query(api.events.pricing.getEventTierPricingStats, {eventId}),
+        asAdmin.query(api.events.management.getManagementSummary, {eventId}),
+      ]);
+
+      expect(pricingStats.tiers).toEqual([
+        {
+          tier: 'notaflof',
+          tierName: 'Community',
+          count: 1,
+          min: 1000,
+          max: 1000,
+          mean: 1000,
+          median: 1000,
+          mode: [1000],
+        },
+      ]);
+      expect(
+        summary.tierBreakdown.find((tier) => tier.tierId === 'notaflof'),
+      ).toMatchObject({ticketCount: 1, quantity: 1});
+      expect(summary.salesByDay).toMatchObject([{quantity: 1}]);
+    });
   });
 });

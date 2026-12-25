@@ -29,7 +29,6 @@ describe('EventAnalyticsTabComponent', () => {
       event: {
         _id: eventId,
         _creationTime: 123,
-        id: eventId,
         organizerId,
         title: 'Neon Night',
         date: '2026-01-14',

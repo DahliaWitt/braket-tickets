@@ -61,11 +61,6 @@ interface AdminEventsServiceMock {
   refundPayment: Mock;
   forceRefundAll: Mock;
   refundTicket: Mock;
-  getManagementSummary: Mock;
-  getManagementPurchases: Mock;
-  getManagementResale: Mock;
-  getTierPricingStats: Mock;
-  listImportedTickets: Mock;
   getTicketPdf: Mock;
   sendTicketPurchaseReminder: Mock;
   updateResaleSettings: Mock;
@@ -144,7 +139,17 @@ describe('EventManagement', () => {
   let reminderAudienceData: TicketReminderAudience;
   let reminderAudienceError: Error | null;
   let guestsData: FunctionReturnType<typeof api.events.guests.listByEvent>;
+  let importedTicketsData: FunctionReturnType<
+    typeof api.events.imported_tickets.listByEvent
+  >;
+  let currentManagementData: FullMockData;
+  let summaryPending: boolean;
   let tierPricingStatsData: EventTierPricingStats;
+  let activeSubscriptions: {
+    queryFn: unknown;
+    onData: (value: unknown) => void;
+    onError: (error: Error) => void;
+  }[];
 
   const defaultBroadcastAudience = {
     recipientCount: 5,
@@ -219,7 +224,6 @@ describe('EventManagement', () => {
       status: 'published',
       ticketSalesStatus: 'active',
       visibility: 'public',
-      id: eventId,
       organizerId: 'org1' as Id<'organizers'>,
       resaleEnabled: false,
       resaleFeePct: 4.2,
@@ -315,20 +319,34 @@ describe('EventManagement', () => {
     resaleListings: [],
   };
 
-  async function reloadManagementData(data: FullMockData): Promise<void> {
-    adminEventsServiceMock.getManagementSummary.mockResolvedValue(
-      summaryOf(data),
-    );
-    adminEventsServiceMock.getManagementPurchases.mockResolvedValue(
+  function emitQueryData(queryRef: unknown, value: unknown): void {
+    for (const sub of activeSubscriptions) {
+      if (functionReferenceMatches(sub.queryFn, queryRef)) {
+        sub.onData(value);
+      }
+    }
+  }
+
+  function emitQueryError(queryRef: unknown, error: Error): void {
+    for (const sub of activeSubscriptions) {
+      if (functionReferenceMatches(sub.queryFn, queryRef)) {
+        sub.onError(error);
+      }
+    }
+  }
+
+  async function pushManagementData(data: FullMockData): Promise<void> {
+    currentManagementData = data;
+    emitQueryData(api.events.management.getManagementSummary, summaryOf(data));
+    emitQueryData(
+      api.events.management.getManagementPurchases,
       purchasesOf(data),
     );
-    adminEventsServiceMock.getManagementResale.mockResolvedValue(
-      resaleOf(data),
+    emitQueryData(api.events.management.getManagementResale, resaleOf(data));
+    emitQueryData(
+      api.events.pricing.getEventTierPricingStats,
+      tierPricingStatsData,
     );
-    fixture.componentInstance.summaryResource.reload();
-    fixture.componentInstance.purchasesResource.reload();
-    fixture.componentInstance.resaleResource.reload();
-    await fixture.whenStable().catch(() => undefined);
     await fixture.whenStable();
   }
 
@@ -350,6 +368,10 @@ describe('EventManagement', () => {
     };
     reminderAudienceError = null;
     guestsData = [];
+    importedTicketsData = [];
+    currentManagementData = mockData;
+    summaryPending = false;
+    activeSubscriptions = [];
     tierPricingStatsData = {
       ...defaultTierPricingStats,
       tiers: defaultTierPricingStats.tiers.map((tier) => ({...tier})),
@@ -359,13 +381,6 @@ describe('EventManagement', () => {
       refundPayment: vi.fn().mockResolvedValue(true),
       forceRefundAll: vi.fn().mockResolvedValue(true),
       refundTicket: vi.fn().mockResolvedValue(true),
-      getManagementSummary: vi.fn().mockResolvedValue(summaryOf(mockData)),
-      getManagementPurchases: vi.fn().mockResolvedValue(purchasesOf(mockData)),
-      getManagementResale: vi.fn().mockResolvedValue(resaleOf(mockData)),
-      getTierPricingStats: vi
-        .fn()
-        .mockImplementation(() => Promise.resolve(tierPricingStatsData)),
-      listImportedTickets: vi.fn().mockResolvedValue([]),
       getTicketPdf: vi
         .fn()
         .mockResolvedValue('data:application/pdf;base64,abc123'),
@@ -401,11 +416,62 @@ describe('EventManagement', () => {
         onData: (value: unknown) => void,
         onError: (error: Error) => void,
       ) => {
+        const sub = {queryFn, onData, onError};
+        activeSubscriptions.push(sub);
+
         queueMicrotask(() => {
+          if (!activeSubscriptions.includes(sub)) return;
+          if (
+            functionReferenceMatches(
+              queryFn,
+              api.events.management.getManagementSummary,
+            )
+          ) {
+            if (!summaryPending) {
+              onData(summaryOf(currentManagementData));
+            }
+            return;
+          }
+          if (
+            functionReferenceMatches(
+              queryFn,
+              api.events.management.getManagementPurchases,
+            )
+          ) {
+            onData(purchasesOf(currentManagementData));
+            return;
+          }
+          if (
+            functionReferenceMatches(
+              queryFn,
+              api.events.management.getManagementResale,
+            )
+          ) {
+            onData(resaleOf(currentManagementData));
+            return;
+          }
           if (
             functionReferenceMatches(queryFn, api.events.guests.listByEvent)
           ) {
             onData(guestsData);
+            return;
+          }
+          if (
+            functionReferenceMatches(
+              queryFn,
+              api.events.imported_tickets.listByEvent,
+            )
+          ) {
+            onData(importedTicketsData);
+            return;
+          }
+          if (
+            functionReferenceMatches(
+              queryFn,
+              api.events.pricing.getEventTierPricingStats,
+            )
+          ) {
+            onData(tierPricingStatsData);
             return;
           }
           if (
@@ -452,7 +518,9 @@ describe('EventManagement', () => {
           onData(null);
         });
 
-        return () => void 0;
+        return () => {
+          activeSubscriptions = activeSubscriptions.filter((s) => s !== sub);
+        };
       },
     );
 
@@ -595,18 +663,26 @@ describe('EventManagement', () => {
     expect(adminFixture.componentInstance.routeQueryParams()).toBeNull();
   });
 
-  it('should load management data', async () => {
-    expect(adminEventsServiceMock.getManagementSummary).toHaveBeenCalledWith(
-      'event1',
-    );
-    expect(adminEventsServiceMock.getManagementPurchases).toHaveBeenCalledWith(
-      'event1',
-    );
-    expect(adminEventsServiceMock.getManagementResale).toHaveBeenCalledWith(
-      'event1',
-    );
+  it('updates sales, purchases, check-ins and pricing when new data arrives', async () => {
     expect(await harness.getTicketsSoldText()).toContain('3 / 10');
     expect(await harness.getPurchaseCountText()).toBe('1');
+    expect(await harness.getTierPricingCardCount()).toBe(2);
+
+    const updated = structuredClone(mockData);
+    updated.soldCount = 5;
+    updated.remainingCount = 5;
+    updated.checkInStats = {checkedIn: 2, checkInRate: 0.4, buckets: []};
+    updated.purchases = [
+      ...updated.purchases,
+      {...updated.purchases[0], id: 'order2' as typeof purchaseId},
+    ];
+    tierPricingStatsData = {tiers: [defaultTierPricingStats.tiers[0]]};
+    await pushManagementData(updated);
+
+    expect(await harness.getTicketsSoldText()).toContain('5 / 10');
+    expect(await harness.getPurchaseCountText()).toBe('2');
+    expect(await harness.getCheckedInCountText()).toContain('2 / 5');
+    expect(await harness.getTierPricingCardCount()).toBe(1);
   });
 
   describe('ticket tiers summary', () => {
@@ -632,7 +708,7 @@ describe('EventManagement', () => {
       named.purchases[0].tier = 'tier-7f2c';
       named.purchases[0].tierName = 'Early bird';
 
-      await reloadManagementData(named);
+      await pushManagementData(named);
 
       expect(await harness.getPurchaseStatusText(purchaseId)).toBe(
         'Early bird',
@@ -650,7 +726,7 @@ describe('EventManagement', () => {
       stopped.remainingCount = 0;
       stopped.isSoldOut = true;
 
-      await reloadManagementData(stopped);
+      await pushManagementData(stopped);
 
       expect(await harness.getAllTiersStoppedBannerText()).toMatch(
         /sales stopped/i,
@@ -664,22 +740,21 @@ describe('EventManagement', () => {
         i === 0 ? {...tier, salesStopped: true} : tier,
       );
 
-      await reloadManagementData(partly);
+      await pushManagementData(partly);
 
       expect(await harness.getAllTiersStoppedBannerText()).toBeNull();
     });
   });
 
   it('should surface explicit large-event limits instead of the generic load error', async () => {
-    adminEventsServiceMock.getManagementSummary.mockRejectedValue(
+    emitQueryError(
+      api.events.management.getManagementSummary,
       new ConvexError({
         code: 'MANAGEMENT_DATA_TOO_LARGE',
         message:
           'Event management tickets exceed the supported limit of 10000 records. Admin metrics would be incomplete, so loading has been blocked.',
       }),
     );
-
-    fixture.componentInstance.summaryResource.reload();
     await fixture.whenStable();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
@@ -693,11 +768,10 @@ describe('EventManagement', () => {
   });
 
   it('should tell a signed-in user without manage access that they lack access', async () => {
-    adminEventsServiceMock.getManagementSummary.mockRejectedValue(
+    emitQueryError(
+      api.events.management.getManagementSummary,
       new ConvexError({code: 'FORBIDDEN', message: 'Unauthorized'}),
     );
-
-    fixture.componentInstance.summaryResource.reload();
     await fixture.whenStable();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
@@ -827,7 +901,7 @@ describe('EventManagement', () => {
       purchase.tickets[1].status = 'used';
       purchase.refundedAmountCents = 2500;
 
-      await reloadManagementData(partiallyRefundedData);
+      await pushManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
       await fixture.whenStable();
 
@@ -844,7 +918,7 @@ describe('EventManagement', () => {
       purchase.tickets[1].status = 'used';
       purchase.refundedAmountCents = 2500;
 
-      await reloadManagementData(partiallyRefundedData);
+      await pushManagementData(partiallyRefundedData);
       await harness.clickTab('buyers');
       await fixture.whenStable();
 
@@ -1054,14 +1128,11 @@ describe('EventManagement', () => {
       expect(await harness.isResaleToggleDisabled()).toBe(true);
       expect(await harness.isResaleToggleChecked()).toBe(false);
 
-      adminEventsServiceMock.getManagementSummary.mockResolvedValue(
-        summaryOf({
-          ...mockData,
-          event: {...mockData.event, resaleEnabled: true},
-        }),
-      );
       retry.resolve();
-      await fixture.whenStable();
+      await pushManagementData({
+        ...mockData,
+        event: {...mockData.event, resaleEnabled: true},
+      });
       expect(await harness.isResaleToggleChecked()).toBe(true);
       expect(await harness.isResaleToggleDisabled()).toBe(false);
     });
@@ -1138,13 +1209,10 @@ describe('EventManagement', () => {
 
     it('should not silently no-op when settlement data is not ready', async () => {
       vi.mocked(toast.error).mockClear();
-      adminEventsServiceMock.getManagementSummary.mockReturnValueOnce(
-        new Promise(() => undefined),
-      );
+      summaryPending = true;
 
       const pendingFixture = TestBed.createComponent(EventManagement);
       pendingFixture.componentRef.setInput('id', 'event1');
-      // Render once by hand: whenStable() would wait on the pending summary.
       pendingFixture.detectChanges();
 
       await pendingFixture.componentInstance.exportSettlementReport();
@@ -1199,7 +1267,7 @@ describe('EventManagement', () => {
     };
 
     beforeEach(async () => {
-      await reloadManagementData(mockDataWithResale);
+      await pushManagementData(mockDataWithResale);
       await fixture.whenStable();
     });
 
@@ -1255,7 +1323,7 @@ describe('EventManagement', () => {
     };
 
     beforeEach(async () => {
-      await reloadManagementData(mockDataWithCheckIn);
+      await pushManagementData(mockDataWithCheckIn);
       await fixture.whenStable();
     });
 
@@ -1275,16 +1343,7 @@ describe('EventManagement', () => {
   });
 
   describe('tier pricing stats', () => {
-    it('should show pricing cards when stats exist', async () => {
-      await fixture.whenStable();
-
-      expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
-        eventId,
-      );
-      expect(await harness.getTierPricingCardCount()).toBe(2);
-    });
-
-    it('should still fetch pricing stats when every tier is now fixed', async () => {
+    it('keeps historical pricing visible after every tier switches to fixed pricing', async () => {
       const fixedOnlyData = structuredClone(mockData);
       fixedOnlyData.event.ticketTiers = [
         {
@@ -1295,27 +1354,14 @@ describe('EventManagement', () => {
       ];
       fixedOnlyData.tierBreakdown = [fixedOnlyData.tierBreakdown[0]];
 
-      adminEventsServiceMock.getTierPricingStats.mockClear();
-      await reloadManagementData(fixedOnlyData);
-      await fixture.whenStable();
-
-      // A tier switched from range to fixed keeps its buyer-chosen sales, so
-      // the page asks the backend instead of judging by current pricing.
-      expect(adminEventsServiceMock.getTierPricingStats).toHaveBeenCalledWith(
-        eventId,
-      );
+      await pushManagementData(fixedOnlyData);
       expect(await harness.getTierPricingCardCount()).toBe(2);
     });
 
     it('should show no pricing cards when no tiers have data', async () => {
       tierPricingStatsData = {tiers: []};
 
-      const mockDataWithRangeTiersNoSales: FullMockData = {
-        ...mockData,
-        event: mockData.event,
-      };
-
-      await reloadManagementData(mockDataWithRangeTiersNoSales);
+      await pushManagementData(mockData);
       await fixture.whenStable();
 
       expect(await harness.getTierPricingCardCount()).toBe(0);
@@ -1326,12 +1372,8 @@ describe('EventManagement', () => {
       const loggerErrorSpy = vi
         .spyOn(logger, 'error')
         .mockImplementation(() => undefined);
-      adminEventsServiceMock.getTierPricingStats.mockRejectedValue(
-        pricingError,
-      );
 
-      fixture.componentInstance.tierPricingStatsResource.reload();
-      await fixture.whenStable().catch(() => undefined);
+      emitQueryError(api.events.pricing.getEventTierPricingStats, pricingError);
       await fixture.whenStable();
 
       expect(await harness.getTierPricingErrorText()).toMatch(
@@ -1339,8 +1381,6 @@ describe('EventManagement', () => {
       );
       expect(await harness.getTierPricingCardCount()).toBe(0);
 
-      await fixture.whenStable();
-      await fixture.whenStable().catch(() => undefined);
       await fixture.whenStable();
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);

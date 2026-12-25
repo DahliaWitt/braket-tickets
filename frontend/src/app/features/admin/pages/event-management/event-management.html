@@ -301,7 +301,7 @@
             class="font-mono text-xs text-muted-foreground"
             data-testid="check-in-not-scanned"
           >
-            {{ data.soldCount - data.checkInStats.checkedIn }} not yet scanned
+            {{ notYetScannedCount() }} not yet scanned
           </p>
         </div>
       </z-card>
@@ -439,8 +439,6 @@
         [purchases]="purchases()"
         [guests]="guests()"
         [importedEntries]="importedTickets()"
-        [reloadToken]="reloadToken()"
-        (dataChanged)="reloadData()"
       />
     </div>
 
@@ -456,7 +454,6 @@
           [eventId]="data.event._id"
           [guests]="guests()"
           [isLoading]="isLoadingGuests()"
-          (dataChanged)="reloadData()"
         />
       }
     </div>
@@ -477,7 +474,6 @@
           [resaleEnabled]="resaleEnabled()"
           [resaleVettedOnly]="resaleVettedOnly()"
           [resaleFeePct]="resaleFeePct()"
-          (dataChanged)="reloadData()"
         />
       }
     </div>
@@ -495,15 +491,11 @@
         <app-marketing-announcement-card
           [eventId]="data.event._id"
           [organizerId]="data.event.organizerId"
-          [reloadToken]="reloadToken()"
-          (dataChanged)="reloadData()"
         />
         <app-broadcast-email-tab
           [eventId]="data.event._id"
           [communityId]="data.event.organizerId"
-          [reloadToken]="reloadToken()"
           [eventTitle]="data.event.title"
-          (dataChanged)="reloadData()"
         />
       }
     </div>

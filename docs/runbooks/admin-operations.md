@@ -75,16 +75,17 @@ The live summary in `events/analytics.getEventCheckInSummary` reads two denormal
 - `events.checkedInCount`
 - `events.lastCheckInAt`
 
-`events/check_in.checkIn` and `events/check_in.revertCheckIn` maintain those fields.
+`events/check_in.checkIn`, `events/check_in.revertCheckIn`, and `orders/core.applyExternalRefund` maintain those fields.
 
 The current behavior is:
 
 - check-in increments `checkedInCount`
 - check-in updates `lastCheckInAt`
 - revert decrements `checkedInCount`
-- revert does not roll back `lastCheckInAt`
+- force-refunding a `used` ticket decrements `checkedInCount`
+- revert and refund do not roll back `lastCheckInAt`
 
-`lastCheckInAt` is a most-recent-activity marker, not a fully derived aggregate. If someone expects `lastCheckInAt` to move backward after a revert, that expectation is wrong.
+`lastCheckInAt` records the latest scan even if someone later reverses it. The recent check-ins list skips refunded tickets before applying its display limit.
 
 The repo does not include a dedicated checked-in counter rebuild task. If `events.checkedInCount` drifts from the number of used tickets, treat that state as a backend repair task.
 
@@ -181,15 +182,18 @@ If an export succeeds but the file contents look wrong, inspect the export actio
 
 ## Handle oversized management data
 
-The admin event management page loads three per-surface Convex actions, each delegating to `backend/convex/events/_impl/management.ts`. Every action writes an `event.management.view` audit log before returning data:
+The admin event management page subscribes live to reactive Convex queries for every surface so all stats stay synchronized to the same Convex database snapshot:
 
-- `events/management.getManagementSummary` (action) — summary, revenue, tier counts, sales-by-day, check-in stats
-- `events/management.getManagementPurchases` (action) — completed orders with financial + ticket summaries
-- `events/management.getManagementResale` (action) — resale listings, resale metrics, notification subscribers
+- `events/management.getManagementSummary` (query) — summary, revenue, tier counts, sales-by-day, check-in stats, imported counts
+- `events/management.getManagementPurchases` (query) — completed orders with financial + ticket summaries
+- `events/management.getManagementResale` (query) — resale listings, resale metrics, notification subscribers
+- `events/guests.listByEvent` (query) — guest list
+- `events/imported_tickets.listByEvent` (query) — imported external ticket holders
+- `events/pricing.getEventTierPricingStats` (query) — pay-what-you-choose price distribution
 
-Guests are served separately by `guests.listByEvent` (reactive query).
+Sales per day groups active tickets by the original order date in the event's time zone. Cancelling or refunding a ticket reduces that day's count and the quantity under Revenue by ticket type. Purchases and Buyers still include the completed order.
 
-A signed-in user without manage access on the event gets `FORBIDDEN` from each action. The access check runs before the audit write (`runGatedManagementAction` in `backend/convex/events/_impl/management_handlers.ts`), so a refused call writes no audit log. The page calls each action once, without retrying (`isNonRetryableReadError` in `frontend/src/app/utils/async-control.ts` reads the error code), and shows "you don't have access to manage this event". Expect one `FORBIDDEN` per surface per visit in Sentry, not five.
+A signed-in user without manage access on the event gets `FORBIDDEN` from each query (`requireEventForManage` in `backend/convex/lib/access.ts`), and the page shows "you don't have access to manage this event".
 
 Each surface fails closed when its own dataset would otherwise be truncated and produce incorrect totals. The current hard caps are:
 

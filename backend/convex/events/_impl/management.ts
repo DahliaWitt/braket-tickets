@@ -1,8 +1,7 @@
-import type {Doc, Id} from '../../_generated/dataModel';
+import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import {batchGetUsers} from '../../lib/batch_utils';
-import {throwUnauthorized} from '../../lib/errors';
-import {loadEventOrThrow, requireManageEvent} from '../../lib/access';
+import {requireEventForManage} from '../../lib/access';
 import {
   loadManagementDatasetWithinLimit,
   runManagementDatasetLoaders,
@@ -36,43 +35,11 @@ const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
 type TierBreakdownRow = ManagementSummary['tierBreakdown'][number];
 
-type ManagementAuthArgs = {
-  eventId: Id<'events'>;
-  requestUserId: Id<'users'>;
-};
-
-/**
- * Shared auth preamble for every management surface. Loads the requesting
- * user + event, then delegates to `access.requireManageEvent` for the
- * canonical authz decision. Each management builder calls this before any
- * dataset read so the three surfaces cannot drift on who is allowed to
- * view them. Kept as a thin wrapper (not re-implemented inline) so every
- * authz log / telemetry added to `access.requireManageEvent` applies here
- * without a separate update.
- *
- * Intentionally does NOT use `requireEventForManage`: these internal queries
- * receive `requestUserId` as an explicit argument (caller-supplied identity)
- * rather than deriving it from the session via `requireUser(ctx)`. This is
- * required because the management internal queries are invoked via
- * `ctx.runQuery` from the public-facing query handlers, and the internal
- * query's auth context may not carry the caller's session in all runtimes.
- */
-async function loadAndRequireManageEvent(
-  ctx: QueryCtx,
-  args: ManagementAuthArgs,
-): Promise<{user: Doc<'users'>; event: Doc<'events'>}> {
-  const user = await ctx.db.get('users', args.requestUserId);
-  if (!user) throwUnauthorized();
-  const event = await loadEventOrThrow(ctx, args.eventId);
-  await requireManageEvent(ctx, user._id, event);
-  return {user, event};
-}
-
 export async function buildManagementSummary(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementSummary> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
 
   // Load the three datasets this surface needs in parallel. Each is bounded
   // by its dataset limit so oversized events fail loudly rather than silently
@@ -219,19 +186,20 @@ export async function buildManagementSummary(
   let lostProcessingFeeCents = 0;
 
   for (const order of eventOrders) {
-    const createdAt = order.createdAt;
-    const dateKey = toDateKeyInEventTimeZone(new Date(createdAt));
-    salesByDayMap.set(
-      dateKey,
-      (salesByDayMap.get(dateKey) ?? 0) + order.quantity,
-    );
-
     const orderTickets = ticketsByOrderId.get(order.orderId) ?? [];
     const recognizedQuantity =
       orderTickets.length > 0
         ? orderTickets.filter((ticket) => isActiveTicketStatus(ticket.status))
             .length
         : order.recognizedQuantity;
+
+    if (recognizedQuantity > 0) {
+      const dateKey = toDateKeyInEventTimeZone(new Date(order.createdAt));
+      salesByDayMap.set(
+        dateKey,
+        (salesByDayMap.get(dateKey) ?? 0) + recognizedQuantity,
+      );
+    }
 
     grossCents += order.capturedAmountCents;
     processingFeeCents += order.processorFeeCents;
@@ -312,9 +280,9 @@ export async function buildManagementSummary(
 
 export async function buildManagementPurchases(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementPurchases> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
   const ticketTiers = resolveEventTicketTiers(event);
 
   // All three datasets participate in the per-surface cap contract so an
@@ -427,9 +395,9 @@ export async function buildManagementPurchases(
 
 export async function buildManagementResale(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementResaleData> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
 
   // Both datasets participate in the cap contract; aggregation surfaces both
   // offenders in one response when an event has simultaneously exceeded the

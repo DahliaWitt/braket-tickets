@@ -2,15 +2,15 @@ import type {api} from '@convex/_generated/api';
 import {type Doc, type Id} from '@convex/_generated/dataModel';
 import type {FunctionReturnType} from 'convex/server';
 
-// Backend wire types — keep locked to the registered Convex functions so the
+// Backend wire types — keep locked to the registered Convex queries so the
 // frontend never re-declares shapes the backend already owns.
-type ManagementSummary = FunctionReturnType<
+export type EventManagementSummary = FunctionReturnType<
   typeof api.events.management.getManagementSummary
 >;
-type ManagementPurchases = FunctionReturnType<
+export type EventManagementPurchases = FunctionReturnType<
   typeof api.events.management.getManagementPurchases
 >;
-type ManagementResale = FunctionReturnType<
+export type EventManagementResale = FunctionReturnType<
   typeof api.events.management.getManagementResale
 >;
 
@@ -21,29 +21,14 @@ export type EventTierPricingStats = FunctionReturnType<
   typeof api.events.pricing.getEventTierPricingStats
 >;
 export type TierPricingStat = EventTierPricingStats['tiers'][number];
-export type TierBreakdownRow = ManagementSummary['tierBreakdown'][number];
+export type TierBreakdownRow = EventManagementSummary['tierBreakdown'][number];
 
 // Derived from the narrowed backend wire types. Each surface is consumed
-// independently by the event-management page's per-tab resources.
-export type EventManagementPurchase = ManagementPurchases['purchases'][number];
-export type ResaleListing = ManagementResale['resaleListings'][number];
-export type ResaleMetrics = ManagementResale['resaleMetrics'];
-
-// Frontend view models. Each extends the backend wire type with the
-// frontend-only `id` alias on the event doc (used by routing helpers).
-type EventWithId<E> = E & {id: Id<'events'>};
-
-export type EventManagementSummary = Omit<ManagementSummary, 'event'> & {
-  event: EventWithId<ManagementSummary['event']>;
-};
-
-export type EventManagementPurchases = Omit<ManagementPurchases, 'event'> & {
-  event: EventWithId<ManagementPurchases['event']>;
-};
-
-export type EventManagementResale = Omit<ManagementResale, 'event'> & {
-  event: EventWithId<ManagementResale['event']>;
-};
+// independently by the event-management page's live Convex subscriptions.
+export type EventManagementPurchase =
+  EventManagementPurchases['purchases'][number];
+export type ResaleListing = EventManagementResale['resaleListings'][number];
+export type ResaleMetrics = EventManagementResale['resaleMetrics'];
 
 /**
  * Narrowed shape accepted by the settlement export service. The CSV export
@@ -57,11 +42,11 @@ export interface SettlementExportInput {
     date: string;
     location?: string;
   };
-  revenue: ManagementSummary['revenue'];
-  tierBreakdown: ManagementSummary['tierBreakdown'];
-  purchases: ManagementPurchases['purchases'];
-  resaleMetrics: ManagementResale['resaleMetrics'];
-  resaleListings: ManagementResale['resaleListings'];
+  revenue: EventManagementSummary['revenue'];
+  tierBreakdown: EventManagementSummary['tierBreakdown'];
+  purchases: EventManagementPurchases['purchases'];
+  resaleMetrics: EventManagementResale['resaleMetrics'];
+  resaleListings: EventManagementResale['resaleListings'];
 }
 
 export type TicketReminderAudience = FunctionReturnType<

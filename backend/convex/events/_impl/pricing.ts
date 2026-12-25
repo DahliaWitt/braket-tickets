@@ -76,11 +76,11 @@ export async function getEventTierPricingStats(
     }
 
     // A partial refund (such as a resale seller refund with resaleFeePct > 0)
-    // leaves order.recognizedQuantity > 0 even when the order's tickets were
-    // all marked refunded. Reconcile against ticket rows only for partially
-    // refunded orders so healthy events do zero extra ticket reads.
+    // or a cancelled $0 order leaves order.recognizedQuantity > 0 even when
+    // tickets were marked refunded. Reconcile against ticket rows for refunded
+    // or zero-dollar orders so healthy paid orders do zero extra ticket reads.
     let activeCount = order.recognizedQuantity;
-    if (order.refundedAmountCents > 0) {
+    if (order.refundedAmountCents > 0 || order.capturedAmountCents === 0) {
       let totalOrderTickets = 0;
       let activeOrderTickets = 0;
       const orderTickets = ctx.db
