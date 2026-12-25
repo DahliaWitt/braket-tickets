@@ -15,8 +15,8 @@ Adding an optional field alone skips this rollout. Still update every full-docum
 
 Deploy a schema that accepts both the old and the new shape.
 
-- Removing or renaming: keep the old field as `v.optional(...)`, and add the new field as `v.optional(...)`.
-- Changing a field type in place: widen it to `v.union(oldValidator, newValidator)`.
+- For a removal or rename, make the old field optional. For a rename, add the new field as optional too.
+- For a type change, use `v.union(oldType, newType)` with the two value validators. If either shape allows the field to be absent, use `v.optional(v.union(oldType, newType))` until narrowing.
 - Code writes the new shape and reads both, falling back to the old field.
 - Update the full-doc return validators and seed helpers listed in `backend/convex/AGENTS.md` (Traps We Have Hit) and `backend/convex/testing/AGENTS.md`.
 
@@ -51,7 +51,7 @@ For a dev-only mutation, verify that no legacy rows remain on dev. For a product
 
 After verification:
 
-- Remove the old field from the schema, or make the new field required.
+- Apply the final field name, type and optionality. Remove obsolete fields.
 - Remove the fallback reads added in step 1.
 
 Done when the narrowed schema deploys to dev without "extra field" or "missing required field" errors.
