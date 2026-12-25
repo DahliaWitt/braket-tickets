@@ -1,5 +1,8 @@
 ---
-globs: frontend/e2e/**/*.e2e-spec.ts, frontend/e2e/helpers/**, frontend/e2e/test-utils/**
+paths:
+  - 'frontend/e2e/**/*.e2e-spec.ts'
+  - 'frontend/e2e/helpers/**'
+  - 'frontend/e2e/test-utils/**'
 ---
 
 # E2E Spec Authoring
