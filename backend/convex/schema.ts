@@ -700,6 +700,12 @@ const schemaTables = {
     stripeCheckoutSessionRequest: v.optional(
       stripeCheckoutSessionRequestValidator,
     ),
+    /**
+     * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
+     * for this order. Keeps the per-minute sweep from piling up duplicate jobs
+     * on `stripePool` during transient Stripe slowness or outages.
+     */
+    lastCheckoutReconcileAttemptAt: v.optional(v.number()),
     stripePaymentIntentId: v.optional(v.string()),
     stripeChargeId: v.optional(v.string()),
     /**

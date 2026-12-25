@@ -5444,7 +5444,8 @@ export declare const internal: {
             | "stripe_webhook_stuck_pending"
             | "order_stuck_open"
             | "refund_confirmation_exhausted"
-            | "email_delivery_failures";
+            | "email_delivery_failures"
+            | "checkout_needs_review";
         },
         null
       >;
@@ -5565,6 +5566,12 @@ export declare const internal: {
         },
         null
       >;
+      flagCheckoutForReview: FunctionReference<
+        "mutation",
+        "internal",
+        { orderId: Id<"ticket_orders">; stripeCheckoutSessionId: string },
+        null
+      >;
       getByCheckoutSessionId: FunctionReference<
         "query",
         "internal",
@@ -5582,6 +5589,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5630,6 +5638,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5691,6 +5700,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5829,6 +5839,12 @@ export declare const internal: {
           releasedAt?: number;
           state: "open" | "completed" | "released";
         }
+      >;
+      sweepCheckoutSessions: FunctionReference<
+        "mutation",
+        "internal",
+        {},
+        null
       >;
     };
     refund_confirmation_retries: {
@@ -6055,6 +6071,12 @@ export declare const internal: {
           refundId: string;
           success: boolean;
         }
+      >;
+      reconcileCheckoutSession: FunctionReference<
+        "action",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        null
       >;
       refreshConnectedAccountStatus: FunctionReference<
         "action",

@@ -14,6 +14,7 @@ Do not diagnose ticket sales incidents from ticket rows alone. Use the order plu
 
 Jump to:
 
+- [Review an unconfirmed checkout](#review-an-unconfirmed-checkout)
 - [Release a stuck open order](#release-a-stuck-open-order)
 - [Resolve a paid order with no ticket](#resolve-a-paid-order-with-no-ticket)
 - [Handle a late success after expiry](#handle-a-late-success-after-expiry)
@@ -48,6 +49,21 @@ When investigating a ticketing incident, check these in order:
 
 ---
 
+## Review an unconfirmed checkout
+
+Every minute, `orders/core:sweepCheckoutSessions` queues up to 50 overdue active sessions on `stripePool`, skipping any order already queued within the last two minutes (`lastCheckoutReconcileAttemptAt`). The worker checks Stripe on the account saved on the order. It settles paid sessions and releases expired sessions. If an open session cannot be expired, it reads Stripe again before deciding.
+
+A 403 or 404, or an inconclusive check at least ten minutes past expiry, sets `stripeCheckoutSessionState` to `needs_review`. The hold stays in place until Stripe confirms the outcome. The `checkout_needs_review` alert repeats every 15 minutes while any such row remains.
+
+1. Compare the order's `connectedAccountId` and `stripeCheckoutSessionId` with the account and session in Stripe.
+2. Check the payment and refund history before taking action. A missing session does not prove that the buyer was never charged.
+3. After resolving any account or access problem, run the internal action `stripe/actions:reconcileCheckoutSession` with the `orderId` in the Convex dashboard. It can expire an open session. Check that the order now shows `closed` or `settled`.
+4. If Stripe permanently returns 404 (or access cannot be restored) and you confirmed in Stripe Dashboard that no charge exists for this order, close the session and release any remaining hold with:
+
+```bash
+pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true,"stripeCheckoutSessionId":"<cs_...>"}'
+```
+
 ## Release a stuck open order
 
 **Symptom:** Customer reports their reservation is still open long after checkout should have expired, or inventory appears stuck.
@@ -81,10 +97,10 @@ Checkout revalidates the guest token before returning a client secret for a reus
 
 ### Resolution
 
-- If Stripe shows the Checkout Session is `expired` but the order is still `open`, manually run:
+- If Stripe shows the Checkout Session is `expired` but the order is still `open`, manually run (include `stripeCheckoutSessionId` when bound so the session state also transitions to `closed`):
 
 ```bash
-pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}'
+pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true,"stripeCheckoutSessionId":"<cs_...>"}'
 ```
 
 - If this is a primary order, verify `event_inventory.heldCount` decreases after release.
