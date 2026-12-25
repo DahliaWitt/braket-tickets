@@ -1199,9 +1199,16 @@ describe('AuthService', () => {
       });
       mutationMock.mockRejectedValue(new Error('Unauthenticated'));
 
-      await expect(service.confirmVerification('verify-token')).rejects.toThrow(
-        'Unauthenticated',
-      );
+      vi.useFakeTimers();
+      try {
+        const verification = expect(
+          service.confirmVerification('verify-token'),
+        ).rejects.toThrow('Unauthenticated');
+        await vi.runAllTimersAsync();
+        await verification;
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
