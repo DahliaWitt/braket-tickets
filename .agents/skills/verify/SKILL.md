@@ -12,8 +12,10 @@ Unit tests and typechecks don't show whether a flow works. Walk the changed flow
 For one page with no interaction, this is enough:
 
 ```bash
-pnpm run screenshot:frontend -- /route --auth admin|user|none --out /absolute/path.png
+pnpm run screenshot:frontend -- /route --auth admin --out /absolute/path.png
 ```
+
+`--auth` takes `admin`, `user` or `none`.
 
 For anything with steps or seeded data, use a throwaway spec. It runs on the E2E fixtures, so sign-in, seeding and an isolated local backend already work.
 
@@ -91,8 +93,8 @@ Use this for any change that touches Stripe or money: checkout, refunds, payouts
 
    If it prints anything, stop and ask. `pnpm dev` would reuse the other worktree's app without a warning, deploy your backend onto it and leave you testing its frontend.
 
-2. Run `pnpm dev` in the background. It is ready when `curl -sf -o /dev/null http://127.0.0.1:4200` succeeds.
-3. Run `pnpm seed:fixture --url http://127.0.0.1:3210`. It adds one $25 event tied to the existing sandbox account and prints its `Event Path`.
+2. Run `DOPPLER_CONFIG=local pnpm dev` in the background. It is ready when `curl -sf -o /dev/null http://127.0.0.1:4200` succeeds.
+3. Run `DOPPLER_CONFIG=local pnpm seed:fixture --url http://127.0.0.1:3210`. It adds one $25 event tied to the existing sandbox account and prints its `Event Path`.
 4. In the background, forward webhooks. Wait for `Ready!`:
 
    ```bash

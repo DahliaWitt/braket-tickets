@@ -18,8 +18,18 @@ for name in STRIPE_WEBHOOK_SECRET STRIPE_WEBHOOK_SECRET_CONNECT; do
     --admin-key "$(cat .convex-local/.admin-key)" --url http://127.0.0.1:3210
 done
 
+# Current CLI versions refuse to forward without a list of events. These are the
+# ones handled in backend/convex/stripe/_impl/webhook_dispatch.ts.
+events=account.updated,checkout.session.completed,checkout.session.expired
+events=$events,payment_intent.succeeded,payment_intent.payment_failed
+events=$events,charge.refunded,charge.dispute.created,charge.dispute.closed
+events=$events,charge.dispute.updated,charge.dispute.funds_withdrawn
+events=$events,charge.dispute.funds_reinstated,payout.paid,payout.failed
+events=$events,balance.available,person.updated,capability.updated
+events=$events,account.external_account.updated,application_fee.created
+
 # The CLI prints the signing secret on startup, so mask it.
-stripe listen --skip-update \
+stripe listen --skip-update --events "$events" \
   --forward-to http://127.0.0.1:3211/stripe/webhook \
   --forward-connect-to http://127.0.0.1:3211/stripe/connect-webhook 2>&1 |
   sed -u 's/whsec_[A-Za-z0-9]*/whsec_***/g'

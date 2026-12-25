@@ -9,6 +9,7 @@ paths:
   - 'scripts/lib/AngularFrontend.ts'
   - 'scripts/lib/ConvexBackend.ts'
   - 'scripts/lib/HarnessInstance.ts'
+  - 'scripts/lib/ci-tier.ts'
   - 'scripts/lib/shared.ts'
 ---
 

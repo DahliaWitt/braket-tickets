@@ -11,7 +11,7 @@ These rules win wherever the official Stripe skills disagree. If a task needs an
 
 - Work from code, docs and recorded payloads. The production and staging Stripe accounts are off limits.
 - Leave Stripe keys alone: never look for, print or copy them, whether in env files, secret stores, CLI config or shell history. If a step needs a key you were not given, stop and say so.
-- The sandbox behind Doppler `local` is approved for checking payment changes. Follow "Payments" in the `verify` skill, which passes the key to commands without showing it. Use it only through the local app, `pnpm seed:fixture` and the scripts in that skill, and do not call the Stripe API or CLI directly. Ask a maintainer before using any other sandbox or creating one. That includes `stripe login` and `stripe sandbox create`, which the official skills suggest running freely.
+- The sandbox behind Doppler `local` is approved for checking payment changes. Follow "Payments" in the `verify` skill, which passes the key to commands without showing it. Use it only through the local app, `DOPPLER_CONFIG=local pnpm seed:fixture` and the scripts in that skill, and do not call the Stripe API or CLI directly. Ask a maintainer before using any other sandbox or creating one. That includes `stripe login` and `stripe sandbox create`, which the official skills suggest running freely.
 - Use these skills as plain files. Do not install the Stripe plugin, sign in to or call the Stripe MCP server listed in `.mcp.json`, or run `stripe feedback`.
 
 ## 2. Move money once

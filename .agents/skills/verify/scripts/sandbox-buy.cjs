@@ -44,15 +44,16 @@ const [eventPath, card, expected, out] = process.argv.slice(2);
     await page.screenshot({path: `${out}/${card}-form.png`});
     await stripe.getByTestId('hosted-payment-submit-button').click();
 
+    // The app keeps retrying the confirmation for about 37 seconds.
     const result = await Promise.any([
       page
         .getByText(/see you there/i)
-        .waitFor()
+        .waitFor({timeout: 45000})
         .then(() => 'success'),
       stripe
         .getByText(/declined/i)
         .first()
-        .waitFor()
+        .waitFor({timeout: 45000})
         .then(() => 'declined'),
     ]);
     console.log(`${card}: ${result}, expected ${expected}`);
