@@ -253,7 +253,6 @@ describe('DashboardComponent', () => {
       providers: [
         provideRouter([{path: '**', children: []}]),
         {provide: AuthService, useValue: authServiceMock},
-        {provide: DashboardDataService, useValue: dashboardDataMock},
         // NgOptimizedImage requires a loader when templates use ngSrcset.
         // Use the real loader (passthrough on non-Cloudflare origins) so the
         // spec stays locked to production behavior.
@@ -266,6 +265,7 @@ describe('DashboardComponent', () => {
     TestBed.overrideComponent(DashboardComponent, {
       set: {
         providers: [
+          {provide: DashboardDataService, useValue: dashboardDataMock},
           {provide: DashboardPageDataService, useValue: dashboardPageDataMock},
         ],
       },

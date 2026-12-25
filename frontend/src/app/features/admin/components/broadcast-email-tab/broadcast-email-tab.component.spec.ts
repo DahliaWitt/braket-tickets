@@ -227,6 +227,7 @@ describe('BroadcastEmailTabComponent', () => {
     expect(convexMock.mutation).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({includeExternalTicketHolders: false}),
+      expect.anything(),
     );
   });
 
@@ -263,6 +264,7 @@ describe('BroadcastEmailTabComponent', () => {
         message: 'Bring your ID.',
         bodyJson: BODY_JSON,
       }),
+      expect.anything(),
     );
     expect(component.sendFeedback()).toEqual({
       kind: 'success',

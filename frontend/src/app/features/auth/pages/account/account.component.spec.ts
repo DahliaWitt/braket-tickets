@@ -11,11 +11,12 @@ import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {signal} from '@angular/core';
 import {ConvexError} from 'convex/values';
 import {type MaybeFieldTree} from '@angular/forms/signals';
-import {vi, describe, it, expect, beforeEach} from 'vitest';
+import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {type ExternalAuth} from '@/features/auth/models/external-auth.model';
 import {api} from '@convex/_generated/api';
 import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
 import {createDeferred} from '@/testing/deferred';
+import {OptimisticConvexStore} from '@/testing/optimistic-convex-store';
 
 /**
  * Helper to assert a field has a specific validation error.
@@ -60,58 +61,55 @@ function createEmailPrefsConvexMock(
   } = {},
 ) {
   const baseConvex = createMockConvexClient();
-  const mutateMock = options.mutation ?? vi.fn().mockResolvedValue(undefined);
+  const mutateMock = (options.mutation ??
+    vi.fn().mockResolvedValue(undefined)) as Mock<
+    (ref: unknown, args: unknown) => Promise<unknown>
+  >;
   const prefs = options.prefs ?? [];
   const globalOptOut = options.globalOptOut ?? false;
-  let preferencesOnData: ((value: unknown[]) => void) | null = null;
-  let globalOptOutOnData: ((value: boolean) => void) | null = null;
+  const {getUserPreferences, getGlobalOptOutStatus} = api.marketing.emails;
+  const store = new OptimisticConvexStore();
+  if (!options.prefsError) store.setServerValue(getUserPreferences, {}, prefs);
+  store.setServerValue(getGlobalOptOutStatus, {}, globalOptOut);
 
-  // Convex anyApi creates a new Proxy on each property access so reference identity and
-  // _name inspection are both unreliable for differentiation. Instead we rely on the
-  // stable class-field declaration order of the AccountComponent's two injectQuery calls:
-  //   call 0 → getUserPreferences  (returns prefs array)
-  //   call 1 → getGlobalOptOutStatus (returns boolean)
-  // This assumption holds as long as no injectQuery call is inserted before these two in
-  // the component. If the order ever changes, the tests that assert banner visibility will
-  // fail loudly (not silently), surfacing the mismatch.
-  let callCount = 0;
   const onUpdate = vi.fn(
     (
-      _queryFn: unknown,
-      _args: unknown,
+      query: unknown,
+      args: unknown,
       onData: (v: unknown) => void,
       onError?: (err: Error) => void,
     ) => {
-      const index = callCount++;
-      if (index === 1) {
-        globalOptOutOnData = onData;
-        onData(globalOptOut);
-      } else if (options.prefsError) {
-        onError?.(options.prefsError);
-      } else {
-        preferencesOnData = onData;
-        onData(prefs);
+      const {prefsError} = options;
+      if (prefsError && functionReferenceMatches(query, getUserPreferences)) {
+        queueMicrotask(() => onError?.(prefsError));
       }
-      return () => undefined;
+      return store.subscribe(query, args, onData);
     },
+  );
+  const mutation = vi.fn(
+    (
+      ref: unknown,
+      args: unknown,
+      mutationOptions?: Parameters<OptimisticConvexStore['mutate']>[2],
+    ) => store.mutate(() => mutateMock(ref, args), args, mutationOptions),
   );
 
   return {
     ...baseConvex,
     onUpdate,
-    mutation: mutateMock,
+    mutation,
     client: {
       ...baseConvex.client,
       query: vi.fn(),
-      mutation: mutateMock,
+      mutation,
       action: vi.fn(),
       onUpdate,
     },
     emitPreferences(nextPrefs: unknown[]) {
-      preferencesOnData?.(nextPrefs);
+      store.setServerValue(getUserPreferences, {}, nextPrefs);
     },
     emitGlobalOptOut(nextGlobalOptOut: boolean) {
-      globalOptOutOnData?.(nextGlobalOptOut);
+      store.setServerValue(getGlobalOptOutStatus, {}, nextGlobalOptOut);
     },
   };
 }

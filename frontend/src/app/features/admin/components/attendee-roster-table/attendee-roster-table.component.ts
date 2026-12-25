@@ -2,14 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   inject,
   input,
   signal,
 } from '@angular/core';
 import {DatePipe} from '@angular/common';
-import {injectConvex, injectPaginatedQuery, skipToken} from 'convex-angular';
+import {injectAction, injectPaginatedQuery, skipToken} from 'convex-angular';
 import {ConvexError} from 'convex/values';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
@@ -264,7 +264,7 @@ function formatTimestampFull(ms: number): string {
       </div>
 
       <!-- Load more -->
-      @if (!isDone() && !isLoadingFirstPage()) {
+      @if (canLoadMore() || isLoadingMore()) {
         <div class="flex justify-center pt-2">
           <button
             type="button"
@@ -293,7 +293,10 @@ export class AttendeeRosterTableComponent {
   /** Whether to show the export button. False for door staff. */
   readonly canExport = input<boolean>(false);
 
-  private readonly convex = injectConvex();
+  private readonly exportCsvAction = injectAction(
+    api.events.analytics_export.exportEventRosterCsv,
+  );
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly browser = inject(BrowserPlatformService);
 
   readonly searchQuery = signal('');
@@ -301,34 +304,45 @@ export class AttendeeRosterTableComponent {
     this.searchQuery().trim(),
   );
   readonly showRefunded = signal(false);
-  readonly isExporting = signal(false);
+  readonly isExporting = this.exportCsvAction.isLoading;
 
   readonly skeletonRows = [1, 2, 3];
 
   private readonly rosterQuery = injectPaginatedQuery(
     api.events.analytics.getEventAttendeeRosterPage,
     () => {
-      if (this.trimmedSearchQuery()) return skipToken;
+      if (!this.convexAuthSettled() || this.trimmedSearchQuery())
+        return skipToken;
       return {
         eventId: this.eventId(),
         includeRefunded: this.showRefunded(),
       };
     },
-    {initialNumItems: 50},
+    {
+      initialNumItems: 50,
+      onError: (err) => {
+        logger.error('[AttendeeRosterTable] Failed to load roster', err);
+      },
+    },
   );
 
   private readonly searchResultsQuery = injectPaginatedQuery(
     api.events.analytics.searchEventAttendeesPage,
     () => {
       const q = this.trimmedSearchQuery();
-      if (!q) return skipToken;
+      if (!this.convexAuthSettled() || !q) return skipToken;
       return {
         eventId: this.eventId(),
         query: q,
         includeRefunded: this.showRefunded(),
       };
     },
-    {initialNumItems: 50},
+    {
+      initialNumItems: 50,
+      onError: (err) => {
+        logger.error('[AttendeeRosterTable] Failed to search roster', err);
+      },
+    },
   );
 
   private readonly activeQuery = computed(() =>
@@ -340,8 +354,9 @@ export class AttendeeRosterTableComponent {
   );
 
   readonly isDone = computed(() => this.activeQuery().isExhausted());
-  readonly isLoadingFirstPage = computed(() =>
-    this.activeQuery().isLoadingFirstPage(),
+  readonly canLoadMore = computed(() => this.activeQuery().canLoadMore());
+  readonly isLoadingFirstPage = computed(
+    () => !this.convexAuthSettled() || this.activeQuery().isLoadingFirstPage(),
   );
   readonly isLoadingMore = computed(() => this.activeQuery().isLoadingMore());
 
@@ -375,16 +390,12 @@ export class AttendeeRosterTableComponent {
 
   async exportCsv(): Promise<void> {
     if (this.isExporting()) return;
-    this.isExporting.set(true);
 
     try {
-      const result = await this.convex.action(
-        api.events.analytics_export.exportEventRosterCsv,
-        {
-          eventId: this.eventId(),
-          includeRefunded: this.showRefunded(),
-        },
-      );
+      const result = await this.exportCsvAction.run({
+        eventId: this.eventId(),
+        includeRefunded: this.showRefunded(),
+      });
 
       const blob = new Blob([result.csv], {type: 'text/csv;charset=utf-8;'});
       this.browser.downloadBlob(blob, result.filename);
@@ -406,24 +417,6 @@ export class AttendeeRosterTableComponent {
         toast.error("couldn't export the roster. try again");
       }
       logger.error('[AttendeeRosterTable] Export failed', err);
-    } finally {
-      this.isExporting.set(false);
     }
-  }
-
-  constructor() {
-    effect(() => {
-      const err = this.rosterQuery.error();
-      if (err) {
-        logger.error('[AttendeeRosterTable] Failed to load roster', err);
-      }
-    });
-
-    effect(() => {
-      const err = this.searchResultsQuery.error();
-      if (err) {
-        logger.error('[AttendeeRosterTable] Failed to search roster', err);
-      }
-    });
   }
 }

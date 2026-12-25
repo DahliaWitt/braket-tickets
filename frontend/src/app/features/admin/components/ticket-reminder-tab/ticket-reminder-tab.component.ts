@@ -15,6 +15,7 @@ import {
 } from '../rich-text-editor/rich-text-editor.component';
 import {toast} from 'ngx-sonner';
 import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
 import {EventsService} from '@/features/admin/services/events.service';
 import {api} from '@convex/_generated/api';
@@ -101,9 +102,12 @@ export class TicketReminderTabComponent {
     this.reminderFormModel.update((model) => ({...model, message}));
   }
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   readonly reminderAudienceQuery = injectQuery(
     api.events.reminders.getTicketReminderAudience,
     () => {
+      if (!this.convexAuthSettled()) return skipToken;
       const eventId = this.eventId();
       return eventId ? {eventId: eventId as Id<'events'>} : skipToken;
     },
@@ -112,7 +116,9 @@ export class TicketReminderTabComponent {
   readonly reminderAudience = computed(
     () => this.reminderAudienceQuery.data() ?? null,
   );
-  readonly isLoadingReminderAudience = this.reminderAudienceQuery.isLoading;
+  readonly isLoadingReminderAudience = computed(
+    () => !this.convexAuthSettled() || this.reminderAudienceQuery.isLoading(),
+  );
 
   readonly reminderSubjectLength = computed(
     () => this.reminderFormModel().subject.length,
