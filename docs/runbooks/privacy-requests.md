@@ -1,11 +1,3 @@
----
-title: Privacy Requests
-category: Runbooks
-order: 12
-description: Planned operations runbook — privacy access, correction, and deletion requests
-access: public
----
-
 # Privacy Request Operations
 
 This runbook is for the Braket operator handling access, correction, deletion,
@@ -253,9 +245,8 @@ Policy treats Sentry as error, security, and reliability monitoring.
 
 ### Resend And Email Providers
 
-Production transactional email uses Resend when configured. Local and staging
-preview mail can use Ethereal SMTP. Critical production fallback mail may use
-SMTP fallback if Resend has a pre-acceptance transient failure.
+Production transactional email uses Resend. Local and staging preview mail
+uses Ethereal SMTP.
 
 Search app-owned email records by recipient:
 

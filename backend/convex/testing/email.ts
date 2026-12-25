@@ -81,3 +81,32 @@ export const getSentEmails = testingQuery({
     );
   },
 });
+
+/**
+ * Seeds a pre-cleanup emailDeliveries row carrying legacy failover/dispatch
+ * flags so `migrations:stripLegacyEmailDeliveryFlags` can be tested without
+ * raw DB mutations in test files.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const seedLegacyEmailDelivery = testingMutation({
+  args: {
+    emailId: v.string(),
+    recipient: v.string(),
+  },
+  returns: v.id('emailDeliveries'),
+  handler: async ({db}, args) => {
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- Migration test needs legacy optional fields that production recordDelivery no longer writes. */
+    return await db.insert('emailDeliveries', {
+      emailId: args.emailId,
+      source: 'ticket',
+      sourceId: 'legacy-order',
+      recipient: args.recipient,
+      critical: true,
+      manual: true,
+      fallback: false,
+      provider: 'resend',
+      sentAt: Date.now(),
+    });
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+  },
+});

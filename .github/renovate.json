@@ -100,8 +100,7 @@
       "matchPackageNames": [
         "@angular/*",
         "@angular-devkit/*",
-        "angular-eslint",
-        "ngx-markdown"
+        "angular-eslint"
       ],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "angular",

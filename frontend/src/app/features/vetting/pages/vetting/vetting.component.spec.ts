@@ -259,10 +259,8 @@ describe('VettingComponent', () => {
   });
 
   it('should have invalid form and disabled submit button initially', async () => {
-    const formInstance = fixture.componentInstance.vettingForm();
-    expect(formInstance).not.toBeNull();
-    const formState = formInstance!();
-    expect(formState.invalid()).toBe(true);
+    expect(fixture.componentInstance.formInitialized()).toBe(true);
+    expect(fixture.componentInstance.vettingForm().invalid()).toBe(true);
     expect(await harness.isSubmitDisabled()).toBe(true);
   });
 
@@ -661,6 +659,9 @@ describe('VettingComponent', () => {
       const errorText = await harness.getWhyJoinMaxErrorText();
       expect(errorText).toBeTruthy();
       expect(errorText).toContain('10,000');
+      expect(await harness.getWhyJoinDescribedBy()).toBe(
+        'whyJoin-maxlength-error',
+      );
     }, 30_000);
 
     it('should not show maxLength error for answer at exactly 10000 characters', async () => {
@@ -1347,8 +1348,8 @@ describe('VettingComponent', () => {
       expect(await harness.isPendingStateVisible()).toBe(false);
       expect(await harness.isApprovedStateVisible()).toBe(false);
       // Form elements should be present
-      const formInstance = fixture.componentInstance.vettingForm();
-      expect(formInstance).not.toBeNull();
+      expect(fixture.componentInstance.formInitialized()).toBe(true);
+      expect(await harness.isReferralInputVisible()).toBe(true);
     });
 
     it('reacts live when the existing-application subscription pushes an approval', async () => {

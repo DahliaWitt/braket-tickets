@@ -462,7 +462,7 @@ export class EventEditorHarness extends ComponentHarness {
     return error ? error.text() : null;
   }
 
-  /** The ticket tier list (add, remove, reorder, presets, per-tier fields). */
+  /** The ticket tier list (add, remove, reorder, per-tier fields). */
   async getTicketTiersEditor(): Promise<EventTicketTiersEditorHarness> {
     await this.openSection('tickets');
     return this.locatorFor(EventTicketTiersEditorHarness)();

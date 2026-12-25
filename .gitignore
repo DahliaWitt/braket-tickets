@@ -15,7 +15,11 @@ package-lock.json
 debug.log
 
 frontend/public/runtime-env.js
+
+# Keep generated files from older checkouts out of commits.
 frontend/.generated-public/
+frontend/public/docs/manifest.json
+frontend/public/docs/developers/
 
 # Convex local backend (binary, databases, logs, storage, port files)
 .convex-local/
@@ -102,12 +106,6 @@ dev-debug.log
 *.sqlite3
 *.sqlite3-*
 docs/superpowers
-
-# Generated docs manifest
-frontend/public/docs/manifest.json
-
-# Generated developer docs mirror (synced from docs/ by build-docs-manifest)
-frontend/public/docs/developers/
 
 convex_local_storage/
 convex-local-backend

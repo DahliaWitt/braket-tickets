@@ -1,11 +1,3 @@
----
-title: Deployment & CI
-category: Runbooks
-order: 5
-description: Incident response runbook — deployment & ci
-access: public
----
-
 # Deployment & CI Incidents
 
 This runbook is for engineers who troubleshoot CI or deploy failures. It assumes access to GitHub Actions, Cloudflare Pages, and the GitHub environment secrets used by the deploy workflows. Use it when CI fails, a deploy is skipped, or the frontend or backend does not update after a push.
@@ -210,7 +202,7 @@ Skill text is prompt content that agents execute, so every update PR needs a hum
 
 To reject an update, close the PR. The next run deletes the branch and opens a fresh PR from `develop`, so the rejected change comes back every week until the skill is removed from `skills-lock.json`.
 
-The first CLI write migrates `skills-lock.json` from version 1 to version 2 and rewrites the whole file. It sorts each entry's keys and recomputes every `computedHash`. It blanks the hash of any skill whose installed files no longer match the version 1 hash.
+`skills-lock.json` uses version 2. The weekly workflow leaves `backend/convex/_generated/ai/ai-files.state.json` unchanged. After merging a `convex/agent-skills` update, run `pnpm convex ai-files status`. If it reports stale skills or upstream added skills, run `pnpm convex ai-files update`. Review the diff and commit the updated state with any skill changes. The upstream license and icon notice live in [`.agents/licenses/convex-agent-skills/`](../../.agents/licenses/convex-agent-skills/).
 
 ### Skills the workflow cannot update
 
@@ -308,15 +300,14 @@ The `lint` job runs these checks as Turborepo tasks:
 `./scripts/validate.sh lint` runs these package scripts in parallel and fails
 on the first one that fails. `pnpm lint` runs the same set without the cache:
 
-| Script                   | Scope                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                                                 |
-| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`)                      |
-| `lint:other`             | Everything else under the repo root, AST-only                                                         |
-| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                                        |
-| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                                           |
-| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                                                   |
-| `build:docs-manifest`    | Builds the help-center manifest; fails on malformed frontmatter in `docs/` or `frontend/public/docs/` |
+| Script                   | Scope                                                                            |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `lint:frontend`          | `frontend/src`, type-aware (`frontend/tsconfig.json`)                            |
+| `lint:convex`            | `backend/convex`, type-aware for non-test files (`backend/convex/tsconfig.json`) |
+| `lint:other`             | Everything else under the repo root, AST-only                                    |
+| `lint:ifttt`             | `ifttt-lint --scan .` plus `pnpm check:ifttt-diff` (see below)                   |
+| `check:authz-boundaries` | `backend/scripts/check-authz-boundaries.ts`                                      |
+| `check:event-time-drift` | `scripts/check-event-time-drift.ts`                                              |
 
 All three ESLint scopes use the single root `eslint.config.mjs`. Each ESLint
 process builds at most one TypeScript program, so the parallel run does not
@@ -363,7 +354,7 @@ The `test` job runs only the affected unit test tasks reported by `plan`: root V
 
 When `frontend#test:coverage` or `backend#test:coverage` runs, Turborepo caches and restores `coverage/coverage-final.json`, the job fails hard if the report is missing, and Codecov receives the matching flag upload. The absolute coverage floors are the Vitest `thresholds` in [`backend/vitest.config.ts`](../../backend/vitest.config.ts) and [`frontend/vitest.config.ts`](../../frontend/vitest.config.ts).
 
-The mirror tests in `scripts/lib/mirror-directory.test.ts` guard [`scripts/lib/mirror-directory.ts`](../../scripts/lib/mirror-directory.ts), which updates `frontend/.generated-public` and `frontend/public/docs/developers` in place so frontend typecheck, build, and test can run concurrently. `pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites `frontend/dist/frontend`.
+`pnpm typecheck:frontend` builds into `frontend/dist/typecheck`, so it never overwrites `frontend/dist/frontend`.
 
 Local repro:
 
@@ -405,7 +396,7 @@ The size-limit report has two entries. Angular CLI budgets in `frontend/angular.
 For CSS size regressions, check the Tailwind sources in [the app stylesheet](../../frontend/src/app-styles.css). The app excludes unit specs and Storybook examples. Storybook loads [the shared stylesheet](../../frontend/src/styles.css) directly.
 
 - `Braket Tickets Root Entrypoints`: `main*.js` plus `styles*.css`, brotlied. Use this to catch regressions in the root entrypoint assets.
-- `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, docs, scanner, payment, and export flows.
+- `Braket Tickets Total JS/CSS`: all emitted JavaScript and CSS, brotlied. This includes lazy route chunks for admin, scanner, payment, and export flows.
 
 CI uses `https://placeholder.convex.cloud` for build validation. Local `pnpm validate` uses the same fallback when both `CONVEX_URL` and `PROD_CONVEX_URL` are empty. Deploy builds require a configured URL. If the deploy build later fails, switch to [Restore a failed frontend deploy](#restore-a-failed-frontend-deploy) and check the deploy workflow secrets there.
 
@@ -759,7 +750,7 @@ This only needs to be done once (or when the pnpm version in `package.json` chan
 ```bash
 # Generate from Doppler (covers all CI jobs):
 doppler secrets download --project braket-tickets --config stg --format env --no-file \
-  | grep -E '^(RESEND_|EMAIL_|SMTP_|CONVEX_DEPLOY|CODECOV|STRIPE_SECRET_KEY|STRIPE_WEBHOOK)' > .act.secrets
+  | grep -E '^(CONVEX_DEPLOY|CODECOV|STRIPE_SECRET_KEY|STRIPE_WEBHOOK)' > .act.secrets
 ```
 
 ### Common commands
@@ -786,7 +777,7 @@ act is best suited for validating individual jobs (especially `lint`). Heavier j
 - **Codecov upload**: The `test` job's Codecov upload fails because act copies files instead of running `git clone`, so the container has no `.git` directory. The tests themselves pass — the failure is cosmetic.
 - **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `plan` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
 - **WebKit system deps**: The Playwright install step (`playwright install --with-deps`) installs OS packages via apt; this works but adds ~60s to startup.
-- **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are fallback-only.
+- **Email secrets**: None needed. E2E email tests read captured messages from the `testEmails` table (`IS_TEST=true`) and never contact Resend or SMTP.
 
 **Recommended workflow**: use `act -j lint` for workflow validation, and native `ALL_BROWSERS=true pnpm test:e2e` for browser coverage.
 

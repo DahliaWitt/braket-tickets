@@ -23,9 +23,16 @@ import {
 } from 'convex-angular';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
-import {PaymentService} from '@/features/tickets/services/payment.service';
+import {
+  type LatestPaidOrder,
+  PaymentService,
+} from '@/features/tickets/services/payment.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
-import {extractPaymentErrorMessage} from '@/features/tickets/services/payment-error-messages';
+import {
+  extractExistingPaidOrder,
+  extractOrderPaymentConfirming,
+  extractPaymentErrorMessage,
+} from '@/features/tickets/services/payment-error-messages';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -51,7 +58,7 @@ import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {ContactCommunityDialogComponent} from './contact-community-dialog.component';
 import {EventDetailsSidebarFocusService} from './event-details-sidebar-focus.service';
 import {EventTicketStatusComponent} from './event-ticket-status.component';
-import {awaitCheckoutSettlement} from './checkout-settlement';
+import {CheckoutSettlementController} from './checkout-settlement';
 import {CheckoutStore} from './checkout-store';
 import {getContactDialogDescription} from './event-details-copy';
 import {EventDatePipe} from '@/utils/event-date.pipe';
@@ -76,7 +83,11 @@ type EventOrganizer = NonNullable<EventDetail['organizer']>;
     CheckoutSidebarComponent,
     EventTicketStatusComponent,
   ],
-  providers: [EventDetailsSidebarFocusService, CheckoutStore],
+  providers: [
+    EventDetailsSidebarFocusService,
+    CheckoutStore,
+    CheckoutSettlementController,
+  ],
   templateUrl: './event-details.component.html',
 })
 export class EventDetailsComponent {
@@ -90,6 +101,7 @@ export class EventDetailsComponent {
   private readonly darkMode = inject(BraDarkMode);
   private readonly sidebarFocus = inject(EventDetailsSidebarFocusService);
   readonly checkoutStore = inject(CheckoutStore);
+  private readonly settlement = inject(CheckoutSettlementController);
   protected readonly EVENT_VISIBILITY = EVENT_VISIBILITY;
   readonly id = input.required<string>();
   readonly buy = input<string>();
@@ -304,6 +316,10 @@ export class EventDetailsComponent {
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );
+  private readonly liveLatestPaidOrder = computed<LatestPaidOrder | null>(
+    () => this.availability()?.latestPaidOrder ?? null,
+  );
+  readonly latestPaidOrder = this.checkoutStore.latestPaidOrder;
   private readonly subscribeResaleMutation = injectMutation(
     api.resale.listings.subscribeToResaleNotifications,
     {
@@ -455,6 +471,11 @@ export class EventDetailsComponent {
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
       lockedTierIds: this.lockedTierIds,
+      latestPaidOrder: this.liveLatestPaidOrder,
+    });
+    this.settlement.bind({
+      eventId: this.eventId,
+      initializedEventId: this.initializedEventId,
     });
 
     const initializationRenderRef: AfterRenderRef = afterNextRender({
@@ -529,6 +550,7 @@ export class EventDetailsComponent {
       if (!isSidebarOpen) return;
 
       untracked(() => {
+        this.settlement.cancel();
         this.isPaymentSidebarOpen.set(false);
         this.checkoutStore.resetSidebarState();
         this.sidebarFocus.restoreTrigger();
@@ -643,6 +665,7 @@ export class EventDetailsComponent {
   }
 
   closePaymentSidebar() {
+    this.settlement.cancel();
     this.isPaymentSidebarOpen.set(false);
     this.checkoutStore.closeCheckout();
     this.sidebarFocus.restoreTrigger();
@@ -654,6 +677,7 @@ export class EventDetailsComponent {
   }
 
   resetPaymentForm() {
+    this.settlement.cancel();
     this.checkoutStore.resetPaymentForm();
   }
 
@@ -701,6 +725,8 @@ export class EventDetailsComponent {
       if (!committed) throw new Error('Choose a ticket tier');
       const tier = committed.tier.id;
       const amount = committed.unitAmount * committed.quantity;
+      const acknowledgedPaidOrderId =
+        this.checkoutStore.latestPaidOrder()?.orderId ?? undefined;
 
       if (!this.auth.user()) {
         // The server sells resale only to signed-in buyers (and only shows
@@ -719,6 +745,7 @@ export class EventDetailsComponent {
           sessionToken,
           checkoutTheme,
           this.guestTermsAccepted(),
+          acknowledgedPaidOrderId,
         );
         if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
           return null;
@@ -736,6 +763,7 @@ export class EventDetailsComponent {
             tier,
             amount,
             checkoutTheme,
+            acknowledgedPaidOrderId,
           )
         : await this.paymentService.startPrimaryCheckoutSession(
             evt._id,
@@ -743,6 +771,7 @@ export class EventDetailsComponent {
             tier,
             amount,
             checkoutTheme,
+            acknowledgedPaidOrderId,
           );
 
       if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
@@ -753,65 +782,50 @@ export class EventDetailsComponent {
         connectedAccountId: result.connectedAccountId,
         orderId: result.orderId,
       };
+    } catch (error: unknown) {
+      const confirming = extractOrderPaymentConfirming(error);
+      if (confirming) {
+        if (this.checkoutStore.adoptConfirmingSession(creation, confirming)) {
+          void this.settlement.start(
+            confirming.orderId,
+            confirming.stripeCheckoutSessionId,
+          );
+        }
+        return null;
+      }
+
+      const existingPaid = extractExistingPaidOrder(error);
+      if (existingPaid) {
+        this.checkoutStore.recordExistingPaidOrder(creation, {
+          orderId: existingPaid.orderId as Id<'ticket_orders'>,
+          quantity: existingPaid.quantity,
+          completedAt: existingPaid.completedAt,
+        });
+        return null;
+      }
+
+      throw error;
     } finally {
       this.checkoutStore.endSessionCreation(creation);
     }
   };
+
   async onStripePaymentConfirmed() {
     const orderId = this.activeOrderId();
     const checkoutSessionId = this.activeCheckoutSessionId();
     if (!orderId || !checkoutSessionId) return;
-
-    const targetEventId = this.eventId();
-    const sessionToken =
-      this.checkoutStore.activeSessionGuestToken() ??
-      (this.auth.user() ? undefined : (this.guestSessionToken() ?? undefined));
-
-    this.paymentStatus.set('processing');
-
-    try {
-      const finalState = await awaitCheckoutSettlement({
-        paymentService: this.paymentService,
-        orderId,
-        checkoutSessionId,
-        sessionToken,
-      });
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      if (finalState === 'completed') {
-        this.paymentService.triggerRefresh();
-        this.paymentStatus.set('success');
-        return;
-      }
-
-      if (finalState === 'released') {
-        this.paymentStatus.set('error');
-        this.paymentErrorMessage.set(
-          'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
-        );
-        return;
-      }
-
-      this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(
-        'Your payment is still being confirmed. Please refresh your tickets shortly.',
-      );
-    } catch (error: unknown) {
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
-    }
+    await this.settlement.start(orderId, checkoutSessionId);
   }
+
+  checkPaymentStatus() {
+    const orderId = this.activeOrderId();
+    const checkoutSessionId = this.activeCheckoutSessionId();
+    if (!orderId || !checkoutSessionId) return;
+    void this.settlement.start(orderId, checkoutSessionId);
+  }
+
   retryPayment() {
+    this.settlement.cancel();
     this.checkoutStore.retryPayment();
   }
   onStripePaymentError(message: string) {

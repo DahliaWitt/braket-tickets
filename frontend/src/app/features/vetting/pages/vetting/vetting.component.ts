@@ -1,11 +1,10 @@
 import {
   Component,
+  DOCUMENT,
   inject,
   signal,
   ChangeDetectionStrategy,
   effect,
-  Injector,
-  runInInjectionContext,
   input,
   untracked,
   resource,
@@ -14,11 +13,13 @@ import {
 } from '@angular/core';
 import {
   FormField,
+  applyEach,
   form,
   required,
   requiredError,
   minLength,
   maxLength,
+  submit,
   validate,
   type MaybeFieldTree,
 } from '@angular/forms/signals';
@@ -37,21 +38,19 @@ import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-c
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
 import {skipToken} from 'convex-angular';
-import {ConvexError} from 'convex/values';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
+import {ConvexError} from 'convex/values';
 import {logger} from '@/utils/logger';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {isRecord} from '@shared/type-guards';
 import {isAnswerableVettingQuestion} from '@shared/domain/vetting-question';
 import {safeResourceValue} from '@/utils/resource';
-import {createSubmitGuard} from '@/utils/submit-guard';
 import {readInputChecked} from '@ui/utils/dom-event';
 import {generateId} from '@ui/utils/merge-classes';
 import {
   castSignalFormField,
   isSignalFormFieldInvalid,
-  signalFormFieldHasError,
 } from '@/utils/signal-form';
 
 interface DisplayQuestion {
@@ -73,11 +72,21 @@ interface QuestionsResourceResult {
   codeOfConduct?: string;
 }
 
-type VettingFieldValue = string | boolean | string[];
+type VettingAnswerValue = string | string[];
 
-type VettingFormModel = {
+interface VettingFormModel {
   conduct: boolean;
-} & Record<string, VettingFieldValue>;
+  answers: Record<string, VettingAnswerValue>;
+}
+
+interface StoredVettingDraft {
+  conduct: boolean;
+  answers: Record<string, string | boolean | string[]>;
+}
+
+function isTextQuestionType(type: string): boolean {
+  return type === 'text' || type === 'long_text' || type === 'paragraph';
+}
 
 function normalizeCodeOfConduct(value: string | undefined): string | null {
   const trimmed = value?.trim();
@@ -90,15 +99,12 @@ function isStringArray(value: unknown): value is string[] {
   );
 }
 
-function sanitizeStoredVettingData(value: unknown): VettingFormModel | null {
+function sanitizeStoredVettingData(value: unknown): StoredVettingDraft | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
 
-  const out: VettingFormModel = {
-    conduct: Reflect.get(value, 'conduct') === true,
-  };
-
+  const answers: Record<string, string | boolean | string[]> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (key === 'timestamp' || key === 'conduct') continue;
     if (
@@ -106,23 +112,21 @@ function sanitizeStoredVettingData(value: unknown): VettingFormModel | null {
       typeof entry === 'boolean' ||
       isStringArray(entry)
     ) {
-      out[key] = entry;
+      answers[key] = entry;
     }
   }
 
-  return out;
-}
-
-function hasRestorableVettingValue(value: VettingFieldValue): boolean {
-  if (typeof value === 'string') return value.length > 0;
-  if (typeof value === 'boolean') return value;
-  return value.length > 0;
+  return {
+    conduct: Reflect.get(value, 'conduct') === true,
+    answers,
+  };
 }
 
 function hasRestorableVettingDraft(
-  values: Record<string, VettingFieldValue>,
+  conduct: boolean,
+  answers: Record<string, VettingAnswerValue>,
 ): boolean {
-  return Object.values(values).some(hasRestorableVettingValue);
+  return conduct || Object.values(answers).some((value) => value.length > 0);
 }
 
 /**
@@ -148,9 +152,6 @@ function deriveCommunityStatus(community: {
     : 'draft';
 }
 
-// Type for the form instance - use ReturnType to get the actual form type
-type VettingFormInstance = ReturnType<typeof form<VettingFormModel>>;
-
 /** Maximum character length for a single application answer — must match backend MAX_ANSWER_STRING_LENGTH */
 const MAX_ANSWER_STRING_LENGTH = 10000;
 
@@ -165,23 +166,24 @@ const MAX_ANSWER_STRING_LENGTH = 10000;
     ZardSkeletonComponent,
   ],
   templateUrl: './vetting.component.html',
+  host: {
+    '(document:visibilitychange)': 'onVisibilityChange()',
+    '(window:beforeunload)': 'onBeforeUnload()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VettingComponent {
-  private auth = inject(AuthService);
-  private appsService = inject(ApplicationsService);
-  private communitiesService = inject(CommunitiesService);
-  private router = inject(Router);
-  private injector = inject(Injector);
-  private destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  private readonly appsService = inject(ApplicationsService);
+  private readonly communitiesService = inject(CommunitiesService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly document = inject(DOCUMENT);
 
   readonly MAX_ANSWER_STRING_LENGTH = MAX_ANSWER_STRING_LENGTH;
 
   readonly id = input<string | undefined>();
 
-  /** Submit guard to prevent double-click submissions */
-  private submitGuard = createSubmitGuard();
-  isSubmitting = this.submitGuard.isSubmitting;
   readonly errorMsg = signal('');
   /** Backend rejections keyed by question id, shown under that question. */
   readonly serverFieldErrors = signal<Record<string, string>>({});
@@ -380,14 +382,53 @@ export class VettingComponent {
     () => safeResourceValue(this.questionsResource)?.organizerId ?? null,
   );
 
-  // Create initial model with conduct checkbox
-  readonly vettingModel = signal<VettingFormModel>({conduct: false});
+  private readonly questionById = computed(
+    () => new Map(this.questions().map((q) => [q.id, q])),
+  );
 
-  // Store form - will be created after questions load
-  readonly vettingForm = signal<VettingFormInstance | null>(null);
+  readonly vettingModel = signal<VettingFormModel>({
+    conduct: false,
+    answers: {},
+  });
 
-  // Track if form was initialized (to avoid overwriting restored values)
-  private readonly formInitialized = signal(false);
+  readonly vettingForm = form(this.vettingModel, (f) => {
+    required(f.conduct, {when: () => this.hasCodeOfConduct()});
+    applyEach(f.answers, (answer) => {
+      required(answer, {
+        when: ({key}) => {
+          const q = this.questionById().get(key());
+          return Boolean(q?.required && !(q.type === 'checkbox' && q.options));
+        },
+      });
+      validate(answer, ({key, value}) => {
+        const q = this.questionById().get(key());
+        if (!q?.required || q.type !== 'checkbox' || !q.options) {
+          return undefined;
+        }
+        const selected = value();
+        return isStringArray(selected) && selected.length > 0
+          ? undefined
+          : requiredError();
+      });
+      minLength(answer, ({key}) => {
+        const q = this.questionById().get(key());
+        return q?.minLength && isTextQuestionType(q.type)
+          ? q.minLength
+          : undefined;
+      });
+      maxLength(answer, ({key}) => {
+        const q = this.questionById().get(key());
+        return q && isTextQuestionType(q.type)
+          ? MAX_ANSWER_STRING_LENGTH
+          : undefined;
+      });
+    });
+  });
+
+  readonly isSubmitting = computed(() => this.vettingForm().submitting());
+
+  // Track if form was initialized for the active community
+  readonly formInitialized = signal(false);
 
   private readonly activeStorageKey = signal<string | null>(null);
   private readonly activeDraftQuestions = signal<DisplayQuestion[]>([]);
@@ -403,33 +444,33 @@ export class VettingComponent {
 
   /**
    * Save current form values to sessionStorage for persistence across app switches.
-   * Called by an effect whenever form values change.
    */
   private saveFormToStorage(storageKey = this.activeStorageKey()): void {
-    const formInstance = this.vettingForm();
-    if (!storageKey || !formInstance || !this.formInitialized()) return;
+    if (!storageKey || !this.formInitialized()) return;
 
     try {
-      const values = this.extractDraftFormValues();
-      // Also save conduct checkbox
-      const conductField = formInstance['conduct'];
-      const conductValue =
-        conductField && typeof conductField === 'function'
-          ? conductField().value()
-          : false;
+      const {conduct, answers} = this.vettingModel();
+      const draftAnswers: Record<string, VettingAnswerValue> = {};
+      for (const q of this.activeDraftQuestions()) {
+        const value = answers[q.id];
+        if (value !== undefined) {
+          draftAnswers[q.id] = value;
+        }
+      }
 
-      if (!hasRestorableVettingDraft({...values, conduct: conductValue})) {
+      if (!hasRestorableVettingDraft(conduct, draftAnswers)) {
         sessionStorage.removeItem(storageKey);
         return;
       }
 
-      const dataToSave = {
-        ...values,
-        conduct: conductValue,
-        timestamp: Date.now(),
-      };
-
-      sessionStorage.setItem(storageKey, JSON.stringify(dataToSave));
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          ...draftAnswers,
+          conduct,
+          timestamp: Date.now(),
+        }),
+      );
     } catch (e) {
       // sessionStorage might be unavailable in private mode on some browsers
       logger.debug('[Vetting] Failed to save form to sessionStorage:', e);
@@ -438,9 +479,11 @@ export class VettingComponent {
 
   /**
    * Restore form values from sessionStorage if available.
-   * Returns the saved model or null if nothing saved.
+   * Returns the saved draft or null if nothing saved.
    */
-  private restoreFormFromStorage(storageKey: string): VettingFormModel | null {
+  private restoreFormFromStorage(
+    storageKey: string,
+  ): StoredVettingDraft | null {
     try {
       const saved = sessionStorage.getItem(storageKey);
       if (!saved) return null;
@@ -498,14 +541,14 @@ export class VettingComponent {
   }
 
   constructor() {
-    // Effect to initialize form when questions load
+    // Effect to initialize or reset the form model when questions load
     effect(() => {
       const error = this.questionsResource.error();
       if (error) {
         untracked(() => {
           logger.error('Failed to initialize vetting form', error);
           this.errorMsg.set('Failed to load vetting questions.');
-          this.vettingForm.set(null);
+          this.vettingForm().reset({conduct: false, answers: {}});
           this.formInitialized.set(false);
         });
         return;
@@ -517,7 +560,7 @@ export class VettingComponent {
       if (activeStorageKey && activeStorageKey !== storageKey) {
         untracked(() => {
           this.flushPendingSave(activeStorageKey);
-          this.vettingForm.set(null);
+          this.vettingForm().reset({conduct: false, answers: {}});
           this.formInitialized.set(false);
           this.activeStorageKey.set(null);
           this.activeDraftQuestions.set([]);
@@ -535,27 +578,21 @@ export class VettingComponent {
       if (result?.organizerId && !result.isApplicationUnavailable) {
         const qs = result.questions;
         untracked(() => {
-          // Try to restore saved form data first
           const savedData = this.restoreFormFromStorage(storageKey);
+          const answers: Record<string, VettingAnswerValue> = {};
 
-          const model: VettingFormModel = {
-            conduct: savedData?.conduct ?? false,
-          };
-
-          // Add fields for each question with appropriate initial values
-          qs.forEach((q) => {
-            // Check if we have a saved value for this field
-            const savedValue = savedData?.[q.id];
+          for (const q of qs) {
+            const savedValue = savedData?.answers[q.id];
 
             // Saved picks can name options the organizer has since removed.
             // Only current options are drawn, so a stale pick could never be
             // cleared and would fail every submit.
             if (q.type === 'checkbox') {
-              model[q.id] = Array.isArray(savedValue)
+              answers[q.id] = Array.isArray(savedValue)
                 ? savedValue.filter((value) => q.options?.includes(value))
                 : [];
             } else if (q.type === 'select') {
-              model[q.id] =
+              answers[q.id] =
                 typeof savedValue === 'string' &&
                 q.options?.includes(savedValue)
                   ? savedValue
@@ -563,33 +600,23 @@ export class VettingComponent {
             } else if (q.type === 'boolean') {
               // Radio buttons store string values
               if (typeof savedValue === 'string') {
-                model[q.id] = savedValue;
+                answers[q.id] = savedValue;
               } else if (typeof savedValue === 'boolean') {
-                model[q.id] = savedValue ? 'true' : 'false';
+                answers[q.id] = savedValue ? 'true' : 'false';
               } else {
-                model[q.id] = '';
+                answers[q.id] = '';
               }
             } else {
-              model[q.id] = typeof savedValue === 'string' ? savedValue : '';
+              answers[q.id] = typeof savedValue === 'string' ? savedValue : '';
             }
-          });
+          }
 
-          // Update model
-          this.vettingModel.set(model);
-
-          // Create form with validators within injection context
-          const formInstance = runInInjectionContext(this.injector, () => {
-            return this.createForm(
-              this.vettingModel,
-              qs,
-              this.hasCodeOfConduct(),
-            );
+          this.vettingForm().reset({
+            conduct: savedData?.conduct ?? false,
+            answers,
           });
-          this.vettingForm.set(formInstance);
           this.activeStorageKey.set(storageKey);
           this.activeDraftQuestions.set(qs);
-
-          // Mark as initialized after form is created
           this.formInitialized.set(true);
 
           if (savedData) {
@@ -601,7 +628,7 @@ export class VettingComponent {
         });
       } else {
         untracked(() => {
-          this.vettingForm.set(null);
+          this.vettingForm().reset({conduct: false, answers: {}});
           this.formInitialized.set(false);
           this.activeStorageKey.set(null);
           this.activeDraftQuestions.set([]);
@@ -612,8 +639,8 @@ export class VettingComponent {
     // Apply dark mode to document root so accessibility tools compute contrast
     // against the actual dark background, not the light-mode body background.
     // The vetting page always renders in dark mode regardless of user preference.
-    if (typeof document !== 'undefined') {
-      const htmlEl = document.documentElement;
+    const htmlEl = this.document.documentElement;
+    if (htmlEl) {
       const hadDark = htmlEl.classList.contains('dark');
       const prevColorScheme = htmlEl.style.colorScheme;
       htmlEl.classList.add('dark');
@@ -624,28 +651,9 @@ export class VettingComponent {
       });
     }
 
-    // Periodic save to handle iOS app switching and form value changes
-    // Uses visibilitychange event for immediate saves when app is backgrounded
-    if (typeof document !== 'undefined') {
-      document.addEventListener(
-        'visibilitychange',
-        this.handleVisibilityChange,
-      );
-
-      // Also save before page unload
-      window.addEventListener('beforeunload', this.handleBeforeUnload);
-
-      // Cleanup event listeners on destroy
-      this.destroyRef.onDestroy(() => {
-        document.removeEventListener(
-          'visibilitychange',
-          this.handleVisibilityChange,
-        );
-        window.removeEventListener('beforeunload', this.handleBeforeUnload);
-
-        this.flushPendingSave();
-      });
-    }
+    this.destroyRef.onDestroy(() => {
+      this.flushPendingSave();
+    });
   }
 
   /**
@@ -668,156 +676,54 @@ export class VettingComponent {
     }, 500);
   }
 
-  // Bound event handlers for cleanup
-  private handleVisibilityChange = (): void => {
-    if (document.visibilityState === 'hidden') {
+  protected onVisibilityChange(): void {
+    if (this.document.visibilityState === 'hidden') {
       this.saveFormToStorage();
     }
-  };
+  }
 
-  private handleBeforeUnload = (): void => {
+  protected onBeforeUnload(): void {
     this.saveFormToStorage();
-  };
-
-  private createForm(
-    modelSignal: ReturnType<typeof signal<VettingFormModel>>,
-    qs: DisplayQuestion[],
-    requireConduct: boolean,
-  ): VettingFormInstance {
-    return form(modelSignal, (f) => {
-      if (requireConduct) {
-        required(f.conduct); // Check truthy, validate exact true in onSubmit
-      }
-      qs.forEach((q) => {
-        if (q.required) {
-          if (q.type === 'checkbox' && q.options) {
-            validate(f[q.id], ({value}) => {
-              const selected = value();
-              return isStringArray(selected) && selected.length > 0
-                ? null
-                : requiredError();
-            });
-          } else {
-            required(f[q.id]);
-          }
-        }
-        if (
-          q.minLength &&
-          (q.type === 'text' ||
-            q.type === 'long_text' ||
-            q.type === 'paragraph')
-        ) {
-          // Type assertion needed for minLength which expects ValueWithLengthOrSize
-          const fieldPath = f[q.id] as Parameters<typeof minLength>[0];
-          minLength(fieldPath, q.minLength);
-        }
-        if (
-          q.type === 'text' ||
-          q.type === 'long_text' ||
-          q.type === 'paragraph'
-        ) {
-          const fieldPath = f[q.id] as Parameters<typeof maxLength>[0];
-          maxLength(fieldPath, MAX_ANSWER_STRING_LENGTH);
-        }
-      });
-    });
   }
 
   onCheckboxChange(controlId: string, option: string, event: Event) {
     const checked = readInputChecked(event.target);
     if (checked === null) return;
-    const formInstance = this.vettingForm();
-    if (!formInstance) return;
-    const field = formInstance[controlId];
-    if (field) {
-      const fieldState = field();
-      const rawCurrent = fieldState.value();
-      const current = isStringArray(rawCurrent) ? rawCurrent : [];
-      if (checked) {
-        if (!current.includes(option)) {
-          fieldState.value.set([...current, option]);
-        }
-      } else {
-        fieldState.value.set(current.filter((o) => o !== option));
-      }
-      fieldState.markAsTouched();
-    }
-  }
-
-  onRadioChange(
-    controlId: string,
-    value: 'true' | 'false',
-    event: Event,
-  ): void {
-    const checked = readInputChecked(event.target);
-    if (checked !== true) return;
-
-    const formInstance = this.vettingForm();
-    if (!formInstance) return;
-
-    const field = formInstance[controlId];
-    if (!field || typeof field !== 'function') return;
-
+    const field = this.vettingForm.answers[controlId];
+    if (!field) return;
     const fieldState = field();
-    fieldState.value.set(value);
+    const rawCurrent = fieldState.value();
+    const current = isStringArray(rawCurrent) ? rawCurrent : [];
+    if (checked) {
+      if (!current.includes(option)) {
+        fieldState.value.set([...current, option]);
+      }
+    } else {
+      fieldState.value.set(current.filter((o) => o !== option));
+    }
     fieldState.markAsTouched();
   }
 
-  getField(fieldId: string): MaybeFieldTree<VettingFieldValue> | null {
-    const formInstance = this.vettingForm();
-    if (!formInstance) return null;
-    return (
-      (
-        formInstance as unknown as Record<
-          string,
-          MaybeFieldTree<VettingFieldValue>
-        >
-      )[fieldId] || null
-    );
+  getField(fieldId: string): MaybeFieldTree<VettingAnswerValue> | null {
+    return this.vettingForm.answers[fieldId] ?? null;
   }
 
-  // Narrowing helpers for the template to avoid 'any'
   asStringField(
-    field: MaybeFieldTree<VettingFieldValue> | null,
+    field: MaybeFieldTree<VettingAnswerValue> | null,
   ): MaybeFieldTree<string> | null {
     return castSignalFormField<string>(field);
   }
 
-  asBoolField(
-    field: MaybeFieldTree<VettingFieldValue> | null,
-  ): MaybeFieldTree<boolean> | null {
-    return castSignalFormField<boolean>(field);
-  }
-
-  asArrayField(
-    field: MaybeFieldTree<VettingFieldValue> | null,
-  ): MaybeFieldTree<string[]> | null {
-    return castSignalFormField<string[]>(field);
-  }
-
-  isRadioSelected(
-    field: MaybeFieldTree<VettingFieldValue> | null,
-    value: 'true' | 'false',
-  ): boolean {
-    if (!field || typeof field !== 'function') return false;
-    return field().value() === value;
-  }
-
   isCheckboxSelected(
-    field: MaybeFieldTree<VettingFieldValue> | null,
+    field: MaybeFieldTree<VettingAnswerValue> | null,
     option: string,
   ): boolean {
-    if (!field || typeof field !== 'function') return false;
+    if (!field) return false;
     const value = field().value();
     return isStringArray(value) && value.includes(option);
   }
 
-  isFieldInvalid(
-    field: MaybeFieldTree<VettingFieldValue> | null,
-    submitted: boolean,
-  ): boolean {
-    return isSignalFormFieldInvalid(field, submitted);
-  }
+  protected readonly isFieldInvalid = isSignalFormFieldInvalid;
 
   /**
    * Ids of the error messages currently shown for a question, for the
@@ -825,11 +731,13 @@ export class VettingComponent {
    */
   describedByIds(
     questionId: string,
-    field: MaybeFieldTree<VettingFieldValue> | null,
+    field: MaybeFieldTree<VettingAnswerValue> | null,
   ): string | null {
     const ids: string[] = [];
-    if (this.isFieldInvalid(field, false)) {
-      ids.push(`${questionId}-required-error`, `${questionId}-minlength-error`);
+    if (field && this.isFieldInvalid(field)) {
+      for (const {kind} of field().errors()) {
+        ids.push(`${questionId}-${kind.toLowerCase()}-error`);
+      }
     }
     if (this.serverFieldErrors()[questionId]) {
       ids.push(`${questionId}-server-error`);
@@ -837,100 +745,30 @@ export class VettingComponent {
     return ids.length > 0 ? ids.join(' ') : null;
   }
 
-  hasError(
-    field: MaybeFieldTree<VettingFieldValue> | null,
-    errorName: string,
-  ): boolean {
-    return signalFormFieldHasError(field, errorName);
-  }
-
-  getFieldErrors(field: MaybeFieldTree<VettingFieldValue> | null): string[] {
-    if (!field || typeof field !== 'function') return [];
-    const state = field();
-    return state
-      .errors()
-      .map((e: {kind: string; message?: string}) => e.message ?? '')
-      .filter((msg: string): msg is string => msg !== '');
-  }
-
   /**
-   * Extract raw primitive values from the form by reading each field's value signal.
-   * This is necessary because Angular Signal Forms stores values as WritableSignals,
-   * and the model signal may contain signal objects rather than primitives.
+   * Serialize answers from the form model for submission.
+   * Radio-backed boolean answers convert `'true'`/`'false'` to real booleans
+   * and omit the `''` sentinel so unanswered optional booleans stay unset.
    */
-  private extractFormValues(): Record<
+  private extractAnswersForSubmit(): Record<
     string,
-    string | string[] | boolean | number
+    string | string[] | boolean
   > {
-    const formInstance = this.vettingForm();
-    if (!formInstance) return {};
+    const modelAnswers = this.vettingModel().answers;
+    const values: Record<string, string | string[] | boolean> = {};
 
-    const questions = this.questions();
-    const values: Record<string, string | string[] | boolean | number> = {};
-
-    for (const q of questions) {
-      const field = formInstance[q.id];
-      if (field && typeof field === 'function') {
-        const fieldState = field();
-        // fieldState.value is a WritableSignal - call it to get the actual value
-        const rawValue = fieldState.value();
-
-        // Ensure we have a primitive or array of primitives
-        if (rawValue === null || rawValue === undefined) {
-          values[q.id] = q.type === 'checkbox' ? [] : '';
-        } else if (Array.isArray(rawValue)) {
-          // For checkbox arrays, ensure all items are strings
-          values[q.id] = rawValue.map((v) => String(v));
-        } else if (typeof rawValue === 'object') {
-          // Shouldn't happen, but safeguard against nested signals/objects
-          logger.warn(
-            '[Vetting] Unexpected object value for field:',
-            q.id,
-            rawValue,
-          );
-          values[q.id] = String(rawValue);
-        } else if (q.type === 'boolean' && typeof rawValue === 'string') {
-          // Radio buttons store 'true'/'false' strings — convert to real
-          // booleans. An untouched question carries the empty-string sentinel
-          // (''); in that case OMIT the key entirely so the backend records the
-          // answer as unanswered rather than a fabricated explicit "No". Only an
-          // explicitly chosen radio contributes a boolean. The backend accepts a
-          // missing optional boolean (validateBooleanAnswer in
-          // backend/convex/lib/validation.ts) and still enforces required
-          // booleans via its required-answers pass.
-          if (rawValue === 'true') {
-            values[q.id] = true;
-          } else if (rawValue === 'false') {
-            values[q.id] = false;
-          }
-          // rawValue === '' → leave the key out (unanswered).
-        } else {
-          values[q.id] = rawValue;
+    for (const q of this.questions()) {
+      const raw = modelAnswers[q.id];
+      if (q.type === 'checkbox') {
+        values[q.id] = isStringArray(raw) ? raw : [];
+      } else if (q.type === 'boolean') {
+        if (raw === 'true') {
+          values[q.id] = true;
+        } else if (raw === 'false') {
+          values[q.id] = false;
         }
-      }
-    }
-
-    return values;
-  }
-
-  private extractDraftFormValues(): Record<string, VettingFieldValue> {
-    const formInstance = this.vettingForm();
-    if (!formInstance) return {};
-
-    const values: Record<string, VettingFieldValue> = {};
-    for (const q of this.activeDraftQuestions()) {
-      const field = formInstance[q.id];
-      if (!field || typeof field !== 'function') continue;
-
-      const rawValue = field().value();
-      if (
-        typeof rawValue === 'string' ||
-        typeof rawValue === 'boolean' ||
-        isStringArray(rawValue)
-      ) {
-        values[q.id] = rawValue;
       } else {
-        values[q.id] = q.type === 'checkbox' ? [] : '';
+        values[q.id] = typeof raw === 'string' ? raw : '';
       }
     }
 
@@ -941,130 +779,86 @@ export class VettingComponent {
     event?.preventDefault();
 
     // Early auth check - before form validation
-    // This allows showing a user-friendly error even if form state is unstable
     const user = this.auth.currentUser();
     if (!user) {
       this.errorMsg.set('You must be logged in to apply.');
       return;
     }
 
-    const formInstance = this.vettingForm();
-    if (!formInstance) return;
+    if (!this.formInitialized() || this.isSubmitting()) return;
 
-    // Use submit guard at top level to prevent double-click submissions
-    // This ensures isSubmitting is set immediately
-    await this.submitGuard.guard(async () => {
-      // Check form validity ourselves - submit() doesn't await async callbacks
-      // so we can't rely on it for async submission logic
-      const formState = formInstance();
-      this.serverFieldErrors.set({});
+    this.serverFieldErrors.set({});
+    this.errorMsg.set('');
 
-      // Mark all fields as touched to show validation errors
-      // Angular Signal Forms doesn't have markAllAsTouched(), so iterate through fields
-      const questions = this.questions();
-      for (const q of questions) {
-        const field = formInstance[q.id];
-        if (field && typeof field === 'function') {
-          field().markAsTouched();
-        }
-      }
+    await submit(this.vettingForm, {
+      onInvalid: (formTree) => {
+        formTree().errorSummary()[0]?.fieldTree().focusBoundControl();
+      },
+      action: async () => {
+        const questions = this.questions();
 
-      const requiresConduct = this.hasCodeOfConduct();
-      if (requiresConduct) {
-        const conductFieldForTouch = formInstance['conduct'];
-        if (
-          conductFieldForTouch &&
-          typeof conductFieldForTouch === 'function'
-        ) {
-          conductFieldForTouch().markAsTouched();
-        }
-      }
+        try {
+          const answers = this.extractAnswersForSubmit();
 
-      if (formState.invalid()) {
-        // Form is invalid, errors will be displayed via template bindings
-        return;
-      }
+          logger.debug('[Vetting] Extracted form values:', answers);
 
-      if (requiresConduct) {
-        // Get conduct value from form field, not model
-        const conductField = formInstance['conduct'];
-        const conductValue =
-          conductField && typeof conductField === 'function'
-            ? conductField().value()
-            : false;
+          // Use organizerIdFromResource - the organizerId captured when questions loaded,
+          // not the current route param which could have changed
+          const appData = {
+            organizerId: this.organizerIdFromResource() || undefined,
+            answers: {
+              ...answers,
+              source: 'web',
+            },
+          };
 
-        if (!conductValue) {
-          this.errorMsg.set(
-            'You must agree to the Code of Conduct to continue.',
-          );
-          return;
-        }
-      }
+          logger.debug('[Vetting] Final appData:', appData);
 
-      this.errorMsg.set('');
+          await this.appsService.create(appData);
 
-      try {
-        // Extract values directly from form fields, not the model signal
-        const answers = this.extractFormValues();
+          // Clear saved form data since submission was successful
+          this.clearFormStorage();
 
-        logger.debug('[Vetting] Extracted form values:', answers);
+          // Show success state immediately - provides visual feedback even if toast fails
+          this.submissionComplete.set(true);
 
-        // Use organizerIdFromResource - the organizerId captured when questions loaded,
-        // not the current route param which could have changed
-        const appData = {
-          organizerId: this.organizerIdFromResource() || undefined,
-          answers: {
-            ...answers,
-            source: 'web',
-          },
-        };
-
-        logger.debug('[Vetting] Final appData:', appData);
-
-        await this.appsService.create(appData);
-
-        // Clear saved form data since submission was successful
-        this.clearFormStorage();
-
-        // Show success state immediately - provides visual feedback even if toast fails
-        this.submissionComplete.set(true);
-
-        // Show success toast to confirm submission
-        toast.success('application sent', {
-          description: 'taking you home...',
-          duration: 3000,
-        });
-
-        // Brief delay to let user see success state before navigation
-        // This ensures users on slow devices/connections see confirmation
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
-        await this.router.navigate(['/']);
-      } catch (err: unknown) {
-        logger.error('Operation failed', err);
-        const rejectedFieldName = readRejectedFieldName(err);
-        let error: string;
-        if (rejectedFieldName === null) {
-          error = extractErrorMessage(err) || 'Something went wrong';
-        } else if (questions.some((q) => q.id === rejectedFieldName)) {
-          this.serverFieldErrors.set({
-            [rejectedFieldName]:
-              "this answer wasn't accepted. refresh the page to load the latest questions, then try again.",
+          // Show success toast to confirm submission
+          toast.success('application sent', {
+            description: 'taking you home...',
+            duration: 3000,
           });
-          error =
-            "one of your answers wasn't accepted. check the highlighted question.";
-        } else {
-          error =
-            'this community may have updated its questions. refresh the page to load them, then try again.';
-        }
-        this.errorMsg.set(error);
 
-        // Also show error toast for visibility
-        toast.error('Submission failed', {
-          description: error,
-          duration: 6000,
-        });
-      }
+          // Brief delay to let user see success state before navigation
+          // This ensures users on slow devices/connections see confirmation
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+
+          await this.router.navigate(['/']);
+        } catch (err: unknown) {
+          logger.error('Operation failed', err);
+          const rejectedFieldName = readRejectedFieldName(err);
+          let error: string;
+          if (rejectedFieldName === null) {
+            error = extractErrorMessage(err) || 'Something went wrong';
+          } else if (questions.some((q) => q.id === rejectedFieldName)) {
+            this.serverFieldErrors.set({
+              [rejectedFieldName]:
+                "this answer wasn't accepted. refresh the page to load the latest questions, then try again.",
+            });
+            error =
+              "one of your answers wasn't accepted. check the highlighted question.";
+          } else {
+            error =
+              'this community may have updated its questions. refresh the page to load them, then try again.';
+          }
+          this.errorMsg.set(error);
+
+          // Also show error toast for visibility
+          toast.error('Submission failed', {
+            description: error,
+            duration: 6000,
+          });
+        }
+      },
     });
   }
 }

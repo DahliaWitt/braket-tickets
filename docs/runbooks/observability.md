@@ -1,11 +1,3 @@
----
-title: Observability
-category: Runbooks
-order: 10
-description: Incident response runbook — observability
-access: public
----
-
 # Observability Incidents
 
 This runbook is for engineers who troubleshoot error reporting and backups. It assumes access to Sentry, the Convex dashboard, and the NAS host. Use it when backend errors stop reaching Sentry, backups stop running, or frontend error reporting disappears.

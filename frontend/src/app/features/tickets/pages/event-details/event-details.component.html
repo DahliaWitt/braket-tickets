@@ -476,6 +476,7 @@
       [initialized]="initialized()"
       [paymentStatus]="paymentStatus()"
       [paymentErrorMessage]="paymentErrorMessage()"
+      [latestPaidOrder]="latestPaidOrder()"
       [ticketQuantity]="ticketQuantity()"
       [selectedTier]="selectedTier()"
       [soldOutTierIds]="soldOutTierIdSet()"
@@ -511,6 +512,7 @@
       (paymentError)="onStripePaymentError($event)"
       (freeTicketClaimed)="onFreeTicketClaimed()"
       (retryPayment)="retryPayment()"
+      (checkPaymentStatus)="checkPaymentStatus()"
     />
   }
 </div>

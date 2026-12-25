@@ -103,6 +103,9 @@ export class AdminApplicationsTableComponent {
   >(new Map());
 
   readonly emptyStateMessage = computed(() => {
+    if (this.applicationsQuery.error()) {
+      return "couldn't load applications. refresh to try again";
+    }
     const query = this.searchQuery();
     return query
       ? `no results for “${query}”`

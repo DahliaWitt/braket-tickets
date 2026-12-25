@@ -150,11 +150,6 @@ describe('app.routes', () => {
         SCANNER_ROUTES,
       );
     });
-
-    it('does not expose the help center route', () => {
-      const helpRoute = layoutChildren.find((r) => r.path === 'help');
-      expect(helpRoute).toBeUndefined();
-    });
   });
 
   describe('SCANNER_ROUTES', () => {

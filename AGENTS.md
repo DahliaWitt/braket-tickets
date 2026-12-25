@@ -15,7 +15,7 @@ Ticketing and community vetting platform.
 - Use `pnpm` only.
 - Verify Angular and Convex APIs against the installed versions before coding.
 - Use `backend/convex/lib/access.ts` for all authorization decisions (view, purchase, edit, manage, scan). Do not call `authz.can()` directly in feature code.
-- Before editing `backend/convex/`, read `backend/convex/AGENTS.md`: it holds this repo's Convex structure, authz, and gotchas.
+- Read `backend/convex/AGENTS.md` before editing `backend/convex/` or using any Convex skill. Repo instructions and `braket-*` skills take precedence over upstream guidance.
 - Keep authz and ReBAC library-first. If `@djpanda/convex-authz` already supports the needed capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
 - Do not derive access in feature code by combining direct trust-edge enumeration with membership checks. Shared organizer access belongs in `backend/convex/lib/access.ts`.
 - When introducing a shared helper in `backend/convex/lib/` or `frontend/src/app/` (core/shared utilities), migrate every existing duplicated implementation to the helper in the same change. Grep for the pattern before writing the helper; a helper that ships alongside the duplicates it was meant to replace creates exactly the drift and divergence it was designed to prevent.

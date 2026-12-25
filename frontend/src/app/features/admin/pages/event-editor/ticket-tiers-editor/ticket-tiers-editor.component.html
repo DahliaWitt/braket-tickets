@@ -15,94 +15,24 @@
         buyers see them in this order.
       </p>
     </div>
-    <div class="flex flex-wrap items-center gap-1">
-      @if (presets().length > 0) {
-        <button
-          #presetsToggle
-          z-button
-          zType="ghost"
-          zSize="sm"
-          type="button"
-          data-testid="ticket-tier-presets-toggle"
-          aria-controls="ticket-tier-presets"
-          [attr.aria-expanded]="presetsOpen()"
-          (click)="togglePresets()"
-          class="font-mono text-xs tracking-widest uppercase"
-        >
-          [ create from preset ]
-        </button>
-      }
-      <button
-        z-button
-        zType="outline"
-        zSize="sm"
-        type="button"
-        data-testid="ticket-tier-add"
-        [zDisabled]="!canAddTier()"
-        (click)="addTier()"
-        class="font-mono text-xs tracking-widest uppercase"
-      >
-        [ add tier ]
-      </button>
-    </div>
+    <button
+      z-button
+      zType="outline"
+      zSize="sm"
+      type="button"
+      data-testid="ticket-tier-add"
+      [zDisabled]="!canAddTier()"
+      (click)="addTier()"
+      class="font-mono text-xs tracking-widest uppercase"
+    >
+      [ add tier ]
+    </button>
   </div>
 
   @if (!canAddTier()) {
     <p class="font-mono text-2xs text-muted-foreground">
       an event can have up to {{ maxTiers }} ticket tiers.
     </p>
-  }
-
-  @if (presetsOpen() && presets().length > 0) {
-    @if (lockedTiers().length > 0) {
-      <p
-        data-testid="ticket-tier-presets-note"
-        class="font-mono text-2xs text-muted-foreground"
-      >
-        tiers that may have sales stay. a preset adds its tiers after them.
-      </p>
-    }
-    <ul
-      id="ticket-tier-presets"
-      class="space-y-0.5"
-      data-testid="ticket-tier-presets"
-    >
-      @for (preset of presets(); track preset.id) {
-        <li
-          data-testid="ticket-tier-preset"
-          [attr.data-preset-id]="preset.id"
-          class="flex flex-col gap-2 bg-muted/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div class="min-w-0 space-y-0.5">
-            <span
-              data-testid="ticket-tier-preset-name"
-              class="block text-sm font-medium text-foreground"
-              >{{ preset.name }}</span
-            >
-            <span
-              [id]="'ticket-tier-preset-' + preset.id + '-description'"
-              class="block font-mono text-2xs text-muted-foreground"
-              >{{ preset.description }}</span
-            >
-          </div>
-          <button
-            z-button
-            zType="outline"
-            zSize="sm"
-            type="button"
-            data-testid="ticket-tier-preset-apply"
-            [attr.aria-label]="'use preset ' + preset.name"
-            [attr.aria-describedby]="
-              'ticket-tier-preset-' + preset.id + '-description'
-            "
-            (click)="applyPreset(preset)"
-            class="self-start font-mono text-xs tracking-widest uppercase sm:self-auto"
-          >
-            [ use ]
-          </button>
-        </li>
-      }
-    </ul>
   }
 
   <z-accordion zVariant="row" [zHeadingLevel]="4" [(zValue)]="openTierKey">

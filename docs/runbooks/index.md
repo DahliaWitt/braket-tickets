@@ -1,12 +1,3 @@
----
-title: Runbooks
-category: Runbooks
-categoryOrder: 5
-order: 0
-description: Incident response and planned operational work — routing index
-access: public
----
-
 # Incident Response Runbooks
 
 This index is for engineers and admins who respond to Braket Tickets incidents or planned operational work. It assumes you can reach the dashboards and provider consoles in [Key URLs](#key-urls). Use it to route an incident to the right runbook quickly.

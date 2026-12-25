@@ -185,7 +185,6 @@ async function deliverGuestTicket(
       source: 'ticket',
       sourceId: guest._id as string,
       recipient: guest.email,
-      critical: true,
     },
   );
 

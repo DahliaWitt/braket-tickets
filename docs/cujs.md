@@ -1,11 +1,3 @@
----
-title: Critical user journeys
-category: Architecture
-order: 2
-description: User journeys that define what this product reliably does. The north star for development and agent work.
-access: public
----
-
 # Critical user journeys
 
 This is the inventory of journeys this product must keep working. It is the reference humans and agents should consult when deciding what is important, what to test, what to monitor, and what to be careful with. Entries are organized by user goal, not by feature surface or admin page.
@@ -1221,7 +1213,6 @@ Email is the primary channel out to people who hold tickets, applied for vetting
 
 1. The email provider posts an event to `/resend-webhook`.
 2. For terminal failures (`email.bounced`, `email.failed`, `email.complained`), the platform writes a failure record linked to the original delivery and recipient.
-3. For repeated transient failures from the provider as a whole, an internal circuit breaker opens to back off sends platform-wide.
 
 **Failure modes**
 

@@ -65,6 +65,7 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
+import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
 import {
@@ -73,6 +74,7 @@ import {
   resaleListingStatusValidator,
   rosterStatusValidator,
   sellerRefundStateValidator,
+  stripeCheckoutSessionStateValidator,
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
@@ -684,6 +686,20 @@ const schemaTables = {
      * One Checkout Session per order. Used for idempotent embedded Checkout flows.
      */
     stripeCheckoutSessionId: v.optional(v.string()),
+    /**
+     * Durable Stripe Checkout Session lifecycle, independent of inventory hold
+     * state (`state`). Absent on orders that never created a Stripe session and
+     * on legacy rows written before this field existed.
+     */
+    stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
+    /**
+     * Frozen parameters captured transactionally before `sessions.create` so
+     * concurrent callers and retries send byte-identical params and reuse the
+     * exact same Stripe idempotency key.
+     */
+    stripeCheckoutSessionRequest: v.optional(
+      stripeCheckoutSessionRequestValidator,
+    ),
     stripePaymentIntentId: v.optional(v.string()),
     stripeChargeId: v.optional(v.string()),
     /**
@@ -714,6 +730,24 @@ const schemaTables = {
   })
     .index('by_owner_user_event_state', ['userId', 'eventId', 'state'])
     .index('by_owner_guest_event_state', ['guestSessionId', 'eventId', 'state'])
+    .index('by_owner_user_event_sessionState', [
+      'userId',
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
+    .index('by_owner_guest_event_sessionState', [
+      'guestSessionId',
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
+    .index('by_sessionState_and_expiresAt', [
+      'stripeCheckoutSessionState',
+      'expiresAt',
+    ])
+    .index('by_event_and_sessionState', [
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
     .index('by_owner_user_idempotencyKey', ['userId', 'idempotencyKey'])
     .index('by_owner_guest_idempotencyKey', [
       'guestSessionId',
@@ -1509,7 +1543,7 @@ const schemaTables = {
   /**
    * Append-only log of per-recipient email delivery failures.
    *
-   * Written when Resend or fallback SMTP reports a terminal delivery failure.
+   * Written when Resend or preview SMTP reports a delivery failure.
    * Pruned by a daily cleanup cron after 30 days.
    */
   emailDeliveryFailures: defineTable({
@@ -1551,9 +1585,11 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    critical: v.boolean(),
-    manual: v.boolean(),
-    fallback: v.boolean(),
+    // Legacy failover/dispatch flags — retained as optional until existing rows
+    // expire via the 30-day cleanupOldDeliveries cron.
+    critical: v.optional(v.boolean()),
+    manual: v.optional(v.boolean()),
+    fallback: v.optional(v.boolean()),
     provider: v.union(v.literal('resend'), v.literal('smtp')),
     sentAt: v.number(),
   })
@@ -1562,14 +1598,6 @@ const schemaTables = {
     .index('by_source', ['source', 'sourceId'])
     .index('by_recipient', ['recipient'])
     .index('by_sentAt', ['sentAt']),
-
-  emailProviderCircuit: defineTable({
-    provider: v.string(),
-    failureCount: v.number(),
-    windowStartedAt: v.number(),
-    updatedAt: v.number(),
-    openUntil: v.optional(v.number()),
-  }).index('by_provider', ['provider']),
 };
 
 export default defineSchema(schemaTables, {

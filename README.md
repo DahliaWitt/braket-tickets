@@ -67,7 +67,7 @@ flowchart TD
   BetterAuth --> OAuth["Google / Discord"]
 
   Functions --> Stripe["Stripe Connect<br/>destination charges + platform fee"]
-  Functions --> Email["Resend email<br/>SMTP preview + fallback"]
+  Functions --> Email["Resend email<br/>Ethereal SMTP preview"]
 ```
 
 This is a real-time system, not a REST API. The [Angular](https://angular.dev) frontend subscribes to [Convex](https://convex.dev) queries over WebSocket. When data changes on the backend, the UI updates automatically. No polling. No refetching.

@@ -1,12 +1,3 @@
----
-title: Seed Data
-category: Development
-categoryOrder: 2
-order: 1
-description: What the seed system creates, how to run it, and how to extend it
-access: public
----
-
 # Seed data
 
 What the seed data system creates, how to run it, and how to extend it.

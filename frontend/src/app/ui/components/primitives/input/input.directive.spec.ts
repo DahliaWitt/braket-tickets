@@ -1,5 +1,6 @@
 import {ChangeDetectionStrategy, Component, signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
+import {form, FormField, required} from '@angular/forms/signals';
 import {By} from '@angular/platform-browser';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {type HarnessLoader} from '@angular/cdk/testing';
@@ -9,11 +10,17 @@ import {ZardInputHarness} from './input.harness';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardInputDirective],
+  imports: [ZardInputDirective, FormField],
   template: `
     <input zInput id="default-input" />
     <input zInput [zStatus]="'error'" id="error-input" />
     <input zInput [(value)]="val" id="model-input" />
+    <input zInput [formField]="signalForm.name" id="signal-form-input" />
+    <textarea
+      zInput
+      [formField]="signalForm.bio"
+      id="signal-form-textarea"
+    ></textarea>
     <input
       zInput
       id="password-placeholder"
@@ -32,6 +39,11 @@ import {ZardInputHarness} from './input.harness';
 })
 class TestHostComponent {
   readonly val = signal('initial');
+  readonly formModel = signal({name: '', bio: ''});
+  readonly signalForm = form(this.formModel, (f) => {
+    required(f.name);
+    required(f.bio);
+  });
 }
 
 describe('ZardInputDirective', () => {
@@ -124,5 +136,25 @@ describe('ZardInputDirective', () => {
     );
 
     expect(await input.getAttribute('placeholder')).toBe('Your name');
+  });
+
+  it('marks bound Signal Forms input and textarea fields as touched on blur', async () => {
+    const component = fixture.componentInstance;
+    const textInput = await loader.getHarness(
+      ZardInputHarness.with({selector: '#signal-form-input'}),
+    );
+    const textarea = await loader.getHarness(
+      ZardInputHarness.with({selector: '#signal-form-textarea'}),
+    );
+
+    expect(component.signalForm.name().touched()).toBe(false);
+    expect(component.signalForm.bio().touched()).toBe(false);
+
+    await textInput.blur();
+    expect(component.signalForm.name().touched()).toBe(true);
+    expect(component.signalForm.bio().touched()).toBe(false);
+
+    await textarea.blur();
+    expect(component.signalForm.bio().touched()).toBe(true);
   });
 });

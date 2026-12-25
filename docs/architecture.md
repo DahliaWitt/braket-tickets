@@ -1,12 +1,3 @@
----
-title: Architecture
-category: Architecture
-categoryOrder: 1
-order: 1
-description: System architecture, stack, and module boundaries
-access: public
----
-
 # Braket Tickets Architecture
 
 ![Braket Tickets architecture](./assets/architecture.svg)
