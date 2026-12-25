@@ -55,7 +55,7 @@ When investigating a ticketing incident, check these in order:
 
 Every minute, `orders/core:sweepCheckoutSessions` queues up to 50 overdue active sessions on `stripePool`, skipping any order already queued within the last two minutes (`lastCheckoutReconcileAttemptAt`). The worker checks Stripe on the account saved on the order. It settles paid sessions and releases expired sessions. If an open session cannot be expired, it reads Stripe again before deciding.
 
-A 403 or 404, or an inconclusive check at least ten minutes past expiry, sets `stripeCheckoutSessionState` to `needs_review`. The hold stays in place until Stripe confirms the outcome. The `checkout_needs_review` alert repeats every 15 minutes while any such row remains.
+A 403 or 404, or an inconclusive check at least ten minutes past expiry, sets `stripeCheckoutSessionState` to `needs_review`. The hold stays in place until Stripe confirms the outcome. While any such row remains, the ops health sweep logs a `checkout_needs_review` breach every 15 minutes. Axiom emails once when the monitor opens and once when it clears, with no repeats in between.
 
 1. Compare the order's `connectedAccountId` and `stripeCheckoutSessionId` with the account and session in Stripe.
 2. Check the payment and refund history before taking action. A missing session does not prove that the buyer was never charged.
