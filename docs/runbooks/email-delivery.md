@@ -89,11 +89,6 @@ When troubleshooting, distinguish three failure shapes in the Convex logs:
   `emailDeliveryFailures`. These indicate a contract drift between the wrapper
   and the provider validators and are a code bug, not an ops issue.
 
-Removed production env vars (delete from Doppler `prd`, GitHub `production`
-environment secrets, and prod Convex with `pnpm convex env remove <KEY> --prod`
-after rollout): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`,
-`SMTP_REPLY_TO`.
-
 If a legitimate email was blocked by the dedup guard:
 
 1. Find the idempotency key in `emailDedup`.
