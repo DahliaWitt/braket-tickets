@@ -65,6 +65,7 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
+import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
 import {
@@ -73,6 +74,7 @@ import {
   resaleListingStatusValidator,
   rosterStatusValidator,
   sellerRefundStateValidator,
+  stripeCheckoutSessionStateValidator,
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
@@ -684,6 +686,20 @@ const schemaTables = {
      * One Checkout Session per order. Used for idempotent embedded Checkout flows.
      */
     stripeCheckoutSessionId: v.optional(v.string()),
+    /**
+     * Durable Stripe Checkout Session lifecycle, independent of inventory hold
+     * state (`state`). Absent on orders that never created a Stripe session and
+     * on legacy rows written before this field existed.
+     */
+    stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
+    /**
+     * Frozen parameters captured transactionally before `sessions.create` so
+     * concurrent callers and retries send byte-identical params and reuse the
+     * exact same Stripe idempotency key.
+     */
+    stripeCheckoutSessionRequest: v.optional(
+      stripeCheckoutSessionRequestValidator,
+    ),
     stripePaymentIntentId: v.optional(v.string()),
     stripeChargeId: v.optional(v.string()),
     /**
@@ -714,6 +730,24 @@ const schemaTables = {
   })
     .index('by_owner_user_event_state', ['userId', 'eventId', 'state'])
     .index('by_owner_guest_event_state', ['guestSessionId', 'eventId', 'state'])
+    .index('by_owner_user_event_sessionState', [
+      'userId',
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
+    .index('by_owner_guest_event_sessionState', [
+      'guestSessionId',
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
+    .index('by_sessionState_and_expiresAt', [
+      'stripeCheckoutSessionState',
+      'expiresAt',
+    ])
+    .index('by_event_and_sessionState', [
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
     .index('by_owner_user_idempotencyKey', ['userId', 'idempotencyKey'])
     .index('by_owner_guest_idempotencyKey', [
       'guestSessionId',

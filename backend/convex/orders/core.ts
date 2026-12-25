@@ -14,6 +14,8 @@ import {
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {
+  beginCheckoutSessionCreationResultValidator,
+  checkoutSessionBindResultValidator,
   checkoutThemeModeValidator,
   checkoutSessionResultValidator,
   checkoutStatusValidator,
@@ -36,6 +38,7 @@ import {
   getByCheckoutSessionIdHandler,
   getByStripePaymentIntentIdHandler,
   assertGuestCheckoutAccessHandler,
+  beginCheckoutSessionCreationHandler,
   bindCheckoutSessionHandler,
   expireHandler,
   releaseForPaymentFailureHandler,
@@ -45,7 +48,6 @@ import {
   markLateInvalidRefundedHandler,
   recordFinancialEventHandler,
   applyExternalRefundHandler,
-  clearCheckoutSessionHandler,
   cancelOpenOrdersForEventHandler,
   getHeldInventoryReconciliationHandler,
 } from './_impl/core_handlers';
@@ -220,6 +222,21 @@ export const assertGuestCheckoutAccess = internalQuery({
   handler: assertGuestCheckoutAccessHandler,
 });
 
+export const beginCheckoutSessionCreation = internalMutation({
+  args: {
+    orderId: v.id('ticket_orders'),
+    checkoutTheme: checkoutThemeModeValidator,
+    eventName: v.string(),
+    ticketDescription: v.string(),
+    buyerEmail: v.optional(v.string()),
+    minExpiresAtMs: v.number(),
+    callerGuestSessionId: v.optional(v.id('guest_sessions')),
+    callerGuestSessionToken: v.optional(v.string()),
+  },
+  returns: beginCheckoutSessionCreationResultValidator,
+  handler: beginCheckoutSessionCreationHandler,
+});
+
 export const bindCheckoutSession = internalMutation({
   args: {
     orderId: v.id('ticket_orders'),
@@ -228,7 +245,7 @@ export const bindCheckoutSession = internalMutation({
     callerGuestSessionId: v.optional(v.id('guest_sessions')),
     callerGuestSessionToken: v.optional(v.string()),
   },
-  returns: checkoutSessionResultValidator,
+  returns: checkoutSessionBindResultValidator,
   handler: bindCheckoutSessionHandler,
 });
 
@@ -272,6 +289,7 @@ const stripeOrderSettlementResultValidator = v.object({
 
 const stripeOrderSettlementArgs = {
   orderId: v.id('ticket_orders'),
+  stripeCheckoutSessionId: v.optional(v.string()),
   stripePaymentIntentId: v.optional(v.string()),
   stripeChargeId: v.optional(v.string()),
   stripeEventId: v.optional(v.string()),
@@ -296,13 +314,7 @@ export const completeReleasedOrder = internalMutation({
 });
 
 export const settlePaidOrderFromStripe = internalAction({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripePaymentIntentId: v.optional(v.string()),
-    stripeChargeId: v.optional(v.string()),
-    stripeEventId: v.optional(v.string()),
-    note: v.optional(v.string()),
-  },
+  args: stripeOrderSettlementArgs,
   returns: checkoutStatusValidator,
   handler: settlePaidOrderFromStripeHandler,
 });
@@ -367,15 +379,6 @@ export const applyExternalRefund = internalMutation({
   },
   returns: v.null(),
   handler: applyExternalRefundHandler,
-});
-
-export const clearCheckoutSession = internalMutation({
-  args: {
-    orderId: v.id('ticket_orders'),
-    stripeCheckoutSessionId: v.string(),
-  },
-  returns: v.boolean(),
-  handler: clearCheckoutSessionHandler,
 });
 
 export const cancelOpenOrdersForEvent = internalMutation({
