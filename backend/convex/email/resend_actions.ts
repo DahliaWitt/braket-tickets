@@ -149,7 +149,14 @@ export const send = internalAction({
               );
 
               if (error) {
-                throw Object.assign(new Error(error.message), error);
+                // This 409 means an earlier attempt is still in flight. Drop
+                // its status so withRetry does not treat it as final.
+                throw Object.assign(
+                  new Error(error.message),
+                  error.name === 'concurrent_idempotent_requests'
+                    ? {name: error.name}
+                    : error,
+                );
               }
               if (!data?.id) {
                 throw new Error(

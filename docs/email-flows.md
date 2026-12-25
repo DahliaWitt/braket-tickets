@@ -45,7 +45,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 1. User submits registration form
 2. Better Auth creates account with `emailVerified: false`
-3. `sendVerificationEmail` callback builds `verificationTemplate()` and dispatches through `email/smtp.ts`
+3. `sendVerificationEmail` callback builds `verificationTemplate()` and dispatches through `lib/email_delivery_wrapper.ts`
 4. Email sent with verification link
 5. User clicks link → redirected to `/login` with session established
 
@@ -69,7 +69,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 1. User clicks "Forgot Password" on login page
 2. User enters email address
-3. Better Auth's `sendResetPassword` callback builds `passwordResetTemplate()` and dispatches through `email/smtp.ts`
+3. Better Auth's `sendResetPassword` callback builds `passwordResetTemplate()` and dispatches through `lib/email_delivery_wrapper.ts`
 4. Email sent with reset link
 5. User clicks link → `/confirm/password-reset?token=xxx`
 6. User sets new password
@@ -382,9 +382,8 @@ Keep transactional subjects plain, especially verification, password reset, emai
 2. **Purchase Receipt** - Detailed receipt with line items, taxes, etc.
 3. **Event Reminder** - 24h/1h before event starts
 4. **Ticket Transfer Notification** - When ticket is transferred to another user
-5. **Refund Confirmation** - When payment is refunded
-6. **Account Security Alert** - Password changed, new login from new device
-7. **Event Cancellation** - When an event is cancelled
+5. **Account Security Alert** - Password changed, new login from new device
+6. **Event Cancellation** - When an event is cancelled
 
 ### Recommended Additions
 
@@ -394,7 +393,6 @@ Keep transactional subjects plain, especially verification, password reset, emai
 export function welcomeTemplate(userName: string): EmailTemplate { ... }
 export function eventReminderTemplate(event: Event, hoursUntil: number): EmailTemplate { ... }
 export function ticketTransferTemplate(ticket: Ticket, newOwner: string): EmailTemplate { ... }
-export function refundConfirmationTemplate(payment: Payment): EmailTemplate { ... }
 export function securityAlertTemplate(action: string): EmailTemplate { ... }
 ```
 

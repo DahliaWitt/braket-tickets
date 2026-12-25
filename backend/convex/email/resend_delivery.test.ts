@@ -120,7 +120,7 @@ describe('Resend email delivery wrapper', () => {
             html: '<p>queued production</p>',
           },
           {
-            source: 'auth',
+            source: 'broadcast',
             sourceId: 'queued-prod',
             recipient: 'queued-prod@example.com',
           },
@@ -145,7 +145,7 @@ describe('Resend email delivery wrapper', () => {
       expect(deliveries).toHaveLength(1);
       expect(deliveries[0]).toMatchObject({
         emailId: 'component-email-id',
-        source: 'auth',
+        source: 'broadcast',
         sourceId: 'queued-prod',
         recipient: 'queued-prod@example.com',
         provider: 'resend',
@@ -439,7 +439,7 @@ describe('Resend email delivery wrapper', () => {
     }
   });
 
-  it('retries transient Resend 429 and 500 responses with the same idempotency key', async () => {
+  it('retries a Resend 429 and an in-flight 409 with the same idempotency key', async () => {
     const env = snapshotEnv(ENV_KEYS);
     process.env.IS_TEST = 'false';
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
@@ -467,11 +467,11 @@ describe('Resend email delivery wrapper', () => {
         .mockResolvedValueOnce(
           new Response(
             JSON.stringify({
-              name: 'application_error',
-              message: 'Temporary outage',
-              statusCode: 500,
+              name: 'concurrent_idempotent_requests',
+              message: 'Another request is in progress',
+              statusCode: 409,
             }),
-            {status: 500, headers: {'content-type': 'application/json'}},
+            {status: 409, headers: {'content-type': 'application/json'}},
           ),
         )
         .mockResolvedValueOnce(
