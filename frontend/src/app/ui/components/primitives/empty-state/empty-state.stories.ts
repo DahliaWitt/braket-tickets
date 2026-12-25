@@ -13,7 +13,7 @@ const meta: Meta<EmptyStateComponent> = {
     docs: {
       description: {
         component:
-          'These stories show empty states on ticketing and admin pages. The compact status mode announces loading and other updates to screen readers.',
+          'These stories show empty states on ticketing and admin pages. Status mode announces loading and other updates to screen readers.',
       },
     },
   },
