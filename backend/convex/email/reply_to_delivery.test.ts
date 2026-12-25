@@ -80,17 +80,13 @@ function usePreviewEnv() {
   delete process.env['SMTP_REPLY_TO'];
 }
 
-function mockResendApi(status = 200) {
-  return vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(
-      new Response(
-        JSON.stringify(
-          status === 200 ? {id: 'resend-provider-id'} : {message: 'down'},
-        ),
-        {status, headers: {'content-type': 'application/json'}},
-      ),
-    );
+function mockResendApi() {
+  return vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({id: 'resend-provider-id'}), {
+      status: 200,
+      headers: {'content-type': 'application/json'},
+    }),
+  );
 }
 
 function resendRequestReplyTo(

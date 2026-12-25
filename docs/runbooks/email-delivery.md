@@ -67,7 +67,7 @@ All outbound email flows through
 [`backend/convex/lib/email_delivery_wrapper.ts`](../../backend/convex/lib/email_delivery_wrapper.ts),
 which builds the exact argument object the provider actions accept
 (`email/smtp:sendPreview` for Ethereal preview, `email/resend_actions:send` for
-attachment or immediate Resend sends; queued attachment-less production sends
+attachment, immediate, refund and auth sends; all other queued production sends
 use the `@convex-dev/resend` component queue directly). Both actions share the
 `providerEmailDeliveryArgs` validator in
 [`backend/convex/lib/validators/email_delivery.ts`](../../backend/convex/lib/validators/email_delivery.ts),
@@ -78,12 +78,12 @@ When troubleshooting, distinguish three failure shapes in the Convex logs:
 - **Handler failures** (`email/resend_actions:send`, `email/smtp:sendPreview`)
   record a row in `emailDeliveryFailures` before rethrowing — check that table
   first.
-- **Resend component queue failures** (queued attachment-less sends via
-  `resend.sendEmail`): an enqueue failure throws before `emailDeliveries` is
-  recorded and does not write to `emailDeliveryFailures`; check Convex logs for
-  the originating mutation and inspect the `resend` component's `emails` table
-  in Convex Dashboard (terminal provider bounces/failures after acceptance are
-  bridged into `emailDeliveryFailures` via `/resend-webhook`).
+- **Resend component queue failures** (sends via `resend.sendEmail`): if Resend
+  rejects a batch or its retries run out, the row in `emailDeliveries` stays and
+  nothing is written to `emailDeliveryFailures`. Check for `failed` rows in the
+  `resend` component's `emails` table in the Convex Dashboard, and for
+  `permanent_failure` in the Convex logs. Bounces and failures after Resend
+  accepts the email do reach `emailDeliveryFailures`, through `/resend-webhook`.
 - **Argument validation failures** (`Validator error: Unexpected field ...`)
   fail before the handler runs, so nothing is recorded in
   `emailDeliveryFailures`. These indicate a contract drift between the wrapper

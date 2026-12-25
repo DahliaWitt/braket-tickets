@@ -112,7 +112,13 @@ export async function enqueueEmailDelivery(
     return;
   }
 
-  if (payload.attachments?.length) {
+  // Refund and auth mail skips the component queue. The queue never reports a
+  // rejected batch to the app, and one bad recipient rejects the whole batch.
+  if (
+    payload.attachments?.length ||
+    metadata.source === 'refund' ||
+    metadata.source === 'auth'
+  ) {
     await ctx.scheduler.runAfter(
       0,
       internal.email.resend_actions.send,
