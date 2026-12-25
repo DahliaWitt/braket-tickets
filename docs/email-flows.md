@@ -342,7 +342,7 @@ Or use local/staging Ethereal preview delivery by setting
 
 ### From Name/Address
 
-- All production emails should be sent from `EMAIL_FROM`; `SMTP_FROM` remains a fallback while older environment sets are migrated.
+- All production emails should be sent from `EMAIL_FROM`.
 - Recommendation: Use a dedicated sender like `noreply@braket.tickets` or `tickets@braket.gay`
 
 ### Subject Lines
@@ -422,7 +422,6 @@ SMTP_HOST=smtp.ethereal.email
 SMTP_PORT=587
 SMTP_USER=ethereal_user@example.com
 SMTP_PASS=ethereal_password
-SMTP_FROM=ethereal_user@example.com
 ```
 
 ---

@@ -14,7 +14,7 @@ export const resend: Resend = new Resend(components.resend, {
 });
 
 export function emailFromAddress(): string {
-  const from = process.env['EMAIL_FROM'] ?? process.env['SMTP_FROM'];
+  const from = process.env['EMAIL_FROM'];
   if (!from) {
     throw new Error('Email delivery is not configured (missing EMAIL_FROM)');
   }

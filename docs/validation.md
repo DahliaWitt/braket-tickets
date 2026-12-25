@@ -136,7 +136,7 @@ with the same hash, it replays the stored log instead of running again.
     `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
   - Turbo hashes `E2E_GREP` and `E2E_SHARD` separately. Filtered runs, each
     full-suite shard and unsharded runs have distinct cache entries.
-  - Secrets in its `passThroughEnv` list, such as SMTP credentials, reach the
+  - Secrets in its `passThroughEnv` list, such as `RESEND_API_KEY`, reach the
     run but do not change the hash. Changing one does not rerun the suite.
   - The cached log holds no commit SHA or branch name, but it does hold
     absolute local paths printed by the harness.

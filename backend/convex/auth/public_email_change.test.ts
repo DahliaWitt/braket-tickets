@@ -492,13 +492,12 @@ describe('Email Change (Better Auth)', () => {
     expect(appUser?.pendingEmail).toBeUndefined();
   });
 
-  it('rejects email change before setting pendingEmail when critical email delivery is unconfigured', async () => {
+  it('rejects email change before setting pendingEmail when email delivery is unconfigured', async () => {
     const envKeys = [
       'IS_TEST',
       'CONVEX_CLOUD_URL',
       'RESEND_API_KEY',
       'EMAIL_FROM',
-      'SMTP_FROM',
       'SMTP_USER',
       'SMTP_PASS',
     ] as const;
@@ -529,7 +528,6 @@ describe('Email Change (Better Auth)', () => {
       delete process.env['CONVEX_CLOUD_URL'];
       delete process.env['RESEND_API_KEY'];
       delete process.env['EMAIL_FROM'];
-      delete process.env['SMTP_FROM'];
       delete process.env['SMTP_USER'];
       delete process.env['SMTP_PASS'];
 
