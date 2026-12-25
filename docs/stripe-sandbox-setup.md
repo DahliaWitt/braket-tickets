@@ -1,11 +1,3 @@
----
-title: Stripe Sandbox Setup
-category: Development
-order: 3
-description: How to set up real Stripe Connect test accounts for local development and manual payment testing
-access: public
----
-
 # Stripe Sandbox Setup
 
 How seed data connects to real Stripe test accounts so you can manually test the full payment flow, embedded Connect components, and payouts without fake account IDs.

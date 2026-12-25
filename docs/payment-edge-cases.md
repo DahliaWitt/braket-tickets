@@ -1,11 +1,3 @@
----
-title: Payment Edge Cases
-category: Reference
-order: 2
-description: Ticketing and payment design edge cases
-access: public
----
-
 # Payment Edge Cases
 
 This reference documents the payment and ticketing edge cases that shape checkout, reservation expiry, webhook settlement, refunds, and disputes:

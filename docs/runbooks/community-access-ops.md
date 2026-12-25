@@ -1,11 +1,3 @@
----
-title: Community Access Ops
-category: Runbooks
-order: 3
-description: Incident response runbook — community access ops
-access: public
----
-
 # Community Access Ops
 
 This runbook is for community admins, root admins, and engineers who troubleshoot invite links or shared vetting. It assumes access to Convex Dashboard, the community-admin UI, and the affected organizer records. Use [Admin Operations](./admin-operations.md) for check-in, roster, and audit incidents.

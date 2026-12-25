@@ -1,11 +1,3 @@
----
-title: Admin Operations
-category: Runbooks
-order: 1
-description: Incident response runbook — admin operations
-access: public
----
-
 # Admin Operations Incidents
 
 This runbook is for community admins, root admins, and engineers who support door operations. It assumes access to Convex Dashboard and the admin or community-admin UI. Use it when check-in, roster, or audit-log behavior looks wrong. It does not cover payment, auth, magic-link, or shared-vetting incidents. Use [Community Access Ops](./community-access-ops.md) for invite-link or trust-link issues.

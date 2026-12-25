@@ -1,12 +1,3 @@
----
-title: Environment Variables
-category: Operations
-categoryOrder: 4
-order: 1
-description: Doppler-first environment variable management
-access: public
----
-
 # Environment Variable Management
 
 This repo is now Doppler-first.

@@ -1,11 +1,3 @@
----
-title: Visual Audit Suite
-category: Testing
-order: 2
-description: How to run the Playwright-based visual audit that checks every route for accessibility, overflow, touch targets, and design quality
-access: public
----
-
 # Visual Audit Suite
 
 A Playwright suite that visits every route in the app and checks accessibility, layout, touch targets, and optional LLM design review. It captures full-page screenshots and writes an HTML report.
