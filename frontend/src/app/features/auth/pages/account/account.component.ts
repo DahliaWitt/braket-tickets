@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   computed,
   effect,
+  untracked,
 } from '@angular/core';
 import {
   FormField,
@@ -17,7 +18,10 @@ import {
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {
+  injectConvexAuthReady,
+  injectConvexAuthSettled,
+} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -144,7 +148,14 @@ export class AccountComponent {
   });
 
   constructor() {
-    void this.refreshProviderStates();
+    // Without an identity this returns no accounts, so wait for a token Convex
+    // has accepted, then load once.
+    const convexAuthReady = injectConvexAuthReady();
+    const initialLoad = effect(() => {
+      if (!convexAuthReady()) return;
+      initialLoad.destroy();
+      untracked(() => void this.refreshProviderStates());
+    });
   }
 
   async refreshProviderStates(): Promise<void> {
