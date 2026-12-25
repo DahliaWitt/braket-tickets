@@ -5,8 +5,10 @@ import {convexTest} from '../../setup.testing';
 import {
   addMember,
   grantCommunityAdminMembership,
+  grantCommunityScannerRole,
   isCommunityAdmin,
   isCommunityMember,
+  isCommunityScanner,
 } from '../authz';
 import {removeMemberWithAdminCascade} from './membership';
 
@@ -35,13 +37,19 @@ describe('removeMemberWithAdminCascade', () => {
     process.env['IS_TEST'] = 'true';
   });
 
-  it('removes member role for a non-admin user', async () => {
+  it('removes every role a non-admin member holds in that community', async () => {
     const t = convexTest();
     const actorId = await createUser(t, 'Actor');
     const userId = await createUser(t, 'Target');
     const organizerId = await createOrganizer(t, 'Org');
 
-    await t.run((ctx) => addMember(ctx, userId, organizerId));
+    const otherOrganizerId = await createOrganizer(t, 'Other Org');
+
+    await t.run(async (ctx) => {
+      await addMember(ctx, userId, organizerId);
+      await grantCommunityScannerRole(ctx, userId, organizerId, {actorId});
+      await grantCommunityScannerRole(ctx, userId, otherOrganizerId, {actorId});
+    });
 
     const result = await t.run((ctx) =>
       removeMemberWithAdminCascade(ctx, {userId, organizerId, actorId}),
@@ -53,6 +61,22 @@ describe('removeMemberWithAdminCascade', () => {
       isCommunityMember(ctx, userId, organizerId),
     );
     expect(hasMember).toBe(false);
+
+    const [here, elsewhere, auditLogs] = await t.run(async (ctx) => [
+      await isCommunityScanner(ctx, userId, organizerId),
+      await isCommunityScanner(ctx, userId, otherOrganizerId),
+      await ctx.db.query('adminAuditLogs').collect(),
+    ]);
+    expect(here).toBe(false);
+    expect(elsewhere).toBe(true);
+    expect(auditLogs).toMatchObject([
+      {
+        action: 'community_scanner.revoke',
+        adminId: actorId,
+        organizerId,
+        targetUserId: userId,
+      },
+    ]);
   });
 
   it('blocks revocation when target is the last admin', async () => {
@@ -130,11 +154,15 @@ describe('removeMemberWithAdminCascade', () => {
     expect(actorMember).toBe(true);
   });
 
-  it('is idempotent for non-member', async () => {
+  it('leaves a non-member as they were', async () => {
     const t = convexTest();
     const actorId = await createUser(t, 'Actor');
     const userId = await createUser(t, 'NonMember');
     const organizerId = await createOrganizer(t, 'Org');
+
+    await t.run((ctx) =>
+      grantCommunityScannerRole(ctx, userId, organizerId, {actorId}),
+    );
 
     // userId has no member role — should not throw
     const result = await t.run((ctx) =>
@@ -142,6 +170,9 @@ describe('removeMemberWithAdminCascade', () => {
     );
 
     expect(result).toEqual({adminRevoked: false});
+    expect(
+      await t.run((ctx) => isCommunityScanner(ctx, userId, organizerId)),
+    ).toBe(true);
   });
 
   it('deletes admin notification preferences on cascade', async () => {
