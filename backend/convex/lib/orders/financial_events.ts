@@ -1,6 +1,7 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {MutationCtx} from '../../_generated/server';
 import {DEFAULT_CURRENCY} from '../../lib/constants';
+import {logger} from '../../lib/logger';
 
 export async function findExistingOrderFinancialEvent(
   db: MutationCtx['db'],
@@ -86,6 +87,41 @@ async function patchExistingMoneyMovementEvent(
   const patch: Partial<Doc<'order_financial_events'>> = {};
 
   if (
+    args.stripePaymentIntentId !== undefined &&
+    existing.stripePaymentIntentId !== undefined &&
+    existing.stripePaymentIntentId !== args.stripePaymentIntentId
+  ) {
+    logger.error(
+      'orders',
+      'Refusing to overwrite existing stripePaymentIntentId on financial event',
+      {
+        orderId: args.orderId,
+        kind: existing.kind,
+        existingPaymentIntentId: existing.stripePaymentIntentId,
+        incomingPaymentIntentId: args.stripePaymentIntentId,
+      },
+    );
+    return;
+  }
+  if (
+    args.stripeChargeId !== undefined &&
+    existing.stripeChargeId !== undefined &&
+    existing.stripeChargeId !== args.stripeChargeId
+  ) {
+    logger.error(
+      'orders',
+      'Refusing to overwrite existing stripeChargeId on financial event',
+      {
+        orderId: args.orderId,
+        kind: existing.kind,
+        existingChargeId: existing.stripeChargeId,
+        incomingChargeId: args.stripeChargeId,
+      },
+    );
+    return;
+  }
+
+  if (
     args.amountCents !== undefined &&
     existing.amountCents !== args.amountCents
   ) {
@@ -93,13 +129,13 @@ async function patchExistingMoneyMovementEvent(
   }
   if (
     args.stripePaymentIntentId !== undefined &&
-    existing.stripePaymentIntentId !== args.stripePaymentIntentId
+    existing.stripePaymentIntentId === undefined
   ) {
     patch.stripePaymentIntentId = args.stripePaymentIntentId;
   }
   if (
     args.stripeChargeId !== undefined &&
-    existing.stripeChargeId !== args.stripeChargeId
+    existing.stripeChargeId === undefined
   ) {
     patch.stripeChargeId = args.stripeChargeId;
   }

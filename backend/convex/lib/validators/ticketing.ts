@@ -28,6 +28,8 @@ export type TicketOrderKind = 'primary' | 'resale';
 export type TicketOrderState = 'open' | 'completed' | 'released';
 export type TicketOrderReleaseReason =
   'expired' | 'payment_failed' | 'cancelled' | 'superseded' | 'late_invalid';
+export type StripeCheckoutSessionState =
+  'creating' | 'active' | 'closed' | 'settled' | 'needs_review';
 export type SellerRefundState = 'pending' | 'retrying' | 'completed' | 'failed';
 export type CallerTrustSource = 'direct' | 'shared' | 'open_access';
 export type OrderFinancialEventKind =
@@ -233,6 +235,55 @@ export const ticketOrderReleaseReasonValidator = v.union(
   v.literal('superseded'),
   v.literal('late_invalid'),
 );
+
+export const stripeCheckoutSessionStateValidator = v.union(
+  v.literal('creating'),
+  v.literal('active'),
+  v.literal('closed'),
+  v.literal('settled'),
+  v.literal('needs_review'),
+);
+
+const _stripeCheckoutSessionStateMatchesType: AssertEqual<
+  Infer<typeof stripeCheckoutSessionStateValidator>,
+  StripeCheckoutSessionState
+> = true;
+
+export const UNRESOLVED_CHECKOUT_SESSION_STATES = [
+  'creating',
+  'active',
+  'needs_review',
+] as const;
+
+/**
+ * Stripe retries live webhooks for ~72h. Pre-deploy orders that carry a
+ * `stripeCheckoutSessionId` without `stripeCheckoutSessionState` are treated
+ * as potentially unresolved only within this window past `expiresAt`.
+ */
+export const LEGACY_SESSION_RECONCILE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+export function isUnresolvedCheckoutSessionOrder(
+  order: {
+    stripeCheckoutSessionId?: string;
+    stripeCheckoutSessionState?: StripeCheckoutSessionState;
+    expiresAt: number;
+  },
+  now: number,
+): boolean {
+  if (
+    order.stripeCheckoutSessionState !== undefined &&
+    UNRESOLVED_CHECKOUT_SESSION_STATES.some(
+      (sessionState) => sessionState === order.stripeCheckoutSessionState,
+    )
+  ) {
+    return true;
+  }
+  return (
+    order.stripeCheckoutSessionState === undefined &&
+    order.stripeCheckoutSessionId !== undefined &&
+    order.expiresAt > now - LEGACY_SESSION_RECONCILE_WINDOW_MS
+  );
+}
 
 export const sellerRefundStateValidator = v.union(
   v.literal('pending'),

@@ -23,6 +23,7 @@ import {
 } from '../../lib/constants';
 import {
   ErrorMessages,
+  getAppErrorCode,
   throwAppError,
   throwInvalidInput,
   throwInvalidState,
@@ -55,7 +56,6 @@ import {
 import {
   createDirectChargeCheckoutSession,
   createPlatformCheckoutSession,
-  hasCurrentCheckoutBranding,
 } from './checkout';
 import {
   buildPayoutPlan,
@@ -336,6 +336,130 @@ async function releaseCheckoutOrderForRestart(
   });
 }
 
+function isStaleCheckoutExpiryError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const statusCode =
+    'statusCode' in error && typeof error.statusCode === 'number'
+      ? error.statusCode
+      : undefined;
+  const message =
+    'message' in error && typeof error.message === 'string'
+      ? error.message
+      : '';
+  return (
+    statusCode === 400 &&
+    /expires_at/i.test(message) &&
+    /30 minutes/i.test(message)
+  );
+}
+
+async function bestEffortExpireUnboundSession(
+  stripe: Stripe,
+  checkoutSessionId: string,
+  connectedAccountId: string | null,
+): Promise<void> {
+  const opts: Stripe.RequestOptions | undefined = connectedAccountId
+    ? {stripeAccount: connectedAccountId}
+    : undefined;
+  try {
+    await stripe.checkout.sessions.expire(checkoutSessionId, {}, opts);
+  } catch (error: unknown) {
+    logger.warn(
+      'stripe',
+      'Failed to expire unbound Stripe Checkout Session',
+      summarizeStripeError(error),
+      {checkoutSessionId, connectedAccountId},
+    );
+  }
+}
+
+async function resolveBoundCheckoutSession(
+  ctx: ActionCtx,
+  args: {
+    orderId: Id<'ticket_orders'>;
+    checkoutSessionId: string;
+    expiresAt: number;
+    connectedAccountId: string | null;
+    assertGuestCheckoutAccess: () => Promise<void>;
+  },
+): Promise<TicketOrderCheckoutSessionResult> {
+  if (isTestEnvironment()) {
+    await args.assertGuestCheckoutAccess();
+    return {
+      orderId: args.orderId,
+      clientSecret: `${args.checkoutSessionId}_secret_mock`,
+      stripeCheckoutSessionId: args.checkoutSessionId,
+      expiresAt: args.expiresAt,
+      connectedAccountId: args.connectedAccountId,
+    };
+  }
+
+  const stripe = getStripeClient();
+  const retrieveOptions: Stripe.RequestOptions | undefined =
+    args.connectedAccountId
+      ? {stripeAccount: args.connectedAccountId}
+      : undefined;
+  const existingSession: Stripe.Response<Stripe.Checkout.Session> =
+    await withRetry(
+      (): Promise<Stripe.Response<Stripe.Checkout.Session>> =>
+        stripe.checkout.sessions.retrieve(
+          args.checkoutSessionId,
+          {},
+          retrieveOptions,
+        ),
+      {
+        onRetry: (attempt, error) => {
+          logger.warn(
+            'stripe',
+            `Checkout session retrieve retry ${attempt}`,
+            error,
+          );
+        },
+      },
+    );
+
+  await args.assertGuestCheckoutAccess();
+
+  if (existingSession.status === 'complete') {
+    throwPaymentAppError(
+      'ORDER_PAYMENT_CONFIRMING',
+      'Your payment is being confirmed. Refresh to check your tickets before paying again.',
+      {
+        orderId: args.orderId,
+        stripeCheckoutSessionId: existingSession.id,
+      },
+    );
+  }
+
+  if (existingSession.status === 'expired') {
+    await ctx.runMutation(internal.orders.core.expire, {
+      orderId: args.orderId,
+      force: true,
+      stripeCheckoutSessionId: existingSession.id,
+    });
+    throwPaymentAppError('RESERVATION_EXPIRED', 'This reservation has expired');
+  }
+
+  if (existingSession.status !== 'open') {
+    throwPaymentAppError(
+      'INVALID_STATE',
+      'This checkout session is no longer available',
+    );
+  }
+
+  // Always reuse an open bound session regardless of checkout theme so every
+  // order maps to at most one Stripe Checkout Session.
+  return {
+    orderId: args.orderId,
+    clientSecret: getCheckoutSessionClientSecret(existingSession),
+    stripeCheckoutSessionId: existingSession.id,
+    expiresAt: args.expiresAt,
+    connectedAccountId: args.connectedAccountId,
+  };
+}
+
 export async function startTicketOrderCheckoutSessionImpl(
   ctx: ActionCtx,
   args: {
@@ -362,106 +486,37 @@ export async function startTicketOrderCheckoutSessionImpl(
     Date.now() + ORDER_HOLD_EXPIRATION_MS + STRIPE_CHECKOUT_EXPIRY_BUFFER_MS,
   );
   const orderConnectedAccountId = order.connectedAccountId ?? null;
+  const assertGuestCheckoutAccess = async () => {
+    if (identity.type !== 'guest') return;
+    if (!args.sessionToken) {
+      throwPaymentAppError(
+        'RESERVATION_EXPIRED',
+        'Guest session is invalid or expired',
+      );
+    }
+    await ctx.runQuery(internal.orders.core.assertGuestCheckoutAccess, {
+      orderId: order._id,
+      callerGuestSessionId: identity.guestSessionId,
+      callerGuestSessionToken: args.sessionToken,
+      now: Date.now(),
+    });
+  };
+  const guestBindArgs =
+    identity.type === 'guest'
+      ? {
+          callerGuestSessionId: identity.guestSessionId,
+          callerGuestSessionToken: args.sessionToken,
+        }
+      : {};
 
   if (order.stripeCheckoutSessionId) {
-    const checkoutSessionId = order.stripeCheckoutSessionId;
-    const assertGuestCheckoutAccess = async () => {
-      if (identity.type !== 'guest') return;
-      if (!args.sessionToken) {
-        throwPaymentAppError(
-          'RESERVATION_EXPIRED',
-          'Guest session is invalid or expired',
-        );
-      }
-      await ctx.runQuery(internal.orders.core.assertGuestCheckoutAccess, {
-        orderId: order._id,
-        callerGuestSessionId: identity.guestSessionId,
-        callerGuestSessionToken: args.sessionToken,
-        now: Date.now(),
-      });
-    };
-    if (isTestEnvironment()) {
-      await assertGuestCheckoutAccess();
-      return {
-        orderId: order._id,
-        clientSecret: `${checkoutSessionId}_secret_mock`,
-        stripeCheckoutSessionId: checkoutSessionId,
-        expiresAt: safeExpiresAtMs,
-        connectedAccountId: orderConnectedAccountId,
-      };
-    }
-
-    const stripe = getStripeClient();
-    const retrieveOptions: Stripe.RequestOptions | undefined =
-      orderConnectedAccountId
-        ? {stripeAccount: orderConnectedAccountId}
-        : undefined;
-    const existingSession: Stripe.Response<Stripe.Checkout.Session> =
-      await withRetry(
-        (): Promise<Stripe.Response<Stripe.Checkout.Session>> =>
-          stripe.checkout.sessions.retrieve(
-            checkoutSessionId,
-            {},
-            retrieveOptions,
-          ),
-        {
-          onRetry: (attempt, error) => {
-            logger.warn(
-              'stripe',
-              `Checkout session retrieve retry ${attempt}`,
-              error,
-            );
-          },
-        },
-      );
-
-    await assertGuestCheckoutAccess();
-
-    if (existingSession.status !== 'expired') {
-      if (existingSession.status === 'complete') {
-        throwPaymentAppError(
-          'ORDER_PAYMENT_CONFIRMING',
-          'Your payment is being confirmed. Refresh to check your tickets before paying again.',
-          {
-            orderId: order._id,
-            stripeCheckoutSessionId: existingSession.id,
-          },
-        );
-      }
-      if (existingSession.status !== 'open') {
-        throwPaymentAppError(
-          'INVALID_STATE',
-          'This checkout session is no longer available',
-        );
-      }
-      if (hasCurrentCheckoutBranding(existingSession, checkoutTheme)) {
-        return {
-          orderId: order._id,
-          clientSecret: getCheckoutSessionClientSecret(existingSession),
-          stripeCheckoutSessionId: existingSession.id,
-          expiresAt: safeExpiresAtMs,
-          connectedAccountId: orderConnectedAccountId,
-        };
-      }
-      await stripe.checkout.sessions.expire(
-        existingSession.id,
-        {},
-        retrieveOptions,
-      );
-    }
-    const cleared = await ctx.runMutation(
-      internal.orders.core.clearCheckoutSession,
-      {
-        orderId: order._id,
-        stripeCheckoutSessionId: checkoutSessionId,
-      },
-    );
-    if (!cleared) {
-      throwPaymentAppError(
-        'INVALID_STATE',
-        'Checkout changed while opening. Please try again.',
-      );
-    }
+    return await resolveBoundCheckoutSession(ctx, {
+      orderId: order._id,
+      checkoutSessionId: order.stripeCheckoutSessionId,
+      expiresAt: order.expiresAt,
+      connectedAccountId: orderConnectedAccountId,
+      assertGuestCheckoutAccess,
+    });
   }
 
   const event = await ctx.runQuery(internal.events.management.getInternal, {
@@ -477,78 +532,38 @@ export async function startTicketOrderCheckoutSessionImpl(
     );
   }
 
-  if (isTestEnvironment()) {
-    const mockSessionId = `cs_test_${order._id}_${Date.now()}`;
-    await ctx.runMutation(internal.orders.core.bindCheckoutSession, {
-      orderId: order._id,
-      stripeCheckoutSessionId: mockSessionId,
-      expiresAt: safeExpiresAtMs,
-      ...(identity.type === 'guest'
-        ? {
-            callerGuestSessionId: identity.guestSessionId,
-            callerGuestSessionToken: args.sessionToken,
-          }
-        : {}),
-    });
-    return {
-      orderId: order._id,
-      clientSecret: `${mockSessionId}_secret_mock`,
-      stripeCheckoutSessionId: mockSessionId,
-      expiresAt: safeExpiresAtMs,
-      connectedAccountId: orderConnectedAccountId,
-    };
-  }
-
-  const loadedOrganizer = await ctx.runQuery(
-    internal.stripe.connect.getOrganizerInternal,
-    {
-      organizerId: event.organizerId,
-    },
-  );
-  if (!loadedOrganizer) {
-    throwNotFound('Organizer');
-  }
-  const organizer = await refreshConnectedOrganizerForCheckout(
-    ctx,
-    loadedOrganizer,
-  );
-
-  const checkoutMetadata = {
-    orderId: order._id,
-    kind: order.kind,
-    eventId: order.eventId,
-  };
   const ticketDescription = formatTicketTierLineDescription(
     getTicketTierName(event.ticketTiers, order.tier),
     order.kind,
   );
 
-  const sessionResult = await withRetry(
-    async () => {
-      if (organizer.isPlatformOrganizer) {
-        if (orderConnectedAccountId !== null) {
-          await releaseCheckoutOrderForRestart(ctx, order._id, {
-            errorCode: 'connected_account_mismatch',
-            failureStage: 'checkout_session',
-          });
-          throwPaymentAppError(
-            'ORDER_CONNECTED_ACCOUNT_MISMATCH',
-            'Order was opened under a different Stripe account. Please restart checkout.',
-          );
-        }
-        return createPlatformCheckoutSession({
-          orderId: order._id,
-          amountCents: order.amountCents,
-          quantity: order.quantity,
-          checkoutTheme,
-          eventName: event.title,
-          ticketDescription,
-          buyerEmail: identity.email,
-          expiresAtMs: safeExpiresAtMs,
-          metadata: checkoutMetadata,
-        });
-      }
+  if (!isTestEnvironment()) {
+    const loadedOrganizer = await ctx.runQuery(
+      internal.stripe.connect.getOrganizerInternal,
+      {
+        organizerId: event.organizerId,
+      },
+    );
+    if (!loadedOrganizer) {
+      throwNotFound('Organizer');
+    }
+    const organizer = await refreshConnectedOrganizerForCheckout(
+      ctx,
+      loadedOrganizer,
+    );
 
+    if (organizer.isPlatformOrganizer) {
+      if (orderConnectedAccountId !== null) {
+        await releaseCheckoutOrderForRestart(ctx, order._id, {
+          errorCode: 'connected_account_mismatch',
+          failureStage: 'checkout_session',
+        });
+        throwPaymentAppError(
+          'ORDER_CONNECTED_ACCOUNT_MISMATCH',
+          'Order was opened under a different Stripe account. Please restart checkout.',
+        );
+      }
+    } else {
       const readiness = getOrganizerChargeReadiness(organizer);
       if (!readiness.ok) {
         await releaseCheckoutOrderForRestart(ctx, order._id, {
@@ -570,50 +585,172 @@ export async function startTicketOrderCheckoutSessionImpl(
           'Order was opened under a different Stripe account. Please restart checkout.',
         );
       }
+    }
+  }
+  // Freeze Stripe request parameters transactionally before creating the
+  // session so concurrent callers and retries send byte-identical params and
+  // converge on the exact same Stripe idempotency key.
+  const creation = await ctx.runMutation(
+    internal.orders.core.beginCheckoutSessionCreation,
+    {
+      orderId: order._id,
+      checkoutTheme,
+      eventName: event.title,
+      ticketDescription,
+      buyerEmail: identity.email,
+      minExpiresAtMs: safeExpiresAtMs,
+      ...guestBindArgs,
+    },
+  );
+  if (creation.kind === 'bound') {
+    return await resolveBoundCheckoutSession(ctx, {
+      orderId: order._id,
+      checkoutSessionId: creation.stripeCheckoutSessionId,
+      expiresAt: creation.expiresAt,
+      connectedAccountId: creation.connectedAccountId,
+      assertGuestCheckoutAccess,
+    });
+  }
 
-      return createDirectChargeCheckoutSession({
-        connectedAccountId: organizer.stripeConnectedAccountId,
+  if (isTestEnvironment()) {
+    const mockSessionId = `cs_test_${order._id}_${Date.now()}`;
+    const bound = await ctx.runMutation(
+      internal.orders.core.bindCheckoutSession,
+      {
         orderId: order._id,
-        amountCents: order.amountCents,
-        quantity: order.quantity,
+        stripeCheckoutSessionId: mockSessionId,
+        expiresAt: creation.expiresAt,
+        ...guestBindArgs,
+      },
+    );
+    return {
+      orderId: order._id,
+      clientSecret: `${bound.stripeCheckoutSessionId}_secret_mock`,
+      stripeCheckoutSessionId: bound.stripeCheckoutSessionId,
+      expiresAt: bound.expiresAt,
+      connectedAccountId: bound.connectedAccountId,
+    };
+  }
+
+  const createStripeSession = (request: typeof creation.request) => {
+    const params = {
+      ...request,
+      orderId: order._id,
+      amountCents: order.amountCents,
+      quantity: order.quantity,
+      metadata: {orderId: order._id, kind: order.kind, eventId: order.eventId},
+    };
+    return withRetry(
+      () =>
+        orderConnectedAccountId
+          ? createDirectChargeCheckoutSession({
+              ...params,
+              connectedAccountId: orderConnectedAccountId,
+            })
+          : createPlatformCheckoutSession(params),
+      {
+        onRetry: (attempt, error) => {
+          logger.warn(
+            'stripe',
+            `Checkout session create retry ${attempt}`,
+            summarizeStripeError(error),
+          );
+        },
+      },
+    );
+  };
+
+  let activeCreation = creation;
+  let sessionResult: Awaited<ReturnType<typeof createStripeSession>>;
+  try {
+    sessionResult = await createStripeSession(activeCreation.request);
+  } catch (error: unknown) {
+    // Always try the original frozen request + idempotency key first so an
+    // ambiguous timeout can replay a session Stripe already created. Only if
+    // Stripe rejects `expires_at` as inside its 30-minute minimum (proving no
+    // session was cached under that key) refresh the expiry once and retry.
+    if (!isStaleCheckoutExpiryError(error)) {
+      throw error;
+    }
+    const refreshedMinExpiresAtMs =
+      Date.now() + ORDER_HOLD_EXPIRATION_MS + STRIPE_CHECKOUT_EXPIRY_BUFFER_MS;
+    const refreshed = await ctx.runMutation(
+      internal.orders.core.beginCheckoutSessionCreation,
+      {
+        orderId: order._id,
         checkoutTheme,
         eventName: event.title,
         ticketDescription,
         buyerEmail: identity.email,
-        expiresAtMs: safeExpiresAtMs,
-        metadata: checkoutMetadata,
-      });
-    },
-    {
-      onRetry: (attempt, error) => {
-        logger.warn(
-          'stripe',
-          `Checkout session create retry ${attempt}`,
-          summarizeStripeError(error),
-        );
+        minExpiresAtMs: refreshedMinExpiresAtMs,
+        replaceStaleExpiresAtMs: activeCreation.request.expiresAtMs,
+        ...guestBindArgs,
       },
-    },
-  );
+    );
+    if (refreshed.kind === 'bound') {
+      return await resolveBoundCheckoutSession(ctx, {
+        orderId: order._id,
+        checkoutSessionId: refreshed.stripeCheckoutSessionId,
+        expiresAt: refreshed.expiresAt,
+        connectedAccountId: refreshed.connectedAccountId,
+        assertGuestCheckoutAccess,
+      });
+    }
+    activeCreation = refreshed;
+    sessionResult = await createStripeSession(activeCreation.request);
+  }
 
-  // A rejected bind leaves Stripe's expiry in place because another request
-  // with the same idempotency key may still bind this session.
-  await ctx.runMutation(internal.orders.core.bindCheckoutSession, {
-    orderId: order._id,
-    stripeCheckoutSessionId: sessionResult.checkoutSessionId,
-    expiresAt: safeExpiresAtMs,
-    ...(identity.type === 'guest'
-      ? {
-          callerGuestSessionId: identity.guestSessionId,
-          callerGuestSessionToken: args.sessionToken,
-        }
-      : {}),
-  });
+  let boundResult: FunctionReturnType<
+    typeof internal.orders.core.bindCheckoutSession
+  >;
+  try {
+    boundResult = await ctx.runMutation(
+      internal.orders.core.bindCheckoutSession,
+      {
+        orderId: order._id,
+        stripeCheckoutSessionId: sessionResult.checkoutSessionId,
+        expiresAt: activeCreation.expiresAt,
+        ...guestBindArgs,
+      },
+    );
+  } catch (error: unknown) {
+    // If the order closed while Stripe was creating the session, expire the
+    // unbound session so its client_secret can never be paid. Leave guest
+    // token rotation errors untouched so the rotated token can replay the
+    // same idempotent session.
+    if (getAppErrorCode(error) === 'ORDER_NOT_OPEN') {
+      await bestEffortExpireUnboundSession(
+        getStripeClient(),
+        sessionResult.checkoutSessionId,
+        orderConnectedAccountId,
+      );
+    }
+    throw error;
+  }
+
+  if (!boundResult.bound) {
+    // Another caller bound a different session first. Expire our losing
+    // session (whose client_secret never left the server) and converge on the
+    // winner.
+    await bestEffortExpireUnboundSession(
+      getStripeClient(),
+      sessionResult.checkoutSessionId,
+      orderConnectedAccountId,
+    );
+    return await resolveBoundCheckoutSession(ctx, {
+      orderId: order._id,
+      checkoutSessionId: boundResult.stripeCheckoutSessionId,
+      expiresAt: boundResult.expiresAt,
+      connectedAccountId: boundResult.connectedAccountId,
+      assertGuestCheckoutAccess,
+    });
+  }
 
   return {
     orderId: order._id,
     clientSecret: sessionResult.clientSecret,
     stripeCheckoutSessionId: sessionResult.checkoutSessionId,
-    expiresAt: safeExpiresAtMs,
+    expiresAt: boundResult.expiresAt,
     connectedAccountId: orderConnectedAccountId,
   };
 }
@@ -692,17 +829,36 @@ export async function syncTicketOrderCheckoutSessionImpl(
   }
   assertOrderOwnership(identity, order);
 
-  if (!order.stripeCheckoutSessionId) {
-    await ctx.runMutation(internal.orders.core.bindCheckoutSession, {
-      orderId: order._id,
-      stripeCheckoutSessionId: session.id,
-      ...(identity.type === 'guest'
-        ? {
-            callerGuestSessionId: identity.guestSessionId,
-            callerGuestSessionToken: args.sessionToken,
-          }
-        : {}),
-    });
+  if (
+    order.stripeCheckoutSessionId &&
+    order.stripeCheckoutSessionId !== session.id
+  ) {
+    throwPaymentAppError(
+      'INVALID_STATE',
+      'Order is already bound to a different Checkout Session',
+    );
+  }
+
+  if (!order.stripeCheckoutSessionId && order.state === 'open') {
+    const bound = await ctx.runMutation(
+      internal.orders.core.bindCheckoutSession,
+      {
+        orderId: order._id,
+        stripeCheckoutSessionId: session.id,
+        ...(identity.type === 'guest'
+          ? {
+              callerGuestSessionId: identity.guestSessionId,
+              callerGuestSessionToken: args.sessionToken,
+            }
+          : {}),
+      },
+    );
+    if (!bound.bound) {
+      throwPaymentAppError(
+        'INVALID_STATE',
+        'Order is already bound to a different Checkout Session',
+      );
+    }
     order = await ctx.runQuery(internal.orders.core.getInternal, {
       orderId: order._id,
     });
@@ -730,6 +886,7 @@ export async function syncTicketOrderCheckoutSessionImpl(
 
     await ctx.runAction(internal.orders.core.settlePaidOrderFromStripe, {
       orderId: order._id,
+      stripeCheckoutSessionId: session.id,
       stripePaymentIntentId: paymentIntent,
       stripeChargeId: latestCharge,
       note: 'checkout_session_sync',

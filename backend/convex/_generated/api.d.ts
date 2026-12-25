@@ -5675,6 +5675,39 @@ export declare const internal: {
         },
         null
       >;
+      beginCheckoutSessionCreation: FunctionReference<
+        "mutation",
+        "internal",
+        {
+          buyerEmail?: string;
+          callerGuestSessionId?: Id<"guest_sessions">;
+          callerGuestSessionToken?: string;
+          checkoutTheme: "light" | "dark";
+          eventName: string;
+          minExpiresAtMs: number;
+          orderId: Id<"ticket_orders">;
+          replaceStaleExpiresAtMs?: number;
+          ticketDescription: string;
+        },
+        | {
+            connectedAccountId: string | null;
+            expiresAt: number;
+            kind: "bound";
+            stripeCheckoutSessionId: string;
+          }
+        | {
+            connectedAccountId: string | null;
+            expiresAt: number;
+            kind: "create";
+            request: {
+              buyerEmail?: string;
+              checkoutTheme: "light" | "dark";
+              eventName: string;
+              expiresAtMs: number;
+              ticketDescription: string;
+            };
+          }
+      >;
       bindCheckoutSession: FunctionReference<
         "mutation",
         "internal",
@@ -5686,6 +5719,7 @@ export declare const internal: {
           stripeCheckoutSessionId: string;
         },
         {
+          bound: boolean;
           clientSecret: string;
           connectedAccountId: string | null;
           expiresAt: number;
@@ -5699,12 +5733,6 @@ export declare const internal: {
         { eventId: Id<"events"> },
         number
       >;
-      clearCheckoutSession: FunctionReference<
-        "mutation",
-        "internal",
-        { orderId: Id<"ticket_orders">; stripeCheckoutSessionId: string },
-        boolean
-      >;
       completeReleasedOrder: FunctionReference<
         "mutation",
         "internal",
@@ -5712,6 +5740,7 @@ export declare const internal: {
           note?: string;
           orderId: Id<"ticket_orders">;
           stripeChargeId?: string;
+          stripeCheckoutSessionId?: string;
           stripeEventId?: string;
           stripePaymentIntentId?: string;
         },
@@ -5756,6 +5785,15 @@ export declare const internal: {
           state: "open" | "completed" | "released";
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
+          stripeCheckoutSessionRequest?: {
+            buyerEmail?: string;
+            checkoutTheme: "light" | "dark";
+            eventName: string;
+            expiresAtMs: number;
+            ticketDescription: string;
+          };
+          stripeCheckoutSessionState?:
+            "creating" | "active" | "closed" | "settled" | "needs_review";
           stripePaymentIntentId?: string;
           tier: string;
           tierPricingKind?: "fixed" | "range";
@@ -5795,6 +5833,15 @@ export declare const internal: {
           state: "open" | "completed" | "released";
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
+          stripeCheckoutSessionRequest?: {
+            buyerEmail?: string;
+            checkoutTheme: "light" | "dark";
+            eventName: string;
+            expiresAtMs: number;
+            ticketDescription: string;
+          };
+          stripeCheckoutSessionState?:
+            "creating" | "active" | "closed" | "settled" | "needs_review";
           stripePaymentIntentId?: string;
           tier: string;
           tierPricingKind?: "fixed" | "range";
@@ -5847,6 +5894,15 @@ export declare const internal: {
           state: "open" | "completed" | "released";
           stripeChargeId?: string;
           stripeCheckoutSessionId?: string;
+          stripeCheckoutSessionRequest?: {
+            buyerEmail?: string;
+            checkoutTheme: "light" | "dark";
+            eventName: string;
+            expiresAtMs: number;
+            ticketDescription: string;
+          };
+          stripeCheckoutSessionState?:
+            "creating" | "active" | "closed" | "settled" | "needs_review";
           stripePaymentIntentId?: string;
           tier: string;
           tierPricingKind?: "fixed" | "range";
@@ -5884,6 +5940,7 @@ export declare const internal: {
           note?: string;
           orderId: Id<"ticket_orders">;
           stripeChargeId?: string;
+          stripeCheckoutSessionId?: string;
           stripeEventId?: string;
           stripePaymentIntentId?: string;
         },
@@ -5951,6 +6008,7 @@ export declare const internal: {
           note?: string;
           orderId: Id<"ticket_orders">;
           stripeChargeId?: string;
+          stripeCheckoutSessionId?: string;
           stripeEventId?: string;
           stripePaymentIntentId?: string;
         },
@@ -6493,7 +6551,8 @@ export declare const internal: {
         "internal",
         {
           claimId: Id<"stripe_webhook_events">;
-          failureReason?: "stale_timeout" | "order_not_found";
+          failureReason?:
+            "stale_timeout" | "order_not_found" | "session_mismatch";
           orderId?: Id<"ticket_orders">;
           outcome: "completed" | "failed";
         },
