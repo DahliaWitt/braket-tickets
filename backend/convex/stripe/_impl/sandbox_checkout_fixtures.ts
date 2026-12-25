@@ -38,6 +38,19 @@ export const SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE = {
   },
 } as const;
 
+// Expanded fields from paid platform and Connect browser checkouts on
+// 2026-12-25. The tests provide their own amounts and order metadata.
+export const SANDBOX_PAID_CHECKOUT_FIELDS = {
+  status: 'complete',
+  payment_status: 'paid',
+  client_secret: null,
+  payment_intent: {
+    id: 'pi_paid',
+    status: 'succeeded',
+    latest_charge: {id: 'ch_paid', status: 'succeeded'},
+  },
+} as const;
+
 export const SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE = {
   ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
   id: 'cs_test_fixture_expired',

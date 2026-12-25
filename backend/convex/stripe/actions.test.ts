@@ -12,6 +12,7 @@ import {
   SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
   SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
   SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_PAID_CHECKOUT_FIELDS,
   SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE,
 } from './_impl/sandbox_checkout_fixtures';
 import {
@@ -951,6 +952,155 @@ describe('Stripe checkout creation and recovery', () => {
     expect(order?.stripeCheckoutSessionState).toBe('closed');
   });
 
+  describe('beginCheckout with a changed quantity', () => {
+    beforeEach(() => {
+      checkoutSessionsCreateMock.mockClear();
+      checkoutSessionsRetrieveMock.mockReset();
+      checkoutSessionsExpireMock.mockReset();
+    });
+
+    async function boundCheckout() {
+      const t = convexTest();
+      const userId = await createUser(t, 'Buyer', 'change@example.com');
+      const buyer = t.withIdentity({subject: userId});
+      const {eventId} = await createEventForCheckout(t);
+      const {orderId} = await buyer.mutation(api.orders.core.open, {
+        eventId,
+        tier: 'regular',
+        quantity: 1,
+        totalAmount: 2500,
+      });
+      const session = {
+        ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+        client_reference_id: orderId,
+        metadata: {orderId, eventId, kind: 'primary'},
+      };
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: session.id,
+      });
+      const buyTwo = () =>
+        buyer.action(api.orders.core.beginCheckout, {
+          purchase: {
+            kind: 'primary',
+            eventId,
+            tier: 'regular',
+            quantity: 2,
+            totalAmount: 5000,
+          },
+          checkoutTheme: 'light',
+        });
+      return {t, eventId, orderId, session, buyTwo};
+    }
+
+    function checkoutState(
+      t: ReturnType<typeof convexTest>,
+      eventId: Id<'events'>,
+    ) {
+      return t.run(async (ctx) => {
+        const event = await ctx.db.get('events', eventId);
+        const inventory = await ctx.db.get(
+          'event_inventory',
+          event!.inventoryId!,
+        );
+        const orders = await ctx.db
+          .query('ticket_orders')
+          .withIndex('by_event_and_state', (q) => q.eq('eventId', eventId))
+          .collect();
+        return {inventory, orders};
+      });
+    }
+
+    it('settles a paid session without opening a second order', async () => {
+      const {t, eventId, orderId, session, buyTwo} = await boundCheckout();
+      checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+        ...session,
+        ...SANDBOX_PAID_CHECKOUT_FIELDS,
+      });
+      chargesRetrieveMock.mockResolvedValueOnce({
+        id: 'ch_paid',
+        balance_transaction: null,
+      });
+
+      expect(await buyTwo()).toMatchObject({kind: 'already_paid'});
+      expect(await checkoutState(t, eventId)).toMatchObject({
+        inventory: {heldCount: 0, soldCount: 1},
+        orders: [
+          {_id: orderId, state: 'completed', stripePaymentIntentId: 'pi_paid'},
+        ],
+      });
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the guest hold when Stripe cannot find the bound session', async () => {
+      const t = convexTest();
+      const sessionToken = 'guest-change';
+      const {eventId, orderId} = await openGuestOrderForCheckout(
+        t,
+        sessionToken,
+      );
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.id,
+      });
+      checkoutSessionsRetrieveMock.mockRejectedValueOnce(
+        SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
+      );
+
+      const result = await t.action(api.orders.core.beginCheckout, {
+        purchase: {
+          kind: 'guest',
+          eventId,
+          sessionToken,
+          termsAccepted: true,
+          tier: 'regular',
+          quantity: 2,
+          totalAmount: 5000,
+        },
+        checkoutTheme: 'light',
+      });
+      expect(result).toMatchObject({kind: 'unconfirmed'});
+      expect(await checkoutState(t, eventId)).toMatchObject({
+        inventory: {heldCount: 1, soldCount: 0},
+        orders: [{_id: orderId, state: 'open', quantity: 1}],
+      });
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    });
+
+    it('replaces an unpaid checkout after Stripe confirms expiry', async () => {
+      const {t, eventId, orderId, session, buyTwo} = await boundCheckout();
+      checkoutSessionsRetrieveMock.mockResolvedValueOnce(session);
+      let heldAtExpiry: number | undefined;
+      checkoutSessionsExpireMock.mockImplementationOnce(async () => {
+        heldAtExpiry = (await checkoutState(t, eventId)).inventory?.heldCount;
+        return {
+          ...SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+          id: session.id,
+          metadata: session.metadata,
+          client_reference_id: orderId,
+        };
+      });
+
+      expect(await buyTwo()).toMatchObject({
+        kind: 'checkout',
+        session: {stripeCheckoutSessionId: 'cs_test_checkout_123'},
+      });
+      expect(heldAtExpiry).toBe(1);
+      const {orders, inventory} = await checkoutState(t, eventId);
+      expect(inventory).toMatchObject({heldCount: 2, soldCount: 0});
+      expect(orders).toHaveLength(2);
+      expect(orders.find((order) => order._id === orderId)?.state).toBe(
+        'released',
+      );
+      expect(orders.find((order) => order._id !== orderId)).toMatchObject({
+        state: 'open',
+        quantity: 2,
+        amountCents: 5000,
+        stripeCheckoutSessionId: 'cs_test_checkout_123',
+      });
+    });
+  });
+
   describe('reconcileCheckoutSession', () => {
     async function overdueCheckout() {
       vi.useFakeTimers();
@@ -1021,7 +1171,9 @@ describe('Stripe checkout creation and recovery', () => {
           termsAccepted: true,
         }),
       ).rejects.toMatchObject({
-        data: expect.objectContaining({code: 'ORDER_PAYMENT_CONFIRMING'}),
+        data: expect.objectContaining({
+          code: 'CHECKOUT_RECONCILIATION_REQUIRED',
+        }),
       });
       expect(await inventory()).toMatchObject({heldCount: 1, soldCount: 0});
 
@@ -1038,9 +1190,12 @@ describe('Stripe checkout creation and recovery', () => {
       expect(await inventory()).toMatchObject({heldCount: 0, soldCount: 1});
     });
 
-    it('flags a missing bound Stripe session for review', async () => {
+    it('flags a missing session during expiry even if Stripe still reads it as open', async () => {
       const {t, orderId} = await overdueCheckout();
-      checkoutSessionsRetrieveMock.mockRejectedValueOnce(
+      checkoutSessionsRetrieveMock
+        .mockResolvedValueOnce(SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE)
+        .mockResolvedValueOnce(SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE);
+      checkoutSessionsExpireMock.mockRejectedValueOnce(
         SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
       );
 

@@ -86,50 +86,11 @@ interface AvailabilityForEventDetails {
 
 interface MockPaymentServiceForEventDetails {
   startPrimaryCheckoutSession: Mock<
-    (
-      eventId: string,
-      quantity: number,
-      tier: string,
-      totalAmount: number,
-      checkoutTheme: 'light' | 'dark',
-      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
+    PaymentService['startPrimaryCheckoutSession']
   >;
-  startGuestCheckoutSession: Mock<
-    (
-      eventId: string,
-      quantity: number,
-      tier: string,
-      totalAmount: number,
-      sessionToken: string,
-      checkoutTheme: 'light' | 'dark',
-      termsAccepted?: boolean,
-      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
-  >;
+  startGuestCheckoutSession: Mock<PaymentService['startGuestCheckoutSession']>;
   startResaleCheckoutSession: Mock<
-    (
-      eventId: string,
-      tier: string,
-      totalAmount: number,
-      checkoutTheme: 'light' | 'dark',
-      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
+    PaymentService['startResaleCheckoutSession']
   >;
   syncCheckoutSession: Mock<
     () => Promise<{state: 'completed' | 'released' | 'open'}>
@@ -327,22 +288,34 @@ describe('EventDetailsComponent', () => {
 
     mockPaymentService = {
       startPrimaryCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'secret_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'secret_123',
+          connectedAccountId: null,
+        },
       }),
       startGuestCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_guest_123',
-        stripeCheckoutSessionId: 'cs_guest_123',
-        clientSecret: 'secret_guest_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_guest_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_guest_123',
+          clientSecret: 'secret_guest_123',
+          connectedAccountId: null,
+        },
       }),
       startResaleCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'secret_resale_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_resale_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_resale_123',
+          clientSecret: 'secret_resale_123',
+          connectedAccountId: null,
+        },
       }),
       syncCheckoutSession: vi.fn().mockResolvedValue({state: 'completed'}),
       getCheckoutStatus: vi.fn().mockResolvedValue({state: 'completed'}),
@@ -1711,12 +1684,11 @@ describe('EventDetailsComponent', () => {
 
       it('ignores a session that finishes being created after checkout closed', async () => {
         await loadTierEvent();
-        let resolveSession!: (value: {
-          orderId: string;
-          stripeCheckoutSessionId: string;
-          clientSecret: string;
-          connectedAccountId: string | null;
-        }) => void;
+        let resolveSession!: (
+          value: Awaited<
+            ReturnType<PaymentService['startPrimaryCheckoutSession']>
+          >,
+        ) => void;
         mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
           new Promise((resolve) => {
             resolveSession = resolve;
@@ -1728,10 +1700,14 @@ describe('EventDetailsComponent', () => {
         expect(component.checkoutLocked()).toBe(false);
 
         resolveSession({
-          orderId: 'order_late',
-          stripeCheckoutSessionId: 'cs_late',
-          clientSecret: 'secret_late',
-          connectedAccountId: null,
+          kind: 'checkout',
+          session: {
+            orderId: 'order_late' as Id<'ticket_orders'>,
+            expiresAt: Date.now() + 60000,
+            stripeCheckoutSessionId: 'cs_late',
+            clientSecret: 'secret_late',
+            connectedAccountId: null,
+          },
         });
         await pending;
 
@@ -2137,12 +2113,11 @@ describe('EventDetailsComponent', () => {
       await fixture.whenStable();
       expect(component.checkoutLocked()).toBe(false);
 
-      let resolveSession!: (value: {
-        orderId: string;
-        stripeCheckoutSessionId: string;
-        clientSecret: string;
-        connectedAccountId: string | null;
-      }) => void;
+      let resolveSession!: (
+        value: Awaited<
+          ReturnType<PaymentService['startPrimaryCheckoutSession']>
+        >,
+      ) => void;
       mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveSession = resolve;
@@ -2156,10 +2131,14 @@ describe('EventDetailsComponent', () => {
       expect(component.activeCheckoutSessionId()).toBeNull();
 
       resolveSession({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'secret_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'secret_123',
+          connectedAccountId: null,
+        },
       });
       await pending;
 
@@ -2463,7 +2442,7 @@ describe('EventDetailsComponent', () => {
       expect(localComponent.paymentStatus()).not.toBe('success');
     });
 
-    it('returns null and enters checking without an error screen when createCheckoutSession receives ORDER_PAYMENT_CONFIRMING', async () => {
+    it('returns null and enters checking without an error screen when createCheckoutSession receives pending_confirmation', async () => {
       await fixture.whenStable();
       component.openPaymentSidebar(false);
       await fixture.whenStable();
@@ -2475,14 +2454,11 @@ describe('EventDetailsComponent', () => {
       mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
         syncDeferred.promise,
       );
-      const confirmingCause = new ConvexError({
-        code: 'ORDER_PAYMENT_CONFIRMING',
-        orderId: 'order_existing_456',
+      mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+        kind: 'pending_confirmation',
+        orderId: 'order_existing_456' as Id<'ticket_orders'>,
         stripeCheckoutSessionId: 'cs_existing_456',
       });
-      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
-        new Error('Payment is being confirmed.', {cause: confirmingCause}),
-      );
 
       const session = await component.createCheckoutSession();
 
@@ -2503,7 +2479,7 @@ describe('EventDetailsComponent', () => {
       expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
     });
 
-    it('surfaces the prior-purchase card on EXISTING_PAID_ORDER and passes acknowledgedPaidOrderId on retry', async () => {
+    it('surfaces the prior-purchase card on already_paid and passes acknowledgedPaidOrderId on retry', async () => {
       await fixture.whenStable();
       component.openPaymentSidebar(false);
       await fixture.whenStable();
@@ -2513,17 +2489,14 @@ describe('EventDetailsComponent', () => {
       );
 
       const completedAt = Date.UTC(2030, 5, 15, 18, 0, 0);
-      const existingCause = new ConvexError({
-        code: 'EXISTING_PAID_ORDER',
-        orderId: 'order_prior_789',
-        quantity: 2,
-        completedAt,
+      mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+        kind: 'already_paid',
+        order: {
+          orderId: 'order_prior_789' as Id<'ticket_orders'>,
+          quantity: 2,
+          completedAt,
+        },
       });
-      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
-        new Error('You already bought tickets for this event.', {
-          cause: existingCause,
-        }),
-      );
 
       const first = await component.createCheckoutSession();
       await fixture.whenStable();
@@ -2551,7 +2524,7 @@ describe('EventDetailsComponent', () => {
       );
     });
 
-    it('pre-acknowledges availability.latestPaidOrder when opening the checkout sidebar', async () => {
+    it('allows another purchase when the selector shows the latest paid order', async () => {
       const priorEventId = 'prior-paid-order-event';
       eventDocsById.set(priorEventId, {
         ...mockEvent,
