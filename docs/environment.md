@@ -91,7 +91,7 @@ For features you need (port 3211 is the `pnpm dev` default; E2E uses ephemeral p
 - **Google OAuth** — create credentials in [Google Cloud Console](https://console.cloud.google.com/apis/dashboard). Set authorized redirect URI to `http://127.0.0.1:3211/api/auth/callback/google`.
 - **Discord OAuth** — create an app in [Discord Developer Portal](https://discord.com/developers/applications). Set redirect URI to `http://127.0.0.1:3211/api/auth/callback/discord`.
 - **Email** — grab free test credentials from [Ethereal Email](https://ethereal.email/). Emails are captured in a web inbox instead of delivered.
-- **Stripe** — use test API keys from [Stripe Dashboard](https://dashboard.stripe.com/apikeys). For webhook testing, use `stripe listen --forward-to http://127.0.0.1:3211/stripe-webhook`.
+- **Stripe** — use test API keys from [Stripe Dashboard](https://dashboard.stripe.com/apikeys). For webhook testing, use `stripe listen --forward-to http://127.0.0.1:3211/stripe/webhook --forward-connect-to http://127.0.0.1:3211/stripe/connect-webhook`, and set both `STRIPE_WEBHOOK_SECRET` and `STRIPE_WEBHOOK_SECRET_CONNECT` on the local backend to the secret it prints.
 
 This covers dev, frontend tests, and E2E. Observability and deployment workflows still need Doppler.
 

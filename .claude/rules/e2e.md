@@ -1,5 +1,15 @@
 ---
-globs: frontend/e2e/**, frontend/src/**, backend/convex/**, scripts/e2e.ts, scripts/ci-plan.ts, scripts/e2e-serve.ts, scripts/e2e-run.ts, scripts/lib/ConvexBackend.ts, scripts/lib/AngularFrontend.ts, frontend/scripts/*.ts, frontend/src/types/braket-runtime.d.ts
+paths:
+  - 'frontend/e2e/**'
+  - 'frontend/playwright.config.ts'
+  - 'frontend/scripts/*.ts'
+  - 'frontend/src/types/braket-runtime.d.ts'
+  - 'scripts/ci-plan.ts'
+  - 'scripts/e2e*.ts'
+  - 'scripts/lib/AngularFrontend.ts'
+  - 'scripts/lib/ConvexBackend.ts'
+  - 'scripts/lib/HarnessInstance.ts'
+  - 'scripts/lib/shared.ts'
 ---
 
 # E2E Testing Rules
