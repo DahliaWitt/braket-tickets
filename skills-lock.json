@@ -1,17 +1,17 @@
 {
-  "version": 1,
   "skills": {
     "angular-developer": {
-      "source": "angular/skills",
-      "sourceType": "github",
+      "commit": "babc4ba4212ceb10332423618518e3f7fd58e241",
+      "computedHash": "c9e2962f544a1866b60af1d5d8d0cb6ae29d976be0f72d0cf0351a52f513d862",
       "skillPath": "angular-developer/SKILL.md",
-      "commit": "d9321e8861287f5601ba3b40d37f3d2e52eb3e17",
-      "computedHash": "4722dfbdfbc913f334b0bc41a6d0504c5f85cc43adb7dfb814bc0f4ce9442679"
+      "source": "angular/skills",
+      "sourceType": "github"
     },
     "impeccable": {
+      "computedHash": "",
       "source": "pbakaus/impeccable",
-      "sourceType": "github",
-      "computedHash": "b8aa2b17eacffd2d44122e1fe104c456d1998e3a8272a8ad33329980e9b2113a"
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
