@@ -271,9 +271,10 @@ export function isUnresolvedCheckoutSessionOrder(
   now: number,
 ): boolean {
   if (
-    order.stripeCheckoutSessionState === 'creating' ||
-    order.stripeCheckoutSessionState === 'active' ||
-    order.stripeCheckoutSessionState === 'needs_review'
+    order.stripeCheckoutSessionState !== undefined &&
+    UNRESOLVED_CHECKOUT_SESSION_STATES.some(
+      (sessionState) => sessionState === order.stripeCheckoutSessionState,
+    )
   ) {
     return true;
   }

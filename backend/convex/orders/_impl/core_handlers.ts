@@ -120,6 +120,7 @@ type BeginCheckoutSessionCreationArgs = {
   ticketDescription: string;
   buyerEmail?: string;
   minExpiresAtMs: number;
+  replaceStaleExpiresAtMs?: number;
   callerGuestSessionId?: Id<'guest_sessions'>;
   callerGuestSessionToken?: string;
 };
@@ -728,15 +729,26 @@ export async function beginCheckoutSessionCreationHandler(
   }
 
   const expiresAtMs = Math.max(order.expiresAt, args.minExpiresAtMs);
-  const request = order.stripeCheckoutSessionRequest ?? {
-    expiresAtMs,
-    checkoutTheme: args.checkoutTheme,
-    eventName: args.eventName,
-    ticketDescription: args.ticketDescription,
-    ...(args.buyerEmail ? {buyerEmail: args.buyerEmail} : {}),
-  };
+  const existingRequest = order.stripeCheckoutSessionRequest;
+  const shouldRefreshStaleRequest =
+    existingRequest !== undefined &&
+    args.replaceStaleExpiresAtMs !== undefined &&
+    existingRequest.expiresAtMs === args.replaceStaleExpiresAtMs &&
+    args.minExpiresAtMs > existingRequest.expiresAtMs;
+  const request = shouldRefreshStaleRequest
+    ? {
+        ...existingRequest,
+        expiresAtMs,
+      }
+    : (existingRequest ?? {
+        expiresAtMs,
+        checkoutTheme: args.checkoutTheme,
+        eventName: args.eventName,
+        ticketDescription: args.ticketDescription,
+        ...(args.buyerEmail ? {buyerEmail: args.buyerEmail} : {}),
+      });
 
-  if (!order.stripeCheckoutSessionRequest) {
+  if (!existingRequest || shouldRefreshStaleRequest) {
     await ctx.db.patch('ticket_orders', args.orderId, {
       stripeCheckoutSessionState: 'creating',
       stripeCheckoutSessionRequest: request,

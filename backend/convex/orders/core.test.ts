@@ -5,6 +5,7 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {LEGACY_SESSION_RECONCILE_WINDOW_MS} from '../lib/validators/ticketing';
 import {logger} from '../lib/logger';
 import {
   completePrimaryOrderState,
@@ -1699,6 +1700,31 @@ describe('orders', () => {
     const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
     expect(order?.state).toBe('released');
     expect(order?.stripeCheckoutSessionId).toBeUndefined();
+  });
+
+  it('preserves the 72h legacy session cutoff when releasing an old bound order during event removal', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Event Admin',
+      email: 'legacy-delete-admin@example.com',
+      isRootAdmin: true,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch('ticket_orders', orderId, {
+        stripeCheckoutSessionId: 'cs_legacy_old',
+        expiresAt: Date.now() - LEGACY_SESSION_RECONCILE_WINDOW_MS - 60_000,
+      });
+    });
+
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.remove, {id: eventId});
+
+    const deletedEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(deletedEvent).toBeNull();
   });
 
   it('allows different guest emails to open independent holds', async () => {

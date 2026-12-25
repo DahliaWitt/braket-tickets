@@ -336,6 +336,25 @@ async function releaseCheckoutOrderForRestart(
   });
 }
 
+function isStaleCheckoutExpiryError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const statusCode =
+    'statusCode' in error && typeof error.statusCode === 'number'
+      ? error.statusCode
+      : undefined;
+  const message =
+    'message' in error && typeof error.message === 'string'
+      ? error.message
+      : '';
+  return (
+    statusCode === 400 &&
+    /expires_at/i.test(message) &&
+    /30 minutes/i.test(message)
+  );
+}
+
 async function bestEffortExpireUnboundSession(
   stripe: Stripe,
   checkoutSessionId: string,
@@ -613,31 +632,73 @@ export async function startTicketOrderCheckoutSessionImpl(
     };
   }
 
-  const params = {
-    ...creation.request,
-    orderId: order._id,
-    amountCents: order.amountCents,
-    quantity: order.quantity,
-    metadata: {orderId: order._id, kind: order.kind, eventId: order.eventId},
-  };
-  const sessionResult = await withRetry(
-    () =>
-      orderConnectedAccountId
-        ? createDirectChargeCheckoutSession({
-            ...params,
-            connectedAccountId: orderConnectedAccountId,
-          })
-        : createPlatformCheckoutSession(params),
-    {
-      onRetry: (attempt, error) => {
-        logger.warn(
-          'stripe',
-          `Checkout session create retry ${attempt}`,
-          summarizeStripeError(error),
-        );
+  const createStripeSession = (request: typeof creation.request) => {
+    const params = {
+      ...request,
+      orderId: order._id,
+      amountCents: order.amountCents,
+      quantity: order.quantity,
+      metadata: {orderId: order._id, kind: order.kind, eventId: order.eventId},
+    };
+    return withRetry(
+      () =>
+        orderConnectedAccountId
+          ? createDirectChargeCheckoutSession({
+              ...params,
+              connectedAccountId: orderConnectedAccountId,
+            })
+          : createPlatformCheckoutSession(params),
+      {
+        onRetry: (attempt, error) => {
+          logger.warn(
+            'stripe',
+            `Checkout session create retry ${attempt}`,
+            summarizeStripeError(error),
+          );
+        },
       },
-    },
-  );
+    );
+  };
+
+  let activeCreation = creation;
+  let sessionResult: Awaited<ReturnType<typeof createStripeSession>>;
+  try {
+    sessionResult = await createStripeSession(activeCreation.request);
+  } catch (error: unknown) {
+    // Always try the original frozen request + idempotency key first so an
+    // ambiguous timeout can replay a session Stripe already created. Only if
+    // Stripe rejects `expires_at` as inside its 30-minute minimum (proving no
+    // session was cached under that key) refresh the expiry once and retry.
+    if (!isStaleCheckoutExpiryError(error)) {
+      throw error;
+    }
+    const refreshedMinExpiresAtMs =
+      Date.now() + ORDER_HOLD_EXPIRATION_MS + STRIPE_CHECKOUT_EXPIRY_BUFFER_MS;
+    const refreshed = await ctx.runMutation(
+      internal.orders.core.beginCheckoutSessionCreation,
+      {
+        orderId: order._id,
+        checkoutTheme,
+        eventName: event.title,
+        ticketDescription,
+        buyerEmail: identity.email,
+        minExpiresAtMs: refreshedMinExpiresAtMs,
+        replaceStaleExpiresAtMs: activeCreation.request.expiresAtMs,
+        ...guestBindArgs,
+      },
+    );
+    if (refreshed.kind === 'bound') {
+      return await resolveBoundCheckoutSession(ctx, {
+        orderId: order._id,
+        checkoutSessionId: refreshed.stripeCheckoutSessionId,
+        expiresAt: refreshed.expiresAt,
+        connectedAccountId: refreshed.connectedAccountId,
+        assertGuestCheckoutAccess,
+      });
+    }
+    activeCreation = refreshed;
+    sessionResult = await createStripeSession(activeCreation.request);
+  }
 
   let boundResult: FunctionReturnType<
     typeof internal.orders.core.bindCheckoutSession
@@ -648,7 +709,7 @@ export async function startTicketOrderCheckoutSessionImpl(
       {
         orderId: order._id,
         stripeCheckoutSessionId: sessionResult.checkoutSessionId,
-        expiresAt: creation.expiresAt,
+        expiresAt: activeCreation.expiresAt,
         ...guestBindArgs,
       },
     );

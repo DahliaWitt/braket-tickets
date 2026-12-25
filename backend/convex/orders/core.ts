@@ -230,6 +230,7 @@ export const beginCheckoutSessionCreation = internalMutation({
     ticketDescription: v.string(),
     buyerEmail: v.optional(v.string()),
     minExpiresAtMs: v.number(),
+    replaceStaleExpiresAtMs: v.optional(v.number()),
     callerGuestSessionId: v.optional(v.id('guest_sessions')),
     callerGuestSessionToken: v.optional(v.string()),
   },

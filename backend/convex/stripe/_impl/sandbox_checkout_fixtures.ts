@@ -59,3 +59,10 @@ export const SANDBOX_MISSING_SESSION_ERROR_FIXTURE = {
   statusCode: 404,
   message: 'No such checkout.session: cs_test_fixture_sanitized',
 } as const;
+
+export const SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE = {
+  type: 'StripeInvalidRequestError' as const,
+  statusCode: 400,
+  message:
+    'The `expires_at` timestamp must be at least 30 minutes from Checkout Session creation.',
+} as const;
