@@ -42,6 +42,7 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
   readonly zBorderless = input(false, {transform});
   readonly zSize = input<ZardInputSizeVariants>('default');
   readonly zStatus = input<ZardInputStatusVariants>();
+  readonly zDescribedBy = input<string | null>();
   readonly value = model<string>('');
 
   readonly size = linkedSignal<ZardInputSizeVariants>(() => this.zSize());
@@ -62,6 +63,8 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
 
   // Not a computed: the id can change while the status stays the same.
   protected describedBy(): string | null {
+    const ids = this.zDescribedBy();
+    if (ids !== undefined) return ids;
     const id = this.elementRef.nativeElement.id;
     return this.isInvalid() && id ? `${id}-error` : null;
   }

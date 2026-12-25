@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
   areAllTicketTierSalesStopped,
-  CLASSIC_TICKET_TIER_PRESET,
   DEFAULT_TICKET_TIERS,
   MAX_ORDER_TOTAL_CENTS,
   MAX_TICKET_PRICE_CENTS,
@@ -9,7 +8,6 @@ import {
   MAX_TICKET_TIER_DESCRIPTION_LENGTH,
   MAX_TICKET_TIER_DETAILS_LENGTH,
   MAX_TICKET_TIER_NAME_LENGTH,
-  TICKET_TIER_PRESETS,
   getTicketTierAmountError,
   getTicketTierMaxCents,
   getTicketTierMinCents,
@@ -49,10 +47,7 @@ describe('validateTicketTiers', () => {
     ).toBeNull();
   });
 
-  it('accepts every built-in preset and the default tier list', () => {
-    for (const preset of TICKET_TIER_PRESETS) {
-      expect(validateTicketTiers([...preset.tiers])).toBeNull();
-    }
+  it('accepts the default tier list', () => {
     expect(validateTicketTiers([...DEFAULT_TICKET_TIERS])).toBeNull();
   });
 
@@ -272,36 +267,7 @@ describe('validateTicketTiers', () => {
   });
 });
 
-describe('classic preset', () => {
-  // The literal copy is pinned on purpose: it is what buyers saw at checkout
-  // when these three tiers were hardcoded.
-  it('carries the checkout copy the hardcoded tiers had', () => {
-    expect(
-      CLASSIC_TICKET_TIER_PRESET.tiers.map(({name, description, details}) => ({
-        name,
-        description,
-        details,
-      })),
-    ).toEqual([
-      {
-        name: 'Regular',
-        description: 'Standard admission',
-        details: undefined,
-      },
-      {
-        name: 'Supporter',
-        description: 'Help us make events sustainable',
-        details:
-          "The Supporter tier is for those who want to financially contribute to making these events happen. It helps us cover costs and provide no-cost tickets to those who can't afford them. Completely optional, no perks. Just our eternal gratitude <3",
-      },
-      {
-        name: 'Community',
-        description: 'No one turned away for lack of funds',
-        details: undefined,
-      },
-    ]);
-  });
-
+describe('default ticket tiers', () => {
   it('starts a new event with the regular tier and its subtext', () => {
     expect(DEFAULT_TICKET_TIERS).toEqual([
       {
@@ -651,15 +617,9 @@ describe('listTicketTierErrors', () => {
     ).toBe('invalid');
   });
 
-  it('deep-freezes exported tier defaults and presets', () => {
+  it('deep-freezes exported tier defaults', () => {
     expect(Object.isFrozen(DEFAULT_TICKET_TIERS)).toBe(true);
     expect(Object.isFrozen(DEFAULT_TICKET_TIERS[0])).toBe(true);
     expect(Object.isFrozen(DEFAULT_TICKET_TIERS[0].pricing)).toBe(true);
-    expect(Object.isFrozen(TICKET_TIER_PRESETS)).toBe(true);
-    expect(Object.isFrozen(CLASSIC_TICKET_TIER_PRESET)).toBe(true);
-    expect(Object.isFrozen(CLASSIC_TICKET_TIER_PRESET.tiers)).toBe(true);
-    expect(Object.isFrozen(CLASSIC_TICKET_TIER_PRESET.tiers[0].pricing)).toBe(
-      true,
-    );
   });
 });
