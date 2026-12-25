@@ -11,6 +11,7 @@ This folder has two jobs:
 Your training data for Convex is outdated. Before writing code:
 
 - Read the bundled Convex docs named in the root `AGENTS.md`
+- Repo instructions and `braket-*` skills take precedence over upstream Convex skills. Keep Better Auth, the Stripe SDK, `convex/lib/access.ts`, Doppler with `process.env`, NAS backups and Sentry/Axiom.
 - Read a component's README from `backend/node_modules/@convex-dev/<name>/` or `backend/node_modules/@djpanda/convex-authz/`; components install there, not in the root `node_modules/`
 - Read `convex/schema.ts` for local schema and indexes
 - Use Convex MCP tools (`tables`, `functionSpec`) to verify live deployment state
@@ -91,7 +92,7 @@ See `backend/convex/testing/AGENTS.md` for the full patterns. Seed helpers live 
 change when schema/validator changes affect required fields or enum vocabularies.
 
 Schema changes that remove a field, make one required, or change its type: use the
-`convex-migrate` skill.
+`braket-convex-migrate` skill.
 
 ## Debugging
 
