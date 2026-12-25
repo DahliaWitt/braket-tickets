@@ -1837,6 +1837,11 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            latestPaidOrder?: {
+              completedAt: number;
+              orderId: Id<"ticket_orders">;
+              quantity: number;
+            };
             lockedTierIds?: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
@@ -1862,6 +1867,11 @@ export declare const api: {
         | {
             isSoldOut: boolean;
             isSubscribedToResaleNotifications?: boolean;
+            latestPaidOrder?: {
+              completedAt: number;
+              orderId: Id<"ticket_orders">;
+              quantity: number;
+            };
             lockedTierIds?: Array<string>;
             purchaseAccess:
               | { allowed: true; source: "open_access" }
@@ -1895,6 +1905,11 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              latestPaidOrder?: {
+                completedAt: number;
+                orderId: Id<"ticket_orders">;
+                quantity: number;
+              };
               lockedTierIds?: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
@@ -1920,6 +1935,11 @@ export declare const api: {
           | {
               isSoldOut: boolean;
               isSubscribedToResaleNotifications?: boolean;
+              latestPaidOrder?: {
+                completedAt: number;
+                orderId: Id<"ticket_orders">;
+                quantity: number;
+              };
               lockedTierIds?: Array<string>;
               purchaseAccess:
                 | { allowed: true; source: "open_access" }
@@ -2281,6 +2301,7 @@ export declare const api: {
         "mutation",
         "public",
         {
+          acknowledgedPaidOrderId?: Id<"ticket_orders">;
           eventId: Id<"events">;
           quantity: number;
           tier: string;
@@ -2296,6 +2317,7 @@ export declare const api: {
         "mutation",
         "public",
         {
+          acknowledgedPaidOrderId?: Id<"ticket_orders">;
           eventId: Id<"events">;
           quantity: number;
           sessionToken: string;
@@ -2312,7 +2334,12 @@ export declare const api: {
       openResale: FunctionReference<
         "mutation",
         "public",
-        { eventId: Id<"events">; tier: string; totalAmount: number },
+        {
+          acknowledgedPaidOrderId?: Id<"ticket_orders">;
+          eventId: Id<"events">;
+          tier: string;
+          totalAmount: number;
+        },
         {
           expiresAt: number;
           orderId: Id<"ticket_orders">;

@@ -1,6 +1,6 @@
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx} from '../../_generated/server';
+import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
   canPurchaseEvent,
   canPurchaseResaleForUser,
@@ -30,6 +30,7 @@ import {
   RESALE_LISTING_SCAN_LIMIT,
 } from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
+import {throwPaymentAppError} from '../payment_errors';
 import {
   assertPositiveInteger,
   assertPurchasableEvent,
@@ -44,6 +45,7 @@ import {
 import {
   type OrderOwnerKey,
   cleanupExpiredOpenOrdersForOwnerAndEvent,
+  listOrdersForOwnerAndEvent,
   releaseOpenOrder,
 } from './release';
 import {assertOrderTrustMetadata} from './trust';
@@ -90,6 +92,83 @@ async function assertPaidEventPaymentReady(
           : 'Organizer Stripe account onboarding is incomplete.';
     throwOrderError(readiness.code, message);
   }
+}
+
+export type LatestPaidOrderSummary = {
+  orderId: Id<'ticket_orders'>;
+  quantity: number;
+  completedAt: number;
+};
+
+/**
+ * Returns the caller's newest completed paid order on this event that still has
+ * at least one active (valid or used) ticket, or `null` if none exists.
+ *
+ * Scoped strictly to `owner` (`userId` or credential-verified `guestSessionId`)
+ * so unverified guest email entries never observe another session's purchases.
+ */
+export async function findLatestActivePaidOrder(
+  db: QueryCtx['db'] | MutationCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+): Promise<LatestPaidOrderSummary | null> {
+  const completed = await listOrdersForOwnerAndEvent(
+    db,
+    owner,
+    eventId,
+    'completed',
+    'desc',
+  );
+  const paidOrders = completed
+    .filter((order) => order.amountCents > 0)
+    .sort(
+      (a, b) =>
+        (b.completedAt ?? b._creationTime) - (a.completedAt ?? a._creationTime),
+    );
+
+  for (const order of paidOrders) {
+    const tickets = await db
+      .query('tickets')
+      .withIndex('by_order', (q) => q.eq('orderId', order._id))
+      .take(200);
+    if (tickets.some((ticket) => isActiveTicketStatus(ticket.status))) {
+      return {
+        orderId: order._id,
+        quantity: order.quantity,
+        completedAt: order.completedAt ?? order._creationTime,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Blocks a paid checkout open when the buyer already has a completed paid order
+ * on this event that the client did not explicitly acknowledge. Protects both
+ * stale retries after a confirmation hiccup and concurrent tabs from silently
+ * opening a second charge.
+ */
+async function assertAcknowledgedExistingPaidOrder(
+  db: MutationCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+  acknowledgedPaidOrderId: Id<'ticket_orders'> | undefined,
+): Promise<void> {
+  const latestPaid = await findLatestActivePaidOrder(db, owner, eventId);
+  if (!latestPaid || acknowledgedPaidOrderId === latestPaid.orderId) {
+    return;
+  }
+
+  throwPaymentAppError(
+    'EXISTING_PAID_ORDER',
+    'You already purchased tickets for this event. Refresh to view your tickets before buying more.',
+    {
+      orderId: latestPaid.orderId,
+      quantity: latestPaid.quantity,
+      completedAt: latestPaid.completedAt,
+    },
+  );
 }
 
 function getOwnerKey(identity: CallerIdentity): OrderOwnerKey {
@@ -445,6 +524,12 @@ export async function openPrimaryOrderState(
      * ticket. Omitted for paid checkout opens.
      */
     idempotencyKey?: string;
+    /**
+     * Latest active paid order the client already displayed to the buyer for
+     * this event. Paid opens fail with `EXISTING_PAID_ORDER` if a newer active
+     * paid order exists on the server.
+     */
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   assertPositiveInteger(args.quantity, 'Quantity');
@@ -469,6 +554,15 @@ export async function openPrimaryOrderState(
     'primary',
   );
   assertOrderTrustMetadata(trust);
+
+  if (args.amountCents > 0) {
+    await assertAcknowledgedExistingPaidOrder(
+      ctx.db,
+      owner,
+      args.eventId,
+      args.acknowledgedPaidOrderId,
+    );
+  }
 
   for (const order of existingOrders) {
     if (
@@ -617,6 +711,7 @@ export async function openResaleOrderState(
     tier: TicketTierId;
     amountCents: number;
     now?: number;
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   if (args.identity.type !== 'user') {
@@ -654,6 +749,13 @@ export async function openResaleOrderState(
     'resale',
   );
   assertOrderTrustMetadata(trust);
+
+  await assertAcknowledgedExistingPaidOrder(
+    ctx.db,
+    owner,
+    args.eventId,
+    args.acknowledgedPaidOrderId,
+  );
 
   // Idempotent resume: if the buyer re-enters checkout while already holding a
   // matching open resale order, return it before the availability gate. The

@@ -70,6 +70,9 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 ### Runtime Behavior
 
 - `orders.open` is rate-limited
+- `orders.open`, `orders.openForGuest`, and `orders.openResale` require `acknowledgedPaidOrderId` to match the caller's newest completed paid order with active tickets on the event; stale retries or concurrent tabs that do not acknowledge a newly completed order fail with `EXISTING_PAID_ORDER` instead of creating a second charge
+- `orders.startCheckout` throws `ORDER_PAYMENT_CONFIRMING` when a reused open order's bound Stripe Checkout Session is already `complete`, routing the sidebar into post-payment confirmation instead of a retry prompt
+- post-payment confirmation enters `checking` immediately, runs serialized `orders.syncCheckoutSession` backoff retries alongside a reactive `orders.getCheckoutStatus` subscription, and falls back to `unconfirmed` (with `CHECK PAYMENT STATUS`, never `TRY AGAIN`) if confirmation is still pending
 - same-owner equivalent open orders are reused
 - same-owner changed quantity/tier supersedes the previous open order atomically
 - `orders.startCheckout` uses a Stripe idempotency key derived from `orderId`

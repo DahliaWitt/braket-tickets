@@ -32,6 +32,10 @@ const PAYMENT_ERROR_MESSAGES = {
   RESALE_VETTED_ONLY:
     'Resale tickets for this event are for vetted community members only.',
   ORDER_NOT_OPEN: 'This reservation is no longer open',
+  EXISTING_PAID_ORDER:
+    'You already purchased tickets for this event. Refresh to view your tickets before buying more.',
+  ORDER_PAYMENT_CONFIRMING:
+    'Your payment is being confirmed. Refresh to check your tickets before paying again.',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
   LISTING_UNAVAILABLE: 'This resale listing is no longer available',
@@ -120,4 +124,67 @@ export function extractPaymentErrorMessage(
   }
 
   return message;
+}
+
+function extractConvexErrorRecord(
+  err: unknown,
+): Record<string, unknown> | null {
+  const candidate =
+    err instanceof ConvexError
+      ? err
+      : err instanceof Error && err.cause instanceof ConvexError
+        ? err.cause
+        : null;
+  if (!candidate) return null;
+  return asRecord(candidate.data);
+}
+
+export function isRateLimitedError(err: unknown): boolean {
+  const data = extractConvexErrorRecord(err);
+  if (!data) return false;
+  return data['kind'] === 'RateLimited' || data['code'] === 'RATE_LIMITED';
+}
+
+export function isCheckoutAuthError(err: unknown): boolean {
+  const data = extractConvexErrorRecord(err);
+  if (!data) return false;
+  return (
+    data['code'] === 'UNAUTHENTICATED' ||
+    data['code'] === 'FORBIDDEN' ||
+    data['code'] === 'RESERVATION_EXPIRED'
+  );
+}
+
+export function extractOrderPaymentConfirming(
+  err: unknown,
+): {orderId: string; stripeCheckoutSessionId: string} | null {
+  const data = extractConvexErrorRecord(err);
+  if (data?.['code'] !== 'ORDER_PAYMENT_CONFIRMING') return null;
+  const orderId = data['orderId'];
+  const stripeCheckoutSessionId = data['stripeCheckoutSessionId'];
+  if (
+    typeof orderId !== 'string' ||
+    typeof stripeCheckoutSessionId !== 'string'
+  ) {
+    return null;
+  }
+  return {orderId, stripeCheckoutSessionId};
+}
+
+export function extractExistingPaidOrder(
+  err: unknown,
+): {orderId: string; quantity: number; completedAt: number} | null {
+  const data = extractConvexErrorRecord(err);
+  if (data?.['code'] !== 'EXISTING_PAID_ORDER') return null;
+  const orderId = data['orderId'];
+  const quantity = data['quantity'];
+  const completedAt = data['completedAt'];
+  if (
+    typeof orderId !== 'string' ||
+    typeof quantity !== 'number' ||
+    typeof completedAt !== 'number'
+  ) {
+    return null;
+  }
+  return {orderId, quantity, completedAt};
 }
