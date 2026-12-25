@@ -347,6 +347,7 @@ export async function addMember(
   );
 }
 
+/** Removes a member, along with every other role they hold in the community. */
 export async function removeMember(
   ctx: MutationCtx,
   userId: Id<'users'>,
@@ -363,10 +364,9 @@ export async function removeMember(
   ) {
     return; // idempotent
   }
-  await authz.revokeRole(
+  await authz.revokeAllRoles(
     ctx,
     authzUserId(userId),
-    'member',
     organizerScope(organizerId),
     options?.actorId,
   );
