@@ -10,6 +10,7 @@ import {
   SANDBOX_EXPIRE_NON_OPEN_ERROR_FIXTURE,
   SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
   SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE,
 } from './_impl/sandbox_checkout_fixtures';
 
 /**
@@ -104,74 +105,92 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
 
     // Identical frozen params reuse the exact same Stripe idempotency key and
     // return the exact same Checkout Session without creating a duplicate.
-    const first = await createDirectChargeCheckoutSession(frozenArgs);
-    const second = await createDirectChargeCheckoutSession(frozenArgs);
-    expect(second.checkoutSessionId).toBe(first.checkoutSessionId);
-    expect(second.clientSecret).toBe(first.clientSecret);
-
-    // Retrieving the open session on the connected account returns an open
-    // session with a reusable client_secret regardless of requested theme.
-    const retrievedOpen = await stripe.checkout.sessions.retrieve(
-      first.checkoutSessionId,
-      {},
-      {stripeAccount: connectedAccountId},
-    );
-    expect(retrievedOpen.status).toBe(
-      SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.status,
-    );
-    expect(retrievedOpen.payment_status).toBe(
-      SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.payment_status,
-    );
-    expect(retrievedOpen.client_secret).toBe(first.clientSecret);
-    expect(retrievedOpen.ui_mode).toBe(
-      SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.ui_mode,
-    );
-
-    // Retrieving the connected-account session without {stripeAccount} fails
-    // with 404 resource_missing (proving why order.connectedAccountId matters).
-    let wrongAccountError: unknown;
+    let createdSessionId: string | null = null;
+    let sessionExpired = false;
     try {
-      await stripe.checkout.sessions.retrieve(first.checkoutSessionId);
-    } catch (err) {
-      wrongAccountError = err;
-    }
-    expect(wrongAccountError).toMatchObject({
-      type: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.type,
-      statusCode: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.statusCode,
-      code: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.code,
-    });
+      const first = await createDirectChargeCheckoutSession(frozenArgs);
+      createdSessionId = first.checkoutSessionId;
+      const second = await createDirectChargeCheckoutSession(frozenArgs);
+      expect(second.checkoutSessionId).toBe(first.checkoutSessionId);
+      expect(second.clientSecret).toBe(first.clientSecret);
 
-    // Expiring the open session transitions it to expired immediately.
-    const expired = await stripe.checkout.sessions.expire(
-      first.checkoutSessionId,
-      {},
-      {stripeAccount: connectedAccountId},
-    );
-    expect(expired.status).toBe(
-      SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.status,
-    );
-    expect(expired.payment_status).toBe(
-      SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.payment_status,
-    );
-    expect(expired.client_secret).toBe(
-      SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.client_secret,
-    );
-
-    // Expiring an already-expired session returns StripeInvalidRequestError 400.
-    let secondExpireError: unknown;
-    try {
-      await stripe.checkout.sessions.expire(
+      // Retrieving the open session on the connected account returns an open
+      // session with a reusable client_secret regardless of requested theme.
+      const retrievedOpen = await stripe.checkout.sessions.retrieve(
         first.checkoutSessionId,
         {},
         {stripeAccount: connectedAccountId},
       );
-    } catch (err) {
-      secondExpireError = err;
+      expect(retrievedOpen.status).toBe(
+        SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.status,
+      );
+      expect(retrievedOpen.payment_status).toBe(
+        SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.payment_status,
+      );
+      expect(retrievedOpen.client_secret).toBe(first.clientSecret);
+      expect(retrievedOpen.ui_mode).toBe(
+        SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.ui_mode,
+      );
+
+      // Retrieving the connected-account session without {stripeAccount} fails
+      // with 404 resource_missing (proving why order.connectedAccountId matters).
+      let wrongAccountError: unknown;
+      try {
+        await stripe.checkout.sessions.retrieve(first.checkoutSessionId);
+      } catch (err) {
+        wrongAccountError = err;
+      }
+      expect(wrongAccountError).toMatchObject({
+        type: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.type,
+        statusCode: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.statusCode,
+        code: SANDBOX_MISSING_SESSION_ERROR_FIXTURE.code,
+      });
+
+      // Expiring the open session transitions it to expired immediately.
+      const expired = await stripe.checkout.sessions.expire(
+        first.checkoutSessionId,
+        {},
+        {stripeAccount: connectedAccountId},
+      );
+      sessionExpired = true;
+      expect(expired.status).toBe(
+        SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.status,
+      );
+      expect(expired.payment_status).toBe(
+        SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.payment_status,
+      );
+      expect(expired.client_secret).toBe(
+        SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.client_secret,
+      );
+
+      // Expiring an already-expired session returns StripeInvalidRequestError 400.
+      let secondExpireError: unknown;
+      try {
+        await stripe.checkout.sessions.expire(
+          first.checkoutSessionId,
+          {},
+          {stripeAccount: connectedAccountId},
+        );
+      } catch (err) {
+        secondExpireError = err;
+      }
+      expect(secondExpireError).toMatchObject({
+        type: SANDBOX_EXPIRE_NON_OPEN_ERROR_FIXTURE.type,
+        statusCode: SANDBOX_EXPIRE_NON_OPEN_ERROR_FIXTURE.statusCode,
+      });
+    } finally {
+      if (createdSessionId && !sessionExpired) {
+        try {
+          await stripe.checkout.sessions.expire(
+            createdSessionId,
+            {},
+            {stripeAccount: connectedAccountId},
+          );
+        } catch {
+          // Best-effort cleanup so failed runs do not leave open sessions.
+        }
+      }
     }
-    expect(secondExpireError).toMatchObject({
-      type: SANDBOX_EXPIRE_NON_OPEN_ERROR_FIXTURE.type,
-      statusCode: SANDBOX_EXPIRE_NON_OPEN_ERROR_FIXTURE.statusCode,
-    });
   });
 
   it('deduplicates platform Checkout Session creation and expires cleanly', async () => {
@@ -192,15 +211,49 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
       },
     };
 
-    const first = await createPlatformCheckoutSession(frozenArgs);
-    const second = await createPlatformCheckoutSession(frozenArgs);
-    expect(second.checkoutSessionId).toBe(first.checkoutSessionId);
-    expect(second.clientSecret).toBe(first.clientSecret);
+    // An expires_at inside Stripe's 30-minute minimum is rejected with 400
+    // without creating a session (relied on by stale-request recovery).
+    let staleExpiryError: unknown;
+    try {
+      await createPlatformCheckoutSession({
+        ...frozenArgs,
+        orderId: `${uniqueOrderId}_stale`,
+        expiresAtMs: Date.now() + 20 * 60 * 1000,
+      });
+    } catch (err) {
+      staleExpiryError = err;
+    }
+    expect(staleExpiryError).toMatchObject({
+      type: SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE.type,
+      statusCode: SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE.statusCode,
+    });
+    expect(
+      staleExpiryError instanceof Error ? staleExpiryError.message : '',
+    ).toMatch(/expires_at.*30 minutes/i);
 
-    const expired = await stripe.checkout.sessions.expire(
-      first.checkoutSessionId,
-    );
-    expect(expired.status).toBe('expired');
-    expect(expired.payment_status).toBe('unpaid');
+    let createdSessionId: string | null = null;
+    let sessionExpired = false;
+    try {
+      const first = await createPlatformCheckoutSession(frozenArgs);
+      createdSessionId = first.checkoutSessionId;
+      const second = await createPlatformCheckoutSession(frozenArgs);
+      expect(second.checkoutSessionId).toBe(first.checkoutSessionId);
+      expect(second.clientSecret).toBe(first.clientSecret);
+
+      const expired = await stripe.checkout.sessions.expire(
+        first.checkoutSessionId,
+      );
+      sessionExpired = true;
+      expect(expired.status).toBe('expired');
+      expect(expired.payment_status).toBe('unpaid');
+    } finally {
+      if (createdSessionId && !sessionExpired) {
+        try {
+          await stripe.checkout.sessions.expire(createdSessionId);
+        } catch {
+          // Best-effort cleanup so failed runs do not leave open sessions.
+        }
+      }
+    }
   });
 });

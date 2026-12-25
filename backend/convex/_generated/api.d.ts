@@ -5683,6 +5683,7 @@ export declare const internal: {
           eventName: string;
           minExpiresAtMs: number;
           orderId: Id<"ticket_orders">;
+          replaceStaleExpiresAtMs?: number;
           ticketDescription: string;
         },
         | {

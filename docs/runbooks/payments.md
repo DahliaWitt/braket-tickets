@@ -71,7 +71,11 @@ When investigating a ticketing incident, check these in order:
 - released order + expired reason: healthy cleanup path
 - released order + payment_failed reason: healthy cleanup path after a non-card Stripe processing failure
 
-If checkout creation succeeds in Stripe but Convex rejects binding the session because the order is no longer open, `startCheckout` expires that unbound session on Stripe so it cannot be paid. Each order maps to at most one Stripe Checkout Session (`stripeCheckoutSessionState`: `creating | active | closed | settled | needs_review`): open bound sessions are reused regardless of theme, concurrent creates freeze request parameters transactionally in `beginCheckoutSessionCreation` so retries share one Stripe idempotency key, and losing bind races converge on the winning session while expiring the losing session. An expiry webhook (`checkout.session.expired`) marks `stripeCheckoutSessionState = closed` on the matching bound order even if the order was already released locally. Event deletion is blocked while any order on the event has an unresolved Stripe Checkout Session (`creating`, `active`, or `needs_review`).
+Each order can have one bound Stripe Checkout Session. `beginCheckoutSessionCreation` freezes the request parameters before creation. Retries use the same Stripe idempotency key and reuse the bound session even if the theme changes.
+
+If another session wins the race or the order closes before binding, the server withholds the unbound session's client secret and tries to expire it. If expiration fails, check that session in Stripe on the order's account before assuming it closed.
+
+An expiry webhook marks a matching session `closed` even on a released order. Event deletion waits for `creating`, `active` and `needs_review` sessions to resolve. A legacy order with a session ID and no session state can also block deletion for up to 72 hours after `expiresAt`.
 
 Checkout revalidates the guest token before returning a client secret for a reused Stripe session. The mocked checkout path applies the same check before returning its test secret.
 

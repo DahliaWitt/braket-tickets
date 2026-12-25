@@ -5,7 +5,10 @@ import {
   buildCancellationPatch,
   isPendingResaleListingStatus,
 } from '../../lib/resale_listing_transitions';
-import {isValidTicketStatus} from '../../lib/validators/ticketing';
+import {
+  isUnresolvedCheckoutSessionOrder,
+  isValidTicketStatus,
+} from '../../lib/validators/ticketing';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -134,7 +137,11 @@ export async function releaseOpenOrder(
 
   let nextSessionState = order.stripeCheckoutSessionState;
   if (order.stripeCheckoutSessionId) {
-    if (nextSessionState === undefined || nextSessionState === 'creating') {
+    if (
+      nextSessionState === 'creating' ||
+      (nextSessionState === undefined &&
+        isUnresolvedCheckoutSessionOrder(order, now))
+    ) {
       nextSessionState = 'active';
     }
   } else if (nextSessionState === 'creating') {
