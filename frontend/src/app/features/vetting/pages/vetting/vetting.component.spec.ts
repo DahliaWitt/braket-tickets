@@ -69,6 +69,20 @@ describe('VettingComponent', () => {
     return parsed as Record<string, unknown>;
   }
 
+  // A successful submit pauses on the confirmation before it navigates.
+  async function skipSuccessPause(
+    submit: () => Promise<unknown>,
+  ): Promise<void> {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+    try {
+      const submitted = submit();
+      await vi.runAllTimersAsync();
+      await submitted;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   function createPendingPromise<T>(): Promise<T> {
     return new Promise<T>((_resolve, _reject) => undefined);
   }
@@ -320,7 +334,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -880,7 +894,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -898,7 +912,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'false');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -911,7 +925,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'true');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -978,7 +992,7 @@ describe('VettingComponent', () => {
     });
 
     it('should submit application with correct data', async () => {
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -997,8 +1011,7 @@ describe('VettingComponent', () => {
     });
 
     it('should navigate to home after successful submission', async () => {
-      // Just call onSubmit and wait for it to complete (including the 1500ms delay)
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(router.navigate).toHaveBeenCalledWith(['/']);
@@ -1014,7 +1027,7 @@ describe('VettingComponent', () => {
         }),
       );
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
       fixture.destroy();
 
@@ -1036,8 +1049,10 @@ describe('VettingComponent', () => {
       // Check loading state synchronously after calling onSubmit
       expect(fixture.componentInstance.isSubmitting()).toBe(true);
 
-      resolvePromise!({});
-      await submitPromise;
+      await skipSuccessPause(() => {
+        resolvePromise({});
+        return submitPromise;
+      });
       await fixture.whenStable();
 
       expect(fixture.componentInstance.isSubmitting()).toBe(false);
