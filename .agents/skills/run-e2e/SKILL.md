@@ -144,7 +144,7 @@ The TypeScript harness (`scripts/lib/ConvexBackend.ts` + `scripts/e2e.ts`) handl
 2. Reserves free ports via OS ephemeral allocation: Convex backend, site proxy, and frontend
 3. Downloads and starts local Convex backend (with Docker fallback on Linux)
 4. Deploys schema with `npx convex deploy` (with retry)
-5. Sets env vars on backend (`IS_TEST=true`, auth keys, Stripe)
+5. Sets env vars on backend (`IS_TEST=true`, auth keys, `EMAIL_*`, `RESEND_*`)
 6. Generates `frontend/public/runtime-env.js` with ephemeral Convex URLs (runtime injection)
 7. Clears test data via `testing/utilities:clearAll`
 8. Spawns Playwright with correct env vars injected
