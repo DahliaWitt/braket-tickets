@@ -1,6 +1,6 @@
 import {convexTest} from '../setup.testing';
 import {describe, expect, it} from 'vitest';
-import {api, internal} from '../_generated/api';
+import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {
   MANAGEMENT_DATASET_LIMITS,
@@ -80,12 +80,10 @@ describe('per-surface management query oversized datasets', () => {
       });
     });
 
+    const asAdmin = t.withIdentity({subject: adminId});
     await expectOversizeError(
       () =>
-        t.query(internal.events.management.getManagementSummaryInternal, {
-          eventId,
-          requestUserId: adminId,
-        }),
+        asAdmin.query(api.events.management.getManagementSummary, {eventId}),
       MANAGEMENT_DATASET_LIMITS.tickets,
     );
   });
@@ -148,7 +146,8 @@ describe('per-surface management query oversized datasets', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementPurchases, {eventId}),
+      () =>
+        asAdmin.query(api.events.management.getManagementPurchases, {eventId}),
       orderLimit,
     );
   });
@@ -187,7 +186,7 @@ describe('per-surface management query oversized datasets', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementResale, {eventId}),
+      () => asAdmin.query(api.events.management.getManagementResale, {eventId}),
       MANAGEMENT_DATASET_LIMITS.resaleListings,
     );
   });
@@ -220,7 +219,7 @@ describe('per-surface management query oversized datasets', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     await expectOversizeError(
-      () => asAdmin.action(api.events.management.getManagementResale, {eventId}),
+      () => asAdmin.query(api.events.management.getManagementResale, {eventId}),
       MANAGEMENT_DATASET_LIMITS.resaleNotifications,
     );
   });

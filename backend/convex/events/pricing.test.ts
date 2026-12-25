@@ -74,6 +74,24 @@ async function seedCompletedOrder(
     trustSource: 'open_access',
   });
 
+  if (
+    orderStatus !== 'refunded' &&
+    args.refundedAmountCents !== undefined &&
+    args.refundedAmountCents > 0
+  ) {
+    const refundedAmountCents = args.refundedAmountCents;
+    await t.run(async (ctx) => {
+      await ctx.db.insert('order_financial_events', {
+        orderId,
+        eventId: args.eventId,
+        currency: 'USD',
+        kind: 'payment_refunded',
+        amountCents: refundedAmountCents,
+        occurredAt: Date.now(),
+      });
+    });
+  }
+
   const ticketStatuses =
     args.ticketStatuses ??
     Array.from({length: args.quantity}, () => 'valid' as const);
@@ -517,6 +535,15 @@ describe('getEventTierPricingStats', () => {
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
+    // A free fixed-price ticket must not trigger a scan of all 10,001 range tickets.
+    await seedCompletedOrder(t, {
+      eventId,
+      userId,
+      amountCents: 0,
+      quantity: 1,
+      tier: 'regular',
+    });
+
     const asAdmin = t.withIdentity({subject: adminId});
     const result = await asAdmin.query(
       api.events.pricing.getEventTierPricingStats,
@@ -704,6 +731,104 @@ describe('getEventTierPricingStats', () => {
           mode: [3000],
         },
       ]);
+    });
+
+    it('excludes cancelled zero-dollar range tickets so counts match management summary', async () => {
+      const t = convexTest();
+      const adminId = await setupAdmin(t);
+      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Free Range Buyer',
+        email: 'free-range@test.com',
+      })) as Id<'users'>;
+      const eventId = await createSlidingScaleEvent(t);
+
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 0,
+        quantity: 1,
+        tier: 'notaflof',
+        orderTier: 'notaflof',
+        ticketStatuses: ['refunded'],
+      });
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 1000,
+        quantity: 1,
+        tier: 'notaflof',
+        orderTier: 'notaflof',
+        ticketStatuses: ['valid'],
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const [pricingStats, summary] = await Promise.all([
+        asAdmin.query(api.events.pricing.getEventTierPricingStats, {eventId}),
+        asAdmin.query(api.events.management.getManagementSummary, {eventId}),
+      ]);
+
+      expect(pricingStats.tiers).toEqual([
+        {
+          tier: 'notaflof',
+          tierName: 'Community',
+          count: 1,
+          min: 1000,
+          max: 1000,
+          mean: 1000,
+          median: 1000,
+          mode: [1000],
+        },
+      ]);
+      expect(
+        summary.tierBreakdown.find((tier) => tier.tierId === 'notaflof'),
+      ).toMatchObject({ticketCount: 1, quantity: 1});
+      expect(summary.salesByDay).toMatchObject([{quantity: 1}]);
+      expect(summary.tierPricingStats).toMatchObject([
+        {tier: 'notaflof', count: 1, mean: 1000},
+      ]);
+    });
+
+    it('keeps surviving used tickets from an external full refund in both pricing views', async () => {
+      const t = convexTest();
+      const adminId = await setupAdmin(t);
+      const userId = (await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Checked-In Refund Buyer',
+        email: 'checked-in-refund@test.com',
+      })) as Id<'users'>;
+      const eventId = await createSlidingScaleEvent(t);
+
+      // External full refund preserves `used` tickets while setting financial
+      // recognizedQuantity to 0; standalone pricing must still reconcile rows.
+      await seedCompletedOrder(t, {
+        eventId,
+        userId,
+        amountCents: 2500,
+        quantity: 1,
+        tier: 'supporter',
+        orderTier: 'supporter',
+        refundedAmountCents: 2500,
+        ticketStatuses: ['used'],
+      });
+
+      const asAdmin = t.withIdentity({subject: adminId});
+      const [pricingStats, summary] = await Promise.all([
+        asAdmin.query(api.events.pricing.getEventTierPricingStats, {eventId}),
+        asAdmin.query(api.events.management.getManagementSummary, {eventId}),
+      ]);
+
+      expect(pricingStats.tiers).toEqual([
+        {
+          tier: 'supporter',
+          tierName: 'Supporter',
+          count: 1,
+          min: 2500,
+          max: 2500,
+          mean: 2500,
+          median: 2500,
+          mode: [2500],
+        },
+      ]);
+      expect(summary.tierPricingStats).toEqual(pricingStats.tiers);
     });
   });
 });

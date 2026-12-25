@@ -8,10 +8,7 @@ import {
 } from '@angular/core';
 import {CurrencyPipe} from '@angular/common';
 import type {ChartOptions} from '@/features/admin/pages/event-management/components/chart-options';
-import {
-  type EventManagementSummary,
-  type TierPricingStat,
-} from '@/features/admin/models/event-management.model';
+import {type EventManagementSummary} from '@/features/admin/models/event-management.model';
 import type {TicketSalesStatus} from '@/features/admin/services/admin-events.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -89,9 +86,6 @@ export class EventAnalyticsTabComponent {
 
   /** Alias so template can call data() without null-checking (parent only renders when non-null) */
   readonly data = computed(() => this.summary()!);
-
-  /** Tier pricing stats from the parent's pay-what-you-choose tier query */
-  readonly tierPricingStats = input<TierPricingStat[]>([]);
 
   /** Whether the settlement report is currently being generated */
   readonly isGeneratingSettlement = input<boolean>(false);

@@ -1,13 +1,7 @@
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {ActionCtx, MutationCtx, QueryCtx} from '../../_generated/server';
+import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {internal} from '../../_generated/api';
-import type {
-  AdminEventListItem,
-  EventEditDetail,
-  ManagementPurchases,
-  ManagementResaleData,
-  ManagementSummary,
-} from './types';
+import type {AdminEventListItem, EventEditDetail} from './types';
 import {requireUser} from '../../lib/auth_identity';
 import {applyClearableField} from '../../lib/patch';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
@@ -30,12 +24,7 @@ import {
   requireCreateEvent,
   requireReassignEventOrganizer,
 } from '../../lib/access';
-import {
-  throwInvalidState,
-  throwNotFound,
-  throwUnauthenticated,
-  throwUnauthorized,
-} from '../../lib/errors';
+import {throwInvalidState, throwNotFound} from '../../lib/errors';
 import {
   type CreateEventInput,
   type UpdateEventInput,
@@ -54,11 +43,6 @@ import {
 } from '../../lib/validators/ticketing';
 import {ensureTicketTierCounts} from '../../lib/orders/inventory_reconciliation';
 import {loadTicketTierStats} from '../../lib/events/ticket_tier_stats';
-import {
-  buildManagementPurchases,
-  buildManagementResale,
-  buildManagementSummary,
-} from './management';
 
 type EventCleanupDb = MutationCtx['db'];
 const EVENT_CLEANUP_BATCH_SIZE = 200;
@@ -283,33 +267,6 @@ async function runEventRemovalCleanupBatch(
   return hasMoreOpenOrders || hasMoreReleasedOrders || hasMoreImportedEntries;
 }
 
-async function runGatedManagementAction<T>(
-  ctx: ActionCtx,
-  eventId: Id<'events'>,
-  runInternal: (userId: Id<'users'>) => Promise<T>,
-): Promise<T> {
-  const userId = await ctx.runQuery(
-    internal.lib.auth_helpers.getAuthUserIdInternal,
-    {},
-  );
-  if (!userId) throwUnauthenticated();
-
-  const canManage = await ctx.runQuery(internal.lib.access._isEventAdmin, {
-    userId,
-    eventId,
-  });
-  if (!canManage) throwUnauthorized();
-
-  await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {
-    adminId: userId,
-    action: 'event.management.view',
-    eventId,
-    source: 'admin-ui',
-  });
-
-  return await runInternal(userId);
-}
-
 export async function adminList(
   ctx: QueryCtx,
   args: {organizerId?: Id<'organizers'>},
@@ -356,63 +313,6 @@ async function loadEditableEventDetail(
     organizer,
     ticketTierStats,
   });
-}
-
-export async function getManagementSummaryInternal(
-  ctx: QueryCtx,
-  args: {eventId: Id<'events'>; requestUserId: Id<'users'>},
-): Promise<ManagementSummary> {
-  return await buildManagementSummary(ctx, args);
-}
-
-export async function getManagementSummary(
-  ctx: ActionCtx,
-  args: {eventId: Id<'events'>},
-): Promise<ManagementSummary> {
-  return await runGatedManagementAction(ctx, args.eventId, (userId) =>
-    ctx.runQuery(internal.events.management.getManagementSummaryInternal, {
-      eventId: args.eventId,
-      requestUserId: userId,
-    }),
-  );
-}
-
-export async function getManagementPurchasesInternal(
-  ctx: QueryCtx,
-  args: {eventId: Id<'events'>; requestUserId: Id<'users'>},
-): Promise<ManagementPurchases> {
-  return await buildManagementPurchases(ctx, args);
-}
-
-export async function getManagementPurchases(
-  ctx: ActionCtx,
-  args: {eventId: Id<'events'>},
-): Promise<ManagementPurchases> {
-  return await runGatedManagementAction(ctx, args.eventId, (userId) =>
-    ctx.runQuery(internal.events.management.getManagementPurchasesInternal, {
-      eventId: args.eventId,
-      requestUserId: userId,
-    }),
-  );
-}
-
-export async function getManagementResaleInternal(
-  ctx: QueryCtx,
-  args: {eventId: Id<'events'>; requestUserId: Id<'users'>},
-): Promise<ManagementResaleData> {
-  return await buildManagementResale(ctx, args);
-}
-
-export async function getManagementResale(
-  ctx: ActionCtx,
-  args: {eventId: Id<'events'>},
-): Promise<ManagementResaleData> {
-  return await runGatedManagementAction(ctx, args.eventId, (userId) =>
-    ctx.runQuery(internal.events.management.getManagementResaleInternal, {
-      eventId: args.eventId,
-      requestUserId: userId,
-    }),
-  );
 }
 
 export async function create(

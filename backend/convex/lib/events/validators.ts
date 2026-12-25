@@ -214,6 +214,19 @@ const importedSummaryObject = v.object({
   ),
 });
 
+export const tierPricingStatsValidator = v.array(
+  v.object({
+    tier: ticketTierIdValidator,
+    tierName: v.string(),
+    count: v.number(),
+    min: v.number(),
+    max: v.number(),
+    mean: v.number(),
+    median: v.number(),
+    mode: v.array(v.number()),
+  }),
+);
+
 export const managementSummaryValidator = v.object({
   event: canonicalEventDocValidator,
   soldCount: v.number(),
@@ -222,6 +235,7 @@ export const managementSummaryValidator = v.object({
   isSoldOut: v.boolean(),
   totalTickets: v.number(),
   tierBreakdown: v.array(tierBreakdownObject),
+  tierPricingStats: tierPricingStatsValidator,
   revenue: revenueObject,
   salesByDay: v.array(
     v.object({
