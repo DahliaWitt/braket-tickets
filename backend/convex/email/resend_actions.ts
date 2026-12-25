@@ -65,18 +65,7 @@ export const send = internalAction({
     }
 
     if (isEmailPreviewMode()) {
-      await deliverPreviewEmail(ctx, {
-        to: args.to,
-        subject: args.subject,
-        html: args.html,
-        ...(args.text ? {text: args.text} : {}),
-        ...(args.headers ? {headers: args.headers} : {}),
-        ...(args.attachments ? {attachments: args.attachments} : {}),
-        ...(args.replyTo ? {replyTo: args.replyTo} : {}),
-        source: args.source,
-        sourceId: args.sourceId,
-        recipient: args.recipient,
-      });
+      await deliverPreviewEmail(ctx, args);
       return null;
     }
 

@@ -59,9 +59,8 @@ export function mapEmailChangeError(error: unknown): string {
   }
 
   // Fallback: change-email also fails via `APIError.fromStatus(status,
-  // {message})` (e.g. "Email is the same", "Verification email isn't enabled")
-  // and via app-level mail-delivery errors — none of which carry a stable
-  // machine code. Match the (unstable) message text for these.
+  // {message})` (e.g. "Email is the same", "Verification email isn't enabled"),
+  // which carries no stable machine code. Match the (unstable) message text.
   const message = getAppErrorMessage(error) ?? String(error);
   const normalized = message.toLowerCase();
 
@@ -77,15 +76,6 @@ export function mapEmailChangeError(error: unknown): string {
   }
 
   if (normalized.includes('disabled')) {
-    return 'Email change is currently unavailable';
-  }
-
-  if (
-    normalized.includes('smtp') ||
-    normalized.includes('resend') ||
-    normalized.includes('delivery is required') ||
-    normalized.includes('email delivery is not configured')
-  ) {
     return 'Email change is currently unavailable';
   }
 
