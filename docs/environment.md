@@ -185,7 +185,7 @@ delivery. Production-like Convex deployments use Resend mode; a missing
 - **`EMAIL_FROM`**: Sender address displayed to recipients (for example `tickets@braket.gay`).
 - **`EMAIL_REPLY_TO`**: Optional platform reply-to address (for example `contact@braket.gay`). Emails sent in a community's voice reply to that community's contact email instead, falling back to this address when the community has none or its address fails the Reply-To check. See [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox).
 - **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, **`SMTP_PASS`**: Ethereal preview credentials in local/staging only (not synced to production).
-- **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to fallback if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set (dev/staging only).
+- **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to runtime fallbacks if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set (not synced to production; production uses `EMAIL_*`).
 
 Example production settings with placeholder values only:
 

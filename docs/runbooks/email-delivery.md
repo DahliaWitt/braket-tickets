@@ -73,14 +73,26 @@ use the `@convex-dev/resend` component queue directly). Both actions share the
 [`backend/convex/lib/validators/email_delivery.ts`](../../backend/convex/lib/validators/email_delivery.ts),
 which rejects unknown fields at runtime.
 
-When troubleshooting, distinguish two failure shapes in the Convex logs:
+When troubleshooting, distinguish three failure shapes in the Convex logs:
 
-- **Handler failures** (SMTP/Resend errors) record a row in
-  `emailDeliveryFailures` before rethrowing — check that table first.
+- **Handler failures** (`email/resend_actions:send`, `email/smtp:sendPreview`)
+  record a row in `emailDeliveryFailures` before rethrowing — check that table
+  first.
+- **Resend component queue failures** (queued attachment-less sends via
+  `resend.sendEmail`): an enqueue failure throws before `emailDeliveries` is
+  recorded and does not write to `emailDeliveryFailures`; check Convex logs for
+  the originating mutation and inspect the `resend` component's `emails` table
+  in Convex Dashboard (terminal provider bounces/failures after acceptance are
+  bridged into `emailDeliveryFailures` via `/resend-webhook`).
 - **Argument validation failures** (`Validator error: Unexpected field ...`)
   fail before the handler runs, so nothing is recorded in
   `emailDeliveryFailures`. These indicate a contract drift between the wrapper
   and the provider validators and are a code bug, not an ops issue.
+
+Removed production env vars (delete from Doppler `prd`, GitHub `production`
+environment secrets, and prod Convex with `pnpm convex env remove <KEY> --prod`
+after rollout): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`,
+`SMTP_REPLY_TO`.
 
 If a legitimate email was blocked by the dedup guard:
 

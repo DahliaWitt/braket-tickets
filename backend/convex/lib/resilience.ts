@@ -27,9 +27,9 @@ export const stripePool = new Workpool(components.stripePool, {
 
 /**
  * Retry with exponential backoff for synchronous action calls.
- * Use for Stripe SDK calls that must return a value.
+ * Use for external API calls (Stripe, Resend, preview SMTP) that must return a value.
  *
- * Does NOT retry on client errors (4xx / ConvexError with structured data).
+ * Does NOT retry on client errors (4xx except 429 / ConvexError with structured data).
  */
 export async function withRetry<T>(
   fn: () => Promise<T>,
