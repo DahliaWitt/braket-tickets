@@ -998,6 +998,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 **Failure modes**
 
 - Empty digest: skipped (no email sent if there are no pending applications for that admin's communities).
+- The digest goes to admins who still manage the community.
 - Time-zone confusion: hour is UTC. The settings UI clarifies.
 
 **Code anchors**

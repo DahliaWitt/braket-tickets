@@ -4,6 +4,7 @@ import {paginationOptsValidator} from 'convex/server';
 import {internal} from '../_generated/api';
 import {guardEmailDedup, hasEmailDedup} from '../lib/email_dedup';
 import {vettingDigestTemplate} from '../email/templates';
+import {canManageCommunity} from '../lib/access';
 import {enqueueEmailDelivery} from '../lib/email_delivery_wrapper';
 
 const DIGEST_BATCH_SIZE = 100;
@@ -49,7 +50,13 @@ export const sendDailyDigests = internalMutation({
         },
       );
 
-    const prefs = result.page;
+    // The digest goes to admins who still manage the community.
+    const canManage = await Promise.all(
+      result.page.map((pref) =>
+        canManageCommunity(ctx, pref.userId, pref.organizerId),
+      ),
+    );
+    const prefs = result.page.filter((_, index) => canManage[index]);
 
     // Process all preferences in parallel
     await Promise.all(
