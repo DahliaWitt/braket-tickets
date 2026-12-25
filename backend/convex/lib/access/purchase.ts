@@ -1,4 +1,5 @@
 import type {Doc, Id} from '../../_generated/dataModel';
+import type {QueryCtx} from '../../_generated/server';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {
   hasVettedOnlyTier,
@@ -6,16 +7,55 @@ import {
 } from '@shared/domain/ticket-tier';
 import type {CallerIdentity} from '../caller_identity';
 import {
+  AUTHZ_RELATION_QUERY_CAP,
+  authz,
   authzUserId,
+  listDirectTrustedOrganizers,
+  listDirectTrustingOrganizers,
   listOneHopSharedAccessOrganizers,
   organizerScope,
 } from '../authz';
+import {assertTrustLinkLimit} from '../trust_links';
 import {throwUnauthorized} from '../errors';
 import {
   resolveEventTicketTiers,
   type EventTicketTierSource,
 } from '../events/ticket_tiers';
-import {type AccessCtx, canWithFallback} from './permissions';
+import {
+  type AccessCtx,
+  canWithFallback,
+  getUserPermissionSnapshot,
+  memoizeOnQueryCtx,
+} from './permissions';
+
+/**
+ * Maximum direct organizer memberships for which query-time shared purchase
+ * resolution builds an inverted trust map (`O(1 + K)` component RPCs across
+ * the entire query instead of `O(1 + C)` when dashboard batches span 30+
+ * communities). Above this threshold we use forward trust lookup (`O(1)` per
+ * checked organizer, 0 `authz.can` hops).
+ */
+export const INVERTED_TRUST_MAX_DIRECT_ORGS = 5;
+
+type InvertedTrustIndex =
+  | {
+      readonly truncated: false;
+      readonly sharedViaByTrustingOrgId: ReadonlyMap<
+        Id<'organizers'>,
+        Id<'organizers'>
+      >;
+    }
+  | {readonly truncated: true};
+
+const purchaseAccessCache = new WeakMap<
+  QueryCtx,
+  Map<string, Promise<PurchaseAccess>>
+>();
+
+const invertedTrustIndexCache = new WeakMap<
+  QueryCtx,
+  Map<string, Promise<InvertedTrustIndex>>
+>();
 
 export type PurchaseAccess =
   | {allowed: true; source: 'open_access'}
@@ -78,21 +118,127 @@ export async function canPurchaseEventForUser(
   return resolvePurchaseAccessForUser(ctx, userId, event.organizerId);
 }
 
-/**
- * Resolve purchase access for an authenticated user against an organizer.
- *
- * This is the core trust-ladder resolution shared by `canPurchaseEvent` after
- * open-access and guest checks, and by trust-link read models.
- */
-export async function resolvePurchaseAccessForUser(
+function normalizeSortedOrganizerIds(
+  ctx: AccessCtx,
+  rawIds: Iterable<string>,
+): Id<'organizers'>[] {
+  return [
+    ...new Set(
+      [...rawIds]
+        .map((id) => ctx.db.normalizeId('organizers', id))
+        .filter((id): id is Id<'organizers'> => id !== null),
+    ),
+  ].sort();
+}
+
+async function listLiveOrganizerIds(
+  ctx: AccessCtx,
+  rawIds: Iterable<string>,
+): Promise<Id<'organizers'>[]> {
+  const ids = normalizeSortedOrganizerIds(ctx, rawIds);
+  if (ids.length === 0) return [];
+  const docs = await Promise.all(ids.map((id) => ctx.db.get('organizers', id)));
+  return ids.filter((_id, index) => docs[index] !== null);
+}
+
+function loadInvertedTrustIndex(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  directOrgIds: ReadonlySet<Id<'organizers'>>,
+): Promise<InvertedTrustIndex> {
+  return memoizeOnQueryCtx(
+    invertedTrustIndexCache,
+    ctx,
+    authzUserId(userId),
+    async () => {
+      const liveDirectOrgIds = await listLiveOrganizerIds(ctx, directOrgIds);
+      if (liveDirectOrgIds.length === 0) {
+        return {truncated: false, sharedViaByTrustingOrgId: new Map()};
+      }
+
+      const incomingPerOrg = await Promise.all(
+        liveDirectOrgIds.map((trustedOrgId) =>
+          listDirectTrustingOrganizers(ctx, trustedOrgId),
+        ),
+      );
+
+      const sharedViaByTrustingOrgId = new Map<
+        Id<'organizers'>,
+        Id<'organizers'>
+      >();
+      for (const [index, trustedOrgId] of liveDirectOrgIds.entries()) {
+        const relations = incomingPerOrg[index]!;
+        if (relations.length >= AUTHZ_RELATION_QUERY_CAP) {
+          return {truncated: true};
+        }
+        for (const relation of relations) {
+          const trustingOrgId = ctx.db.normalizeId(
+            'organizers',
+            relation.subjectId,
+          );
+          if (
+            trustingOrgId !== null &&
+            !sharedViaByTrustingOrgId.has(trustingOrgId)
+          ) {
+            sharedViaByTrustingOrgId.set(trustingOrgId, trustedOrgId);
+          }
+        }
+      }
+
+      return {truncated: false, sharedViaByTrustingOrgId};
+    },
+  );
+}
+
+async function resolveSharedPurchaseAccessFromSnapshot(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  organizerId: Id<'organizers'>,
+  directPurchaseOrgIds: ReadonlySet<Id<'organizers'>>,
+): Promise<PurchaseAccess> {
+  // `MAX_TRUST_LINKS` is enforced on write; `assertTrustLinkLimit` runs on the
+  // forward and mutation paths below.
+  if (directPurchaseOrgIds.size <= INVERTED_TRUST_MAX_DIRECT_ORGS) {
+    const inverted = await loadInvertedTrustIndex(
+      ctx,
+      userId,
+      directPurchaseOrgIds,
+    );
+    if (!inverted.truncated) {
+      const viaOrganizerId = inverted.sharedViaByTrustingOrgId.get(organizerId);
+      return viaOrganizerId !== undefined
+        ? {allowed: true, source: 'shared', viaOrganizerId}
+        : {allowed: false};
+    }
+  }
+
+  // Forward fallback for K > INVERTED_TRUST_MAX_DIRECT_ORGS or cap truncation.
+  const relations = await listDirectTrustedOrganizers(ctx, organizerId);
+  const trustedOrgIds = normalizeSortedOrganizerIds(
+    ctx,
+    relations.map((r) => r.objectId),
+  );
+  assertTrustLinkLimit(trustedOrgIds.length);
+
+  const liveMatches = await listLiveOrganizerIds(
+    ctx,
+    trustedOrgIds.filter((id) => directPurchaseOrgIds.has(id)),
+  );
+  return liveMatches[0]
+    ? {allowed: true, source: 'shared', viaOrganizerId: liveMatches[0]}
+    : {allowed: false};
+}
+
+async function computePurchaseAccessFallback(
   ctx: AccessCtx,
   userId: Id<'users'>,
   organizerId: Id<'organizers'>,
 ): Promise<PurchaseAccess> {
+  const uid = authzUserId(userId);
   if (
     await canWithFallback(
       ctx,
-      authzUserId(userId),
+      uid,
       'event:purchase',
       organizerScope(organizerId),
     )
@@ -100,24 +246,86 @@ export async function resolvePurchaseAccessForUser(
     return {allowed: true, source: 'direct'};
   }
 
-  const trustedOrganizers = await listOneHopSharedAccessOrganizers(
-    ctx,
-    organizerId,
-  );
+  // The direct `canWithFallback` check above already proved `userId` is not a
+  // platform admin (no writes occur in between), so check scoped membership
+  // directly here to avoid repeating `platform:admin` on every trusted org.
+  // Sort by `_id` ascending so attribution matches the query-time snapshot path.
+  const trustedOrganizers = (
+    await listOneHopSharedAccessOrganizers(ctx, organizerId)
+  ).sort((a, b) => (a._id < b._id ? -1 : a._id > b._id ? 1 : 0));
   for (const trustedOrg of trustedOrganizers) {
     if (
-      await canWithFallback(
+      await authz.can(
         ctx,
-        authzUserId(userId),
+        uid,
         'event:purchase',
         organizerScope(trustedOrg._id),
       )
     ) {
-      return {allowed: true, source: 'shared', viaOrganizerId: trustedOrg._id};
+      return {
+        allowed: true,
+        source: 'shared',
+        viaOrganizerId: trustedOrg._id,
+      };
     }
   }
 
   return {allowed: false};
+}
+
+/**
+ * Resolve purchase access for an authenticated user against an organizer.
+ *
+ * This is the core trust-ladder resolution shared by `canPurchaseEvent` after
+ * open-access and guest checks, and by trust-link read models.
+ *
+ * On read-only `QueryCtx`, resolves against the per-query single-hop
+ * `UserPermissionSnapshot` (`O(1)` for root admins, direct members, and
+ * unvetted users; `O(1 + K)` via inverted trust lookup for vetted non-direct
+ * checks when `K <= INVERTED_TRUST_MAX_DIRECT_ORGS`, with automatic forward
+ * and cap fallbacks). On `MutationCtx`, always bypasses caches so mid-mutation
+ * membership and trust-link writes take effect immediately.
+ */
+export function resolvePurchaseAccessForUser(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  organizerId: Id<'organizers'>,
+): Promise<PurchaseAccess> {
+  return memoizeOnQueryCtx(
+    purchaseAccessCache,
+    ctx,
+    `${userId}:${organizerId}`,
+    async () => {
+      const snapshot = await getUserPermissionSnapshot(
+        ctx,
+        authzUserId(userId),
+      );
+      if (snapshot === null) {
+        return computePurchaseAccessFallback(ctx, userId, organizerId);
+      }
+
+      if (snapshot.isPlatformAdmin) {
+        return {allowed: true, source: 'direct'};
+      }
+
+      const directPurchaseOrgIds =
+        snapshot.listAllowedOrganizerIds('event:purchase');
+      if (directPurchaseOrgIds.has(organizerId)) {
+        return {allowed: true, source: 'direct'};
+      }
+
+      if (directPurchaseOrgIds.size === 0) {
+        return {allowed: false};
+      }
+
+      return resolveSharedPurchaseAccessFromSnapshot(
+        ctx,
+        userId,
+        organizerId,
+        directPurchaseOrgIds,
+      );
+    },
+  );
 }
 
 /**

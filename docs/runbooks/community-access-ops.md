@@ -120,7 +120,7 @@ Trust links control shared vetting between organizers. The current backend rules
 - community admins can create and remove outgoing trust links for organizers they administer
 - incoming-link visibility is scoped to admins of the queried organizer
 
-The one-hop limit is a product decision for this phase, not a `convex-authz` limitation. Per-user organizer access is resolved centrally in `backend/convex/lib/authz.ts` with the library traversal query plus a fixed traversal depth.
+The one-hop limit is a product decision for this phase, not a `convex-authz` limitation. `resolvePurchaseAccessForUser` in `backend/convex/lib/access/purchase.ts` resolves per-user organizer access: it checks direct access first, then one trust hop.
 
 Use this checklist:
 
