@@ -7,7 +7,9 @@ description: Use for Braket Tickets schema migrations and backfills, including f
 
 These rules override upstream `convex-migrate` and `convex-migrate-rehearse` for this repository.
 
-Convex validates every existing document against the schema on deploy, so a narrowing change ships in three steps: **widen**, **migrate**, and **narrow**. Widen and the migration code ship in one PR. Narrow ships in a later PR, after the migration finishes on every deployment. An additive optional field needs none of this; follow the seed-helper rule in `backend/convex/testing/AGENTS.md` and stop.
+Convex validates existing documents on deploy. For a narrowing change, widen the schema and ship the migration in one PR. Narrow it in a later PR after the migration finishes on each affected deployment.
+
+Adding an optional field alone skips this rollout. Still update every full-document return validator for the table and any seed helpers that use the field. See `backend/convex/AGENTS.md` and `backend/convex/testing/AGENTS.md`.
 
 ## 1. Widen
 
@@ -33,7 +35,7 @@ Writing `migrateOne`:
 - To drop several fields at once, use `ctx.db.replace` with a whitelist of fields.
 - Return `{}` for rows that need nothing, so a rerun is a no-op.
 
-Run against dev from the repo root. `dryRun: true` runs one batch and then throws, so nothing commits:
+For a `migrations.define` backfill, run against dev from the repo root. `dryRun: true` runs one batch and then throws, so nothing commits:
 
 ```bash
 DOPPLER_CONFIG=stg pnpm exec tsx scripts/with-env.ts pnpm convex run migrations:<name> '{"dryRun":true}'
@@ -41,13 +43,13 @@ DOPPLER_CONFIG=stg pnpm exec tsx scripts/with-env.ts pnpm convex run migrations:
 DOPPLER_CONFIG=stg pnpm exec tsx scripts/with-env.ts pnpm convex run --component migrations lib:getStatus
 ```
 
-A human runs prod. Add a row for the migration to the backfill table in `docs/runbooks/convex-backend.md` (Run a safe schema migration), and file a Linear ticket for the prod run.
-
-Done when `lib:getStatus` reports the migration finished on every deployment that holds real data.
+A human runs the production backfill. Add it to the backfill table in `docs/runbooks/convex-backend.md` and file a Linear ticket for the production run.
 
 ## 3. Narrow
 
-Only after step 2 finishes on dev and prod:
+For a dev-only mutation, verify that no legacy rows remain on dev. For a production backfill, wait for `lib:getStatus` to report completion on both dev and production.
+
+After verification:
 
 - Remove the old field from the schema, or make the new field required.
 - Remove the fallback reads added in step 1.
