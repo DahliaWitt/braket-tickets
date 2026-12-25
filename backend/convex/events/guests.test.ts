@@ -1334,9 +1334,6 @@ describe('guest ticket send lock', () => {
       source: 'ticket',
       sourceId: guestId,
       recipient: 'lock-guest@example.com',
-      critical: true,
-      manual: false,
-      fallback: false,
       provider: 'resend',
     });
 
@@ -1363,9 +1360,6 @@ describe('guest ticket send lock', () => {
       source: 'ticket',
       sourceId: guestId,
       recipient: 'lock-guest@example.com',
-      critical: true,
-      manual: false,
-      fallback: false,
       provider: 'resend',
     });
 

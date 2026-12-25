@@ -9,10 +9,8 @@ import type {EmailDeliverySource} from '../validators/email_delivery';
 import {resolveReplyTo} from './reply_to';
 
 /**
- * SMTP transport shared by the provider actions in email/smtp.ts and the
- * Resend fallback path in email/resend_actions.ts. Both run in the Node
- * runtime, so they call these helpers directly instead of hopping through
- * ctx.runAction (cross-action calls are only for crossing runtimes).
+ * Ethereal preview SMTP transport used by email/smtp.ts (and preview-mode calls
+ * into email/resend_actions.ts) on non-production deployments.
  *
  * Node-runtime only: this module imports nodemailer and must not be imported
  * from default-runtime Convex modules.
@@ -39,20 +37,14 @@ export type SmtpDeliveryMetadata = {
   source: EmailDeliverySource;
   sourceId: string;
   recipient: string;
-  critical?: boolean;
 };
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function sendViaSmtp(
-  args: SmtpEmailPayload,
-  logLabel: string,
-): Promise<void> {
-  const defaultHost =
-    logLabel === 'preview' ? 'smtp.ethereal.email' : 'smtp.gmail.com';
-  const SMTP_HOST = process.env['SMTP_HOST'] || defaultHost;
+async function sendViaPreviewSmtp(args: SmtpEmailPayload): Promise<void> {
+  const SMTP_HOST = process.env['SMTP_HOST'] || 'smtp.ethereal.email';
   const SMTP_PORT = process.env['SMTP_PORT'] || '587';
   const SMTP_USER = process.env['SMTP_USER'];
   const SMTP_PASS = process.env['SMTP_PASS'];
@@ -61,7 +53,7 @@ async function sendViaSmtp(
 
   if (!SMTP_USER || !SMTP_PASS) {
     throw new Error(
-      `${logLabel} email delivery is not configured (missing SMTP_USER/SMTP_PASS)`,
+      'preview email delivery is not configured (missing SMTP_USER/SMTP_PASS)',
     );
   }
 
@@ -99,7 +91,7 @@ async function sendViaSmtp(
         initialBackoffMs: 2000,
         base: 2,
         onRetry: (attempt, error) => {
-          logger.warn('smtp', `${logLabel} email delivery retry`, {
+          logger.warn('smtp', 'preview email delivery retry', {
             attempt,
             to: args.to,
             error,
@@ -107,13 +99,13 @@ async function sendViaSmtp(
         },
       },
     );
-    logger.info('smtp', `Email sent via ${logLabel} SMTP`, {
+    logger.info('smtp', 'Email sent via preview SMTP', {
       to: args.to,
       host: SMTP_HOST,
     });
   } catch (error) {
-    logger.error('smtp', `Failed to send ${logLabel} email`, error);
-    throw new Error(`Failed to send ${logLabel} email`, {cause: error});
+    logger.error('smtp', 'Failed to send preview email', error);
+    throw new Error('Failed to send preview email', {cause: error});
   }
 }
 
@@ -127,7 +119,7 @@ export async function deliverPreviewEmail(
   args: SmtpEmailPayload & SmtpDeliveryMetadata,
 ): Promise<void> {
   try {
-    await sendViaSmtp(args, 'preview');
+    await sendViaPreviewSmtp(args);
   } catch (error) {
     await ctx.runMutation(internal.email.email_delivery.recordFailure, {
       source: args.source,
@@ -142,19 +134,6 @@ export async function deliverPreviewEmail(
     source: args.source,
     sourceId: args.sourceId,
     recipient: args.recipient,
-    critical: args.critical === true,
-    manual: Boolean(args.attachments?.length),
-    fallback: false,
     provider: 'smtp',
   });
-}
-
-/**
- * Delivers via the Gmail fallback SMTP transport. Throws on failure; the
- * caller (resend_actions.send) owns failure recording for this path.
- */
-export async function deliverFallbackEmail(
-  args: SmtpEmailPayload,
-): Promise<void> {
-  await sendViaSmtp(args, 'fallback');
 }

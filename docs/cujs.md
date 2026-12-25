@@ -1213,7 +1213,6 @@ Email is the primary channel out to people who hold tickets, applied for vetting
 
 1. The email provider posts an event to `/resend-webhook`.
 2. For terminal failures (`email.bounced`, `email.failed`, `email.complained`), the platform writes a failure record linked to the original delivery and recipient.
-3. For repeated transient failures from the provider as a whole, an internal circuit breaker opens to back off sends platform-wide.
 
 **Failure modes**
 

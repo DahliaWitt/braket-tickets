@@ -239,7 +239,7 @@ export const getMyTicketPdf = action({
  *    a. Generate a QR code.
  *    b. Generate a PDF using the shared template.
  * 5. Construct an email with all PDF tickets attached.
- * 6. Send through Resend manual delivery with SMTP fallback when allowed.
+ * 6. Send through Resend manual delivery (required for PDF/CID attachments).
  *
  * @param orderId - The ID of the successful order.
  */
@@ -376,7 +376,6 @@ export const sendTicketsAction = internalAction({
         source: 'ticket',
         sourceId: args.orderId as string,
         recipient: buyerEmail,
-        critical: true,
       },
     );
 

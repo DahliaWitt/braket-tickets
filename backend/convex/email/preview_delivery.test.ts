@@ -1,5 +1,4 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {internal} from '../_generated/api';
 import type {ActionCtx} from '../_generated/server';
 import {
   convexTest,
@@ -81,8 +80,6 @@ const emailChangeMetadata = {
   source: 'auth' as const,
   sourceId: 'dispatch',
   recipient: 'current-owner@example.com',
-  critical: true,
-  requireDelivery: true,
 };
 
 function actionDeliveryCtx(t: ReturnType<typeof convexTest>) {
@@ -132,7 +129,6 @@ describe('Preview email delivery contract', () => {
         sourceId: 'dispatch',
         recipient: emailChangePayload.to,
         provider: 'smtp',
-        critical: true,
       });
 
       const failures = await t.run(async (ctx) =>
@@ -180,7 +176,6 @@ describe('Preview email delivery contract', () => {
         source: 'auth',
         recipient: 'current-owner@example.com',
         provider: 'smtp',
-        critical: true,
       });
     } finally {
       vi.useRealTimers();
@@ -239,7 +234,7 @@ describe('Preview email delivery contract', () => {
         ctx.db.query('emailDeliveries').collect(),
       );
       expect(deliveries).toHaveLength(1);
-      expect(deliveries[0]).toMatchObject({provider: 'smtp', critical: true});
+      expect(deliveries[0]).toMatchObject({provider: 'smtp'});
     } finally {
       restoreEnv(ENV_KEYS, env);
     }
@@ -329,40 +324,13 @@ describe('Preview email delivery contract', () => {
         }),
       ).rejects.toThrow(/internalOnlyFlag/);
 
-      // The production-shaped payload (requireDelivery folded into critical)
-      // still captures cleanly.
+      // The production-shaped payload still captures cleanly.
       await t.run(async (ctx) => {
         await enqueueEmailDelivery(ctx, emailChangePayload, {
           ...emailChangeMetadata,
         });
       });
       expect(sendMailMock).not.toHaveBeenCalled();
-    } finally {
-      restoreEnv(ENV_KEYS, env);
-    }
-  });
-
-  it('strips transitional internal-only dispatch flags when forwarding to preview SMTP', async () => {
-    const env = snapshotEnv(ENV_KEYS);
-    usePreviewModeEnv();
-    try {
-      const t = convexTest();
-      const {requireDelivery: _requireDelivery, ...providerMetadata} =
-        emailChangeMetadata;
-
-      // resend_actions.send keeps transitional tolerance for one release so
-      // jobs scheduled by the pre-contract wrapper survive the deploy window.
-      // The value is accepted but ignored; in preview mode the job routes to
-      // sendPreview with clean args and still delivers.
-      sendMailMock.mockResolvedValue({messageId: 'ethereal-message-id'});
-      await expect(
-        t.action(internal.email.resend_actions.send, {
-          ...emailChangePayload,
-          ...providerMetadata,
-          requireDelivery: true,
-        } as never),
-      ).resolves.toBeNull();
-      expect(sendMailMock).toHaveBeenCalledTimes(1);
     } finally {
       restoreEnv(ENV_KEYS, env);
     }
