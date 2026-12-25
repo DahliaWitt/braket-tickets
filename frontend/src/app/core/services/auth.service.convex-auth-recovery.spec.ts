@@ -267,7 +267,8 @@ describe('AuthService Convex auth recovery', () => {
     expect(service.sessionUserId()).toBe('user-2');
     expect(service.user()).toBeNull();
 
-    service.clearLocalAuthState({broadcast: false});
+    authClient.getSession.mockResolvedValue({data: null, error: null});
+    await service.refreshSessionFromServer({syncUser: false});
     await settle();
     expect(currentUserSubscription()).toBeUndefined();
   });

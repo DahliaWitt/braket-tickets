@@ -5,6 +5,7 @@ import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {LEGACY_SESSION_RECONCILE_WINDOW_MS} from '../lib/validators/ticketing';
 import {logger} from '../lib/logger';
 import {
   completePrimaryOrderState,
@@ -1676,6 +1677,56 @@ describe('orders', () => {
     expect(releasedOrder?.releaseReason).toBe('payment_failed');
   });
 
+  it('rejects a checkout session that arrives after the hold was released', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.beginCheckoutSessionCreation, {
+      orderId,
+      checkoutTheme: 'light',
+      eventName: 'Test Event',
+      ticketDescription: 'Regular ticket',
+      minExpiresAtMs: Date.now() + 3_600_000,
+    });
+    await t.mutation(internal.orders.core.expire, {orderId, force: true});
+
+    await expect(
+      t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_late',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('released');
+    expect(order?.stripeCheckoutSessionId).toBeUndefined();
+  });
+
+  it('preserves the 72h legacy session cutoff when releasing an old bound order during event removal', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Event Admin',
+      email: 'legacy-delete-admin@example.com',
+      isRootAdmin: true,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch('ticket_orders', orderId, {
+        stripeCheckoutSessionId: 'cs_legacy_old',
+        expiresAt: Date.now() - LEGACY_SESSION_RECONCILE_WINDOW_MS - 60_000,
+      });
+    });
+
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.remove, {id: eventId});
+
+    const deletedEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(deletedEvent).toBeNull();
+  });
+
   it('allows different guest emails to open independent holds', async () => {
     const t = convexTest();
     const sharedClientKey = 'shared-browser-client';
@@ -2911,6 +2962,29 @@ describe('orders', () => {
     expect(tickets.some((ticket) => 'paymentId' in ticket)).toBe(false);
   });
 
+  it('rejects settlement for another session before issuing tickets', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_bound',
+    });
+
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_other',
+        stripePaymentIntentId: 'pi_other',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('open');
+    expect(order?.stripeCheckoutSessionId).toBe('cs_bound');
+    expect(order?.stripePaymentIntentId).toBeUndefined();
+  });
+
   it('completion preserves the checkout session id for webhook-first buyer sync', async () => {
     const t = convexTest();
     const userId = await createUser(
@@ -2940,6 +3014,13 @@ describe('orders', () => {
       stripeChargeId: 'ch_webhook_first',
       note: 'webhook_first_regression',
     });
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: order.orderId,
+        stripeCheckoutSessionId: 'cs_webhook_first',
+        stripePaymentIntentId: 'pi_conflicting',
+      }),
+    ).rejects.toThrow();
 
     const completedOrder = await t.run(async (ctx) =>
       ctx.db.get('ticket_orders', order.orderId),
@@ -3189,9 +3270,9 @@ describe('orders', () => {
     );
   });
 
-  it('getManagementSummary public action surfaces canonical inventory shape and writes an audit log', async () => {
-    // Exercises the public action wrapper end-to-end so the auth gate +
-    // audit-log path can't silently regress the canonical
+  it('getManagementSummary public query surfaces canonical inventory shape', async () => {
+    // Exercises the public reactive query end-to-end so the auth gate
+    // cannot silently regress the canonical
     // sold/held/remaining/isSoldOut/totalTickets contract.
     const t = convexTest();
     const adminId = await createRootAdmin(
@@ -3236,7 +3317,7 @@ describe('orders', () => {
       note: 'action_sold',
     });
 
-    const data = await asAdmin.action(
+    const data = await asAdmin.query(
       api.events.management.getManagementSummary,
       {
         eventId,
@@ -3248,19 +3329,6 @@ describe('orders', () => {
     expect(data.remainingCount).toBe(0);
     expect(data.isSoldOut).toBe(true);
     expect(data.totalTickets).toBe(10);
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', adminId))
-        .collect(),
-    );
-    expect(
-      auditLogs.some(
-        (log) =>
-          log.action === 'event.management.view' && log.eventId === eventId,
-      ),
-    ).toBe(true);
   });
 
   it('applies external refunds incrementally instead of revoking every ticket at once', async () => {

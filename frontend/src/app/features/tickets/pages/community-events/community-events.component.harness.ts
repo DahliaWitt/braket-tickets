@@ -32,8 +32,11 @@ export class CommunityEventsComponentHarness extends ComponentHarness {
     return !!el;
   }
 
-  async isNotFoundVisible(): Promise<boolean> {
-    return this.isErrorStateVisible();
+  async getErrorTitle(): Promise<string> {
+    const el = await this.locatorFor(
+      '[data-testid="community-events-error"] h1',
+    )();
+    return (await el.text()).trim();
   }
 
   async isEmptyStateVisible(): Promise<boolean> {

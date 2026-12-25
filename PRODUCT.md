@@ -35,7 +35,7 @@ One voice with a volume knob. Write like a friend in the scene who is warm, a li
 | Emails and notifications                | uwu, soft, playful, lowercase energy      | existing templates in `backend/convex/email/templates.ts`                                   |
 | UI copy (buttons, labels, empty states) | Warm and concise, a light wink            | "no events yet. go make some noise" instead of "No events found."                           |
 | Safety and inclusion statements         | Direct, unflinching, no corporate hedging | "Transphobia... will not be tolerated and will result in immediate ejection"                |
-| Error messages                          | Helpful and human                         | "something went wrong on our end. try again?" instead of "An unexpected error occurred"     |
+| Error messages                          | Plain: what happened, what to do next     | "couldn't load events. refresh to try again" instead of "something went wrong on our end"   |
 | Admin and settings UI                   | Clear, friendly, practical                | Warm without getting poetic                                                                 |
 
 **Key patterns:**

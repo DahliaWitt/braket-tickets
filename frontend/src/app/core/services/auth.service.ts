@@ -992,7 +992,7 @@ export class AuthService implements ConvexAuthProvider {
       }
       return token;
     } catch (err) {
-      if (!isLatest()) return await replacement();
+      if (!isLatest()) return replacement();
       this.pendingAccessToken = null;
       this.cachedAccessToken = null;
       const authError =

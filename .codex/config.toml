@@ -6,10 +6,6 @@ args = ["-y", "convex@latest", "mcp", "start"]
 command = "npx"
 args = ["-y", "@angular/cli", "mcp"]
 
-[mcp_servers.better-auth]
-command = "npx"
-args = ["-y", "@better-auth/mcp"]
-
 [mcp_servers.better-auth-docs]
 url = "https://mcp.better-auth.com/mcp"
 
