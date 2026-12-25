@@ -640,9 +640,6 @@ export class EventDetailsComponent {
     this.sidebarFocus.captureCurrentTrigger();
     this.isPaymentSidebarOpen.set(true);
     this.paymentStatus.set('idle');
-    this.checkoutStore.acknowledgePaidOrder(
-      this.liveLatestPaidOrder()?.orderId ?? null,
-    );
 
     if (updateUrl) {
       void this.router.navigate([], {
@@ -715,7 +712,7 @@ export class EventDetailsComponent {
       const tier = committed.tier.id;
       const amount = committed.unitAmount * committed.quantity;
       const acknowledgedPaidOrderId =
-        this.checkoutStore.acknowledgedPaidOrderId() ?? undefined;
+        this.checkoutStore.latestPaidOrder()?.orderId ?? undefined;
 
       if (!this.auth.user()) {
         // The server sells resale only to signed-in buyers (and only shows
@@ -785,7 +782,7 @@ export class EventDetailsComponent {
 
       const existingPaid = extractExistingPaidOrder(error);
       if (existingPaid) {
-        this.checkoutStore.recordExistingPaidOrder({
+        this.checkoutStore.recordExistingPaidOrder(creation, {
           orderId: existingPaid.orderId as Id<'ticket_orders'>,
           quantity: existingPaid.quantity,
           completedAt: existingPaid.completedAt,

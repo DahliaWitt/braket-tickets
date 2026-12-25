@@ -11,7 +11,6 @@ import {
 import {AuthService} from '@/core/services/auth.service';
 import {type EventDetail} from '@/core/models/event.types';
 import {type LatestPaidOrder} from '@/features/tickets/services/payment.service';
-import {type Id} from '@convex/_generated/dataModel';
 import {
   getTicketTierAmountError,
   getTicketTierMaxCents,
@@ -155,7 +154,6 @@ export class CheckoutStore {
   private readonly priorPaidOrderOverride = signal<LatestPaidOrder | null>(
     null,
   );
-  readonly acknowledgedPaidOrderId = signal<Id<'ticket_orders'> | null>(null);
   readonly latestPaidOrder = computed<LatestPaidOrder | null>(() => {
     const live = this.sources()?.latestPaidOrder?.() ?? null;
     const override = this.priorPaidOrderOverride();
@@ -674,7 +672,6 @@ export class CheckoutStore {
   setGuestSession(email: string, sessionToken: string): void {
     if (this.holdOwnerGuestToken() !== sessionToken) {
       this.priorPaidOrderOverride.set(null);
-      this.acknowledgedPaidOrderId.set(null);
     }
     this.guestEmail.set(email);
     this.guestSessionToken.set(sessionToken);
@@ -705,13 +702,22 @@ export class CheckoutStore {
     this.guestTermsAccepted.set(accepted);
   }
 
-  acknowledgePaidOrder(orderId: Id<'ticket_orders'> | null): void {
-    this.acknowledgedPaidOrderId.set(orderId);
+  private isCurrentCreation(creation: SessionCreation): boolean {
+    return (
+      creation.eventId === (this.event()?._id ?? null) &&
+      this.inFlightCreations().has(creation.id) &&
+      creation.id === this.lastCreationId &&
+      creation.guestSessionToken ===
+        (this.auth.user() ? null : this.guestSessionToken())
+    );
   }
 
-  recordExistingPaidOrder(order: LatestPaidOrder): void {
+  recordExistingPaidOrder(
+    creation: SessionCreation,
+    order: LatestPaidOrder,
+  ): void {
+    if (!this.isCurrentCreation(creation)) return;
     this.priorPaidOrderOverride.set(order);
-    this.acknowledgedPaidOrderId.set(order.orderId);
   }
 
   resetPaymentForm(): void {
@@ -730,7 +736,6 @@ export class CheckoutStore {
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
     this.priorPaidOrderOverride.set(null);
-    this.acknowledgedPaidOrderId.set(null);
     this.activeOrderId.set(null);
     this.activeCheckoutSessionId.set(null);
     this.activeConnectedAccountId.set(null);
@@ -746,7 +751,6 @@ export class CheckoutStore {
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
     this.priorPaidOrderOverride.set(null);
-    this.acknowledgedPaidOrderId.set(null);
     this.guestEmail.set(null);
     this.guestSessionToken.set(null);
     this.activeOrderId.set(null);
@@ -767,7 +771,6 @@ export class CheckoutStore {
     this.paymentStatus.set('idle');
     this.paymentErrorMessage.set(null);
     this.priorPaidOrderOverride.set(null);
-    this.acknowledgedPaidOrderId.set(null);
     this.guestEmail.set(null);
     this.guestSessionToken.set(null);
     this.activeOrderId.set(null);
@@ -889,11 +892,7 @@ export class CheckoutStore {
       connectedAccountId: string | null;
     },
   ): boolean {
-    if (
-      creation.eventId !== (this.event()?._id ?? null) ||
-      !this.inFlightCreations().has(creation.id) ||
-      creation.id !== this.lastCreationId
-    ) {
+    if (!this.isCurrentCreation(creation)) {
       return false;
     }
     this.activeOrderId.set(result.orderId);
@@ -912,11 +911,7 @@ export class CheckoutStore {
     creation: SessionCreation,
     details: {orderId: string; stripeCheckoutSessionId: string},
   ): boolean {
-    if (
-      creation.eventId !== (this.event()?._id ?? null) ||
-      !this.inFlightCreations().has(creation.id) ||
-      creation.id !== this.lastCreationId
-    ) {
+    if (!this.isCurrentCreation(creation)) {
       return false;
     }
     this.activeOrderId.set(details.orderId);

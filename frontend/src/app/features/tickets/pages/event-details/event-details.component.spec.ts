@@ -2320,9 +2320,8 @@ describe('EventDetailsComponent', () => {
         component.activeCheckoutSessionId.set('cs_123');
 
         const confirmation = component.onStripePaymentConfirmed();
-        fixture.detectChanges();
-        await Promise.resolve();
-        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
 
         expect(component.paymentStatus()).toBe('checking');
         expect(emitCheckoutStatus).not.toBeNull();
@@ -2337,7 +2336,8 @@ describe('EventDetailsComponent', () => {
           expiresAt: Date.now() + 60_000,
           completedAt: Date.now(),
         });
-        fixture.detectChanges();
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
 
         await vi.runAllTimersAsync();
         await confirmation;
@@ -2375,7 +2375,7 @@ describe('EventDetailsComponent', () => {
         const firstAttempt = component.onStripePaymentConfirmed();
         await vi.runAllTimersAsync();
         await firstAttempt;
-        fixture.detectChanges();
+        await fixture.whenStable();
 
         expect(
           mockPaymentService.syncCheckoutSession.mock.calls.length,
@@ -2403,7 +2403,7 @@ describe('EventDetailsComponent', () => {
 
         releasedSync.resolve({state: 'released'});
         await vi.runAllTimersAsync();
-        fixture.detectChanges();
+        await fixture.whenStable();
 
         expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
           'cs_123',
@@ -2421,7 +2421,7 @@ describe('EventDetailsComponent', () => {
 
         await checkout.clickCheckPaymentStatus();
         await vi.runAllTimersAsync();
-        fixture.detectChanges();
+        await fixture.whenStable();
 
         expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
           'cs_123',
