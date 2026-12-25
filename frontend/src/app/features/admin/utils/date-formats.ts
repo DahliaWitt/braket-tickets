@@ -20,6 +20,8 @@
  * - `members-table` (ADMIN_DATE)
  * - `attendee-roster-table` (ADMIN_DATE)
  * - `marketing-announcement-card` (ADMIN_DATETIME)
+ * - `announcement-sent-text`, on that card and in the publish dialog
+ *   (ADMIN_DATETIME)
  * - `community-admin` magic-link tables, desktop + mobile (ADMIN_DATE)
  * - `event-management-purchases-panel` (ADMIN_DATETIME)
  * - `event-management-resale-tab` (ADMIN_DATETIME)
