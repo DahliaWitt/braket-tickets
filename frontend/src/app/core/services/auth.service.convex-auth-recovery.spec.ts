@@ -237,7 +237,7 @@ describe('AuthService Convex auth recovery', () => {
     );
   });
 
-  it('drops the previous account when the next account cannot authenticate', async () => {
+  it('keeps the profile query open across an account switch and closes it on sign-out', async () => {
     const service = TestBed.inject(AuthService);
     await settle();
     client.requireLastAuthRegistration().setAuthenticated(true);
@@ -271,6 +271,15 @@ describe('AuthService Convex auth recovery', () => {
     await service.refreshSessionFromServer({syncUser: false});
     await settle();
     expect(currentUserSubscription()).toBeUndefined();
+
+    // Signing back in waits for a newly accepted token.
+    authClient.getSession.mockResolvedValue({data: session, error: null});
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    expect(currentUserSubscription()).toBeUndefined();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
+    expect(currentUserSubscription()).toBeDefined();
   });
 
   it('re-registers Convex auth after a failed token fetch while the session is valid', async () => {

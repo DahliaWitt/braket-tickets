@@ -233,10 +233,11 @@ export class AuthService implements ConvexAuthProvider {
    * Returns `null` when not authenticated, user data when logged in.
    * Auto-updates via Convex subscription when user data changes.
    * Waits for the first token Convex accepts, so a cold load does not run it
-   * without an identity.
+   * without an identity. Read the gate on every run: it is lazy, and an
+   * `isAuthenticated() &&` in front would hide sign-out from it.
    */
   private readonly userQuery = injectQuery(api.users.profile['current'], () =>
-    this.isAuthenticated() && this.convexAuthConfirmed() ? {} : skipToken,
+    this.convexAuthConfirmed() ? {} : skipToken,
   );
 
   readonly user = computed(() => {
