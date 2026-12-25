@@ -14,9 +14,8 @@ import {throwAppError} from './errors';
 export const MANAGEMENT_DATASET_LIMITS = {
   /**
    * `tickets` drives per-tier counts, check-in rates, and per-order summaries
-   * on the management dashboard. 10k covers large single-event festivals
-   * without forcing the query over the ~16k-doc read ceiling that trips the
-   * transaction budget once user / order / tier joins are folded in.
+   * on the management dashboard. Orders, users and ledger entries also
+   * count toward the transaction's document and byte limits.
    */
   tickets: 10_000,
   /**
@@ -32,6 +31,9 @@ export const MANAGEMENT_DATASET_LIMITS = {
    * ticket cap cannot silently trip an order-cap mismatch.
    */
   orders: 10_000,
+  // Standalone pricing shares this budget across orders, ledger rows and
+  // any reconciliation tickets. Leave headroom for auth and overflow checks.
+  pricingOrders: 30_000,
   /**
    * `orderFinancialEvents` records each purchase / refund / chargeback /
    * adjustment per order. Capped at 2× `orders` because a single order can
@@ -65,6 +67,7 @@ function formatManagementDatasetLabel(dataset: ManagementDatasetKey): string {
       return 'tickets';
     case 'guests':
       return 'guests';
+    case 'pricingOrders':
     case 'orders':
       return 'orders';
     case 'orderFinancialEvents':
@@ -86,11 +89,16 @@ function formatManagementDatasetLabel(dataset: ManagementDatasetKey): string {
 export async function loadManagementDatasetWithinLimit<T>({
   dataset,
   load,
+  remainingRows,
 }: {
   dataset: ManagementDatasetKey;
+  remainingRows?: number;
   load: (limit: number) => Promise<T[]>;
 }): Promise<T[]> {
-  const limit = MANAGEMENT_DATASET_LIMITS[dataset];
+  const limit = Math.min(
+    MANAGEMENT_DATASET_LIMITS[dataset],
+    remainingRows ?? Infinity,
+  );
   const rows = await load(limit + 1);
 
   if (rows.length > limit) {

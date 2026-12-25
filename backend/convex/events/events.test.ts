@@ -102,12 +102,10 @@ describe('Event management data', () => {
       date: '2026-11-01T00:00:00.000Z',
     });
 
-    const initial = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const asAdmin = t.withIdentity({subject: adminId});
+    const initial = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(initial.heldCount).toBe(0);
     expect(initial.remainingCount).toBe(5);
@@ -118,12 +116,9 @@ describe('Event management data', () => {
       await ctx.db.patch('event_inventory', inventoryId, {heldCount: 2});
     });
 
-    const partial = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const partial = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(partial.heldCount).toBe(2);
     expect(partial.remainingCount).toBe(3);
@@ -137,12 +132,9 @@ describe('Event management data', () => {
       });
     });
 
-    const full = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const full = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(full.soldCount).toBe(3);
     expect(full.heldCount).toBe(2);

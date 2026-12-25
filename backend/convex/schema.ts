@@ -489,7 +489,7 @@ const schemaTables = {
     .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
     // Used by getRecentCheckIns and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
-    .index('by_event_checkedInAt', ['eventId', 'checkedInAt'])
+    .index('by_event_status_checkedInAt', ['eventId', 'status', 'checkedInAt'])
     .index('by_event_and_roster_sort', ['eventId', 'rosterSortKey'])
     .index('by_event_and_roster_active_and_sort', [
       'eventId',

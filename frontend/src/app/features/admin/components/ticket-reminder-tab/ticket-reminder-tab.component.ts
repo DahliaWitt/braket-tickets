@@ -65,8 +65,6 @@ export class TicketReminderTabComponent {
 
   readonly eventId = input.required<string>();
   readonly communityId = input.required<string>();
-  // Retained for the parent template binding; the live injectQuery subscription below no longer needs a reload token. Removal is deferred — see follow-up note.
-  readonly reloadToken = input<number>(0);
   readonly eventTitle = input<string>('');
   readonly dataChanged = output();
 

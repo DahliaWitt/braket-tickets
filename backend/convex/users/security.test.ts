@@ -96,23 +96,6 @@ describe('Users Security', () => {
     });
 
     const admin = t.withIdentity({subject: adminId});
-    const listedUsers = await admin.query(api.users.profile.list, {
-      organizerId: visibleOrganizerId,
-    });
-    const listedTarget = listedUsers.find((user) => user._id === targetId);
-    expect(listedTarget).toBeDefined();
-    expect(listedTarget).not.toHaveProperty('defaultCommunityAdminOrganizerId');
-
-    const searchResults = await admin.query(api.users.profile.search, {
-      organizerId: visibleOrganizerId,
-      query: 'directory-target-default',
-    });
-    const searchedTarget = searchResults.find((user) => user._id === targetId);
-    expect(searchedTarget).toBeDefined();
-    expect(searchedTarget).not.toHaveProperty(
-      'defaultCommunityAdminOrganizerId',
-    );
-
     const applicationRows = await admin.query(
       api.users.profile.listWithApplications,
       {

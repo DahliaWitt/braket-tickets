@@ -328,13 +328,13 @@
       </div>
     </z-card>
   }
-  @if (tierPricingStats().length > 0) {
+  @if (data().tierPricingStats.length > 0) {
     <div class="space-y-3 lg:col-span-2">
       <p class="mono-label text-xs text-muted-foreground">
         Pricing distribution by tier
       </p>
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        @for (tier of tierPricingStats(); track tier.tier) {
+        @for (tier of data().tierPricingStats; track tier.tier) {
           <z-card
             class="border-border bg-card/80"
             data-testid="tier-pricing-card"

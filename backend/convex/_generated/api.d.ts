@@ -1429,7 +1429,7 @@ export declare const api: {
         }
       >;
       getManagementPurchases: FunctionReference<
-        "action",
+        "query",
         "public",
         { eventId: Id<"events"> },
         {
@@ -1494,7 +1494,7 @@ export declare const api: {
         }
       >;
       getManagementResale: FunctionReference<
-        "action",
+        "query",
         "public",
         { eventId: Id<"events"> },
         {
@@ -1575,7 +1575,7 @@ export declare const api: {
         }
       >;
       getManagementSummary: FunctionReference<
-        "action",
+        "query",
         "public",
         { eventId: Id<"events"> },
         {
@@ -1653,6 +1653,16 @@ export declare const api: {
             quantity: number;
             ticketCount: number;
             tierId: string;
+          }>;
+          tierPricingStats: Array<{
+            count: number;
+            max: number;
+            mean: number;
+            median: number;
+            min: number;
+            mode: Array<number>;
+            tier: string;
+            tierName: string;
           }>;
           totalTickets: number;
         }
@@ -3937,25 +3947,6 @@ export declare const api: {
           updated?: string;
         }>
       >;
-      list: FunctionReference<
-        "query",
-        "public",
-        { organizerId?: Id<"organizers"> },
-        Array<{
-          _creationTime: number;
-          _id: Id<"users">;
-          authEmailVerified?: boolean;
-          betterAuthUserId?: string;
-          email?: string;
-          emailVerificationTime?: number;
-          globalMarketingOptOut?: boolean;
-          image?: string;
-          name?: string;
-          pendingEmail?: string;
-          socialSignupCompletionRequired?: boolean;
-          termsAcceptedAt?: number;
-        }>
-      >;
       listWithApplications: FunctionReference<
         "query",
         "public",
@@ -4018,25 +4009,6 @@ export declare const api: {
         "public",
         { organizerId: Id<"organizers">; userId: Id<"users"> },
         null
-      >;
-      search: FunctionReference<
-        "query",
-        "public",
-        { organizerId?: Id<"organizers">; query: string },
-        Array<{
-          _creationTime: number;
-          _id: Id<"users">;
-          authEmailVerified?: boolean;
-          betterAuthUserId?: string;
-          email?: string;
-          emailVerificationTime?: number;
-          globalMarketingOptOut?: boolean;
-          image?: string;
-          name?: string;
-          pendingEmail?: string;
-          socialSignupCompletionRequired?: boolean;
-          termsAcceptedAt?: number;
-        }>
       >;
       setDefaultCommunityAdminOrganizer: FunctionReference<
         "mutation",
@@ -4821,235 +4793,6 @@ export declare const internal: {
           visibility: "private" | "public_viewable" | "public";
         }
       >;
-      getManagementPurchasesInternal: FunctionReference<
-        "query",
-        "internal",
-        { eventId: Id<"events">; requestUserId: Id<"users"> },
-        {
-          event: {
-            _creationTime: number;
-            _id: Id<"events">;
-            checkedInCount?: number;
-            date: string;
-            description?: string;
-            endDate?: string;
-            inventoryId?: Id<"event_inventory">;
-            lastCheckInAt?: number | null;
-            location?: string;
-            maxTicketsPerUser?: number;
-            organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
-            status: "draft" | "published" | "cancelled";
-            ticketSalesStatus?: "active" | "paused" | "ended";
-            ticketTiers: Array<{
-              description?: string;
-              details?: string;
-              id: string;
-              limit?: number;
-              name: string;
-              pricing:
-                | { kind: "fixed"; priceCents: number }
-                | {
-                    defaultCents?: number;
-                    kind: "range";
-                    maxCents?: number;
-                    minCents: number;
-                  };
-              salesStopped?: boolean;
-              visibility?: "public_viewable";
-            }>;
-            title: string;
-            totalTickets: number;
-            visibility: "private" | "public_viewable" | "public";
-          };
-          purchases: Array<{
-            amount: number;
-            createdAt: number;
-            id: Id<"ticket_orders">;
-            quantity: number;
-            refundedAmountCents?: number;
-            status: "completed" | "refunded";
-            tickets: Array<{
-              id: Id<"tickets">;
-              status: "valid" | "used" | "refunded" | "expired";
-              tier: string;
-              tierName: string;
-            }>;
-            tier: string;
-            tierName: string;
-            userEmail?: string;
-            userId?: Id<"users">;
-            userName: string;
-          }>;
-        }
-      >;
-      getManagementResaleInternal: FunctionReference<
-        "query",
-        "internal",
-        { eventId: Id<"events">; requestUserId: Id<"users"> },
-        {
-          event: {
-            _creationTime: number;
-            _id: Id<"events">;
-            checkedInCount?: number;
-            date: string;
-            description?: string;
-            endDate?: string;
-            inventoryId?: Id<"event_inventory">;
-            lastCheckInAt?: number | null;
-            location?: string;
-            maxTicketsPerUser?: number;
-            organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
-            status: "draft" | "published" | "cancelled";
-            ticketSalesStatus?: "active" | "paused" | "ended";
-            ticketTiers: Array<{
-              description?: string;
-              details?: string;
-              id: string;
-              limit?: number;
-              name: string;
-              pricing:
-                | { kind: "fixed"; priceCents: number }
-                | {
-                    defaultCents?: number;
-                    kind: "range";
-                    maxCents?: number;
-                    minCents: number;
-                  };
-              salesStopped?: boolean;
-              visibility?: "public_viewable";
-            }>;
-            title: string;
-            totalTickets: number;
-            visibility: "private" | "public_viewable" | "public";
-          };
-          resaleListings: Array<{
-            _creationTime: number;
-            _id: Id<"resale_listings">;
-            buyerId?: Id<"users">;
-            buyerName?: string;
-            cancelledAt?: number;
-            completedAt?: number;
-            eventId: Id<"events">;
-            lostProcessingFeeCents?: number;
-            pendingOrderId?: Id<"ticket_orders">;
-            resaleFeeCents?: number;
-            sellerEmail?: string;
-            sellerId: Id<"users">;
-            sellerName: string;
-            sellerRefundAmountCents?: number;
-            sellerRefundAttempts?: number;
-            sellerRefundCompletedAt?: number;
-            sellerRefundFailedAt?: number | null;
-            sellerRefundLastError?: string | null;
-            sellerRefundNextRetryAt?: number | null;
-            sellerRefundState?: "pending" | "retrying" | "completed" | "failed";
-            status: "listed" | "pending" | "completed" | "cancelled";
-            ticketId: Id<"tickets">;
-          }>;
-          resaleMetrics: {
-            activeListings: number;
-            cancelledListings: number;
-            completedResales: number;
-            notificationSubscribers: number;
-            pendingListings: number;
-            totalListings: number;
-            totalLostProcessingFeesCents: number;
-            totalRefundedToSellersCents: number;
-            totalResaleFeesCents: number;
-          };
-        }
-      >;
-      getManagementSummaryInternal: FunctionReference<
-        "query",
-        "internal",
-        { eventId: Id<"events">; requestUserId: Id<"users"> },
-        {
-          checkInStats: {
-            buckets: Array<{ count: number; time: number }>;
-            checkInRate: number;
-            checkedIn: number;
-          };
-          event: {
-            _creationTime: number;
-            _id: Id<"events">;
-            checkedInCount?: number;
-            date: string;
-            description?: string;
-            endDate?: string;
-            inventoryId?: Id<"event_inventory">;
-            lastCheckInAt?: number | null;
-            location?: string;
-            maxTicketsPerUser?: number;
-            organizerId: Id<"organizers">;
-            paidOutAt?: number;
-            poster?: string;
-            resaleEnabled?: boolean;
-            resaleFeePct?: number;
-            status: "draft" | "published" | "cancelled";
-            ticketSalesStatus?: "active" | "paused" | "ended";
-            ticketTiers: Array<{
-              description?: string;
-              details?: string;
-              id: string;
-              limit?: number;
-              name: string;
-              pricing:
-                | { kind: "fixed"; priceCents: number }
-                | {
-                    defaultCents?: number;
-                    kind: "range";
-                    maxCents?: number;
-                    minCents: number;
-                  };
-              salesStopped?: boolean;
-              visibility?: "public_viewable";
-            }>;
-            title: string;
-            totalTickets: number;
-            visibility: "private" | "public_viewable" | "public";
-          };
-          heldCount: number;
-          imported: {
-            bySource: Array<{
-              checkedIn: number;
-              sourceLabel: string;
-              total: number;
-            }>;
-            checkedIn: number;
-            total: number;
-          };
-          isSoldOut: boolean;
-          remainingCount: number;
-          revenue: {
-            grossCents: number;
-            lostProcessingFeeCents: number;
-            netCents: number;
-            platformFeeCents: number;
-            processingFeeCents: number;
-            refundedCents: number;
-          };
-          salesByDay: Array<{ date: string; quantity: number }>;
-          soldCount: number;
-          tierBreakdown: Array<{
-            grossCents: number;
-            limit?: number;
-            name: string;
-            netCents: number;
-            quantity: number;
-            ticketCount: number;
-            tierId: string;
-          }>;
-          totalTickets: number;
-        }
-      >;
     };
     public: {
       getPublicEventPreviewInternal: FunctionReference<
@@ -5483,6 +5226,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillEventCheckedInCount: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillEventTicketTiers: FunctionReference<
       "mutation",
       "internal",
@@ -5568,6 +5325,20 @@ export declare const internal: {
       any
     >;
     clearLegacyUserEmailChangeTokens: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    runPostDeployMigrations: FunctionReference<
       "mutation",
       "internal",
       {

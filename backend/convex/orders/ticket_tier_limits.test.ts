@@ -896,16 +896,10 @@ describe('tier limits in buyer and organizer read models', () => {
 
     const summary = await t
       .withIdentity({subject: adminId})
-      .query(internal.events.management.getManagementSummaryInternal, {
-        eventId,
-        requestUserId: adminId,
-      });
+      .query(api.events.management.getManagementSummary, {eventId});
     const purchases = await t
       .withIdentity({subject: adminId})
-      .query(internal.events.management.getManagementPurchasesInternal, {
-        eventId,
-        requestUserId: adminId,
-      });
+      .query(api.events.management.getManagementPurchases, {eventId});
 
     expect(summary.tierBreakdown).toEqual([
       {

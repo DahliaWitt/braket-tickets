@@ -100,8 +100,7 @@ export const getEventCheckInSummary = query({
 
 /**
  * Post-event peak hour analysis.
- * Called once per page load in post-event mode — NOT subscribed.
- * Scans all checked-in tickets for this event via the by_event_checkedInAt index.
+ * The post-event summary subscribes to active scans for this event.
  *
  * RLS: community admin / event manager / door staff for this event.
  */
@@ -169,7 +168,7 @@ export const searchEventAttendeesPage = query({
 
 /**
  * Most recent check-ins for the activity feed (door-rush mode hero).
- * Uses the by_event_checkedInAt index descending. Default 20, max 100.
+ * Uses the by_event_status_checkedInAt index descending. Default 20, max 100.
  *
  * RLS: community admin / event manager / door staff for this event.
  */

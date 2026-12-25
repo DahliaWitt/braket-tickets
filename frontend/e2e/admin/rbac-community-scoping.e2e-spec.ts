@@ -387,8 +387,8 @@ test.describe('RBAC Community Admin Scoping', () => {
         grantedBy: adminId,
       });
 
-      // Seed target scanner user — must be a community member for users.search
-      // to find them (non-root-admin search is post-filtered to community members)
+      // Seed target scanner user — must be a community member, because the
+      // scanner search only covers the community's member directory
       const scannerEmail = `scanner-target-${suffix}@example.com`;
       const scannerUserId = await convexHelper.mutation(
         api.testing.users.seedAppUser,
