@@ -13,8 +13,6 @@ const ENV_KEYS = [
   'CONVEX_CLOUD_URL',
   'EMAIL_FROM',
   'EMAIL_REPLY_TO',
-  'SMTP_HOST',
-  'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
   'SMTP_FROM',

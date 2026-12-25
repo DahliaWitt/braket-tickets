@@ -30,14 +30,6 @@ export function resendReplyTo(senderReplyTo?: string): string[] | undefined {
   return replyTo ? [replyTo] : undefined;
 }
 
-/**
- * The platform Reply-To as a Resend list, for code that shows the platform
- * support address. Same value as `resendReplyTo()` with no sender address.
- */
-export function emailReplyTo(): string[] | undefined {
-  return resendReplyTo();
-}
-
 export function emailHeadersToArray(
   headers?: Record<string, string>,
 ): {name: string; value: string}[] | undefined {

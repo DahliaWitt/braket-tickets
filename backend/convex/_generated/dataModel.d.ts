@@ -346,10 +346,7 @@ export type DataModel = {
   };
   emailDeliveries: {
     document: {
-      critical?: boolean;
       emailId: string;
-      fallback?: boolean;
-      manual?: boolean;
       provider: "resend" | "smtp";
       recipient: string;
       resendId?: string;
@@ -375,10 +372,7 @@ export type DataModel = {
     fieldPaths:
       | "_creationTime"
       | "_id"
-      | "critical"
       | "emailId"
-      | "fallback"
-      | "manual"
       | "provider"
       | "recipient"
       | "resendId"

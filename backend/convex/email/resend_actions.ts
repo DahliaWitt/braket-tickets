@@ -44,12 +44,7 @@ function sanitizeTestAttachments(
 }
 
 export const send = internalAction({
-  args: {
-    ...providerEmailDeliveryArgs,
-    // Transitional tolerance — remove after one release so jobs scheduled
-    // just before failover removal still pass argument validation.
-    critical: v.optional(v.boolean()),
-  },
+  args: providerEmailDeliveryArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
     const replyTo = resendReplyTo(args.replyTo);
