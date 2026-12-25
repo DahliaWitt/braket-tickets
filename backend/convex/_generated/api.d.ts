@@ -2155,6 +2155,7 @@ export declare const api: {
         { eventId: Id<"events"> },
         {
           _id: Id<"eventMarketingEmails">;
+          lastSent: null | { recipientCount?: number; sentAt: number };
           recipientCount?: number;
           scheduledFor: number;
           sentAt?: number;
