@@ -9,7 +9,9 @@ import {
   linkedSignal,
   model,
   type OnDestroy,
+  output,
 } from '@angular/core';
+import type {FormValueControl} from '@angular/forms/signals';
 
 import type {ClassValue} from 'clsx';
 
@@ -28,12 +30,15 @@ import {mergeClasses, transform} from '@ui/utils/merge-classes';
   host: {
     '[class]': 'classes()',
     '(input)': 'updateValue($event.target)',
+    '(blur)': 'touch.emit()',
     '[attr.aria-invalid]': 'isInvalid()',
     '[attr.aria-describedby]': 'describedBy()',
   },
   exportAs: 'zInput',
 })
-export class ZardInputDirective implements AfterViewInit, OnDestroy {
+export class ZardInputDirective
+  implements FormValueControl<string>, AfterViewInit, OnDestroy
+{
   private readonly elementRef =
     inject<ElementRef<HTMLInputElement | HTMLTextAreaElement>>(ElementRef);
   private passwordPlaceholderObserver?: MutationObserver;
@@ -45,6 +50,7 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
   readonly value = model<string>('');
 
   readonly size = linkedSignal<ZardInputSizeVariants>(() => this.zSize());
+  readonly touch = output<void>();
 
   protected readonly classes = computed(() =>
     mergeClasses(
