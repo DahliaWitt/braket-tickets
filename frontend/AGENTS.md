@@ -6,7 +6,16 @@ Applies to everything under `/frontend`.
 
 - Keep Angular v22 zoneless patterns: signals/computed for state, `resource()` for async loading
 - Do not add `zone.js`, `FormGroup`, `FormControl`, or `ReactiveFormsModule` for new work
-- Verify unfamiliar Angular APIs with Angular MCP or docs before changing patterns
+- Verify unfamiliar Angular APIs with Angular MCP or docs before proposing or changing patterns
+
+## Convex & Auth
+
+Before proposing or changing frontend auth, token handling, or Convex query and subscription behavior, read these installed references and local invariants and cite them before recommending a design:
+
+- Read `frontend/node_modules/convex-angular/README.md` and `frontend/node_modules/convex-angular/types/convex-angular-better-auth.d.ts` for installed `convex-angular` and `convex-angular/better-auth` APIs and auth wiring.
+- Read `backend/node_modules/@convex-dev/better-auth/` for the installed Better Auth Convex integration and token lifecycle.
+- Read `frontend/src/app/core/utils/convex-auth-ready.ts` for the `CONVEX_AUTH_READY` and `CONVEX_AUTH_FAILED` gates on auth-only subscriptions.
+- Read `frontend/src/app/core/utils/scoped-query.ts` for the `injectScopedQuery` invariant on user-scoped queries whose args omit the active user.
 
 ## Component Naming & Prefixes
 
