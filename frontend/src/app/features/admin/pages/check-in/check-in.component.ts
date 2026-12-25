@@ -12,6 +12,7 @@ import {RouterLink} from '@angular/router';
 import {FormField, form} from '@angular/forms/signals';
 import {AuthService} from '@/core/services/auth.service';
 import {injectQueries, injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {
   ZardTabListDirective,
@@ -92,18 +93,24 @@ export class CheckInComponent implements OnInit {
   readonly revertingTicketId = signal<string | null>(null);
 
   // Config
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly isRootAdmin = computed(
     () => this.auth.userRole() === 'root_admin',
   );
 
-  private readonly eventsQueries = injectQueries(() => ({
-    admin: this.isRootAdmin()
-      ? {query: api.events.management.adminList, args: {}}
-      : skipToken,
-    staff: this.isRootAdmin()
-      ? skipToken
-      : {query: api.communities.scanners.myScannerEvents, args: {}},
-  }));
+  private readonly eventsQueries = injectQueries(() => {
+    if (!this.convexAuthSettled()) {
+      return {admin: skipToken, staff: skipToken};
+    }
+    return {
+      admin: this.isRootAdmin()
+        ? {query: api.events.management.adminList, args: {}}
+        : skipToken,
+      staff: this.isRootAdmin()
+        ? skipToken
+        : {query: api.communities.scanners.myScannerEvents, args: {}},
+    };
+  });
 
   /**
    * Raw query data (undefined when the query is still loading). Used by the
@@ -135,7 +142,7 @@ export class CheckInComponent implements OnInit {
   );
 
   private readonly rosterQueries = injectQueries(() => {
-    const eventId = this.selectedEventId();
+    const eventId = this.convexAuthSettled() ? this.selectedEventId() : null;
     return {
       tickets: eventId
         ? {query: api.tickets.public.listByEvent, args: {eventId}}
@@ -149,6 +156,7 @@ export class CheckInComponent implements OnInit {
   private readonly importedQuery = injectQuery(
     api.events.imported_tickets.listByEvent,
     () => {
+      if (!this.convexAuthSettled()) return skipToken;
       const eventId = this.selectedEventId();
       if (!eventId) return skipToken;
       return {eventId};
@@ -159,8 +167,8 @@ export class CheckInComponent implements OnInit {
    * Stale-data guard for event switch A→B.
    *
    * convex-angular preserves the last successful `data()` across arg changes
-   * for UX continuity (see QueryResult docs in `convex-angular/index.d.ts`
-   * around `isLoading` / `data`). On a check-in screen that preservation is a
+   * for UX continuity (see QueryResult docs in
+   * `convex-angular/types/convex-angular.d.ts` around `isLoading` / `data`). On a check-in screen that preservation is a
    * correctness risk: during the A→B switch the UI would render event-A's
    * roster against event-B's title, so a scanner could wave through a ticket
    * that is not valid for the displayed event.
@@ -206,10 +214,14 @@ export class CheckInComponent implements OnInit {
   // `isLoading()` (which spans both keys and would gate one roster on the
   // other's fetch). Matches the repo idiom (dashboard-page-data, community-admin).
   readonly isLoadingTickets = computed(
-    () => this.rosterQueries.statuses().tickets === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.rosterQueries.statuses().tickets === 'pending',
   );
   readonly isLoadingGuests = computed(
-    () => this.rosterQueries.statuses().guests === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.rosterQueries.statuses().guests === 'pending',
   );
 
   readonly activeTab = signal<'tickets' | 'guests'>('tickets');

@@ -100,14 +100,6 @@ export class PaymentService {
     error: this.ticketsQuery.error,
   };
 
-  async getMyTickets(): Promise<Ticket[]> {
-    const ticketsData = await this.convex.query(
-      api.tickets.public.getMyTickets,
-      {},
-    );
-    return this.mapTickets(ticketsData);
-  }
-
   async getMyTicketPdf(ticketId: Id<'tickets'>): Promise<string> {
     return this.convex.action(api.tickets.actions.getMyTicketPdf, {ticketId});
   }

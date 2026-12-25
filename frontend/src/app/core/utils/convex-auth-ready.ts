@@ -1,4 +1,10 @@
-import {InjectionToken, computed, inject, type Signal} from '@angular/core';
+import {
+  InjectionToken,
+  computed,
+  inject,
+  linkedSignal,
+  type Signal,
+} from '@angular/core';
 import {injectAuth} from 'convex-angular';
 
 /**
@@ -43,4 +49,25 @@ export const CONVEX_AUTH_FAILED = new InjectionToken<Signal<boolean>>(
 /** Injects {@link CONVEX_AUTH_READY}. Must run in an injection context. */
 export function injectConvexAuthReady(): Signal<boolean> {
   return inject(CONVEX_AUTH_READY);
+}
+
+/**
+ * True once a page may open its auth-only subscriptions, and still true if
+ * Convex drops the token later.
+ *
+ * Gate page data on this, not on {@link injectConvexAuthReady}. A failed token
+ * refresh (bad venue wifi) makes the ready signal false, and skipping a loaded
+ * query clears its data. An open subscription keeps its last result instead,
+ * reports the server's UNAUTHENTICATED error, and recovers on its own when the
+ * token is accepted again. A handshake that fails outright also counts, so the
+ * query runs and the page shows its load error instead of loading forever.
+ */
+export function injectConvexAuthSettled(): Signal<boolean> {
+  const ready = inject(CONVEX_AUTH_READY);
+  const failed = inject(CONVEX_AUTH_FAILED);
+  const wasReady = linkedSignal<boolean, boolean>({
+    source: ready,
+    computation: (isReady, previous) => isReady || (previous?.value ?? false),
+  });
+  return computed(() => wasReady() || failed());
 }

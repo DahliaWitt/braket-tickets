@@ -10,7 +10,6 @@ import {
   type ParamMap,
   type UrlTree,
 } from '@angular/router';
-import {CommunitiesService} from '@/core/services/communities.service';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {STRIPE_CONFIG} from '@/app.tokens';
 import {of, BehaviorSubject, type Observable} from 'rxjs';
@@ -21,12 +20,12 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {ConvexError} from 'convex/values';
 import {PaymentService} from '@/features/tickets/services/payment.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
-import {type Community} from '@/core/services/communities.service';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {vi, type Mock} from 'vitest';
+import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
+import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
+import {OptimisticConvexStore} from '@/testing/optimistic-convex-store';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -149,22 +148,6 @@ interface MockPaymentServiceForEventDetails {
   >;
 }
 
-interface MockResaleServiceForEventDetails {
-  subscribeToResaleNotifications: Mock<() => Promise<string>>;
-  listTicketForResale: Mock<() => Promise<string>>;
-  cancelResaleListing: Mock<() => Promise<void>>;
-  getMyResaleListings: Mock<
-    () => Promise<{_id: string; ticketId: string; status: string}[]>
-  >;
-}
-
-interface MockApplicationsServiceForEventDetails {
-  getMyApplication: Mock<() => Promise<{status: string}>>;
-  getMyApplicationForOrganizer: Mock<
-    (organizerId: Id<'organizers'>) => Promise<{status: string} | null>
-  >;
-}
-
 interface MockRouterForEventDetails {
   url: string;
   navigate: Mock;
@@ -189,10 +172,6 @@ interface MockDialogServiceForEventDetails {
   create: Mock;
 }
 
-interface MockCommunitiesServiceForEventDetails {
-  get: Mock<(id: Id<'organizers'>) => Promise<Community | null>>;
-}
-
 interface ContactDialogConfigForEventDetails {
   zContent: typeof ContactCommunityDialogComponent;
   zData: ContactCommunityDialogData;
@@ -209,12 +188,11 @@ describe('EventDetailsComponent', () => {
   let mockAuthService: MockAuthServiceForEventDetails;
   let mockConvexClient: MockConvexClient;
   let mockPaymentService: MockPaymentServiceForEventDetails;
-  let mockAppsService: MockApplicationsServiceForEventDetails;
   let mockRouter: MockRouterForEventDetails;
   let mockActivatedRoute: MockActivatedRouteForEventDetails;
   let mockDialogService: MockDialogServiceForEventDetails;
-  let mockCommunitiesService: MockCommunitiesServiceForEventDetails;
-  let mockResaleService: MockResaleServiceForEventDetails;
+  let resaleMutation: Mock<(ref: unknown, args: unknown) => Promise<unknown>>;
+  let organizersById: Record<string, Record<string, unknown>>;
   let mockDarkMode: Pick<BraDarkMode, 'themeMode'>;
   let queryParamMapSubject: BehaviorSubject<ParamMap>;
   let eventDocsById: Map<string, EventDetail>;
@@ -286,12 +264,37 @@ describe('EventDetailsComponent', () => {
     eventDocsById = new Map([['1', {...mockEvent}]]);
     availabilityByEventId = new Map([['1', {...defaultAvailability}]]);
 
+    organizersById = {
+      org1: {
+        _id: 'org1',
+        name: 'Void Collective',
+        slug: 'void-collective',
+        logoUrl: '/braket.svg',
+        email: 'hello@voidcollective.test',
+        contactInfo: 'Signal-only contact hours: Tuesdays and Thursdays.',
+      },
+    };
+
     mockConvexClient = createMockConvexClient();
+    const queryStore = new OptimisticConvexStore();
+    resaleMutation = vi.fn().mockResolvedValue('sub_123');
+    mockConvexClient.mutation = vi.fn(
+      (
+        ref: unknown,
+        args: unknown,
+        options?: Parameters<OptimisticConvexStore['mutate']>[2],
+      ) => queryStore.mutate(() => resaleMutation(ref, args), args, options),
+    );
+    mockConvexClient.client.mutation = mockConvexClient.mutation;
     const onUpdate = vi
       .fn()
       .mockImplementation((queryRef, args, onData: (data: unknown) => void) => {
-        void queryRef;
         const typedArgs = args as Record<string, string>;
+
+        if (functionReferenceMatches(queryRef, api.communities.public.get)) {
+          emitAsync(onData, organizersById[typedArgs.id] ?? null);
+          return () => void 0;
+        }
 
         if ('id' in typedArgs) {
           const eventId = typedArgs.id;
@@ -303,9 +306,12 @@ describe('EventDetailsComponent', () => {
         }
 
         if ('eventId' in typedArgs) {
-          const eventId = typedArgs.eventId;
-          emitAsync(onData, availabilityByEventId.get(eventId) ?? null);
-          return () => void 0;
+          queryStore.setServerValue(
+            queryRef,
+            args,
+            availabilityByEventId.get(typedArgs.eventId) ?? null,
+          );
+          return queryStore.subscribe(queryRef, args, onData);
         }
 
         // Trust query (checkUserTrust) has organizerId only (userId derived server-side)
@@ -354,13 +360,6 @@ describe('EventDetailsComponent', () => {
       claimFreeTicket: vi.fn().mockResolvedValue({success: true}),
     };
 
-    mockAppsService = {
-      getMyApplication: vi.fn().mockResolvedValue({status: 'approved'}),
-      getMyApplicationForOrganizer: vi
-        .fn()
-        .mockResolvedValue({status: 'approved'}),
-    };
-
     queryParamMapSubject = new BehaviorSubject(convertToParamMap({}));
     mockRouter = {
       url: '/events/1?buy=true&source=sidebar#details',
@@ -382,25 +381,8 @@ describe('EventDetailsComponent', () => {
       queryParamMap: queryParamMapSubject.asObservable(),
       queryParams: of({}),
     };
-    mockResaleService = {
-      subscribeToResaleNotifications: vi.fn().mockResolvedValue('sub_123'),
-      listTicketForResale: vi.fn().mockResolvedValue('listing_123'),
-      cancelResaleListing: vi.fn().mockResolvedValue(undefined),
-      getMyResaleListings: vi.fn().mockResolvedValue([]),
-    };
-
     mockDialogService = {
       create: vi.fn(),
-    };
-    mockCommunitiesService = {
-      get: vi.fn().mockResolvedValue({
-        _id: 'org1',
-        name: 'Void Collective',
-        slug: 'void-collective',
-        logoUrl: '/braket.svg',
-        email: 'hello@voidcollective.test',
-        contactInfo: 'Signal-only contact hours: Tuesdays and Thursdays.',
-      }),
     };
     mockDarkMode = {
       themeMode: signal(EDarkModes.LIGHT),
@@ -411,15 +393,12 @@ describe('EventDetailsComponent', () => {
         {provide: AuthService, useValue: mockAuthService},
         {provide: CONVEX, useValue: mockConvexClient},
         {provide: PaymentService, useValue: mockPaymentService},
-        {provide: ApplicationsService, useValue: mockAppsService},
         {provide: Router, useValue: mockRouter},
         {provide: ActivatedRoute, useValue: mockActivatedRoute},
-        {provide: CommunitiesService, useValue: mockCommunitiesService},
         {
           provide: STRIPE_CONFIG,
           useValue: {publishableKey: 'pk_test_fake', mockPayments: true},
         },
-        {provide: ResaleService, useValue: mockResaleService},
         {provide: BraDialogService, useValue: mockDialogService},
         {provide: BraDarkMode, useValue: mockDarkMode},
         provideHttpClient(),
@@ -553,14 +532,6 @@ describe('EventDetailsComponent', () => {
     expect(mockRouter.navigate).not.toHaveBeenCalled();
   });
 
-  it('should load application status on init', async () => {
-    await fixture.whenStable();
-    expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
-      'org1',
-    );
-    expect(component.applicationStatus()).toBe('approved');
-  });
-
   it('reacts to same-component query param updates', async () => {
     await fixture.whenStable();
 
@@ -668,7 +639,9 @@ describe('EventDetailsComponent', () => {
       EventDetailsHarness,
     );
 
-    expect(await harness.isContactCommunityButtonVisible()).toBe(true);
+    await expect
+      .poll(() => harness.isContactCommunityButtonVisible())
+      .toBe(true);
 
     await harness.clickContactCommunityButton();
 
@@ -689,8 +662,12 @@ describe('EventDetailsComponent', () => {
   });
 
   it('shows freeform contact details in the contact dialog data when email is missing', async () => {
-    const mockOrg = {name: 'Org Name', contactInfo: 'Call me at 555-1234'};
-    mockCommunitiesService.get.mockResolvedValue(mockOrg as Community);
+    const mockOrg = {
+      _id: 'org-1',
+      name: 'Org Name',
+      contactInfo: 'Call me at 555-1234',
+    };
+    organizersById['org-1'] = mockOrg;
 
     // Update mockEvent to have organizerId so it gets fetched
     const eventWithOrg = {...mockEvent, organizerId: 'org-1' as never};
@@ -716,8 +693,8 @@ describe('EventDetailsComponent', () => {
   });
 
   it('shows the fallback contact dialog state when no contact info is provided', async () => {
-    const mockOrg = {name: 'Org Name'};
-    mockCommunitiesService.get.mockResolvedValue(mockOrg as Community);
+    const mockOrg = {_id: 'org-2', name: 'Org Name'};
+    organizersById['org-2'] = mockOrg;
 
     // Update mockEvent to have organizerId
     const eventWithOrg = {...mockEvent, organizerId: 'org-2' as never};
@@ -1115,17 +1092,20 @@ describe('EventDetailsComponent', () => {
 
       await component.subscribeToResaleNotifications();
 
+      const [ref, args] = resaleMutation.mock.calls[0];
       expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledWith('1');
+        functionReferenceMatches(
+          ref,
+          api.resale.listings.subscribeToResaleNotifications,
+        ),
+      ).toBe(true);
+      expect(args).toEqual({eventId: '1'});
       expect(component.isSubscribedToResale()).toBe(true);
     });
 
     it('should handle subscription errors gracefully', async () => {
       const toastErrorSpy = vi.spyOn(toast, 'error');
-      mockResaleService.subscribeToResaleNotifications.mockRejectedValue(
-        new Error('Already subscribed'),
-      );
+      resaleMutation.mockRejectedValue(new Error('Already subscribed'));
       await fixture.whenStable();
 
       await component.subscribeToResaleNotifications();
@@ -1137,7 +1117,7 @@ describe('EventDetailsComponent', () => {
 
     it('should ignore duplicate subscribe clicks while request is in flight', async () => {
       let resolve: (value: string) => void;
-      mockResaleService.subscribeToResaleNotifications.mockReturnValue(
+      resaleMutation.mockReturnValue(
         new Promise<string>((r) => {
           resolve = r;
         }),
@@ -1147,9 +1127,7 @@ describe('EventDetailsComponent', () => {
       const first = component.subscribeToResaleNotifications();
       const second = component.subscribeToResaleNotifications();
 
-      expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledTimes(1);
+      expect(resaleMutation).toHaveBeenCalledTimes(1);
       expect(component.isSubscribing()).toBe(true);
 
       resolve!('sub_789');
@@ -2839,44 +2817,6 @@ describe('EventDetailsComponent', () => {
     });
   });
 
-  describe('rejected organizer access', () => {
-    const rejectedPublicEvent = {
-      ...mockEvent,
-      _id: 'rejected-public-1',
-      organizerId: 'org-rejected',
-      visibility: 'public' as const,
-    } as unknown as EventDetail;
-
-    beforeEach(async () => {
-      eventDocsById.set('rejected-public-1', rejectedPublicEvent);
-      availabilityByEventId.set('rejected-public-1', {...defaultAvailability});
-      mockAppsService.getMyApplicationForOrganizer.mockResolvedValue({
-        status: 'rejected',
-      });
-    });
-
-    it('allows rejected users to purchase public events because backend policy is open access', async () => {
-      const rejectedFixture = TestBed.createComponent(EventDetailsComponent);
-      const rejectedComponent = rejectedFixture.componentInstance;
-
-      rejectedFixture.componentRef.setInput('id', 'rejected-public-1');
-      await rejectedFixture.whenStable();
-
-      expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
-        'org-rejected',
-      );
-      expect(rejectedComponent.applicationStatus()).toBe('rejected');
-      expect(rejectedComponent.canBuyTickets()).toBe(true);
-
-      const compiled = rejectedFixture.nativeElement as HTMLElement;
-      expect(
-        compiled.querySelector('[data-testid="get-tickets-button"]'),
-      ).not.toBeNull();
-
-      rejectedFixture.destroy();
-    });
-  });
-
   describe('public_viewable event', () => {
     const publicViewableEvent = {
       ...mockEvent,
@@ -3053,7 +2993,7 @@ describe('EventDetailsComponent', () => {
         .fn()
         .mockImplementation(
           (
-            _queryRef: unknown,
+            queryRef: unknown,
             args: unknown,
             onData: (data: unknown) => void,
             onError?: (err: Error) => void,
