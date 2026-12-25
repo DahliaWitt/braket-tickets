@@ -15,11 +15,10 @@ import {resend} from '../lib/resend_component';
 
 /**
  * Reply-To routing through every provider path: the Resend component queue,
- * the manual Resend action (critical and attachment mail), the Gmail SMTP
- * fallback, Ethereal preview SMTP, and IS_TEST capture. Each path must send
- * a valid community address as given, fall back to the platform address for
- * anything else, and send exactly today's platform Reply-To when the caller
- * passes none.
+ * the manual Resend action (attachment and immediate mail), Ethereal preview
+ * SMTP, and IS_TEST capture. Each path must send a valid community address as
+ * given, fall back to the platform address for anything else, and send exactly
+ * today's platform Reply-To when the caller passes none.
  */
 
 const {sendMailMock} = vi.hoisted(() => ({sendMailMock: vi.fn()}));
@@ -124,7 +123,7 @@ describe('Reply-To routing across provider paths', () => {
     vi.useRealTimers();
   });
 
-  describe('queued Resend component send (non-critical, no attachments)', () => {
+  describe('queued Resend component send (no attachments)', () => {
     it.each(ROUTING_CASES)('with %s', async (_label, replyTo, expected) => {
       const env = snapshotEnv(ENV_KEYS);
       useProductionEnv();
@@ -189,7 +188,7 @@ describe('Reply-To routing across provider paths', () => {
     });
   });
 
-  describe('manual Resend action (critical or attachment mail)', () => {
+  describe('manual Resend action (attachment or immediate mail)', () => {
     it.each(ROUTING_CASES)('with %s', async (_label, replyTo, expected) => {
       const env = snapshotEnv(ENV_KEYS);
       useProductionEnv();
@@ -201,7 +200,6 @@ describe('Reply-To routing across provider paths', () => {
           ...basePayload,
           ...(replyTo !== undefined ? {replyTo} : {}),
           ...baseMetadata,
-          critical: true,
         });
 
         expect(resendRequestReplyTo(fetchMock)).toEqual([expected]);
@@ -210,7 +208,7 @@ describe('Reply-To routing across provider paths', () => {
       }
     });
 
-    it('keeps the community Reply-To when a queued critical send runs through the scheduler', async () => {
+    it('keeps the community Reply-To when a queued attachment send runs through the scheduler', async () => {
       const env = snapshotEnv(ENV_KEYS);
       vi.useFakeTimers();
       useProductionEnv();
@@ -221,8 +219,18 @@ describe('Reply-To routing across provider paths', () => {
         await t.run(async (ctx) => {
           await enqueueEmailDelivery(
             ctx,
-            {...basePayload, replyTo: COMMUNITY},
-            {...baseMetadata, critical: true},
+            {
+              ...basePayload,
+              replyTo: COMMUNITY,
+              attachments: [
+                {
+                  filename: 'ticket.pdf',
+                  content: 'pdf-base64',
+                  contentType: 'application/pdf',
+                },
+              ],
+            },
+            baseMetadata,
           );
         });
         await finishAllScheduledFunctions(t);
@@ -246,39 +254,10 @@ describe('Reply-To routing across provider paths', () => {
             runMutation: t.mutation.bind(t),
           } as unknown as Pick<ActionCtx, 'runAction' | 'runMutation'>,
           {...basePayload, replyTo: COMMUNITY},
-          {...baseMetadata, critical: true},
+          baseMetadata,
         );
 
         expect(resendRequestReplyTo(fetchMock)).toEqual([COMMUNITY]);
-      } finally {
-        restoreEnv(ENV_KEYS, env);
-      }
-    });
-  });
-
-  describe('Gmail SMTP fallback after a Resend transient failure', () => {
-    it.each(ROUTING_CASES)('with %s', async (_label, replyTo, expected) => {
-      const env = snapshotEnv(ENV_KEYS);
-      useProductionEnv();
-      process.env['SMTP_USER'] = 'fallback@braket.example';
-      process.env['SMTP_PASS'] = 'fallback-pass';
-      sendMailMock.mockResolvedValue({messageId: 'fallback-message-id'});
-      try {
-        mockResendApi(500);
-        const t = convexTest();
-
-        await t.action(internal.email.resend_actions.send, {
-          ...basePayload,
-          ...(replyTo !== undefined ? {replyTo} : {}),
-          ...baseMetadata,
-          critical: true,
-        });
-
-        expect(sendMailMock).toHaveBeenCalledTimes(1);
-        expect(sendMailMock.mock.calls[0][0]).toMatchObject({
-          to: basePayload.to,
-          replyTo: expected,
-        });
       } finally {
         restoreEnv(ENV_KEYS, env);
       }
@@ -356,7 +335,6 @@ describe('Reply-To routing across provider paths', () => {
           ...basePayload,
           replyTo: HEADER_INJECTION,
           ...baseMetadata,
-          critical: true,
         });
 
         const captured = await t.query(api.testing.email.getSentEmails, {

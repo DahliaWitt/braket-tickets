@@ -13,10 +13,9 @@ This document covers all email templates, when they're triggered, how to test th
 
 ## Overview
 
-Braket Tickets sends email through a delivery wrapper with three provider paths:
+Braket Tickets sends email through a delivery wrapper with two provider paths:
 
-- **Production primary**: Resend Convex component and Resend API for attachment/manual sends
-- **Production fallback**: Gmail SMTP for critical auth and ticket mail only after Resend pre-acceptance failures
+- **Production**: Resend Convex component (with Resend SDK manual sends for attachments and immediate action-context mail)
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
 ### Reply-To
@@ -234,7 +233,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
    - A visible unsubscribe link
    - `List-Unsubscribe`
    - `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
-7. Delivery failures are recorded through Resend webhook events or explicit fallback failure records
+7. Delivery failures are recorded through Resend webhook events or explicit failure records
 
 **Reply-To**: the community's contact email, or the platform address when it has none
 
@@ -465,8 +464,7 @@ SMTP_FROM=ethereal_user@example.com
 │  │  │  email delivery wrapper/actions       │                 ││
 │  │  │  - IS_TEST → testEmails capture       │                 ││
 │  │  │  - non-production → Ethereal SMTP     │                 ││
-│  │  │  - prod primary → Resend              │                 ││
-│  │  │  - critical fallback → Gmail SMTP     │                 ││
+│  │  │  - production → Resend                │                 ││
 │  │  └──────────────────────────┬────────────┘                 ││
 │  └─────────────────────────────┼───────────────────────────────┘│
 └────────────────────────────────┼────────────────────────────────┘

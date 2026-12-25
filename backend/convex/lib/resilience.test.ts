@@ -132,6 +132,23 @@ describe('withRetry', () => {
       expect(fn).toHaveBeenCalledTimes(2);
     });
 
+    it('retries errors with statusCode 429 (rate limit)', async () => {
+      const rateLimitError = Object.assign(new Error('Too Many Requests'), {
+        statusCode: 429,
+      });
+      const fn = vi
+        .fn()
+        .mockRejectedValueOnce(rateLimitError)
+        .mockResolvedValue('success');
+
+      mockSyncSetTimeout();
+
+      const result = await withRetry(fn);
+
+      expect(result).toBe('success');
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
     it('retries errors with statusCode 500+', async () => {
       const serverError = Object.assign(new Error('Internal Server Error'), {
         statusCode: 500,

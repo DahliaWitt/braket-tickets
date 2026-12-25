@@ -3048,6 +3048,12 @@ export declare const api: {
         },
         null
       >;
+      seedLegacyEmailDelivery: FunctionReference<
+        "mutation",
+        "public",
+        { emailId: string; recipient: string },
+        Id<"emailDeliveries">
+      >;
     };
     events: {
       getEvent: FunctionReference<
@@ -4333,10 +4339,7 @@ export declare const internal: {
         "mutation",
         "internal",
         {
-          critical: boolean;
           emailId: string;
-          fallback: boolean;
-          manual: boolean;
           provider: "resend" | "smtp";
           recipient: string;
           resendId?: string;
@@ -4384,12 +4387,6 @@ export declare const internal: {
       >;
     };
     resend: {
-      getCircuitState: FunctionReference<
-        "query",
-        "internal",
-        {},
-        { openUntil?: number }
-      >;
       handleEmailEvent: FunctionReference<
         "mutation",
         "internal",
@@ -4572,13 +4569,6 @@ export declare const internal: {
         },
         null
       >;
-      recordResendSuccess: FunctionReference<"mutation", "internal", {}, null>;
-      recordTransientFailure: FunctionReference<
-        "mutation",
-        "internal",
-        {},
-        null
-      >;
     };
     resend_actions: {
       send: FunctionReference<
@@ -4597,7 +4587,6 @@ export declare const internal: {
           html: string;
           recipient: string;
           replyTo?: string;
-          requireDelivery?: boolean;
           source:
             | "announcement"
             | "broadcast"
@@ -5580,6 +5569,20 @@ export declare const internal: {
       any
     >;
     runTokenDigestBackfills: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
+    stripLegacyEmailDeliveryFlags: FunctionReference<
       "mutation",
       "internal",
       {

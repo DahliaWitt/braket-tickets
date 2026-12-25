@@ -786,7 +786,7 @@ act is best suited for validating individual jobs (especially `lint`). Heavier j
 - **Codecov upload**: The `test` job's Codecov upload fails because act copies files instead of running `git clone`, so the container has no `.git` directory. The tests themselves pass — the failure is cosmetic.
 - **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `plan` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
 - **WebKit system deps**: The Playwright install step (`playwright install --with-deps`) installs OS packages via apt; this works but adds ~60s to startup.
-- **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are fallback-only.
+- **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are for local/staging Ethereal preview only.
 
 **Recommended workflow**: use `act -j lint` for workflow validation, and native `ALL_BROWSERS=true pnpm test:e2e` for browser coverage.
 

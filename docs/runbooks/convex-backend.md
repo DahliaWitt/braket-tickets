@@ -99,6 +99,7 @@ Verified examples from the current repo:
 | Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run                                                                                       | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                 |
 | Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run                                                                              | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`) |
 | Custom ticket tier backfill  | `pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'` and `migrations:backfillInventoryTierCounts '{"dryRun":true}'`, then `migrations:runTicketTierBackfills` | Uses `@convex-dev/migrations`; moves legacy event pricing columns into `ticketTiers`, then rebuilds `event_inventory.tierCounts`              |
+| Email delivery flag cleanup  | `pnpm convex run --prod migrations:stripLegacyEmailDeliveryFlags '{"dryRun":true}'` before the real run                                                                                 | Uses `@convex-dev/migrations`; removes legacy `critical`, `manual`, and `fallback` flags from `emailDeliveries` before schema narrowing       |
 
 ### Custom ticket tier migration
 

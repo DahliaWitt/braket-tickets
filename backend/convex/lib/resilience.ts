@@ -63,7 +63,7 @@ export async function withRetry<T>(
 /**
  * Detect client errors that should NOT be retried.
  * - ConvexError with structured data (user-facing validation errors)
- * - Stripe errors with 4xx status codes
+ * - HTTP 4xx errors other than 429 Too Many Requests (rate limits are retried)
  */
 function isClientError(error: unknown): boolean {
   if (isRecord(error) && isRecord(error['data'])) {
@@ -72,7 +72,7 @@ function isClientError(error: unknown): boolean {
 
   if (isRecord(error) && typeof error['statusCode'] === 'number') {
     const status = error['statusCode'];
-    if (status >= 400 && status < 500) return true;
+    if (status >= 400 && status < 500 && status !== 429) return true;
   }
 
   return false;

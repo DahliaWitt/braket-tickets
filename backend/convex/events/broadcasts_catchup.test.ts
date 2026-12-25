@@ -446,9 +446,6 @@ describe('broadcast catch-up for late audience joins', () => {
     const broadcastId = broadcast!._id;
 
     const recordDeliveryBase = {
-      critical: false,
-      manual: false,
-      fallback: false,
       provider: 'smtp' as const,
     };
     // Pre-feature recipient known only via emailDeliveries.

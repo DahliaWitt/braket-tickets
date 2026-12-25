@@ -253,9 +253,8 @@ Policy treats Sentry as error, security, and reliability monitoring.
 
 ### Resend And Email Providers
 
-Production transactional email uses Resend when configured. Local and staging
-preview mail can use Ethereal SMTP. Critical production fallback mail may use
-SMTP fallback if Resend has a pre-acceptance transient failure.
+Production transactional email uses Resend. Local and staging preview mail
+uses Ethereal SMTP.
 
 Search app-owned email records by recipient:
 

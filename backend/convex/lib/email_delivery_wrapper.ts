@@ -1,5 +1,4 @@
-import type {FunctionArgs} from 'convex/server';
-import {v} from 'convex/values';
+import {v, type Infer} from 'convex/values';
 import {validate} from 'convex-helpers/validators';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
@@ -25,11 +24,9 @@ export type EmailAttachment = {
 };
 
 /**
- * The renderable email content. Deliberately holds NO dispatch flags: every
- * field here is part of the provider action contract, so the payload can be
- * spread into provider args without leaking internal-only fields (the
- * original bug: a dispatch flag on the payload was spread into
- * email/smtp:sendPreview, whose validator rejects unknown fields).
+ * The renderable email content. Every field is part of the provider action
+ * contract so the payload maps cleanly into provider args without leaking
+ * internal-only fields into strict Convex argument validators.
  */
 export type EmailPayload = {
   to: string;
@@ -51,43 +48,20 @@ export type DeliveryMetadata = {
   source: EmailDeliverySource;
   sourceId: string;
   recipient: string;
-  critical?: boolean;
-  /**
-   * Internal-only dispatch flag: the caller requires this delivery to be
-   * treated as critical (SMTP fallback, circuit breaker, failure records)
-   * and to fail the originating request when delivery cannot be attempted.
-   * Never passed to provider actions — buildProviderEmailArgs folds it into
-   * `critical`.
-   */
-  requireDelivery?: boolean;
 };
 
-// Both provider actions (smtp.sendPreview, resend_actions.send) accept the
-// providerEmailDeliveryArgs contract. sendPreview's generated arg type IS that
-// contract exactly (send additionally tolerates a transitional, ignored
-// requireDelivery field for one release), so it types the builder's output.
-type ProviderEmailArgs = FunctionArgs<typeof internal.email.smtp.sendPreview>;
-
 const providerArgsValidator = v.object(providerEmailDeliveryArgs);
+type ProviderEmailArgs = Infer<typeof providerArgsValidator>;
 
-/**
- * Builds the exact argument object provider actions accept. This is the ONLY
- * place dispatch payloads are converted into provider args: internal-only
- * metadata flags (requireDelivery) are folded into `critical` here and never
- * forwarded, because provider action validators reject unknown fields at
- * runtime — a spread that includes them bypasses TypeScript excess-property
- * checks and previously broke critical email-change delivery in preview mode.
- */
 function buildProviderEmailArgs(
   payload: EmailPayload,
   metadata: DeliveryMetadata,
-): ProviderEmailArgs & {critical: boolean} {
+): ProviderEmailArgs {
   return {
     ...payload,
     source: metadata.source,
     sourceId: metadata.sourceId,
     recipient: metadata.recipient,
-    critical: metadata.critical === true || metadata.requireDelivery === true,
   };
 }
 
@@ -138,7 +112,7 @@ export async function enqueueEmailDelivery(
     return;
   }
 
-  if (providerArgs.critical || payload.attachments?.length) {
+  if (payload.attachments?.length) {
     await ctx.scheduler.runAfter(
       0,
       internal.email.resend_actions.send,
@@ -162,9 +136,6 @@ export async function enqueueEmailDelivery(
     source: metadata.source,
     sourceId: metadata.sourceId,
     recipient: metadata.recipient,
-    critical: providerArgs.critical,
-    manual: false,
-    fallback: false,
     provider: 'resend',
   });
 }

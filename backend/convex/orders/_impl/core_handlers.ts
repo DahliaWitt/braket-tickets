@@ -1326,8 +1326,7 @@ async function confirmAppliedRefund(
  *    `refundConfirmationRetries`, so the refund still commits and the
  *    `retry pending refund confirmations` cron re-sends it after the refund
  *    state has converged. Delivery failures downstream of a successful
- *    enqueue are recorded in emailDeliveryFailures via the critical-delivery
- *    pipeline.
+ *    enqueue are recorded in emailDeliveryFailures via Resend webhooks.
  */
 async function sendRefundConfirmationEmail(
   ctx: MutationCtx,

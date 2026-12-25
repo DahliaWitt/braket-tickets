@@ -23,9 +23,6 @@ describe('email_delivery', () => {
         source: 'ticket',
         sourceId: 'guest-1',
         recipient: 'guest@example.com',
-        critical: true,
-        manual: false,
-        fallback: false,
         provider: 'resend',
       });
 
@@ -183,9 +180,6 @@ describe('email_delivery', () => {
           source: 'broadcast',
           sourceId: 'broadcast-old',
           recipient: 'old@example.com',
-          critical: false,
-          manual: false,
-          fallback: false,
           provider: 'resend',
           sentAt: thirtyOneDaysAgo,
         });
@@ -195,9 +189,6 @@ describe('email_delivery', () => {
           source: 'broadcast',
           sourceId: 'broadcast-new',
           recipient: 'new@example.com',
-          critical: false,
-          manual: false,
-          fallback: false,
           provider: 'resend',
           sentAt: oneDayAgo,
         });
@@ -227,9 +218,6 @@ describe('email_delivery', () => {
             source: 'broadcast',
             sourceId: `br-${i}`,
             recipient: `r${i}@example.com`,
-            critical: false,
-            manual: false,
-            fallback: false,
             provider: 'resend',
             sentAt: thirtyOneDaysAgo,
           });
