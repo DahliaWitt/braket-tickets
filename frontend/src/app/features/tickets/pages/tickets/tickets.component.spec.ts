@@ -231,7 +231,9 @@ describe('TicketsComponent', () => {
     component.copyId('T1');
     await fixture.whenStable();
 
-    expect(toast.success).toHaveBeenCalledWith('Ticket ID copied.');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/copied/i),
+    );
   });
 
   it('should show a visible error when copying ticket ID fails', async () => {
@@ -242,7 +244,9 @@ describe('TicketsComponent', () => {
     component.copyId('T1');
     await fixture.whenStable();
 
-    expect(toast.error).toHaveBeenCalledWith('Failed to copy ticket ID.');
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringMatching(/failed to copy/i),
+    );
   });
 
   it('should trigger ticket PDF download and show visible feedback', async () => {
@@ -258,7 +262,9 @@ describe('TicketsComponent', () => {
       'data:application/pdf;base64,abc123',
       'ticket-T1.pdf',
     );
-    expect(toast.success).toHaveBeenCalledWith('Ticket PDF download started.');
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/download started/i),
+    );
   });
 
   describe('resale - State B: eligible to list', () => {
@@ -323,7 +329,7 @@ describe('TicketsComponent', () => {
       expect(await card.getResaleSellerDisclosureText()).toBeNull();
       const unavailableText =
         await card.getResaleSellerDisclosureUnavailableText();
-      expect(unavailableText).toContain("We can't calculate the resale payout");
+      expect(unavailableText).toMatch(/can.t calculate/i);
       expect(await card.isConfirmResaleListingDisabled()).toBe(true);
       await card.clickConfirmResaleListing();
       await fixture.whenStable();
@@ -553,12 +559,12 @@ describe('TicketsComponent', () => {
       expect(await harness.hasErrorState()).toBe(false);
     });
 
-    it('should set hasLoadError when an availability chunk subscription errors', async () => {
+    it('should keep the ticket on screen when only availability errors', async () => {
       // Route the getBatchAvailability subscription to its error callback while
-      // leaving resale subscriptions healthy — a single errored chunk must
-      // surface the branded error state. Emit on a microtask so injectQueries
-      // has registered the active subscription (real Convex never emits
-      // synchronously from onUpdate).
+      // leaving resale subscriptions healthy. Emit on a microtask so
+      // injectQueries has registered the active subscription (real Convex never
+      // emits synchronously from onUpdate).
+      let availabilityArrives: (value: unknown) => void = () => undefined;
       convexClientMock.onUpdate = vi.fn(
         (
           query: unknown,
@@ -567,12 +573,13 @@ describe('TicketsComponent', () => {
           onError?: (err: Error) => void,
         ) => {
           if (isBatchAvailabilityQuery(query)) {
+            availabilityArrives = onData;
             queueMicrotask(() =>
               onError?.(new Error('availability sync failed')),
             );
             return () => void 0;
           }
-          onData({});
+          onData({E1: [{_id: 'listing-1', ticketId: 'T1', status: 'listed'}]});
           return () => void 0;
         },
       );
@@ -583,9 +590,15 @@ describe('TicketsComponent', () => {
       await Promise.resolve();
       await fixture.whenStable();
 
-      expect(component.hasLoadError()).toBe(true);
-      expect(await harness.hasErrorState()).toBe(true);
-      expect(await harness.getTicketCount()).toBe(0);
+      expect(await harness.hasErrorState()).toBe(false);
+      const card = await harness.getTicketCard(0);
+      expect(await card.getStatusBadgeText()).toBe('LISTED');
+      // Without availability, "queued, 0 listings" would be a guess.
+      expect(await card.hasQueuedBanner()).toBe(false);
+
+      availabilityArrives({E1: {isSoldOut: false, resaleAvailable: 1}});
+      await fixture.whenStable();
+      expect(await card.hasQueuedBanner()).toBe(true);
     });
   });
 });

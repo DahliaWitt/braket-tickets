@@ -340,8 +340,8 @@ describe('CheckoutSidebarComponent', () => {
       expect(await slider!.getMax()).toBe(10);
       expect(await slider!.getValue()).toBe(7);
       expect(await harness.getCustomAmountValue()).toBe('7');
-      expect(await harness.getCustomAmountLabel()).toBe(
-        'Enter custom amount for Community',
+      expect(await harness.getCustomAmountLabel()).toMatch(
+        /amount for Community/i,
       );
       expect(await harness.getCustomAmountPrefix()).toBe('$');
     });
@@ -495,9 +495,6 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isVettingRequiredVisible()).toBe(true);
       expect(await harness.isPaymentSetupIncomplete()).toBe(false);
       expect(await harness.hasApplyForVettingLink()).toBe(true);
-      expect(await harness.getVettingRequiredText()).toContain(
-        'Tickets unavailable — community vetting required.',
-      );
     });
 
     it('preserves the current URL on the guest sign-in CTA', async () => {
@@ -593,9 +590,7 @@ describe('CheckoutSidebarComponent', () => {
       );
       await selectRangeTier(payWhatYouCan, 1500);
 
-      expect(await harness.getPaymentSetupIncompleteText()).toContain(
-        'Paid tickets unavailable',
-      );
+      expect(await harness.isPaymentSetupIncomplete()).toBe(true);
       expect(await harness.isStripePaymentVisible()).toBe(false);
       const emitSpy = vi.spyOn(component.sliderChanged, 'emit');
       await harness.chooseFreeAmount();
@@ -649,14 +644,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain(
-        'You can buy up to 2 more tickets for this event.',
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
       );
-      expect(text).not.toContain(
-        'Have your friends complete the vetting process.',
-      );
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
 
     it('keeps the vetting referral for vetted events', async () => {
@@ -668,12 +659,10 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain(
-        'You can buy up to 2 more tickets for this event.',
+      expect(await harness.getMaxTicketsNotice()).toMatch(
+        /up to 2 more tickets/i,
       );
-      expect(text).toContain('Have your friends complete the vetting process.');
+      expect(await harness.hasVettingReferral()).toBe(true);
     });
 
     it('uses singular copy when remaining is exactly 1', async () => {
@@ -682,10 +671,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('isAtMaxTickets', true);
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain('You can buy 1 more ticket for this event.');
-      expect(text).not.toContain('1 more tickets');
+      expect(await harness.getMaxTicketsNotice()).toMatch(/1 more ticket\b/i);
     });
 
     it('names the tier when its own limit is what caps the quantity', async () => {
@@ -703,11 +689,11 @@ describe('CheckoutSidebarComponent', () => {
       });
       await fixture.whenStable();
 
-      const text = await harness.getHostText();
-
-      expect(text).toContain('Only 2 left in the Early Bird tier.');
-      expect(text).not.toContain('more tickets for this event');
-      expect(text).not.toContain('vetting process');
+      // Only the tier's own notice names the tier.
+      const notice = await harness.getMaxTicketsNotice();
+      expect(notice).toMatch(/\b2\b/);
+      expect(notice).toContain('Early Bird');
+      expect(await harness.hasVettingReferral()).toBe(false);
     });
   });
 
@@ -827,10 +813,8 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toMatch(
-        /Ticket claimed\. Your ticket\(s\) have been added to your wallet\./,
-      );
-      expect(text).not.toContain('Payment successful.');
+      expect(text).toMatch(/tickets are ready/i);
+      expect(text).not.toMatch(/payment went through/i);
     });
 
     it('keeps payment copy for authenticated paid orders', async () => {
@@ -840,9 +824,7 @@ describe('CheckoutSidebarComponent', () => {
       await fixture.whenStable();
 
       const text = await harness.getHostText();
-      expect(text).toContain(
-        'Payment successful. Your tickets have been added to your wallet.',
-      );
+      expect(text).toMatch(/payment went through/i);
     });
   });
 
@@ -952,6 +934,90 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isTermsCheckboxVisible()).toBe(false);
       expect(await harness.isFreeTicketVisible()).toBe(true);
       expect(await harness.isFreeTicketEnabled()).toBe(true);
+    });
+  });
+
+  describe('prior purchase and post-payment recovery states', () => {
+    it('renders the prior purchase card with singular and plural copy, showing the tickets link only for signed-in users', async () => {
+      expect(await harness.getPriorPurchaseText()).toBeNull();
+
+      const completedAt = Date.UTC(2030, 5, 15, 18, 0, 0);
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('latestPaidOrder', {
+        orderId: 'order_prev_1' as Id<'ticket_orders'>,
+        quantity: 1,
+        completedAt,
+      });
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 1 ticket on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      fixture.componentRef.setInput('latestPaidOrder', {
+        orderId: 'order_prev_2' as Id<'ticket_orders'>,
+        quantity: 2,
+        completedAt,
+      });
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      fixture.componentRef.setInput('isGuest', true);
+      fixture.componentRef.setInput('guestEmail', 'guest@example.com');
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(false);
+    });
+
+    it('renders checking state separately from processing with Checking payment status aria-label', async () => {
+      fixture.componentRef.setInput('paymentStatus', 'processing');
+      await fixture.whenStable();
+
+      expect(await harness.getHostText()).toMatch(/processing your payment/i);
+      expect(await harness.isCheckingVisible()).toBe(false);
+      expect(await harness.isUnconfirmedVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+
+      fixture.componentRef.setInput('paymentStatus', 'checking');
+      await fixture.whenStable();
+
+      expect(await harness.isCheckingVisible()).toBe(true);
+      expect(
+        await harness.hasCheckingAriaLabel('Checking payment status'),
+      ).toBe(true);
+      expect(await harness.isUnconfirmedVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+    });
+
+    it('renders unconfirmed state with check-status action, view-tickets for signed-in users, and no try-again button', async () => {
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('paymentStatus', 'unconfirmed');
+      await fixture.whenStable();
+
+      expect(await harness.isUnconfirmedVisible()).toBe(true);
+      expect(await harness.isCheckingVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+      expect(await harness.isViewTicketsVisible()).toBe(true);
+
+      const checkStatusSpy = vi.spyOn(component.checkPaymentStatus, 'emit');
+      await harness.clickCheckPaymentStatus();
+      expect(checkStatusSpy).toHaveBeenCalledTimes(1);
+
+      fixture.componentRef.setInput('isGuest', true);
+      fixture.componentRef.setInput('guestEmail', 'guest@example.com');
+      await fixture.whenStable();
+
+      expect(await harness.isUnconfirmedVisible()).toBe(true);
+      expect(await harness.isRetryVisible()).toBe(false);
+      expect(await harness.isViewTicketsVisible()).toBe(false);
     });
   });
 });

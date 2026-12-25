@@ -88,7 +88,7 @@ import {
               couldn't load your preferences
             </p>
             <p class="text-sm text-muted-foreground">
-              something went wrong on our end — your link is still good. try
+              something went wrong on our end, but your link is still good. try
               again in a moment.
             </p>
             <button

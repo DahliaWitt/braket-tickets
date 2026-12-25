@@ -577,6 +577,15 @@ export const getAnnouncementStatus = query({
     v.object({
       _id: v.id('eventMarketingEmails'),
       status: marketingEmailStatusValidator,
+      // The last one that went out, even if a later one was scheduled or
+      // cancelled since. The other fields describe the newest one.
+      lastSent: v.union(
+        v.null(),
+        v.object({
+          sentAt: v.number(),
+          recipientCount: v.optional(v.number()),
+        }),
+      ),
       scheduledFor: v.number(),
       recipientCount: v.optional(v.number()),
       sentAt: v.optional(v.number()),
@@ -601,12 +610,24 @@ export const getAnnouncementStatus = query({
 
     if (!latest) return null;
 
+    const sent = await ctx.db
+      .query('eventMarketingEmails')
+      .withIndex('by_event_and_status', (query) =>
+        query.eq('eventId', args.eventId).eq('status', 'sent'),
+      )
+      .order('desc')
+      .first();
+
     const stats =
       readMarketingDeliveryStatsFromRecord(latest) ??
       (await summarizeMarketingDeliveryStats(ctx.db, latest._id));
     return {
       _id: latest._id,
       status: latest.status,
+      lastSent: sent && {
+        sentAt: sent.sentAt ?? sent.scheduledFor,
+        recipientCount: sent.recipientCount,
+      },
       scheduledFor: latest.scheduledFor,
       recipientCount: latest.recipientCount,
       sentAt: latest.sentAt,

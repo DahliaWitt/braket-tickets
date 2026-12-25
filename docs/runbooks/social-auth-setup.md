@@ -1,11 +1,3 @@
----
-title: Social Auth Setup
-category: Runbooks
-order: 13
-description: Incident response runbook — social auth setup
-access: public
----
-
 # Social Auth Provider Setup
 
 This guide is for engineers who create or rotate Google and Discord OAuth credentials. It assumes access to Google Cloud Console, Discord Developer Portal, and Doppler. Use it for provider setup. Use [Auth Incidents](./auth-incidents.md) for live sign-in, callback, or verification failures.

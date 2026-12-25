@@ -2,10 +2,10 @@
 
 import {createHash} from 'node:crypto';
 import type Stripe from 'stripe';
+import {PLATFORM_FEE_PERCENT, calculatePlatformFee} from '@shared/pricing/fees';
 import type {CheckoutThemeMode} from '../../lib/orders/validators';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as stripe/actions.ts.
 import {getStripeClient} from '../../lib/stripe_node';
-import {PLATFORM_FEE_PERCENT, calculatePlatformFee} from '../../lib/stripe';
 import {generateStripeIdempotencyKey} from '../../lib/payments/refunds';
 import {sanitizeStatementDescriptor} from './constants';
 
@@ -337,7 +337,11 @@ export async function createPlatformCheckoutSession(
   };
 
   const session = await stripe.checkout.sessions.create(sessionParams, {
-    idempotencyKey: buildCheckoutIdempotencyKey(args.orderId, sessionParams, {}),
+    idempotencyKey: buildCheckoutIdempotencyKey(
+      args.orderId,
+      sessionParams,
+      {},
+    ),
   });
 
   return toStripeSessionResult(session);

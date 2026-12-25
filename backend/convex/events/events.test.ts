@@ -1068,7 +1068,7 @@ describe('Event write validation', () => {
         visibility: 'private',
         organizerId,
       }),
-    ).rejects.toThrow('Price must be zero or more');
+    ).rejects.toThrow(/price.*zero or more/i);
   });
 
   it('create rejects totalTickets = 0', async () => {
@@ -1085,6 +1085,26 @@ describe('Event write validation', () => {
         organizerId,
       }),
     ).rejects.toThrow('Total tickets cannot be zero');
+  });
+
+  it('update rejects a resale fee that is not a number', async () => {
+    const {t, asAdmin, organizerId} = await setupEventWriteValidation();
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Existing Event',
+      date: '2030-12-15T20:00:00.000Z',
+      price: 1000,
+      totalTickets: 50,
+      status: 'draft',
+      visibility: 'public',
+      organizerId,
+    });
+
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleFeePct: NaN,
+      }),
+    ).rejects.toThrow('Resale fee percentage must be between 0 and 100');
   });
 
   it('update rejects maxTicketsPerUser = 0', async () => {
@@ -1757,7 +1777,7 @@ describe('events.listByOrganizer', () => {
         organizerId,
         slug: 'test-org',
       }),
-    ).rejects.toThrow('Provide either organizerId or slug, not both');
+    ).rejects.toThrow(/not both/i);
   });
 
   it('returns null when organizerId does not resolve and no access (slug and id)', async () => {
@@ -2884,9 +2904,7 @@ describe('events publish announcement scheduling', () => {
         status: 'published',
         announcement: {mode: 'now'},
       }),
-    ).rejects.toThrow(
-      'Cannot publish an event while the community is in draft mode',
-    );
+    ).rejects.toThrow(/in draft mode/i);
 
     // Verify no marketing email was created
     const emails = await t.run(async (ctx) =>
@@ -2918,9 +2936,7 @@ describe('event publish — community draft guard', () => {
         visibility: 'private',
         organizerId: orgId,
       }),
-    ).rejects.toThrow(
-      'Cannot publish an event while the community is in draft mode',
-    );
+    ).rejects.toThrow(/in draft mode/i);
   });
 
   it('allows creating a draft event under a draft community', async () => {

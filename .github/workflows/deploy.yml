@@ -441,132 +441,245 @@ jobs:
       }}
     permissions:
       contents: write
-      issues: write
-      pull-requests: write
     steps:
-      - name: Checkout deployed ref
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.deploy-context.outputs.ref }}
-
-      - name: Publish release from manifest
+      - name: Generate and publish release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DEPLOY_REF: ${{ needs.deploy-context.outputs.ref }}
         with:
           script: |
-            const fs = require('node:fs');
+            const { owner, repo } = context.repo;
+            const deployRef = process.env.DEPLOY_REF;
+            const semverRe = /^v(\d+)\.(\d+)\.(\d+)$/;
 
-            const manifest = JSON.parse(
-              fs.readFileSync('.release-please-manifest.json', 'utf8'),
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              { owner, repo, per_page: 100 },
             );
-            const version = String(manifest['.'] ?? '');
-            if (!/^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$/.test(version)) {
+            const published = releases
+              .filter((r) => !r.draft && !r.prerelease && semverRe.test(r.tag_name))
+              .map((r) => {
+                const [, maj, min, pat] = r.tag_name.match(semverRe);
+                return {
+                  tag: r.tag_name,
+                  major: Number(maj),
+                  minor: Number(min),
+                  patch: Number(pat),
+                };
+              })
+              .sort(
+                (a, b) =>
+                  b.major - a.major || b.minor - a.minor || b.patch - a.patch,
+              );
+
+            if (published.length === 0) {
               core.setFailed(
-                `.release-please-manifest.json does not contain a valid root semver version; got '${version || '<unset>'}'`,
+                'No published vX.Y.Z GitHub Release found to use as baseline.',
               );
               return;
             }
 
-            const tag = `v${version}`;
-            try {
-              await github.rest.repos.getReleaseByTag({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag,
-              });
-              core.warning(
-                `GitHub Release ${tag} already exists; leaving it unchanged. ` +
-                  `This prod deploy did not publish a new release — the manifest version ` +
-                  `(${version}) was not bumped since the last release. If you expected a new ` +
-                  `release, merge the release-please "release" PR into develop before promoting ` +
-                  `develop to main.`,
+            let prev = null;
+            let comparison = null;
+            for (const candidate of published) {
+              const { data } =
+                await github.rest.repos.compareCommitsWithBasehead({
+                  owner,
+                  repo,
+                  basehead: `${candidate.tag}...${deployRef}`,
+                });
+              if (data.status === 'diverged') {
+                core.warning(
+                  `Skipping ${candidate.tag}: not an ancestor of ${deployRef.slice(0, 8)} (status=diverged, behind_by=${data.behind_by}).`,
+                );
+                continue;
+              }
+              prev = candidate;
+              comparison = data;
+              break;
+            }
+
+            if (!prev || !comparison) {
+              core.setFailed(
+                `No published vX.Y.Z GitHub Release is an ancestor of ${deployRef.slice(0, 8)}.`,
               );
               return;
+            }
+
+            if (
+              comparison.ahead_by === 0 ||
+              comparison.status === 'identical' ||
+              comparison.status === 'behind'
+            ) {
+              core.notice(
+                `Deployed ref ${deployRef.slice(0, 8)} has no commits ahead of ${prev.tag} (${comparison.status}); skipping release creation.`,
+              );
+              return;
+            }
+
+            const provisionalTag = `v${prev.major}.${prev.minor}.${prev.patch + 1}`;
+            const { data: generated } =
+              await github.rest.repos.generateReleaseNotes({
+                owner,
+                repo,
+                tag_name: provisionalTag,
+                target_commitish: deployRef,
+                previous_tag_name: prev.tag,
+              });
+
+            const SECTIONS = [
+              ['feat', 'Features'],
+              ['fix', 'Bug Fixes'],
+              ['style', 'Design'],
+              ['perf', 'Performance'],
+              ['refactor', 'Code Refactoring'],
+              ['docs', 'Documentation'],
+              ['test', 'Tests'],
+              ['ci', 'CI/CD'],
+            ];
+            const HIDDEN_TYPES = new Set(['chore', 'build']);
+            const BOT_AUTHORS = new Set([
+              'renovate[bot]',
+              'dependabot[bot]',
+              'mergify[bot]',
+              'coderabbitai[bot]',
+              'github-actions[bot]',
+            ]);
+            const NOISE_TITLE =
+              /^(merge queue:|(chore\(release\): )?prod push\b|promote to prod\b|Merge (branch|pull request|remote-tracking|#\d+)|chore\((develop|main)\): release\b)/i;
+            const LINE_RE =
+              /^\* (.+) by @(\S+) in (https:\/\/github\.com\/\S+\/pull\/(\d+))$/;
+            const CONV_RE = /^([a-z]+)(?:\(([^)]+)\))?(!)?: (.+)$/i;
+            const TRAILING_PR_RE = /(\s*\(#\d+\))+$/;
+
+            const grouped = Object.fromEntries(SECTIONS.map(([k]) => [k, []]));
+            const breaking = [];
+            const other = [];
+            const seenPrs = new Set();
+            let hasBreaking = false;
+            let hasFeat = false;
+
+            for (const raw of (generated.body || '').split(/\r?\n/)) {
+              const line = raw.trim();
+              const match = LINE_RE.exec(line);
+              if (!match) {
+                if (
+                  /^\* .*\/pull\/\d+$/.test(line) &&
+                  !/ made their first contribution in /.test(line)
+                ) {
+                  core.setFailed(`Unrecognized release note line: ${line}`);
+                  return;
+                }
+                continue;
+              }
+              const [, rawTitle, author, url, num] = match;
+              if (seenPrs.has(num)) {
+                continue;
+              }
+              seenPrs.add(num);
+              const trimmedTitle = rawTitle.trim();
+              if (NOISE_TITLE.test(trimmedTitle)) {
+                continue;
+              }
+              const title = trimmedTitle.replace(TRAILING_PR_RE, '');
+              const ref = `([#${num}](${url}))`;
+              const conv = CONV_RE.exec(title);
+              if (!conv) {
+                if (BOT_AUTHORS.has(author)) {
+                  continue;
+                }
+                const escaped = title.replace(/(alert )#(\d+)/g, '$1`#$2`');
+                other.push(`* ${escaped} ${ref}`);
+                continue;
+              }
+              const ctype = conv[1].toLowerCase();
+              const scope = conv[2] ? `**${conv[2]}:** ` : '';
+              const isBreaking = Boolean(conv[3]);
+              const desc = conv[4].replace(/(alert )#(\d+)/g, '$1`#$2`');
+              if (isBreaking) {
+                hasBreaking = true;
+              } else if (BOT_AUTHORS.has(author) || HIDDEN_TYPES.has(ctype)) {
+                continue;
+              }
+              if (ctype === 'feat') {
+                hasFeat = true;
+              }
+              const entry = `* ${scope}${desc} ${ref}`;
+              if (isBreaking) {
+                breaking.push(entry);
+              } else if (Object.hasOwn(grouped, ctype)) {
+                grouped[ctype].push(entry);
+              } else {
+                other.push(entry);
+              }
+            }
+
+            let nextTag;
+            if (hasBreaking) {
+              nextTag =
+                prev.major === 0
+                  ? `v0.${prev.minor + 1}.0`
+                  : `v${prev.major + 1}.0.0`;
+            } else if (prev.major >= 1 && hasFeat) {
+              nextTag = `v${prev.major}.${prev.minor + 1}.0`;
+            } else {
+              nextTag = provisionalTag;
+            }
+
+            const byLower = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase());
+            const out = [];
+            if (breaking.length > 0) {
+              out.push('### ⚠ BREAKING CHANGES', '', ...breaking.sort(byLower), '');
+            }
+            for (const [key, heading] of SECTIONS) {
+              if (grouped[key].length > 0) {
+                out.push(`### ${heading}`, '', ...grouped[key].sort(byLower), '');
+              }
+            }
+            if (other.length > 0) {
+              out.push('### Other Changes', '', ...other.sort(byLower), '');
+            }
+            if (out.length === 0) {
+              out.push('No notable changes.', '');
+            }
+            out.push(
+              `**Full Changelog**: https://github.com/${owner}/${repo}/compare/${prev.tag}...${nextTag}`,
+            );
+
+            try {
+              const { data: tagRef } = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `tags/${nextTag}`,
+              });
+              let tagCommit = tagRef.object.sha;
+              if (tagRef.object.type === 'tag') {
+                const { data: tagObj } = await github.rest.git.getTag({
+                  owner,
+                  repo,
+                  tag_sha: tagRef.object.sha,
+                });
+                tagCommit = tagObj.object.sha;
+              }
+              if (tagCommit !== deployRef) {
+                core.setFailed(
+                  `Tag ${nextTag} already exists at ${tagCommit.slice(0, 8)}, expected ${deployRef.slice(0, 8)}.`,
+                );
+                return;
+              }
             } catch (error) {
               if (error.status !== 404) {
                 throw error;
               }
             }
 
-            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const heading = new RegExp(`^## \\[?${escaped}\\]?\\b`);
-            const lines = fs.readFileSync('CHANGELOG.md', 'utf8').split(/\r?\n/);
-            let start = -1;
-            let end = lines.length;
-            for (let index = 0; index < lines.length; index += 1) {
-              const line = lines[index];
-              if (!line.startsWith('## ')) {
-                continue;
-              }
-              if (start === -1 && heading.test(line)) {
-                start = index + 1;
-                continue;
-              }
-              if (start !== -1) {
-                end = index;
-                break;
-              }
-            }
-
-            const body =
-              start === -1
-                ? `Release ${version}`
-                : lines
-                    .slice(start, end)
-                    .join('\n')
-                    .trim() || `Release ${version}`;
-
             await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              target_commitish: process.env.DEPLOY_REF,
-              name: tag,
-              body,
+              owner,
+              repo,
+              tag_name: nextTag,
+              target_commitish: deployRef,
+              name: nextTag,
+              body: out.join('\n'),
+              make_latest: 'true',
             });
-
-            // Advance release-please's label state machine. release-please marks
-            // each release PR "autorelease: pending" on merge and expects it to flip
-            // to "autorelease: tagged" once the release is cut. With
-            // skip-github-release: true, release-please never performs that flip
-            // itself, and it refuses to open the next release PR while any merged
-            // release PR is still "pending". Since this job is what actually cuts the
-            // release, it must own the transition — otherwise the pipeline wedges
-            // after the first release (see PR #40 / the 0.1.15 stall).
-            const pending = await github.paginate(
-              github.rest.issues.listForRepo,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                state: 'closed',
-                labels: 'autorelease: pending',
-                per_page: 100,
-              },
-            );
-            for (const issue of pending) {
-              if (!issue.pull_request) {
-                continue;
-              }
-              try {
-                await github.rest.issues.addLabels({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: issue.number,
-                  labels: ['autorelease: tagged'],
-                });
-                await github.rest.issues.removeLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: issue.number,
-                  name: 'autorelease: pending',
-                });
-                core.info(
-                  `PR #${issue.number}: autorelease pending -> tagged`,
-                );
-              } catch (error) {
-                core.warning(
-                  `Failed to relabel PR #${issue.number} (autorelease pending -> tagged): ${error.message}`,
-                );
-              }
-            }
+            core.info(`Published ${nextTag} at ${deployRef}`);

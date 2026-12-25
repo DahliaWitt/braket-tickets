@@ -153,7 +153,7 @@ export class EventManagementPurchasesPanelComponent {
     // drop accordingly and the audit entry records the checked-in count.
     const warning =
       checkedIn > 0
-        ? ` heads up: ${checkedIn} of these ${checkedIn === 1 ? 'has' : 'have'} already checked in — removing drops them from the door count.`
+        ? ` heads up: ${checkedIn} of these ${checkedIn === 1 ? 'has' : 'have'} already checked in. removing them takes them off the door count.`
         : '';
 
     this.alertDialog.confirm({
@@ -250,7 +250,7 @@ export class EventManagementPurchasesPanelComponent {
       );
       if (!this.browser.openPdfPreview(pdfDataUrl, 'Ticket PDF')) {
         logger.error('Popup blocked');
-        toast.error('popup blocked — allow popups to view the ticket');
+        toast.error('popup blocked. allow popups to view the ticket');
       } else {
         toast.success('ticket pdf opened');
       }

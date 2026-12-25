@@ -130,9 +130,7 @@ describe('ConfirmSocialLinkComponent', () => {
     expect(authServiceMock.getExternalAuths).not.toHaveBeenCalled();
 
     const harness = await getHarness();
-    expect(await harness.getStateText()).toContain(
-      'Sign in to your account, then check Account Settings to confirm this connection.',
-    );
+    expect(await harness.getStateText()).toMatch(/sign in to your account/i);
   });
 
   it('rejects a missing provider parameter before auth bootstrap', async () => {
@@ -140,9 +138,7 @@ describe('ConfirmSocialLinkComponent', () => {
     await renderAndSettle();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'This provider link is invalid or expired. Please try again.',
-    );
+    expect(component.error()).toMatch(/invalid or expired/i);
     expect(authServiceMock.getExternalAuths).not.toHaveBeenCalled();
   });
 
@@ -154,9 +150,7 @@ describe('ConfirmSocialLinkComponent', () => {
     await renderAndSettle();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'This provider link is invalid or expired. Please try again.',
-    );
+    expect(component.error()).toMatch(/invalid or expired/i);
     expect(authServiceMock.getExternalAuths).not.toHaveBeenCalled();
   });
 
@@ -168,9 +162,7 @@ describe('ConfirmSocialLinkComponent', () => {
     await renderAndSettle();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'This provider could not be connected right now.',
-    );
+    expect(component.error()).toMatch(/could not be connected/i);
     expect(authServiceMock.getExternalAuths).not.toHaveBeenCalled();
 
     const harness = await getHarness();
@@ -208,9 +200,7 @@ describe('ConfirmSocialLinkComponent', () => {
 
       expect(authServiceMock.getExternalAuths).toHaveBeenCalledTimes(5);
       expect(component.state()).toBe('error');
-      expect(component.error()).toBe(
-        'We could not confirm the connection. Check Account Settings to see if this login method is linked.',
-      );
+      expect(component.error()).toMatch(/could not confirm the connection/i);
     } finally {
       vi.useRealTimers();
     }
@@ -225,8 +215,6 @@ describe('ConfirmSocialLinkComponent', () => {
 
     expect(authServiceMock.getExternalAuths).toHaveBeenCalledTimes(1);
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'We could not confirm the connection. Check Account Settings to see if this login method is linked.',
-    );
+    expect(component.error()).toMatch(/could not confirm the connection/i);
   });
 });

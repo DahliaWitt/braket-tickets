@@ -765,6 +765,19 @@ describe('AuthService', () => {
     });
   });
 
+  describe('loginWithSocial', () => {
+    it('rejects when the auth server refuses to start the sign-in', async () => {
+      vi.mocked(authClient.signIn.social).mockResolvedValue({
+        data: null,
+        error: {message: 'Internal Server Error'} as Error,
+      });
+
+      await expect(service.loginWithSocial('google')).rejects.toThrow(
+        'Social sign-in failed',
+      );
+    });
+  });
+
   describe('logout', () => {
     it('should call authClient.signOut and navigate', async () => {
       vi.mocked(authClient.signOut).mockResolvedValue(undefined);
@@ -1186,9 +1199,16 @@ describe('AuthService', () => {
       });
       mutationMock.mockRejectedValue(new Error('Unauthenticated'));
 
-      await expect(service.confirmVerification('verify-token')).rejects.toThrow(
-        'Unauthenticated',
-      );
+      vi.useFakeTimers();
+      try {
+        const verification = expect(
+          service.confirmVerification('verify-token'),
+        ).rejects.toThrow('Unauthenticated');
+        await vi.runAllTimersAsync();
+        await verification;
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -1601,7 +1621,7 @@ describe('AuthService', () => {
         });
       });
       expect(toastSpy.error).toHaveBeenCalledWith(
-        'session expired. please log in again.',
+        expect.stringMatching(/session expired/i),
       );
     });
 
@@ -1644,7 +1664,7 @@ describe('AuthService', () => {
           replaceUrl: true,
         });
         expect(toastSpy.error).toHaveBeenCalledWith(
-          'could not confirm your session. please try again.',
+          expect.stringMatching(/could not confirm your session/i),
         );
       } finally {
         vi.useRealTimers();

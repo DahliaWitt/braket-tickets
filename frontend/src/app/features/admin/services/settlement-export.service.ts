@@ -268,7 +268,7 @@ export class SettlementExportService {
     doc.setLineWidth(0.5);
     doc.line(124, summaryY + 22, 192, summaryY + 22);
 
-    doc.setFontSize(14);
+    doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.text('NET SETTLEMENT:', 124, summaryY + 30);
     doc.text(formatUsdCents(revenue.netCents), 192, summaryY + 30, {

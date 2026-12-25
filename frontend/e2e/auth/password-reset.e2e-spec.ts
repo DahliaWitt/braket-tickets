@@ -45,7 +45,7 @@ test.describe('Password Reset Flow via Ethereal', () => {
     // 3. Navigate to Reset Email in Ethereal
     await emailHarness.navigateToLatestEmail(
       testEmail,
-      /password reset link for braket tickets/i,
+      /password reset link/i,
       {
         timeoutMs: 110000,
       },

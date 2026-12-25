@@ -152,9 +152,7 @@ describe('eventAnnouncementTemplate', () => {
       'https://braket.gay/api/unsubscribe/one-click?token=unsubscribe-token',
     );
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(html).not.toContain(
-      'u got this email cuz u have an account with us!! if u didnt want it... too bad XD jkjk',
-    );
+    expect(html).not.toMatch(/have an account with us/i);
   });
 
   it('uses the API site URL for unsubscribe links when it differs from the frontend site', () => {
@@ -401,6 +399,31 @@ describe('resaleAvailableTemplate', () => {
     expect(html).not.toContain('Fri, Feb 27');
     expect(html).not.toContain('2026-02-27T07:30:00.000Z');
   });
+});
+
+it('shows an ampersand in the event title as typed in the inbox', () => {
+  const event = {title: 'Drum & Bass', date: '2026-05-01T20:00:00.000Z'};
+  const ticket = purchasedTicketTemplate(
+    event,
+    'Buyer',
+    'https://qr.example/ticket.png',
+  );
+  const resale = resaleAvailableTemplate(event, 'evt_1');
+  const reminder = ticketPurchaseReminderTemplate({
+    event: {_id: 'evt_1', ...event},
+    organizer: {id: 'org_1', name: 'Night Shift'},
+    message: 'Doors at 8',
+    siteUrl: 'https://braket.gay',
+    unsubToken: 'unsub-token',
+    preferenceCenterUrl: 'https://braket.gay/account#email-preferences',
+  });
+
+  expect(ticket.subject).toBe('Your ticket for Drum & Bass');
+  expect(resale.subject).toBe('Resale ticket available for Drum & Bass');
+  for (const {html} of [ticket, resale, reminder]) {
+    expect(html).toContain('Drum &amp; Bass');
+    expect(html).not.toContain('&amp;amp;');
+  }
 });
 
 describe('resaleSoldTemplate', () => {
@@ -1017,9 +1040,7 @@ describe('eventBroadcastTemplate', () => {
       'https://braket.gay/api/unsubscribe/one-click?token=broadcast-unsub-token',
     );
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    expect(html).not.toContain(
-      'u got this email cuz u have an account with us!! if u didnt want it... too bad XD jkjk',
-    );
+    expect(html).not.toMatch(/have an account with us/i);
   });
 
   it('uses the API site URL for unsubscribe links when it differs from the frontend site', () => {

@@ -188,15 +188,15 @@ export const GUEST_IMPORT_CONFIG: ImportTargetConfig = {
   requiresSourceLabel: false,
   copy: {
     title: 'bulk add guests',
-    inputHint: 'paste a list or upload a csv — one guest per row',
+    inputHint: 'paste a list or upload a csv, one guest per row',
     emptyState:
-      'no guests pasted yet — drop in a list from your spreadsheet, or download the template to see the shape',
+      'no guests pasted yet. drop in a list from your spreadsheet, or download the template to see the shape',
     confirmLabel: 'add guests',
     overCapMessage: (max) =>
-      `that's more than ${max} rows — split the file and import it in a few passes`,
+      `that's more than ${max} rows. split the file and import it in a few passes`,
     duplicateSkippedReason:
-      'duplicate — same name and email already on the list',
-    duplicateIncludedReason: 'duplicate — same name and email',
+      'duplicate: same name and email already on the list',
+    duplicateIncludedReason: 'duplicate: same name and email',
   },
   validateRow: (row: ParsedRow): RowValidation => {
     const reasons: string[] = [];
@@ -258,14 +258,14 @@ export const BUYER_IMPORT_CONFIG: ImportTargetConfig = {
   copy: {
     title: 'import external tickets',
     inputHint:
-      'paste your ra export or upload a csv — one ticket per row, quantity columns are ignored',
+      'paste your ra export or upload a csv, one ticket per row. quantity columns are ignored',
     emptyState:
-      'no external tickets yet — import your ra list to check them in at the door alongside braket tickets',
+      'imported tickets from other platforms can be checked in at the door alongside braket tickets',
     confirmLabel: 'import tickets',
     overCapMessage: (max) =>
-      `that's more than ${max} rows — split the file and import it in a few passes`,
-    duplicateSkippedReason: 'duplicate barcode — already imported',
-    duplicateIncludedReason: 'duplicate barcode — imported again',
+      `that's more than ${max} rows. split the file and import it in a few passes`,
+    duplicateSkippedReason: 'duplicate barcode, already imported',
+    duplicateIncludedReason: 'duplicate barcode, imported again',
   },
   validateRow: (row: ParsedRow): RowValidation => {
     const reasons: string[] = [];

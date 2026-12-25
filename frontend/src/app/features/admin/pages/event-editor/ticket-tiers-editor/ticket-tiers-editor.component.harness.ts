@@ -1,5 +1,4 @@
 import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
-import {waitForHarnessCondition} from '@/testing/harness-wait';
 import {ZardAccordionItemHarness} from '@ui/components/composites/accordion/accordion.component.harness';
 import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
 
@@ -82,7 +81,7 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     return (await (await this.titleText()).text()).trim();
   }
 
-  /** Header second line: subtext preview, "no subtext", or the row's problem. */
+  /** Header second line: the subtext, the row's problem, or blank. */
   async getSummary(): Promise<string> {
     return (await this.item()).getSummary();
   }
@@ -150,14 +149,6 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     await (await this.form()).setLimit(value);
   }
 
-  async getBuyersPayText(): Promise<string> {
-    return (await this.form()).getBuyersPayText();
-  }
-
-  async isBuyersPayError(): Promise<boolean> {
-    return (await this.form()).isBuyersPayError();
-  }
-
   async isSalesStopped(): Promise<boolean> {
     return (await this.form()).isSalesStopped();
   }
@@ -166,8 +157,8 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     await (await this.form()).setSalesStopped(stopped);
   }
 
-  async isVettedOnlyDisabled(): Promise<boolean> {
-    return (await this.form()).isVettedOnlyDisabled();
+  async isVettedOnlyOffered(): Promise<boolean> {
+    return (await this.form()).isVettedOnlyOffered();
   }
 
   async setVettedOnly(vettedOnly: boolean): Promise<void> {
@@ -201,10 +192,6 @@ export class EventTicketTierRowHarness extends ComponentHarness {
 
   async setDetails(value: string): Promise<void> {
     await (await this.form()).setDetails(value);
-  }
-
-  async getNameSuggestions(): Promise<string[]> {
-    return (await this.form()).getNameSuggestions();
   }
 
   async moveUp(): Promise<void> {
@@ -277,38 +264,11 @@ export class EventTicketTierRowHarness extends ComponentHarness {
   }
 }
 
-/** One preset in the list revealed by "[ create from preset ]". */
-export class EventTicketTierPresetHarness extends ComponentHarness {
-  static hostSelector = '[data-testid="ticket-tier-preset"]';
-
-  private readonly nameText = this.locatorFor(
-    '[data-testid="ticket-tier-preset-name"]',
-  );
-  private readonly applyButton = this.locatorFor(
-    '[data-testid="ticket-tier-preset-apply"]',
-  );
-
-  async getName(): Promise<string> {
-    return (await (await this.nameText()).text()).trim();
-  }
-
-  async getId(): Promise<string | null> {
-    return (await this.host()).getAttribute('data-preset-id');
-  }
-
-  async apply(): Promise<void> {
-    await (await this.applyButton()).click();
-  }
-}
-
 export class EventTicketTiersEditorHarness extends ComponentHarness {
   static hostSelector = 'app-event-ticket-tiers-editor';
 
   private readonly addButton = this.locatorFor(
     '[data-testid="ticket-tier-add"]',
-  );
-  private readonly presetsToggle = this.locatorForOptional(
-    '[data-testid="ticket-tier-presets-toggle"]',
   );
   private readonly listErrorText = this.locatorForOptional(
     '[data-testid="ticket-tiers-error"]',
@@ -361,67 +321,6 @@ export class EventTicketTiersEditorHarness extends ComponentHarness {
 
   async isAddTierDisabled(): Promise<boolean> {
     return isButtonDisabled(await this.addButton());
-  }
-
-  /** Whether "[ create from preset ]" is offered at all. */
-  async hasPresets(): Promise<boolean> {
-    return (await this.presetsToggle()) !== null;
-  }
-
-  async isPresetsToggleFocused(): Promise<boolean> {
-    const toggle = await this.presetsToggle();
-    return toggle ? toggle.isFocused() : false;
-  }
-
-  async isPresetListOpen(): Promise<boolean> {
-    const toggle = await this.presetsToggle();
-    return (await toggle?.getAttribute('aria-expanded')) === 'true';
-  }
-
-  /** Reveals the preset list under "[ create from preset ]". */
-  async openPresets(): Promise<void> {
-    const toggle = await this.presetsToggle();
-    if (!toggle) throw new Error('No ticket tier presets are offered');
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-      await toggle.click();
-      await this.forceStabilize();
-    }
-    // Zoneless Playwright does not wait for the list to render.
-    await waitForHarnessCondition(
-      async () =>
-        (await this.locatorForAll(EventTicketTierPresetHarness)()).length > 0,
-      {description: 'ticket tier presets to render'},
-    );
-  }
-
-  /** Opens the preset list, then returns its entries. */
-  async getPresets(): Promise<EventTicketTierPresetHarness[]> {
-    await this.openPresets();
-    return this.locatorForAll(EventTicketTierPresetHarness)();
-  }
-
-  async getPresetNames(): Promise<string[]> {
-    const presets = await this.getPresets();
-    return Promise.all(presets.map((preset) => preset.getName()));
-  }
-
-  /** Note under the open preset list about tiers a preset keeps, or null. */
-  async getPresetNote(): Promise<string | null> {
-    await this.openPresets();
-    const note = await this.locatorForOptional(
-      '[data-testid="ticket-tier-presets-note"]',
-    )();
-    return note ? (await note.text()).trim() : null;
-  }
-
-  async applyPreset(name: string): Promise<void> {
-    for (const preset of await this.getPresets()) {
-      if ((await preset.getName()) === name) {
-        await preset.apply();
-        return;
-      }
-    }
-    throw new Error(`No ticket tier preset named "${name}"`);
   }
 
   /** "Regular deleted." after a delete, or null when there is nothing to undo. */

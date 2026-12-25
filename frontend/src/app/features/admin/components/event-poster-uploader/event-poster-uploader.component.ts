@@ -283,9 +283,9 @@ export class EventPosterUploaderComponent {
 
   protected readonly uploadZoneAriaLabel = computed(() => {
     if (this.effectivePosterUrl()) {
-      return 'Change event poster — click or drag a new image here';
+      return 'Change event poster. Click or drag a new image here';
     }
-    return 'Upload event poster — click or drag an image here';
+    return 'Upload event poster. Click or drag an image here';
   });
 
   // ── Drag-and-drop handlers ───────────────────────────────────────────────────
@@ -331,7 +331,9 @@ export class EventPosterUploaderComponent {
     const fileList = inputTarget.files;
     const file = fileList ? fileList[0] : null;
     if (!(file instanceof File)) return;
-    this.handleFile(file, inputTarget);
+    // Browsers skip `change` when the same file is picked again, so forget it.
+    inputTarget.value = '';
+    this.handleFile(file);
   }
 
   clearFile(): void {
@@ -341,12 +343,9 @@ export class EventPosterUploaderComponent {
 
   // ── Shared file handling ─────────────────────────────────────────────────────
 
-  private handleFile(file: File, input?: HTMLInputElement): void {
+  private handleFile(file: File): void {
     if (!isAcceptedImageMimeType(file.type)) {
       this.clearSelectedFileState();
-      if (input) {
-        input.value = '';
-      }
       toast.error(getUnsupportedImageTypeMessage());
       this.fileChanged.emit(null);
       return;

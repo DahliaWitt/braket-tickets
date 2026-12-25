@@ -30,6 +30,7 @@ import {logger} from '@/utils/logger';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {ADMIN_DATE} from '@/features/admin/utils/date-formats';
+import {nameInitial} from '@ui/utils/name-initial';
 
 type MemberFilter = 'all' | 'ours' | 'shared';
 
@@ -72,6 +73,7 @@ export class AdminMembersTableComponent {
 
   /** Shared admin date format for the joined column (desktop + mobile). */
   protected readonly ADMIN_DATE = ADMIN_DATE;
+  protected readonly nameInitial = nameInitial;
 
   /**
    * Rows with a mutation in flight, keyed by member user id. Guards the
@@ -280,8 +282,8 @@ export class AdminMembersTableComponent {
     this.dialog.create<ReasonDialogComponent, {visibilityLabel: string}>({
       zTitle: 'Revoke Membership',
       zDescription: member.isCommunityAdmin
-        ? `Are you sure you want to revoke membership for ${member.user['name']}? this will also revoke their community admin role and remove their ticket access.`
-        : `Are you sure you want to revoke membership for ${member.user['name']}? this will remove their ticket access.`,
+        ? `Are you sure you want to revoke membership for ${member.user['name']}? this will also revoke their community admin role and remove their ticket access and any door staff role.`
+        : `Are you sure you want to revoke membership for ${member.user['name']}? this will remove their ticket access and any door staff role.`,
       zOkText: 'Yes, Revoke',
       zOkDestructive: true,
       zCancelText: 'Cancel',

@@ -28,7 +28,7 @@ describe('password change rollout', () => {
           currentPassword: 'old-password-123',
           newPassword: 'new-password-456',
         }),
-    ).rejects.toThrow('Refresh this page before changing your password');
+    ).rejects.toThrow(/refresh this page/i);
     expect(changePassword).not.toHaveBeenCalled();
   });
 

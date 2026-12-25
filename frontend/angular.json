@@ -30,11 +30,12 @@
             "assets": [
               {
                 "glob": "**/*",
-                "input": ".generated-public"
+                "input": "public",
+                "ignore": ["docs/**"]
               },
               {
                 "glob": "**/*",
-                "input": ".generated-public/.well-known",
+                "input": "public/.well-known",
                 "output": ".well-known"
               }
             ],
@@ -151,11 +152,6 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
-          "options": {
-            "prebundle": {
-              "exclude": ["ngx-markdown"]
-            }
-          },
           "configurations": {
             "production": {
               "buildTarget": "frontend:build:production"

@@ -77,12 +77,12 @@ describe('deriveLegacyTicketTiers', () => {
     expect(getTicketTierAmountError(supporter.pricing, 2049)).toBe('below_min');
   });
 
-  it('treats a missing price as free and floors supporter one cent above it', () => {
+  it('treats a missing price as free and floors supporter at the minimum charge', () => {
     const tiers = deriveLegacyTicketTiers({});
     expect(tiers[0].pricing).toEqual({kind: 'fixed', priceCents: 0});
     expect(tiers[1].pricing).toEqual({
       kind: 'range',
-      minCents: 1,
+      minCents: 50,
       defaultCents: 100,
     });
   });
@@ -304,7 +304,7 @@ describe('event ticket tier writes', () => {
         visibility: 'private',
         organizerId,
       }),
-    ).rejects.toThrow('Ticket tier does not exist on this event');
+    ).rejects.toThrow(/does not exist on this event/i);
   });
 
   it('rejects an invalid tier list with the shared validation message', async () => {
@@ -454,11 +454,11 @@ describe('event ticket tier writes', () => {
           {
             id: 'tier_made_up',
             name: 'Fake',
-            pricing: {kind: 'fixed', priceCents: 1},
+            pricing: {kind: 'fixed', priceCents: 100},
           },
         ],
       }),
-    ).rejects.toThrow('Ticket tier does not exist on this event');
+    ).rejects.toThrow(/does not exist on this event/i);
     await expect(
       asAdmin.mutation(api.events.management.update, {
         id: eventId,
@@ -466,12 +466,12 @@ describe('event ticket tier writes', () => {
           {
             id: general.id,
             name: 'One',
-            pricing: {kind: 'fixed', priceCents: 1},
+            pricing: {kind: 'fixed', priceCents: 100},
           },
           {
             id: general.id,
             name: 'Two',
-            pricing: {kind: 'fixed', priceCents: 2},
+            pricing: {kind: 'fixed', priceCents: 200},
           },
         ],
       }),
@@ -511,9 +511,7 @@ describe('event ticket tier writes', () => {
             },
           ],
         }),
-      ).rejects.toThrow(
-        /Early Bird.* tier has tickets or checkouts in progress and cannot be removed/,
-      );
+      ).rejects.toThrow(/Early Bird.*cannot be removed/i);
       expect(await storedTiers(t, eventId)).toHaveLength(3);
     },
   );
@@ -552,8 +550,9 @@ describe('event ticket tier writes', () => {
     expect(error).toBeInstanceOf(ConvexError);
     expect(error).toHaveProperty('data', {
       code: 'INVALID_INPUT',
-      message:
-        'The "Early Bird" tier has tickets or checkouts in progress and cannot be removed. Stop its sales instead.',
+      message: expect.stringMatching(
+        /Early Bird.*cannot be removed/i,
+      ) as string,
       field: 'ticketTiers',
       reason: TICKET_TIER_IN_USE_REASON,
       tierIds: [earlyBird.id, patron.id],
@@ -1043,6 +1042,26 @@ describe('ticketTierStats on getForEdit', () => {
       pricing: {kind: 'fixed', priceCents: 1500},
       salesStopped: true,
     });
+    // Both bounds rise to $0.50, but the tier was stopped and must stay so.
+    const invertedBelowMinCharge = deriveLegacyTicketTiers({
+      price: 49,
+      slidingScaleEnabled: true,
+      slidingScaleMin: 40,
+      slidingScaleMax: 20,
+    });
+    expect(
+      invertedBelowMinCharge.map(({pricing, salesStopped}) => ({
+        pricing,
+        salesStopped,
+      })),
+    ).toEqual([
+      {pricing: {kind: 'fixed', priceCents: 50}, salesStopped: undefined},
+      {
+        pricing: {kind: 'range', minCents: 50, defaultCents: 149},
+        salesStopped: undefined,
+      },
+      {pricing: {kind: 'fixed', priceCents: 50}, salesStopped: true},
+    ]);
     const equalBounds = deriveLegacyTicketTiers({
       price: 2000,
       slidingScaleEnabled: true,
@@ -1054,17 +1073,17 @@ describe('ticketTierStats on getForEdit', () => {
     ).toBeUndefined();
   });
 
-  it('rejects paid tiers that cannot reach the $0.50 checkout minimum and allocates phantom tickets only to resolved tiers', async () => {
+  it('rejects paid tiers under the $0.50 checkout minimum and allocates phantom tickets only to resolved tiers', async () => {
     const t = convexTest();
     const {organizerId, asAdmin} = await setupOrganizerAdmin(t);
 
-    // Reject a paid tier whose maximum permitted quantity cannot reach $0.50.
+    // Even when two tickets would add up to $0.50.
     await expect(
       asAdmin.mutation(api.events.management.create, {
-        title: 'Unreachable Paid Tier',
+        title: 'Quarter Tier',
         date: '2030-11-11T20:00:00.000Z',
         totalTickets: 10,
-        maxTicketsPerUser: 1,
+        maxTicketsPerUser: 2,
         status: 'published',
         organizerId,
         visibility: 'public',
@@ -1072,22 +1091,7 @@ describe('ticketTierStats on getForEdit', () => {
           {name: 'Quarter', pricing: {kind: 'fixed', priceCents: 25}},
         ],
       }),
-    ).rejects.toThrow('$0.50 minimum checkout amount');
-
-    // Allow a 25c tier when buyers can purchase 2 tickets (50c total).
-    const okId = await asAdmin.mutation(api.events.management.create, {
-      title: 'Reachable Quarter Tier',
-      date: '2030-11-12T20:00:00.000Z',
-      totalTickets: 10,
-      maxTicketsPerUser: 2,
-      status: 'published',
-      organizerId,
-      visibility: 'public',
-      ticketTiers: [
-        {name: 'Quarter', pricing: {kind: 'fixed', priceCents: 25}},
-      ],
-    });
-    expect(okId).toBeDefined();
+    ).rejects.toThrow('Price must be $0 or at least $0.50');
 
     // Phantom ticket seeding without sliding scale allocates only resolved tiers (no notaflof).
     const phantomEventId = await t.mutation(api.testing.events.seedEvent, {

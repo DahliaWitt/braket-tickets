@@ -70,7 +70,10 @@
       <form
         class="fade-in"
         novalidate
-        (submit)="save('published'); $event.preventDefault()"
+        (submit)="
+          save(isCommunityDraft() ? 'draft' : 'published');
+          $event.preventDefault()
+        "
       >
         <!-- Blocks saving whichever section is open, so it sits above them all. -->
         @if (createCommunityScopeMessage(); as scopeMessage) {
@@ -361,11 +364,7 @@
                   >where</bra-rule-heading
                 >
                 <div class="space-y-2">
-                  <label
-                    for="location"
-                    class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                    >location</label
-                  >
+                  <label for="location" class="sr-only">location</label>
                   <input
                     type="text"
                     id="location"
@@ -449,7 +448,6 @@
                     step="1"
                     (wheel)="preventNumericInputWheel($event)"
                     placeholder="4"
-                    aria-describedby="max-tickets-help"
                     [class]="
                       inputClasses +
                       (maxTicketsErrorShown() ? ' ' + errorClasses : '')
@@ -471,12 +469,6 @@
                   }
                 </div>
               </div>
-              <p
-                id="max-tickets-help"
-                class="mt-2 font-mono text-2xs text-muted-foreground"
-              >
-                most tickets one buyer can get. default is 4.
-              </p>
 
               <button
                 z-button
@@ -495,10 +487,10 @@
                   [(openTierKey)]="openTierKey"
                   [tierStats]="tierStats()"
                   [errors]="ticketTierErrors()"
-                  [hasUnsavedChanges]="ticketTiersChanged()"
                   [saveAttempted]="submitted()"
                   [totalTickets]="eventModel().totalTickets"
                   [eventVisibility]="eventModel().visibility"
+                  [isPlatformOrganizer]="isPlatformOrganizer()"
                   [inputClasses]="inputClasses"
                   [errorClasses]="errorClasses"
                 />
@@ -725,11 +717,7 @@
             }}</span>
             <ng-template zAccordionContent>
               <fieldset class="min-w-0 space-y-2" [disabled]="isSubmitting()">
-                <label
-                  for="description"
-                  class="block font-mono text-xs tracking-wider text-muted-foreground uppercase"
-                  >description</label
-                >
+                <label for="description" class="sr-only">description</label>
                 <textarea
                   id="description"
                   [formField]="eventForm.description"
@@ -753,6 +741,14 @@
             >
               {{ submitError() }}
             </p>
+          } @else if (isCommunityDraft()) {
+            <!-- The notice up top can be scrolled away by the time someone looks for publish. -->
+            <p
+              data-testid="publish-blocked-hint"
+              class="order-0 text-xs text-muted-foreground sm:mr-auto sm:self-center"
+            >
+              you can publish this event once the community is published.
+            </p>
           }
 
           <button
@@ -767,10 +763,10 @@
             Cancel
           </button>
 
-          <!-- Save Draft / Unpublish -->
+          <!-- Save Draft / Unpublish. The main action while publishing is blocked. -->
           <button
             z-button
-            zType="outline"
+            [zType]="isCommunityDraft() ? 'default' : 'outline'"
             type="button"
             (click)="save('draft')"
             [zLoading]="isSubmitting()"
@@ -779,29 +775,31 @@
             data-testid="save-draft-btn"
           >
             {{
-              event()?.status === 'published'
+              event()?.status === 'published' && !isCommunityDraft()
                 ? '[ unpublish ]'
                 : '[ save draft ]'
             }}
           </button>
 
           <!-- Publish / Save Changes -->
-          <button
-            z-button
-            zType="default"
-            type="button"
-            (click)="save('published')"
-            [zLoading]="isSubmitting()"
-            [zDisabled]="saveUnavailable()"
-            class="order-1 w-full font-mono text-2xs tracking-widest uppercase transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
-            data-testid="publish-save-btn"
-          >
-            {{
-              event()?.status === 'published'
-                ? '[ save changes ]'
-                : '[ publish ]'
-            }}
-          </button>
+          @if (!isCommunityDraft()) {
+            <button
+              z-button
+              zType="default"
+              type="button"
+              (click)="save('published')"
+              [zLoading]="isSubmitting()"
+              [zDisabled]="publishUnavailable()"
+              class="order-1 w-full font-mono text-2xs tracking-widest uppercase transition-opacity disabled:opacity-50 sm:order-3 sm:w-auto sm:min-w-[140px]"
+              data-testid="publish-save-btn"
+            >
+              {{
+                event()?.status === 'published'
+                  ? '[ save changes ]'
+                  : '[ publish ]'
+              }}
+            </button>
+          }
         </div>
       </form>
     }

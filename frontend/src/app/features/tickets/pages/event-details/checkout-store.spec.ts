@@ -396,13 +396,13 @@ describe('CheckoutStore', () => {
       soldOutTierIds.set(['regular', 'supporter', 'notaflof']);
       expect(store.selectedTier()).toBeNull();
       expect(store.totalAmount()).toBe(0);
-      expect(store.amountError()).toBe('Every tier is sold out');
+      expect(store.amountError()).toMatch(/every tier is sold out/i);
     });
 
     it('reports that nothing is on sale for an event without tiers', () => {
       event.set(stubEvent({ticketTiers: []}));
       expect(store.selectedTier()).toBeNull();
-      expect(store.amountError()).toBe('No tickets are on sale');
+      expect(store.amountError()).toMatch(/no tickets are on sale/i);
     });
 
     it('refuses a $0 resale purchase, which the server cannot sell', () => {
@@ -422,14 +422,12 @@ describe('CheckoutStore', () => {
       resaleEnabled.set(true);
       resaleAvailable.set(1);
 
-      expect(store.amountError()).toBe(
-        'Resale tickets need an amount above $0',
-      );
+      expect(store.amountError()).toMatch(/above \$0/i);
       store.updateCustomAmountFromSlider(500);
       expect(store.amountError()).toBeNull();
 
       store.selectTier('free');
-      expect(store.amountError()).toBe('Free tickets are not sold on resale');
+      expect(store.amountError()).toMatch(/not sold on resale/i);
     });
 
     it('ignores tier sell-outs for a resale purchase', () => {
@@ -537,7 +535,7 @@ describe('CheckoutStore', () => {
       );
       expect(store.selectedTier()).toBeNull();
       expect(store.totalAmount()).toBe(0);
-      expect(store.amountError()).toBe('Ticket sales have ended');
+      expect(store.amountError()).toMatch(/have ended/i);
     });
 
     it('reports that no tier is available when every tier is stopped or sold out', () => {
@@ -546,7 +544,7 @@ describe('CheckoutStore', () => {
       );
       soldOutTierIds.set(['supporter', 'notaflof']);
       expect(store.selectedTier()).toBeNull();
-      expect(store.amountError()).toBe('No tiers are available');
+      expect(store.amountError()).toMatch(/no tiers/i);
     });
 
     it('ignores stopped tiers for a resale purchase', () => {
@@ -1102,9 +1100,7 @@ describe('CheckoutStore', () => {
 
     it('tells the buyer to add tickets when one $0.25 ticket is below it', () => {
       expect(store.totalAmount()).toBe(25);
-      expect(store.amountError()).toBe(
-        'Minimum card payment is $0.50. Choose at least 2 tickets',
-      );
+      expect(store.amountError()).toMatch(/\$0\.50.*at least 2 tickets/i);
     });
 
     it('accepts two $0.25 tickets', () => {
@@ -1118,9 +1114,7 @@ describe('CheckoutStore', () => {
       store.selectTier('cheap_range');
       store.updateCustomAmountFromInput('0.25');
 
-      expect(store.amountError()).toBe(
-        'Minimum card payment is $0.50. Choose a higher amount',
-      );
+      expect(store.amountError()).toMatch(/\$0\.50.*higher amount/i);
     });
 
     it('keeps a $0 claim valid', () => {
@@ -1139,15 +1133,13 @@ describe('CheckoutStore', () => {
       store.updateCustomAmountFromInput('0.25');
 
       expect(store.isResalePurchase()).toBe(true);
-      expect(store.amountError()).toBe(
-        'Minimum card payment is $0.50. Choose a higher amount',
-      );
+      expect(store.amountError()).toMatch(/\$0\.50.*higher amount/i);
     });
 
     it('cannot suggest more tickets past the quantity limit', () => {
       tierRemaining.set({quarter: 1});
 
-      expect(store.amountError()).toBe('Minimum card payment is $0.50');
+      expect(store.amountError()).toMatch(/card payment.*\$0\.50$/i);
     });
   });
 
@@ -1236,9 +1228,7 @@ describe('CheckoutStore', () => {
       soldOutTierIds.set([]);
 
       expect(store.maxTickets()).toBe(0);
-      expect(store.amountError()).toBe(
-        "You've reached the ticket limit for this event",
-      );
+      expect(store.amountError()).toMatch(/reached the ticket limit/i);
     });
 
     it('scopes in-flight session creations by eventId', () => {

@@ -1,11 +1,3 @@
----
-title: Testing Patterns
-category: Runbooks
-order: 16
-description: Incident response runbook — testing patterns
-access: public
----
-
 # Convex Testing Patterns
 
 This runbook is for engineers writing or reviewing backend Convex tests. It explains why test setup must go through production mutations and how to apply the correct patterns.

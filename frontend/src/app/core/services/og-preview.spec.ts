@@ -13,7 +13,7 @@ import {
 // string-replace targets exercised here are honest about what the real
 // shell looks like (property/name-keyed, not content-keyed).
 const CSP_HEADER_VALUE =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://static.cloudflareinsights.com https://browser.sentry-cdn.com https://js.sentry-cdn.com; connect-src 'self' wss://*.convex.cloud wss://*.convex.site https://*.convex.cloud https://*.convex.site https://*.ingest.sentry.io https://*.sentry.io https://api.stripe.com https://cloudflareinsights.com https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.convex.cloud https://*.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://hooks.stripe.com https://www.youtube-nocookie.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://static.cloudflareinsights.com https://browser.sentry-cdn.com https://js.sentry-cdn.com; connect-src 'self' wss://*.convex.cloud wss://*.convex.site https://*.convex.cloud https://*.convex.site https://*.ingest.sentry.io https://*.sentry.io https://api.stripe.com https://cloudflareinsights.com https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.convex.cloud https://*.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://hooks.stripe.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 function buildShellHtml(): string {
   return `<!doctype html>
@@ -183,7 +183,7 @@ describe('rewriteShellHtml', () => {
     expect(html).toContain('<title>Warehouse Rager · Braket</title>');
     expect(getMetaContent(html, OG_TITLE_TAG)).toBe('Warehouse Rager · Braket');
     expect(getMetaContent(html, OG_DESCRIPTION_TAG)).toBe(
-      'Aug 14, 9:00 PM – Aug 15, 2:00 AM · The Warehouse — A very good time indeed.',
+      'Aug 14, 9:00 PM – Aug 15, 2:00 AM · The Warehouse - A very good time indeed.',
     );
     expect(getMetaContent(html, OG_IMAGE_TAG)).toBe(
       'https://files.convex.cloud/poster.png',

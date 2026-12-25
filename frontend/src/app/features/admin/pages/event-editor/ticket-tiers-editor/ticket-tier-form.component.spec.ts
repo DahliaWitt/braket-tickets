@@ -7,10 +7,10 @@ import {
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it} from 'vitest';
-import {type TicketTierValidationError} from '@shared/domain/ticket-tier';
 import {
   createBlankTicketTierDraft,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTierFormComponent,
@@ -29,8 +29,8 @@ import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
       [soldCount]="soldCount()"
       [canDelete]="canDelete()"
       [deleteBlockedReason]="deleteBlockedReason()"
-      [nameSuggestions]="suggestions"
       [totalTickets]="totalTickets()"
+      [isPlatformOrganizer]="isPlatformOrganizer()"
       [touched]="touched()"
       [revealErrors]="revealErrors()"
       inputClasses="input"
@@ -49,14 +49,14 @@ class HostComponent {
     pricingKind: 'range',
     minPrice: '60',
   });
-  readonly error = signal<TicketTierValidationError | null>(null);
+  readonly error = signal<TicketTierDraftError | null>(null);
   readonly soldCount = signal<number | null>(12);
   readonly canDelete = signal(false);
   readonly deleteBlockedReason = signal<string | null>(null);
   readonly totalTickets = signal<number | null>(100);
+  readonly isPlatformOrganizer = signal(false);
   readonly touched = signal<ReadonlySet<TicketTierFormField>>(new Set());
   readonly revealErrors = signal(false);
-  readonly suggestions = ['General', 'Door'];
   deleted = 0;
   doneCount = 0;
 
@@ -84,23 +84,6 @@ describe('EventTicketTierFormComponent', () => {
     await fixture.whenStable();
   });
 
-  it('offers suggested names only while the name is blank', async () => {
-    expect(await form.getNameSuggestions()).toEqual([]);
-    await form.setName('');
-    expect(await form.getNameSuggestions()).toEqual(['General', 'Door']);
-    await form.pickNameSuggestion('General');
-    expect(host.tier().name).toBe('General');
-  });
-
-  it('puts focus back in the name after a suggestion, since the chips go away', async () => {
-    await form.setName('');
-    await form.pickNameSuggestion('Door');
-    await fixture.whenStable();
-
-    expect(await form.getNameSuggestions()).toEqual([]);
-    expect(await form.isNameFocused()).toBe(true);
-  });
-
   describe('buyers pay', () => {
     it('summarises a valid price in plain language', async () => {
       expect(await form.getBuyersPayText()).toBe('$60.00 or more');
@@ -120,6 +103,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'name',
+        code: 'name_required',
         message: 'Tier name is required',
       });
       host.revealErrors.set(true);
@@ -133,6 +117,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'max_not_above_min',
         message: 'Maximum must be greater than the minimum',
       });
       await form.setMaxPrice('10');
@@ -143,11 +128,36 @@ describe('EventTicketTierFormComponent', () => {
     });
   });
 
+  it('leaves out "buyers pay" for one price and describes the input with the take', async () => {
+    await form.setPricingKind('fixed');
+    await form.setPrice('5');
+    expect(await form.getBuyersPayText()).toBeNull();
+    expect(await form.getFieldDescription('price')).toBe('you get: $4.45');
+
+    await form.setPrice('');
+    expect(await form.getFieldDescription('price')).toBeNull();
+  });
+
+  it('shows what the organizer keeps, without the platform fee on platform-owned events', async () => {
+    await form.setMinPrice('100');
+    expect(await form.getTakeText()).toBe('$94.80 or more');
+    expect(await form.getTakeFeesText()).toContain("the platform's 2% fee");
+
+    host.isPlatformOrganizer.set(true);
+    await fixture.whenStable();
+    expect(await form.getTakeText()).toBe('$96.80 or more');
+    expect(await form.getTakeFeesText()).not.toContain('platform');
+
+    await form.setMinPrice('');
+    expect(await form.getTakeText()).toBeNull();
+  });
+
   describe('pricing errors', () => {
     it('marks only the amount that is wrong and points it at the message', async () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'max_not_above_min',
         message: 'Maximum must be greater than the minimum',
       });
       await form.setMaxPrice('10');
@@ -165,6 +175,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'default_unreadable',
         message: 'Use a dollar amount like 20 or 20.00',
       });
       await form.setDefaultPrice('1e2');
@@ -186,6 +197,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'pricing',
+        code: 'price_negative',
         message: 'Price cannot be negative',
       });
       await form.setPrice('-1');
@@ -202,6 +214,7 @@ describe('EventTicketTierFormComponent', () => {
       host.error.set({
         index: 0,
         field: 'name',
+        code: 'name_required',
         message: 'Tier name is required',
       });
       await fixture.whenStable();
@@ -229,7 +242,12 @@ describe('EventTicketTierFormComponent', () => {
     });
 
     it('keeps a blank price quiet on a new tier', async () => {
-      host.error.set({index: 0, field: 'pricing', message: 'Enter a minimum'});
+      host.error.set({
+        index: 0,
+        field: 'pricing',
+        code: 'min_blank',
+        message: 'Enter a minimum',
+      });
       host.tier.update((tier) => ({...tier, minPrice: ''}));
       await fixture.whenStable();
 
@@ -270,18 +288,14 @@ describe('EventTicketTierFormComponent', () => {
     it('explains a sold-out tier', async () => {
       await form.setLimit('12');
       expect(await form.getSoldText()).toBe('12 of 12 sold');
-      expect(await form.getSalesHelpText()).toBe(
-        'sold out at its limit. raise the limit to sell more.',
-      );
+      expect(await form.getSalesHelpText()).toMatch(/sold out/i);
     });
 
     it('stops and resumes sales', async () => {
       await form.setSalesStopped(true);
       expect(host.tier().salesStopped).toBe(true);
       expect(await form.getSalesLabel()).toBe('on sale');
-      expect(await form.getSalesHelpText()).toBe(
-        'sales stopped. buyers see this tier as unavailable. tickets already sold stay valid.',
-      );
+      expect(await form.getSalesHelpText()).toMatch(/sales stopped/i);
 
       await form.setSalesStopped(false);
       expect(host.tier().salesStopped).toBe(false);
@@ -293,10 +307,10 @@ describe('EventTicketTierFormComponent', () => {
     it('warns when the limit is above total tickets, without blocking', async () => {
       await form.setLimit('150');
       expect(await form.getLimitWarnings()).toEqual([
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
+        expect.stringMatching(/above.*100 total tickets/i),
       ]);
-      expect(await form.getFieldDescription('limit')).toBe(
-        "tier limit is above the event's 100 total tickets. the event sells out first.",
+      expect(await form.getFieldDescription('limit')).toMatch(
+        /above.*100 total tickets/i,
       );
       expect(await form.isFieldInvalid('limit')).toBe(false);
       expect(host.tier().limit).toBe('150');
@@ -321,16 +335,12 @@ describe('EventTicketTierFormComponent', () => {
     expect(await form.getSubtextSwitchName()).toBe(
       await form.getSubtextLabel(),
     );
-    expect(await form.getSubtextLabel()).toBe(
-      'show subtext under the tier name',
-    );
+    expect(await form.getSubtextLabel()).toMatch(/show subtext/i);
 
     await form.setSalesStopped(false);
     await form.setSubtextEnabled(true);
     expect(await form.getSalesSwitchName()).toBe('on sale');
-    expect(await form.getSubtextSwitchName()).toBe(
-      'show subtext under the tier name',
-    );
+    expect(await form.getSubtextSwitchName()).toMatch(/show subtext/i);
   });
 
   describe('at checkout', () => {

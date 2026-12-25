@@ -15,7 +15,7 @@ Ticketing and community vetting platform.
 - Use `pnpm` only.
 - Verify Angular and Convex APIs against the installed versions before coding.
 - Use `backend/convex/lib/access.ts` for all authorization decisions (view, purchase, edit, manage, scan). Do not call `authz.can()` directly in feature code.
-- Before editing `backend/convex/`, read `backend/convex/AGENTS.md`: it holds this repo's Convex structure, authz, and gotchas.
+- Read `backend/convex/AGENTS.md` before editing `backend/convex/` or using any Convex skill. Repo instructions and `braket-*` skills take precedence over upstream guidance.
 - Keep authz and ReBAC library-first. If `@djpanda/convex-authz` already supports the needed capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
 - Do not derive access in feature code by combining direct trust-edge enumeration with membership checks. Shared organizer access belongs in `backend/convex/lib/access.ts`.
 - When introducing a shared helper in `backend/convex/lib/` or `frontend/src/app/` (core/shared utilities), migrate every existing duplicated implementation to the helper in the same change. Grep for the pattern before writing the helper; a helper that ships alongside the duplicates it was meant to replace creates exactly the drift and divergence it was designed to prevent.
@@ -124,7 +124,7 @@ Ticketing and community vetting platform.
 ## Test retention
 
 - Verify every behavior change. For fixes, reproduce the failure before the fix and confirm it passes afterward when feasible. Existing tests, temporary checks and before/after observations count. A test written to reproduce a fix stays temporary unless it meets the next rule. Keeping no new tests is valid.
-- Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
+- **No test bloat.** Before keeping a new test, search existing coverage at every layer (Convex, component, E2E) and name a plausible regression it catches that they miss. Prefer extending a case that covers the same behavior; don't pack unrelated behaviors into one test. Assert what the caller observes against an independent expectation. Coverage reports show where to look; the regression a test catches decides whether it stays.
 - When a change alters a high-consequence area (authorization or community isolation, payments and refunds, ticket inventory and check-in, migrations or irreversible writes), confirm a test fails if that rule regresses. Remove or weaken a test in these areas only when another check fails on the same fault. Never weaken an assertion just to pass.
 - To check that a test can fail, plant the bug in a temporary copy of the code and confirm the test fails. Leave the shared working tree untouched.
 
@@ -132,7 +132,7 @@ Ticketing and community vetting platform.
 
 - Hold tests a PR adds or grows to [Test retention](#test-retention). A moved, renamed or deleted test is a finding only when, after the PR, no remaining test fails on a high-consequence regression it caught.
 - Ask for a new test only for a finding in a high-consequence area. For any other bug, ask for the fix and proof that it works.
-- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into an existing case or move it down a layer.
+- Flag a new test that repeats a case another test or layer covers; checks UI copy, spacing, ordering or CSS classes; guards dev tooling or something TypeScript guarantees; mirrors mock calls; or adds a standalone file or table rows that hit the same branch. Outside high-consequence areas, also flag one that guards a one-off typo or null fix. Ask to delete it, fold it into a case that covers the same behavior or move it down a layer.
 - Flag an assertion that passes with the behavior broken: an empty fixture behind a "returns nothing" check, an expected value computed by the code under test, or a fixture value equal to the default.
 
 ## When Stuck

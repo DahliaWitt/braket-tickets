@@ -1,11 +1,12 @@
 import {convexTest} from '../setup.testing';
 import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import {getFunctionName} from 'convex/server';
-import type {Value} from 'convex/values';
+import {ConvexError, type Value} from 'convex/values';
 import {mock} from 'vitest-mock-extended';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import type {ActionCtx} from '../_generated/server';
+import {logger} from '../lib/logger';
 import {startTicketOrderCheckoutSessionImpl} from './_impl/actions';
 import {
   ORDER_HOLD_EXPIRATION_MS,
@@ -580,6 +581,70 @@ describe('syncTicketOrderCheckoutSession — webhook-first completion', () => {
       expect(financialEvent?.connectedAccountNetCents).toBeUndefined();
     });
   });
+
+  it('still returns completed and logs an error when post-completion BalanceTransaction enrichment throws unexpectedly', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Enrichment Error Buyer',
+      'enrichment-error@example.com',
+    );
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+
+    const order = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId: order.orderId,
+      stripeCheckoutSessionId: 'cs_enrichment_error',
+    });
+
+    process.env['IS_TEST'] = 'false';
+    process.env['STRIPE_SECRET_KEY'] = 'sk_test_fake';
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_enrichment_error',
+      client_reference_id: order.orderId,
+      metadata: {orderId: order.orderId},
+      payment_status: 'paid',
+      status: 'complete',
+      payment_intent: {
+        id: 'pi_enrichment_error',
+        latest_charge: 'ch_enrichment_error',
+      },
+    });
+    chargesRetrieveMock.mockClear();
+    chargesRetrieveMock.mockRejectedValueOnce(
+      new Error('Stripe 503 upstream failure'),
+    );
+
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      const status = await asUser.action(api.orders.core.syncCheckoutSession, {
+        checkoutSessionId: 'cs_enrichment_error',
+      });
+
+      expect(status.state).toBe('completed');
+      expect(status.orderId).toBe(order.orderId);
+      expect(chargesRetrieveMock).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalled();
+
+      await t.run(async (ctx) => {
+        const refreshed = await ctx.db.get('ticket_orders', order.orderId);
+        expect(refreshed?.state).toBe('completed');
+        const tickets = await ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect();
+        expect(tickets).toHaveLength(1);
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('Stripe checkout creation and recovery', () => {
@@ -955,6 +1020,83 @@ describe('Stripe checkout creation and recovery', () => {
       const organizer = await ctx.db.get(organizerId);
       expect(organizer?.stripeChargesEnabled).toBe(false);
       expect(organizer?.stripeOnboardingStatus).toBe('in_progress');
+    });
+  });
+
+  it('throws ORDER_PAYMENT_CONFIRMING without mutating the order when its bound Stripe session is already complete', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Already Complete Buyer',
+      'already-complete-buyer@example.com',
+    );
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+
+    const {orderId} = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_already_complete',
+    });
+
+    checkoutSessionsCreateMock.mockClear();
+    checkoutSessionsExpireMock.mockClear();
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_already_complete',
+      status: 'complete',
+      payment_status: 'paid',
+      client_secret: null,
+      payment_intent: 'pi_already_complete',
+    });
+
+    let thrown: unknown;
+    try {
+      await asUser.action(api.orders.core.startCheckout, {orderId});
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(ConvexError);
+    if (!(thrown instanceof ConvexError)) {
+      throw new Error('Expected ConvexError');
+    }
+    expect(thrown.data).toMatchObject({
+      code: 'ORDER_PAYMENT_CONFIRMING',
+      orderId,
+      stripeCheckoutSessionId: 'cs_already_complete',
+    });
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    expect(checkoutSessionsExpireMock).not.toHaveBeenCalled();
+
+    await t.run(async (ctx) => {
+      const order = await ctx.db.get('ticket_orders', orderId);
+      expect(order?.state).toBe('open');
+      expect(order?.stripeCheckoutSessionId).toBe('cs_already_complete');
+
+      const event = await ctx.db.get('events', eventId);
+      const inventory = await ctx.db.get(
+        'event_inventory',
+        event!.inventoryId!,
+      );
+      expect(inventory?.heldCount).toBe(1);
+      expect(inventory?.soldCount).toBe(0);
+
+      const tickets = await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect();
+      expect(tickets).toHaveLength(0);
+
+      const financialEvents = await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect();
+      expect(financialEvents).toHaveLength(0);
     });
   });
 

@@ -1,11 +1,3 @@
----
-title: Local Recovery
-category: Runbooks
-order: 9
-description: Incident response runbook — local recovery
-access: public
----
-
 # Local Environment Recovery
 
 This runbook is for engineers who troubleshoot local development, local E2E, or local seeding. It assumes access to Doppler and the repo scripts in `package.json`. Use it when the local harness points at the wrong environment, local checks fail, or the E2E setup drifts.

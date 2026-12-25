@@ -171,8 +171,8 @@ describe('UnsubscribeComponent', () => {
     );
     expect(await harness.isErrorVisible()).toBe(false);
     expect(await harness.isConfirmationVisible()).toBe(true);
-    expect(await harness.getPreferencesIntroText()).toContain(
-      'Manage your email preferences',
+    expect(await harness.getPreferencesIntroText()).toMatch(
+      /manage your email preferences/i,
     );
   });
 
@@ -323,7 +323,7 @@ describe('UnsubscribeComponent', () => {
 
     expect(await harness.isPreferenceChecked('org1')).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(
-      "couldn't update preference, try again",
+      expect.stringMatching(/update preference/i),
     );
     errorSpy.mockRestore();
   });

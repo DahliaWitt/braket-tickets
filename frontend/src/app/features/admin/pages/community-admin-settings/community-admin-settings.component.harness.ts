@@ -334,6 +334,24 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     '[data-testid="save-vetting"]',
   );
 
+  async getQuestionProblems(): Promise<string[]> {
+    const problems = await this.locatorForAll(
+      '[data-testid="question-problem"]',
+    )();
+    return Promise.all(problems.map((problem) => problem.text()));
+  }
+
+  /** The error text a vetting field points to, or null when it is valid. */
+  async getQuestionFieldError(
+    field: 'question' | 'options',
+    index: number,
+  ): Promise<string | null> {
+    const input = await this.locatorFor(`#settings-${field}-${index}`)();
+    if ((await input.getAttribute('aria-invalid')) !== 'true') return null;
+    const errorId = await input.getAttribute('aria-describedby');
+    return (await this.locatorFor(`#${errorId}`)()).text();
+  }
+
   async clickAddQuestion(): Promise<void> {
     const btn = await this._addQuestion();
     await btn.click();
@@ -390,9 +408,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   );
   private _scannerEmpty = this.locatorForOptional(
     '[data-testid="scanner-empty"]',
-  );
-  private _doorStaffHelp = this.locatorForOptional(
-    '[data-testid="door-staff-help"]',
   );
 
   async setAdminEmail(email: string): Promise<void> {
@@ -543,11 +558,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     await btn.click();
   }
 
-  async getDoorStaffHelpText(): Promise<string | null> {
-    const el = await this._doorStaffHelp();
-    return el ? (await el.text()).trim() : null;
-  }
-
   // ─── Notifications ─────────────────────────────────
   private _notificationsSection = this.locatorFor(
     '[data-testid="notifications-section"]',
@@ -646,10 +656,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async hasSettingsLoadError(): Promise<boolean> {
     return (await this._settingsLoadError()) !== null;
   }
-  async getSettingsLoadErrorText(): Promise<string | null> {
-    const el = await this._settingsLoadError();
-    return el ? (await el.text()).trim() : null;
-  }
   async hasProfileSection(): Promise<boolean> {
     return (await this._sectionProfile()) !== null;
   }
@@ -691,10 +697,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   }
   async hasVettingEmptyState(): Promise<boolean> {
     return (await this._vettingEmpty()) !== null;
-  }
-  async getVettingEmptyText(): Promise<string | null> {
-    const el = await this._vettingEmpty();
-    return el ? (await el.text()).trim() : null;
   }
   async hasAdminList(): Promise<boolean> {
     return (await this._adminList()) !== null;

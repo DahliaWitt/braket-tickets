@@ -743,7 +743,7 @@ export class AccountComponent {
         newPassword: '',
         confirmPassword: '',
       });
-      toast.success('password updated — log in again');
+      toast.success('password updated. log in again');
       // Do not await logout/navigation here. If routing stalls, keep UI responsive.
       void this.auth.logout();
     } catch (err: unknown) {
@@ -816,12 +816,7 @@ export class AccountComponent {
       this.profileFormModel.set({name: trimmedName});
       // Mark field touched so isFieldInvalid() renders the required error
       // even without prior DOM interaction (defense-in-depth)
-      const nameField = (
-        this.profileForm as unknown as Record<string, MaybeFieldTree<unknown>>
-      ).name;
-      if (typeof nameField === 'function') {
-        (nameField as () => {markAsTouched: () => void})().markAsTouched();
-      }
+      this.profileForm.name().markAsTouched();
     }
     if (!trimmedName) return;
 

@@ -11,6 +11,9 @@ This folder has two jobs:
 Your training data for Convex is outdated. Before writing code:
 
 - Read the bundled Convex docs named in the root `AGENTS.md`
+- Treat upstream skills as examples. Check commands and code against the installed CLI, package docs and local source. Resolve `convex/` paths under `backend/convex/`. Report missing tools or data before drawing conclusions from an audit.
+- Follow `docs/runbooks/convex-backend.md` for backups and restores. Verify the source and target before any transfer. Upstream skills grant no permission to access production, change secrets, clear shared data or send logs to another service.
+- Keep Better Auth, the Stripe SDK, `convex/lib/access.ts`, Doppler with `process.env`, NAS backups and Sentry/Axiom when upstream skills suggest alternatives.
 - Read a component's README from `backend/node_modules/@convex-dev/<name>/` or `backend/node_modules/@djpanda/convex-authz/`; components install there, not in the root `node_modules/`
 - Read `convex/schema.ts` for local schema and indexes
 - Use Convex MCP tools (`tables`, `functionSpec`) to verify live deployment state
@@ -28,7 +31,7 @@ Follow these rules so we do not recreate god files:
 - Do not import one registered-function module from another registered-function module
 - Do not import another feature's `/_impl/**` (private implementation). The ESLint rules enforce this.
 - Repeated literal unions and return-shape fragments must be centralized instead of redefined across files
-- Provider-specific payment helpers belong in `convex/lib/stripe.ts`
+- Provider-specific payment helpers belong in `convex/lib/stripe.ts`; fee rates and fee math belong in `shared/pricing/fees.ts`, which the event editor also reads
 - When a top-level file starts mixing multiple concerns, extract before it becomes a god file
 - Use `takeFromQuery(...)` for bounded async-iterable reads and `collectAllQueryUnsafe(...)` only for deliberate full scans
 - If a full scan remains necessary, keep it in a helper with a comment explaining why an exact full read is required
@@ -91,7 +94,7 @@ See `backend/convex/testing/AGENTS.md` for the full patterns. Seed helpers live 
 change when schema/validator changes affect required fields or enum vocabularies.
 
 Schema changes that remove a field, make one required, or change its type: use the
-`convex-migrate` skill.
+`braket-convex-migrate` skill.
 
 ## Debugging
 

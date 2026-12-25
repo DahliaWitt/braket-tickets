@@ -26,7 +26,7 @@
         <p
           class="font-mono text-xs tracking-[0.18em] text-muted-foreground uppercase"
         >
-          Secure checkout is handled by Stripe.
+          Payment is handled by Stripe.
         </p>
       }
 
@@ -36,7 +36,7 @@
         class="min-h-[24px]"
         [class.hidden]="!checkoutMounted()"
         role="region"
-        aria-label="Embedded secure checkout"
+        aria-label="Embedded checkout"
       ></div>
     </div>
 
@@ -63,7 +63,7 @@
         [attr.aria-label]="
           checkoutMounted() && mockPayments()
             ? 'Complete mock payment'
-            : 'Continue to secure checkout'
+            : 'Continue to payment'
         "
       >
         @if (processing()) {
@@ -71,7 +71,7 @@
         } @else if (checkoutMounted() && mockPayments()) {
           COMPLETE MOCK PAYMENT
         } @else {
-          CONTINUE TO SECURE CHECKOUT
+          CONTINUE TO PAYMENT
         }
       </z-button>
     }

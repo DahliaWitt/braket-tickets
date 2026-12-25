@@ -1,11 +1,3 @@
----
-title: Stripe Sandbox Testing
-category: Runbooks
-order: 15
-description: Incident response runbook — stripe sandbox testing
-access: public
----
-
 # Stripe Sandbox Testing
 
 This runbook is for engineers who maintain the automated Stripe sandbox lane. It assumes access to Doppler, the shared sandbox connected account, and GitHub Actions. Use it when you need to reseed the fixture, rerun the contract lane, or recover the sandbox account after rotation.

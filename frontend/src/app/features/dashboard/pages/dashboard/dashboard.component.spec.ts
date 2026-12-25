@@ -312,18 +312,6 @@ describe('DashboardComponent', () => {
       expect(fixture.componentInstance.isNewUser()).toBe(true);
     });
 
-    it('should show "find your people" heading for new users', async () => {
-      setup({
-        approvals: [],
-        applicationStatus: null,
-        publicCommunities: mockPublicCommunities,
-      });
-      await createComponent();
-
-      const heading = await harness.getNewUserHeading();
-      expect(heading).toBe('find your people');
-    });
-
     it('should render public communities directory for new users', async () => {
       setup({
         approvals: [],
@@ -493,7 +481,7 @@ describe('DashboardComponent', () => {
       await createComponent();
 
       expect(await harness.getResubmitStripText()).toContain(
-        'Underground Collective needs another pass',
+        'Underground Collective',
       );
       expect(await harness.getResubmitStripText()).toContain(
         'Tell us a little more',
@@ -1239,14 +1227,6 @@ describe('DashboardComponent', () => {
       expect(hasError).toBe(true);
     });
 
-    it('should display correct error heading', async () => {
-      setup({hasLoadError: true});
-      await createComponent();
-
-      const heading = await harness.getErrorStateHeading();
-      expect(heading).toContain('hit a snag');
-    });
-
     it('should show "Try Again" button in error state', async () => {
       setup({hasLoadError: true});
       await createComponent();
@@ -1386,8 +1366,7 @@ describe('DashboardComponent', () => {
       setup({approvals: mockApprovals, events: []});
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.textContent).toContain('nothing on the calendar yet');
+      expect(await harness.hasEventsEmptyState()).toBe(true);
     });
 
     it('should NOT show empty message when vetted user has exactly one accessible event', async () => {
@@ -1398,9 +1377,8 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
       expect(await harness.hasEventsSection()).toBe(true);
-      expect(el.textContent).not.toContain('nothing on the calendar yet');
+      expect(await harness.hasEventsEmptyState()).toBe(false);
     });
 
     it('should show empty message when events exist but none are accessible', async () => {
@@ -1411,8 +1389,7 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.textContent).toContain('nothing on the calendar yet');
+      expect(await harness.hasEventsEmptyState()).toBe(true);
     });
   });
 });

@@ -56,17 +56,20 @@ export async function patchOrderState(
   });
 }
 
-export async function listOpenOrdersForOwnerAndEvent(
+export async function listOrdersForOwnerAndEvent(
   db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
+  state: Doc<'ticket_orders'>['state'],
+  order: 'asc' | 'desc' = 'asc',
 ): Promise<Array<Doc<'ticket_orders'>>> {
   if (owner.type === 'user') {
     return await db
       .query('ticket_orders')
       .withIndex('by_owner_user_event_state', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', 'open'),
+        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', state),
       )
+      .order(order)
       .take(20);
   }
 
@@ -76,9 +79,18 @@ export async function listOpenOrdersForOwnerAndEvent(
       q
         .eq('guestSessionId', owner.guestSessionId)
         .eq('eventId', eventId)
-        .eq('state', 'open'),
+        .eq('state', state),
     )
+    .order(order)
     .take(20);
+}
+
+export async function listOpenOrdersForOwnerAndEvent(
+  db: QueryCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+): Promise<Array<Doc<'ticket_orders'>>> {
+  return await listOrdersForOwnerAndEvent(db, owner, eventId, 'open', 'asc');
 }
 
 export async function releaseOpenOrder(

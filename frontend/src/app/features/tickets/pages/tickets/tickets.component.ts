@@ -117,10 +117,10 @@ interface TicketResaleInfo {
             <h2
               class="mb-4 font-display text-2xl font-bold tracking-tight text-destructive-text uppercase md:text-3xl"
             >
-              hit a snag
+              couldn't load your tickets
             </h2>
             <p class="mb-8 font-sans text-lg text-muted-foreground">
-              couldn't load your tickets — try again later
+              try again in a bit
             </p>
             <a
               routerLink="/"
@@ -310,7 +310,7 @@ interface TicketResaleInfo {
                               in queue
                             </p>
                           </div>
-                        } @else {
+                        } @else if (isEventSoldOut(ticket.eventId) === false) {
                           <!-- State C: Listed + Not Sold Out (queued) -->
                           <div
                             data-testid="queued-banner"
@@ -550,7 +550,7 @@ interface TicketResaleInfo {
                 <div class="md:col-span-2">
                   <app-empty-state
                     title="no tickets yet"
-                    description="your next night out isn't on the books yet. go find one."
+                    description="tickets you buy will show up here."
                   >
                     <z-button
                       routerLink="/"
@@ -649,13 +649,9 @@ export class TicketsComponent {
     return merged;
   });
 
-  /** True when either the tickets query or any availability chunk has errored */
+  /** Only the tickets query counts: availability is just for the resale banners. */
   readonly hasLoadError = computed(
-    () =>
-      !!this.paymentService.ticketsResource.error() ||
-      Object.values(this.availabilityQueries.statuses()).some(
-        (s) => s === 'error',
-      ),
+    () => !!this.paymentService.ticketsResource.error(),
   );
 
   /** Realtime resale listings for the user's tickets, keyed by event */
@@ -733,14 +729,9 @@ export class TicketsComponent {
     );
   }
 
-  /** Check if an event is sold out */
-  isEventSoldOut(eventId: string): boolean {
-    const avail = this.availabilityMap();
-    const eventAvail = avail[eventId];
-    if (eventAvail && 'isSoldOut' in eventAvail) {
-      return eventAvail.isSoldOut;
-    }
-    return false;
+  /** Undefined until availability has loaded, or if that request fails. */
+  isEventSoldOut(eventId: string): boolean | undefined {
+    return this.availabilityMap()[eventId]?.isSoldOut;
   }
 
   /** Get the number of resale listings in queue for an event */

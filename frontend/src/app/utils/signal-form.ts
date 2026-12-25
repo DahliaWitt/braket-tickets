@@ -1,4 +1,4 @@
-import {validate, requiredError} from '@angular/forms/signals';
+import {isFieldTree, validate, requiredError} from '@angular/forms/signals';
 import type {
   MaybeFieldTree,
   PathKind,
@@ -6,23 +6,12 @@ import type {
   SchemaPathRules,
 } from '@angular/forms/signals';
 
-interface SignalFormFieldState {
-  invalid(): boolean;
-  touched(): boolean;
-  dirty(): boolean;
-  errors(): readonly {kind: string; message?: string}[];
-}
-
-function isCallableField(field: unknown): field is () => SignalFormFieldState {
-  return typeof field === 'function';
-}
-
 export function isSignalFormFieldInvalid(
   field: unknown,
   submitted = false,
   options: {includeDirty?: boolean} = {},
 ): boolean {
-  if (!isCallableField(field)) return false;
+  if (!isFieldTree(field)) return false;
 
   const state = field();
   const isDirty = options.includeDirty ? state.dirty() : false;
@@ -33,7 +22,7 @@ export function signalFormFieldHasError(
   field: unknown,
   errorKind: string,
 ): boolean {
-  if (!isCallableField(field)) return false;
+  if (!isFieldTree(field)) return false;
 
   const expected = errorKind.toLowerCase();
   return field()
@@ -50,7 +39,7 @@ export function signalFormFieldErrorMessage(
   field: unknown,
   errorKinds: readonly string[],
 ): string | null {
-  if (!isCallableField(field)) return null;
+  if (!isFieldTree(field)) return null;
 
   const wanted = new Set(errorKinds.map((kind) => kind.toLowerCase()));
   const match = field()

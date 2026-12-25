@@ -29,6 +29,12 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   private _increaseQty = this.locatorForOptional(
     '[data-testid="checkout-increase-qty"]',
   );
+  private _maxTicketsNotice = this.locatorForOptional(
+    '[data-testid="checkout-max-tickets-notice"]',
+  );
+  private _vettingReferral = this.locatorForOptional(
+    '[data-testid="checkout-max-tickets-notice"] [data-testid="checkout-vetting-referral"]',
+  );
   private _customAmount = this.locatorForOptional(
     '[data-testid="checkout-custom-amount"]',
   );
@@ -93,6 +99,24 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   );
   private _privacyLink = this.locatorForOptional(
     '[data-testid="checkout-privacy-link"]',
+  );
+  private _priorPurchase = this.locatorForOptional(
+    '[data-testid="checkout-prior-purchase"]',
+  );
+  private _priorPurchaseLink = this.locatorForOptional(
+    '[data-testid="checkout-prior-purchase-link"]',
+  );
+  private _checking = this.locatorForOptional(
+    '[data-testid="checkout-checking"]',
+  );
+  private _unconfirmed = this.locatorForOptional(
+    '[data-testid="checkout-unconfirmed"]',
+  );
+  private _unconfirmedMessage = this.locatorForOptional(
+    '[data-testid="checkout-unconfirmed-message"]',
+  );
+  private _checkStatus = this.locatorForOptional(
+    '[data-testid="checkout-check-status"]',
   );
   private _viewTickets = this.locatorForOptional(
     '[data-testid="checkout-view-tickets"]',
@@ -177,6 +201,17 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isIncreaseDisabled(): Promise<boolean> {
     const btn = await this._increaseQty();
     return btn ? ((await btn.getProperty<boolean>('disabled')) ?? false) : true;
+  }
+
+  /** Note under the quantity once it is at its maximum, or null. */
+  async getMaxTicketsNotice(): Promise<string | null> {
+    const el = await this._maxTicketsNotice();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  /** Whether that note also suggests friends get vetted to buy their own. */
+  async hasVettingReferral(): Promise<boolean> {
+    return (await this._vettingReferral()) !== null;
   }
 
   // --- Tier Selection ---
@@ -351,11 +386,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
     return el !== null;
   }
 
-  async getVettingRequiredText(): Promise<string | null> {
-    const el = await this._vettingRequired();
-    return el ? (await el.text()).trim() : null;
-  }
-
   async hasApplyForVettingLink(): Promise<boolean> {
     const link = await this._applyForVetting();
     return link !== null;
@@ -406,11 +436,6 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async isPaymentSetupIncomplete(): Promise<boolean> {
     const el = await this._paymentIncomplete();
     return el !== null;
-  }
-
-  async getPaymentSetupIncompleteText(): Promise<string | null> {
-    const el = await this._paymentIncomplete();
-    return el ? (await el.text()).trim() : null;
   }
 
   async canChooseFreeAmount(): Promise<boolean> {
@@ -563,6 +588,44 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async clickRetry(): Promise<void> {
     const btn = await this._retry();
     if (!btn) throw new Error('Retry button not found');
+    await btn.click();
+  }
+
+  async getPriorPurchaseText(): Promise<string | null> {
+    const el = await this._priorPurchase();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async hasPriorPurchaseTicketsLink(): Promise<boolean> {
+    return (await this._priorPurchaseLink()) !== null;
+  }
+
+  async isCheckingVisible(): Promise<boolean> {
+    return (await this._checking()) !== null;
+  }
+
+  async hasCheckingAriaLabel(label: string): Promise<boolean> {
+    const el = await this._checking();
+    if (!el) return false;
+    if ((await el.getAttribute('aria-label')) === label) return true;
+    const nested = await this.locatorForOptional(
+      `[data-testid="checkout-checking"] [aria-label="${label}"]`,
+    )();
+    return nested !== null;
+  }
+
+  async isUnconfirmedVisible(): Promise<boolean> {
+    return (await this._unconfirmed()) !== null;
+  }
+
+  async getUnconfirmedMessage(): Promise<string | null> {
+    const el = await this._unconfirmedMessage();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async clickCheckPaymentStatus(): Promise<void> {
+    const btn = await this._checkStatus();
+    if (!btn) throw new Error('Check payment status button not found');
     await btn.click();
   }
 }

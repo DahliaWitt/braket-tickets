@@ -556,6 +556,26 @@ describe('Resend email delivery wrapper', () => {
     }
   });
 
+  it('keeps the circuit open when another send fails after the counting window', async () => {
+    const t = convexTest();
+    const openUntil = Date.now() + 3 * 60_000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert('emailProviderCircuit', {
+        provider: 'resend',
+        failureCount: 3,
+        windowStartedAt: Date.now() - 3 * 60_000,
+        updatedAt: Date.now() - 2 * 60_000,
+        openUntil,
+      });
+    });
+
+    await t.mutation(internal.email.resend.recordTransientFailure, {});
+
+    expect(await t.query(internal.email.resend.getCircuitState, {})).toEqual({
+      openUntil,
+    });
+  });
+
   it('bridges terminal Resend provider events into emailDeliveryFailures', async () => {
     const t = convexTest();
 

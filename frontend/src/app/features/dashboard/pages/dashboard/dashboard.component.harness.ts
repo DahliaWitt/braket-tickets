@@ -35,6 +35,11 @@ export class DashboardComponentHarness extends ComponentHarness {
     return !!el;
   }
 
+  /** Whether the "no events" message shows in place of the events section. */
+  async hasEventsEmptyState(): Promise<boolean> {
+    return (await this.countByTestId('dashboard-events-empty')) > 0;
+  }
+
   /** Get the number of aspect-ratio poster frames in the events section. */
   async getPosterFrameCount(): Promise<number> {
     return this.countByTestId('dashboard-poster-frame');
@@ -121,32 +126,12 @@ export class DashboardComponentHarness extends ComponentHarness {
     return this.countByTestId('dashboard-vetting-lock');
   }
 
-  /** Get the "find your people" heading text (new user state). */
-  async getNewUserHeading(): Promise<string | null> {
-    const headings = await this.locatorForAll('h1')();
-    for (const h of headings) {
-      const text = await h.text();
-      if (text.toLowerCase().includes('find your people')) {
-        return text.trim();
-      }
-    }
-    return null;
-  }
-
   /** Check whether the error state block is rendered. */
   async hasErrorState(): Promise<boolean> {
     const el = await this.locatorForOptional(
       '[data-testid="dashboard-error-state"]',
     )();
     return !!el;
-  }
-
-  /** Get the error state heading text. */
-  async getErrorStateHeading(): Promise<string | null> {
-    const el = await this.locatorForOptional(
-      '[data-testid="dashboard-error-state"] h2',
-    )();
-    return el ? (await el.text()).trim() : null;
   }
 
   /** Check whether the "Try Again" button is present in the error state. */

@@ -1,11 +1,3 @@
----
-title: Critical user journeys
-category: Architecture
-order: 2
-description: User journeys that define what this product reliably does. The north star for development and agent work.
-access: public
----
-
 # Critical user journeys
 
 This is the inventory of journeys this product must keep working. It is the reference humans and agents should consult when deciding what is important, what to test, what to monitor, and what to be careful with. Entries are organized by user goal, not by feature surface or admin page.
@@ -566,6 +558,7 @@ Door staff are the people who actually let attendees in. The journey is short bu
 
 - Already-used ticket: clearly flagged. Staff has the option to revert (see 5.3) if it was a mistake.
 - Refunded or transferred ticket: refused with explanation.
+- Ticket or guest pass for a different event than the one selected: refused, and it stays valid for its own event.
 - Camera permission denied: the manual list remains available.
 
 **Code anchors**
@@ -664,7 +657,7 @@ This is the organizer's full arc, from connecting Stripe to receiving the payout
 
 1. Admin opens the event editor.
 2. Admin uploads a flyer (4:5 or 1:1).
-3. Admin fills in title, start date/time, an optional end date/time, location, total inventory, ticket tiers, and ticketing options (max tickets per user, resale enabled or not, resale fee). Each tier has a name, a fixed price or a min/max range with an optional default amount where checkout starts, subtext under the name that the admin can edit or switch off, optional details buyers see after picking the tier, an optional tier limit on how many tickets it can sell, and a switch that stops or resumes its sales. Each tier shows how many tickets it has sold. The editor warns, without blocking the save, when a tier limit is above total tickets, below what the tier already sold, or when every on-sale tier has a limit and the limits add up to less than total tickets. The admin can start from a tier preset (regular + supporter + community, with the checkout copy those tiers have always had) and edit from there.
+3. Admin fills in title, start date/time, an optional end date/time, location, total inventory, ticket tiers, and ticketing options (max tickets per user, resale enabled or not, resale fee). Each tier has a name, a fixed price or a min/max range with an optional default amount where checkout starts, subtext under the name that the admin can edit or switch off, optional details buyers see after picking the tier, an optional tier limit on how many tickets it can sell, and a switch that stops or resumes its sales. Each tier shows how many tickets it has sold, what buyers pay when it is a range, and an estimate of what the organizer keeps from a one-ticket order after Stripe and platform fees. The editor warns, without blocking the save, when a tier limit is above total tickets, below what the tier already sold, or when every on-sale tier has a limit and the limits add up to less than total tickets.
 4. Form validates required fields, the tier list (at least one tier, unique names ignoring case, spacing, and accent encoding, a range maximum above its minimum, a range default inside the range, and no price, bound, or default above $10,000), and that any complete end date/time falls after the start. Tier names also cannot end in "(removed)", which organizer lists use for tiers no longer on the event. A tier's errors show once the admin leaves the field or the tier, or tries to save; a blocked save marks every tier that has a problem. A tier that already has tickets or an open checkout can be renamed, repriced, capped, or have its sales stopped, but not deleted; the editor says so in place of the delete button. A deleted tier can be brought back with undo, and if the save is refused because a deleted tier gained a checkout in the meantime, the editor puts back the tiers the server refused and opens the first. The event always keeps at least one tier, so the only tier can be replaced by a new one but not left out. When every tier still on sale is stopped or at its limit, the event counts as sold out, which opens resale on events that allow it.
 5. Admin optionally composes an announcement to schedule alongside publish. If provided, the system queues a marketing announcement at the chosen send time. (This is the same flow as 9.1, just initiated from the event editor.)
 6. Admin publishes. The event appears on the community's public event list and on member dashboards.
@@ -679,6 +672,7 @@ Publishing an event requires the parent community to be published. Publishing th
 - Image fails upload: form retains state, admin can retry.
 - Only one end field is set, or the end is not after the start: save is blocked with a field-level error.
 - A tier has a problem: save is blocked, the tickets section and that tier's row open, and focus moves to the invalid field.
+- A tier price, bound, or default is between $0.01 and $0.49: save is blocked, because a card cannot be charged less than $0.50. $0 is allowed.
 - The server refuses to remove a tier that has tickets or open checkouts: it names the refused tiers in the error data (`reason: 'tier_in_use'`, `tierIds`), and those tiers come back in the list so the admin can stop their sales instead.
 - Reloading or closing the tab with unsaved edits: the browser asks to confirm first.
 
@@ -996,6 +990,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 **Failure modes**
 
 - Empty digest: skipped (no email sent if there are no pending applications for that admin's communities).
+- The digest goes to admins who still manage the community.
 - Time-zone confusion: hour is UTC. The settings UI clarifies.
 
 **Code anchors**
@@ -1015,7 +1010,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 
 1. Admin opens the Members tab.
 2. Admin searches by name or email and reviews member details.
-3. Admin revokes access. The member loses purchase eligibility for that community immediately.
+3. Admin revokes access. The member immediately loses purchase eligibility and every role in that community, door staff included.
 4. Audit log records the revocation with attribution.
 
 **Failure modes**

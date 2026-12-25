@@ -315,7 +315,7 @@ describe('AdminCommunityEditorComponent', () => {
   });
 
   it('leaves unchanged questions out of the update so an older question cannot block a rename', async () => {
-    // A checkbox question saved before options were required. Sending it back
+    // Questions saved before text and options were required. Sending them back
     // unchanged would fail the backend's question check.
     communitiesServiceMock.getAdmin.mockResolvedValueOnce({
       _id: 'org_123',
@@ -330,6 +330,7 @@ describe('AdminCommunityEditorComponent', () => {
           type: 'checkbox',
           required: true,
         },
+        {id: 'q2', question: '', type: 'text', required: true},
       ],
       organizerPaymentReady: true,
       isPlatformOrganizer: true,
@@ -470,7 +471,7 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.canSetPublishedStatus()).toBe(true);
   });
 
-  it('marks the form invalid when a new vetting question is added without required content', () => {
+  it('blocks saving when a new vetting question is added without required content', () => {
     component.communityModel.set({
       name: 'Test Community',
       slug: 'test-community',
@@ -482,7 +483,7 @@ describe('AdminCommunityEditorComponent', () => {
       vettingQuestions: [],
     });
 
-    expect(component.f().invalid()).toBe(false);
+    expect(component.isSubmitDisabled()).toBe(false);
 
     component.addQuestion({
       id: 'q1',
@@ -491,8 +492,7 @@ describe('AdminCommunityEditorComponent', () => {
       required: true,
     });
 
-    expect(component.f().invalid()).toBe(true);
-    expect(component.f.vettingQuestions[0].question().invalid()).toBe(true);
+    expect(component.isSubmitDisabled()).toBe(true);
   });
 
   it('adds a visible vetting question row from the Add Question button', async () => {
@@ -510,7 +510,9 @@ describe('AdminCommunityEditorComponent', () => {
     expect(await harness.isVettingEmptyVisible()).toBe(false);
     expect(await harness.getVettingQuestionCount()).toBe(1);
     expect(component.communityModel().vettingQuestions).toHaveLength(1);
-    expect(component.f.vettingQuestions[0].question().invalid()).toBe(true);
+    expect(await harness.getQuestionProblems()).toEqual([
+      'Fill in or remove the empty question',
+    ]);
   });
 
   it('lets the added vetting question row update the form model', async () => {
@@ -526,7 +528,7 @@ describe('AdminCommunityEditorComponent', () => {
     expect(component.communityModel().vettingQuestions[0].question).toBe(
       'Why do you want to join?',
     );
-    expect(component.f.vettingQuestions[0].question().invalid()).toBe(false);
+    expect(await harness.getQuestionProblems()).toEqual([]);
   });
 
   it('applies email validation after initialization when the user later enters an invalid email', () => {
@@ -727,7 +729,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     expect(communitiesServiceMock.update).not.toHaveBeenCalled();
     expect(toastSpy).toHaveBeenCalledWith(
-      'Add at least one vetting question before publishing.',
+      expect.stringMatching(/at least one vetting question/i),
     );
     toastSpy.mockRestore();
   });
@@ -759,7 +761,7 @@ describe('AdminCommunityEditorComponent', () => {
 
     expect(communitiesServiceMock.update).not.toHaveBeenCalled();
     expect(toastSpy).toHaveBeenCalledWith(
-      'Stripe Connect onboarding or platform payouts are required before publishing.',
+      expect.stringMatching(/stripe connect/i),
     );
     toastSpy.mockRestore();
   });

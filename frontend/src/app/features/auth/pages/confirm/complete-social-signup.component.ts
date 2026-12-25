@@ -50,24 +50,19 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
               </a>
             </app-confirmation-state>
           } @else {
-            <div class="space-y-4">
-              <p
-                class="font-mono text-2xs tracking-widest text-primary uppercase"
-              >
-                One Last Step
-              </p>
-              <app-confirmation-state
-                icon="badge-check"
-                title="You made it in"
-                description="Before we drop you into the app, we need one clean yes on the house rules."
-                [variant]="
-                  state() === 'loading' || state() === 'submitting'
-                    ? 'loading'
-                    : 'success'
-                "
-                [loading]="state() === 'loading' || state() === 'submitting'"
-              />
-            </div>
+            <app-confirmation-state
+              class="block text-center"
+              icon="badge-check"
+              title="Terms"
+              [titleHidden]="true"
+              description="Agree to the terms to finish creating your account."
+              [variant]="
+                state() === 'loading' || state() === 'submitting'
+                  ? 'loading'
+                  : 'success'
+              "
+              [loading]="state() === 'loading' || state() === 'submitting'"
+            />
 
             <label
               class="flex items-start gap-3 font-sans text-sm leading-relaxed text-muted-foreground"
@@ -116,7 +111,7 @@ type CompleteState = 'loading' | 'ready' | 'submitting' | 'error';
               [zDisabled]="continueDisabled()"
               (click)="complete()"
             >
-              Finish Setup
+              Create account
             </button>
           }
         </div>

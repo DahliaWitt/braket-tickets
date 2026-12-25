@@ -9,17 +9,16 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   model,
   signal,
   untracked,
-  viewChild,
 } from '@angular/core';
 import {
   ZardAccordionComponent,
   ZardAccordionContentDirective,
   ZardAccordionItemComponent,
 } from '@ui/components/composites/accordion/accordion.component';
-import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {type EditableEvent} from '@/core/models/event.types';
@@ -30,14 +29,10 @@ import {
 import {
   getTicketTierNameKey,
   MAX_TICKET_TIERS_PER_EVENT,
-  TICKET_TIER_PRESETS,
   type TicketTierId,
-  type TicketTierPreset,
-  type TicketTierValidationError,
 } from '@shared/domain/ticket-tier';
 import {
   createBlankTicketTierDraft,
-  createTicketTierDrafts,
   describeTicketTierDraftPricing,
   parseTicketTierDraftLimit,
   parseTotalTickets,
@@ -46,6 +41,7 @@ import {
   UNTITLED_TICKET_TIER_NAME,
   vettedOnlyTierShare,
   type TicketTierDraft,
+  type TicketTierDraftError,
 } from '../event-editor.form-model';
 import {
   EventTicketTierFormComponent,
@@ -54,15 +50,6 @@ import {
 
 /** Sold count and removability per saved tier id, from `getForEdit`. */
 export type TicketTierStatsById = EditableEvent['ticketTierStats'];
-
-/** Quick-pick names offered for a tier with a blank name. */
-export const TICKET_TIER_NAME_SUGGESTIONS: readonly string[] = [
-  'Early bird',
-  'General',
-  'Door',
-  'Supporter',
-  'Community',
-];
 
 /** Shown in place of "delete tier" on the only tier. */
 export const LAST_TIER_DELETE_REASON =
@@ -89,7 +76,7 @@ interface TierRow {
   soldOut: boolean;
   canDelete: boolean;
   deleteBlockedReason: string | null;
-  error: TicketTierValidationError | null;
+  error: TicketTierDraftError | null;
   /** Whether the collapsed row may mark `error` yet. */
   errorShown: boolean;
   touched: ReadonlySet<TicketTierFormField>;
@@ -123,7 +110,6 @@ interface RemovedTier {
   templateUrl: './ticket-tiers-editor.component.html',
 })
 export class EventTicketTiersEditorComponent {
-  private readonly alertDialog = inject(BraAlertDialogService);
   private readonly announcer = inject(LiveAnnouncer);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -137,15 +123,13 @@ export class EventTicketTiersEditorComponent {
    * Validation problems from the parent's shared-rule check: at most one
    * without an index (the list) and one per tier.
    */
-  readonly errors = input<readonly TicketTierValidationError[]>([]);
-  /** Whether the list differs from what was loaded, so a preset would discard work. */
-  readonly hasUnsavedChanges = input(false);
-  /** Presets offered to the organizer. Built-ins today; per-community presets later. */
-  readonly presets = input<readonly TicketTierPreset[]>(TICKET_TIER_PRESETS);
+  readonly errors = input<readonly TicketTierDraftError[]>([]);
   /** The event's total tickets field, for non-blocking tier limit warnings. */
   readonly totalTickets = input<string | number | null>(null);
   /** The event's visibility as picked in the editor, saved or not. */
   readonly eventVisibility = input<EventVisibility>(EVENT_VISIBILITY.PRIVATE);
+  /** Platform-owned events pay no platform fee. */
+  readonly isPlatformOrganizer = input(false);
   /** The page tried to save, so every tier error shows. */
   readonly saveAttempted = input(false);
 
@@ -153,29 +137,51 @@ export class EventTicketTiersEditorComponent {
   readonly errorClasses = input.required<string>();
 
   readonly maxTiers = MAX_TICKET_TIERS_PER_EVENT;
-  protected readonly presetsOpen = signal(false);
-  // The toggle is a z-button host, so read its element, not the component.
-  private readonly presetsToggle = viewChild<unknown, ElementRef<HTMLElement>>(
-    'presetsToggle',
-    {read: ElementRef},
-  );
 
   /** Fields the organizer left, by tier key. */
   private readonly touchedFields = signal<
     ReadonlyMap<string, ReadonlySet<TicketTierFormField>>
   >(new Map());
   /** Tiers the organizer opened and then left; their errors all show. */
-  private readonly visitedTiers = signal<ReadonlySet<string>>(new Set());
-  private lastOpenTierKey: string | null = null;
+  private readonly visitedTiers = linkedSignal<
+    string | null,
+    ReadonlySet<string>
+  >({
+    source: this.openTierKey,
+    computation: (key, previous) => {
+      const prevKey = previous?.source ?? null;
+      const visited = previous?.value ?? new Set<string>();
+      if (prevKey !== null && prevKey !== key) {
+        return new Set(visited).add(prevKey);
+      }
+      return visited;
+    },
+  });
 
-  /** The most recent deletion, offered as "[ undo ]". */
-  protected readonly lastRemoved = signal<RemovedTier | null>(null);
-  /** Saved tiers deleted (or dropped by a preset) since the tiers loaded, oldest first. */
-  private readonly removedSaved = signal<readonly RemovedTier[]>([]);
+  /** The most recent deletion, offered as "[ undo ]". Resets when fresh stats load. */
+  protected readonly lastRemoved = linkedSignal<
+    TicketTierStatsById,
+    RemovedTier | null
+  >({
+    source: this.tierStats,
+    computation: () => null,
+  });
+  /** Saved tiers deleted since the tiers loaded, oldest first. Resets on stats reload. */
+  private readonly removedSaved = linkedSignal<
+    TicketTierStatsById,
+    readonly RemovedTier[]
+  >({
+    source: this.tierStats,
+    computation: () => [],
+  });
   /** Saved tier ids the server refused to drop on save, until fresh stats load. */
-  private readonly refusedTierIds = signal<ReadonlySet<TicketTierId>>(
-    new Set(),
-  );
+  private readonly refusedTierIds = linkedSignal<
+    TicketTierStatsById,
+    ReadonlySet<TicketTierId>
+  >({
+    source: this.tierStats,
+    computation: () => new Set(),
+  });
 
   /**
    * Saved tiers deleted in the editor that the server still has, so a save
@@ -262,9 +268,7 @@ export class EventTicketTiersEditorComponent {
       const touched = touchedByKey.get(tier.key) ?? NO_FIELDS_TOUCHED;
       const rowError = errorByIndex.get(index) ?? null;
       const duplicateInteracted =
-        rowError !== null &&
-        rowError.field === 'name' &&
-        rowError.message === 'Tier names must be unique' &&
+        rowError?.code === 'duplicate_name' &&
         interactedNameKeys.has(getTicketTierNameKey(tier.name));
       const revealErrors =
         saveAttempted || visited.has(tier.key) || duplicateInteracted;
@@ -275,7 +279,7 @@ export class EventTicketTiersEditorComponent {
         summary:
           tier.showDescription && tier.description.trim() !== ''
             ? tier.description.trim()
-            : 'no subtext',
+            : '',
         price: pricing.complete
           ? pricing.rowPrice
           : pricing.incomplete
@@ -322,16 +326,6 @@ export class EventTicketTiersEditorComponent {
       : null;
   });
 
-  /**
-   * Saved tiers the server may refuse to drop (tickets, open holds, or counts
-   * not known yet). A preset keeps them instead of discarding them.
-   */
-  readonly lockedTiers = computed(() =>
-    this.tiers().filter(
-      (tier) => tier.id !== undefined && !this.isRemovable(tier),
-    ),
-  );
-
   constructor() {
     // Keep the open key pointing at a tier that exists, e.g. after the
     // parent reloads the list and new drafts come back with saved ids.
@@ -341,28 +335,6 @@ export class EventTicketTiersEditorComponent {
       if (key !== null && !tiers.some((tier) => tier.key === key)) {
         untracked(() => this.openTierKey.set(null));
       }
-    });
-
-    // Leaving an open tier counts as touching all of it, so its errors show.
-    effect(() => {
-      const key = this.openTierKey();
-      const left = this.lastOpenTierKey;
-      this.lastOpenTierKey = key;
-      if (left !== null && left !== key) {
-        untracked(() =>
-          this.visitedTiers.update((keys) => new Set(keys).add(left)),
-        );
-      }
-    });
-
-    // A reload (after a save) brings new stats; earlier deletions are final.
-    effect(() => {
-      this.tierStats();
-      untracked(() => {
-        this.lastRemoved.set(null);
-        this.removedSaved.set([]);
-        this.refusedTierIds.set(new Set());
-      });
     });
   }
 
@@ -446,18 +418,6 @@ export class EventTicketTiersEditorComponent {
     });
   }
 
-  /** Names offered to `key`'s tier: the fixed list minus names other tiers use. */
-  protected nameSuggestions(key: string): string[] {
-    const used = new Set(
-      this.tiers()
-        .filter((tier) => tier.key !== key)
-        .map((tier) => getTicketTierNameKey(tier.name)),
-    );
-    return TICKET_TIER_NAME_SUGGESTIONS.filter(
-      (name) => !used.has(getTicketTierNameKey(name)),
-    );
-  }
-
   protected replaceTier(next: TicketTierDraft): void {
     this.tiers.update((tiers) =>
       tiers.map((tier) => (tier.key === next.key ? next : tier)),
@@ -516,117 +476,6 @@ export class EventTicketTiersEditorComponent {
     const label = this.rows()[target]?.label ?? '';
     void this.announcer.announce(
       `${label} moved to position ${target + 1} of ${next.length}`,
-      'polite',
-    );
-  }
-
-  protected togglePresets(): void {
-    this.presetsOpen.update((open) => !open);
-  }
-
-  /**
-   * Starts the list from a preset. Saved tiers that cannot be removed stay at
-   * the top and the preset's tiers follow, minus names those tiers already
-   * use. Asks first when saved tiers or unsaved edits would be discarded.
-   */
-  applyPreset(preset: TicketTierPreset): void {
-    const plan = this.planPreset(preset);
-    if (!this.hasUnsavedChanges() && !plan.dropsSavedTiers) {
-      this.replaceWithPreset(preset, plan);
-      return;
-    }
-    const replaced = plan.dropsSavedTiers
-      ? 'the saved tiers below'
-      : 'the tiers below';
-    const unsaved = this.hasUnsavedChanges()
-      ? ', including your unsaved changes to them'
-      : '';
-    const kept =
-      plan.locked.length > 0
-        ? ' tiers that may have sales stay, and the preset adds its tiers after them.'
-        : '';
-    this.alertDialog.confirm({
-      zTitle: 'replace ticket tiers',
-      zDescription: `apply "${preset.name}"? it replaces ${replaced}${unsaved}.${kept}`,
-      zOkText: 'replace tiers',
-      zCancelText: 'keep my tiers',
-      zOkDestructive: true,
-      zMaskClosable: false,
-      // Stats or the list may have changed while the dialog was open. Apply
-      // only what the organizer agreed to; otherwise ask again.
-      zOnOk: () => {
-        const current = this.planPreset(preset);
-        if (current.replacedSignature === plan.replacedSignature) {
-          this.replaceWithPreset(preset, current);
-        } else {
-          this.applyPreset(preset);
-        }
-      },
-    });
-  }
-
-  /** What applying `preset` to the current list would keep, replace, and add. */
-  private planPreset(preset: TicketTierPreset): {
-    locked: TicketTierDraft[];
-    lockedKeys: ReadonlySet<string>;
-    next: TicketTierDraft[];
-    dropsSavedTiers: boolean;
-    /** Kept and replaced tier keys, to tell whether the list changed. */
-    replacedSignature: string;
-  } {
-    const locked = this.lockedTiers();
-    const lockedKeys = new Set(locked.map((tier) => tier.key));
-    const takenNames = new Set(
-      locked.map((tier) => getTicketTierNameKey(tier.name)),
-    );
-    const added = createTicketTierDrafts(preset.tiers).filter(
-      (tier) => !takenNames.has(getTicketTierNameKey(tier.name)),
-    );
-    const tiers = this.tiers();
-    return {
-      locked,
-      lockedKeys,
-      next: [...locked, ...added].slice(0, MAX_TICKET_TIERS_PER_EVENT),
-      dropsSavedTiers: tiers.some(
-        (tier) => tier.id !== undefined && !lockedKeys.has(tier.key),
-      ),
-      replacedSignature: JSON.stringify([
-        locked.map((tier) => tier.key),
-        tiers
-          .filter((tier) => !lockedKeys.has(tier.key))
-          .map((tier) => tier.key),
-      ]),
-    };
-  }
-
-  private replaceWithPreset(
-    preset: TicketTierPreset,
-    {
-      lockedKeys,
-      next,
-    }: {lockedKeys: ReadonlySet<string>; next: TicketTierDraft[]},
-  ): void {
-    const dropped = this.rows()
-      .map((row, index): RemovedTier => ({
-        tier: row.tier,
-        index,
-        label: row.label,
-      }))
-      .filter(({tier}) => tier.id !== undefined && !lockedKeys.has(tier.key))
-      // Recorded as if deleted from the bottom up, so each index holds.
-      .reverse();
-    this.removedSaved.update((list) => [...list, ...dropped]);
-    this.lastRemoved.set(null);
-    this.tiers.set(next);
-    this.openTierKey.set(null);
-    this.presetsOpen.set(false);
-    // The [ use ] button is gone, so focus goes back to the toggle.
-    afterNextRender(() => this.presetsToggle()?.nativeElement.focus(), {
-      injector: this.injector,
-    });
-    const count = next.length === 1 ? '1 tier' : `${next.length} tiers`;
-    void this.announcer.announce(
-      `applied preset ${preset.name}. the list now has ${count}.`,
       'polite',
     );
   }

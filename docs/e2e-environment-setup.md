@@ -1,12 +1,3 @@
----
-title: E2E Environment Setup
-category: Testing
-categoryOrder: 3
-order: 1
-description: How Convex URLs are injected into the Angular frontend during E2E testing
-access: public
----
-
 # E2E Environment Setup
 
 How the Angular frontend connects to the correct Convex backend during E2E testing — and why you can run `pnpm start` and `pnpm test:e2e:serve` at the same time without conflicts.

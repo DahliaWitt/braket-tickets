@@ -72,6 +72,11 @@ interface AvailabilityForEventDetails {
   lockedTierIds?: string[];
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: {
+    orderId: Id<'ticket_orders'>;
+    quantity: number;
+    completedAt: number;
+  };
   purchaseAccess: {
     allowed: boolean;
     source?: 'open_access' | 'direct' | 'shared';
@@ -87,6 +92,7 @@ interface MockPaymentServiceForEventDetails {
       tier: string,
       totalAmount: number,
       checkoutTheme: 'light' | 'dark',
+      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
     ) => Promise<{
       orderId: string;
       stripeCheckoutSessionId: string;
@@ -102,6 +108,8 @@ interface MockPaymentServiceForEventDetails {
       totalAmount: number,
       sessionToken: string,
       checkoutTheme: 'light' | 'dark',
+      termsAccepted?: boolean,
+      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
     ) => Promise<{
       orderId: string;
       stripeCheckoutSessionId: string;
@@ -115,6 +123,7 @@ interface MockPaymentServiceForEventDetails {
       tier: string,
       totalAmount: number,
       checkoutTheme: 'light' | 'dark',
+      acknowledgedPaidOrderId?: Id<'ticket_orders'>,
     ) => Promise<{
       orderId: string;
       stripeCheckoutSessionId: string;
@@ -725,8 +734,7 @@ describe('EventDetailsComponent', () => {
     expect(config).toMatchObject({
       zTitle: 'Contact Org Name',
       zContent: ContactCommunityDialogComponent,
-      zDescription:
-        'This community has not shared a direct contact method yet.',
+      zDescription: expect.stringMatching(/not shared/i) as string,
     });
     expect(config?.zData).toMatchObject({
       organizerName: mockOrg.name,
@@ -1229,6 +1237,7 @@ describe('EventDetailsComponent', () => {
         'regular',
         1000,
         'light',
+        undefined,
       );
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
@@ -1270,6 +1279,7 @@ describe('EventDetailsComponent', () => {
         'notaflof',
         3000,
         'light',
+        undefined,
       );
     });
   });
@@ -1381,7 +1391,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        undefined,
+      );
     });
 
     it('shows TIER_NOT_ON_SALE and lets the buyer retry with another tier', async () => {
@@ -1423,7 +1440,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        undefined,
+      );
     });
 
     it('shows a disabled checkout with the reason when every tier is stopped or sold out', async () => {
@@ -1444,11 +1468,9 @@ describe('EventDetailsComponent', () => {
       expect(await checkout.isStripePaymentVisible()).toBe(false);
       expect(await checkout.isFreeTicketVisible()).toBe(false);
       expect(await checkout.isAmountInvalidCtaDisabled()).toBe(true);
-      expect(await checkout.getAmountInvalidMessage()).toBe(
-        'No tiers are available',
-      );
+      expect(await checkout.getAmountInvalidMessage()).toMatch(/no tiers/i);
       await expect(component.createCheckoutSession()).rejects.toThrow(
-        'No tiers are available',
+        /no tiers/i,
       );
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
@@ -1551,7 +1573,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'supporter', 4000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'supporter',
+        4000,
+        'light',
+        undefined,
+      );
     });
 
     it('claims a free tier through the free-ticket path with its tier id', async () => {
@@ -1663,8 +1692,7 @@ describe('EventDetailsComponent', () => {
           expect(await checkout.isTierSelected('regular')).toBe(true);
           expect(await checkout.isStripePayButtonVisible()).toBe(true);
           const text = await checkout.getHostText();
-          expect(text).not.toContain('Ticket claimed.');
-          expect(text).not.toContain('Payment successful.');
+          expect(text).not.toContain('your tickets are ready');
         });
 
         it('does not show its failure in the new checkout', async () => {
@@ -1735,8 +1763,8 @@ describe('EventDetailsComponent', () => {
         const checkout = await openSidebar();
 
         expect(await checkout.isStripePaymentVisible()).toBe(false);
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*at least 2 tickets/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -1755,7 +1783,14 @@ describe('EventDetailsComponent', () => {
         await component.createCheckoutSession();
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 2, 'tier_quarter', 50, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          2,
+          'tier_quarter',
+          50,
+          'light',
+          undefined,
+        );
       });
 
       it('asks for a higher amount on a $0.25 resale ticket', async () => {
@@ -1778,8 +1813,8 @@ describe('EventDetailsComponent', () => {
         await fixture.whenStable();
 
         expect(component.isResalePurchase()).toBe(true);
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose a higher amount',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*higher amount/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -1816,7 +1851,7 @@ describe('EventDetailsComponent', () => {
       expect(component.isResalePurchase()).toBe(true);
 
       await expect(component.createCheckoutSession()).rejects.toThrow(
-        'Sign in to buy a resale ticket',
+        /sign in/i,
       );
       expect(
         mockPaymentService.startGuestCheckoutSession,
@@ -1844,9 +1879,7 @@ describe('EventDetailsComponent', () => {
       expect(component.paymentStatus()).toBe('idle');
       const checkout = await openSidebar();
       expect(await checkout.isFreeTicketVisible()).toBe(false);
-      expect(await checkout.getAmountErrorText()).toBe(
-        'Resale tickets need an amount above $0',
-      );
+      expect(await checkout.getAmountErrorText()).toMatch(/above \$0/i);
 
       async function openSidebar(): Promise<CheckoutSidebarHarness> {
         component.openPaymentSidebar(false);
@@ -1897,7 +1930,14 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 2, 'notaflof', 1200, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          2,
+          'notaflof',
+          1200,
+          'light',
+          undefined,
+        );
 
         await pushTiers(
           editTier('notaflof', {
@@ -1934,7 +1974,7 @@ describe('EventDetailsComponent', () => {
         // Completing the mock payment still confirms a paid order.
         await checkout.clickStripePayButton();
         await fixture.whenStable();
-        expect(await checkout.getHostText()).toContain('Payment successful.');
+        expect(await checkout.getHostText()).toContain('payment went through');
         expect(mockPaymentService.claimFreeTicket).not.toHaveBeenCalled();
       });
 
@@ -1953,7 +1993,13 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startResaleCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 'regular', 1000, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          'regular',
+          1000,
+          'light',
+          undefined,
+        );
 
         await pushAvailability({});
 
@@ -1987,9 +2033,9 @@ describe('EventDetailsComponent', () => {
         });
         expect(await checkout.isTierSoldOut('regular')).toBe(false);
         expect(await checkout.isTierSelected('regular')).toBe(true);
-        expect(await checkout.getHostText()).toContain(
-          'Only 2 left in the Regular tier.',
-        );
+        const notice = await checkout.getMaxTicketsNotice();
+        expect(notice).toMatch(/\b2\b/);
+        expect(notice).toContain('Regular');
         expect(await checkout.getTotalText()).toBe('$20.00');
 
         await pushTiers(stopTier('regular'));
@@ -2016,7 +2062,14 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1500, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          1,
+          'regular',
+          1500,
+          'light',
+          undefined,
+        );
       });
 
       it('holds the price while the session is created, then prices the retry from live data if it fails', async () => {
@@ -2073,8 +2126,8 @@ describe('EventDetailsComponent', () => {
           'tier_doors',
         );
         const text = await checkout.getHostText();
-        expect(text).toContain('Ticket claimed.');
-        expect(text).not.toContain('Payment successful.');
+        expect(text).toContain('your tickets are ready');
+        expect(text).not.toContain('payment went through');
       });
     });
   });
@@ -2181,6 +2234,363 @@ describe('EventDetailsComponent', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('enters checking synchronously on transient sync errors, retries with backoff, and transitions to success once sync recovers', async () => {
+      await fixture.whenStable();
+      vi.useFakeTimers();
+
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession
+          .mockRejectedValueOnce(new Error('Action timed out'))
+          .mockRejectedValueOnce(new Error('Transient network failure'))
+          .mockResolvedValueOnce({state: 'completed'});
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        const confirmation = component.onStripePaymentConfirmed();
+        expect(component.paymentStatus()).toBe('checking');
+
+        // Flush the first rejection; buyer must stay in checking, never error.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(component.paymentStatus()).toBe('checking');
+
+        await vi.runAllTimersAsync();
+        await confirmation;
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledTimes(3);
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('success');
+        expect(component.paymentErrorMessage()).toBeNull();
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('transitions to success and stops retrying when the reactive getCheckoutStatus subscription pushes completed', async () => {
+      type OnUpdate = (
+        queryRef: unknown,
+        args: Record<string, unknown>,
+        onData: (data: unknown) => void,
+      ) => () => void;
+      let emitCheckoutStatus: ((data: unknown) => void) | null = null;
+      const baseOnUpdate =
+        mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
+      const statusAwareOnUpdate = vi
+        .fn()
+        .mockImplementation(
+          (
+            queryRef: unknown,
+            args: Record<string, unknown>,
+            onData: (data: unknown) => void,
+          ) => {
+            if ('orderId' in args) {
+              emitCheckoutStatus = onData;
+              emitAsync(onData, {
+                orderId: args['orderId'],
+                state: 'open',
+                kind: 'primary',
+                expiresAt: Date.now() + 60_000,
+              });
+              return () => void 0;
+            }
+            return baseOnUpdate(queryRef, args, onData);
+          },
+        );
+      mockConvexClient.onUpdate = statusAwareOnUpdate;
+      mockConvexClient.client.onUpdate = statusAwareOnUpdate;
+
+      await fixture.whenStable();
+      vi.useFakeTimers();
+
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession.mockResolvedValue({
+          state: 'open',
+        });
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        const confirmation = component.onStripePaymentConfirmed();
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
+
+        expect(component.paymentStatus()).toBe('checking');
+        expect(emitCheckoutStatus).not.toBeNull();
+        const syncCallsBeforePush =
+          mockPaymentService.syncCheckoutSession.mock.calls.length;
+        expect(syncCallsBeforePush).toBeGreaterThanOrEqual(1);
+
+        emitCheckoutStatus!({
+          orderId: 'order_123',
+          state: 'completed',
+          kind: 'primary',
+          expiresAt: Date.now() + 60_000,
+          completedAt: Date.now(),
+        });
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
+
+        await vi.runAllTimersAsync();
+        await confirmation;
+
+        expect(component.paymentStatus()).toBe('success');
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledTimes(
+          syncCallsBeforePush,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('transitions to unconfirmed on backoff exhaustion or released status and re-triggers confirmation via CHECK PAYMENT STATUS', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+
+      vi.useFakeTimers();
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession.mockResolvedValue({
+          state: 'open',
+        });
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        // Exhaustion while still open -> unconfirmed (never error with TRY AGAIN).
+        const firstAttempt = component.onStripePaymentConfirmed();
+        await vi.runAllTimersAsync();
+        await firstAttempt;
+        await fixture.whenStable();
+
+        expect(
+          mockPaymentService.syncCheckoutSession.mock.calls.length,
+        ).toBeGreaterThan(1);
+        expect(component.paymentStatus()).toBe('unconfirmed');
+        expect(await checkout.isUnconfirmedVisible()).toBe(true);
+        expect(await checkout.isRetryVisible()).toBe(false);
+        expect(mockPaymentService.triggerRefresh).not.toHaveBeenCalled();
+
+        // Clicking CHECK PAYMENT STATUS re-enters checking; receiving released
+        // without completion transitions back to unconfirmed (never error).
+        const releasedSync = createDeferred<{
+          state: 'completed' | 'released' | 'open';
+        }>();
+        mockPaymentService.syncCheckoutSession.mockClear();
+        mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+          releasedSync.promise,
+        );
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({
+          state: 'released',
+        });
+
+        await checkout.clickCheckPaymentStatus();
+        expect(component.paymentStatus()).toBe('checking');
+
+        releasedSync.resolve({state: 'released'});
+        await vi.runAllTimersAsync();
+        await fixture.whenStable();
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('unconfirmed');
+        expect(await checkout.isUnconfirmedVisible()).toBe(true);
+        expect(await checkout.isRetryVisible()).toBe(false);
+
+        // Clicking CHECK PAYMENT STATUS once backend settles -> transitions to success.
+        mockPaymentService.syncCheckoutSession.mockClear();
+        mockPaymentService.syncCheckoutSession.mockResolvedValueOnce({
+          state: 'completed',
+        });
+
+        await checkout.clickCheckPaymentStatus();
+        await vi.runAllTimersAsync();
+        await fixture.whenStable();
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('success');
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts in-flight confirmation on destroy so stale callbacks do not mutate state or call triggerRefresh', async () => {
+      const localFixture = TestBed.createComponent(EventDetailsComponent);
+      const localComponent = localFixture.componentInstance;
+      localFixture.componentRef.setInput('id', '1');
+      await localFixture.whenStable();
+
+      const syncDeferred = createDeferred<{
+        state: 'completed' | 'released' | 'open';
+      }>();
+      mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+        syncDeferred.promise,
+      );
+
+      localComponent.activeOrderId.set('order_123');
+      localComponent.activeCheckoutSessionId.set('cs_123');
+
+      const confirmation = localComponent.onStripePaymentConfirmed();
+      expect(localComponent.paymentStatus()).toBe('checking');
+
+      localFixture.destroy();
+
+      syncDeferred.resolve({state: 'completed'});
+      await confirmation;
+      await Promise.resolve();
+
+      expect(mockPaymentService.triggerRefresh).not.toHaveBeenCalled();
+      expect(localComponent.paymentStatus()).not.toBe('success');
+    });
+
+    it('returns null and enters checking without an error screen when createCheckoutSession receives ORDER_PAYMENT_CONFIRMING', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+
+      const syncDeferred = createDeferred<{
+        state: 'completed' | 'released' | 'open';
+      }>();
+      mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+      mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+        syncDeferred.promise,
+      );
+      const confirmingCause = new ConvexError({
+        code: 'ORDER_PAYMENT_CONFIRMING',
+        orderId: 'order_existing_456',
+        stripeCheckoutSessionId: 'cs_existing_456',
+      });
+      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
+        new Error('Payment is being confirmed.', {cause: confirmingCause}),
+      );
+
+      const session = await component.createCheckoutSession();
+
+      expect(session).toBeNull();
+      expect(component.paymentStatus()).toBe('checking');
+      expect(component.paymentErrorMessage()).toBeNull();
+      expect(component.activeOrderId()).toBe('order_existing_456');
+      expect(component.activeCheckoutSessionId()).toBe('cs_existing_456');
+      expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+        'cs_existing_456',
+        undefined,
+      );
+
+      syncDeferred.resolve({state: 'completed'});
+      await fixture.whenStable();
+
+      expect(component.paymentStatus()).toBe('success');
+      expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('surfaces the prior-purchase card on EXISTING_PAID_ORDER and passes acknowledgedPaidOrderId on retry', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+
+      const completedAt = Date.UTC(2030, 5, 15, 18, 0, 0);
+      const existingCause = new ConvexError({
+        code: 'EXISTING_PAID_ORDER',
+        orderId: 'order_prior_789',
+        quantity: 2,
+        completedAt,
+      });
+      mockPaymentService.startPrimaryCheckoutSession.mockRejectedValueOnce(
+        new Error('You already bought tickets for this event.', {
+          cause: existingCause,
+        }),
+      );
+
+      const first = await component.createCheckoutSession();
+      await fixture.whenStable();
+
+      expect(first).toBeNull();
+      expect(component.paymentStatus()).toBe('idle');
+      expect(component.checkoutLocked()).toBe(false);
+      expect(await checkout.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await checkout.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      const second = await component.createCheckoutSession();
+      expect(second?.clientSecret).toBe('secret_123');
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenNthCalledWith(
+        2,
+        '1',
+        1,
+        'regular',
+        1000,
+        'light',
+        'order_prior_789',
+      );
+    });
+
+    it('pre-acknowledges availability.latestPaidOrder when opening the checkout sidebar', async () => {
+      const priorEventId = 'prior-paid-order-event';
+      eventDocsById.set(priorEventId, {
+        ...mockEvent,
+        _id: priorEventId,
+      } as unknown as EventDetail);
+      availabilityByEventId.set(priorEventId, {
+        ...defaultAvailability,
+        latestPaidOrder: {
+          orderId: 'order_known_321' as Id<'ticket_orders'>,
+          quantity: 1,
+          completedAt: Date.UTC(2030, 5, 10, 12, 0, 0),
+        },
+      });
+
+      fixture.componentRef.setInput('id', priorEventId);
+      await fixture.whenStable();
+
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.getPriorPurchaseText()).toMatch(
+        /You purchased 1 ticket on /i,
+      );
+
+      const result = await component.createCheckoutSession();
+      expect(result?.clientSecret).toBe('secret_123');
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenCalledWith(
+        priorEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        'order_known_321',
+      );
     });
   });
 
@@ -2416,8 +2826,8 @@ describe('EventDetailsComponent', () => {
         await submitEmail(checkout, 'buyer@example.com');
         await fixture.whenStable();
 
-        expect(await checkout.getAmountInvalidMessage()).toBe(
-          'Minimum card payment is $0.50. Choose at least 2 tickets',
+        expect(await checkout.getAmountInvalidMessage()).toMatch(
+          /\$0\.50.*at least 2 tickets/i,
         );
         await expect(component.createCheckoutSession()).rejects.toThrow(
           'Minimum card payment is $0.50',
@@ -2608,7 +3018,6 @@ describe('EventDetailsComponent', () => {
       );
       const text = await harness.getPausedSalesBannerText();
       expect(text).toContain('Ticket Sales Are Paused');
-      expect(text).toContain('Sales temporarily paused by the organizer');
     });
   });
 

@@ -22,6 +22,7 @@ import {ZardInputDirective} from '@ui/components/primitives/input/input.directiv
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {logger} from '@/utils/logger';
 import {readInputValue} from '@ui/utils/dom-event';
+import {announcementSentText} from '@/features/admin/utils/announcement-sent-text';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
 
 interface MarketingScheduleState {
@@ -196,15 +197,12 @@ function humanizeMarketingError(
                 class="font-mono text-xs text-muted-foreground"
                 data-testid="marketing-announcement-sent-at"
               >
-                Sent
                 {{
-                  status.sentAt ?? status.scheduledFor | date: ADMIN_DATETIME
+                  announcementSentText(
+                    status.sentAt ?? status.scheduledFor,
+                    status.recipientCount
+                  )
                 }}
-                @if (status.recipientCount !== undefined) {
-                  to {{ status.recipientCount }} recipient{{
-                    status.recipientCount === 1 ? '' : 's'
-                  }}
-                }
               </p>
               <div
                 class="grid gap-2 font-mono text-2xs text-muted-foreground sm:grid-cols-2"
@@ -240,6 +238,18 @@ function humanizeMarketingError(
                 data-testid="marketing-announcement-cancelled"
               >
                 The last scheduled announcement was cancelled.
+              </p>
+            }
+
+            @if (status.status !== 'sent' && status.lastSent; as sent) {
+              <p
+                class="flex items-center gap-2 pt-2 text-sm font-medium text-foreground"
+              >
+                <z-icon zType="badge-check" class="h-4 w-4" />
+                Already sent
+              </p>
+              <p class="font-mono text-xs text-muted-foreground">
+                {{ announcementSentText(sent.sentAt, sent.recipientCount) }}
               </p>
             }
           </div>
@@ -415,6 +425,7 @@ function humanizeMarketingError(
 })
 export class MarketingAnnouncementCardComponent {
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+  protected readonly announcementSentText = announcementSentText;
 
   private readonly convex = injectConvex();
   private readonly alertDialog = inject(BraAlertDialogService);
@@ -489,19 +500,15 @@ export class MarketingAnnouncementCardComponent {
   });
 
   readonly recipientCountError = computed(() => {
-    const error = this.queries.errors().recipientCount;
-    if (!error) return null;
-    return error instanceof Error && error.message
-      ? `couldn't load marketing audience — ${error.message}`
-      : "couldn't load marketing audience";
+    return this.queries.errors().recipientCount
+      ? "couldn't load the marketing audience. refresh to try again"
+      : null;
   });
 
   readonly statusError = computed(() => {
-    const error = this.queries.errors().announcementStatus;
-    if (!error) return null;
-    return error instanceof Error && error.message
-      ? `couldn't load announcement status — ${error.message}`
-      : "couldn't load announcement status";
+    return this.queries.errors().announcementStatus
+      ? "couldn't load the announcement status. refresh to try again"
+      : null;
   });
 
   readonly hasResolvedAnnouncementStatus = computed(

@@ -48,10 +48,10 @@
           <h2
             class="mb-4 font-display text-2xl font-bold tracking-tight text-destructive-text uppercase md:text-3xl"
           >
-            hit a snag
+            couldn't load this event
           </h2>
           <p class="mb-8 font-sans text-lg text-muted-foreground">
-            couldn't load event details — try again later
+            try again in a bit
           </p>
           <a
             routerLink="/"
@@ -476,6 +476,7 @@
       [initialized]="initialized()"
       [paymentStatus]="paymentStatus()"
       [paymentErrorMessage]="paymentErrorMessage()"
+      [latestPaidOrder]="latestPaidOrder()"
       [ticketQuantity]="ticketQuantity()"
       [selectedTier]="selectedTier()"
       [soldOutTierIds]="soldOutTierIdSet()"
@@ -511,6 +512,7 @@
       (paymentError)="onStripePaymentError($event)"
       (freeTicketClaimed)="onFreeTicketClaimed()"
       (retryPayment)="retryPayment()"
+      (checkPaymentStatus)="checkPaymentStatus()"
     />
   }
 </div>

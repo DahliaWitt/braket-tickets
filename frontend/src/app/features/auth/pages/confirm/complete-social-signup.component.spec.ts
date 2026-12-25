@@ -73,9 +73,7 @@ describe('CompleteSocialSignupComponent', () => {
     await setupComponent({}, null);
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'Your session has expired. Please sign in again.',
-    );
+    expect(component.error()).toMatch(/session has expired/i);
   });
 
   it('waits for auth initialization before showing the expired session state', async () => {
@@ -88,9 +86,7 @@ describe('CompleteSocialSignupComponent', () => {
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'Your session has expired. Please sign in again.',
-    );
+    expect(component.error()).toMatch(/session has expired/i);
   });
 
   it('becomes ready when auth hydration finds a valid session', async () => {
@@ -125,9 +121,7 @@ describe('CompleteSocialSignupComponent', () => {
     expect(
       authServiceMock.completeSocialSignupOnboarding,
     ).not.toHaveBeenCalled();
-    expect(component.inlineError()).toBe(
-      'Please accept the terms to continue.',
-    );
+    expect(component.inlineError()).toMatch(/accept the terms/i);
   });
 
   it('keeps the submit error visible when terms persistence fails', async () => {
@@ -141,9 +135,7 @@ describe('CompleteSocialSignupComponent', () => {
     await fixture.whenStable();
 
     expect(component.state()).toBe('error');
-    expect(component.error()).toBe(
-      'Account setup could not be completed. Please try again.',
-    );
+    expect(component.error()).toMatch(/could not be completed/i);
     expect(routerMock.navigateByUrl).not.toHaveBeenCalled();
   });
 

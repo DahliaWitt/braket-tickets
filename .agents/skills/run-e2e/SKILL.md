@@ -11,10 +11,8 @@ E2E tests use Playwright + a local Convex backend. **Never run `npx playwright t
 
 | Goal                                  | Command                                    |
 | ------------------------------------- | ------------------------------------------ |
-| **LLM-selected affected (preferred)** | `pnpm affected-e2e`                        |
-| LLM-selected + auto-run               | `pnpm affected-e2e --run`                  |
-| LLM-selected against specific ref     | `pnpm affected-e2e --base main`            |
-| Deterministic affected (CI style)     | `tsx scripts/run-affected-e2e.ts`          |
+| **Inspect affected CI/E2E plan**      | `pnpm ci:plan --tier pr`                |
+| Run affected E2E (via validate.sh)    | `./scripts/validate.sh affected`           |
 | All tests (dev mode)                  | `pnpm test:e2e`                            |
 | All tests (pre-built)                 | `pnpm test:e2e -- --build`                 |
 | Specific file                         | `pnpm test:e2e -- e2e/landing.e2e-spec.ts` |
@@ -92,39 +90,22 @@ pnpm test:e2e:run -- e2e/admin/audit-logs.e2e-spec.ts  # specific file
 
 If not ready, report what's missing. Don't block on waits.
 
-## Affected Tests (Preferred)
+## Affected Tests (Turborepo)
 
-### LLM-Selected (Local — preferred)
-
-`select-affected-e2e.ts` uses Claude (Sonnet) to analyze the git diff and select affected specs.
-No static mapping file to maintain — the spec inventory and feature dependencies are read dynamically.
+`scripts/ci-plan.ts` queries Turborepo's task-input graph (`turbo query affected` with `affectedUsingTaskInputs: true`) against `turbo.json` so E2E selection stays aligned with the task cache:
 
 ```bash
-# Select + print command (default)
-pnpm affected-e2e
+# Inspect what CI (and E2E) will run for your branch
+pnpm ci:plan --tier pr
 
-# Select + run (requires pnpm test:e2e:serve to be running)
-pnpm affected-e2e --run
-
-# Diff against specific ref
-pnpm affected-e2e --base main
+# Run only affected E2E tests (skips if frontend#test:e2e:full is unaffected)
+./scripts/validate.sh affected
 ```
 
-For agent-driven runs, use `pnpm affected-e2e` directly. The selector owns its
-Claude prompt inline; there is no separate Claude slash command to maintain.
-
-`validate.sh all` uses this automatically for local runs. The pre-merge-commit hook runs `validate.sh all`.
-If `claude` CLI is unavailable, E2E is skipped locally — CI catches regressions.
-
-### Deterministic (CI)
-
-`run-affected-e2e.ts` uses `git diff` against the upstream branch to detect changed files, then applies rules:
-
-- **Modified `*.e2e-spec.ts`** → runs only those specs
-- **Changed `convex/`, `frontend/src/`, `package.json`, etc.** → runs ALL (conservative)
-- **Docs, `.github/`, `.husky/`, etc.** → skipped entirely
-
-CI uses this as a binary gate — if anything relevant changed, the full suite runs.
+- **No E2E-affecting inputs changed** (docs, root tool configs, unit tests only) → skipped completely.
+- **Only `frontend/e2e/**/*.e2e-spec.ts` changed** → runs only those edited specs on `pr` tier / locally.
+- **App, Convex, shared, or harness files changed** → runs `@smoke` on ordinary `develop` PRs, and the full 2-shard suite in the merge queue and on `main`.
+- **`frontend/playwright.config.ts` or E2E helpers changed** → runs the full suite in both tiers.
 
 ## Parallel Runs (Port Isolation)
 

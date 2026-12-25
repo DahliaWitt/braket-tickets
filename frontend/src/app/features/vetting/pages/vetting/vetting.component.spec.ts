@@ -69,6 +69,20 @@ describe('VettingComponent', () => {
     return parsed as Record<string, unknown>;
   }
 
+  // A successful submit pauses on the confirmation before it navigates.
+  async function skipSuccessPause(
+    submit: () => Promise<unknown>,
+  ): Promise<void> {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+    try {
+      const submitted = submit();
+      await vi.runAllTimersAsync();
+      await submitted;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   function createPendingPromise<T>(): Promise<T> {
     return new Promise<T>((_resolve, _reject) => undefined);
   }
@@ -252,10 +266,8 @@ describe('VettingComponent', () => {
   });
 
   it('should have invalid form and disabled submit button initially', async () => {
-    const formInstance = fixture.componentInstance.vettingForm();
-    expect(formInstance).not.toBeNull();
-    const formState = formInstance!();
-    expect(formState.invalid()).toBe(true);
+    expect(fixture.componentInstance.formInitialized()).toBe(true);
+    expect(fixture.componentInstance.vettingForm().invalid()).toBe(true);
     expect(await harness.isSubmitDisabled()).toBe(true);
   });
 
@@ -320,7 +332,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -654,6 +666,9 @@ describe('VettingComponent', () => {
       const errorText = await harness.getWhyJoinMaxErrorText();
       expect(errorText).toBeTruthy();
       expect(errorText).toContain('10,000');
+      expect(await harness.getWhyJoinDescribedBy()).toBe(
+        'whyJoin-maxlength-error',
+      );
     }, 30_000);
 
     it('should not show maxLength error for answer at exactly 10000 characters', async () => {
@@ -880,7 +895,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -898,7 +913,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'false');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -911,7 +926,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'true');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -978,7 +993,7 @@ describe('VettingComponent', () => {
     });
 
     it('should submit application with correct data', async () => {
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -997,8 +1012,7 @@ describe('VettingComponent', () => {
     });
 
     it('should navigate to home after successful submission', async () => {
-      // Just call onSubmit and wait for it to complete (including the 1500ms delay)
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(router.navigate).toHaveBeenCalledWith(['/']);
@@ -1014,7 +1028,7 @@ describe('VettingComponent', () => {
         }),
       );
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
       fixture.destroy();
 
@@ -1036,8 +1050,10 @@ describe('VettingComponent', () => {
       // Check loading state synchronously after calling onSubmit
       expect(fixture.componentInstance.isSubmitting()).toBe(true);
 
-      resolvePromise!({});
-      await submitPromise;
+      await skipSuccessPause(() => {
+        resolvePromise({});
+        return submitPromise;
+      });
       await fixture.whenStable();
 
       expect(fixture.componentInstance.isSubmitting()).toBe(false);
@@ -1259,9 +1275,7 @@ describe('VettingComponent', () => {
       );
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't check your application status",
-      );
+      expect(await harness.getGateErrorStateText()).toMatch(/couldn.t check/i);
       expect(await harness.isReferralInputVisible()).toBe(false);
       expect(await harness.isSubmitButtonVisible()).toBe(false);
     });
@@ -1282,8 +1296,8 @@ describe('VettingComponent', () => {
       );
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't load this community's application status",
+      expect(await harness.getGateErrorStateText()).toMatch(
+        /couldn.t load this community/i,
       );
       expect(await harness.isReferralInputVisible()).toBe(false);
       expect(await harness.isSubmitButtonVisible()).toBe(false);
@@ -1341,8 +1355,8 @@ describe('VettingComponent', () => {
       expect(await harness.isPendingStateVisible()).toBe(false);
       expect(await harness.isApprovedStateVisible()).toBe(false);
       // Form elements should be present
-      const formInstance = fixture.componentInstance.vettingForm();
-      expect(formInstance).not.toBeNull();
+      expect(fixture.componentInstance.formInitialized()).toBe(true);
+      expect(await harness.isReferralInputVisible()).toBe(true);
     });
 
     it('reacts live when the existing-application subscription pushes an approval', async () => {
@@ -1374,9 +1388,7 @@ describe('VettingComponent', () => {
       await fixture.whenStable();
 
       expect(await harness.isGateErrorStateVisible()).toBe(true);
-      expect(await harness.getGateErrorStateText()).toContain(
-        "couldn't check your application status",
-      );
+      expect(await harness.getGateErrorStateText()).toMatch(/couldn.t check/i);
       expect(await harness.isReferralInputVisible()).toBe(false);
     });
 
@@ -1402,9 +1414,7 @@ describe('VettingComponent', () => {
       expect(await harness.getRejectedStateText()).toContain(
         'was not accepted',
       );
-      expect(await harness.getRejectedStateText()).toContain(
-        'revise your answers and re-submit',
-      );
+      expect(await harness.getRejectedStateText()).toMatch(/re-submit/i);
       expect(await harness.getRejectedStateReasonText()).toContain(
         'could not verify',
       );

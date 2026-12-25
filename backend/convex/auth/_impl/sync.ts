@@ -108,7 +108,7 @@ async function assertNoConflictingEmailOwner(
   );
   if (conflict) {
     throw new Error(
-      `Cannot complete auth sync: email ${normalizedEmail} is already used by another user`,
+      'Cannot complete auth sync: email is already used by another user',
     );
   }
 }

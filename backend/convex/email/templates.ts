@@ -326,9 +326,11 @@ export function purchasedTicketTemplate(
       }
   `;
 
+  // A subject is plain text and wrapEmail escapes the preview line, so both take
+  // the title as typed. Only the HTML above needs safeTitle.
   return {
-    subject: `Your ticket for ${safeTitle}`,
-    html: wrapEmail(content, `Your ticket for ${safeTitle} is ready.`),
+    subject: `Your ticket for ${event.title}`,
+    html: wrapEmail(content, `Your ticket for ${event.title} is ready.`),
   };
 }
 
@@ -359,8 +361,8 @@ export function resaleAvailableTemplate(
   `;
 
   return {
-    subject: `Resale ticket available for ${safeTitle}`,
-    html: wrapEmail(content, `Resale ticket available for ${safeTitle}`),
+    subject: `Resale ticket available for ${event.title}`,
+    html: wrapEmail(content, `Resale ticket available for ${event.title}`),
   };
 }
 
@@ -579,7 +581,7 @@ export function ticketPurchaseReminderTemplate(args: {
   ];
 
   return {
-    html: wrapEmail(content, `ticket reminder for ${safeTitle}`, {
+    html: wrapEmail(content, `ticket reminder for ${event.title}`, {
       includeLegacyFooter: false,
     }),
     text: textLines.join('\n'),
@@ -754,7 +756,7 @@ export function eventBroadcastTemplate(args: {
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
                font-family: 'Inter', sans-serif;">
-      © 2026 Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
+      © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
                font-family: 'Inter', sans-serif;">
@@ -1043,7 +1045,7 @@ export function eventAnnouncementTemplate(args: {
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0 0 8px;
                font-family: 'Inter', sans-serif;">
-      © 2026 Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
+      © ${new Date().getFullYear()} Braket Tickets · Braket LLC, 480A Clementina St, San Francisco, CA 94103
     </p>
     <p style="color: ${baseStyles.textDim}; font-size: 12px; margin: 0;
                font-family: 'Inter', sans-serif;">
@@ -1205,7 +1207,7 @@ export function refundConfirmationTemplate(args: {
 
   const ticketsLine =
     args.ticketsRefunded === 0
-      ? 'No tickets were cancelled for this refund — it only adjusted the payment.'
+      ? 'No tickets were cancelled for this refund.'
       : someTicketsRemain
         ? args.ticketsRefunded === 1
           ? '1 of your tickets has been cancelled and can no longer be used for entry.'
