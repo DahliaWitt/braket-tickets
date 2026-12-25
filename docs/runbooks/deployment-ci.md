@@ -556,6 +556,7 @@ Production uses `deploy-convex`; preview uses `deploy-convex-dev`. The productio
 2. validate `ALLOW_LOCALHOST_CORS`
 3. sync runtime env vars with `backend/scripts/sync-env.ts`
 4. run `pnpm convex deploy` from the repo root
+5. run `pnpm convex run migrations:runPostDeployMigrations` from the repo root (`@convex-dev/migrations` skips completed entries automatically)
 
 Common failure modes:
 

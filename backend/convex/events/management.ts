@@ -1,6 +1,5 @@
 import {v} from 'convex/values';
 import {
-  action,
   internalMutation,
   internalQuery,
   mutation,
@@ -13,15 +12,14 @@ import {
   create as createImpl,
   getForEdit as getForEditImpl,
   getInternal as getInternalImpl,
-  getManagementPurchases as getManagementPurchasesImpl,
-  getManagementPurchasesInternal as getManagementPurchasesInternalImpl,
-  getManagementResale as getManagementResaleImpl,
-  getManagementResaleInternal as getManagementResaleInternalImpl,
-  getManagementSummary as getManagementSummaryImpl,
-  getManagementSummaryInternal as getManagementSummaryInternalImpl,
   remove as removeImpl,
   update as updateImpl,
 } from './_impl/management_handlers';
+import {
+  buildManagementPurchases,
+  buildManagementResale,
+  buildManagementSummary,
+} from './_impl/management';
 import {
   adminEventListItemValidator,
   createEventArgs,
@@ -70,77 +68,41 @@ export const getForEdit = query({
 });
 
 /**
- * Internal query powering the summary/check-in surface of the admin event
+ * Reactive query powering the summary/check-in surface of the admin event
  * management page.
  *
- * Returns: event details, canonical sold/held/remaining/isSoldOut, tier counts,
- * revenue totals, revenue-by-tier, sales-by-day, and check-in stats.
- *
- * @internal Used by getManagementSummary action.
- */
-export const getManagementSummaryInternal = internalQuery({
-  args: {eventId: v.id('events'), requestUserId: v.id('users')},
-  returns: managementSummaryValidator,
-  handler: getManagementSummaryInternalImpl,
-});
-
-/**
- * Event-manager action returning the summary/check-in payload. Writes the
- * `event.management.view` audit log via the shared gate.
- */
-export const getManagementSummary = action({
-  args: {eventId: v.id('events')},
-  returns: managementSummaryValidator,
-  handler: getManagementSummaryImpl,
-});
-
-/**
- * Internal query powering the purchases surface of the admin event
- * management page.
- *
- * @internal Used by getManagementPurchases action.
- */
-export const getManagementPurchasesInternal = internalQuery({
-  args: {eventId: v.id('events'), requestUserId: v.id('users')},
-  returns: managementPurchasesValidator,
-  handler: getManagementPurchasesInternalImpl,
-});
-
-/**
- * Event-manager action returning completed purchase rows (with financial
- * summaries, ticket summaries, and buyer fields). Writes the
- * `event.management.view` audit log via the shared gate so buyer-PII access
- * is always logged. Bounded by the per-surface dataset limits — throws
+ * Returns event details, canonical sold/held/remaining/isSoldOut, tier counts,
+ * revenue totals, revenue-by-tier, sales-by-day, check-in stats, and imported
+ * counts. Bounded by per-surface dataset limits — throws
  * `MANAGEMENT_DATA_TOO_LARGE` when exceeded.
  */
-export const getManagementPurchases = action({
+export const getManagementSummary = query({
+  args: {eventId: v.id('events')},
+  returns: managementSummaryValidator,
+  handler: buildManagementSummary,
+});
+
+/**
+ * Reactive query returning completed purchase rows (with financial summaries,
+ * ticket summaries, and buyer fields). Bounded by per-surface dataset limits —
+ * throws `MANAGEMENT_DATA_TOO_LARGE` when exceeded.
+ */
+export const getManagementPurchases = query({
   args: {eventId: v.id('events')},
   returns: managementPurchasesValidator,
-  handler: getManagementPurchasesImpl,
+  handler: buildManagementPurchases,
 });
 
 /**
- * Internal query powering the resale surface of the admin event
- * management page.
- *
- * @internal Used by getManagementResale action.
+ * Reactive query returning the resale surface: resale listings, resale
+ * metrics, and the resale notification subscriber count. Bounded by
+ * per-surface dataset limits — throws `MANAGEMENT_DATA_TOO_LARGE` when
+ * exceeded.
  */
-export const getManagementResaleInternal = internalQuery({
-  args: {eventId: v.id('events'), requestUserId: v.id('users')},
-  returns: managementResaleValidator,
-  handler: getManagementResaleInternalImpl,
-});
-
-/**
- * Event-manager action returning the resale surface: resale listings, resale
- * metrics, and the resale notification subscriber count. Writes the
- * `event.management.view` audit log via the shared gate so seller/buyer PII
- * access is always logged.
- */
-export const getManagementResale = action({
+export const getManagementResale = query({
   args: {eventId: v.id('events')},
   returns: managementResaleValidator,
-  handler: getManagementResaleImpl,
+  handler: buildManagementResale,
 });
 
 /**

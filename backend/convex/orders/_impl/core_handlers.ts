@@ -8,6 +8,7 @@ import {rateLimiter} from '../../lib/rate_limits';
 import {
   isActiveTicketStatus,
   isRefundedTicketStatus,
+  isUsedTicketStatus,
   isValidTicketStatus,
   type OrderFinancialEventKind,
   type TicketOrderKind,
@@ -1286,8 +1287,13 @@ export async function applyExternalRefundHandler(
     }
   }
 
+  const refundedUsedCount = ticketsToRefund.filter((ticket) =>
+    isUsedTicketStatus(ticket.status),
+  ).length;
+
   let event =
-    order.kind === 'primary' && ticketsToRefund.length > 0
+    (order.kind === 'primary' && ticketsToRefund.length > 0) ||
+    refundedUsedCount > 0
       ? await ctx.db.get('events', order.eventId)
       : null;
   if (order.kind === 'primary' && ticketsToRefund.length > 0) {
@@ -1304,6 +1310,17 @@ export async function applyExternalRefundHandler(
         });
       }
     }
+  }
+
+  // Keep the denormalized checked-in counter aligned with active `used`
+  // tickets when a force-refund invalidates already-checked-in tickets.
+  if (event && refundedUsedCount > 0) {
+    await ctx.db.patch('events', event._id, {
+      checkedInCount: Math.max(
+        0,
+        (event.checkedInCount ?? 0) - refundedUsedCount,
+      ),
+    });
   }
 
   if (args.refundedBy && args.auditAction) {

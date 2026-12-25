@@ -5,22 +5,29 @@ import type {Id} from '../../_generated/dataModel';
 
 const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
-describe('checkInStats on getManagementSummaryInternal', () => {
-  async function setupAdminAndEvent(t: ReturnType<typeof convexTest>) {
+describe('checkInStats on getManagementSummary', () => {
+  async function setupAdminAndEvent(
+    t: ReturnType<typeof convexTest>,
+    date = '2026-06-01T00:00:00.000Z',
+  ) {
     const adminId = await t.mutation(api.testing.users.createUserDirectly, {
       name: 'Admin',
       email: 'admin-checkin@test-checkin.com',
       isRootAdmin: true,
     });
 
-    const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Test Org',
-      slug: 'test-org',
-    });
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Test Org',
+        slug: 'test-org',
+        isPlatformOrganizer: true,
+      },
+    );
 
     const eventId = await t.mutation(api.testing.events.seedEvent, {
       title: 'Check-in Test Event',
-      date: '2026-06-01T00:00:00.000Z',
+      date,
       price: 1000,
       totalTickets: 100,
       status: 'published',
@@ -36,9 +43,8 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     const {adminId, eventId} = await setupAdminAndEvent(t);
 
     const admin = t.withIdentity({subject: adminId});
-    const data = await admin.query(internal.events.management.getManagementSummaryInternal, {
+    const data = await admin.query(api.events.management.getManagementSummary, {
       eventId: eventId as Id<'events'>,
-      requestUserId: adminId as Id<'users'>,
     });
 
     expect(data.checkInStats.checkedIn).toBe(0);
@@ -110,9 +116,8 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     });
 
     const admin = t.withIdentity({subject: adminId});
-    const data = await admin.query(internal.events.management.getManagementSummaryInternal, {
+    const data = await admin.query(api.events.management.getManagementSummary, {
       eventId: eventId as Id<'events'>,
-      requestUserId: adminId as Id<'users'>,
     });
 
     // activeTickets = 3 (2 valid + 1 used), checkedIn = 1
@@ -125,7 +130,8 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     const {adminId, eventId} = await setupAdminAndEvent(t);
 
     // Pick a fixed anchor aligned to a bucket boundary so arithmetic is clean
-    const bucketAnchor = Math.floor(Date.now() / FIFTEEN_MIN_MS) * FIFTEEN_MIN_MS;
+    const bucketAnchor =
+      Math.floor(Date.now() / FIFTEEN_MIN_MS) * FIFTEEN_MIN_MS;
 
     // Two check-ins in the same bucket
     const ts1 = bucketAnchor + 1_000;
@@ -177,9 +183,8 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     });
 
     const admin = t.withIdentity({subject: adminId});
-    const data = await admin.query(internal.events.management.getManagementSummaryInternal, {
+    const data = await admin.query(api.events.management.getManagementSummary, {
       eventId: eventId as Id<'events'>,
-      requestUserId: adminId as Id<'users'>,
     });
 
     const expectedBucket1 = Math.floor(ts1 / FIFTEEN_MIN_MS) * FIFTEEN_MIN_MS;
@@ -188,8 +193,14 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     expect(data.checkInStats.checkedIn).toBe(3);
     expect(data.checkInStats.checkInRate).toBe(1);
     expect(data.checkInStats.buckets).toHaveLength(2);
-    expect(data.checkInStats.buckets[0]).toEqual({time: expectedBucket1, count: 2});
-    expect(data.checkInStats.buckets[1]).toEqual({time: expectedBucket2, count: 1});
+    expect(data.checkInStats.buckets[0]).toEqual({
+      time: expectedBucket1,
+      count: 2,
+    });
+    expect(data.checkInStats.buckets[1]).toEqual({
+      time: expectedBucket2,
+      count: 1,
+    });
   });
 
   it('uses inventory soldCount as denominator when inventoryId is set', async () => {
@@ -220,9 +231,8 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     });
 
     const admin = t.withIdentity({subject: adminId});
-    const data = await admin.query(internal.events.management.getManagementSummaryInternal, {
+    const data = await admin.query(api.events.management.getManagementSummary, {
       eventId: eventId as Id<'events'>,
-      requestUserId: adminId as Id<'users'>,
     });
 
     // soldCount must match inventory (12), not activeTickets.length (1)
@@ -244,10 +254,86 @@ describe('checkInStats on getManagementSummaryInternal', () => {
     const nonAdmin = t.withIdentity({subject: nonAdminId});
 
     await expect(
-      nonAdmin.query(internal.events.management.getManagementSummaryInternal, {
+      nonAdmin.query(api.events.management.getManagementSummary, {
         eventId: eventId as Id<'events'>,
-        requestUserId: nonAdminId as Id<'users'>,
       }),
     ).rejects.toThrow();
+  });
+
+  it('keeps check-in summary, management summary, post-mortem, and recent feed aligned after force-refunding a used ticket', async () => {
+    const t = convexTest();
+    const {adminId, eventId} = await setupAdminAndEvent(
+      t,
+      '2030-06-01T00:00:00.000Z',
+    );
+    const buyerId = (await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Checked-In Buyer',
+      email: 'checked-in-buyer@test-checkin.com',
+    })) as Id<'users'>;
+
+    const asBuyer = t.withIdentity({subject: buyerId});
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    const opened = await asBuyer.mutation(api.orders.core.open, {
+      eventId: eventId as Id<'events'>,
+      quantity: 2,
+      tier: 'regular',
+      totalAmount: 2000,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: opened.orderId,
+      stripePaymentIntentId: 'pi_force_refund_checkin',
+      stripeChargeId: 'ch_force_refund_checkin',
+      note: 'force_refund_checkin',
+    });
+
+    const orderTickets = await t.query(
+      internal.tickets.public.getTicketsByOrderInternal,
+      {orderId: opened.orderId},
+    );
+    expect(orderTickets).toHaveLength(2);
+
+    const scanResult = await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: orderTickets[0]!._id,
+    });
+    expect(scanResult.success).toBe(true);
+
+    // Force-refund the checked-in ticket (simulating forceRefundAll).
+    await t.mutation(internal.orders.core.applyExternalRefund, {
+      orderId: opened.orderId,
+      refundedAmountCents: 1000,
+      ticketIdsToRefund: [orderTickets[0]!._id],
+      stripeRefundId: 're_force_refund_checkin',
+      ledgerRefundAmountCents: 1000,
+      refundedBy: adminId as Id<'users'>,
+      lostProcessingFeeCents: 0,
+      auditAction: 'payment.force-refund-all',
+      auditSource: 'Force refund test',
+    });
+
+    const [mgmtSummary, checkInSummary, postMortem, recentCheckIns] =
+      await Promise.all([
+        asAdmin.query(api.events.management.getManagementSummary, {
+          eventId: eventId as Id<'events'>,
+        }),
+        asAdmin.query(api.events.analytics.getEventCheckInSummary, {
+          eventId: eventId as Id<'events'>,
+        }),
+        asAdmin.query(api.events.analytics.getEventCheckInPostMortem, {
+          eventId: eventId as Id<'events'>,
+        }),
+        asAdmin.query(api.events.analytics.getRecentCheckIns, {
+          eventId: eventId as Id<'events'>,
+        }),
+      ]);
+
+    expect(mgmtSummary.soldCount).toBe(1);
+    expect(checkInSummary.totalActive).toBe(1);
+    expect(mgmtSummary.checkInStats.checkedIn).toBe(0);
+    expect(checkInSummary.checkedIn).toBe(0);
+    expect(mgmtSummary.checkInStats.checkInRate).toBe(0);
+    expect(checkInSummary.rate).toBe(0);
+    expect(postMortem.totalCheckedIn).toBe(0);
+    expect(recentCheckIns).toEqual([]);
   });
 });

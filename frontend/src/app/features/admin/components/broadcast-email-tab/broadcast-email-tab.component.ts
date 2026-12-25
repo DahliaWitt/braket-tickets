@@ -70,7 +70,6 @@ export class BroadcastEmailTabComponent {
 
   readonly eventId = input.required<string>();
   readonly communityId = input.required<string>();
-  readonly reloadToken = input<number>(0);
   readonly eventTitle = input<string>('');
   readonly dataChanged = output();
 

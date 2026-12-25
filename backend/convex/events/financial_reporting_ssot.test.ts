@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {api, internal} from '../_generated/api';
+import {api} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
 
@@ -242,13 +242,10 @@ describe('canonical financial reporting', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     const summary = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+      api.events.management.getManagementSummary,
+      {eventId},
     );
-    const purchasesData = await asAdmin.action(
+    const purchasesData = await asAdmin.query(
       api.events.management.getManagementPurchases,
       {eventId},
     );
@@ -365,13 +362,10 @@ describe('canonical financial reporting', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     const summary = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+      api.events.management.getManagementSummary,
+      {eventId},
     );
-    const purchasesData = await asAdmin.action(
+    const purchasesData = await asAdmin.query(
       api.events.management.getManagementPurchases,
       {eventId},
     );
@@ -416,11 +410,8 @@ describe('canonical financial reporting', () => {
 
     const asAdmin = t.withIdentity({subject: adminId});
     const summary = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+      api.events.management.getManagementSummary,
+      {eventId},
     );
 
     expect(
@@ -466,8 +457,8 @@ describe('management summary — imported ticket-holder counts', () => {
     const asAdmin = t.withIdentity({subject: adminId});
 
     const summaryBefore = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {eventId, requestUserId: adminId},
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     // 200 native sales (inventory-backed soldCount).
     expect(summaryBefore.soldCount).toBe(200);
@@ -503,8 +494,8 @@ describe('management summary — imported ticket-holder counts', () => {
     });
 
     const summaryAfter = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {eventId, requestUserId: adminId},
+      api.events.management.getManagementSummary,
+      {eventId},
     );
 
     // Native sales figures are UNCHANGED by the import.
@@ -552,8 +543,8 @@ describe('management summary — imported ticket-holder counts', () => {
     });
 
     const summary = await asAdmin.query(
-      internal.events.management.getManagementSummaryInternal,
-      {eventId, requestUserId: adminId},
+      api.events.management.getManagementSummary,
+      {eventId},
     );
 
     // The ticket-scoped native check-in counter is untouched by imported check-ins.
