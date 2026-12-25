@@ -17,7 +17,6 @@ import {AuthService} from '@/core/services/auth.service';
 import {EventsService} from '@/features/admin/services/events.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
 import {CommunitiesService} from '@/core/services/communities.service';
-import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {CONVEX} from 'convex-angular';
 import {getFunctionName, type FunctionReference} from 'convex/server';
 import {ConvexError} from 'convex/values';
@@ -1889,7 +1888,6 @@ describe('EventEditorComponent - Create Mode', () => {
   let routerMock: MockRouter;
   let toastSuccessSpy: ReturnType<typeof vi.spyOn>;
   let toastErrorSpy: ReturnType<typeof vi.spyOn>;
-  let alertDialogMock: {confirm: ReturnType<typeof vi.fn>};
 
   const fillValidCreateForm = (
     statusOverrides: Partial<ReturnType<typeof component.eventModel>> = {},
@@ -1906,7 +1904,6 @@ describe('EventEditorComponent - Create Mode', () => {
   beforeEach(async () => {
     toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
     toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '');
-    alertDialogMock = {confirm: vi.fn()};
 
     eventsServiceMock = {
       getOne: vi.fn(),
@@ -1956,7 +1953,6 @@ describe('EventEditorComponent - Create Mode', () => {
         {provide: Router, useValue: routerMock},
         {provide: ActivatedRoute, useValue: activatedRouteMock},
         {provide: CONVEX, useValue: makeConvexClientMock()},
-        {provide: BraAlertDialogService, useValue: alertDialogMock},
       ],
     }).compileComponents();
 
