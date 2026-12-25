@@ -17,6 +17,7 @@ import {
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -28,7 +29,7 @@ import {ZardInputDirective} from '@ui/components/primitives/input/input.directiv
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
 import {logger} from '@/utils/logger';
-import {injectMutation, injectQuery} from 'convex-angular';
+import {injectMutation, injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -438,13 +439,14 @@ export class AccountComponent {
   readonly profileError = signal('');
 
   // Email preferences
+  private readonly convexAuthReady = injectConvexAuthReady();
   readonly emailPrefs = injectQuery(
     api.marketing.emails.getUserPreferences,
-    () => ({}),
+    () => (this.convexAuthReady() ? {} : skipToken),
   );
   readonly globalOptOutQuery = injectQuery(
     api.marketing.emails.getGlobalOptOutStatus,
-    () => ({}),
+    () => (this.convexAuthReady() ? {} : skipToken),
   );
   private readonly emailPrefOverrides = signal<
     ReadonlyMap<string, EmailPreferenceOverride>

@@ -5,7 +5,8 @@ import {
   effect,
   input,
 } from '@angular/core';
-import {injectQuery} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
@@ -86,10 +87,12 @@ function formatTimestamp(ms: number): string {
 })
 export class CheckInActivityFeedComponent {
   readonly eventId = input.required<Id<'events'>>();
+  private readonly convexAuthReady = injectConvexAuthReady();
 
   private readonly recentCheckInsQuery = injectQuery(
     api.events.analytics.getRecentCheckIns,
-    () => ({eventId: this.eventId(), limit: 20}),
+    () =>
+      this.convexAuthReady() ? {eventId: this.eventId(), limit: 20} : skipToken,
   );
 
   readonly entries = computed((): RecentCheckInEntry[] => {

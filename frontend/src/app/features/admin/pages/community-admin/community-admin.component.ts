@@ -161,7 +161,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
 
   private readonly communityQueries = injectQueries(
     () => {
-      const id = this.communityCtx.selectedCommunityId();
+      const id = this.convexAuthReady()
+        ? this.communityCtx.selectedCommunityId()
+        : null;
       const isBlocked =
         this.isResolvingCommunityParam() ||
         this.hasLoadError() ||

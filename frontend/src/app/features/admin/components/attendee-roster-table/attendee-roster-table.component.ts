@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import {DatePipe} from '@angular/common';
 import {injectConvex, injectPaginatedQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {ConvexError} from 'convex/values';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -294,6 +295,7 @@ export class AttendeeRosterTableComponent {
   readonly canExport = input<boolean>(false);
 
   private readonly convex = injectConvex();
+  private readonly convexAuthReady = injectConvexAuthReady();
   private readonly browser = inject(BrowserPlatformService);
 
   readonly searchQuery = signal('');
@@ -308,7 +310,9 @@ export class AttendeeRosterTableComponent {
   private readonly rosterQuery = injectPaginatedQuery(
     api.events.analytics.getEventAttendeeRosterPage,
     () => {
-      if (this.trimmedSearchQuery()) return skipToken;
+      if (!this.convexAuthReady() || this.trimmedSearchQuery()) {
+        return skipToken;
+      }
       return {
         eventId: this.eventId(),
         includeRefunded: this.showRefunded(),
@@ -320,6 +324,7 @@ export class AttendeeRosterTableComponent {
   private readonly searchResultsQuery = injectPaginatedQuery(
     api.events.analytics.searchEventAttendeesPage,
     () => {
+      if (!this.convexAuthReady()) return skipToken;
       const q = this.trimmedSearchQuery();
       if (!q) return skipToken;
       return {

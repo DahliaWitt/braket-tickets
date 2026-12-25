@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import {UpperCasePipe} from '@angular/common';
 import {AuthService} from '@/core/services/auth.service';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {ResaleService} from '@/features/tickets/services/resale.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
@@ -571,6 +572,7 @@ interface TicketResaleInfo {
 })
 export class TicketsComponent {
   private auth = inject(AuthService);
+  private readonly convexAuthReady = injectConvexAuthReady();
   private paymentService = inject(PaymentService);
   private resaleService = inject(ResaleService);
   private browser = inject(BrowserPlatformService);
@@ -658,6 +660,7 @@ export class TicketsComponent {
   private readonly resaleListingsQuery = injectQuery(
     api.resale.listings.getMyResaleListingsBatch,
     () => {
+      if (!this.convexAuthReady()) return skipToken;
       const eventIds = this.uniqueEventIds();
       if (eventIds.length === 0) return skipToken;
       return {

@@ -201,8 +201,14 @@ describe('AuthService Convex auth recovery', () => {
     const service = await startWithFailedTokenFetch();
     expect(service.isAuthenticated()).toBe(true);
 
-    // With no identity, users.profile.current returns null.
-    emitCurrentUser(null);
+    // Without an accepted Convex token, users.profile.current stays skipped
+    // rather than running unauthenticated.
+    const activeUserSubs = client.querySubscriptions.filter(
+      (s) =>
+        getFunctionName(s.query as FunctionReference<'query'>) ===
+          currentUserQueryName && !s.unsubscribed,
+    );
+    expect(activeUserSubs).toHaveLength(0);
     await settle(10_000);
 
     expect(mutation.mock.calls).toHaveLength(0);
@@ -251,6 +257,7 @@ describe('AuthService Convex auth recovery', () => {
       await settle();
       const registration = client.requireLastAuthRegistration();
       registration.setAuthenticated(true);
+      await settle();
       emitCurrentUser({_id: 'user-1'});
       await settle();
       const harness = await RouterTestingHarness.create();
@@ -325,6 +332,8 @@ describe('AuthService Convex auth recovery', () => {
     await settle();
     pending.resolve({data: session, error: null});
     await settle();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
     emitCurrentUser({_id: 'user-1', socialSignupCompletionRequired: true});
     await settle();
     expect(service.authSettled()).toBe(true);
@@ -348,6 +357,7 @@ describe('AuthService Convex auth recovery', () => {
       await settle();
       const registration = client.requireLastAuthRegistration();
       registration.setAuthenticated(true);
+      await settle();
       emitCurrentUser({_id: 'user-1'});
       await settle();
       const harness = await RouterTestingHarness.create();
@@ -438,6 +448,7 @@ describe('AuthService Convex auth recovery', () => {
     const service = TestBed.inject(AuthService);
     await settle();
     client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
     emitCurrentUser({_id: 'user-1'});
     await settle();
     const router = TestBed.inject(Router);

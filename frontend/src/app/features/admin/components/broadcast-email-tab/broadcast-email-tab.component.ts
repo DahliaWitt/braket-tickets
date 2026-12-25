@@ -23,6 +23,7 @@ import {
   MAX_TICKET_REMINDER_SUBJECT_LENGTH,
 } from '@shared/constants';
 import {injectConvex, injectQueries, skipToken} from 'convex-angular';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {EventsService} from '@/features/admin/services/events.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -117,7 +118,15 @@ export class BroadcastEmailTabComponent {
   // organizers discover the behavior before they need it.
   readonly includeExternalTicketHolders = signal(true);
 
+  private readonly convexAuthReady = injectConvexAuthReady();
+
   readonly queries = injectQueries(() => {
+    if (!this.convexAuthReady()) {
+      return {
+        audience: skipToken,
+        history: skipToken,
+      };
+    }
     const rawEventId = this.eventId();
     const eventId = rawEventId ? (rawEventId as Id<'events'>) : null;
     return {

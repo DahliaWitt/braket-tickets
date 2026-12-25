@@ -11,6 +11,10 @@ import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {map} from 'rxjs/operators';
 import {AuthService} from '@/core/services/auth.service';
+import {
+  CONVEX_AUTH_FAILED,
+  injectConvexAuthReady,
+} from '@/core/utils/convex-auth-ready';
 import {injectConvex, injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
@@ -176,6 +180,8 @@ export class InviteComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
+  private readonly convexAuthReady = injectConvexAuthReady();
+  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
   private readonly convex = injectConvex();
   private readonly destroyRef = inject(DestroyRef);
   private redirectTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +224,9 @@ export class InviteComponent {
     // Valid link, user not authenticated -- show sign-in options
     if (!this.auth.isAuthenticated()) return 'options';
 
+    // Valid link, authenticated user, but Convex handshake failed
+    if (!this.convexAuthReady() && this.convexAuthFailed()) return 'error';
+
     // Valid link, authenticated user -- trigger auto-redeem
     return 'redeeming';
   });
@@ -231,6 +240,14 @@ export class InviteComponent {
     // Redemption-level failure
     if (this.redemptionStatus() === 'error') {
       return 'Something went wrong while redeeming the link. Please try again.';
+    }
+
+    if (
+      this.auth.isAuthenticated() &&
+      !this.convexAuthReady() &&
+      this.convexAuthFailed()
+    ) {
+      return 'Could not confirm your session. Please refresh and try again.';
     }
 
     const result = this.validationResult.data();
@@ -278,7 +295,7 @@ export class InviteComponent {
       const token = this.token();
       const user = this.auth.user();
 
-      if (state === 'redeeming' && user && token) {
+      if (state === 'redeeming' && user && token && this.convexAuthReady()) {
         void this.redeemLink(token);
       }
     });

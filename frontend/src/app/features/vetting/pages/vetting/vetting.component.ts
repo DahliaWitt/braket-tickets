@@ -39,6 +39,7 @@ import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-c
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
 import {skipToken} from 'convex-angular';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import {ConvexError} from 'convex/values';
@@ -192,6 +193,7 @@ export class VettingComponent {
   /** Shows success state after submission before navigation */
   readonly submissionComplete = signal(false);
 
+  private readonly convexAuthReady = injectConvexAuthReady();
   private readonly existingApplicationScope = computed(
     () => this.auth.user()?._id ?? null,
   );
@@ -207,6 +209,7 @@ export class VettingComponent {
     api.communities.applications.getMyApplicationForOrganizer,
     this.existingApplicationScope,
     () => {
+      if (!this.convexAuthReady()) return skipToken;
       const organizerId = this.organizerIdFromResource();
       return organizerId ? {organizerId} : skipToken;
     },

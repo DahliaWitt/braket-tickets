@@ -9,6 +9,7 @@ import {
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
+import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {injectQuery, skipToken} from 'convex-angular';
 import {toast} from 'ngx-sonner';
 import {readInputValue} from '@ui/utils/dom-event';
@@ -176,7 +177,7 @@ function parseLocalDateInput(value: string): Date | null {
       @if (
         announcementChoice() === 'now' || announcementChoice() === 'scheduled'
       ) {
-        @if (recipientCount.isLoading()) {
+        @if (isRecipientCountPending()) {
           <p class="animate-pulse font-mono text-sm text-muted-foreground">
             Counting opted-in members...
           </p>
@@ -207,7 +208,7 @@ function parseLocalDateInput(value: string): Date | null {
         <button
           type="button"
           z-button
-          [zDisabled]="announcementStatus.isLoading() || !announcementChoice()"
+          [zDisabled]="isAnnouncementStatusPending() || !announcementChoice()"
           (click)="confirmPublish()"
           data-testid="publish-dialog-confirm"
         >
@@ -219,6 +220,7 @@ function parseLocalDateInput(value: string): Date | null {
 })
 export class EventPublishDialogComponent {
   private readonly data = inject<EventPublishDialogData>(BRA_MODAL_DATA);
+  private readonly convexAuthReady = injectConvexAuthReady();
   protected readonly dialogRef =
     inject<BraDialogRef<EventPublishDialogComponent, PublishedEvent>>(
       BraDialogRef,
@@ -226,18 +228,32 @@ export class EventPublishDialogComponent {
 
   readonly announcementStatus = injectQuery(
     api.marketing.emails.getAnnouncementStatus,
-    () => (this.data.eventId ? {eventId: this.data.eventId} : skipToken),
+    () =>
+      this.convexAuthReady() && this.data.eventId
+        ? {eventId: this.data.eventId}
+        : skipToken,
   );
   protected readonly lastSent = computed(
     () => this.announcementStatus.data()?.lastSent ?? null,
   );
+  protected readonly isAnnouncementStatusPending = computed(() => {
+    if (!this.data.eventId) return false;
+    if (!this.convexAuthReady()) return true;
+    const status = this.announcementStatus.status();
+    return status === 'pending' || status === 'skipped';
+  });
   protected readonly announcementSentText = announcementSentText;
   protected readonly pickedChoice = signal<'skip' | 'now' | 'scheduled' | null>(
     null,
   );
   readonly announcementChoice = computed(() => {
     const picked = this.pickedChoice();
-    if (this.announcementStatus.error()) return picked;
+    if (
+      this.announcementStatus.error() ||
+      this.isAnnouncementStatusPending()
+    ) {
+      return picked;
+    }
     return picked ?? (this.lastSent() ? 'skip' : 'now');
   });
   readonly scheduledDate = signal<Date | null>(null);
@@ -255,6 +271,7 @@ export class EventPublishDialogComponent {
   readonly recipientCount = injectQuery(
     api.marketing.emails.getRecipientCount,
     () => {
+      if (!this.convexAuthReady()) return skipToken;
       const {eventId, communityId} = this.data;
       if (eventId) {
         return {eventId};
@@ -266,6 +283,12 @@ export class EventPublishDialogComponent {
       };
     },
   );
+  protected readonly isRecipientCountPending = computed(() => {
+    if (!this.data.eventId && !this.data.communityId) return false;
+    if (!this.convexAuthReady()) return true;
+    const status = this.recipientCount.status();
+    return status === 'pending' || status === 'skipped';
+  });
 
   confirmPublish(): void {
     const choice = this.announcementChoice();
