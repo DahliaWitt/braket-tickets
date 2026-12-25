@@ -38,7 +38,7 @@ import {outlineMonoCta} from '@/features/shared/outline-cta';
     BraStatusBadgeComponent,
   ],
   templateUrl: './dashboard.component.html',
-  providers: [DashboardPageDataService],
+  providers: [DashboardDataService, DashboardPageDataService],
 })
 export class DashboardComponent {
   auth = inject(AuthService);

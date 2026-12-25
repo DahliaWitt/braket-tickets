@@ -2220,6 +2220,7 @@ describe('CommunityAdminSettingsComponent', () => {
           organizerId: FAKE_ORG_ID,
           mode: 'all',
         }),
+        expect.anything(),
       );
     });
 
@@ -2235,6 +2236,7 @@ describe('CommunityAdminSettingsComponent', () => {
           mode: 'digest',
           digestHour: expect.any(Number) as number,
         }),
+        expect.anything(),
       );
     });
 

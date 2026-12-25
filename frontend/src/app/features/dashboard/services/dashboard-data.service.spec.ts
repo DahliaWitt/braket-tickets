@@ -1,17 +1,12 @@
 import {TestBed} from '@angular/core/testing';
 import {signal} from '@angular/core';
-import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
+import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {
   DashboardDataService,
   type EventAvailability,
 } from '@/features/dashboard/services/dashboard-data.service';
 import {AuthService} from '@/core/services/auth.service';
-import {EventsService} from '@/features/admin/services/events.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {
-  CommunitiesService,
-  type Community,
-} from '@/core/services/communities.service';
+import {type Community} from '@/core/services/communities.service';
 import {CONVEX} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {
@@ -37,20 +32,19 @@ const isBatchAvailabilityQuery = (query: unknown): boolean =>
   getFunctionName(query as FunctionReference<'query'>) ===
   BATCH_AVAILABILITY_NAME;
 
+const APPLICATION = getFunctionName(
+  api.communities.applications.getMyApplication,
+);
+const EVENTS = getFunctionName(api.events.public.upcoming);
+const COMMUNITIES = getFunctionName(api.communities.list.list);
+
 describe('DashboardDataService', () => {
   let service: DashboardDataService;
   let authServiceMock: {
     user: ReturnType<typeof signal<UserModel | null>>;
   };
-  let eventsServiceMock: {
-    getUpcoming: Mock;
-  };
-  let applicationsServiceMock: {
-    getMyApplication: Mock;
-  };
-  let communitiesServiceMock: {
-    list: Mock;
-  };
+  // What each core subscription delivers; an Error goes to its error channel.
+  let coreResults: Record<string, unknown>;
   let convexClientMock: MockConvexClient;
 
   // Availability results keyed by sorted eventIds join, mirroring the live
@@ -139,21 +133,26 @@ describe('DashboardDataService', () => {
     },
   };
 
+  function emitCoreResult(
+    query: unknown,
+    onData: (value: unknown) => void,
+    onError?: (err: Error) => void,
+  ): void {
+    const result =
+      coreResults[getFunctionName(query as FunctionReference<'query'>)];
+    if (result instanceof Error) onError?.(result);
+    else onData(result);
+  }
+
   beforeEach(() => {
     authServiceMock = {
       user: signal<UserModel | null>(null),
     };
 
-    eventsServiceMock = {
-      getUpcoming: vi.fn().mockResolvedValue(mockEvents),
-    };
-
-    applicationsServiceMock = {
-      getMyApplication: vi.fn().mockResolvedValue(mockApplication),
-    };
-
-    communitiesServiceMock = {
-      list: vi.fn().mockResolvedValue(mockCommunities),
+    coreResults = {
+      [APPLICATION]: mockApplication,
+      [EVENTS]: mockEvents,
+      [COMMUNITIES]: mockCommunities,
     };
 
     // Default availability wiring: the batch subscription resolves per-chunk
@@ -166,15 +165,19 @@ describe('DashboardDataService', () => {
     // synchronous emission is dropped by its staleness guard (the real client
     // never emits synchronously either).
     convexClientMock.onUpdate = vi.fn(
-      (query: unknown, args: unknown, onData: (value: unknown) => void) => {
-        const eventIds = (args as {eventIds?: string[]} | undefined)?.eventIds;
+      (
+        query: unknown,
+        args: unknown,
+        onData: (value: unknown) => void,
+        onError?: (err: Error) => void,
+      ) => {
         queueMicrotask(() => {
-          if (!eventIds || eventIds.length === 0) {
-            onData({});
+          if (!isBatchAvailabilityQuery(query)) {
+            emitCoreResult(query, onData, onError);
             return;
           }
-          const key = [...eventIds].sort().join(',');
-          onData(availabilityByKey[key] ?? {});
+          const {eventIds} = args as {eventIds: string[]};
+          onData(availabilityByKey[[...eventIds].sort().join(',')] ?? {});
         });
         return () => void 0;
       },
@@ -185,9 +188,6 @@ describe('DashboardDataService', () => {
       providers: [
         DashboardDataService,
         {provide: AuthService, useValue: authServiceMock},
-        {provide: EventsService, useValue: eventsServiceMock},
-        {provide: ApplicationsService, useValue: applicationsServiceMock},
-        {provide: CommunitiesService, useValue: communitiesServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
       ],
     });
@@ -195,58 +195,26 @@ describe('DashboardDataService', () => {
     service = TestBed.inject(DashboardDataService);
   });
 
-  describe('dashboardResource loader', () => {
+  describe('core subscriptions', () => {
     describe('when user is not logged in', () => {
-      it('should return empty dashboard data', async () => {
-        authServiceMock.user.set(null);
-
+      it('returns empty dashboard data without subscribing', () => {
         TestBed.tick();
 
-        // Wait for the resource to resolve
-        await vi.waitFor(() => {
-          const result = service.dashboardResource.value();
-          expect(result).toEqual({
-            applicationStatus: null,
-            applicationReason: null,
-            events: [],
-            communities: [],
-          });
+        expect(service.data()).toEqual({
+          applicationStatus: null,
+          applicationReason: null,
+          events: [],
+          communities: [],
         });
-
-        // Availability field is no longer part of DashboardData; the merged
-        // map is empty because there are no events to subscribe to.
         expect(service.eventAvailability()).toEqual({});
-      });
-
-      it('should not call any services when user is null', async () => {
-        authServiceMock.user.set(null);
-
-        TestBed.tick();
-
-        // Wait for resource to process null user
-        await vi.waitFor(() => {
-          expect(service.dashboardResource.value()).toBeDefined();
-        });
-
-        expect(eventsServiceMock.getUpcoming).not.toHaveBeenCalled();
-        expect(applicationsServiceMock.getMyApplication).not.toHaveBeenCalled();
-        expect(communitiesServiceMock.list).not.toHaveBeenCalled();
+        expect(service.isLoading()).toBe(false);
+        expect(convexClientMock.onUpdate).not.toHaveBeenCalled();
       });
     });
 
     describe('when user is logged in', () => {
       beforeEach(() => {
         authServiceMock.user.set(mockUser);
-      });
-
-      it('should fetch all required data in parallel', async () => {
-        TestBed.tick();
-
-        await vi.waitFor(() => {
-          expect(applicationsServiceMock.getMyApplication).toHaveBeenCalled();
-          expect(eventsServiceMock.getUpcoming).toHaveBeenCalled();
-          expect(communitiesServiceMock.list).toHaveBeenCalled();
-        });
       });
 
       it('should subscribe to batch availability for all events', async () => {
@@ -266,12 +234,11 @@ describe('DashboardDataService', () => {
       });
 
       it('should not subscribe to batch availability when there are no events', async () => {
-        eventsServiceMock.getUpcoming.mockResolvedValue([]);
+        coreResults[EVENTS] = [];
 
         await vi.waitFor(() => {
           TestBed.tick();
-          expect(eventsServiceMock.getUpcoming).toHaveBeenCalled();
-          expect(service.events()).toEqual([]);
+          expect(service.data()?.events).toEqual([]);
         });
 
         // Definitions collapse to {} for an empty event set, so no
@@ -300,23 +267,23 @@ describe('DashboardDataService', () => {
     });
 
     it('should handle null application status', async () => {
-      applicationsServiceMock.getMyApplication.mockResolvedValue(null);
+      coreResults[APPLICATION] = null;
 
       TestBed.tick();
 
       await vi.waitFor(() => {
-        const data = service.data();
-        expect(data?.applicationStatus).toBeNull();
+        expect(service.data()).toBeDefined();
+        expect(service.data()?.applicationStatus).toBeNull();
       });
     });
 
     it('should prefer denyReason over legacy reason for applicationReason', async () => {
-      applicationsServiceMock.getMyApplication.mockResolvedValue({
+      coreResults[APPLICATION] = {
         ...mockApplication,
         status: 'rejected',
         denyReason: 'New deny reason',
         reason: 'Legacy reason',
-      });
+      };
 
       TestBed.tick();
 
@@ -327,11 +294,11 @@ describe('DashboardDataService', () => {
     });
 
     it('should fall back to legacy reason when denyReason is absent', async () => {
-      applicationsServiceMock.getMyApplication.mockResolvedValue({
+      coreResults[APPLICATION] = {
         ...mockApplication,
         status: 'rejected',
         reason: 'Legacy reason',
-      });
+      };
 
       TestBed.tick();
 
@@ -374,7 +341,7 @@ describe('DashboardDataService', () => {
           },
         },
       };
-      eventsServiceMock.getUpcoming.mockResolvedValue([mockEvents[0]]);
+      coreResults[EVENTS] = [mockEvents[0]];
 
       await vi.waitFor(() => {
         TestBed.tick();
@@ -394,7 +361,7 @@ describe('DashboardDataService', () => {
           },
         },
       };
-      eventsServiceMock.getUpcoming.mockResolvedValue([mockEvents[0]]);
+      coreResults[EVENTS] = [mockEvents[0]];
 
       await vi.waitFor(() => {
         TestBed.tick();
@@ -416,7 +383,7 @@ describe('DashboardDataService', () => {
         .mockImplementation(() => undefined);
 
       // Drive the availability subscription into its error channel while the
-      // rest of the dashboard resource resolves normally.
+      // rest of the dashboard resolves normally.
       convexClientMock.onUpdate = vi.fn(
         (
           query: unknown,
@@ -431,7 +398,7 @@ describe('DashboardDataService', () => {
               onError?.(new Error('Network error'));
               return;
             }
-            onData({});
+            emitCoreResult(query, onData, onError);
           });
           return () => void 0;
         },
@@ -448,7 +415,7 @@ describe('DashboardDataService', () => {
 
       // An availability failure must not hang the loading skeleton.
       expect(service.isLoading()).toBe(false);
-      // The resource itself never errored — availability errors are swallowed.
+      // Availability errors are swallowed, so they are not a load error.
       expect(service.hasLoadError()).toBe(false);
 
       expect(consoleSpy).toHaveBeenCalledWith(
@@ -499,17 +466,6 @@ describe('DashboardDataService', () => {
   });
 
   describe('isLoading signal', () => {
-    it('should be false once the resource settles with no events to load', async () => {
-      authServiceMock.user.set(null);
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.dashboardResource.value()).toBeDefined();
-      });
-
-      expect(service.isLoading()).toBe(false);
-    });
-
     it('should stay true while an availability chunk awaits its first result', async () => {
       // Capture but never invoke onData so the chunk stays pending.
       let deliver: ((value: unknown) => void) | undefined;
@@ -519,7 +475,7 @@ describe('DashboardDataService', () => {
             deliver = onData;
             return () => void 0;
           }
-          onData({});
+          queueMicrotask(() => emitCoreResult(query, onData));
           return () => void 0;
         },
       );
@@ -527,7 +483,7 @@ describe('DashboardDataService', () => {
 
       authServiceMock.user.set(mockUser);
 
-      // Resource resolves and the pending availability chunk keeps loading true.
+      // Core queries resolve and the pending availability chunk keeps loading true.
       await vi.waitFor(() => {
         TestBed.tick();
         expect(service.events()).toHaveLength(2);
@@ -543,36 +499,55 @@ describe('DashboardDataService', () => {
         expect(service.isLoading()).toBe(false);
       });
     });
+
+    it('stays false when an organizer edits a listed event later', async () => {
+      const start = Date.now();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+      const deliver = new Map<string, (value: unknown) => void>();
+      convexClientMock.onUpdate = vi.fn(
+        (query: unknown, _args: unknown, onData: (value: unknown) => void) => {
+          deliver.set(
+            getFunctionName(query as FunctionReference<'query'>),
+            onData,
+          );
+          return () => void 0;
+        },
+      );
+      convexClientMock.client.onUpdate = convexClientMock.onUpdate;
+      authServiceMock.user.set(mockUser);
+      TestBed.tick();
+      for (const name of [APPLICATION, EVENTS, COMMUNITIES]) {
+        deliver.get(name)!(coreResults[name]);
+      }
+      TestBed.tick();
+      deliver.get(BATCH_AVAILABILITY_NAME)!(mockBatchAvailability);
+      TestBed.tick();
+      expect(service.isLoading()).toBe(false);
+
+      now.mockReturnValue(start + 2 * 60_000);
+      deliver.get(EVENTS)!([
+        {...mockEvents[0], title: 'Renamed'},
+        mockEvents[1],
+      ]);
+      TestBed.tick();
+      expect(service.events()[0].title).toBe('Renamed');
+      expect(service.isLoading()).toBe(false);
+
+      // A newly listed event loads its availability behind the current page.
+      deliver.get(EVENTS)!([
+        ...mockEvents,
+        {...mockEvents[0], _id: 'event-3' as Id<'events'>},
+      ]);
+      TestBed.tick();
+      expect(service.events()).toHaveLength(3);
+      expect(service.isLoading()).toBe(false);
+      now.mockRestore();
+    });
   });
 
   describe('hasLoadError signal', () => {
-    it('should be false when resource has not errored', async () => {
-      authServiceMock.user.set(mockUser);
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.dashboardResource.value()).toBeDefined();
-      });
-
-      expect(service.hasLoadError()).toBe(false);
-    });
-
-    it('should be true when the resource loader throws', async () => {
-      eventsServiceMock.getUpcoming.mockRejectedValue(
-        new Error('Network failure'),
-      );
-      authServiceMock.user.set(mockUser);
-      TestBed.tick();
-
-      await vi.waitFor(() => {
-        expect(service.hasLoadError()).toBe(true);
-      });
-    });
-
     it('should return safe defaults for all computed signals when in error state', async () => {
-      eventsServiceMock.getUpcoming.mockRejectedValue(
-        new Error('Network failure'),
-      );
+      coreResults[EVENTS] = new Error('Network failure');
       authServiceMock.user.set(mockUser);
       TestBed.tick();
 

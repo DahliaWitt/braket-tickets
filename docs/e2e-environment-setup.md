@@ -38,7 +38,7 @@ E2E now uses the same typed runtime-config builder as every other frontend comma
 │  ┌───────────────────────────────────────────────┐  │
 │  │ Angular bootstraps                            │  │
 │  │   → environment.ts reads __BRAKET_RUNTIME__   │  │
-│  │   → ConvexService connects to correct port    │  │
+│  │   → ConvexClient (convex-angular) connects    │  │
 │  └───────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────┘
 ```

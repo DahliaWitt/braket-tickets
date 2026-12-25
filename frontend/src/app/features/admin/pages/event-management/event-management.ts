@@ -11,8 +11,9 @@ import {
 import {DatePipe} from '@angular/common';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
-import {ConvexError} from 'convex/values';
 import {injectQuery, skipToken} from 'convex-angular';
+import {ConvexError} from 'convex/values';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {PAYOUT_DELAY_DAYS} from '@shared/constants';
@@ -32,7 +33,6 @@ import {
   type EventManagementResale,
   type EventManagementSummary,
   type EventTierPricingStats,
-  type ImportedTicketHolder,
   type SettlementExportInput,
 } from '../../models/event-management.model';
 import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
@@ -250,31 +250,41 @@ export class EventManagement {
     },
   });
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   /** Guests surface — live subscription to `api.events.guests.listByEvent`. */
   private readonly guestsQuery = injectQuery(
     api.events.guests.listByEvent,
     () => {
       const eventId = this.eventId();
-      if (!eventId) return skipToken;
+      if (!eventId || !this.convexAuthSettled()) return skipToken;
       return {eventId: eventId as Id<'events'>};
+    },
+    {
+      onError: (error) => {
+        logger.error('Failed to load event management guests', error);
+      },
     },
   );
 
   /**
-   * Imported external ticket-holders — fetched (one-shot `convex.query`) from
-   * the roster-authorized `api.events.imported_tickets.listByEvent` and reloaded
-   * via `reloadData()` after an import commits. The backend function is a Convex
-   * query, but this surface consumes it through a `resource()` loader, not a
-   * live subscription. It serves both the buyers-list merge and the import
-   * preview's dedup hints.
+   * Imported external ticket-holders — live subscription to
+   * `api.events.imported_tickets.listByEvent`. Serves both the buyers-list
+   * merge and the import preview's dedup hints.
    */
-  readonly importedTicketsResource = resource({
-    params: () => ({eventId: this.eventId()}),
-    loader: ({params}): Promise<ImportedTicketHolder[]> => {
-      if (!params.eventId) return Promise.resolve([]);
-      return this.adminEventsService.listImportedTickets(params.eventId);
+  private readonly importedTicketsQuery = injectQuery(
+    api.events.imported_tickets.listByEvent,
+    () => {
+      const eventId = this.eventId();
+      if (!eventId || !this.convexAuthSettled()) return skipToken;
+      return {eventId: eventId as Id<'events'>};
     },
-  });
+    {
+      onError: (error) => {
+        logger.error('Failed to load event management importedTickets', error);
+      },
+    },
+  );
 
   // Fetched whatever the tiers' current pricing: a tier switched from range to
   // fixed still has its buyer-chosen sales, and the backend decides per order.
@@ -307,8 +317,6 @@ export class EventManagement {
         summary: this.summaryResource.error(),
         purchases: this.purchasesResource.error(),
         resale: this.resaleResource.error(),
-        guests: this.guestsQuery.error(),
-        importedTickets: this.importedTicketsResource.error(),
       };
       for (const [label, error] of Object.entries(surfaces)) {
         if (!error) continue;
@@ -341,7 +349,7 @@ export class EventManagement {
       this.purchasesResource.error() != null ||
       this.resaleResource.error() != null ||
       this.guestsQuery.error() != null ||
-      this.importedTicketsResource.error() != null,
+      this.importedTicketsQuery.error() != null,
   );
 
   /** Summary accessor — gates the whole page. */
@@ -367,9 +375,12 @@ export class EventManagement {
   /** Guests accessor */
   readonly guests = computed(() => this.guestsQuery.data() ?? []);
 
-  /** Imported external ticket-holders accessor (one-shot fetch, reloadable). */
-  readonly importedTickets = computed(
-    () => safeResourceValue(this.importedTicketsResource) ?? [],
+  /** Imported external ticket-holders accessor (live subscription). */
+  readonly importedTickets = computed(() =>
+    // Hide the previous event's holders while a newly opened event loads.
+    this.importedTicketsQuery.isLoading()
+      ? []
+      : (this.importedTicketsQuery.data() ?? []),
   );
 
   /** Loading state for the primary dashboard (summary). */
@@ -398,7 +409,7 @@ export class EventManagement {
       this.purchasesResource.error(),
       this.resaleResource.error(),
       this.guestsQuery.error(),
-      this.importedTicketsResource.error(),
+      this.importedTicketsQuery.error(),
     ];
 
     for (const error of resourceErrors) {
@@ -426,9 +437,6 @@ export class EventManagement {
       !!safeResourceValue(this.purchasesResource) &&
       !!safeResourceValue(this.resaleResource),
   );
-
-  /** Incremented to trigger child reminder/broadcast components to reload */
-  readonly reloadToken = signal(0);
 
   readonly checkInPercentage = computed(() => {
     const s = this.summary();
@@ -492,13 +500,11 @@ export class EventManagement {
     }
   }
 
-  /** Reload every management surface. */
+  /** Reload action-backed management surfaces (subscriptions auto-update). */
   protected reloadData(): void {
     this.summaryResource.reload();
     this.purchasesResource.reload();
     this.resaleResource.reload();
-    this.importedTicketsResource.reload();
-    this.reloadToken.update((n) => n + 1);
   }
 
   async updateTicketSalesStatus(status: TicketSalesStatus): Promise<void> {

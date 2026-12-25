@@ -28,7 +28,6 @@ import {
   CommunitiesService,
   type VettingQuestion as CommunityVettingQuestion,
 } from '@/core/services/communities.service';
-import {DashboardDataService} from '@/features/dashboard/services/dashboard-data.service';
 import {Router, RouterLink} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -38,9 +37,9 @@ import {BraCodeOfConductLinkComponent} from '@ui/components/primitives/code-of-c
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
 import {skipToken} from 'convex-angular';
+import {ConvexError} from 'convex/values';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
-import {ConvexError} from 'convex/values';
 import {logger} from '@/utils/logger';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {isRecord} from '@shared/type-guards';
@@ -172,7 +171,6 @@ export class VettingComponent {
   private auth = inject(AuthService);
   private appsService = inject(ApplicationsService);
   private communitiesService = inject(CommunitiesService);
-  private dashboardData = inject(DashboardDataService);
   private router = inject(Router);
   private injector = inject(Injector);
   private destroyRef = inject(DestroyRef);
@@ -1024,8 +1022,6 @@ export class VettingComponent {
         logger.debug('[Vetting] Final appData:', appData);
 
         await this.appsService.create(appData);
-        // Trigger dashboard refresh before navigating to ensure fresh data is loaded
-        this.dashboardData.triggerRefresh();
 
         // Clear saved form data since submission was successful
         this.clearFormStorage();

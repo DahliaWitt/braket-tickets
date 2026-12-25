@@ -1,6 +1,6 @@
 import {Injectable} from '@angular/core';
-import {ConvexError} from 'convex/values';
 import {injectConvex} from 'convex-angular';
+import {ConvexError} from 'convex/values';
 import type {FunctionArgs, FunctionReturnType} from 'convex/server';
 import {api} from '@convex/_generated/api';
 import {type Doc, type Id} from '@convex/_generated/dataModel';
@@ -12,8 +12,6 @@ import {
   type GuestType,
   type ImportBatchResult,
   type ImportBatchRemovalResult,
-  type ImportedTicketHolder,
-  type TicketReminderAudience,
   type TicketReminderSendResult,
 } from '../models/event-management.model';
 
@@ -150,16 +148,6 @@ export class AdminEventsService {
    */
   getTierPricingStats(eventId: string): Promise<EventTierPricingStats> {
     return this.convex.query(api.events.pricing.getEventTierPricingStats, {
-      eventId: eventId as Id<'events'>,
-    });
-  }
-
-  /**
-   * Fetches a preview of the reminder audience for vetted/approved users who
-   * have not purchased a ticket for this event.
-   */
-  getTicketReminderAudience(eventId: string): Promise<TicketReminderAudience> {
-    return this.convex.query(api.events.reminders.getTicketReminderAudience, {
       eventId: eventId as Id<'events'>,
     });
   }
@@ -387,19 +375,6 @@ export class AdminEventsService {
       dedupMode,
       sourceLabel,
       rows,
-    });
-  }
-
-  /**
-   * Lists imported external ticket holders for an event (one-shot `convex.query`
-   * — not a live subscription; callers reload it explicitly).
-   *
-   * Powers both the buyers-list merge (with source badge) and the preview dedup
-   * hints. Roster-view authorized.
-   */
-  listImportedTickets(eventId: string): Promise<ImportedTicketHolder[]> {
-    return this.convex.query(api.events.imported_tickets.listByEvent, {
-      eventId: eventId as Id<'events'>,
     });
   }
 

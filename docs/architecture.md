@@ -59,6 +59,16 @@ The HTTP layer adds caching, CORS, and rate limiting. The internal query holds t
 | `injectQuery(api.fn, () => args)`                  | `convex-angular` | Live subscription | Required |
 | `resource({ loader: () => httpService.method() })` | `@angular/core`  | One-shot fetch    | None     |
 
+Writes use the same library:
+
+- `injectMutation()` / `injectAction()` when the component shows the call's state. Bind `isLoading` instead of keeping a separate loading signal, and use `optimisticUpdate` for instant feedback; Convex rolls it back if the call fails.
+- `injectConvex()` in services and multi-step flows that nobody binds to.
+
+Two rules for subscriptions:
+
+- Queries that call `requireUser` return `skipToken` until `injectConvexAuthSettled()` is true. Show the loading state meanwhile, because a skipped query reports `isLoading() === false`. Don't gate page data on `injectConvexAuthReady()`: it goes false when a token refresh fails, and skipping a loaded query clears its data.
+- `data()` keeps the previous result while new args load. When the args can change to a different record, check `isLoading()` or the record's id before using it. For user-scoped queries, use `injectScopedQuery`.
+
 Both patterns produce signals consumed by Angular's change detection. Feature data ownership belongs in services when the same read feeds multiple presentation derivations or combines with other dashboard/page data. Components should keep `injectQuery()` or `resource()` only for page-local, presentation-only reads whose lifecycle is unique to that component.
 
 Service-owned reads expose typed signals such as `approvals`, `myApplications`, or `publicCommunities`; components derive view models from those signals. This keeps Convex subscription details, HTTP resource loaders, loading flags, and safe resource reads out of templates and presentation components.

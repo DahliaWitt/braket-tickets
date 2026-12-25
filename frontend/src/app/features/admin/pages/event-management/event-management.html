@@ -439,7 +439,6 @@
         [purchases]="purchases()"
         [guests]="guests()"
         [importedEntries]="importedTickets()"
-        [reloadToken]="reloadToken()"
         (dataChanged)="reloadData()"
       />
     </div>
@@ -495,13 +494,11 @@
         <app-marketing-announcement-card
           [eventId]="data.event._id"
           [organizerId]="data.event.organizerId"
-          [reloadToken]="reloadToken()"
           (dataChanged)="reloadData()"
         />
         <app-broadcast-email-tab
           [eventId]="data.event._id"
           [communityId]="data.event.organizerId"
-          [reloadToken]="reloadToken()"
           [eventTitle]="data.event.title"
           (dataChanged)="reloadData()"
         />

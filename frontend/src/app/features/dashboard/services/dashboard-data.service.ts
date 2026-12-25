@@ -1,22 +1,18 @@
-import {Injectable, inject, resource, computed, signal} from '@angular/core';
-import {injectQueries} from 'convex-angular';
+import {Injectable, inject, computed} from '@angular/core';
+import {injectQueries, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type FunctionArgs} from 'convex/server';
 import {type Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
-import {EventsService} from '@/features/admin/services/events.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {
-  CommunitiesService,
-  type Community,
-} from '@/core/services/communities.service';
+import {injectScopedQuery} from '@/core/utils/scoped-query';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {type Community} from '@/core/services/communities.service';
 import {
   MAX_EVENT_IDS_PER_BATCH,
   type UpcomingEvent,
 } from '@/core/models/event.types';
 import {logger} from '@/utils/logger';
 import {type TicketTierId} from '@shared/domain/ticket-tier';
-import {safeResourceValue} from '@/utils/resource';
 
 export interface EventAvailability {
   isSoldOut: boolean;
@@ -39,110 +35,74 @@ export interface DashboardData {
 }
 
 /**
- * Service responsible for aggregating and providing all data required for the main User Dashboard.
- *
- * It uses a single aggregate `resource()` to ensure that the dashboard view remains consistent,
- * fetching authentication status, upcoming events, organizers, and event availability in a coordinated flow.
- *
- * This pattern avoids multiple individual service calls in components, which would trigger
- * staggered loading states and potential race conditions in a zoneless environment.
+ * Service responsible for aggregating and providing live reactive data required
+ * for the main User Dashboard via convex-angular subscriptions. Provided by
+ * DashboardComponent, so the subscriptions end when the user leaves the page.
  */
-@Injectable({
-  providedIn: 'root',
-})
+@Injectable()
 export class DashboardDataService {
-  private auth = inject(AuthService);
-  private eventsService = inject(EventsService);
-  private appsService = inject(ApplicationsService);
-  private communitiesService = inject(CommunitiesService);
+  private readonly auth = inject(AuthService);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
 
-  /**
-   * Signal used to force a refresh of the dashboard resource.
-   * Increment this value to trigger a re-fetch even when userId hasn't changed.
-   */
-  private readonly refreshTrigger = signal(0);
+  private readonly userScope = computed(() => this.auth.user()?._id ?? null);
 
-  /**
-   * Forces the dashboard resource to refetch data.
-   * Call this after mutations that affect dashboard data (e.g., vetting submission).
-   */
-  triggerRefresh(): void {
-    this.refreshTrigger.update((v) => v + 1);
-  }
+  private readonly applicationQuery = injectScopedQuery(
+    api.communities.applications.getMyApplication,
+    this.userScope,
+    () => (this.convexAuthSettled() ? {} : skipToken),
+  );
 
-  /**
-   *
-   * It reacts to changes in `auth.user()` (specifically the `userId`).
-   *
-   * Loading Flow:
-   * 1. **Guard**: Check for `userId`. If missing, return an empty "logged out" state.
-   * 2. **Primary Fetch**: Parallelize requests for application status, upcoming events, and communities.
-   * 3. **Secondary Fetch (Availability)**: Perform a batch lookup for tickets counts and sales status for the fetched events.
-   * 4. **Aggregation**: Map all disparate streams into a unified `DashboardData` object.
-   */
-  readonly dashboardResource = resource({
-    params: () => ({
-      userId: this.auth.user()?._id,
-      _refresh: this.refreshTrigger(), // Include refresh trigger to force re-fetch when incremented
-    }),
-    loader: async ({params}): Promise<DashboardData> => {
-      if (!params.userId) {
-        logger.debug('[DashboardData] No user ID, returning empty state');
-        return {
-          applicationStatus: null,
-          applicationReason: null,
-          events: [],
-          communities: [],
-        };
-      }
-
-      logger.group('Dashboard Data Load');
-      logger.info('[DashboardData] Loading dashboard for user:', params.userId);
-      logger.time('dashboard-total');
-
-      logger.debug('[DashboardData] Fetching data in parallel...');
-      logger.time('dashboard-parallel');
-      const [app, events, communities] = await Promise.all([
-        this.appsService.getMyApplication(),
-        this.eventsService.getUpcoming(),
-        this.communitiesService.list(),
-      ] as const);
-      logger.timeEnd('dashboard-parallel');
-
-      logger.debug('[DashboardData] Parallel fetch complete', {
-        applicationStatus: app?.status,
-        eventCount: events.length,
-        communityCount: communities.length,
-      });
-
-      // Event availability is subscribed to live via injectQueries below, so
-      // sold-out / sales-status changes stream in without a resource refetch.
-
-      const result = {
-        applicationStatus: app?.status ?? null,
-        applicationReason: app?.denyReason ?? app?.reason ?? null,
-        events,
-        communities,
-      };
-
-      logger.timeEnd('dashboard-total');
-      logger.info('[DashboardData] Dashboard loaded', {
-        applicationStatus: result.applicationStatus,
-        eventCount: result.events.length,
-        communityCount: result.communities.length,
-      });
-      logger.groupEnd();
-
-      return result;
-    },
+  private readonly dashboardQueries = injectQueries(() => {
+    const active = this.userScope() !== null && this.convexAuthSettled();
+    return {
+      events: active
+        ? {query: api.events.public.upcoming, args: {}}
+        : skipToken,
+      communities: active
+        ? {query: api.communities.list.list, args: {}}
+        : skipToken,
+    };
   });
 
-  /** Resource value, error-safe — returns undefined while loading or in error state. */
-  readonly data = computed(() => safeResourceValue(this.dashboardResource));
-  /** Error state — true when the resource is in an error state. */
+  /** Error state — true when any core dashboard subscription failed. */
   readonly hasLoadError = computed(
-    () => this.dashboardResource.error() != null,
+    () =>
+      this.applicationQuery.error() != null ||
+      this.dashboardQueries.errors().events != null ||
+      this.dashboardQueries.errors().communities != null,
   );
+
+  private readonly isCoreLoading = computed(() => {
+    if (this.userScope() === null) return false;
+    if (!this.convexAuthSettled()) return true;
+    return (
+      this.applicationQuery.isLoading() || this.dashboardQueries.isLoading()
+    );
+  });
+
+  /** Aggregated dashboard snapshot; undefined while core queries load or error. */
+  readonly data = computed<DashboardData | undefined>(() => {
+    if (this.userScope() === null) {
+      return {
+        applicationStatus: null,
+        applicationReason: null,
+        events: [],
+        communities: [],
+      };
+    }
+
+    if (this.isCoreLoading() || this.hasLoadError()) {
+      return undefined;
+    }
+
+    const app = this.applicationQuery.data();
+    return {
+      applicationStatus: app?.status ?? null,
+      applicationReason: app?.denyReason ?? app?.reason ?? null,
+      events: this.dashboardQueries.results().events ?? [],
+      communities: this.dashboardQueries.results().communities ?? [],
+    };
+  });
 
   // Convenience computed signals for easy consumption in components
   readonly applicationStatus = computed(
@@ -154,6 +114,11 @@ export class DashboardDataService {
   readonly events = computed(() => this.data()?.events ?? []);
   readonly communities = computed(() => this.data()?.communities ?? []);
 
+  /** Keeps its reference until the set of ids changes, not on every event edit. */
+  private readonly eventIds = computed(() => this.events().map((e) => e._id), {
+    equal: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  });
+
   /**
    * Live availability subscriptions, one per chunk of event ids. `now` is
    * frozen at subscribe time (Date.now() is not a signal), mirroring
@@ -162,13 +127,12 @@ export class DashboardDataService {
    * resubscribe. Returning `{}` (not skipToken) when there are no events keeps
    * zero active queries, so isLoading() stays false on the logged-out path.
    *
-   * The service is providedIn:'root', so this subscription lives for the app
-   * session; it self-clears on logout because the resource returns no events,
-   * the definitions collapse to `{}`, and injectQueries drops every key.
+   * It self-clears on logout because `eventIds()` empties, the definitions
+   * collapse to `{}`, and injectQueries drops every key.
    */
   private readonly availabilityQueries = injectQueries(
     () => {
-      const eventIds = this.events().map((e) => e._id);
+      const eventIds = this.eventIds();
       if (eventIds.length === 0) return {};
       const now = Math.floor(Date.now() / 60000) * 60000;
       const defs: Record<
@@ -222,16 +186,21 @@ export class DashboardDataService {
   );
 
   /**
-   * Loading state — true while the resource loads OR while any availability
+   * Loading state — true while any core dashboard subscription or availability
    * chunk awaits its first result, so the dashboard skeleton stays up until
-   * availability arrives. When events()=[] the definitions collapse to `{}`
-   * (no active queries → false), and an errored chunk stops awaiting → false,
-   * so neither the logged-out path nor an availability failure hangs the
-   * skeleton.
+   * availability arrives. A chunk that reloads because the event set changed
+   * keeps its previous result and does not bring the skeleton back. When logged out or when events()=[] the definitions
+   * collapse to `{}` (no active queries → false), and an errored chunk stops
+   * awaiting → false.
    */
   readonly isLoading = computed(
-    () =>
-      this.dashboardResource.isLoading() ||
-      this.availabilityQueries.isLoading(),
+    () => this.isCoreLoading() || this.isAwaitingAvailability(),
   );
+
+  private readonly isAwaitingAvailability = computed(() => {
+    const results = this.availabilityQueries.results();
+    return Object.entries(this.availabilityQueries.statuses()).some(
+      ([key, status]) => status === 'pending' && results[key] === undefined,
+    );
+  });
 }

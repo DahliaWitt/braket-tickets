@@ -52,7 +52,6 @@ export class EventManagementBuyersTabComponent {
   readonly purchases = input.required<EventManagementPurchase[]>();
   readonly guests = input<Guest[]>([]);
   readonly importedEntries = input<ImportedTicketHolder[]>([]);
-  readonly reloadToken = input(0);
   readonly dataChanged = output<void>();
 
   /** Config for the shared import surface (buyer / external-ticket target). */
