@@ -15,27 +15,6 @@
         </p>
       </div>
 
-      @if (isAuthReconnecting()) {
-        <div
-          role="status"
-          data-testid="checkin-auth-reconnecting"
-          class="flex items-center gap-2 rounded border border-warning/40 bg-warning/10 px-3 py-1 font-mono text-2xs text-warning"
-        >
-          <span>{{
-            authFailed() ? 'Connection lost' : 'Reconnecting…'
-          }}</span>
-          @if (authFailed()) {
-            <button
-              type="button"
-              (click)="retryAuth()"
-              class="underline hover:no-underline"
-            >
-              Retry
-            </button>
-          }
-        </div>
-      }
-
       <div class="flex items-center gap-2">
         @if (selectedEventId()) {
           <button

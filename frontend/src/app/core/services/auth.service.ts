@@ -4,7 +4,6 @@ import {
   Injector,
   computed,
   inject,
-  linkedSignal,
   signal,
   untracked,
   type Signal,
@@ -39,7 +38,10 @@ import {
 } from '@/core/utils/auth.utils';
 import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
-import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
+import {
+  CONVEX_AUTH_CONFIRMED,
+  CONVEX_AUTH_READY,
+} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {
   isCompromisedPasswordError,
@@ -169,18 +171,9 @@ export class AuthService implements ConvexAuthProvider {
   private convexAuthRecoveryAttempt = 0;
   private recoverySessionVersion: number | null = null;
   private lastResumeRecoveryAt = 0;
-  private cachedAccessToken: {
-    sessionId: string | null;
-    generation: number;
-    token: string;
-  } | null = null;
-  private pendingAccessToken: {
-    requestId: number;
-    sessionId: string | null;
-    generation: number;
-    promise: Promise<string | null>;
-  } | null = null;
-  private accessTokenGeneration = 0;
+  /** Both belong to the current session; `clearAccessTokenCache` drops them. */
+  private cachedAccessToken: string | null = null;
+  private pendingAccessToken: Promise<string | null> | null = null;
   private accessTokenRequestId = 0;
 
   /**
@@ -236,67 +229,19 @@ export class AuthService implements ConvexAuthProvider {
   private missingUserRepairInFlightSessionKey: string | null = null;
 
   /**
-   * `CONVEX_AUTH_READY` reads convex-angular's auth state, which injects this
-   * service as its `CONVEX_AUTH` provider. Injecting it in a field initializer
-   * would be a DI cycle, so resolve it on first read. `untracked` keeps the
-   * one-time resolution out of the reading consumer's dependency graph.
-   */
-  private convexAuthReadyRef: Signal<boolean> | null = null;
-  private readonly convexAuthReady = computed(() => {
-    this.convexAuthReadyRef ??= untracked(() =>
-      this.injector.get(CONVEX_AUTH_READY),
-    );
-    return this.convexAuthReadyRef();
-  });
-
-  private readonly convexAuthReady$ = toObservable(this.convexAuthReady);
-
-  /**
    * Reactive query to the current user's profile data.
    * Returns `null` when not authenticated, user data when logged in.
    * Auto-updates via Convex subscription when user data changes.
-   * Gated on `convexAuthReady` so cold loads do not fire an unauthenticated
-   * query before Convex confirms the initial auth token.
+   * Waits for the first token Convex accepts, so a cold load does not run it
+   * without an identity.
    */
   private readonly userQuery = injectQuery(api.users.profile['current'], () =>
-    this.isAuthenticated() && this.convexAuthReady() ? {} : skipToken,
+    this.isAuthenticated() && this.convexAuthConfirmed() ? {} : skipToken,
   );
-
-  /**
-   * Retains the last confirmed profile for the active Better Auth account
-   * across transient Convex auth drops / re-auth handshakes where `userQuery`
-   * returns `skipToken` and clears `data()` to `undefined`. Clears immediately
-   * on sign-out or account switch so another user's identity never leaks.
-   */
-  private readonly confirmedUser = linkedSignal<
-    {
-      sessionKey: string | null;
-      queryData:
-        | FunctionReturnType<typeof api.users.profile['current']>
-        | undefined;
-    },
-    FunctionReturnType<typeof api.users.profile['current']> | undefined
-  >({
-    source: () => {
-      const session = this.session();
-      return {
-        sessionKey: session ? (session.user.id ?? session.user.email) : null,
-        queryData: this.userQuery.data(),
-      };
-    },
-    computation: (next, previous) => {
-      if (next.sessionKey === null) return undefined;
-      if (next.queryData !== undefined) return next.queryData;
-      if (previous && previous.source.sessionKey === next.sessionKey) {
-        return previous.value;
-      }
-      return undefined;
-    },
-  });
 
   readonly user = computed(() => {
     if (!this.session()) return undefined;
-    return this.confirmedUser();
+    return this.userQuery.data();
   });
 
   /**
@@ -345,6 +290,31 @@ export class AuthService implements ConvexAuthProvider {
   private readonly scannerStaffScope = computed(() =>
     this.isAuthenticated() ? (this.user()?._id ?? null) : null,
   );
+
+  /**
+   * `CONVEX_AUTH_READY` reads convex-angular's auth state, which injects this
+   * service as its `CONVEX_AUTH` provider. Injecting it in a field initializer
+   * would be a DI cycle, so resolve it on first read. `untracked` keeps the
+   * one-time resolution out of the reading consumer's dependency graph.
+   */
+  private convexAuthReadyRef: Signal<boolean> | null = null;
+  private readonly convexAuthReady = computed(() => {
+    this.convexAuthReadyRef ??= untracked(() =>
+      this.injector.get(CONVEX_AUTH_READY),
+    );
+    return this.convexAuthReadyRef();
+  });
+
+  private readonly convexAuthReady$ = toObservable(this.convexAuthReady);
+
+  /** Resolved on first read for the same reason as `convexAuthReady`. */
+  private convexAuthConfirmedRef: Signal<boolean> | null = null;
+  private readonly convexAuthConfirmed = computed(() => {
+    this.convexAuthConfirmedRef ??= untracked(() =>
+      this.injector.get(CONVEX_AUTH_CONFIRMED),
+    );
+    return this.convexAuthConfirmedRef();
+  });
 
   private readonly scannerStaffQuery = injectScopedQuery(
     api.communities.scanners.hasAnyAssignment,
@@ -649,7 +619,8 @@ export class AuthService implements ConvexAuthProvider {
   }
 
   private clearAccessTokenCache(): void {
-    this.accessTokenGeneration += 1;
+    // Any request still in flight is no longer the latest one.
+    this.accessTokenRequestId += 1;
     this.cachedAccessToken = null;
     this.pendingAccessToken = null;
   }
@@ -957,149 +928,83 @@ export class AuthService implements ConvexAuthProvider {
     forceRefreshToken: boolean;
   }): Promise<string | null> {
     if (!this.isAuthenticated()) {
-      this.clearAccessTokenCache();
       return null;
     }
 
-    const sessionId = this.session()?.session?.id ?? null;
-    const sessionVersion = this.sessionStateVersion;
-    const tokenGeneration = this.accessTokenGeneration;
-
-    if (!args.forceRefreshToken) {
-      // Prefer an in-flight request (which may be refreshing a rejected token)
-      // over a previously cached token.
-      const pending = this.pendingAccessToken;
-      if (
-        pending &&
-        pending.generation === tokenGeneration &&
-        pending.sessionId === sessionId
-      ) {
-        return pending.promise;
-      }
-
-      const cached = this.cachedAccessToken;
-      if (
-        cached &&
-        cached.generation === tokenGeneration &&
-        cached.sessionId === sessionId
-      ) {
-        return cached.token;
-      }
-    } else {
-      logger.debug(
-        '[AuthService] forceRefreshToken requested; fetching a fresh Better Auth Convex token',
-      );
+    // Prefer an in-flight request: it may be replacing a rejected cached token.
+    const reusable = this.pendingAccessToken ?? this.cachedAccessToken;
+    if (!args.forceRefreshToken && reusable !== null) {
+      return reusable;
     }
 
-    const isStale = (): boolean =>
-      sessionVersion !== this.sessionStateVersion ||
-      tokenGeneration !== this.accessTokenGeneration ||
-      (this.session()?.session?.id ?? null) !== sessionId;
-
-    const requestId = ++this.accessTokenRequestId;
-    const isSuperseded = (): boolean => requestId !== this.accessTokenRequestId;
-    const resolveSuperseded = (): Promise<string | null> | string | null => {
-      const active = this.pendingAccessToken;
-      if (
-        active &&
-        active.generation === tokenGeneration &&
-        active.sessionId === sessionId
-      ) {
-        return active.promise;
-      }
-      const cached = this.cachedAccessToken;
-      if (
-        cached &&
-        cached.generation === tokenGeneration &&
-        cached.sessionId === sessionId
-      ) {
-        return cached.token;
-      }
-      return null;
-    };
-
-    const request = (async (): Promise<string | null> => {
-      try {
-        const retryDelaysMs = [0, 250, 750, 1500, 3000] as const;
-        const token = await retryWithDelays({
-          delaysMs: retryDelaysMs,
-          run: async () => {
-            if (isStale() || isSuperseded()) return null;
-            const {data, error} = await this.authClient.convex.token();
-            if (error) {
-              throw error instanceof Error
-                ? error
-                : new Error(error.message || 'Failed to retrieve Convex token');
-            }
-            return data?.token ?? null;
-          },
-          shouldRetry: (err, attemptIndex) => {
-            if (isStale() || isSuperseded()) return false;
-            const shouldRetry =
-              isRetryableAuthBackendError(err) &&
-              attemptIndex < retryDelaysMs.length - 1;
-            if (shouldRetry) {
-              logger.warn(
-                `[AuthService] Token fetch attempt ${attemptIndex + 1}/${retryDelaysMs.length} failed; retrying`,
-                err,
-              );
-            }
-            return shouldRetry;
-          },
-        });
-        if (isStale()) return null;
-        if (isSuperseded()) return await resolveSuperseded();
-
-        const isCurrent = this.pendingAccessToken?.requestId === requestId;
-        if (token === null) {
-          if (isCurrent) {
-            this.error.set(undefined);
-            this.cachedAccessToken = null;
-            this.scheduleConvexAuthRecovery();
-          }
-          return null;
-        }
-
-        if (isCurrent) {
-          this.error.set(undefined);
-          this.cachedAccessToken = {
-            sessionId,
-            generation: tokenGeneration,
-            token,
-          };
-          this.resetConvexAuthRecovery();
-        }
-        return token;
-      } catch (err) {
-        if (isStale()) return null;
-        if (isSuperseded()) return await resolveSuperseded();
-        const isCurrent = this.pendingAccessToken?.requestId === requestId;
-        const authError =
-          err instanceof Error
-            ? err
-            : new Error(extractErrorMessage(err) || 'Token fetch failed');
-        if (isCurrent) {
-          this.error.set(authError);
-          this.cachedAccessToken = null;
-          logger.error('Exception fetching Convex token from Better Auth:', err);
-          this.handleFatalConvexAuthError(authError);
-          this.scheduleConvexAuthRecovery();
-        }
-        return null;
-      } finally {
-        if (this.pendingAccessToken?.requestId === requestId) {
-          this.pendingAccessToken = null;
-        }
-      }
-    })();
-
-    this.pendingAccessToken = {
-      requestId,
-      sessionId,
-      generation: tokenGeneration,
-      promise: request,
-    };
+    const request = this.requestAccessToken();
+    this.pendingAccessToken = request;
     return request;
+  }
+
+  private async requestAccessToken(): Promise<string | null> {
+    const requestId = ++this.accessTokenRequestId;
+    const sessionVersion = this.sessionStateVersion;
+    const isLatest = (): boolean => requestId === this.accessTokenRequestId;
+    // convex-angular reads `null` as lost auth, so a request replaced within
+    // the same session resolves to its replacement.
+    const replacement = (): Promise<string | null> | string | null =>
+      sessionVersion === this.sessionStateVersion
+        ? (this.pendingAccessToken ?? this.cachedAccessToken)
+        : null;
+
+    try {
+      const retryDelaysMs = [0, 250, 750, 1500, 3000] as const;
+      const token = await retryWithDelays({
+        delaysMs: retryDelaysMs,
+        run: async () => {
+          if (!isLatest()) return null;
+          const {data, error} = await this.authClient.convex.token();
+          if (error) {
+            throw error instanceof Error
+              ? error
+              : new Error(error.message || 'Failed to retrieve Convex token');
+          }
+          return data?.token ?? null;
+        },
+        shouldRetry: (err, attemptIndex) => {
+          const shouldRetry =
+            isLatest() &&
+            isRetryableAuthBackendError(err) &&
+            attemptIndex < retryDelaysMs.length - 1;
+          if (shouldRetry) {
+            logger.warn(
+              `[AuthService] Token fetch attempt ${attemptIndex + 1}/${retryDelaysMs.length} failed; retrying`,
+              err,
+            );
+          }
+          return shouldRetry;
+        },
+      });
+      if (!isLatest()) return await replacement();
+      this.pendingAccessToken = null;
+      this.cachedAccessToken = token;
+      this.error.set(undefined);
+      if (token === null) {
+        this.scheduleConvexAuthRecovery();
+      } else {
+        this.resetConvexAuthRecovery();
+      }
+      return token;
+    } catch (err) {
+      if (!isLatest()) return await replacement();
+      this.pendingAccessToken = null;
+      this.cachedAccessToken = null;
+      const authError =
+        err instanceof Error
+          ? err
+          : new Error(extractErrorMessage(err) || 'Token fetch failed');
+      this.error.set(authError);
+      logger.error('Exception fetching Convex token from Better Auth:', err);
+      this.handleFatalConvexAuthError(authError);
+      this.scheduleConvexAuthRecovery();
+      return null;
+    }
   }
 
   /**

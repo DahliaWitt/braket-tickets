@@ -8,7 +8,6 @@ import {
 import {formatDate} from '@angular/common';
 import {RouterLink} from '@angular/router';
 import {injectPaginatedQuery, skipToken} from 'convex-angular';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
 import {type FunctionReturnType} from 'convex/server';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -331,8 +330,6 @@ export class AuditLogTableComponent {
       this.selectedTimeWindow() !== 'all',
   );
 
-  private readonly convexAuthReady = injectConvexAuthReady();
-
   // Note: the spec recommends numItems=100 when filters are active to reduce sparse pages.
   // convex-angular paginated query initialNumItems is static and cannot be changed reactively.
   // The query resets on every filter change anyway (new cursor), which partially mitigates
@@ -341,7 +338,6 @@ export class AuditLogTableComponent {
   private readonly auditQuery = injectPaginatedQuery(
     api.communities.management.audit.listAuditLogs,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const orgId = this.organizerId();
       return orgId
         ? {

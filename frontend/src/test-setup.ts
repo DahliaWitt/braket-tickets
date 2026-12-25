@@ -10,6 +10,7 @@ import {
   sharedMockAuthClient,
 } from './testing/mock-auth-client';
 import {
+  CONVEX_AUTH_CONFIRMED,
   CONVEX_AUTH_FAILED,
   CONVEX_AUTH_READY,
 } from './app/core/utils/convex-auth-ready';
@@ -149,12 +150,14 @@ if (typeof globalThis.BroadcastChannel === 'undefined') {
 /**
  * Specs do not register convex-angular's auth state, so default the Convex
  * auth gate to "confirmed". Specs that exercise the unconfirmed state provide
- * `CONVEX_AUTH_READY` themselves, which overrides this default.
+ * `CONVEX_AUTH_READY` themselves, which overrides this default and the
+ * `CONVEX_AUTH_CONFIRMED` default that follows it.
  */
 @NgModule({
   providers: [
     {provide: CONVEX_AUTH_FAILED, useValue: signal(false).asReadonly()},
     {provide: CONVEX_AUTH_READY, useValue: signal(true).asReadonly()},
+    {provide: CONVEX_AUTH_CONFIRMED, useExisting: CONVEX_AUTH_READY},
   ],
 })
 class ConvexAuthReadyTestingModule {}

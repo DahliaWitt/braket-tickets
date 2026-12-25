@@ -13,10 +13,6 @@ import {ActivatedRoute, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {ConvexError} from 'convex/values';
 import {injectQuery, skipToken} from 'convex-angular';
-import {
-  CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
-} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {PAYOUT_DELAY_DAYS} from '@shared/constants';
@@ -254,14 +250,10 @@ export class EventManagement {
     },
   });
 
-  private readonly convexAuthReady = injectConvexAuthReady();
-  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
-
   /** Guests surface — live subscription to `api.events.guests.listByEvent`. */
   private readonly guestsQuery = injectQuery(
     api.events.guests.listByEvent,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const eventId = this.eventId();
       if (!eventId) return skipToken;
       return {eventId: eventId as Id<'events'>};
@@ -384,13 +376,7 @@ export class EventManagement {
   readonly isLoading = this.summaryResource.isLoading;
 
   /** Loading state for guests specifically. */
-  readonly isLoadingGuests = computed(
-    () =>
-      Boolean(this.eventId()) &&
-      ((!this.convexAuthReady() && !this.convexAuthFailed()) ||
-        this.guestsQuery.isLoading() ||
-        (this.convexAuthReady() && this.guestsQuery.isSkipped())),
-  );
+  readonly isLoadingGuests = this.guestsQuery.isLoading;
 
   /** Writable signal for action-triggered errors (e.g., status update, PDF generation) */
   private readonly actionError = signal<string | null>(null);

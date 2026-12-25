@@ -4,10 +4,7 @@ import {CONVEX} from 'convex-angular';
 import {beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
-import {
-  CONVEX_AUTH_FAILED,
-  CONVEX_AUTH_READY,
-} from '@/core/utils/convex-auth-ready';
+import {CONVEX_AUTH_CONFIRMED} from '@/core/utils/convex-auth-ready';
 import {
   PublicCommunitiesService,
   type PublicCommunity,
@@ -52,10 +49,7 @@ describe('DashboardPageDataService', () => {
   // each test controls Convex emission timing independently.
   function createService(
     onUpdate: Mock,
-    options?: {
-      convexAuthReady?: Signal<boolean>;
-      convexAuthFailed?: Signal<boolean>;
-    },
+    convexAuthConfirmed: Signal<boolean> = signal(true),
   ): DashboardPageDataService {
     TestBed.resetTestingModule();
 
@@ -71,12 +65,7 @@ describe('DashboardPageDataService', () => {
           useValue: publicCommunitiesServiceMock,
         },
         {provide: CONVEX, useValue: convexMock},
-        ...(options?.convexAuthReady
-          ? [{provide: CONVEX_AUTH_READY, useValue: options.convexAuthReady}]
-          : []),
-        ...(options?.convexAuthFailed
-          ? [{provide: CONVEX_AUTH_FAILED, useValue: options.convexAuthFailed}]
-          : []),
+        {provide: CONVEX_AUTH_CONFIRMED, useValue: convexAuthConfirmed},
       ],
     });
 
@@ -176,68 +165,15 @@ describe('DashboardPageDataService', () => {
     expect(service.myApplications()).toEqual(mockApplications);
   });
 
-  it('skips auth-only relationship queries until Convex confirms auth and avoids flashing idle while handshake is pending', async () => {
-    const convexAuthReady = signal(false);
-    const convexAuthFailed = signal(false);
-    const onUpdate = vi.fn(
-      (query: unknown, _args: unknown, settle: (data: unknown) => void) => {
-        if (
-          functionReferenceMatches(
-            query,
-            api.communities.trust_links.getUserApprovals,
-          )
-        ) {
-          queueMicrotask(() => settle(mockApprovals));
-        } else if (
-          functionReferenceMatches(
-            query,
-            api.communities.applications.getMyApplications,
-          )
-        ) {
-          queueMicrotask(() => settle(mockApplications));
-        }
-        return () => void 0;
-      },
-    );
-
-    const service = createService(onUpdate, {
-      convexAuthReady,
-      convexAuthFailed,
-    });
+  it('waits for the first accepted Convex token before subscribing', () => {
+    const convexAuthConfirmed = signal(false);
+    const onUpdate = vi.fn(() => () => void 0);
+    createService(onUpdate, convexAuthConfirmed);
     TestBed.tick();
-
-    // Handshake in progress: no subscriptions, but loading stays true so the
-    // dashboard does not flash the new-user onboarding view.
     expect(onUpdate).not.toHaveBeenCalled();
-    expect(service.approvals()).toEqual([]);
-    expect(service.myApplications()).toEqual([]);
-    expect(service.approvalsLoading()).toBe(true);
-    expect(service.myApplicationsLoading()).toBe(true);
 
-    // Anonymous / settled unauthenticated state: still no subscriptions,
-    // loading clears, and public communities resolve cleanly.
-    convexAuthFailed.set(true);
-    expect(service.approvalsLoading()).toBe(false);
-    expect(service.myApplicationsLoading()).toBe(false);
-
-    await vi.waitFor(() => {
-      expect(service.publicCommunities()).toEqual(mockPublicCommunities);
-    });
-
-    convexAuthFailed.set(false);
-    convexAuthReady.set(true);
-    // Before injectQueries' effect flushes, loading stays true rather than
-    // dropping to false on 'skipped'.
-    expect(service.approvalsLoading()).toBe(true);
-    expect(service.myApplicationsLoading()).toBe(true);
+    convexAuthConfirmed.set(true);
     TestBed.tick();
-
-    await vi.waitFor(() => {
-      expect(onUpdate).toHaveBeenCalledTimes(2);
-      expect(service.approvals()).toEqual(mockApprovals);
-      expect(service.myApplications()).toEqual(mockApplications);
-      expect(service.approvalsLoading()).toBe(false);
-      expect(service.myApplicationsLoading()).toBe(false);
-    });
+    expect(onUpdate).toHaveBeenCalledTimes(2);
   });
 });

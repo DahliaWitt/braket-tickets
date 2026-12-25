@@ -22,7 +22,11 @@ import {
 } from 'vitest';
 import {api} from '@convex/_generated/api';
 import {AuthService} from '@/core/services/auth.service';
-import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
+import {
+  CONVEX_AUTH_CONFIRMED,
+  CONVEX_AUTH_READY,
+  createConvexAuthConfirmed,
+} from '@/core/utils/convex-auth-ready';
 import {logger} from '@/utils/logger';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
@@ -106,10 +110,14 @@ describe('AuthService Convex auth recovery', () => {
       providers: [
         provideConvexTesting(client),
         provideConvexAuthFromExisting(AuthService),
-        // test-setup.ts defaults this token to `true`; use the real source.
+        // test-setup.ts defaults these tokens to `true`; use the real sources.
         {
           provide: CONVEX_AUTH_READY,
           useFactory: () => injectAuth().isAuthenticated,
+        },
+        {
+          provide: CONVEX_AUTH_CONFIRMED,
+          useFactory: createConvexAuthConfirmed,
         },
         provideRouter(
           [
@@ -183,14 +191,18 @@ describe('AuthService Convex auth recovery', () => {
     return service;
   }
 
-  function emitCurrentUser(value: unknown): void {
-    const subscription = client.querySubscriptions.findLast(
+  function currentUserSubscription() {
+    return client.querySubscriptions.findLast(
       (s) =>
         // MockConvexClient types `query` as unknown; it is the reference
         // AuthService passed to `onUpdate`.
         getFunctionName(s.query as FunctionReference<'query'>) ===
           currentUserQueryName && !s.unsubscribed,
     );
+  }
+
+  function emitCurrentUser(value: unknown): void {
+    const subscription = currentUserSubscription();
     if (!subscription) {
       throw new Error('users.profile.current is not subscribed');
     }
@@ -201,14 +213,8 @@ describe('AuthService Convex auth recovery', () => {
     const service = await startWithFailedTokenFetch();
     expect(service.isAuthenticated()).toBe(true);
 
-    // Without an accepted Convex token, users.profile.current stays skipped
-    // rather than running unauthenticated.
-    const activeUserSubs = client.querySubscriptions.filter(
-      (s) =>
-        getFunctionName(s.query as FunctionReference<'query'>) ===
-          currentUserQueryName && !s.unsubscribed,
-    );
-    expect(activeUserSubs).toHaveLength(0);
+    // Without an accepted token the profile query must not run anonymously.
+    expect(currentUserSubscription()).toBeUndefined();
     await settle(10_000);
 
     expect(mutation.mock.calls).toHaveLength(0);
@@ -229,6 +235,41 @@ describe('AuthService Convex auth recovery', () => {
     expect(getFunctionName(mutation.mock.calls[0][0])).toBe(
       getFunctionName(api.auth.public.syncCurrentUser),
     );
+  });
+
+  it('drops the previous account when the next account cannot authenticate', async () => {
+    const service = TestBed.inject(AuthService);
+    await settle();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
+    emitCurrentUser({_id: 'user-1'});
+    await settle();
+    expect(service.user()?._id).toBe('user-1');
+
+    authClient.getSession.mockResolvedValue({
+      data: {
+        session: {id: 'session-2'},
+        user: {id: 'user-2', email: 'b@example.com'},
+      },
+      error: null,
+    });
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    authClient.convex.token.mockResolvedValue({data: null, error: null});
+    await client
+      .requireLastAuthRegistration()
+      .fetchToken({forceRefreshToken: false});
+    await settle();
+
+    // Convex has no identity now, so it re-runs the open query and sends null.
+    emitCurrentUser(null);
+    await settle();
+    expect(service.sessionUserId()).toBe('user-2');
+    expect(service.user()).toBeNull();
+
+    service.clearLocalAuthState({broadcast: false});
+    await settle();
+    expect(currentUserSubscription()).toBeUndefined();
   });
 
   it('re-registers Convex auth after a failed token fetch while the session is valid', async () => {

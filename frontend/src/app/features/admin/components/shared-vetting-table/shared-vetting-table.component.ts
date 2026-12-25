@@ -12,7 +12,6 @@ import {
   type Signal,
 } from '@angular/core';
 import {injectQueries, skipToken} from 'convex-angular';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {
   VettingTrustLinksService,
   type TrustLink,
@@ -329,7 +328,6 @@ export class SharedVettingTableComponent {
 
   private dialogService = inject(BraDialogService);
   private trustLinksService = inject(VettingTrustLinksService);
-  private readonly convexAuthReady = injectConvexAuthReady();
   private viewContainerRef = inject(ViewContainerRef);
 
   /** Template for the create trust link dialog content (org selector) */
@@ -339,18 +337,11 @@ export class SharedVettingTableComponent {
 
   /**
    * All three subscriptions in one place:
-   *  - communities: list for the selector + create dialog
+   *  - communities: unconditional list for the selector + create dialog
    *  - outgoing/incoming: keyed on the effective organizer, skipped until one exists
    */
   private readonly queries = injectQueries(
     () => {
-      if (!this.convexAuthReady()) {
-        return {
-          communities: skipToken,
-          outgoing: skipToken,
-          incoming: skipToken,
-        };
-      }
       const orgId = this.effectiveOrganizerId();
       return {
         communities: {query: api.communities.list.list, args: {}},

@@ -6,7 +6,6 @@ import {
   input,
 } from '@angular/core';
 import {injectQuery, skipToken} from 'convex-angular';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {logger} from '@/utils/logger';
@@ -153,19 +152,16 @@ function formatHour(timestampMs: number): string {
 export class CheckInSummaryStripComponent {
   readonly eventId = input.required<Id<'events'>>();
   readonly mode = input.required<CheckInMode>();
-  private readonly convexAuthReady = injectConvexAuthReady();
 
   private readonly summaryQuery = injectQuery(
     api.events.analytics.getEventCheckInSummary,
-    () => (this.convexAuthReady() ? {eventId: this.eventId()} : skipToken),
+    () => ({eventId: this.eventId()}),
   );
 
   private readonly postMortemQuery = injectQuery(
     api.events.analytics.getEventCheckInPostMortem,
     () =>
-      this.convexAuthReady() && this.mode() === 'post-event'
-        ? {eventId: this.eventId()}
-        : skipToken,
+      this.mode() === 'post-event' ? {eventId: this.eventId()} : skipToken,
   );
 
   readonly summary = computed(() => this.summaryQuery.data() ?? null);

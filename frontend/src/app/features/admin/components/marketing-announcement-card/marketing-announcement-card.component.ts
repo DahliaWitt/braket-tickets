@@ -11,7 +11,6 @@ import {
   signal,
 } from '@angular/core';
 import {injectConvex, injectQueries, skipToken} from 'convex-angular';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -453,16 +452,7 @@ export class MarketingAnnouncementCardComponent {
     return current ? formatLocalDateInput(current) : '';
   });
 
-  private readonly convexAuthReady = injectConvexAuthReady();
-
   readonly queries = injectQueries(() => {
-    if (!this.convexAuthReady()) {
-      return {
-        recipientCount: skipToken,
-        trustLinks: skipToken,
-        announcementStatus: skipToken,
-      };
-    }
     const eventId = this.eventId() || null;
     const organizerId = this.organizerId() || null;
     const audienceScope = this.audienceScope();
@@ -497,18 +487,12 @@ export class MarketingAnnouncementCardComponent {
   readonly announcementStatus = computed(
     () => this.queries.results().announcementStatus ?? null,
   );
-  readonly isLoadingRecipientCount = computed(() => {
-    if (!this.eventId()) return false;
-    if (!this.convexAuthReady()) return true;
-    const status = this.queries.statuses().recipientCount;
-    return status === 'pending' || status === 'skipped';
-  });
-  readonly isLoadingAnnouncementStatus = computed(() => {
-    if (!this.eventId()) return false;
-    if (!this.convexAuthReady()) return true;
-    const status = this.queries.statuses().announcementStatus;
-    return status === 'pending' || status === 'skipped';
-  });
+  readonly isLoadingRecipientCount = computed(
+    () => this.queries.statuses().recipientCount === 'pending',
+  );
+  readonly isLoadingAnnouncementStatus = computed(
+    () => this.queries.statuses().announcementStatus === 'pending',
+  );
 
   readonly hasTrustLinks = computed(() => {
     const links = this.queries.results().trustLinks;
@@ -528,7 +512,7 @@ export class MarketingAnnouncementCardComponent {
   });
 
   readonly hasResolvedAnnouncementStatus = computed(
-    () => this.queries.statuses().announcementStatus === 'success',
+    () => !this.isLoadingAnnouncementStatus() && this.statusError() === null,
   );
   readonly isScheduled = computed(
     () => this.announcementStatus()?.status === 'scheduled',

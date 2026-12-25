@@ -9,7 +9,7 @@ import {injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
+import {injectConvexAuthConfirmed} from '@/core/utils/convex-auth-ready';
 import {
   isCheckoutAuthError,
   isRateLimitedError,
@@ -119,7 +119,7 @@ interface SettlementEventScope {
 export class CheckoutSettlementController {
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
-  private readonly convexAuthReady = injectConvexAuthReady();
+  private readonly convexAuthConfirmed = injectConvexAuthConfirmed();
   private readonly paymentService = inject(PaymentService);
   private readonly checkoutStore = inject(CheckoutStore);
   private readonly scope = signal<SettlementEventScope | null>(null);
@@ -143,7 +143,7 @@ export class CheckoutSettlementController {
           return skipToken;
         }
         const sessionToken = this.sessionToken();
-        if (!sessionToken && !this.convexAuthReady()) {
+        if (!sessionToken && !this.convexAuthConfirmed()) {
           return skipToken;
         }
         return {

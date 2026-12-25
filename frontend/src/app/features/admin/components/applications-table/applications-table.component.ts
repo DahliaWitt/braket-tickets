@@ -9,11 +9,7 @@ import {
 } from '@angular/core';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
-import {
-  CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
-} from '@/core/utils/convex-auth-ready';
-import {injectQuery, skipToken} from 'convex-angular';
+import {injectQuery} from 'convex-angular';
 import {type Application} from '@/features/vetting/models/application.model';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardInputDirective} from '@ui/components/primitives/input/input.directive';
@@ -62,8 +58,6 @@ const STATUS_BADGE_VARIANTS: Record<string, StatusBadgeVariant> = {
 export class AdminApplicationsTableComponent {
   private appsService = inject(ApplicationsService);
   private auth = inject(AuthService);
-  private readonly convexAuthReady = injectConvexAuthReady();
-  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
   private dialog = inject(BraDialogService);
 
   // Inputs
@@ -74,7 +68,6 @@ export class AdminApplicationsTableComponent {
   private readonly applicationsQuery = injectQuery(
     api.communities.applications.list,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const base =
         this.tableType() === 'pending' ? {status: 'pending' as const} : {};
       const orgId = this.organizerId();
@@ -129,12 +122,7 @@ export class AdminApplicationsTableComponent {
     });
   });
 
-  readonly isLoading = computed(
-    () =>
-      (!this.convexAuthReady() && !this.convexAuthFailed()) ||
-      this.applicationsQuery.isLoading() ||
-      (this.convexAuthReady() && this.applicationsQuery.isSkipped()),
-  );
+  isLoading = this.applicationsQuery.isLoading;
 
   readonly vettingAnswersMap = computed<Map<string, VettingAnswer[]>>(() => {
     const apps = this.allApplications();

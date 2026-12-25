@@ -7,11 +7,7 @@ import {
 } from '@angular/core';
 import {Router} from '@angular/router';
 import {EventsService} from '@/features/admin/services/events.service';
-import {
-  CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
-} from '@/core/utils/convex-auth-ready';
-import {injectQuery, skipToken} from 'convex-angular';
+import {injectQuery} from 'convex-angular';
 import {type AdminEventListItem} from '@/core/models/event.types';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -338,15 +334,12 @@ export class AdminEventsTableComponent {
   readonly organizerId = input<Id<'organizers'> | undefined>(undefined);
 
   private eventsService = inject(EventsService);
-  private readonly convexAuthReady = injectConvexAuthReady();
-  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
   private alertDialog = inject(BraAlertDialogService);
   private router = inject(Router);
 
   private readonly eventsQuery = injectQuery(
     api.events.management.adminList,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const organizerId = this.organizerId();
       return organizerId ? {organizerId} : {};
     },
@@ -364,17 +357,11 @@ export class AdminEventsTableComponent {
         compareEventDatesDescending(a.date, b.date),
     ),
   );
-  readonly isLoading = computed(
-    () =>
-      (!this.convexAuthReady() && !this.convexAuthFailed()) ||
-      this.eventsQuery.isLoading() ||
-      (this.convexAuthReady() && this.eventsQuery.isSkipped()),
-  );
+  isLoading = this.eventsQuery.isLoading;
 
   /** A failed query also yields no rows, so say so instead of "no events yet". */
   protected readonly emptyStateTitle = computed(() =>
-    this.eventsQuery.error() ||
-    (!this.convexAuthReady() && this.convexAuthFailed())
+    this.eventsQuery.error()
       ? "couldn't load events. refresh to try again"
       : 'no events yet. go make some noise',
   );

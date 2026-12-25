@@ -7,11 +7,7 @@ import {
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {RouterLink} from '@angular/router';
-import {injectQuery, skipToken} from 'convex-angular';
-import {
-  CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
-} from '@/core/utils/convex-auth-ready';
+import {injectQuery} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Community} from '@/core/services/communities.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -332,28 +328,20 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 export class AdminCommunityListComponent {
   private readonly dialog = inject(BraDialogService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly convexAuthReady = injectConvexAuthReady();
-  private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
 
   private readonly communitiesQuery = injectQuery(
     api.communities.list.list,
-    () => (this.convexAuthReady() ? {} : skipToken),
+    () => ({}),
   );
 
   readonly communities = computed<Community[]>(
     () => this.communitiesQuery.data() ?? [],
   );
-  protected readonly isLoading = computed(
-    () =>
-      (!this.convexAuthReady() && !this.convexAuthFailed()) ||
-      this.communitiesQuery.isLoading() ||
-      (this.convexAuthReady() && this.communitiesQuery.isSkipped()),
-  );
+  protected readonly isLoading = this.communitiesQuery.isLoading;
 
   /** A failed query also yields no rows, so say so instead of "no communities yet". */
   protected readonly emptyStateTitle = computed(() =>
-    this.communitiesQuery.error() ||
-    (!this.convexAuthReady() && this.convexAuthFailed())
+    this.communitiesQuery.error()
       ? "couldn't load communities. refresh to try again"
       : 'no communities yet',
   );

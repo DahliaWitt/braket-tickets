@@ -3,7 +3,6 @@ import {
   inject,
   signal,
   computed,
-  linkedSignal,
   ChangeDetectionStrategy,
   type OnInit,
   effect,
@@ -12,10 +11,6 @@ import {
 import {RouterLink} from '@angular/router';
 import {FormField, form} from '@angular/forms/signals';
 import {AuthService} from '@/core/services/auth.service';
-import {
-  CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
-} from '@/core/utils/convex-auth-ready';
 import {injectQueries, injectQuery, skipToken} from 'convex-angular';
 import {toast} from 'ngx-sonner';
 import {
@@ -97,72 +92,29 @@ export class CheckInComponent implements OnInit {
   readonly revertingTicketId = signal<string | null>(null);
 
   // Config
-  private readonly convexAuthReady = injectConvexAuthReady();
-  protected readonly authFailed = inject(CONVEX_AUTH_FAILED);
-  protected readonly isAuthReconnecting = computed(
-    () => !this.convexAuthReady(),
-  );
   private readonly isRootAdmin = computed(
     () => this.auth.userRole() === 'root_admin',
   );
 
-  protected retryAuth(): void {
-    this.auth.retryConvexAuth();
-  }
-
-  private readonly eventsQueries = injectQueries(() => {
-    if (!this.convexAuthReady()) {
-      return {
-        admin: skipToken,
-        staff: skipToken,
-      };
-    }
-    return {
-      admin: this.isRootAdmin()
-        ? {query: api.events.management.adminList, args: {}}
-        : skipToken,
-      staff: this.isRootAdmin()
-        ? skipToken
-        : {query: api.communities.scanners.myScannerEvents, args: {}},
-    };
-  });
+  private readonly eventsQueries = injectQueries(() => ({
+    admin: this.isRootAdmin()
+      ? {query: api.events.management.adminList, args: {}}
+      : skipToken,
+    staff: this.isRootAdmin()
+      ? skipToken
+      : {query: api.communities.scanners.myScannerEvents, args: {}},
+  }));
 
   /**
    * Raw query data (undefined when the query is still loading). Used by the
    * reconciliation effect to distinguish "no events yet — wait" from
-   * "events loaded and the selected one is gone — clear". Retains the last
-   * confirmed event list for the same user across a transient auth drop so the
-   * door header never flips to "Unknown Event" while reconnecting.
+   * "events loaded and the selected one is gone — clear".
    */
-  private readonly rawEventsData = linkedSignal<
-    {
-      userId: string | null;
-      data:
-        | FunctionReturnType<typeof api.events.management.adminList>
-        | FunctionReturnType<typeof api.communities.scanners.myScannerEvents>
-        | undefined;
-    },
-    | FunctionReturnType<typeof api.events.management.adminList>
-    | FunctionReturnType<typeof api.communities.scanners.myScannerEvents>
-    | undefined
-  >({
-    source: () => ({
-      userId: this.auth.user()?._id ?? null,
-      data: this.isRootAdmin()
-        ? this.eventsQueries.results().admin
-        : this.eventsQueries.results().staff,
-    }),
-    computation: (next, previous) => {
-      if (next.data !== undefined) return next.data;
-      if (
-        previous &&
-        next.userId !== null &&
-        previous.source.userId === next.userId
-      ) {
-        return previous.value;
-      }
-      return undefined;
-    },
+  private readonly rawEventsData = computed(() => {
+    if (this.isRootAdmin()) {
+      return this.eventsQueries.results().admin;
+    }
+    return this.eventsQueries.results().staff;
   });
 
   readonly events = computed(() => this.rawEventsData() ?? []);
@@ -183,7 +135,7 @@ export class CheckInComponent implements OnInit {
   );
 
   private readonly rosterQueries = injectQueries(() => {
-    const eventId = this.convexAuthReady() ? this.selectedEventId() : null;
+    const eventId = this.selectedEventId();
     return {
       tickets: eventId
         ? {query: api.tickets.public.listByEvent, args: {eventId}}
@@ -197,7 +149,6 @@ export class CheckInComponent implements OnInit {
   private readonly importedQuery = injectQuery(
     api.events.imported_tickets.listByEvent,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const eventId = this.selectedEventId();
       if (!eventId) return skipToken;
       return {eventId};
@@ -219,94 +170,47 @@ export class CheckInComponent implements OnInit {
    * Any future policy change (e.g. show stale rows with a disabled state)
    * belongs in this helper — do NOT reintroduce imperative setters in effects.
    */
-  private readonly rosterScopeKey = computed(() => {
-    const userId = this.auth.user()?._id ?? null;
-    const eventId = this.selectedEventId();
-    return userId && eventId ? `${userId}:${eventId}` : null;
-  });
-
-  private retainRosterForEvent<T extends {_id: string}>(
-    dataFn: () => readonly T[] | undefined,
-    isLiveLoadingFn: () => boolean,
-  ): Signal<T[] | undefined> {
-    return linkedSignal<
-      {
-        scopeKey: string | null;
-        eventId: Id<'events'> | null;
-        data: readonly T[] | undefined;
-        isLiveLoading: boolean;
-      },
-      T[] | undefined
-    >({
-      source: () => ({
-        scopeKey: this.rosterScopeKey(),
-        eventId: this.selectedEventId(),
-        data: dataFn(),
-        isLiveLoading: isLiveLoadingFn(),
-      }),
-      computation: (next, previous) => {
-        if (!next.eventId) return undefined;
-        // Live data for the active event takes precedence once settled.
-        if (!next.isLiveLoading && next.data !== undefined) {
-          return [...next.data];
-        }
-        // Keep the last confirmed roster for the exact same (user, event) across
-        // a transient auth drop / resubscribe, but clear immediately on any
-        // event or user switch (preserving the A->B stale-data guard).
-        if (
-          previous &&
-          next.scopeKey !== null &&
-          previous.source.scopeKey === next.scopeKey
-        ) {
-          return previous.value;
-        }
-        return undefined;
-      },
-    });
+  private computeRosterForSelectedEvent<T extends {_id: string}>(
+    data: readonly T[] | undefined,
+    isLoading: boolean,
+  ): T[] {
+    if (!this.selectedEventId()) return [];
+    if (isLoading) return [];
+    return data ? [...data] : [];
   }
-
-  private readonly retainedTickets = this.retainRosterForEvent<Ticket>(
-    () => this.rosterQueries.results().tickets,
-    () => this.rosterQueries.statuses().tickets === 'pending',
-  );
-  private readonly retainedGuests = this.retainRosterForEvent<Guest>(
-    () => this.rosterQueries.results().guests,
-    () => this.rosterQueries.statuses().guests === 'pending',
-  );
-  private readonly retainedImported = this.retainRosterForEvent<ImportedEntry>(
-    () => this.importedQuery.data(),
-    () => this.importedQuery.isLoading(),
-  );
 
   // Roster + loading state derive directly from the query signals — single
   // source of truth, no effect/setter mirror.
-  readonly tickets = computed<Ticket[]>(() => this.retainedTickets() ?? []);
-  readonly guests = computed<Guest[]>(() => this.retainedGuests() ?? []);
-  readonly importedEntries = computed<ImportedEntry[]>(
-    () => this.retainedImported() ?? [],
+  readonly tickets = computed<Ticket[]>(() =>
+    this.computeRosterForSelectedEvent(
+      this.rosterQueries.results().tickets,
+      this.rosterQueries.statuses().tickets === 'pending',
+    ),
+  );
+  readonly guests = computed<Guest[]>(() =>
+    this.computeRosterForSelectedEvent(
+      this.rosterQueries.results().guests,
+      this.rosterQueries.statuses().guests === 'pending',
+    ),
+  );
+  readonly importedEntries = computed<ImportedEntry[]>(() =>
+    this.computeRosterForSelectedEvent(
+      this.importedQuery.data(),
+      this.importedQuery.isLoading(),
+    ),
   );
 
   // injectQueries exposes per-key state only through the aggregate `statuses()`
   // record — there is no per-key `isLoading` signal to re-export. Derive each
   // roster's loading flag from its OWN key's status, never the aggregate
   // `isLoading()` (which spans both keys and would gate one roster on the
-  // other's fetch). Treat not-ready/skipped as loading only when no retained
-  // roster exists for the active event so door staff never see a false empty
-  // state or lose a loaded list during a transient reconnect.
-  readonly isLoadingTickets = computed(() => {
-    if (!this.selectedEventId()) return false;
-    if (this.retainedTickets() !== undefined) return false;
-    if (!this.convexAuthReady()) return true;
-    const status = this.rosterQueries.statuses().tickets;
-    return status === 'pending' || status === 'skipped';
-  });
-  readonly isLoadingGuests = computed(() => {
-    if (!this.selectedEventId()) return false;
-    if (this.retainedGuests() !== undefined) return false;
-    if (!this.convexAuthReady()) return true;
-    const status = this.rosterQueries.statuses().guests;
-    return status === 'pending' || status === 'skipped';
-  });
+  // other's fetch). Matches the repo idiom (dashboard-page-data, community-admin).
+  readonly isLoadingTickets = computed(
+    () => this.rosterQueries.statuses().tickets === 'pending',
+  );
+  readonly isLoadingGuests = computed(
+    () => this.rosterQueries.statuses().guests === 'pending',
+  );
 
   readonly activeTab = signal<'tickets' | 'guests'>('tickets');
 

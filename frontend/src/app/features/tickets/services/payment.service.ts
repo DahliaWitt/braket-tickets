@@ -1,8 +1,7 @@
 import {Injectable, computed, inject} from '@angular/core';
-import {injectConvex, skipToken} from 'convex-angular';
+import {injectConvex} from 'convex-angular';
 
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
 import {api} from '@convex/_generated/api';
 import {type Ticket} from '../models/ticket.model';
@@ -49,7 +48,6 @@ interface CheckoutOrder {
 export class PaymentService {
   private convex = injectConvex();
   private auth = inject(AuthService);
-  private readonly convexAuthReady = injectConvexAuthReady();
   private guestSessionTokens = inject(GuestSessionTokenStoreService);
 
   private readonly authScope = computed(() =>
@@ -59,7 +57,7 @@ export class PaymentService {
   private readonly ticketsQuery = injectScopedQuery(
     api.tickets.public.getMyTickets,
     this.authScope,
-    () => (this.convexAuthReady() ? {} : skipToken),
+    () => ({}),
   );
 
   triggerRefresh(): void {

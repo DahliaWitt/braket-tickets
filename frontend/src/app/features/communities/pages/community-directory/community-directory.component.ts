@@ -15,7 +15,7 @@ import {injectQueries, skipToken} from 'convex-angular';
 import {AuthService} from '@/core/services/auth.service';
 import {
   CONVEX_AUTH_FAILED,
-  injectConvexAuthReady,
+  injectConvexAuthConfirmed,
 } from '@/core/utils/convex-auth-ready';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
@@ -306,7 +306,7 @@ type CommunityListItem = FunctionReturnType<
 })
 export class CommunityDirectoryComponent {
   protected readonly auth = inject(AuthService);
-  private readonly convexAuthReady = injectConvexAuthReady();
+  private readonly convexAuthConfirmed = injectConvexAuthConfirmed();
   private readonly convexAuthFailed = inject(CONVEX_AUTH_FAILED);
   protected readonly fallbackDescription = 'profile coming soon.';
   private readonly publicCommunitiesService = inject(PublicCommunitiesService);
@@ -317,7 +317,7 @@ export class CommunityDirectoryComponent {
   // Key order (communities -> approvals -> myApplications) is load-bearing:
   // injectQueries subscribes in Object.keys insertion order.
   private readonly queries = injectQueries(() => {
-    const authed = this.auth.isAuthenticated() && this.convexAuthReady();
+    const authed = this.auth.isAuthenticated() && this.convexAuthConfirmed();
     return {
       communities: authed
         ? {query: api.communities.list.list, args: {}}
@@ -344,7 +344,7 @@ export class CommunityDirectoryComponent {
 
   readonly hasLoadError = computed(() =>
     this.auth.isAuthenticated()
-      ? (!this.convexAuthReady() && this.convexAuthFailed()) ||
+      ? (!this.convexAuthConfirmed() && this.convexAuthFailed()) ||
         this.queries.errors().communities != null
       : this.publicDirectoryResource.error() != null,
   );
@@ -354,7 +354,6 @@ export class CommunityDirectoryComponent {
       return this.publicDirectoryResource.isLoading();
     }
     if (this.hasLoadError()) return false;
-    if (!this.convexAuthReady()) return true;
     const status = this.queries.statuses().communities;
     return status !== 'success' && status !== 'error';
   });
@@ -376,8 +375,7 @@ export class CommunityDirectoryComponent {
   });
 
   readonly isRelationshipLoading = computed(() => {
-    if (!this.auth.isAuthenticated() || this.hasLoadError()) return false;
-    if (!this.convexAuthReady()) return true;
+    if (!this.auth.isAuthenticated()) return false;
     const statuses = this.queries.statuses();
     return (
       (statuses.approvals !== 'success' && statuses.approvals !== 'error') ||
@@ -451,7 +449,7 @@ export class CommunityDirectoryComponent {
 
   protected retryDirectoryLoad(): void {
     if (this.auth.isAuthenticated()) {
-      if (!this.convexAuthReady()) {
+      if (this.convexAuthFailed()) {
         this.auth.retryConvexAuth();
         return;
       }

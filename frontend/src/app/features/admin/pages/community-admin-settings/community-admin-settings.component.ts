@@ -29,7 +29,6 @@ import {
   type StripeConnectComponentKind,
 } from '@/features/admin/components/stripe-connect/stripe-connect-embed.component';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {injectConvex, injectQueries, skipToken} from 'convex-angular';
 import {ActivatedRoute, Router} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -242,8 +241,6 @@ export class CommunityAdminSettingsComponent {
   readonly scannerSearchInputValue = signal('');
   private readonly debouncedScannerSearchTerm = signal('');
 
-  private readonly convexAuthReady = injectConvexAuthReady();
-
   // One consolidated subscription record for every organizer-scoped query.
   // Each key mirrors its original skipToken gate: it returns {query, args}
   // only when the organizer id (and, for scannerSearch, the debounced term)
@@ -251,7 +248,7 @@ export class CommunityAdminSettingsComponent {
   // results() entry across an args change and exposes a per-key status()
   // ('pending' on subscribe, 'success' on settle, 'skipped' for skipToken).
   private readonly queries = injectQueries(() => {
-    const id = this.convexAuthReady() ? this.selectedCommunityId() : null;
+    const id = this.selectedCommunityId();
     const searchTerm = this.debouncedScannerSearchTerm();
     return {
       organizer: id

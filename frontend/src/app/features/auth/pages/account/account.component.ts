@@ -17,7 +17,7 @@ import {
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
+import {injectConvexAuthConfirmed} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -439,14 +439,14 @@ export class AccountComponent {
   readonly profileError = signal('');
 
   // Email preferences
-  private readonly convexAuthReady = injectConvexAuthReady();
+  private readonly convexAuthConfirmed = injectConvexAuthConfirmed();
   readonly emailPrefs = injectQuery(
     api.marketing.emails.getUserPreferences,
-    () => (this.convexAuthReady() ? {} : skipToken),
+    () => (this.convexAuthConfirmed() ? {} : skipToken),
   );
   readonly globalOptOutQuery = injectQuery(
     api.marketing.emails.getGlobalOptOutStatus,
-    () => (this.convexAuthReady() ? {} : skipToken),
+    () => (this.convexAuthConfirmed() ? {} : skipToken),
   );
   private readonly emailPrefOverrides = signal<
     ReadonlyMap<string, EmailPreferenceOverride>

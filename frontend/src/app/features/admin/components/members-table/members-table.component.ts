@@ -16,7 +16,6 @@ import {
 } from '@/features/admin/services/members.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvexAuthReady} from '@/core/utils/convex-auth-ready';
 import {injectPaginatedQuery, skipToken} from 'convex-angular';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -92,8 +91,6 @@ export class AdminMembersTableComponent {
   /** Debounced signal sent to the Convex query. */
   private readonly debouncedSearch = signal<string | undefined>(undefined);
 
-  private readonly convexAuthReady = injectConvexAuthReady();
-
   // NOTE: injectPaginatedQuery always sends paginationOpts even when searching.
   // The backend ignores them when a search term is present and returns a single
   // non-paginated page (isDone: true). This is inherent to the paginated query
@@ -101,7 +98,6 @@ export class AdminMembersTableComponent {
   private readonly membersQuery = injectPaginatedQuery(
     api.users.profile.listWithApplications,
     () => {
-      if (!this.convexAuthReady()) return skipToken;
       const orgId = this.organizerId();
       const search = this.debouncedSearch();
       return orgId ? {organizerId: orgId, search} : skipToken;

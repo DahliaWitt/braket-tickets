@@ -18,7 +18,10 @@ import {
 } from '../../../testing/mock-types';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
-import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
+import {
+  CONVEX_AUTH_CONFIRMED,
+  CONVEX_AUTH_READY,
+} from '@/core/utils/convex-auth-ready';
 import {createDeferred} from '@/testing/deferred';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
@@ -517,7 +520,7 @@ describe('AuthService', () => {
       await expect(first).resolves.toBe('replacement-token');
     });
 
-    it('clears cached and stale in-flight tokens on session change, sign-out, and retryConvexAuth', async () => {
+    it('drops cached and in-flight tokens on account switch and retryConvexAuth', async () => {
       setSession({
         user: {id: 'u1', email: 'u1@example.com'},
         session: {id: 'session-1'},
@@ -526,43 +529,23 @@ describe('AuthService', () => {
       vi.mocked(authClient.convex.token)
         .mockReturnValueOnce(stale.promise)
         .mockResolvedValueOnce({data: {token: 'session-2-token'}, error: null})
-        .mockResolvedValueOnce({data: {token: 'retry-token'}, error: null})
-        .mockResolvedValueOnce({data: {token: 'relogin-token'}, error: null});
-
+        .mockResolvedValueOnce({data: {token: 'retry-token'}, error: null});
       const staleRequest = service.fetchAccessToken({forceRefreshToken: false});
 
-      // Switching sessions invalidates the in-flight request from session-1.
       setSession({
         user: {id: 'u2', email: 'u2@example.com'},
         session: {id: 'session-2'},
       });
-      stale.resolve({data: {token: 'stale-token'}, error: null});
-      await expect(staleRequest).resolves.toBeNull();
-
       await expect(
         service.fetchAccessToken({forceRefreshToken: false}),
       ).resolves.toBe('session-2-token');
+      stale.resolve({data: {token: 'stale-token'}, error: null});
+      await expect(staleRequest).resolves.toBeNull();
 
-      // Explicit recovery retry clears the cached token so Convex gets a fresh one.
       service.retryConvexAuth();
       await expect(
         service.fetchAccessToken({forceRefreshToken: false}),
       ).resolves.toBe('retry-token');
-
-      // Sign-out clears the cache even if the same session id is later restored.
-      setSession(null);
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBeNull();
-
-      setSession({
-        user: {id: 'u2', email: 'u2@example.com'},
-        session: {id: 'session-2'},
-      });
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('relogin-token');
-      expect(authClient.convex.token).toHaveBeenCalledTimes(4);
     });
 
     it('returns null after a non-retryable token fetch failure', async () => {
@@ -1907,15 +1890,13 @@ describe('AuthService', () => {
     });
   });
 
-  describe('userQuery and scannerStaffQuery Convex auth gate', () => {
-    it('subscribes to users.profile.current and hasAnyAssignment only while Convex has accepted the token', async () => {
+  describe('scannerStaffQuery Convex auth gate', () => {
+    it('subscribes to hasAnyAssignment only while Convex has accepted the token', async () => {
       TestBed.resetTestingModule();
 
       const localConvexMock = createMockConvexClient();
-      const userUnsubscribe = vi.fn();
       const scannerUnsubscribe = vi.fn();
       let onUserData: ((value: unknown) => void) | undefined;
-      let userSubscribeCount = 0;
       let scannerSubscribeCount = 0;
       const userQueryName = getFunctionName(api.users.profile['current']);
       const scannerQueryName = getFunctionName(
@@ -1930,9 +1911,7 @@ describe('AuthService', () => {
         ) => {
           const name = getFunctionName(queryRef);
           if (name === userQueryName) {
-            userSubscribeCount += 1;
             onUserData = onData;
-            return userUnsubscribe;
           } else if (name === scannerQueryName) {
             scannerSubscribeCount += 1;
             return scannerUnsubscribe;
@@ -1954,6 +1933,7 @@ describe('AuthService', () => {
             useValue: authClient as unknown as AuthClient,
           },
           {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
+          {provide: CONVEX_AUTH_CONFIRMED, useValue: signal(true)},
         ],
       });
 
@@ -1962,38 +1942,26 @@ describe('AuthService', () => {
       internals.setSessionState?.({user: {email: 'u1@example.com'}});
       TestBed.tick();
       await Promise.resolve();
-
-      // Better Auth session exists, but Convex has not confirmed the token yet.
-      expect(userSubscribeCount).toBe(0);
-      expect(scannerSubscribeCount).toBe(0);
-
-      convexAuthReady.set(true);
-      TestBed.tick();
-      expect(userSubscribeCount).toBe(1);
-      expect(scannerSubscribeCount).toBe(0);
-
       onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
       TestBed.tick();
-      expect(realService.user()?._id).toBe('u1');
-      expect(scannerSubscribeCount).toBe(1);
+      await Promise.resolve();
 
-      // Convex drops auth while the Better Auth session is still present:
-      // subscriptions unsubscribe, but the confirmed user profile stays stable
-      // for the same account so active checkouts are not torn down.
-      convexAuthReady.set(false);
-      TestBed.tick();
-      expect(userUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(scannerUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(realService.user()?._id).toBe('u1');
+      // Better Auth session and synced user exist, but Convex has not
+      // confirmed the token yet.
+      expect(scannerSubscribeCount).toBe(0);
 
       convexAuthReady.set(true);
       TestBed.tick();
-      expect(userSubscribeCount).toBe(2);
-      expect(scannerSubscribeCount).toBe(2);
+      expect(scannerSubscribeCount).toBe(1);
 
-      // Switching accounts clears the retained profile immediately.
-      internals.setSessionState?.({user: {email: 'u2@example.com'}});
-      expect(realService.user()).toBeUndefined();
+      // Convex drops auth while the session and user are still present.
+      convexAuthReady.set(false);
+      TestBed.tick();
+      expect(scannerUnsubscribe).toHaveBeenCalledTimes(1);
+
+      convexAuthReady.set(true);
+      TestBed.tick();
+      expect(scannerSubscribeCount).toBe(2);
     });
   });
 });

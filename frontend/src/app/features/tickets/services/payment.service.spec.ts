@@ -1,5 +1,4 @@
 import '../../../../test-setup';
-import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {describe, it, expect, beforeEach, vi} from 'vitest';
 import {ConvexError} from 'convex/values';
@@ -8,7 +7,6 @@ import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 
 import {AuthService} from '@/core/services/auth.service';
-import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {PaymentService} from '@/features/tickets/services/payment.service';
 import {
   createMockAuthService,
@@ -764,7 +762,7 @@ describe('PaymentService', () => {
       ]);
     });
 
-    it('waits for Convex auth and synced user id without a placeholder double-subscribe', async () => {
+    it('subscribes once, after the user id syncs', async () => {
       TestBed.resetTestingModule();
 
       const localConvexMock = createMockConvexClient();
@@ -772,10 +770,7 @@ describe('PaymentService', () => {
         user: null,
         isAuthenticated: true,
       });
-      const convexAuthReady = signal(false);
-      const unsubscribe = vi.fn();
-
-      localConvexMock.onUpdate.mockReturnValue(unsubscribe);
+      localConvexMock.onUpdate.mockReturnValue(vi.fn());
       localConvexMock.client.onUpdate = localConvexMock.onUpdate;
 
       TestBed.configureTestingModule({
@@ -783,22 +778,13 @@ describe('PaymentService', () => {
           PaymentService,
           {provide: CONVEX, useValue: localConvexMock},
           {provide: AuthService, useValue: localAuthMock},
-          {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
         ],
       });
 
       TestBed.inject(PaymentService);
       await flushReactiveWork();
-
-      // Authenticated session before user profile and Convex auth: no subscription.
       expect(localConvexMock.onUpdate).not.toHaveBeenCalled();
 
-      // Convex auth confirmed, but user._id not synced yet: still no placeholder subscribe.
-      convexAuthReady.set(true);
-      await flushReactiveWork();
-      expect(localConvexMock.onUpdate).not.toHaveBeenCalled();
-
-      // Once user._id arrives, subscribe exactly once.
       localAuthMock.user.set({
         _id: 'u1' as Id<'users'>,
         _creationTime: Date.now(),
@@ -807,11 +793,6 @@ describe('PaymentService', () => {
       });
       await flushReactiveWork();
       expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
-
-      // Dropping Convex auth unsubscribes even while user._id is still populated.
-      convexAuthReady.set(false);
-      await flushReactiveWork();
-      expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
   });
 
