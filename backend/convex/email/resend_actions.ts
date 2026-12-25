@@ -110,6 +110,7 @@ export const send = internalAction({
     const sdk = new ResendSdk(apiKey);
 
     try {
+      let resendId: string | undefined;
       const emailId = await resend.sendEmailManually(
         ctx,
         {
@@ -144,13 +145,15 @@ export const send = internalAction({
               );
 
               if (error) {
-                // This 409 means an earlier attempt is still in flight. Drop
-                // its status so withRetry does not treat it as final.
+                // withRetry treats every 4xx as final. Drop the status on the
+                // two that are safe to retry: a rate limit, and an earlier
+                // attempt still in flight.
+                const isRetryable =
+                  error.name === 'rate_limit_exceeded' ||
+                  error.name === 'concurrent_idempotent_requests';
                 throw Object.assign(
                   new Error(error.message),
-                  error.name === 'concurrent_idempotent_requests'
-                    ? {name: error.name}
-                    : error,
+                  isRetryable ? {name: error.name} : error,
                 );
               }
               if (!data?.id) {
@@ -158,6 +161,7 @@ export const send = internalAction({
                   'Resend API accepted email without returning an id',
                 );
               }
+              resendId = data.id;
               return data.id;
             },
             {
@@ -176,10 +180,9 @@ export const send = internalAction({
           ),
       );
 
-      const status = await resend.get(ctx, emailId);
       await ctx.runMutation(internal.email.email_delivery.recordDelivery, {
         emailId,
-        ...(status?.resendId ? {resendId: status.resendId} : {}),
+        resendId,
         source: args.source,
         sourceId: args.sourceId,
         recipient: args.recipient,

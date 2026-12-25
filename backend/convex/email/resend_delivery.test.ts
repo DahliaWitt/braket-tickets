@@ -376,12 +376,12 @@ describe('Resend email delivery wrapper', () => {
 
       await expect(
         t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
+          to: 'auth@example.com',
+          subject: 'Auth',
+          html: '<p>auth</p>',
           source: 'auth',
           sourceId: 'missing-resend-config',
-          recipient: 'critical@example.com',
+          recipient: 'auth@example.com',
         }),
       ).rejects.toThrow(/missing RESEND_API_KEY/);
 
@@ -392,7 +392,7 @@ describe('Resend email delivery wrapper', () => {
       expect(failures[0]).toMatchObject({
         source: 'auth',
         sourceId: 'missing-resend-config',
-        recipient: 'critical@example.com',
+        recipient: 'auth@example.com',
         error: 'Email delivery is not configured (missing RESEND_API_KEY)',
       });
     } finally {
@@ -411,12 +411,12 @@ describe('Resend email delivery wrapper', () => {
 
       await expect(
         t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
+          to: 'auth@example.com',
+          subject: 'Auth',
+          html: '<p>auth</p>',
           source: 'auth',
           sourceId: 'missing-sender-config',
-          recipient: 'critical@example.com',
+          recipient: 'auth@example.com',
         }),
       ).rejects.toThrow(/missing EMAIL_FROM/);
 
@@ -427,7 +427,7 @@ describe('Resend email delivery wrapper', () => {
       expect(failures[0]).toMatchObject({
         source: 'auth',
         sourceId: 'missing-sender-config',
-        recipient: 'critical@example.com',
+        recipient: 'auth@example.com',
         error: 'Email delivery is not configured (missing EMAIL_FROM)',
       });
     } finally {
