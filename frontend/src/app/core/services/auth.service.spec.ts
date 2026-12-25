@@ -18,10 +18,7 @@ import {
 } from '../../../testing/mock-types';
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
-import {
-  CONVEX_AUTH_CONFIRMED,
-  CONVEX_AUTH_READY,
-} from '@/core/utils/convex-auth-ready';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {createDeferred} from '@/testing/deferred';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
@@ -1933,7 +1930,6 @@ describe('AuthService', () => {
             useValue: authClient as unknown as AuthClient,
           },
           {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
-          {provide: CONVEX_AUTH_CONFIRMED, useValue: signal(true)},
         ],
       });
 
@@ -1942,15 +1938,13 @@ describe('AuthService', () => {
       internals.setSessionState?.({user: {email: 'u1@example.com'}});
       TestBed.tick();
       await Promise.resolve();
-      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
-      TestBed.tick();
-      await Promise.resolve();
 
-      // Better Auth session and synced user exist, but Convex has not
-      // confirmed the token yet.
+      // A Better Auth session exists, but Convex has not accepted its token.
       expect(scannerSubscribeCount).toBe(0);
 
       convexAuthReady.set(true);
+      TestBed.tick();
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
       TestBed.tick();
       expect(scannerSubscribeCount).toBe(1);
 

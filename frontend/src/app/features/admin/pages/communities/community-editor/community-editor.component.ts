@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import {injectConvex} from 'convex-angular';
+import {injectAction, injectMutation} from 'convex-angular';
 import {
   applyEach,
   email,
@@ -104,7 +104,15 @@ export class AdminCommunityEditorComponent {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private communitiesService = inject(CommunitiesService);
-  private convex = injectConvex();
+  private readonly setPlatformOrganizerMutation = injectMutation(
+    api.communities.profile.setPlatformOrganizer,
+  );
+  private readonly createConnectedAccountAction = injectAction(
+    api.stripe.actions.createConnectedAccount,
+  );
+  private readonly checkAccountStatusAction = injectAction(
+    api.stripe.actions.checkAccountStatus,
+  );
   private auth = inject(AuthService);
   private browser = inject(BrowserPlatformService);
 
@@ -172,8 +180,12 @@ export class AdminCommunityEditorComponent {
   readonly stripeOnboardingStatus = signal<StripeOnboardingStatus | null>(null);
   readonly stripeChargesEnabled = signal<boolean | null>(null);
   readonly stripePayoutsEnabled = signal<boolean | null>(null);
-  readonly isStripeActionLoading = signal(false);
-  readonly isCheckingStripeStatus = signal(false);
+  readonly isStripeActionLoading = computed(
+    () =>
+      this.createConnectedAccountAction.isLoading() ||
+      this.checkAccountStatusAction.isLoading(),
+  );
+  readonly isCheckingStripeStatus = this.checkAccountStatusAction.isLoading;
   readonly stripeError = signal<string | null>(null);
   readonly organizerPaymentReady = signal(false);
   readonly canPublishCommunity = computed(
@@ -200,7 +212,8 @@ export class AdminCommunityEditorComponent {
 
   // Platform organizer state
   readonly isPlatformOrganizer = signal(false);
-  readonly isPlatformOrganizerSaving = signal(false);
+  readonly isPlatformOrganizerSaving =
+    this.setPlatformOrganizerMutation.isLoading;
   readonly platformOrganizerError = signal<string | null>(null);
 
   // Root admin check
@@ -504,11 +517,10 @@ export class AdminCommunityEditorComponent {
     if (!organizerId) return;
 
     const newValue = !this.isPlatformOrganizer();
-    this.isPlatformOrganizerSaving.set(true);
     this.platformOrganizerError.set(null);
 
     try {
-      await this.convex.mutation(api.communities.profile.setPlatformOrganizer, {
+      await this.setPlatformOrganizerMutation.mutate({
         organizerId,
         isPlatformOrganizer: newValue,
       });
@@ -521,8 +533,6 @@ export class AdminCommunityEditorComponent {
       this.platformOrganizerError.set(
         'Failed to update platform organizer status. Please try again.',
       );
-    } finally {
-      this.isPlatformOrganizerSaving.set(false);
     }
   }
 
@@ -542,14 +552,11 @@ export class AdminCommunityEditorComponent {
     const organizerId = this.communityId();
     if (!organizerId) return;
 
-    this.isStripeActionLoading.set(true);
     this.stripeError.set(null);
 
     try {
-      const {stripeConnectedAccountId} = await this.convex.action(
-        api.stripe.actions.createConnectedAccount,
-        {organizerId},
-      );
+      const {stripeConnectedAccountId} =
+        await this.createConnectedAccountAction.run({organizerId});
       this.stripeConnectedAccountId.set(stripeConnectedAccountId);
       await this.refreshStripeStatus();
     } catch (error) {
@@ -557,8 +564,6 @@ export class AdminCommunityEditorComponent {
       this.stripeError.set(
         'Failed to create Stripe account. Please try again.',
       );
-    } finally {
-      this.isStripeActionLoading.set(false);
     }
   }
 
@@ -594,16 +599,12 @@ export class AdminCommunityEditorComponent {
     const organizerId = this.communityId();
     if (!organizerId) return;
 
-    this.isCheckingStripeStatus.set(true);
     this.stripeError.set(null);
 
     try {
-      const status = await this.convex.action(
-        api.stripe.actions.checkAccountStatus,
-        {
-          organizerId,
-        },
-      );
+      const status = await this.checkAccountStatusAction.run({
+        organizerId,
+      });
       this.stripeChargesEnabled.set(status.chargesEnabled);
       this.stripePayoutsEnabled.set(status.payoutsEnabled);
       this.stripeOnboardingStatus.set(status.onboardingStatus);
@@ -611,8 +612,6 @@ export class AdminCommunityEditorComponent {
     } catch (error) {
       logger.error('Failed to check Stripe account status', error);
       this.stripeError.set('Failed to verify Stripe account status.');
-    } finally {
-      this.isCheckingStripeStatus.set(false);
     }
   }
 }

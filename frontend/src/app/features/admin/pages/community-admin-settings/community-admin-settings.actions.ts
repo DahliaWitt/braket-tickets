@@ -158,20 +158,3 @@ export async function revokeCommunityScanner(
     organizerId,
   });
 }
-
-export async function saveCommunityAdminNotificationPreference(
-  convex: ConvexClient,
-  organizerId: Id<'organizers'>,
-  mode: 'off' | 'all' | 'digest',
-  digestHour: number,
-): Promise<void> {
-  await convex.mutation(
-    api.communities.management.notification_preferences
-      .setMyNotificationPreference,
-    {
-      organizerId,
-      mode,
-      ...(mode === 'digest' ? {digestHour} : {}),
-    },
-  );
-}

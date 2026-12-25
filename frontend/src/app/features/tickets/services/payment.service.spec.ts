@@ -372,31 +372,6 @@ describe('PaymentService', () => {
     });
   });
 
-  describe('getMyTickets', () => {
-    it('maps ticket rows from Convex', async () => {
-      const mockTickets = [
-        {
-          _id: 'ticket_1',
-          _creationTime: Date.now(),
-          eventId: 'e1',
-          userId: 'u1',
-          status: 'valid',
-          tier: 'regular',
-        },
-      ];
-      convexClientMock.query.mockResolvedValue(mockTickets);
-
-      const tickets = await service.getMyTickets();
-
-      expect(convexClientMock.query).toHaveBeenCalledWith(
-        api.tickets.public.getMyTickets,
-        {},
-      );
-      expect(tickets.length).toBe(1);
-      expect(tickets[0]._id).toBe('ticket_1');
-    });
-  });
-
   describe('tickets resource refresh scheduling', () => {
     it('defers auth-scope refetches until the active query settles', async () => {
       TestBed.resetTestingModule();

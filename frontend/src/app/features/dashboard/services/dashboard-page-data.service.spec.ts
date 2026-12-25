@@ -4,7 +4,7 @@ import {CONVEX} from 'convex-angular';
 import {beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
-import {CONVEX_AUTH_CONFIRMED} from '@/core/utils/convex-auth-ready';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {
   PublicCommunitiesService,
   type PublicCommunity,
@@ -49,7 +49,7 @@ describe('DashboardPageDataService', () => {
   // each test controls Convex emission timing independently.
   function createService(
     onUpdate: Mock,
-    convexAuthConfirmed: Signal<boolean> = signal(true),
+    convexAuthReady: Signal<boolean> = signal(true),
   ): DashboardPageDataService {
     TestBed.resetTestingModule();
 
@@ -65,7 +65,7 @@ describe('DashboardPageDataService', () => {
           useValue: publicCommunitiesServiceMock,
         },
         {provide: CONVEX, useValue: convexMock},
-        {provide: CONVEX_AUTH_CONFIRMED, useValue: convexAuthConfirmed},
+        {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
       ],
     });
 
@@ -166,13 +166,13 @@ describe('DashboardPageDataService', () => {
   });
 
   it('waits for the first accepted Convex token before subscribing', () => {
-    const convexAuthConfirmed = signal(false);
+    const convexAuthReady = signal(false);
     const onUpdate = vi.fn(() => () => void 0);
-    createService(onUpdate, convexAuthConfirmed);
+    createService(onUpdate, convexAuthReady);
     TestBed.tick();
     expect(onUpdate).not.toHaveBeenCalled();
 
-    convexAuthConfirmed.set(true);
+    convexAuthReady.set(true);
     TestBed.tick();
     expect(onUpdate).toHaveBeenCalledTimes(2);
   });

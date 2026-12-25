@@ -22,11 +22,7 @@ import {
 } from 'vitest';
 import {api} from '@convex/_generated/api';
 import {AuthService} from '@/core/services/auth.service';
-import {
-  CONVEX_AUTH_CONFIRMED,
-  CONVEX_AUTH_READY,
-  createConvexAuthConfirmed,
-} from '@/core/utils/convex-auth-ready';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {logger} from '@/utils/logger';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
@@ -110,14 +106,10 @@ describe('AuthService Convex auth recovery', () => {
       providers: [
         provideConvexTesting(client),
         provideConvexAuthFromExisting(AuthService),
-        // test-setup.ts defaults these tokens to `true`; use the real sources.
+        // test-setup.ts defaults this token to `true`; use the real source.
         {
           provide: CONVEX_AUTH_READY,
           useFactory: () => injectAuth().isAuthenticated,
-        },
-        {
-          provide: CONVEX_AUTH_CONFIRMED,
-          useFactory: createConvexAuthConfirmed,
         },
         provideRouter(
           [

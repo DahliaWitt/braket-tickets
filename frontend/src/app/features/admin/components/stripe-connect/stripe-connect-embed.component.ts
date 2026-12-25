@@ -19,7 +19,7 @@ import {
   type StripeConnectInstance,
 } from '@stripe/connect-js';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
-import {injectConvex} from 'convex-angular';
+import {injectAction} from 'convex-angular';
 
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -143,7 +143,9 @@ interface ConnectOnboardingLikeElement extends HTMLElement {
 })
 export class StripeConnectEmbedComponent {
   private destroyRef = inject(DestroyRef);
-  private convex = injectConvex();
+  private readonly createAccountSessionAction = injectAction(
+    api.stripe.actions.createAccountSession,
+  );
   private darkMode = inject(BraDarkMode);
 
   readonly organizerId = input.required<Id<'organizers'>>();
@@ -328,13 +330,10 @@ export class StripeConnectEmbedComponent {
           appearance: buildStripeConnectAppearance(themeMode),
           fetchClientSecret: async () => {
             try {
-              const result = await this.convex.action(
-                api.stripe.actions.createAccountSession,
-                {
-                  organizerId,
-                  components: componentsArg,
-                },
-              );
+              const result = await this.createAccountSessionAction.run({
+                organizerId,
+                components: componentsArg,
+              });
               if (!result || typeof result.clientSecret !== 'string') {
                 throw new Error(
                   'createAccountSession returned no clientSecret',

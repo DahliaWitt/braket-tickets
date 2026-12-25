@@ -4,6 +4,7 @@ import {
   Injector,
   computed,
   inject,
+  linkedSignal,
   signal,
   untracked,
   type Signal,
@@ -38,10 +39,7 @@ import {
 } from '@/core/utils/auth.utils';
 import {isNavigationTerminalEvent} from '@/core/utils/navigation';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
-import {
-  CONVEX_AUTH_CONFIRMED,
-  CONVEX_AUTH_READY,
-} from '@/core/utils/convex-auth-ready';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {
   isCompromisedPasswordError,
@@ -229,15 +227,31 @@ export class AuthService implements ConvexAuthProvider {
   private missingUserRepairInFlightSessionKey: string | null = null;
 
   /**
+   * True from the first token Convex accepts until sign-out. Staying open when
+   * auth drops keeps the loaded profile. `injectConvexAuthSettled` never closes
+   * again, which suits a page but not this app-lifetime service.
+   */
+  private readonly canLoadUser = linkedSignal<
+    {signedIn: boolean; ready: boolean},
+    boolean
+  >({
+    source: () => ({
+      signedIn: this.isAuthenticated(),
+      ready: this.convexAuthReady(),
+    }),
+    computation: ({signedIn, ready}, previous) =>
+      signedIn && (ready || previous?.value === true),
+  });
+
+  /**
    * Reactive query to the current user's profile data.
    * Returns `null` when not authenticated, user data when logged in.
    * Auto-updates via Convex subscription when user data changes.
-   * Waits for the first token Convex accepts, so a cold load does not run it
-   * without an identity. Read the gate on every run: it is lazy, and an
-   * `isAuthenticated() &&` in front would hide sign-out from it.
+   * `canLoadUser` is lazy, so read it on every run: a check in front of it
+   * could hide a sign-out from it.
    */
   private readonly userQuery = injectQuery(api.users.profile['current'], () =>
-    this.convexAuthConfirmed() ? {} : skipToken,
+    this.canLoadUser() ? {} : skipToken,
   );
 
   readonly user = computed(() => {
@@ -307,15 +321,6 @@ export class AuthService implements ConvexAuthProvider {
   });
 
   private readonly convexAuthReady$ = toObservable(this.convexAuthReady);
-
-  /** Resolved on first read for the same reason as `convexAuthReady`. */
-  private convexAuthConfirmedRef: Signal<boolean> | null = null;
-  private readonly convexAuthConfirmed = computed(() => {
-    this.convexAuthConfirmedRef ??= untracked(() =>
-      this.injector.get(CONVEX_AUTH_CONFIRMED),
-    );
-    return this.convexAuthConfirmedRef();
-  });
 
   private readonly scannerStaffQuery = injectScopedQuery(
     api.communities.scanners.hasAnyAssignment,
@@ -1620,18 +1625,6 @@ export class AuthService implements ConvexAuthProvider {
       }
       throw err;
     }
-  }
-
-  /**
-   * Legacy method for manual user refresh.
-   * With Convex subscriptions, user data auto-refreshes, so this is a no-op.
-   *
-   * @returns null (kept for API compatibility)
-   * @deprecated User data refreshes automatically via Convex subscriptions
-   */
-  refreshUser(): Promise<null> {
-    // Convex queries auto-refresh via subscriptions
-    return Promise.resolve(null);
   }
 
   /**

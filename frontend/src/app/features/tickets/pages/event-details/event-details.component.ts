@@ -8,7 +8,6 @@ import {
   afterNextRender,
   input,
   untracked,
-  resource,
   ChangeDetectionStrategy,
   type AfterRenderRef,
 } from '@angular/core';
@@ -16,16 +15,18 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {NgOptimizedImage} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectQueries, skipToken} from 'convex-angular';
+import {
+  injectMutation,
+  injectQueries,
+  injectQuery,
+  skipToken,
+} from 'convex-angular';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {
   type LatestPaidOrder,
   PaymentService,
 } from '@/features/tickets/services/payment.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {type Application} from '@/features/vetting/models/application.model';
-import {CommunitiesService} from '@/core/services/communities.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {
   extractExistingPaidOrder,
@@ -43,7 +44,6 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {CheckoutSidebarComponent} from '../../components/checkout-sidebar/checkout-sidebar.component';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
-import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {api} from '@convex/_generated/api';
@@ -96,11 +96,8 @@ export class EventDetailsComponent {
   router = inject(Router);
   auth = inject(AuthService);
   paymentService = inject(PaymentService);
-  appsService = inject(ApplicationsService);
-  communitiesService = inject(CommunitiesService);
   stripeConfig = inject<StripeConfig>(STRIPE_CONFIG);
   dialogService = inject(BraDialogService);
-  resaleService = inject(ResaleService);
   private readonly darkMode = inject(BraDarkMode);
   private readonly sidebarFocus = inject(EventDetailsSidebarFocusService);
   readonly checkoutStore = inject(CheckoutStore);
@@ -127,6 +124,8 @@ export class EventDetailsComponent {
         null),
   );
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   private readonly queries = injectQueries(() => {
     const guestSessionToken = this.availabilityGuestToken();
     return {
@@ -145,76 +144,24 @@ export class EventDetailsComponent {
     };
   });
 
-  private readonly organizerResource = resource({
-    params: () => {
+  private readonly organizerQuery = injectQuery(
+    api.communities.public.get,
+    () => {
       if (this.event()?.organizer !== undefined) {
-        return undefined;
+        return skipToken;
       }
 
       const user = this.auth.user();
       const organizerId = this.event()?.organizerId;
-      return user && organizerId ? {organizerId} : undefined;
-    },
-    loader: async ({params}): Promise<EventOrganizer | null> => {
-      if (!params?.organizerId) return null;
-      try {
-        const community = await this.communitiesService.get(params.organizerId);
-        if (!community) return null;
-        return {
-          _id: community._id,
-          name: community.name,
-          slug: community.slug,
-          logoUrl: community.logoUrl,
-          email: community.email,
-          contactInfo: community.contactInfo,
-          codeOfConduct: community.codeOfConduct,
-        };
-      } catch (e) {
-        logger.error('Error loading organizer', e);
-        return null;
-      }
-    },
-  });
-
-  private readonly appStatusRequestParams = computed(
-    () => {
-      const evt = this.event();
-      const user = this.auth.user();
-      const organizerId = evt?.organizerId;
-
-      if (!evt || !user?._id || !organizerId) {
-        return null;
-      }
-
-      return {userId: user._id, organizerId};
+      return user && organizerId && this.convexAuthSettled()
+        ? {id: organizerId}
+        : skipToken;
     },
     {
-      equal: (prev, curr) =>
-        prev?.userId === curr?.userId &&
-        prev?.organizerId === curr?.organizerId,
+      onError: (e) => logger.error('Error loading organizer', e),
     },
   );
 
-  readonly appStatusResource = resource<
-    Application | null,
-    {userId: string; organizerId: Id<'organizers'>} | null
-  >({
-    params: () => this.appStatusRequestParams(),
-    loader: async ({params}): Promise<Application | null> => {
-      if (!params) {
-        return null;
-      }
-
-      try {
-        return await this.appsService.getMyApplicationForOrganizer(
-          params.organizerId,
-        );
-      } catch (error: unknown) {
-        logger.error('Error loading application status', error);
-        throw error;
-      }
-    },
-  });
   private readonly trustScope = computed(() => this.auth.user()?._id ?? null);
   private readonly trustQuery = injectScopedQuery(
     api.communities.trust_links.checkUserTrust,
@@ -247,26 +194,31 @@ export class EventDetailsComponent {
     () => this.queries.results().event ?? null,
   );
   readonly hasLoadError = computed(
-    () =>
-      !!this.queries.errors().event ||
-      !!this.queries.errors().availability ||
-      !!this.organizerResource.error() ||
-      !!this.appStatusResource.error(),
+    () => !!this.queries.errors().event || !!this.queries.errors().availability,
   );
   readonly eventNotFound = computed(
     () => !this.loading() && !this.hasLoadError() && !this.event(),
   );
-  readonly organizer = computed(() => {
+  readonly organizer = computed<EventOrganizer | null>(() => {
     const eventOrganizer = this.event()?.organizer;
     if (eventOrganizer !== undefined) {
       return eventOrganizer ?? null;
     }
 
-    return safeResourceValue(this.organizerResource) ?? null;
+    // injectQuery keeps the previous result while new args load, so ignore an
+    // organizer that belongs to the event shown before this one.
+    const community = this.organizerQuery.data();
+    if (!community || community._id !== this.event()?.organizerId) return null;
+    return {
+      _id: community._id,
+      name: community.name,
+      slug: community.slug,
+      logoUrl: community.logoUrl,
+      email: community.email,
+      contactInfo: community.contactInfo,
+      codeOfConduct: community.codeOfConduct,
+    };
   });
-  readonly applicationStatus = computed(
-    () => safeResourceValue(this.appStatusResource)?.status ?? null,
-  );
   readonly loading = computed(() => {
     // Availability resubscribes when the guest session changes. Keep showing
     // the last result meanwhile instead of the page skeleton; a new event
@@ -281,8 +233,7 @@ export class EventDetailsComponent {
     }
 
     return (
-      this.event()?.organizer === undefined &&
-      this.organizerResource.isLoading()
+      this.event()?.organizer === undefined && this.organizerQuery.isLoading()
     );
   });
 
@@ -350,16 +301,61 @@ export class EventDetailsComponent {
     () => this.availability()?.latestPaidOrder ?? null,
   );
   readonly latestPaidOrder = this.checkoutStore.latestPaidOrder;
-  private readonly _optimisticSubscriptionOverride = signal<boolean | null>(
-    null,
+  private readonly subscribeResaleMutation = injectMutation(
+    api.resale.listings.subscribeToResaleNotifications,
+    {
+      optimisticUpdate: (localStore, args) => {
+        // The server rejects guests, so don't tell them they subscribed.
+        if (!this.auth.isAuthenticated()) return;
+        for (const queryResult of localStore.getAllQueries(
+          api.events.public.getAvailability,
+        )) {
+          if (
+            queryResult.args.eventId === args.eventId &&
+            queryResult.value != null
+          ) {
+            localStore.setQuery(
+              api.events.public.getAvailability,
+              queryResult.args,
+              {
+                ...queryResult.value,
+                isSubscribedToResaleNotifications: true,
+              },
+            );
+          }
+        }
+      },
+    },
   );
-  readonly isSubscribedToResale = computed(() => {
-    const override = this._optimisticSubscriptionOverride();
-    if (override !== null) return override;
-    return this.availability()?.isSubscribedToResaleNotifications ?? false;
-  });
-  readonly isSubscribing = signal(false);
-  readonly isUnsubscribing = signal(false);
+  private readonly unsubscribeResaleMutation = injectMutation(
+    api.resale.listings.unsubscribeFromResaleNotifications,
+    {
+      optimisticUpdate: (localStore, args) => {
+        for (const queryResult of localStore.getAllQueries(
+          api.events.public.getAvailability,
+        )) {
+          if (
+            queryResult.args.eventId === args.eventId &&
+            queryResult.value != null
+          ) {
+            localStore.setQuery(
+              api.events.public.getAvailability,
+              queryResult.args,
+              {
+                ...queryResult.value,
+                isSubscribedToResaleNotifications: false,
+              },
+            );
+          }
+        }
+      },
+    },
+  );
+  readonly isSubscribedToResale = computed(
+    () => this.availability()?.isSubscribedToResaleNotifications ?? false,
+  );
+  readonly isSubscribing = this.subscribeResaleMutation.isLoading;
+  readonly isUnsubscribing = this.unsubscribeResaleMutation.isLoading;
 
   readonly canSeeResale = computed(() => {
     const evt = this.event();
@@ -487,7 +483,6 @@ export class EventDetailsComponent {
         const previousEventId = this.initializedEventId();
         if (previousEventId !== null && previousEventId !== evt._id) {
           this.isPaymentSidebarOpen.set(false);
-          this._optimisticSubscriptionOverride.set(null);
           this.resetPaymentForm();
         }
         this.initializedEventId.set(evt._id);
@@ -874,18 +869,14 @@ export class EventDetailsComponent {
     const eventId = this.event()?._id;
     if (!eventId || this.isSubscribing() || this.isSubscribedToResale()) return;
 
-    this.isSubscribing.set(true);
     try {
-      await this.resaleService.subscribeToResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(true);
+      await this.subscribeResaleMutation.mutate({eventId});
       toast.success(
         "You'll be notified when a resale ticket becomes available",
       );
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to subscribe to resale notifications', err);
-    } finally {
-      this.isSubscribing.set(false);
     }
   }
 
@@ -894,16 +885,12 @@ export class EventDetailsComponent {
     if (!eventId || this.isUnsubscribing() || !this.isSubscribedToResale())
       return;
 
-    this.isUnsubscribing.set(true);
     try {
-      await this.resaleService.unsubscribeFromResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(false);
+      await this.unsubscribeResaleMutation.mutate({eventId});
       toast.success('You will no longer receive resale notifications');
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to unsubscribe from resale notifications', err);
-    } finally {
-      this.isUnsubscribing.set(false);
     }
   }
 }
