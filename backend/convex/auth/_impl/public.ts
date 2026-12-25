@@ -7,7 +7,7 @@ import {
   getSocialSignupCompletionRequired,
 } from '../../lib/better_auth';
 import {adapterFindOne} from '../../lib/better_auth_adapter';
-import {hasConfiguredCriticalEmailCredentials} from '../../lib/email_delivery_mode';
+import {hasConfiguredEmailDeliveryCredentials} from '../../lib/email_delivery_mode';
 import {isTestEnvironment} from '../../lib/environment';
 import type {AdminAuditAction} from '../../lib/admin_audit_actions';
 import {
@@ -545,7 +545,7 @@ export async function requestEmailChangeHandler(
   // rejecting auth.api.changeEmail. Fail closed before patching pendingEmail
   // when critical email delivery is unconfigured so pendingEmail never gets
   // stuck with a false verification_queued audit entry.
-  if (!isTestEnvironment() && !hasConfiguredCriticalEmailCredentials()) {
+  if (!isTestEnvironment() && !hasConfiguredEmailDeliveryCredentials()) {
     return await fail('Email change is currently unavailable');
   }
 

@@ -360,11 +360,6 @@ jobs:
       # workers on a four-vCPU runner caused backend timeouts, 503s, and
       # session-initialization retries under load.
       PW_WORKERS: '2'
-      SMTP_HOST: ${{ secrets.SMTP_HOST }}
-      SMTP_PORT: ${{ secrets.SMTP_PORT }}
-      SMTP_USER: ${{ secrets.SMTP_USER }}
-      SMTP_PASS: ${{ secrets.SMTP_PASS }}
-      SMTP_FROM: ${{ secrets.SMTP_FROM }}
 
     steps:
       - name: Checkout code
