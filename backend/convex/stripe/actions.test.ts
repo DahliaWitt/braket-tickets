@@ -1,12 +1,18 @@
 import {convexTest} from '../setup.testing';
 import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import {getFunctionName} from 'convex/server';
-import type {Value} from 'convex/values';
+import {ConvexError, type Value} from 'convex/values';
 import {mock} from 'vitest-mock-extended';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import type {ActionCtx} from '../_generated/server';
+import {logger} from '../lib/logger';
 import {startTicketOrderCheckoutSessionImpl} from './_impl/actions';
+import {
+  SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE,
+} from './_impl/sandbox_checkout_fixtures';
 import {
   ORDER_HOLD_EXPIRATION_MS,
   STRIPE_CHECKOUT_EXPIRY_BUFFER_MS,
@@ -236,44 +242,62 @@ describe('verifyAndProcessWebhook', () => {
     ).rejects.toThrow('Webhook signature verification failed');
   });
 
-  it('releases an order only when the expiry webhook matches its bound checkout session', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Checkout Buyer',
-      'expiry-webhook@example.com',
-    );
-    const {eventId} = await createEventForCheckout(t);
-    const {orderId} = await t
-      .withIdentity({subject: userId})
-      .mutation(api.orders.core.open, {
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
+  it.each(['open', 'released'] as const)(
+    'closes only the matching checkout session when the order is %s',
+    async (initialState) => {
+      const t = convexTest();
+      const userId = await createUser(
+        t,
+        'Checkout Buyer',
+        'expiry-webhook@example.com',
+      );
+      const {eventId} = await createEventForCheckout(t);
+      const {orderId} = await t
+        .withIdentity({subject: userId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_bound',
       });
-    await t.mutation(internal.orders.core.bindCheckoutSession, {
-      orderId,
-      stripeCheckoutSessionId: 'cs_bound',
-    });
 
-    for (const [sessionId, expectedState] of [
-      ['cs_unbound', 'open'],
-      ['cs_bound', 'released'],
-    ]) {
-      webhooksConstructEventMock.mockReturnValueOnce({
-        id: `evt_expired_${sessionId}`,
-        type: 'checkout.session.expired',
-        data: {object: {id: sessionId, metadata: {orderId}}},
-      });
-      await t.action(internal.stripe.actions.verifyAndProcessWebhook, {
-        payload: '{}',
-        signature: 'test-signature',
-      });
-      const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
-      expect(order?.state).toBe(expectedState);
-    }
-  });
+      if (initialState === 'released') {
+        await t.mutation(internal.orders.core.expire, {orderId, force: true});
+      }
+      for (const [sessionId, expectedState, sessionState] of [
+        ['cs_unbound', initialState, 'active'],
+        ['cs_bound', 'released', 'closed'],
+      ]) {
+        webhooksConstructEventMock.mockReturnValueOnce({
+          id: `evt_expired_${sessionId}`,
+          type: 'checkout.session.expired',
+          data: {
+            object: {
+              ...SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+              id: sessionId,
+              metadata: {orderId},
+            },
+          },
+        });
+        await t.action(internal.stripe.actions.verifyAndProcessWebhook, {
+          payload: '{}',
+          signature: 'test-signature',
+        });
+        const order = await t.run((ctx) =>
+          ctx.db.get('ticket_orders', orderId),
+        );
+        expect(order).toMatchObject({
+          state: expectedState,
+          stripeCheckoutSessionId: 'cs_bound',
+          stripeCheckoutSessionState: sessionState,
+        });
+      }
+    },
+  );
 });
 
 // =============================================================================
@@ -580,6 +604,70 @@ describe('syncTicketOrderCheckoutSession — webhook-first completion', () => {
       expect(financialEvent?.connectedAccountNetCents).toBeUndefined();
     });
   });
+
+  it('still returns completed and logs an error when post-completion BalanceTransaction enrichment throws unexpectedly', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Enrichment Error Buyer',
+      'enrichment-error@example.com',
+    );
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+
+    const order = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId: order.orderId,
+      stripeCheckoutSessionId: 'cs_enrichment_error',
+    });
+
+    process.env['IS_TEST'] = 'false';
+    process.env['STRIPE_SECRET_KEY'] = 'sk_test_fake';
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_enrichment_error',
+      client_reference_id: order.orderId,
+      metadata: {orderId: order.orderId},
+      payment_status: 'paid',
+      status: 'complete',
+      payment_intent: {
+        id: 'pi_enrichment_error',
+        latest_charge: 'ch_enrichment_error',
+      },
+    });
+    chargesRetrieveMock.mockClear();
+    chargesRetrieveMock.mockRejectedValueOnce(
+      new Error('Stripe 503 upstream failure'),
+    );
+
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      const status = await asUser.action(api.orders.core.syncCheckoutSession, {
+        checkoutSessionId: 'cs_enrichment_error',
+      });
+
+      expect(status.state).toBe('completed');
+      expect(status.orderId).toBe(order.orderId);
+      expect(chargesRetrieveMock).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalled();
+
+      await t.run(async (ctx) => {
+        const refreshed = await ctx.db.get('ticket_orders', order.orderId);
+        expect(refreshed?.state).toBe('completed');
+        const tickets = await ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', order.orderId))
+          .collect();
+        expect(tickets).toHaveLength(1);
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('Stripe checkout creation and recovery', () => {
@@ -620,6 +708,54 @@ describe('Stripe checkout creation and recovery', () => {
       delete process.env['IS_TEST'];
     } else {
       process.env['IS_TEST'] = originalIsTest;
+    }
+  });
+
+  it('retries a timed-out create with the same Stripe request and reuses the session across theme changes', async () => {
+    const t = convexTest();
+    const sessionToken = 'checkout-timeout';
+    const {orderId} = await openGuestOrderForCheckout(t, sessionToken);
+    const session = {
+      ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+      metadata: {...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.metadata, orderId},
+    };
+    checkoutSessionsCreateMock.mockRejectedValue(
+      new Error('Request timed out'),
+    );
+    const start = (checkoutTheme: 'light' | 'dark') =>
+      t.action(api.orders.core.startCheckout, {
+        orderId,
+        sessionToken,
+        checkoutTheme,
+      });
+
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await expect(start('light')).rejects.toThrow();
+      const firstRequest = structuredClone(
+        checkoutSessionsCreateMock.mock.calls[0],
+      );
+      expect(firstRequest?.[1]?.idempotencyKey).toMatch(/\S/);
+
+      checkoutSessionsCreateMock.mockResolvedValue(session);
+      clock.mockReturnValue(now + 60_000);
+      const retry = await start('dark');
+      for (const request of checkoutSessionsCreateMock.mock.calls.slice(1)) {
+        expect(request).toStrictEqual(firstRequest);
+      }
+      expect(retry).toMatchObject({
+        stripeCheckoutSessionId: session.id,
+        clientSecret: session.client_secret,
+      });
+
+      checkoutSessionsCreateMock.mockClear();
+      checkoutSessionsRetrieveMock.mockResolvedValueOnce(session);
+      expect(await start('dark')).toEqual(retry);
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+      expect(checkoutSessionsExpireMock).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
     }
   });
 
@@ -780,7 +916,7 @@ describe('Stripe checkout creation and recovery', () => {
     });
   });
 
-  it('preserves the replacement binding when a stale checkout restart finishes last', async () => {
+  it('marks an expired bound session closed and releases the order instead of creating a second session', async () => {
     const t = convexTest();
     const userId = await createUser(
       t,
@@ -800,19 +936,159 @@ describe('Stripe checkout creation and recovery', () => {
       orderId,
       stripeCheckoutSessionId: expiredSession.id,
     });
-    checkoutSessionsRetrieveMock
-      .mockImplementationOnce(async () => {
-        await asUser.action(api.orders.core.startCheckout, {orderId});
-        return expiredSession;
-      })
-      .mockResolvedValueOnce(expiredSession);
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce(expiredSession);
 
     await expect(
       asUser.action(api.orders.core.startCheckout, {orderId}),
-    ).rejects.toThrow('Checkout changed while opening');
-    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+    ).rejects.toThrow('This reservation has expired');
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
     const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
-    expect(order?.stripeCheckoutSessionId).toBe('cs_test_checkout_123');
+    expect(order?.state).toBe('released');
+    expect(order?.releaseReason).toBe('expired');
+    expect(order?.stripeCheckoutSessionId).toBe(expiredSession.id);
+    expect(order?.stripeCheckoutSessionState).toBe('closed');
+  });
+
+  it('expires the losing session and converges on the winner when a concurrent caller binds first', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Bind Race Buyer',
+      'bind-race@example.com',
+    );
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+    const {orderId} = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    const winner = {
+      ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+      id: 'cs_bind_winner',
+      client_secret: 'cs_bind_winner_secret',
+    };
+    const loser = {
+      ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+      id: 'cs_bind_loser',
+      client_secret: 'cs_bind_loser_secret',
+    };
+
+    checkoutSessionsCreateMock.mockImplementationOnce(async () => {
+      // Simulate a concurrent caller winning bindCheckoutSession while this
+      // request was creating its session on Stripe.
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: winner.id,
+      });
+      return loser;
+    });
+    checkoutSessionsExpireMock.mockResolvedValueOnce({
+      ...SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+      id: loser.id,
+    });
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce(winner);
+
+    const result = await asUser.action(api.orders.core.startCheckout, {
+      orderId,
+    });
+
+    expect(result).toMatchObject({
+      orderId,
+      stripeCheckoutSessionId: winner.id,
+      clientSecret: winner.client_secret,
+    });
+    expect(checkoutSessionsExpireMock).toHaveBeenCalledWith(
+      loser.id,
+      {},
+      undefined,
+    );
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.stripeCheckoutSessionId).toBe(winner.id);
+    expect(order?.stripeCheckoutSessionState).toBe('active');
+  });
+
+  it('refreshes a stale frozen expires_at after Stripe rejects it with 400 while preserving the frozen theme', async () => {
+    const t = convexTest();
+    const sessionToken = 'stale-expiry-recovery';
+    const {orderId} = await openGuestOrderForCheckout(t, sessionToken);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+
+    try {
+      // Initial create fails before reaching Stripe; frozen expiresAtMs is now + 31.5m.
+      checkoutSessionsCreateMock.mockRejectedValue(
+        new Error('Connection reset'),
+      );
+      await expect(
+        t.action(api.orders.core.startCheckout, {
+          orderId,
+          sessionToken,
+          checkoutTheme: 'light',
+        }),
+      ).rejects.toThrow('Connection reset');
+      const originalRequest = structuredClone(
+        checkoutSessionsCreateMock.mock.calls[0],
+      );
+      checkoutSessionsCreateMock.mockClear();
+
+      // Advance past the 90s buffer so the frozen expires_at is < 30m ahead.
+      // First call still sends the original frozen request + idempotency key;
+      // Stripe returns 400 expires_at invalid, triggering one refresh.
+      clock.mockReturnValue(now + STRIPE_CHECKOUT_EXPIRY_BUFFER_MS + 60_000);
+      const staleError = Object.assign(
+        new Error(SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE.message),
+        SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE,
+      );
+      const created = {
+        ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+        id: 'cs_refreshed_expiry',
+        client_secret: 'cs_refreshed_expiry_secret',
+      };
+      checkoutSessionsCreateMock
+        .mockRejectedValueOnce(staleError)
+        .mockResolvedValueOnce(created);
+
+      const result = await t.action(api.orders.core.startCheckout, {
+        orderId,
+        sessionToken,
+        checkoutTheme: 'dark',
+      });
+
+      expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(2);
+      // First attempt preserves the exact original frozen request + idempotency key.
+      expect(checkoutSessionsCreateMock.mock.calls[0]).toStrictEqual(
+        originalRequest,
+      );
+      // Second attempt bumps expires_at and keeps the frozen 'light' theme.
+      const [secondParams, secondOpts] =
+        checkoutSessionsCreateMock.mock.calls[1]!;
+      expect(secondParams.expires_at).toBeGreaterThan(
+        originalRequest![0].expires_at,
+      );
+      expect(secondParams.metadata.checkoutBrandingVersion).toBe(
+        originalRequest![0].metadata.checkoutBrandingVersion,
+      );
+      expect(secondOpts.idempotencyKey).not.toBe(
+        originalRequest![1].idempotencyKey,
+      );
+      expect(result).toMatchObject({
+        orderId,
+        stripeCheckoutSessionId: created.id,
+        clientSecret: created.client_secret,
+      });
+
+      const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+      expect(order?.stripeCheckoutSessionId).toBe(created.id);
+      expect(order?.stripeCheckoutSessionState).toBe('active');
+      expect(order?.stripeCheckoutSessionRequest?.checkoutTheme).toBe('light');
+      expect(order?.expiresAt).toBe(
+        order?.stripeCheckoutSessionRequest?.expiresAtMs,
+      );
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('itemizes checkout line item quantity while preserving the canonical order total', async () => {
@@ -955,6 +1231,83 @@ describe('Stripe checkout creation and recovery', () => {
       const organizer = await ctx.db.get(organizerId);
       expect(organizer?.stripeChargesEnabled).toBe(false);
       expect(organizer?.stripeOnboardingStatus).toBe('in_progress');
+    });
+  });
+
+  it('throws ORDER_PAYMENT_CONFIRMING without mutating the order when its bound Stripe session is already complete', async () => {
+    const t = convexTest();
+    const userId = await createUser(
+      t,
+      'Already Complete Buyer',
+      'already-complete-buyer@example.com',
+    );
+    const {eventId} = await createEventForCheckout(t);
+    const asUser = t.withIdentity({subject: userId});
+
+    const {orderId} = await asUser.mutation(api.orders.core.open, {
+      eventId,
+      quantity: 1,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_already_complete',
+    });
+
+    checkoutSessionsCreateMock.mockClear();
+    checkoutSessionsExpireMock.mockClear();
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce({
+      id: 'cs_already_complete',
+      status: 'complete',
+      payment_status: 'paid',
+      client_secret: null,
+      payment_intent: 'pi_already_complete',
+    });
+
+    let thrown: unknown;
+    try {
+      await asUser.action(api.orders.core.startCheckout, {orderId});
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(ConvexError);
+    if (!(thrown instanceof ConvexError)) {
+      throw new Error('Expected ConvexError');
+    }
+    expect(thrown.data).toMatchObject({
+      code: 'ORDER_PAYMENT_CONFIRMING',
+      orderId,
+      stripeCheckoutSessionId: 'cs_already_complete',
+    });
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    expect(checkoutSessionsExpireMock).not.toHaveBeenCalled();
+
+    await t.run(async (ctx) => {
+      const order = await ctx.db.get('ticket_orders', orderId);
+      expect(order?.state).toBe('open');
+      expect(order?.stripeCheckoutSessionId).toBe('cs_already_complete');
+
+      const event = await ctx.db.get('events', eventId);
+      const inventory = await ctx.db.get(
+        'event_inventory',
+        event!.inventoryId!,
+      );
+      expect(inventory?.heldCount).toBe(1);
+      expect(inventory?.soldCount).toBe(0);
+
+      const tickets = await ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect();
+      expect(tickets).toHaveLength(0);
+
+      const financialEvents = await ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect();
+      expect(financialEvents).toHaveLength(0);
     });
   });
 });

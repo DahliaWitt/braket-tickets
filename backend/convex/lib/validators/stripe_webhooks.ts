@@ -53,6 +53,11 @@ export const webhookFailureReasonValueValidator = v.union(
    * Terminal because retrying will never produce the order.
    */
   v.literal('order_not_found'),
+  /**
+   * Event referenced an order already bound to a different Stripe Checkout
+   * Session. Terminal because retrying will not change the bound session.
+   */
+  v.literal('session_mismatch'),
 );
 
 export const webhookFailureReasonValidator = v.optional(

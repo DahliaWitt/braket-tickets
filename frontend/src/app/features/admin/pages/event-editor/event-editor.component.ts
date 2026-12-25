@@ -325,8 +325,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
   });
 
   /**
-   * Ticket tiers, kept outside the Signal Form because `form()` cannot follow
-   * removals from an array (see TicketTierDraft).
+   * Ticket tiers, held as a signal separate from `eventForm` because the tier
+   * list validates through the shared backend validator (`listTicketTierErrors`)
+   * and tracks dirty state via normalized equality (see TicketTierDraft).
    */
   readonly ticketTiers = linkedSignal<
     EventEditorSourceState,

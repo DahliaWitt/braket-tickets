@@ -100,6 +100,24 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   private _privacyLink = this.locatorForOptional(
     '[data-testid="checkout-privacy-link"]',
   );
+  private _priorPurchase = this.locatorForOptional(
+    '[data-testid="checkout-prior-purchase"]',
+  );
+  private _priorPurchaseLink = this.locatorForOptional(
+    '[data-testid="checkout-prior-purchase-link"]',
+  );
+  private _checking = this.locatorForOptional(
+    '[data-testid="checkout-checking"]',
+  );
+  private _unconfirmed = this.locatorForOptional(
+    '[data-testid="checkout-unconfirmed"]',
+  );
+  private _unconfirmedMessage = this.locatorForOptional(
+    '[data-testid="checkout-unconfirmed-message"]',
+  );
+  private _checkStatus = this.locatorForOptional(
+    '[data-testid="checkout-check-status"]',
+  );
   private _viewTickets = this.locatorForOptional(
     '[data-testid="checkout-view-tickets"]',
   );
@@ -570,6 +588,44 @@ export class CheckoutSidebarHarness extends ComponentHarness {
   async clickRetry(): Promise<void> {
     const btn = await this._retry();
     if (!btn) throw new Error('Retry button not found');
+    await btn.click();
+  }
+
+  async getPriorPurchaseText(): Promise<string | null> {
+    const el = await this._priorPurchase();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async hasPriorPurchaseTicketsLink(): Promise<boolean> {
+    return (await this._priorPurchaseLink()) !== null;
+  }
+
+  async isCheckingVisible(): Promise<boolean> {
+    return (await this._checking()) !== null;
+  }
+
+  async hasCheckingAriaLabel(label: string): Promise<boolean> {
+    const el = await this._checking();
+    if (!el) return false;
+    if ((await el.getAttribute('aria-label')) === label) return true;
+    const nested = await this.locatorForOptional(
+      `[data-testid="checkout-checking"] [aria-label="${label}"]`,
+    )();
+    return nested !== null;
+  }
+
+  async isUnconfirmedVisible(): Promise<boolean> {
+    return (await this._unconfirmed()) !== null;
+  }
+
+  async getUnconfirmedMessage(): Promise<string | null> {
+    const el = await this._unconfirmedMessage();
+    return el ? (await el.text()).trim() : null;
+  }
+
+  async clickCheckPaymentStatus(): Promise<void> {
+    const btn = await this._checkStatus();
+    if (!btn) throw new Error('Check payment status button not found');
     await btn.click();
   }
 }

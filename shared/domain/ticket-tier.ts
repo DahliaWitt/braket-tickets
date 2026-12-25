@@ -55,20 +55,8 @@ export type TicketTierInput = Omit<EventTicketTier, 'id'> & {
   id?: TicketTierId;
 };
 
-/** Tier definition without identity, as stored in a preset. */
+/** Tier definition without identity, as used for default tier templates. */
 export type TicketTierTemplate = Omit<EventTicketTier, 'id'>;
-
-/**
- * A reusable set of tiers an organizer applies to an event. Applying a preset
- * copies its tiers into the event; the event keeps no link back to the preset.
- * The shape is plain data so presets can later be stored per community.
- */
-export interface TicketTierPreset {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string;
-  readonly tiers: ReadonlyArray<Readonly<TicketTierTemplate>>;
-}
 
 export const MAX_TICKET_TIERS_PER_EVENT = 10;
 export const MAX_TICKET_TIER_NAME_LENGTH = 40;
@@ -114,8 +102,8 @@ export const LEGACY_TICKET_TIER_NAMES = {
 
 /**
  * Checkout copy the three hardcoded tiers showed before organizers could
- * define their own. The classic preset and events not yet backfilled reuse it
- * verbatim, so buyers see the same text as before.
+ * define their own. Events not yet backfilled reuse it verbatim, so buyers
+ * see the same text as before.
  */
 export const REGULAR_TIER_DESCRIPTION = 'Standard admission';
 export const SUPPORTER_TIER_DESCRIPTION = 'Help us make events sustainable';
@@ -130,35 +118,6 @@ function freezeTierTemplate<T extends TicketTierTemplate>(
   Object.freeze(tier.pricing);
   return Object.freeze(tier);
 }
-
-/** The regular + supporter + community set every event used to have. */
-export const CLASSIC_TICKET_TIER_PRESET: TicketTierPreset = Object.freeze({
-  id: 'classic',
-  name: 'Regular + Supporter + Community',
-  description:
-    'A standard price, a pay-more supporter tier, and a sliding-scale community tier.',
-  tiers: Object.freeze([
-    freezeTierTemplate({
-      name: LEGACY_TICKET_TIER_NAMES.regular,
-      description: REGULAR_TIER_DESCRIPTION,
-      pricing: {kind: 'fixed', priceCents: 2000},
-    }),
-    freezeTierTemplate({
-      name: LEGACY_TICKET_TIER_NAMES.supporter,
-      description: SUPPORTER_TIER_DESCRIPTION,
-      details: SUPPORTER_TIER_DETAILS,
-      pricing: {kind: 'range', minCents: 2500},
-    }),
-    freezeTierTemplate({
-      name: LEGACY_TICKET_TIER_NAMES.community,
-      description: COMMUNITY_TIER_DESCRIPTION,
-      pricing: {kind: 'range', minCents: 0, maxCents: 1000},
-    }),
-  ]),
-});
-
-export const TICKET_TIER_PRESETS: ReadonlyArray<TicketTierPreset> =
-  Object.freeze([CLASSIC_TICKET_TIER_PRESET]);
 
 /** Tier list a brand-new event starts with. */
 export const DEFAULT_TICKET_TIERS: ReadonlyArray<Readonly<TicketTierTemplate>> =

@@ -12,7 +12,7 @@ import {getAppErrorMessage} from '../../lib/errors';
  * `CREDENTIAL_ACCOUNT_NOT_FOUND`'s message, for example. Each mapper therefore
  * switches on the machine code FIRST and only falls back to substring matching
  * the (unstable) message for failure paths Better Auth surfaces without a code
- * (`APIError.fromStatus(status, {message})`) or for app-level delivery errors.
+ * (`APIError.fromStatus(status, {message})`).
  *
  * The verified codes below were read from the installed Better Auth 1.7.30
  * dist, not invented:

@@ -25,14 +25,11 @@
     }
   },
   "ignoreDependencies": [
-    "concurrently",
     "@angular-eslint/builder",
     "@compodoc/compodoc",
     "vite-bundle-analyzer",
     "@tailwindcss/typography",
     "agent",
-    "chokidar",
-    "gray-matter",
     "tree-kill"
   ],
   "ignoreBinaries": ["build", "serve", "size-limit", "playwright", "wrangler"]

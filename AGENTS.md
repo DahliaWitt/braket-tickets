@@ -13,12 +13,12 @@ Ticketing and community vetting platform.
 ## Do
 
 - Use `pnpm` only.
-- Verify Angular and Convex APIs against the installed versions before coding.
+- Before proposing or implementing Angular, Convex, or auth changes, verify APIs against the installed packages and local docs. Read `frontend/AGENTS.md` before proposing or changing frontend auth, query, or UI patterns, and cite the installed reference before recommending a design.
 - Use `backend/convex/lib/access.ts` for all authorization decisions (view, purchase, edit, manage, scan). Do not call `authz.can()` directly in feature code.
-- Before editing `backend/convex/`, read `backend/convex/AGENTS.md`: it holds this repo's Convex structure, authz, and gotchas.
-- Keep authz and ReBAC library-first. If `@djpanda/convex-authz` already supports the needed capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
+- Before proposing or changing backend patterns, or using a Convex skill, read `backend/convex/AGENTS.md`, `node_modules/convex/docs/what-to-use-when.md`, and the relevant installed component README or source under `backend/node_modules/@convex-dev/*` or `backend/node_modules/@djpanda/convex-authz/`. Repo instructions and `braket-*` skills take precedence over upstream guidance.
+- Keep backend and frontend code library-first. Check `node_modules/convex/docs/what-to-use-when.md`, installed `@convex-dev/*` components, `@djpanda/convex-authz`, `convex-angular`, and existing repo utilities before writing custom wrappers, tables, counters, or helpers. Name the concrete gap if custom code is still required. When `@djpanda/convex-authz` supports a capability, expose it through `backend/convex/lib/authz.ts` and `backend/convex/lib/access.ts` before adding feature-local logic.
 - Do not derive access in feature code by combining direct trust-edge enumeration with membership checks. Shared organizer access belongs in `backend/convex/lib/access.ts`.
-- When introducing a shared helper in `backend/convex/lib/` or `frontend/src/app/` (core/shared utilities), migrate every existing duplicated implementation to the helper in the same change. Grep for the pattern before writing the helper; a helper that ships alongside the duplicates it was meant to replace creates exactly the drift and divergence it was designed to prevent.
+- Extract a shared helper in `backend/convex/lib/` or `frontend/src/app/` only to enforce an invariant or prevent drift in business or security logic. Keep tests and straightforward local code DAMP. When you extract a shared helper, grep for the pattern and migrate every existing duplicate to it in the same change.
 - Keep TypeScript strict; use `unknown` plus narrowing instead of `any`.
 - Use `frontend/src/app/utils/logger.ts` for frontend logging so PII scrubbing stays centralized.
 - Update `docs/runbooks/` in the same change whenever behavior, deployment, config, cron jobs, env vars, external integrations, or operator commands change.

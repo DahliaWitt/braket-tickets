@@ -1,11 +1,3 @@
----
-title: Admin Operations
-category: Runbooks
-order: 1
-description: Incident response runbook — admin operations
-access: public
----
-
 # Admin Operations Incidents
 
 This runbook is for community admins, root admins, and engineers who support door operations. It assumes access to Convex Dashboard and the admin or community-admin UI. Use it when check-in, roster, or audit-log behavior looks wrong. It does not cover payment, auth, magic-link, or shared-vetting incidents. Use [Community Access Ops](./community-access-ops.md) for invite-link or trust-link issues.
@@ -83,18 +75,19 @@ The live summary in `events/analytics.getEventCheckInSummary` reads two denormal
 - `events.checkedInCount`
 - `events.lastCheckInAt`
 
-`events/check_in.checkIn` and `events/check_in.revertCheckIn` maintain those fields.
+`events/check_in.checkIn`, `events/check_in.revertCheckIn`, and `orders/core.applyExternalRefund` maintain those fields.
 
 The current behavior is:
 
 - check-in increments `checkedInCount`
 - check-in updates `lastCheckInAt`
 - revert decrements `checkedInCount`
-- revert does not roll back `lastCheckInAt`
+- force-refunding a `used` ticket decrements `checkedInCount`
+- revert and refund do not roll back `lastCheckInAt`
 
-`lastCheckInAt` is a most-recent-activity marker, not a fully derived aggregate. If someone expects `lastCheckInAt` to move backward after a revert, that expectation is wrong.
+`lastCheckInAt` records the latest scan even if someone later reverses it. The recent check-ins list skips refunded tickets before applying its display limit.
 
-The repo does not include a dedicated checked-in counter rebuild task. If `events.checkedInCount` drifts from the number of used tickets, treat that state as a backend repair task.
+If `events.checkedInCount` drifts from the number of `used` tickets, re-run the checked-in counter backfill (`migrations:backfillEventCheckedInCount` with `{"reset":true}`; see [Convex Backend](./convex-backend.md#run-the-backfill-with-the-right-export-path)).
 
 ## Fix a roster mismatch
 
@@ -122,6 +115,8 @@ CSV export has stricter access than live roster viewing:
 - exports are rate-limited to 10 per user per event per hour
 
 ## Check missing audit logs
+
+Opening Event Management no longer writes `event.management.view`. The summary, buyer and resale queries check management access on every read. Historical view entries remain visible. The audit log still records exports and audited mutations, but it cannot tell you who viewed buyer or seller details after this change.
 
 The current audit entrypoints are:
 
@@ -189,22 +184,26 @@ If an export succeeds but the file contents look wrong, inspect the export actio
 
 ## Handle oversized management data
 
-The admin event management page loads three per-surface Convex actions, each delegating to `backend/convex/events/_impl/management.ts`. Every action writes an `event.management.view` audit log before returning data:
+The admin event management page subscribes live to reactive Convex queries for every surface so all stats stay synchronized to the same Convex database snapshot:
 
-- `events/management.getManagementSummary` (action) — summary, revenue, tier counts, sales-by-day, check-in stats
-- `events/management.getManagementPurchases` (action) — completed orders with financial + ticket summaries
-- `events/management.getManagementResale` (action) — resale listings, resale metrics, notification subscribers
+- `events/management.getManagementSummary` (query) — summary, revenue, tier counts, pricing distribution, sales by day, check-in stats, imported counts
+- `events/management.getManagementPurchases` (query) — completed orders with financial + ticket summaries
+- `events/management.getManagementResale` (query) — resale listings, resale metrics, notification subscribers
+- `events/guests.listByEvent` (query) — guest list
+- `events/imported_tickets.listByEvent` (query) — imported external ticket holders
 
-Guests are served separately by `guests.listByEvent` (reactive query).
+Sales per day groups active tickets by the original order date in the event's time zone. Cancelling or refunding a ticket reduces that day's count and the quantity under Revenue by ticket type. Purchases and Buyers still include the completed order.
 
-A signed-in user without manage access on the event gets `FORBIDDEN` from each action. The access check runs before the audit write (`runGatedManagementAction` in `backend/convex/events/_impl/management_handlers.ts`), so a refused call writes no audit log. The page calls each action once, without retrying (`isNonRetryableReadError` in `frontend/src/app/utils/async-control.ts` reads the error code), and shows "you don't have access to manage this event". Expect one `FORBIDDEN` per surface per visit in Sentry, not five.
+The three management queries and the standalone pricing query require manage access. A signed-in user without that permission gets `FORBIDDEN`. The guest and imported-ticket lists use `requireEventForRoster`, so door staff can read the roster of a published event without management access.
+
+The summary calculates pricing from the same orders and tickets it uses for daily sales. The standalone pricing query allows 30,000 rows in total across financial events, completed orders and any tickets needed to reconcile free or refunded range-price sales. Fixed-price orders do not trigger ticket reconciliation.
 
 Each surface fails closed when its own dataset would otherwise be truncated and produce incorrect totals. The current hard caps are:
 
-- tickets: 10,000 rows (summary)
+- tickets: 10,000 rows per read for summary, purchases, and pricing reconciliation. Post-event analytics applies the same limit to active checked-in tickets.
 - guests: 5,000 rows (`guests.listByEvent`)
-- orders: 10,000 rows (purchases)
-- order financial events: 20,000 rows (summary + purchases)
+- orders: 10,000 rows (summary and purchases)
+- order financial events: 20,000 rows (summary, purchases and standalone pricing)
 - resale listings: 5,000 rows (resale)
 - resale notifications: 1,000 rows (resale)
 
@@ -213,7 +212,7 @@ When a cap is hit, the affected query throws `MANAGEMENT_DATA_TOO_LARGE` and inc
 If a management surface fails with that error:
 
 1. Confirm which table crossed the cap in Convex Dashboard — the error payload names the dataset.
-2. Other surfaces on the page continue to load independently, because the split queries isolate per-surface failures.
+2. Check the error for other datasets over their limits. The page hides the dashboard if any of its five management queries fails.
 3. Do not raise the in-code `.take()` limit as a quick fix.
 4. Treat the incident as a reporting follow-up for chunked loading or summary-backed large-event admin views.
 

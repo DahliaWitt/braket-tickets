@@ -1,11 +1,3 @@
----
-title: Email Delivery
-category: Runbooks
-order: 6
-description: Incident response runbook — email delivery
-access: public
----
-
 # Email Delivery Incidents
 
 This runbook is for engineers or admins who troubleshoot outbound email from Braket Tickets. It assumes access to Convex Dashboard and the Resend dashboard. Use it when transactional email, vetting digests, or delivery reputation looks wrong.

@@ -8,7 +8,7 @@
  * - searchEventAttendeesPage: name search, email search (admin vs door staff), empty query
  * - getRecentCheckIns: ordering, limit, max enforced, RLS
  * - exportEventRosterCsv: CSV rows, filename, audit log, auth, injection guard, rate limit, size cap
- * - tickets.by_event_checkedInAt index works under convex-test
+ * - tickets.by_event_status_checkedInAt index works under convex-test
  */
 
 import type {TicketTierId} from '@shared/domain/ticket-tier';
@@ -946,13 +946,18 @@ describe('getRecentCheckIns', () => {
     expect(result.length).toBe(20);
   });
 
-  it('honors custom limit up to 100', async () => {
+  it('skips refunded scans before applying the requested limit', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
     const eventId = await setupEvent(t, orgId);
     const adminId = await setupAdmin(t);
 
     const now = Date.now();
+    await insertTicket(t, eventId, {
+      name: 'Refunded',
+      status: 'refunded',
+      checkedInAt: now + 1000,
+    });
     for (let i = 0; i < 10; i++) {
       await insertTicket(t, eventId, {
         name: `UserL${i}`,
@@ -966,6 +971,7 @@ describe('getRecentCheckIns', () => {
       .query(api.events.analytics.getRecentCheckIns, {eventId, limit: 5});
 
     expect(result.length).toBe(5);
+    expect(result[0].attendeeName).toBe('UserL0');
   });
 
   it('caps limit at 100 even if larger value passed', async () => {

@@ -1,11 +1,3 @@
----
-title: Secret Rotation
-category: Runbooks
-order: 12
-description: Incident response runbook — secret rotation
-access: public
----
-
 # Secret Rotation
 
 This runbook is for engineers who rotate production or preview credentials. It assumes access to the provider dashboard, Doppler, and the GitHub environment secrets used by the deploy workflows. Use it for planned maintenance during a low-traffic window.

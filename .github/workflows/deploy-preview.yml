@@ -240,6 +240,9 @@ jobs:
           DEPLOY_ACTOR: ${{ github.actor }}
         run: pnpm convex deploy --message "dev deploy ${DEPLOY_REF_NAME} @ ${DEPLOY_SHA} by ${DEPLOY_ACTOR}"
 
+      - name: Run post-deploy migrations (Dev)
+        run: pnpm convex run migrations:runPostDeployMigrations
+
   deploy-frontend-preview:
     name: Deploy Frontend to Cloudflare (Preview)
     runs-on: self-hosted

@@ -1528,7 +1528,7 @@ export type DataModel = {
       claimedAt: number;
       completedAt?: number;
       failedAt?: number;
-      failureReason?: "stale_timeout" | "order_not_found";
+      failureReason?: "stale_timeout" | "order_not_found" | "session_mismatch";
       orderId?: Id<"ticket_orders">;
       status: "pending" | "completed" | "failed";
       stripeEventId: string;
@@ -1619,6 +1619,15 @@ export type DataModel = {
       state: "open" | "completed" | "released";
       stripeChargeId?: string;
       stripeCheckoutSessionId?: string;
+      stripeCheckoutSessionRequest?: {
+        buyerEmail?: string;
+        checkoutTheme: "light" | "dark";
+        eventName: string;
+        expiresAtMs: number;
+        ticketDescription: string;
+      };
+      stripeCheckoutSessionState?:
+        "creating" | "active" | "closed" | "settled" | "needs_review";
       stripePaymentIntentId?: string;
       tier: string;
       tierPricingKind?: "fixed" | "range";
@@ -1650,6 +1659,13 @@ export type DataModel = {
       | "state"
       | "stripeChargeId"
       | "stripeCheckoutSessionId"
+      | "stripeCheckoutSessionRequest"
+      | "stripeCheckoutSessionRequest.buyerEmail"
+      | "stripeCheckoutSessionRequest.checkoutTheme"
+      | "stripeCheckoutSessionRequest.eventName"
+      | "stripeCheckoutSessionRequest.expiresAtMs"
+      | "stripeCheckoutSessionRequest.ticketDescription"
+      | "stripeCheckoutSessionState"
       | "stripePaymentIntentId"
       | "tier"
       | "tierPricingKind"
@@ -1661,11 +1677,22 @@ export type DataModel = {
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
+      by_event_and_sessionState: [
+        "eventId",
+        "stripeCheckoutSessionState",
+        "_creationTime",
+      ];
       by_event_and_state: ["eventId", "state", "_creationTime"];
       by_guestEmail_event_state: [
         "guestEmailLower",
         "eventId",
         "state",
+        "_creationTime",
+      ];
+      by_owner_guest_event_sessionState: [
+        "guestSessionId",
+        "eventId",
+        "stripeCheckoutSessionState",
         "_creationTime",
       ];
       by_owner_guest_event_state: [
@@ -1679,6 +1706,12 @@ export type DataModel = {
         "idempotencyKey",
         "_creationTime",
       ];
+      by_owner_user_event_sessionState: [
+        "userId",
+        "eventId",
+        "stripeCheckoutSessionState",
+        "_creationTime",
+      ];
       by_owner_user_event_state: [
         "userId",
         "eventId",
@@ -1688,6 +1721,11 @@ export type DataModel = {
       by_owner_user_idempotencyKey: [
         "userId",
         "idempotencyKey",
+        "_creationTime",
+      ];
+      by_sessionState_and_expiresAt: [
+        "stripeCheckoutSessionState",
+        "expiresAt",
         "_creationTime",
       ];
       by_state_and_expiresAt: ["state", "expiresAt", "_creationTime"];
@@ -1783,8 +1821,13 @@ export type DataModel = {
       ];
       by_event_and_roster_sort: ["eventId", "rosterSortKey", "_creationTime"];
       by_event_and_tier: ["eventId", "tier", "_creationTime"];
-      by_event_checkedInAt: ["eventId", "checkedInAt", "_creationTime"];
       by_event_status: ["eventId", "status", "_creationTime"];
+      by_event_status_checkedInAt: [
+        "eventId",
+        "status",
+        "checkedInAt",
+        "_creationTime",
+      ];
       by_guestEmail_event: ["guestEmailLower", "eventId", "_creationTime"];
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_guestSession_event: ["guestSessionId", "eventId", "_creationTime"];

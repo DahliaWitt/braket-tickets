@@ -433,7 +433,6 @@ export class MarketingAnnouncementCardComponent {
 
   readonly eventId = input.required<string>();
   readonly organizerId = input<string | null>(null);
-  readonly reloadToken = input(0);
   readonly dataChanged = output<void>();
 
   readonly userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;

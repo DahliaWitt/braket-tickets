@@ -68,26 +68,26 @@ function makeMockEvent(
  * counter dispatches the right payload for whichever subscription fires.
  */
 function makeConvexClientMock(options: {
-  organizerResult?: MockListByOrganizerResult | null;
-  directoryResult?: MockPublicCommunity[];
+  organizerResult?: MockListByOrganizerResult | Error | null;
+  directoryResult?: MockPublicCommunity[] | Error;
   hanging?: boolean;
 }): MockConvexClient {
   const convexMock = createMockConvexClient();
   const onUpdate = vi.fn(
-    (_query: unknown, _args: unknown, onData: (value: unknown) => void) => {
+    (
+      _query: unknown,
+      _args: unknown,
+      onData: (value: unknown) => void,
+      onError: (error: Error) => void,
+    ) => {
       if (options.hanging) return () => void 0;
       // When organizerResult is provided, we're in "community selected" mode.
       // When directoryResult is provided, we're in "community picker" mode.
       // Since the two queries are mutually exclusive via skipToken, only one
       // subscription is ever active.
-      if (
-        options.organizerResult !== undefined &&
-        options.organizerResult !== null
-      ) {
-        onData(options.organizerResult);
-      } else {
-        onData(options.directoryResult ?? []);
-      }
+      const result = options.organizerResult ?? options.directoryResult ?? [];
+      if (result instanceof Error) onError(result);
+      else onData(result);
       return () => void 0;
     },
   );
@@ -120,8 +120,8 @@ describe('CommunityEventsComponent', () => {
 
   async function createComponent(
     queryParams: Record<string, string | null>,
-    convexResult: MockListByOrganizerResult | null,
-    directoryResult: MockPublicCommunity[] = [],
+    convexResult: MockListByOrganizerResult | Error | null,
+    directoryResult: MockPublicCommunity[] | Error = [],
     isAuthenticated = false,
   ) {
     const convexClientMock = makeConvexClientMock({
@@ -152,7 +152,10 @@ describe('CommunityEventsComponent', () => {
   }
 
   describe('loading state', () => {
-    it('shows skeleton loading state while query is in flight', async () => {
+    it.each([
+      ['events', {community: 'org1'}],
+      ['community list', {}],
+    ])('shows a skeleton while the %s loads', async (_name, queryParams) => {
       const hangingConvexMock = makeConvexClientMock({hanging: true});
 
       await TestBed.configureTestingModule({
@@ -163,7 +166,7 @@ describe('CommunityEventsComponent', () => {
           {provide: AuthService, useValue: {isAuthenticated: signal(false)}},
           {
             provide: ActivatedRoute,
-            useValue: makeActivatedRoute({community: 'org1'}),
+            useValue: makeActivatedRoute(queryParams),
           },
         ],
       }).compileComponents();
@@ -176,6 +179,7 @@ describe('CommunityEventsComponent', () => {
         CommunityEventsComponentHarness,
       );
 
+      expect(await harness.isPickerEmptyStateVisible()).toBe(false);
       expect(await harness.isLoadingStateVisible()).toBe(true);
       expect(await harness.isErrorStateVisible()).toBe(false);
       expect(await harness.isEmptyStateVisible()).toBe(false);
@@ -219,6 +223,14 @@ describe('CommunityEventsComponent', () => {
         /no communities/i,
       );
       expect(await harness.getPickerEmptyHomeHref()).toBe('/');
+    });
+
+    it('says the list failed to load instead of claiming it is empty', async () => {
+      await createComponent({}, null, new Error('network'));
+
+      expect(await harness.getPickerEmptyStateTitle()).toMatch(
+        /couldn.t load communities/i,
+      );
     });
 
     it('does not show the picker empty state when communities exist', async () => {
@@ -429,9 +441,17 @@ describe('CommunityEventsComponent', () => {
         CommunityEventsComponentHarness,
       );
 
-      expect(await harness.isNotFoundVisible()).toBe(true);
+      expect(await harness.getErrorTitle()).toBe('Community Not Found');
       expect(await harness.isPickerStateVisible()).toBe(false);
       expect(await harness.isEmptyStateVisible()).toBe(false);
+    });
+
+    it('does not call a community missing when its events fail to load', async () => {
+      await createComponent({community: 'org1'}, new Error('network'));
+
+      expect(await harness.getErrorTitle()).toMatch(
+        /couldn.t load this community/i,
+      );
     });
   });
 
