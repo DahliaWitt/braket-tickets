@@ -130,6 +130,12 @@ describe('Resend email delivery wrapper', () => {
       });
       expect(captured).toHaveLength(0);
       expect(sendEmailSpy).toHaveBeenCalledTimes(1);
+      expect(sendEmailSpy.mock.calls[0]?.[1]).toMatchObject({
+        from: 'Braket Tickets <tickets@example.com>',
+        to: 'queued-prod@example.com',
+        subject: 'Queued production',
+        html: '<p>queued production</p>',
+      });
 
       const deliveries = await t.run(async (ctx) =>
         ctx.db.query('emailDeliveries').collect(),
