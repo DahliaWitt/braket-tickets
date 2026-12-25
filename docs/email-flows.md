@@ -15,7 +15,7 @@ This document covers all email templates, when they're triggered, how to test th
 
 Braket Tickets sends email through a delivery wrapper with two provider paths:
 
-- **Production**: Resend Convex component (with Resend SDK manual sends for attachments and immediate action-context mail)
+- **Production**: Resend Convex component (with Resend SDK manual sends for attachments, refund and auth mail, and immediate action-context mail)
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
 ### Reply-To
@@ -233,7 +233,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
    - A visible unsubscribe link
    - `List-Unsubscribe`
    - `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
-7. Delivery failures are recorded through Resend webhook events or explicit failure records
+7. Failures after Resend accepts the email are recorded through webhook events. Batches Resend rejects are not (see [Email Delivery](./runbooks/email-delivery.md#provider-dispatch-contract))
 
 **Reply-To**: the community's contact email, or the platform address when it has none
 

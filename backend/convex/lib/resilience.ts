@@ -29,7 +29,7 @@ export const stripePool = new Workpool(components.stripePool, {
  * Retry with exponential backoff for synchronous action calls.
  * Use for external API calls (Stripe, Resend, preview SMTP) that must return a value.
  *
- * Does NOT retry on client errors (4xx except 429 / ConvexError with structured data).
+ * Does NOT retry on client errors (4xx / ConvexError with structured data).
  */
 export async function withRetry<T>(
   fn: () => Promise<T>,
@@ -63,7 +63,7 @@ export async function withRetry<T>(
 /**
  * Detect client errors that should NOT be retried.
  * - ConvexError with structured data (user-facing validation errors)
- * - HTTP 4xx errors other than 429 Too Many Requests (rate limits are retried)
+ * - Stripe errors with 4xx status codes
  */
 function isClientError(error: unknown): boolean {
   if (isRecord(error) && isRecord(error['data'])) {
@@ -72,7 +72,7 @@ function isClientError(error: unknown): boolean {
 
   if (isRecord(error) && typeof error['statusCode'] === 'number') {
     const status = error['statusCode'];
-    if (status >= 400 && status < 500 && status !== 429) return true;
+    if (status >= 400 && status < 500) return true;
   }
 
   return false;

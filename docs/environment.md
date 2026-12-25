@@ -173,8 +173,8 @@ See [Social Auth Setup](./runbooks/social-auth-setup.md) for instructions on obt
 ## ✉️ Email (Resend production / Ethereal preview)
 
 Production emails are sent from Convex through Resend (queued via the
-`@convex-dev/resend` component, with manual SDK sends for attachments and
-immediate action-context mail).
+`@convex-dev/resend` component, with manual SDK sends for attachments, refund
+and auth mail, and immediate action-context mail).
 
 Local and staging deployments use the `SMTP_*` settings for Ethereal preview
 delivery. Production-like Convex deployments use Resend mode; a missing
