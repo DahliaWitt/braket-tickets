@@ -1827,8 +1827,13 @@ export type DataModel = {
       ];
       by_event_and_roster_sort: ["eventId", "rosterSortKey", "_creationTime"];
       by_event_and_tier: ["eventId", "tier", "_creationTime"];
-      by_event_checkedInAt: ["eventId", "checkedInAt", "_creationTime"];
       by_event_status: ["eventId", "status", "_creationTime"];
+      by_event_status_checkedInAt: [
+        "eventId",
+        "status",
+        "checkedInAt",
+        "_creationTime",
+      ];
       by_guestEmail_event: ["guestEmailLower", "eventId", "_creationTime"];
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_guestSession_event: ["guestSessionId", "eventId", "_creationTime"];

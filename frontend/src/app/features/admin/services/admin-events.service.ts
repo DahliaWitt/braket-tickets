@@ -31,9 +31,7 @@ const TICKET_SALES_STATUS_RETRY_DELAYS_MS = [0, 300, 900] as const;
 /**
  * Service for admin-only event management mutations and actions.
  *
- * Reactive reads for the event management page live on `injectQueries()` /
- * `injectQuery()` directly against Convex queries so every surface stays
- * synchronized to the same live snapshot.
+ * The event management page owns its live subscriptions.
  */
 @Injectable({
   providedIn: 'root',

@@ -1,5 +1,10 @@
 import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
+import {buildTierPricingStats} from './pricing';
+import {
+  countActiveTicketsByOrder,
+  loadManagementTickets,
+} from './management_tickets';
 import {batchGetUsers} from '../../lib/batch_utils';
 import {requireEventForManage} from '../../lib/access';
 import {
@@ -41,24 +46,9 @@ export async function buildManagementSummary(
 ): Promise<ManagementSummary> {
   const {event} = await requireEventForManage(ctx, args.eventId);
 
-  // Load the three datasets this surface needs in parallel. Each is bounded
-  // by its dataset limit so oversized events fail loudly rather than silently
-  // truncating revenue / tier counts. `runManagementDatasetLoaders` surfaces
-  // EVERY offending dataset at once rather than failing fast on the first one,
-  // so operators pruning an oversized event see the full punch list.
   const {tickets, financialEvents, completedOrders, importedEntries} =
     await runManagementDatasetLoaders({
-      tickets: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'tickets',
-          load: (limit) =>
-            ctx.db
-              .query('tickets')
-              .withIndex('by_event_status', (q) =>
-                q.eq('eventId', args.eventId),
-              )
-              .take(limit),
-        }),
+      tickets: () => loadManagementTickets(ctx, args.eventId),
       financialEvents: () =>
         loadManagementDatasetWithinLimit({
           dataset: 'orderFinancialEvents',
@@ -170,14 +160,7 @@ export async function buildManagementSummary(
     financialEvents,
   );
 
-  const ticketsByOrderId = new Map<Id<'ticket_orders'>, typeof activeTickets>();
-  for (const ticket of tickets) {
-    if (!ticket.orderId) continue;
-    const orderTickets = ticketsByOrderId.get(ticket.orderId) ?? [];
-    orderTickets.push(ticket);
-    ticketsByOrderId.set(ticket.orderId, orderTickets);
-  }
-
+  const activeCounts = countActiveTicketsByOrder(tickets);
   const salesByDayMap = new Map<string, number>();
   let grossCents = 0;
   let processingFeeCents = 0;
@@ -186,12 +169,8 @@ export async function buildManagementSummary(
   let lostProcessingFeeCents = 0;
 
   for (const order of eventOrders) {
-    const orderTickets = ticketsByOrderId.get(order.orderId) ?? [];
     const recognizedQuantity =
-      orderTickets.length > 0
-        ? orderTickets.filter((ticket) => isActiveTicketStatus(ticket.status))
-            .length
-        : order.recognizedQuantity;
+      activeCounts.get(order.orderId) ?? order.recognizedQuantity;
 
     if (recognizedQuantity > 0) {
       const dateKey = toDateKeyInEventTimeZone(new Date(order.createdAt));
@@ -259,6 +238,11 @@ export async function buildManagementSummary(
     isSoldOut: canonicalIsSoldOut,
     totalTickets: event.totalTickets,
     tierBreakdown: Array.from(tierBreakdownById.values()),
+    tierPricingStats: buildTierPricingStats(
+      ticketTiers,
+      eventOrders,
+      activeCounts,
+    ),
     revenue: {
       grossCents,
       processingFeeCents,
@@ -292,17 +276,7 @@ export async function buildManagementPurchases(
   // the full list of offenders on one query.
   const {tickets, completedOrders, financialEvents} =
     await runManagementDatasetLoaders({
-      tickets: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'tickets',
-          load: (limit) =>
-            ctx.db
-              .query('tickets')
-              .withIndex('by_event_status', (q) =>
-                q.eq('eventId', args.eventId),
-              )
-              .take(limit),
-        }),
+      tickets: () => loadManagementTickets(ctx, args.eventId),
       completedOrders: () =>
         loadManagementDatasetWithinLimit({
           dataset: 'orders',

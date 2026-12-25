@@ -399,20 +399,9 @@
       tabindex="0"
       [hidden]="activeTab() !== 'analytics'"
     >
-      @if (tierPricingStatsError(); as pricingStatsError) {
-        <z-alert
-          data-testid="tier-pricing-stats-error"
-          zType="warning"
-          zAppearance="soft"
-          zTitle="Pricing stats unavailable"
-          [zDescription]="pricingStatsError"
-          class="mb-4"
-        />
-      }
       <app-event-analytics-tab
-        [summary]="summary() ?? null"
+        [summary]="data"
         [purchasesCount]="purchaseCount()"
-        [tierPricingStats]="tierPricingStats()"
         [isGeneratingSettlement]="isGeneratingSettlement()"
         [isSettlementExportReady]="isSettlementExportReady()"
         [ticketSalesStatus]="ticketSalesStatus()"

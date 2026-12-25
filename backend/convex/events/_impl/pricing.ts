@@ -1,9 +1,8 @@
 import type {PricingStats} from '../../lib/stats';
 import {computePricingStats} from '../../lib/stats';
-import {
-  isActiveTicketStatus,
-  type EventTicketTier,
-  type TicketTierId,
+import type {
+  EventTicketTier,
+  TicketTierId,
 } from '../../lib/validators/ticketing';
 import {
   getTicketTierListName,
@@ -11,6 +10,10 @@ import {
 } from '../../lib/events/ticket_tiers';
 import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
+import {
+  countActiveTicketsByOrder,
+  loadManagementTickets,
+} from './management_tickets';
 import {requireEventForManage} from '../../lib/access';
 import {
   loadEventOrderFinancials,
@@ -58,44 +61,34 @@ export async function getEventTierPricingStats(
 }> {
   const {event} = await requireEventForManage(ctx, args.eventId);
   const ticketTiers = resolveEventTicketTiers(event);
+  const completed = await loadEventOrderFinancials(ctx.db, args.eventId);
+  // Refund amounts alone cannot identify cancelled free tickets or retained resale fees.
+  const needsTickets = completed.some(
+    (order) =>
+      order.recognizedQuantity > 0 &&
+      (order.refundedAmountCents > 0 || order.capturedAmountCents === 0),
+  );
+  const counts = needsTickets
+    ? countActiveTicketsByOrder(await loadManagementTickets(ctx, args.eventId))
+    : undefined;
+  return {tiers: buildTierPricingStats(ticketTiers, completed, counts)};
+}
+
+export function buildTierPricingStats(
+  ticketTiers: EventTicketTier[],
+  completed: EventOrderFinancial[],
+  activeCounts?: ReadonlyMap<Id<'ticket_orders'>, number>,
+) {
   const currentKindById = new Map(
     ticketTiers.map((tier) => [tier.id, tier.pricing.kind]),
   );
-
-  const completed = await loadEventOrderFinancials(ctx.db, args.eventId);
-
   const amountsByTier = new Map<TicketTierId, number[]>(
     ticketTiers.map((tier) => [tier.id, []]),
   );
   for (const order of completed) {
-    if (
-      order.recognizedQuantity <= 0 ||
-      !isBuyerChosenAmount(order, currentKindById)
-    ) {
-      continue;
-    }
-
-    // A partial refund (such as a resale seller refund with resaleFeePct > 0)
-    // or a cancelled $0 order leaves order.recognizedQuantity > 0 even when
-    // tickets were marked refunded. Reconcile against ticket rows for refunded
-    // or zero-dollar orders so healthy paid orders do zero extra ticket reads.
-    let activeCount = order.recognizedQuantity;
-    if (order.refundedAmountCents > 0 || order.capturedAmountCents === 0) {
-      let totalOrderTickets = 0;
-      let activeOrderTickets = 0;
-      const orderTickets = ctx.db
-        .query('tickets')
-        .withIndex('by_order', (q) => q.eq('orderId', order.orderId));
-      for await (const ticket of orderTickets) {
-        totalOrderTickets += 1;
-        if (isActiveTicketStatus(ticket.status)) {
-          activeOrderTickets += 1;
-        }
-      }
-      if (totalOrderTickets > 0) {
-        activeCount = activeOrderTickets;
-      }
-    }
+    if (!isBuyerChosenAmount(order, currentKindById)) continue;
+    const activeCount =
+      activeCounts?.get(order.orderId) ?? order.recognizedQuantity;
     if (activeCount <= 0) {
       continue;
     }
@@ -126,5 +119,5 @@ export async function getEventTierPricingStats(
     }
   }
 
-  return {tiers};
+  return tiers;
 }

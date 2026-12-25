@@ -24,12 +24,10 @@ import {
   type MockConvexClient,
 } from '../../../../testing/mock-types';
 import {createDeferred} from '@/testing/deferred';
-import {logger} from '@/utils/logger';
 import {
   type EventManagementPurchases,
   type EventManagementResale,
   type EventManagementSummary,
-  type EventTierPricingStats,
   type TicketReminderAudience,
 } from '../../models/event-management.model';
 
@@ -78,6 +76,7 @@ interface FullMockData {
   isSoldOut: boolean;
   totalTickets: number;
   tierBreakdown: EventManagementSummary['tierBreakdown'];
+  tierPricingStats: EventManagementSummary['tierPricingStats'];
   purchases: EventManagementPurchases['purchases'];
   salesByDay: EventManagementSummary['salesByDay'];
   revenue: EventManagementSummary['revenue'];
@@ -96,6 +95,7 @@ function summaryOf(data: FullMockData): EventManagementSummary {
     totalTickets: data.totalTickets,
     imported: {total: 0, checkedIn: 0, bySource: []},
     tierBreakdown: data.tierBreakdown,
+    tierPricingStats: data.tierPricingStats,
     salesByDay: data.salesByDay,
     revenue: data.revenue,
     checkInStats: data.checkInStats,
@@ -144,7 +144,6 @@ describe('EventManagement', () => {
   >;
   let currentManagementData: FullMockData;
   let summaryPending: boolean;
-  let tierPricingStatsData: EventTierPricingStats;
   let activeSubscriptions: {
     queryFn: unknown;
     onData: (value: unknown) => void;
@@ -164,8 +163,14 @@ describe('EventManagement', () => {
   } | null;
   let marketingRecipientCount: {count: number; cappedAt500: boolean};
 
-  const defaultTierPricingStats: EventTierPricingStats = {
-    tiers: [
+  const eventId = 'event1' as EventManagementSummary['event']['_id'];
+  const purchaseId =
+    'order1' as EventManagementPurchases['purchases'][number]['id'];
+  const userId =
+    'user1' as EventManagementPurchases['purchases'][number]['userId'];
+
+  const mockData: FullMockData = {
+    tierPricingStats: [
       {
         tier: 'sliding',
         tierName: 'Pay what you can',
@@ -187,15 +192,6 @@ describe('EventManagement', () => {
         mode: [3000, 5000],
       },
     ],
-  };
-
-  const eventId = 'event1' as EventManagementSummary['event']['_id'];
-  const purchaseId =
-    'order1' as EventManagementPurchases['purchases'][number]['id'];
-  const userId =
-    'user1' as EventManagementPurchases['purchases'][number]['userId'];
-
-  const mockData: FullMockData = {
     event: {
       _id: eventId,
       _creationTime: 123,
@@ -343,10 +339,6 @@ describe('EventManagement', () => {
       purchasesOf(data),
     );
     emitQueryData(api.events.management.getManagementResale, resaleOf(data));
-    emitQueryData(
-      api.events.pricing.getEventTierPricingStats,
-      tierPricingStatsData,
-    );
     await fixture.whenStable();
   }
 
@@ -372,11 +364,6 @@ describe('EventManagement', () => {
     currentManagementData = mockData;
     summaryPending = false;
     activeSubscriptions = [];
-    tierPricingStatsData = {
-      ...defaultTierPricingStats,
-      tiers: defaultTierPricingStats.tiers.map((tier) => ({...tier})),
-    };
-
     adminEventsServiceMock = {
       refundPayment: vi.fn().mockResolvedValue(true),
       forceRefundAll: vi.fn().mockResolvedValue(true),
@@ -463,15 +450,6 @@ describe('EventManagement', () => {
             )
           ) {
             onData(importedTicketsData);
-            return;
-          }
-          if (
-            functionReferenceMatches(
-              queryFn,
-              api.events.pricing.getEventTierPricingStats,
-            )
-          ) {
-            onData(tierPricingStatsData);
             return;
           }
           if (
@@ -676,7 +654,7 @@ describe('EventManagement', () => {
       ...updated.purchases,
       {...updated.purchases[0], id: 'order2' as typeof purchaseId},
     ];
-    tierPricingStatsData = {tiers: [defaultTierPricingStats.tiers[0]]};
+    updated.tierPricingStats = updated.tierPricingStats.slice(0, 1);
     await pushManagementData(updated);
 
     expect(await harness.getTicketsSoldText()).toContain('5 / 10');
@@ -1342,53 +1320,19 @@ describe('EventManagement', () => {
     });
   });
 
-  describe('tier pricing stats', () => {
-    it('keeps historical pricing visible after every tier switches to fixed pricing', async () => {
-      const fixedOnlyData = structuredClone(mockData);
-      fixedOnlyData.event.ticketTiers = [
-        {
-          id: 'general',
-          name: 'General',
-          pricing: {kind: 'fixed', priceCents: 2500},
-        },
-      ];
-      fixedOnlyData.tierBreakdown = [fixedOnlyData.tierBreakdown[0]];
+  it('hides the previous event while the next summary is loading', async () => {
+    expect(await harness.getTierPricingCardCount()).toBe(2);
+    fixture.componentRef.setInput('id', 'event2');
+    expect(fixture.componentInstance.isLoading()).toBe(true);
+    await fixture.whenStable();
+    expect(await harness.getTierPricingCardCount()).toBe(0);
 
-      await pushManagementData(fixedOnlyData);
-      expect(await harness.getTierPricingCardCount()).toBe(2);
-    });
-
-    it('should show no pricing cards when no tiers have data', async () => {
-      tierPricingStatsData = {tiers: []};
-
-      await pushManagementData(mockData);
-      await fixture.whenStable();
-
-      expect(await harness.getTierPricingCardCount()).toBe(0);
-    });
-
-    it('should show a non-blocking alert and log once when pricing stats fail', async () => {
-      const pricingError = new Error('pricing stats failed');
-      const loggerErrorSpy = vi
-        .spyOn(logger, 'error')
-        .mockImplementation(() => undefined);
-
-      emitQueryError(api.events.pricing.getEventTierPricingStats, pricingError);
-      await fixture.whenStable();
-
-      expect(await harness.getTierPricingErrorText()).toMatch(
-        /temporarily unavailable/i,
-      );
-      expect(await harness.getTierPricingCardCount()).toBe(0);
-
-      await fixture.whenStable();
-
-      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
-      expect(loggerErrorSpy).toHaveBeenCalledWith(
-        'Failed to load tier pricing stats',
-        pricingError,
-      );
-    });
+    const next = structuredClone(mockData);
+    next.event._id = 'event2' as typeof eventId;
+    next.tierPricingStats = next.tierPricingStats.slice(0, 1);
+    await pushManagementData(next);
+    expect(fixture.componentInstance.isLoading()).toBe(false);
+    expect(await harness.getTierPricingCardCount()).toBe(1);
   });
 
   describe('viewTicket', () => {

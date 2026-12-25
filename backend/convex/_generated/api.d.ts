@@ -1654,6 +1654,16 @@ export declare const api: {
             ticketCount: number;
             tierId: string;
           }>;
+          tierPricingStats: Array<{
+            count: number;
+            max: number;
+            mean: number;
+            median: number;
+            min: number;
+            mode: Array<number>;
+            tier: string;
+            tierName: string;
+          }>;
           totalTickets: number;
         }
       >;

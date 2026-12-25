@@ -8,7 +8,7 @@
  * - searchEventAttendeesPage: name search, email search (admin vs door staff), empty query
  * - getRecentCheckIns: ordering, limit, max enforced, RLS
  * - exportEventRosterCsv: CSV rows, filename, audit log, auth, injection guard, rate limit, size cap
- * - tickets.by_event_checkedInAt index works under convex-test
+ * - tickets.by_event_status_checkedInAt index works under convex-test
  */
 
 import type {TicketTierId} from '@shared/domain/ticket-tier';

@@ -64,6 +64,7 @@ describe('EventAnalyticsTabComponent', () => {
           quantity: 0,
         },
       ],
+      tierPricingStats: [],
       salesByDay: [],
       revenue: {
         grossCents: 0,
@@ -180,12 +181,10 @@ describe('EventAnalyticsTabComponent', () => {
     });
 
     it('renders one card per stats row labelled with the tier name', async () => {
-      const harness = await setup(buildSummary());
-      fixture.componentRef.setInput('tierPricingStats', [
-        stat('a', 'Pay what you can'),
-        stat('b', 'Patron'),
-      ]);
-      await fixture.whenStable();
+      const harness = await setup({
+        ...buildSummary(),
+        tierPricingStats: [stat('a', 'Pay what you can'), stat('b', 'Patron')],
+      });
 
       expect(await harness.getTierPricingCardCount()).toBe(2);
       expect(await harness.getTierPricingNames()).toEqual([

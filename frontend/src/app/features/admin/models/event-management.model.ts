@@ -17,10 +17,6 @@ export type EventManagementResale = FunctionReturnType<
 // Derived from Convex schema — keep in sync automatically
 export type GuestType = Doc<'guests'>['type'];
 export type Guest = Doc<'guests'>;
-export type EventTierPricingStats = FunctionReturnType<
-  typeof api.events.pricing.getEventTierPricingStats
->;
-export type TierPricingStat = EventTierPricingStats['tiers'][number];
 export type TierBreakdownRow = EventManagementSummary['tierBreakdown'][number];
 
 // Derived from the narrowed backend wire types. Each surface is consumed

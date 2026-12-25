@@ -502,19 +502,10 @@ export class EventManagementHarness extends ComponentHarness {
   private getTierPricingCards = this.locatorForAll(
     '[data-testid="tier-pricing-card"]',
   );
-  private getTierPricingError = this.locatorForOptional(
-    '[data-testid="tier-pricing-stats-error"]',
-  );
 
   async getTierPricingCardCount(): Promise<number> {
     const cards = await this.getTierPricingCards();
     return cards.length;
-  }
-
-  async getTierPricingErrorText(): Promise<string | null> {
-    const el = await this.getTierPricingError();
-    if (!el) return null;
-    return (await el.text()).replace(/\s+/g, ' ').trim();
   }
 
   async getTierStatTexts(testId: string): Promise<string[]> {

@@ -7,6 +7,7 @@ import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
+import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 import {
   getTicketTierListName,
   resolveEventTicketTiers,
@@ -20,10 +21,7 @@ import {
   normalizeRosterText,
   toRosterStatus,
 } from '../../lib/ticket_roster_projection';
-import {
-  isUsedTicketStatus,
-  type RosterStatus,
-} from '../../lib/validators/ticketing';
+import {type RosterStatus} from '../../lib/validators/ticketing';
 import {throwAppError} from '../../lib/errors';
 import {TICKET_STATUSES, type TicketStatus} from '@shared/domain/ticket-status';
 
@@ -174,28 +172,25 @@ export async function getEventCheckInPostMortem(
 }> {
   await requireAnalyticsAccess(ctx, args.eventId);
 
-  // Range-filtered to checked-in tickets only (undefined sorts before numbers).
-  // Filter to active `used` tickets so force-refunded tickets that retained a
-  // historical `checkedInAt` timestamp do not inflate peak-hour or total counts.
-  // eslint-disable-next-line @convex-dev/no-collect-in-query -- bounded by checked-in ticket count for one event
-  const rawCheckedIn = await ctx.db
-    .query('tickets')
-    .withIndex('by_event_checkedInAt', (q) =>
-      q.eq('eventId', args.eventId).gt('checkedInAt', 0),
-    )
-    .collect();
-  const checkedIn = rawCheckedIn.filter((ticket) =>
-    isUsedTicketStatus(ticket.status),
-  );
-  const totalCheckedIn = checkedIn.length;
+  const scans = await loadManagementDatasetWithinLimit({
+    dataset: 'tickets',
+    load: (limit) =>
+      ctx.db
+        .query('tickets')
+        .withIndex('by_event_status_checkedInAt', (q) =>
+          q
+            .eq('eventId', args.eventId)
+            .eq('status', 'used')
+            .gt('checkedInAt', 0),
+        )
+        .take(limit),
+  });
 
-  if (totalCheckedIn === 0) {
-    return {peakHourStartsAt: null, peakHourCount: 0, totalCheckedIn: 0};
-  }
-
+  let totalCheckedIn = 0;
   const buckets = new Map<number, number>();
-  for (const ticket of checkedIn) {
-    const ts = ticket.checkedInAt as number;
+  for (const {checkedInAt: ts} of scans) {
+    if (ts === undefined) continue;
+    totalCheckedIn += 1;
     const windowStart = Math.floor(ts / HOUR_MS) * HOUR_MS;
     buckets.set(windowStart, (buckets.get(windowStart) ?? 0) + 1);
   }
@@ -312,13 +307,12 @@ export async function getRecentCheckIns(
   const limit = Math.min(Math.trunc(args.limit ?? 20), 100);
   if (!(limit > 0)) return [];
 
-  const checkedIn = await stream(ctx.db, schema)
+  const checkedIn = await ctx.db
     .query('tickets')
-    .withIndex('by_event_checkedInAt', (q) =>
-      q.eq('eventId', args.eventId).gt('checkedInAt', 0),
+    .withIndex('by_event_status_checkedInAt', (q) =>
+      q.eq('eventId', args.eventId).eq('status', 'used').gt('checkedInAt', 0),
     )
     .order('desc')
-    .filterWith(async (ticket) => isUsedTicketStatus(ticket.status))
     .take(limit);
 
   return Promise.all(

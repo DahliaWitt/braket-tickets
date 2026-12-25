@@ -10,7 +10,7 @@ import {DatePipe} from '@angular/common';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {ConvexError} from 'convex/values';
-import {injectQueries, injectQuery, skipToken} from 'convex-angular';
+import {injectQueries, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {PAYOUT_DELAY_DAYS} from '@shared/constants';
@@ -52,9 +52,6 @@ import {
   areAllTicketTierSalesStopped,
   hasVettedOnlyTier,
 } from '@shared/domain/ticket-tier';
-
-const TIER_PRICING_STATS_ERROR_MESSAGE =
-  'Pricing cards are temporarily unavailable. Try refreshing the page.';
 
 export type PayoutStatusResult =
   | {state: 'pre-event'}
@@ -246,52 +243,6 @@ export class EventManagement {
     },
   );
 
-  // Subscribed once the summary resolves, whatever the tiers' current pricing:
-  // a tier switched from range to fixed still has buyer-chosen sales, and the
-  // backend decides per order. Kept outside `managementQueries` so a failure
-  // degrades to a non-blocking warning banner instead of hiding the page.
-  private readonly tierPricingStatsQuery = injectQuery(
-    api.events.pricing.getEventTierPricingStats,
-    () => {
-      const eventId = this.summary()?.event._id;
-      return eventId ? {eventId} : skipToken;
-    },
-    {
-      onError: (error) => {
-        logger.error('Failed to load tier pricing stats', error);
-      },
-    },
-  );
-
-  readonly tierPricingStatsError = computed(() =>
-    this.tierPricingStatsQuery.error()
-      ? TIER_PRICING_STATS_ERROR_MESSAGE
-      : null,
-  );
-
-  readonly tierPricingStats = computed(() => {
-    if (!this.tierPricingStatsQuery.isSuccess()) return [];
-    return this.tierPricingStatsQuery.data()?.tiers ?? [];
-  });
-
-  /**
-   * Error state — true when any management surface is in an error state. Every
-   * surface is a gated admin read; a failure on any one of them must surface as
-   * an error instead of silently rendering empty tabs (the imported-tickets
-   * subscription included, so a failed load doesn't silently hide external
-   * buyers).
-   */
-  readonly hasLoadError = computed(() => {
-    const errors = this.managementQueries.errors();
-    return (
-      errors.summary != null ||
-      errors.purchases != null ||
-      errors.resale != null ||
-      errors.guests != null ||
-      errors.importedTickets != null
-    );
-  });
-
   /**
    * Summary accessor — gates the whole page. Guards against stale results
    * preserved by `injectQueries` while transitioning between events.
@@ -359,12 +310,13 @@ export class EventManagement {
     return rows.every((entry) => entry.eventId === eventId) ? rows : [];
   });
 
-  /** Loading state for the primary dashboard (summary). */
-  readonly isLoading = computed(() => {
-    if (!this.eventId()) return false;
-    const status = this.managementQueries.statuses().summary;
-    return status === undefined || status === 'pending';
-  });
+  // A successful subscription can still hold the previous event during a route change.
+  readonly isLoading = computed(
+    () =>
+      !!this.eventId() &&
+      !this.errorMessage() &&
+      (!this.summary() || !this.purchasesPayload()),
+  );
 
   /** Loading state for guests specifically. */
   readonly isLoadingGuests = computed(() => {

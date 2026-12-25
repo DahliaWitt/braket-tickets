@@ -756,6 +756,9 @@ describe('getEventTierPricingStats', () => {
         summary.tierBreakdown.find((tier) => tier.tierId === 'notaflof'),
       ).toMatchObject({ticketCount: 1, quantity: 1});
       expect(summary.salesByDay).toMatchObject([{quantity: 1}]);
+      expect(summary.tierPricingStats).toMatchObject([
+        {tier: 'notaflof', count: 1, mean: 1000},
+      ]);
     });
   });
 });

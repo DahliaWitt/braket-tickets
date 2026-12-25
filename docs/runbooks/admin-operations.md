@@ -116,6 +116,8 @@ CSV export has stricter access than live roster viewing:
 
 ## Check missing audit logs
 
+Opening Event Management no longer writes `event.management.view`. The summary, buyer and resale queries check management access on every read. Historical view entries remain visible. The audit log still records exports and audited mutations, but it cannot tell you who viewed buyer or seller details after this change.
+
 The current audit entrypoints are:
 
 - `communities/management/audit.recordCheckIn`
@@ -184,22 +186,23 @@ If an export succeeds but the file contents look wrong, inspect the export actio
 
 The admin event management page subscribes live to reactive Convex queries for every surface so all stats stay synchronized to the same Convex database snapshot:
 
-- `events/management.getManagementSummary` (query) — summary, revenue, tier counts, sales-by-day, check-in stats, imported counts
+- `events/management.getManagementSummary` (query) — summary, revenue, tier counts, pricing distribution, sales by day, check-in stats, imported counts
 - `events/management.getManagementPurchases` (query) — completed orders with financial + ticket summaries
 - `events/management.getManagementResale` (query) — resale listings, resale metrics, notification subscribers
 - `events/guests.listByEvent` (query) — guest list
 - `events/imported_tickets.listByEvent` (query) — imported external ticket holders
-- `events/pricing.getEventTierPricingStats` (query) — pay-what-you-choose price distribution
 
 Sales per day groups active tickets by the original order date in the event's time zone. Cancelling or refunding a ticket reduces that day's count and the quantity under Revenue by ticket type. Purchases and Buyers still include the completed order.
 
-A signed-in user without manage access on the event gets `FORBIDDEN` from each query (`requireEventForManage` in `backend/convex/lib/access.ts`), and the page shows "you don't have access to manage this event".
+The three management queries and the standalone pricing query require manage access. A signed-in user without that permission gets `FORBIDDEN`. The guest and imported-ticket lists use `requireEventForRoster`, so door staff can read the roster of a published event without management access.
+
+The summary calculates pricing from the same orders and tickets it uses for daily sales.
 
 Each surface fails closed when its own dataset would otherwise be truncated and produce incorrect totals. The current hard caps are:
 
-- tickets: 10,000 rows (summary)
+- tickets: 10,000 rows per read for summary, purchases, and pricing reconciliation. Post-event analytics applies the same limit to active checked-in tickets.
 - guests: 5,000 rows (`guests.listByEvent`)
-- orders: 10,000 rows (purchases)
+- orders: 10,000 rows (summary and purchases)
 - order financial events: 20,000 rows (summary + purchases)
 - resale listings: 5,000 rows (resale)
 - resale notifications: 1,000 rows (resale)
@@ -209,7 +212,7 @@ When a cap is hit, the affected query throws `MANAGEMENT_DATA_TOO_LARGE` and inc
 If a management surface fails with that error:
 
 1. Confirm which table crossed the cap in Convex Dashboard — the error payload names the dataset.
-2. Other surfaces on the page continue to load independently, because the split queries isolate per-surface failures.
+2. Check the error for other datasets over their limits. The page hides the dashboard if any of its five management queries fails.
 3. Do not raise the in-code `.take()` limit as a quick fix.
 4. Treat the incident as a reporting follow-up for chunked loading or summary-backed large-event admin views.
 
