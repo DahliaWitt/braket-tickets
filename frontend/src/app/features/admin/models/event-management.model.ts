@@ -28,8 +28,7 @@ export type ResaleMetrics = EventManagementResale['resaleMetrics'];
 
 /**
  * Narrowed shape accepted by the settlement export service. The CSV export
- * only needs a small subset of the full management payload, so the page
- * composes one at call time instead of leaking any single wire type.
+ * combines fields from the summary, purchases and resale subscriptions.
  */
 export interface SettlementExportInput {
   event: {

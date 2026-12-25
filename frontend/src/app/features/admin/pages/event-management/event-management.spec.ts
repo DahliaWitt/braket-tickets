@@ -736,8 +736,8 @@ describe('EventManagement', () => {
     await fixture.whenStable();
 
     const errorAlertText = (await harness.getManagementLoadErrorText()) ?? '';
-    expect(fixture.componentInstance.summary()).toBeNull();
-    expect(fixture.componentInstance.guests()).toEqual([]);
+    expect(fixture.componentInstance.management.summary()).toBeNull();
+    expect(fixture.componentInstance.management.guests()).toEqual([]);
     expect(fixture.componentInstance.errorMessage()).toBe(
       'Event management tickets exceed the supported limit of 10000 records. Admin metrics would be incomplete, so loading has been blocked.',
     );

@@ -30,8 +30,6 @@ const TICKET_SALES_STATUS_RETRY_DELAYS_MS = [0, 300, 900] as const;
 
 /**
  * Service for admin-only event management mutations and actions.
- *
- * The event management page owns its live subscriptions.
  */
 @Injectable({
   providedIn: 'root',
