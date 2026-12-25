@@ -35,7 +35,7 @@ Before proposing or changing frontend auth, token handling, or Convex query and 
 ## Creating New Shared Components
 
 Before building any new shared/UI component from scratch, **check ZardUI first**
-(use context7 MCP or https://zardui.com/). If ZardUI has a matching primitive:
+(https://zardui.com/). If ZardUI has a matching primitive:
 
 1. Pull it via `ng add` or copy the source
 2. Prefix with `z-` (it's ZardUI-derived)
