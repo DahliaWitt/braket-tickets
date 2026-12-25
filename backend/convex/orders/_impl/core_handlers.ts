@@ -70,6 +70,7 @@ type OpenArgs = {
   quantity: number;
   tier: TicketTierId;
   totalAmount: number;
+  acknowledgedPaidOrderId?: Id<'ticket_orders'>;
 };
 
 type OpenForGuestArgs = OpenArgs & {
@@ -77,7 +78,10 @@ type OpenForGuestArgs = OpenArgs & {
   termsAccepted: boolean;
 };
 type OpenResaleArgs = Omit<OpenArgs, 'quantity'>;
-type ClaimFreeTicketArgs = Omit<OpenArgs, 'totalAmount'> & {
+type ClaimFreeTicketArgs = Omit<
+  OpenArgs,
+  'totalAmount' | 'acknowledgedPaidOrderId'
+> & {
   // Optional for rollout backward-compat: old website clients loaded before
   // this deploy call without the key. Absent behaves as a fresh claim.
   idempotencyKey?: string;
@@ -398,6 +402,7 @@ export async function openHandler(ctx: MutationCtx, args: OpenArgs) {
     quantity: args.quantity,
     tier: args.tier,
     amountCents: args.totalAmount,
+    acknowledgedPaidOrderId: args.acknowledgedPaidOrderId,
   });
 
   return toOpenOrderResult(order);
@@ -426,6 +431,7 @@ export async function openForGuestHandler(
     quantity: args.quantity,
     tier: args.tier,
     amountCents: args.totalAmount,
+    acknowledgedPaidOrderId: args.acknowledgedPaidOrderId,
     ...termsEvidence,
   });
 
@@ -452,6 +458,7 @@ export async function openResaleHandler(
     eventId: args.eventId,
     tier: args.tier,
     amountCents: args.totalAmount,
+    acknowledgedPaidOrderId: args.acknowledgedPaidOrderId,
   });
 
   return toOpenOrderResult(order);

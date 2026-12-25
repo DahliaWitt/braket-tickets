@@ -936,4 +936,88 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isFreeTicketEnabled()).toBe(true);
     });
   });
+
+  describe('prior purchase and post-payment recovery states', () => {
+    it('renders the prior purchase card with singular and plural copy, showing the tickets link only for signed-in users', async () => {
+      expect(await harness.getPriorPurchaseText()).toBeNull();
+
+      const completedAt = Date.UTC(2030, 5, 15, 18, 0, 0);
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('latestPaidOrder', {
+        orderId: 'order_prev_1' as Id<'ticket_orders'>,
+        quantity: 1,
+        completedAt,
+      });
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 1 ticket on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      fixture.componentRef.setInput('latestPaidOrder', {
+        orderId: 'order_prev_2' as Id<'ticket_orders'>,
+        quantity: 2,
+        completedAt,
+      });
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      fixture.componentRef.setInput('isGuest', true);
+      fixture.componentRef.setInput('guestEmail', 'guest@example.com');
+      await fixture.whenStable();
+
+      expect(await harness.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await harness.hasPriorPurchaseTicketsLink()).toBe(false);
+    });
+
+    it('renders checking state separately from processing with Checking payment status aria-label', async () => {
+      fixture.componentRef.setInput('paymentStatus', 'processing');
+      await fixture.whenStable();
+
+      expect(await harness.getHostText()).toMatch(/processing your payment/i);
+      expect(await harness.isCheckingVisible()).toBe(false);
+      expect(await harness.isUnconfirmedVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+
+      fixture.componentRef.setInput('paymentStatus', 'checking');
+      await fixture.whenStable();
+
+      expect(await harness.isCheckingVisible()).toBe(true);
+      expect(
+        await harness.hasCheckingAriaLabel('Checking payment status'),
+      ).toBe(true);
+      expect(await harness.isUnconfirmedVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+    });
+
+    it('renders unconfirmed state with check-status action, view-tickets for signed-in users, and no try-again button', async () => {
+      fixture.componentRef.setInput('isGuest', false);
+      fixture.componentRef.setInput('paymentStatus', 'unconfirmed');
+      await fixture.whenStable();
+
+      expect(await harness.isUnconfirmedVisible()).toBe(true);
+      expect(await harness.isCheckingVisible()).toBe(false);
+      expect(await harness.isRetryVisible()).toBe(false);
+      expect(await harness.isViewTicketsVisible()).toBe(true);
+
+      const checkStatusSpy = vi.spyOn(component.checkPaymentStatus, 'emit');
+      await harness.clickCheckPaymentStatus();
+      expect(checkStatusSpy).toHaveBeenCalledTimes(1);
+
+      fixture.componentRef.setInput('isGuest', true);
+      fixture.componentRef.setInput('guestEmail', 'guest@example.com');
+      await fixture.whenStable();
+
+      expect(await harness.isUnconfirmedVisible()).toBe(true);
+      expect(await harness.isRetryVisible()).toBe(false);
+      expect(await harness.isViewTicketsVisible()).toBe(false);
+    });
+  });
 });
