@@ -7,6 +7,7 @@ import {provideRouter} from '@angular/router';
 import {CheckInComponent} from './check-in.component';
 import {CheckInComponentHarness} from './check-in.component.harness';
 import {AuthService} from '@/core/services/auth.service';
+import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
 import {CONVEX} from 'convex-angular';
 import {afterEach, vi, type Mock, type MockInstance} from 'vitest';
 import {toast} from 'ngx-sonner';
@@ -61,6 +62,7 @@ describe('CheckInComponent', () => {
   >;
   let destroySpy: ReturnType<typeof vi.spyOn>;
   let userRoleSignal: ReturnType<typeof signal<UserRole>>;
+  let convexAuthReady: ReturnType<typeof signal<boolean>>;
   let alertDialogMock: {confirm: ReturnType<typeof vi.fn>};
 
   // ── convex-angular subscription mock ──────────────────────────────────────
@@ -203,6 +205,7 @@ describe('CheckInComponent', () => {
       isRootAdmin: true,
     });
     userRoleSignal = signal<UserRole>('root_admin');
+    convexAuthReady = signal(true);
     authServiceMock = {
       user: userSignal,
       currentUser: computed(() => userSignal() ?? null),
@@ -297,6 +300,7 @@ describe('CheckInComponent', () => {
         {provide: QR_SCANNER_CTOR, useValue: MockQrScanner},
         {provide: AuthService, useValue: authServiceMock},
         {provide: CONVEX, useValue: convexClientMock},
+        {provide: CONVEX_AUTH_READY, useValue: convexAuthReady},
         {provide: BraAlertDialogService, useValue: alertDialogMock},
         provideRouter([]),
       ],
@@ -965,6 +969,35 @@ describe('CheckInComponent', () => {
     expect(fixture.componentInstance.selectedEventId()).toBe('event-backyard');
     expect(await harness.hasEventEmptyState()).toBe(false);
     expect(await harness.hasScannerPanel()).toBe(true);
+  });
+
+  it('keeps the selected event and its roster when a token refresh fails', async () => {
+    await setUserRole('user');
+    seedScannerEvents([
+      makeScannerEvent('event-backyard', 'Backyard Sessions'),
+    ]);
+    await fixture.whenStable();
+    await harness.selectEventByLabel('Backyard Sessions');
+    await fixture.whenStable();
+    seedTickets('event-backyard', [
+      {
+        _id: 't1',
+        user: {name: 'Alice', email: 'alice@e.com'},
+        tier: 'general',
+        status: 'valid',
+      } as unknown as Ticket,
+    ]);
+    await fixture.whenStable();
+
+    for (const ready of [false, true]) {
+      convexAuthReady.set(ready);
+      await fixture.whenStable();
+
+      expect(await harness.getSelectedEventValue()).toBe('event-backyard');
+      expect(fixture.componentInstance.eventTitle()).toBe('Backyard Sessions');
+      expect(fixture.componentInstance.isLoadingTickets()).toBe(false);
+      expect(fixture.componentInstance.tickets()).toHaveLength(1);
+    }
   });
 
   it('allows the attendee roster to own vertical scrolling inside the fixed-height scanner card', async () => {

@@ -224,6 +224,7 @@ describe('MarketingAnnouncementCardComponent', () => {
         scheduledFor: scheduledForDate.getTime(),
         audienceScope: 'community',
       },
+      expect.anything(),
     );
     expect(toast.success).toHaveBeenCalledWith(
       expect.stringMatching(/rescheduled/i),
@@ -304,6 +305,7 @@ describe('MarketingAnnouncementCardComponent', () => {
       {
         eventMarketingEmailId: 'marketing1',
       },
+      expect.anything(),
     );
     expect(toast.success).toHaveBeenCalledWith(
       expect.stringMatching(/cancelled/i),
@@ -473,6 +475,7 @@ describe('MarketingAnnouncementCardComponent', () => {
           scheduledFor: confirmedAt + 61_000,
           audienceScope: 'community_and_trusted',
         },
+        expect.anything(),
       );
     });
 
@@ -511,6 +514,7 @@ describe('MarketingAnnouncementCardComponent', () => {
           scheduledFor: date.getTime(),
           audienceScope: 'community_and_trusted',
         },
+        expect.anything(),
       );
     });
   });

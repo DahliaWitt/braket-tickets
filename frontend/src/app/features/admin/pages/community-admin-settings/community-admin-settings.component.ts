@@ -29,7 +29,13 @@ import {
   type StripeConnectComponentKind,
 } from '@/features/admin/components/stripe-connect/stripe-connect-embed.component';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
-import {injectConvex, injectQueries, skipToken} from 'convex-angular';
+import {
+  injectAction,
+  injectConvex,
+  injectMutation,
+  injectQueries,
+  skipToken,
+} from 'convex-angular';
 import {ActivatedRoute, Router} from '@angular/router';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -81,7 +87,6 @@ import {
   grantCommunityScannerById,
   revokeCommunityAdmin,
   revokeCommunityScanner,
-  saveCommunityAdminNotificationPreference,
   saveCommunityProfile,
 } from './community-admin-settings.actions';
 
@@ -124,6 +129,22 @@ export class CommunityAdminSettingsComponent {
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
   private convex = injectConvex();
+  private readonly saveVettingMutation = injectMutation(
+    api.communities.profile.update,
+  );
+  private readonly saveNotificationPrefMutation = injectMutation(
+    api.communities.management.notification_preferences
+      .setMyNotificationPreference,
+  );
+  private readonly createConnectedAccountAction = injectAction(
+    api.stripe.actions.createConnectedAccount,
+  );
+  private readonly createOnboardingLinkAction = injectAction(
+    api.stripe.actions.createAccountOnboardingLink,
+  );
+  private readonly checkAccountStatusAction = injectAction(
+    api.stripe.actions.checkAccountStatus,
+  );
   private dialog = inject(BraDialogService);
   private readonly communityCtx = inject(CommunityContextService);
   readonly suspended = input(false);
@@ -158,7 +179,7 @@ export class CommunityAdminSettingsComponent {
   });
   readonly vettingModel = signal<VettingQuestionFormValue[]>([]);
   readonly isSaving = signal(false);
-  readonly isSavingVetting = signal(false);
+  readonly isSavingVetting = this.saveVettingMutation.isLoading;
   private readonly pristineProfile = signal(this.profileModel());
   readonly profileDirty = computed(() => {
     return isProfileDirty(
@@ -351,7 +372,7 @@ export class CommunityAdminSettingsComponent {
 
   protected readonly notifMode = signal<'off' | 'all' | 'digest'>('off');
   protected readonly notifDigestHour = signal<number>(9);
-  protected readonly notifSaving = signal(false);
+  protected readonly notifSaving = this.saveNotificationPrefMutation.isLoading;
 
   protected readonly digestHourOptions = computed(() => {
     return buildDigestHourOptions();
@@ -370,8 +391,12 @@ export class CommunityAdminSettingsComponent {
   readonly organizerPaymentReady = computed(
     () => this.organizer()?.organizerPaymentReady ?? false,
   );
-  readonly isStripeActionLoading = signal(false);
-  readonly isCheckingStripeStatus = signal(false);
+  readonly isStripeActionLoading = computed(
+    () =>
+      this.createConnectedAccountAction.isLoading() ||
+      this.createOnboardingLinkAction.isLoading() ||
+      this.checkAccountStatusAction.isLoading(),
+  );
   readonly stripeError = signal<string | null>(null);
 
   constructor() {
@@ -609,13 +634,12 @@ export class CommunityAdminSettingsComponent {
       return;
     }
 
-    this.isSavingVetting.set(true);
     try {
       const vettingQuestions = normalizeVettingQuestionsForSave(
         this.vettingModel(),
       );
 
-      await this.convex.mutation(api.communities.profile.update, {
+      await this.saveVettingMutation.mutate({
         id: communityId,
         vettingQuestions,
       });
@@ -625,8 +649,6 @@ export class CommunityAdminSettingsComponent {
     } catch (e) {
       logger.error('Failed to save vetting questions', e);
       toast.error(extractErrorMessage(e) || 'Failed to save questions');
-    } finally {
-      this.isSavingVetting.set(false);
     }
   }
 
@@ -846,22 +868,19 @@ export class CommunityAdminSettingsComponent {
     const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
-    this.notifSaving.set(true);
+    const mode = this.notifMode();
     try {
-      await saveCommunityAdminNotificationPreference(
-        this.convex,
+      await this.saveNotificationPrefMutation.mutate({
         organizerId,
-        this.notifMode(),
-        this.notifDigestHour(),
-      );
+        mode,
+        ...(mode === 'digest' ? {digestHour: this.notifDigestHour()} : {}),
+      });
       toast.success('Notification preference saved');
     } catch (e) {
       logger.error('Failed to save notification preference', e);
       toast.error(
         extractErrorMessage(e) || 'Failed to save notification preference',
       );
-    } finally {
-      this.notifSaving.set(false);
     }
   }
 
@@ -878,14 +897,11 @@ export class CommunityAdminSettingsComponent {
     const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
-    this.isStripeActionLoading.set(true);
     this.stripeError.set(null);
 
     try {
-      const {stripeConnectedAccountId} = await this.convex.action(
-        api.stripe.actions.createConnectedAccount,
-        {organizerId},
-      );
+      const {stripeConnectedAccountId} =
+        await this.createConnectedAccountAction.run({organizerId});
       this.stripeConnectedAccountId.set(stripeConnectedAccountId);
       // Stay on the page. Check actual KYC status from Stripe so the UI
       // reflects charges_enabled / payouts_enabled, not just account creation.
@@ -898,8 +914,6 @@ export class CommunityAdminSettingsComponent {
       this.stripeError.set(
         'Failed to create Stripe account. Please try again.',
       );
-    } finally {
-      this.isStripeActionLoading.set(false);
     }
   }
 
@@ -948,17 +962,13 @@ export class CommunityAdminSettingsComponent {
     const organizerId = this.selectedCommunityId();
     if (!organizerId) return;
 
-    this.isStripeActionLoading.set(true);
     this.stripeError.set(null);
 
     try {
-      const {url} = await this.convex.action(
-        api.stripe.actions.createAccountOnboardingLink,
-        {
-          organizerId,
-          returnOrigin: this.browser.origin(),
-        },
-      );
+      const {url} = await this.createOnboardingLinkAction.run({
+        organizerId,
+        returnOrigin: this.browser.origin(),
+      });
       // Full-page redirect so the Stripe-hosted flow owns the tab; it
       // returns the user to our settings page when done.
       this.browser.assign(url);
@@ -967,8 +977,6 @@ export class CommunityAdminSettingsComponent {
       this.stripeError.set(
         'Failed to open Stripe onboarding. Please try again.',
       );
-    } finally {
-      this.isStripeActionLoading.set(false);
     }
   }
 
@@ -989,16 +997,12 @@ export class CommunityAdminSettingsComponent {
     const organizerId = opts?.organizerId ?? this.selectedCommunityId();
     if (!organizerId) return;
 
-    this.isCheckingStripeStatus.set(true);
     this.stripeError.set(null);
 
     try {
-      const status = await this.convex.action(
-        api.stripe.actions.checkAccountStatus,
-        {
-          organizerId,
-        },
-      );
+      const status = await this.checkAccountStatusAction.run({
+        organizerId,
+      });
 
       this.stripeChargesEnabled.set(status.chargesEnabled);
       this.stripePayoutsEnabled.set(status.payoutsEnabled);
@@ -1024,8 +1028,6 @@ export class CommunityAdminSettingsComponent {
     } catch (e) {
       logger.error('Failed to check Stripe account status', e);
       this.stripeError.set('Failed to verify Stripe account status.');
-    } finally {
-      this.isCheckingStripeStatus.set(false);
     }
   }
 }

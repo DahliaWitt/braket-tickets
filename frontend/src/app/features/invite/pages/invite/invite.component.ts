@@ -3,7 +3,6 @@ import {
   ChangeDetectionStrategy,
   computed,
   DestroyRef,
-  signal,
   effect,
   inject,
 } from '@angular/core';
@@ -11,7 +10,7 @@ import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {map} from 'rxjs/operators';
 import {AuthService} from '@/core/services/auth.service';
-import {injectConvex, injectQuery, skipToken} from 'convex-angular';
+import {injectMutation, injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
@@ -176,7 +175,9 @@ export class InviteComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
-  private readonly convex = injectConvex();
+  private readonly redeemMutation = injectMutation(
+    api.communities.invite_links.redeem,
+  );
   private readonly destroyRef = inject(DestroyRef);
   private redirectTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
@@ -196,21 +197,27 @@ export class InviteComponent {
   );
 
   /** Tracks the redemption lifecycle to prevent double-calls and drive view state. */
-  readonly redemptionStatus = signal<
+  readonly redemptionStatus = computed<
     'idle' | 'redeeming' | 'success' | 'error'
-  >('idle');
+  >(() => {
+    const status = this.redeemMutation.status();
+    return status === 'pending' ? 'redeeming' : status;
+  });
 
   readonly viewState = computed<ViewState>(() => {
+    // Checked before validation state: redeeming the last use makes the link invalid
+    if (this.redemptionStatus() === 'redeeming') return 'redeeming';
+    if (this.redemptionStatus() === 'success') return 'success';
+    if (this.redemptionStatus() === 'error') return 'error';
+
+    // Validation query failed — show error instead of spinning forever
+    if (this.validationResult.error()) return 'error';
+
     // Still loading the validation query
     if (this.validationResult.isLoading()) return 'loading';
 
     const result = this.validationResult.data();
     if (!result) return 'loading';
-
-    // Checked before validity: redeeming the last use makes the link invalid
-    if (this.redemptionStatus() === 'redeeming') return 'redeeming';
-    if (this.redemptionStatus() === 'success') return 'success';
-    if (this.redemptionStatus() === 'error') return 'error';
 
     // Link is invalid/expired/etc
     if (!result.valid) return 'error';
@@ -231,6 +238,10 @@ export class InviteComponent {
     // Redemption-level failure
     if (this.redemptionStatus() === 'error') {
       return 'Something went wrong while redeeming the link. Please try again.';
+    }
+
+    if (this.validationResult.error()) {
+      return 'This link is unavailable.';
     }
 
     const result = this.validationResult.data();
@@ -290,15 +301,9 @@ export class InviteComponent {
    */
   private async redeemLink(token: string): Promise<void> {
     if (this.redemptionStatus() !== 'idle') return;
-    this.redemptionStatus.set('redeeming');
 
     try {
-      const result = await this.convex.mutation(
-        api.communities.invite_links.redeem,
-        {token},
-      );
-
-      this.redemptionStatus.set('success');
+      const result = await this.redeemMutation.mutate({token});
 
       if (result.alreadyMember) {
         toast.info('You are already a member of this community.');
@@ -324,7 +329,6 @@ export class InviteComponent {
       this.redirectTimeoutId = timeoutId;
     } catch (err: unknown) {
       logger.error('[InviteComponent] Redeem failed', err);
-      this.redemptionStatus.set('error');
       toast.error('Something went wrong. Please try again.');
     }
   }
