@@ -1903,13 +1903,13 @@ describe('marketing_emails.getAnnouncementStatus', () => {
     expect(result).toBeNull();
   });
 
-  it('returns the most recent record when multiple exist', async () => {
+  it('returns the most recent record and the last one that was sent', async () => {
     const t = convexTest();
     const {adminId, eventId, asAdmin} = await setupEventWithAdmin(t);
 
     // Insert an older cancelled record first
     // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; direct inserts required to test ordering when multiple records exist
-    await t.run((ctx) =>
+    const olderId = await t.run((ctx) =>
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
       ctx.db.insert('eventMarketingEmails', {
         eventId,
@@ -1940,6 +1940,26 @@ describe('marketing_emails.getAnnouncementStatus', () => {
     expect(result?.status).toBe('scheduled');
     expect(result?.uniqueOpenCount).toBe(0);
     expect(result?.uniqueClickCount).toBe(0);
+    expect(result?.lastSent).toBeNull();
+
+    const sentAt = Date.now() - 60 * 1000;
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; the older record becomes a sent one
+    await t.run((ctx) =>
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
+      ctx.db.patch('eventMarketingEmails', olderId, {
+        status: 'sent',
+        sentAt,
+        recipientCount: 4,
+      }),
+    );
+    expect(
+      await asAdmin.query(api.marketing.emails.getAnnouncementStatus, {
+        eventId,
+      }),
+    ).toMatchObject({
+      status: 'scheduled',
+      lastSent: {sentAt, recipientCount: 4},
+    });
   });
 
   it('aggregates open and click counts for sent announcements', async () => {
