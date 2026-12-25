@@ -85,7 +85,12 @@
       >
         <option value="">Select Event...</option>
         @for (event of events(); track event._id) {
-          <option [value]="event._id">{{ event.title }}</option>
+          <option
+            [value]="event._id"
+            [selected]="event._id === selectedEventId()"
+          >
+            {{ event.title }}
+          </option>
         }
       </select>
     </div>

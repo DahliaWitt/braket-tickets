@@ -8,6 +8,7 @@ import {
 import {formatDate} from '@angular/common';
 import {RouterLink} from '@angular/router';
 import {injectPaginatedQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
 import {type FunctionReturnType} from 'convex/server';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -330,16 +331,17 @@ export class AuditLogTableComponent {
       this.selectedTimeWindow() !== 'all',
   );
 
-  // Note: the spec recommends numItems=100 when filters are active to reduce sparse pages.
-  // convex-angular paginated query initialNumItems is static and cannot be changed reactively.
-  // The query resets on every filter change anyway (new cursor), which partially mitigates
-  // the sparse-page risk. A compound index (by_organizer_action) can be added in a follow-up
-  // if filtering performance becomes an issue.
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
+  private readonly initialNumItems = computed(() =>
+    this.hasActiveFilter() ? 100 : 25,
+  );
+
   private readonly auditQuery = injectPaginatedQuery(
     api.communities.management.audit.listAuditLogs,
     () => {
       const orgId = this.organizerId();
-      return orgId
+      return orgId && this.convexAuthSettled()
         ? {
             organizerId: orgId,
             actionCategory: this.selectedCategory(),
@@ -347,12 +349,15 @@ export class AuditLogTableComponent {
           }
         : skipToken;
     },
-    {initialNumItems: 25},
+    {initialNumItems: this.initialNumItems},
   );
 
   readonly results = this.auditQuery.results;
   readonly isDone = this.auditQuery.isExhausted;
-  readonly isLoading = this.auditQuery.isLoadingFirstPage;
+  readonly canLoadMore = this.auditQuery.canLoadMore;
+  readonly isLoading = computed(
+    () => !this.convexAuthSettled() || this.auditQuery.isLoadingFirstPage(),
+  );
   readonly isLoadingMore = this.auditQuery.isLoadingMore;
 
   // Expose helper functions to the template

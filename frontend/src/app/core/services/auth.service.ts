@@ -1578,18 +1578,6 @@ export class AuthService implements ConvexAuthProvider {
   }
 
   /**
-   * Legacy method for manual user refresh.
-   * With Convex subscriptions, user data auto-refreshes, so this is a no-op.
-   *
-   * @returns null (kept for API compatibility)
-   * @deprecated User data refreshes automatically via Convex subscriptions
-   */
-  refreshUser(): Promise<null> {
-    // Convex queries auto-refresh via subscriptions
-    return Promise.resolve(null);
-  }
-
-  /**
    * Explicit sync path for auth callback and verification flows that need the
    * backend's resolved onboarding state immediately. Routine user materialization
    * is owned by Better Auth backend triggers.

@@ -70,7 +70,6 @@ export type StoryConvexClient = Pick<
   | 'subscribeToConnectionState'
 > & {
   readonly client: StoryBaseConvexClient;
-  handleAuthError: () => void;
 };
 
 const DEFAULT_CONNECTION_STATE = {
@@ -148,7 +147,6 @@ export function createStoryConvexClient(
     setAuth,
     getAuth: () => undefined,
     close: () => Promise.resolve(),
-    handleAuthError: () => undefined,
     client: {
       localQueryResult,
       connectionState,

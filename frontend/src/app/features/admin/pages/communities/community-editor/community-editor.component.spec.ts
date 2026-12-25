@@ -367,8 +367,9 @@ describe('AdminCommunityEditorComponent', () => {
     expect(convexClientMock.mutation).toHaveBeenCalledTimes(1);
 
     save.reject(new Error('Save failed'));
-    await fixture.whenStable();
-    expect(await harness.getPlatformOrganizerErrorText()).toBeTruthy();
+    await expect
+      .poll(() => harness.getPlatformOrganizerErrorText())
+      .toBeTruthy();
     expect(await harness.isPlatformOrganizerToggleDisabled()).toBe(false);
     expect(await harness.isPlatformOrganizerEnabled()).toBe(false);
 

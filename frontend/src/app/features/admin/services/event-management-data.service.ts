@@ -2,6 +2,7 @@ import {computed, Injectable, type Signal} from '@angular/core';
 import {injectQueries, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {logger} from '@/utils/logger';
 import type {SettlementExportInput} from '../models/event-management.model';
 import {
@@ -13,10 +14,11 @@ import {
 export class EventManagementDataService {
   // Call during page initialization so Angular tears down the subscriptions with the page.
   forEvent(eventId: Signal<string | undefined>) {
+    const convexAuthSettled = injectConvexAuthSettled();
     const queries = injectQueries(
       () => {
         const rawId = eventId();
-        if (!rawId) {
+        if (!rawId || !convexAuthSettled()) {
           return {
             summary: skipToken,
             purchases: skipToken,
@@ -126,7 +128,7 @@ export class EventManagementDataService {
       ),
       isLoadingGuests: computed(() => {
         const status = queries.statuses().guests;
-        return !!eventId() && (status === undefined || status === 'pending');
+        return !!eventId() && status !== 'success' && status !== 'error';
       }),
       checkInPercentage: computed(() =>
         Math.round((summary()?.checkInStats.checkInRate ?? 0) * 100),

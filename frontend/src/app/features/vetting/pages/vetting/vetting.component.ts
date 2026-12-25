@@ -29,7 +29,6 @@ import {
   CommunitiesService,
   type VettingQuestion as CommunityVettingQuestion,
 } from '@/core/services/communities.service';
-import {DashboardDataService} from '@/features/dashboard/services/dashboard-data.service';
 import {Router, RouterLink} from '@angular/router';
 import {toast} from 'ngx-sonner';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -177,7 +176,6 @@ export class VettingComponent {
   private readonly auth = inject(AuthService);
   private readonly appsService = inject(ApplicationsService);
   private readonly communitiesService = inject(CommunitiesService);
-  private readonly dashboardData = inject(DashboardDataService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
@@ -817,8 +815,6 @@ export class VettingComponent {
           logger.debug('[Vetting] Final appData:', appData);
 
           await this.appsService.create(appData);
-          // Trigger dashboard refresh before navigating to ensure fresh data is loaded
-          this.dashboardData.triggerRefresh();
 
           // Clear saved form data since submission was successful
           this.clearFormStorage();
