@@ -76,30 +76,6 @@ export class AngularFrontend {
       CONVEX_SITE_URL: this._convexSiteUrl,
     };
 
-    // Build docs manifest (optional — best-effort; skip in E2E for faster startup)
-    if (this._configuration !== 'e2e') {
-      const docsManifestScript = path.join(
-        PROJECT_ROOT,
-        'scripts',
-        'build-docs-manifest.ts',
-      );
-      if (fs.existsSync(docsManifestScript)) {
-        console.log('[AngularFrontend] Building docs manifest...');
-        try {
-          execFileSync('tsx', ['../scripts/build-docs-manifest.ts'], {
-            cwd: FRONTEND_DIR,
-            env,
-            stdio: 'inherit',
-          });
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.warn(
-            `[AngularFrontend] build-docs-manifest.ts failed (non-fatal): ${msg}`,
-          );
-        }
-      }
-    }
-
     // Choose cache dir for Angular build cache isolation
     const ngCacheDir =
       this._configuration === 'e2e'

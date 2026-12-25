@@ -1,11 +1,3 @@
----
-title: Stripe Connect Ops
-category: Runbooks
-order: 14
-description: Incident response runbook — stripe connect ops
-access: public
----
-
 # Stripe Connect Ops
 
 This runbook is for engineers or admins who manage organizer onboarding and payouts. It assumes access to Stripe Dashboard, Convex Dashboard, and the admin UI. Use it when an organizer cannot complete onboarding, cannot manage their account, or does not receive an expected payout. Use [Payment Incidents](./payments.md) for checkout, refund, dispute, or webhook delivery issues.

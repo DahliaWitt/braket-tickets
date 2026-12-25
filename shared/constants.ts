@@ -75,12 +75,12 @@ export const COMPROMISED_PASSWORD_MESSAGE =
  *
  * - LEGAL_TERMS_VERSION mirrors "Last Updated: May 11, 2026" in
  *   frontend/src/app/features/legal/pages/terms-of-service/terms-of-service.html
- * - LEGAL_PRIVACY_VERSION mirrors "Effective Date: May 15, 2026" in
+ * - LEGAL_PRIVACY_VERSION mirrors "Effective Date: December 25, 2026" in
  *   frontend/src/app/features/legal/pages/privacy-policy/privacy-policy.html
  */
 // LINT.IfChange
 export const LEGAL_TERMS_VERSION = '2026-05-11';
 // LINT.ThenChange('../frontend/src/app/features/legal/pages/terms-of-service/terms-of-service.html')
 // LINT.IfChange
-export const LEGAL_PRIVACY_VERSION = '2026-05-15';
+export const LEGAL_PRIVACY_VERSION = '2026-12-25';
 // LINT.ThenChange('../frontend/src/app/features/legal/pages/privacy-policy/privacy-policy.html')

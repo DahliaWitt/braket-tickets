@@ -1,12 +1,3 @@
----
-title: Email Flows
-category: Reference
-categoryOrder: 6
-order: 1
-description: Email templates, triggers, testing, and deliverability
-access: public
----
-
 # Email Flows Documentation
 
 This document covers all email templates, when they're triggered, how to test them, and deliverability considerations.

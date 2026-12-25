@@ -1,11 +1,3 @@
----
-title: Frontend & CDN
-category: Runbooks
-order: 8
-description: Incident response runbook — frontend & cdn
-access: public
----
-
 # Frontend & CDN Incidents
 
 This runbook is for engineers or admins who troubleshoot the deployed Angular frontend. It assumes access to Cloudflare Pages, GitHub Actions, and Sentry. Use it when the site is blank, unreachable, blocked by CSP, or stale in preview. Use [Deployment & CI](./deployment-ci.md) for backend deploy failures or broader workflow failures.
@@ -98,7 +90,6 @@ The current CSP lives in `frontend/public/_headers`. These directives matter mos
 - Stripe Embedded Checkout requires `frame-src` entries for `https://js.stripe.com`, `https://*.js.stripe.com`, and `https://hooks.stripe.com`
 - `connect-src` must also include `https://api.stripe.com` for Stripe API calls
 - Stripe 3DS authentication renders base64-encoded images inside the 3DS iframe; `img-src` must include `data:` and `blob:` to allow them (see BRA-329)
-- Developer help page embeds privacy-enhanced YouTube; `frame-src` must include `https://www.youtube-nocookie.com` (see BRA-434)
 
 If a third-party service is blocked:
 

@@ -1,11 +1,3 @@
----
-title: Auth Incidents
-category: Runbooks
-order: 2
-description: Incident response runbook — auth incidents
-access: public
----
-
 # Auth Incidents
 
 This runbook is for engineers and admins who troubleshoot sign-in, password reset, verification, email-change, or provider-linking issues. It assumes access to Convex Dashboard, the frontend routes, and the active auth environment variables. Use [Social Auth Setup](./social-auth-setup.md) for Google and Discord credential setup.

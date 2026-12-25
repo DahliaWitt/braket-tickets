@@ -14,7 +14,6 @@ export const LINT_TASKS = [
   '//#lint:other',
   'backend#check:authz-boundaries',
   '//#check:event-time-drift',
-  '//#build:docs-manifest',
 ] as const;
 
 export const TYPECHECK_TASKS = [
