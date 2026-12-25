@@ -127,8 +127,6 @@ export class EventManagementBuyersTabComponent {
       );
       this.importReport.set(buildImportReport(result));
       if (result.insertedCount > 0) {
-        // The management purchases view is a non-reactive action — refetch it
-        // (and the reactive imported-entries query) so the merged list updates.
         this.dataChanged.emit();
       }
     } catch (error) {

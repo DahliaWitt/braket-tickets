@@ -3270,9 +3270,9 @@ describe('orders', () => {
     );
   });
 
-  it('getManagementSummary public action surfaces canonical inventory shape and writes an audit log', async () => {
-    // Exercises the public action wrapper end-to-end so the auth gate +
-    // audit-log path can't silently regress the canonical
+  it('getManagementSummary public query surfaces canonical inventory shape', async () => {
+    // Exercises the public reactive query end-to-end so the auth gate
+    // cannot silently regress the canonical
     // sold/held/remaining/isSoldOut/totalTickets contract.
     const t = convexTest();
     const adminId = await createRootAdmin(
@@ -3317,7 +3317,7 @@ describe('orders', () => {
       note: 'action_sold',
     });
 
-    const data = await asAdmin.action(
+    const data = await asAdmin.query(
       api.events.management.getManagementSummary,
       {
         eventId,
@@ -3329,19 +3329,6 @@ describe('orders', () => {
     expect(data.remainingCount).toBe(0);
     expect(data.isSoldOut).toBe(true);
     expect(data.totalTickets).toBe(10);
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', adminId))
-        .collect(),
-    );
-    expect(
-      auditLogs.some(
-        (log) =>
-          log.action === 'event.management.view' && log.eventId === eventId,
-      ),
-    ).toBe(true);
   });
 
   it('applies external refunds incrementally instead of revoking every ticket at once', async () => {

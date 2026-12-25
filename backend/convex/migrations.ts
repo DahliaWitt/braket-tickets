@@ -258,6 +258,41 @@ export const stripLegacyEmailDeliveryFlags = migrations.define({
   },
 });
 
+/**
+ * Rebuilds `events.checkedInCount` from active `used` tickets so events with
+ * scanned tickets force-refunded before `applyExternalRefund` maintained the
+ * counter match live check-in counts. One event per transaction; returns `{}`
+ * when the counter already matches so reruns are no-ops. Can also be re-run
+ * with `{reset: true}` as a repair task.
+ */
+export const backfillEventCheckedInCount = migrations.define({
+  table: 'events',
+  batchSize: 1,
+  migrateOne: async (ctx, event) => {
+    let checkedInCount = 0;
+    const usedTickets = ctx.db
+      .query('tickets')
+      .withIndex('by_event_status', (q) =>
+        q.eq('eventId', event._id).eq('status', 'used'),
+      );
+    for await (const _ticket of usedTickets) {
+      checkedInCount += 1;
+    }
+    if ((event.checkedInCount ?? 0) === checkedInCount) {
+      return {};
+    }
+    return {checkedInCount};
+  },
+});
+
+/**
+ * Safe, idempotent migrations run automatically after `pnpm convex deploy`
+ * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
+ * tracks completion per migration, so subsequent deploys skip finished entries.
+ */
+export const runPostDeployMigrations = migrations.runner([
+  internal.migrations.backfillEventCheckedInCount,
+]);
 /** Runs both custom-ticket-tier backfills in order. */
 export const runTicketTierBackfills = migrations.runner([
   internal.migrations.backfillEventTicketTiers,

@@ -46,18 +46,32 @@
       class="flex flex-col items-start gap-4 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-destructive-text"
     >
       <p>{{ errorMessage() }}</p>
-      <a
-        [routerLink]="backLink()"
-        [queryParams]="routeQueryParams() ?? undefined"
-        class="group flex min-h-6 items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
-      >
-        <span class="transform transition-transform group-hover:-translate-x-1"
-          >←</span
+      <div class="flex flex-wrap items-center gap-4">
+        @if (canRetryLoad()) {
+          <button
+            type="button"
+            z-button
+            zType="outline"
+            data-testid="management-retry-button"
+            (click)="retryLoad()"
+          >
+            Try again
+          </button>
+        }
+        <a
+          [routerLink]="backLink()"
+          [queryParams]="routeQueryParams() ?? undefined"
+          class="group flex min-h-6 items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
         >
-        Back to Events
-      </a>
+          <span
+            class="transform transition-transform group-hover:-translate-x-1"
+            >←</span
+          >
+          Back to Events
+        </a>
+      </div>
     </div>
-  } @else if (summary(); as data) {
+  } @else if (management.summary(); as data) {
     <div
       class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between"
     >
@@ -261,7 +275,7 @@
             <span
               class="font-display text-4xl text-foreground"
               data-testid="purchase-count"
-              >{{ purchaseCount() }}</span
+              >{{ management.purchases().length }}</span
             >
             <span class="font-mono text-xs text-muted-foreground uppercase"
               >Completed</span
@@ -293,15 +307,15 @@
               class="rounded-full border border-primary/30 bg-primary/30 px-3 py-1 font-mono text-sm text-foreground"
               data-testid="check-in-percentage"
             >
-              {{ checkInPercentage() }}%
+              {{ management.checkInPercentage() }}%
             </div>
           </div>
-          <z-progress-bar [progress]="checkInPercentage()" />
+          <z-progress-bar [progress]="management.checkInPercentage()" />
           <p
             class="font-mono text-xs text-muted-foreground"
             data-testid="check-in-not-scanned"
           >
-            {{ data.soldCount - data.checkInStats.checkedIn }} not yet scanned
+            {{ management.notYetScannedCount() }} not yet scanned
           </p>
         </div>
       </z-card>
@@ -337,7 +351,7 @@
           class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
           data-testid="tab-buyers-count"
         >
-          {{ purchaseCount() }}
+          {{ management.purchases().length }}
         </span>
       </button>
       <button
@@ -354,7 +368,7 @@
           class="rounded-full border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-2xs leading-none text-primary"
           data-testid="tab-guests-count"
         >
-          {{ guests().length }}
+          {{ management.guests().length }}
         </span>
       </button>
       <button
@@ -399,22 +413,11 @@
       tabindex="0"
       [hidden]="activeTab() !== 'analytics'"
     >
-      @if (tierPricingStatsError(); as pricingStatsError) {
-        <z-alert
-          data-testid="tier-pricing-stats-error"
-          zType="warning"
-          zAppearance="soft"
-          zTitle="Pricing stats unavailable"
-          [zDescription]="pricingStatsError"
-          class="mb-4"
-        />
-      }
       <app-event-analytics-tab
-        [summary]="summary() ?? null"
-        [purchasesCount]="purchaseCount()"
-        [tierPricingStats]="tierPricingStats()"
+        [summary]="data"
+        [purchasesCount]="management.purchases().length"
         [isGeneratingSettlement]="isGeneratingSettlement()"
-        [isSettlementExportReady]="isSettlementExportReady()"
+        [isSettlementExportReady]="!!management.settlement()"
         [ticketSalesStatus]="ticketSalesStatus()"
         [isUpdatingStatus]="isUpdatingStatus()"
         [isSoldOut]="isSoldOut()"
@@ -436,10 +439,9 @@
         [communityId]="data.event.organizerId"
         [eventTitle]="data.event.title"
         [eventDate]="data.event.date"
-        [purchases]="purchases()"
-        [guests]="guests()"
-        [importedEntries]="importedTickets()"
-        (dataChanged)="reloadData()"
+        [purchases]="management.purchases()"
+        [guests]="management.guests()"
+        [importedEntries]="management.importedTickets()"
       />
     </div>
 
@@ -453,9 +455,8 @@
       @if (activeTab() === 'guests') {
         <app-event-management-guests-tab
           [eventId]="data.event._id"
-          [guests]="guests()"
-          [isLoading]="isLoadingGuests()"
-          (dataChanged)="reloadData()"
+          [guests]="management.guests()"
+          [isLoading]="management.isLoadingGuests()"
         />
       }
     </div>
@@ -471,12 +472,11 @@
         <app-event-management-resale-tab
           [isUpdatingResaleSettings]="isUpdatingResaleSettings()"
           (resaleSettingsChange)="updateResaleSettings($event)"
-          [resaleListings]="resaleListings()"
-          [resaleMetrics]="resaleMetrics()"
+          [resaleListings]="management.resaleListings()"
+          [resaleMetrics]="management.resaleMetrics()"
           [resaleEnabled]="resaleEnabled()"
           [resaleVettedOnly]="resaleVettedOnly()"
           [resaleFeePct]="resaleFeePct()"
-          (dataChanged)="reloadData()"
         />
       }
     </div>
@@ -494,13 +494,11 @@
         <app-marketing-announcement-card
           [eventId]="data.event._id"
           [organizerId]="data.event.organizerId"
-          (dataChanged)="reloadData()"
         />
         <app-broadcast-email-tab
           [eventId]="data.event._id"
           [communityId]="data.event.organizerId"
           [eventTitle]="data.event.title"
-          (dataChanged)="reloadData()"
         />
       }
     </div>

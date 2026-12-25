@@ -20,15 +20,6 @@ function getStructuredConvexErrorData(
   return data as Record<string, unknown>;
 }
 
-export function isManagementDataTooLargeError(error: unknown): boolean {
-  const data = getStructuredConvexErrorData(error);
-  if (!data) {
-    return false;
-  }
-
-  return data['code'] === MANAGEMENT_DATA_TOO_LARGE_CODE;
-}
-
 export function getManagementDataTooLargeMessage(
   error: unknown,
 ): string | null {

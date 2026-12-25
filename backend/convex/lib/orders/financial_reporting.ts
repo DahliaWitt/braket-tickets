@@ -1,5 +1,6 @@
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
+import {loadManagementDatasetWithinLimit} from '../management_limits';
 import {
   calculateLostProcessingFeeCents,
   calculateRefundedTicketCount,
@@ -169,31 +170,36 @@ export function summarizeEventOrderFinancials(
   return summarizedOrders;
 }
 
-export async function loadEventOrderFinancials(
+export function loadCompletedEventOrders(
   db: ReportingDb,
   eventId: Id<'events'>,
-): Promise<EventOrderFinancial[]> {
-  const financialEvents: Array<Doc<'order_financial_events'>> = [];
+  pricingBudget?: number,
+) {
+  return loadManagementDatasetWithinLimit({
+    dataset: pricingBudget === undefined ? 'orders' : 'pricingOrders',
+    remainingRows: pricingBudget,
+    load: (limit) =>
+      db
+        .query('ticket_orders')
+        .withIndex('by_event_and_state', (q) =>
+          q.eq('eventId', eventId).eq('state', 'completed'),
+        )
+        .take(limit),
+  });
+}
 
-  // This helper intentionally computes an exact event-level rollup from the
-  // canonical ledger. Keep it on one-shot/reporting paths, not reactive hot
-  // paths.
-  for await (const financialEvent of db
-    .query('order_financial_events')
-    .withIndex('by_event', (q) => q.eq('eventId', eventId))) {
-    financialEvents.push(financialEvent);
-  }
-
-  const orders: TicketOrderForReporting[] = [];
-  for await (const order of db
-    .query('ticket_orders')
-    .withIndex('by_event_and_state', (q) =>
-      q.eq('eventId', eventId).eq('state', 'completed'),
-    )) {
-    orders.push(order);
-  }
-
-  return summarizeEventOrderFinancials(orders, financialEvents);
+export function loadEventFinancialEvents(
+  db: ReportingDb,
+  eventId: Id<'events'>,
+) {
+  return loadManagementDatasetWithinLimit({
+    dataset: 'orderFinancialEvents',
+    load: (limit) =>
+      db
+        .query('order_financial_events')
+        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .take(limit),
+  });
 }
 
 export async function loadOrderFinancial(
