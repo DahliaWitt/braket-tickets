@@ -679,13 +679,15 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
         // do not block on pure-JS @noble/hashes/scrypt. Route registration
         // calls createAuth({}) without invoking these handlers; failing closed
         // prevents a mutation from running scrypt against the 1 s budget.
+        // Convex cannot serialize lone surrogates. toWellFormed() replaces them
+        // with U+FFFD, as scrypt's UTF-8 encoding does, so hashes still match.
         hash: async (password) => {
           if (!('runAction' in ctx)) {
             throw new Error('Action context required for password hashing');
           }
           return await ctx.runAction(
             internal.auth.password_crypto.hashPassword,
-            {password},
+            {password: password.toWellFormed()},
           );
         },
         verify: async ({hash, password}) => {
@@ -696,7 +698,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
           }
           return await ctx.runAction(
             internal.auth.password_crypto.verifyPassword,
-            {hash, password},
+            {hash, password: password.toWellFormed()},
           );
         },
       },

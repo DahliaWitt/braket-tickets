@@ -89,6 +89,9 @@ describe('createAuth emailAndPassword.password dispatch', () => {
       await vi.importActual<typeof import('../lib/better_auth')>(
         '../lib/better_auth',
       );
+    // Convex cannot serialize a lone surrogate as an action argument.
+    const rawPassword = 'secret-\ud800-passphrase';
+    const serializablePassword = 'secret-\ufffd-passphrase';
     const runAction = vi
       .fn()
       .mockResolvedValueOnce('salt-hex:derived-key-hex')
@@ -97,25 +100,25 @@ describe('createAuth emailAndPassword.password dispatch', () => {
     const actionAuth = createAuth({runAction} as never);
     const actionPassword = actionAuth.options.emailAndPassword?.password;
 
-    await expect(actionPassword?.hash?.('secret-passphrase')).resolves.toBe(
+    await expect(actionPassword?.hash?.(rawPassword)).resolves.toBe(
       'salt-hex:derived-key-hex',
     );
     expect(runAction).toHaveBeenNthCalledWith(
       1,
       internal.auth.password_crypto.hashPassword,
-      {password: 'secret-passphrase'},
+      {password: serializablePassword},
     );
 
     await expect(
       actionPassword?.verify?.({
         hash: 'salt-hex:derived-key-hex',
-        password: 'secret-passphrase',
+        password: rawPassword,
       }),
     ).resolves.toBe(true);
     expect(runAction).toHaveBeenNthCalledWith(
       2,
       internal.auth.password_crypto.verifyPassword,
-      {hash: 'salt-hex:derived-key-hex', password: 'secret-passphrase'},
+      {hash: 'salt-hex:derived-key-hex', password: serializablePassword},
     );
 
     const nonActionAuth = createAuth({} as never);
