@@ -12,6 +12,11 @@ async function setupDigestData(digestHour: number) {
   const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
     name: 'Test Community',
   });
+  await t.mutation(api.testing.communities.seedCommunityAdmin, {
+    userId: adminUserId,
+    organizerId: orgId,
+    grantedBy: adminUserId,
+  });
   const applicantUserId = await t.mutation(
     api.testing.users.createUserDirectly,
     {
@@ -91,6 +96,35 @@ describe('notification_digests.sendDailyDigests', () => {
     expect(dedupKeys).toHaveLength(0);
   });
 
+  it('goes to admins who still manage the community', async () => {
+    vi.setSystemTime(new Date('2026-01-15T09:00:00Z'));
+    const {t, adminUserId, orgId, applicantUserId} = await setupDigestData(9);
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: applicantUserId,
+      organizerId: orgId,
+      status: 'pending',
+    });
+    const otherUserId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Other User',
+      email: 'other@test.com',
+    });
+    await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
+      userId: otherUserId,
+      organizerId: orgId,
+      mode: 'digest',
+      digestHour: 9,
+    });
+
+    await t.mutation(internal.marketing.digests.sendDailyDigests, {});
+
+    const dedupKeys = await t.run(async (ctx) =>
+      ctx.db.query('emailDedup').collect(),
+    );
+    expect(dedupKeys.map((row) => row.key)).toEqual([
+      expect.stringContaining(adminUserId),
+    ]);
+  });
+
   it('dedup key prevents double-send on same day', async () => {
     const currentHour = 9;
     vi.setSystemTime(new Date(`2026-01-15T09:00:00Z`));
@@ -149,6 +183,11 @@ describe('notification_digests.sendDailyDigests', () => {
             name: `Admin ${i}`,
           });
 
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminUserId,
+        organizerId: orgId,
+        grantedBy: adminUserId,
+      });
       await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
         userId: adminUserId,
         organizerId: orgId,
@@ -227,6 +266,11 @@ describe('notification_digests.sendDailyDigests', () => {
             name: `Admin ${i}`,
           });
 
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminUserId,
+        organizerId: orgId,
+        grantedBy: adminUserId,
+      });
       await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
         userId: adminUserId,
         organizerId: orgId,

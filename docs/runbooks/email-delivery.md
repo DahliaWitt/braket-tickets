@@ -127,6 +127,8 @@ Check these items in order:
 
 **Symptom:** Community admins do not receive the daily digest for new vetting applications.
 
+The digest goes to admins who still manage the community.
+
 Check these items in order:
 
 1. Check Convex Dashboard -> Crons -> `send daily vetting digests` for the last run and status.
