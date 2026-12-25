@@ -5,10 +5,30 @@ import {createPrivateKey, createSign, createVerify} from 'crypto';
 import {describe, expect, it} from 'vitest';
 
 import {
+  ADMIN_KEY,
   assertDockerContainerName,
   buildEnv,
+  CONVEX_LOCAL_BACKEND_INSTANCE_NAME,
+  CONVEX_LOCAL_BACKEND_INSTANCE_SECRET,
+  DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE,
   isSupportedLocalNodeVersion,
 } from './shared';
+
+describe('local Convex backend release', () => {
+  it('pins the E2E backend binary instead of following latest', () => {
+    expect(DEFAULT_CONVEX_LOCAL_BACKEND_RELEASE).toMatch(
+      /^precompiled-\d{4}-\d{2}-\d{2}-[0-9a-f]+$/,
+    );
+  });
+
+  it('provides a deterministic local instance secret for pinned backend startup', () => {
+    expect(CONVEX_LOCAL_BACKEND_INSTANCE_NAME).toBe('carnitas');
+    expect(CONVEX_LOCAL_BACKEND_INSTANCE_SECRET).toMatch(/^[a-f0-9]{64}$/);
+    expect(ADMIN_KEY).toMatch(
+      new RegExp(`^${CONVEX_LOCAL_BACKEND_INSTANCE_NAME}\\|[a-f0-9]+$`),
+    );
+  });
+});
 
 describe('assertDockerContainerName', () => {
   it('accepts the default hostname-based container name', () => {

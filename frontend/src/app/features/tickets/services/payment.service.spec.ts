@@ -699,6 +699,30 @@ describe('PaymentService', () => {
     });
   });
 
+  describe('extractErrorMessage via live entrypoints', () => {
+    it('returns the explicit message from ConvexError object data for an unmapped code', async () => {
+      // A known payment code resolves to its friendly copy (see the
+      // RESERVATION_EXPIRED / PRICE_MISMATCH cases). The raw backend message is
+      // surfaced only when the code is unmapped or absent.
+      convexClientMock.mutation.mockRejectedValue(
+        new ConvexError({
+          code: 'SOME_UNMAPPED_CODE',
+          message: 'Invalid or expired session',
+        }),
+      );
+
+      await expect(
+        service.startPrimaryCheckoutSession(
+          'event_1',
+          1,
+          'regular',
+          1000,
+          'light',
+        ),
+      ).rejects.toThrow('Invalid or expired session');
+    });
+  });
+
   it('skips realtime ticket subscription when unauthenticated', () => {
     const localConvexMock = createMockConvexClient();
     const localAuthMock = createMockAuthService({
