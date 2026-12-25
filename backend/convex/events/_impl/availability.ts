@@ -22,6 +22,7 @@ import {
 import {getActiveGuestSession} from '../../lib/guest_sessions/lifecycle';
 import {
   findLatestActivePaidOrder,
+  listActiveTicketsForEvent,
   type LatestPaidOrderSummary,
 } from '../../lib/orders/open';
 import {
@@ -36,7 +37,6 @@ import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../../lib/payments/pricing';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
 import {
-  isActiveTicketStatus,
   ticketTierIdValidator,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
@@ -288,21 +288,6 @@ async function resolveEventInventory(args: {
   };
 }
 
-async function countUserTicketsForEvent(
-  db: Pick<QueryCtx['db'], 'query'>,
-  userId: Id<'users'>,
-  eventId: Id<'events'>,
-): Promise<number> {
-  return countMatchingInQuery(
-    db
-      .query('tickets')
-      .withIndex('by_user_event', (q) =>
-        q.eq('userId', userId).eq('eventId', eventId),
-      ),
-    (ticket) => isActiveTicketStatus(ticket.status),
-  );
-}
-
 async function countUserTicketsForEvents(args: {
   db: Pick<QueryCtx['db'], 'query'>;
   userId: Id<'users'>;
@@ -311,7 +296,13 @@ async function countUserTicketsForEvents(args: {
   const counts = await Promise.all(
     args.eventIds.map(async (eventId) => ({
       eventId,
-      count: await countUserTicketsForEvent(args.db, args.userId, eventId),
+      count: (
+        await listActiveTicketsForEvent(
+          args.db,
+          {type: 'user', userId: args.userId},
+          eventId,
+        )
+      ).length,
     })),
   );
 
@@ -725,9 +716,16 @@ export async function loadEventAvailability(
   );
   const resaleEnabled = (event.resaleEnabled ?? false) && !resaleRefused;
 
+  const tickets = owner
+    ? await listActiveTicketsForEvent(ctx.db, owner, args.eventId)
+    : [];
   const latestPaidOrder = owner
-    ? ((await findLatestActivePaidOrder(ctx.db, owner, args.eventId)) ??
-      undefined)
+    ? ((await findLatestActivePaidOrder(
+        ctx.db,
+        owner,
+        args.eventId,
+        tickets,
+      )) ?? undefined)
     : undefined;
 
   if (!userId) {
@@ -749,28 +747,23 @@ export async function loadEventAvailability(
   const ownPendingResaleTierIds = resaleEnabled
     ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
     : [];
-  const [
-    userTicketCount,
-    listedResaleCount,
-    resaleTierIds,
-    isSubscribedToResaleNotifications,
-  ] = await Promise.all([
-    countUserTicketsForEvent(ctx.db, userId, args.eventId),
-    resaleEnabled
-      ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
-      : Promise.resolve({count: 0, capped: false}),
-    resaleEnabled
-      ? listResaleTierIdsForBuyer(
-          ctx.db,
-          event,
-          userId,
-          ownPendingResaleTierIds,
-        )
-      : Promise.resolve([]),
-    resaleRefused
-      ? Promise.resolve(false)
-      : hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
-  ]);
+  const [listedResaleCount, resaleTierIds, isSubscribedToResaleNotifications] =
+    await Promise.all([
+      resaleEnabled
+        ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
+        : Promise.resolve({count: 0, capped: false}),
+      resaleEnabled
+        ? listResaleTierIdsForBuyer(
+            ctx.db,
+            event,
+            userId,
+            ownPendingResaleTierIds,
+          )
+        : Promise.resolve([]),
+      resaleRefused
+        ? Promise.resolve(false)
+        : hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
+    ]);
   const resaleCount = withOwnPendingResale(
     listedResaleCount,
     ownPendingResaleTierIds.length,
@@ -781,7 +774,7 @@ export async function loadEventAvailability(
     inventory,
     isRootAdmin: isRootAdminUser,
     ticketSalesStatus,
-    userTicketCount,
+    userTicketCount: tickets.length,
     resaleAvailable: resaleCount.count,
     resaleAvailableCapped: resaleCount.capped,
     resaleTierIds,
