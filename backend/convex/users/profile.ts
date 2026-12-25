@@ -27,11 +27,6 @@ import {
   resolveNonRootOrganizerScope,
   stripSensitiveUserFields,
 } from '../lib/users/helpers';
-import {
-  listUsersForCommunityAdmin,
-  listUsersForRootAdmin,
-  searchUsersForAdminScope,
-} from '../lib/users/directory';
 import {throwInvalidInput, throwNotFound} from '../lib/errors';
 import {
   assertCanRevokeMembership,
@@ -233,74 +228,6 @@ export const setDefaultCommunityAdminOrganizer = mutation({
       defaultCommunityAdminOrganizerId: args.organizerId,
     });
     return null;
-  },
-});
-
-/**
- * Lists all users. Root admin returns all; community admin returns community members only.
- *
- * @param organizerId - Required for non-root admins to scope results to a community.
- * @returns Array of user documents, ordered by creation time (descending).
- */
-export const list = query({
-  args: {organizerId: v.optional(v.id('organizers'))},
-  returns: v.array(userProfileValidator),
-  handler: async (ctx, args) => {
-    const user = await getAuthUser(ctx);
-    if (!user) return []; // Access denied
-
-    if (await isPlatformAdmin(ctx, user._id)) {
-      return listUsersForRootAdmin(ctx);
-    }
-
-    const organizerScope = await resolveNonRootOrganizerScope(
-      ctx,
-      user,
-      args.organizerId,
-    );
-    if (!organizerScope) {
-      // Plain user with no admin role — silent denial
-      return [];
-    }
-
-    return listUsersForCommunityAdmin(ctx, organizerScope);
-  },
-});
-
-/**
- * Searches users by name or email. Root admin searches all; community admin searches community members only.
- *
- * Uses a search index for name matching and an email index for exact prefix
- * matching, then merges and deduplicates results.
- *
- * @param query - The search string to match against name or email.
- * @param organizerId - Required for non-root admins to scope results to a community.
- * @returns Array of up to 50 matching users.
- */
-export const search = query({
-  args: {query: v.string(), organizerId: v.optional(v.id('organizers'))},
-  returns: v.array(userProfileValidator),
-  handler: async (ctx, args) => {
-    const user = await getAuthUser(ctx);
-    if (!user) return [];
-
-    let organizerScope: NonNullable<typeof args.organizerId> | null = null;
-    if (!(await isPlatformAdmin(ctx, user._id))) {
-      organizerScope = await resolveNonRootOrganizerScope(
-        ctx,
-        user,
-        args.organizerId,
-      );
-      if (!organizerScope) {
-        // Plain user — silent denial
-        return [];
-      }
-    }
-
-    return searchUsersForAdminScope(ctx.db, {
-      query: args.query,
-      organizerId: organizerScope,
-    });
   },
 });
 
