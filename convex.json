@@ -4,11 +4,6 @@
   "node": {
     "nodeVersion": "26"
   },
-  "aiFiles": {
-    "skills": {
-      "agents": []
-    }
-  },
   "codegen": {
     "staticApi": true,
     "staticDataModel": true

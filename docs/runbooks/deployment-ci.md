@@ -210,7 +210,7 @@ Skill text is prompt content that agents execute, so every update PR needs a hum
 
 To reject an update, close the PR. The next run deletes the branch and opens a fresh PR from `develop`, so the rejected change comes back every week until the skill is removed from `skills-lock.json`.
 
-The first CLI write migrates `skills-lock.json` from version 1 to version 2 and rewrites the whole file. It sorts each entry's keys and recomputes every `computedHash`. It blanks the hash of any skill whose installed files no longer match the version 1 hash.
+`skills-lock.json` uses version 2. The weekly workflow leaves `backend/convex/_generated/ai/ai-files.state.json` unchanged. After merging a `convex/agent-skills` update, run `pnpm convex ai-files status`. If it reports stale skills or upstream added skills, run `pnpm convex ai-files update`. Review the diff and commit the updated state with any skill changes. The upstream license and icon notice live in [`.agents/licenses/convex-agent-skills/`](../../.agents/licenses/convex-agent-skills/).
 
 ### Skills the workflow cannot update
 
