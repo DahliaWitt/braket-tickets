@@ -483,9 +483,6 @@ describe('AdminEventsTableComponent', () => {
     expect(eventsServiceMock.delete).not.toHaveBeenCalled();
     await acceptLatestConfirmation();
     expect(eventsServiceMock.delete).toHaveBeenCalledWith('1');
-    await vi.waitFor(() =>
-      expect(convexClientMock.client.onUpdate).toHaveBeenCalledTimes(2),
-    ); // Init + Refetch
   });
 
   it('should open delete confirmation when the row action is clicked', async () => {

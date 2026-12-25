@@ -7,7 +7,8 @@ import {
 } from '@angular/core';
 import {Router} from '@angular/router';
 import {EventsService} from '@/features/admin/services/events.service';
-import {injectQuery} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {type AdminEventListItem} from '@/core/models/event.types';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -336,10 +337,12 @@ export class AdminEventsTableComponent {
   private eventsService = inject(EventsService);
   private alertDialog = inject(BraAlertDialogService);
   private router = inject(Router);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
 
   private readonly eventsQuery = injectQuery(
     api.events.management.adminList,
     () => {
+      if (!this.convexAuthSettled()) return skipToken;
       const organizerId = this.organizerId();
       return organizerId ? {organizerId} : {};
     },
@@ -352,12 +355,14 @@ export class AdminEventsTableComponent {
   );
 
   readonly events = computed(() =>
-    (this.eventsQuery.data() ?? []).sort(
+    (this.eventsQuery.data() ?? []).toSorted(
       (a: AdminEventListItem, b: AdminEventListItem) =>
         compareEventDatesDescending(a.date, b.date),
     ),
   );
-  isLoading = this.eventsQuery.isLoading;
+  readonly isLoading = computed(
+    () => !this.convexAuthSettled() || this.eventsQuery.isLoading(),
+  );
 
   /** A failed query also yields no rows, so say so instead of "no events yet". */
   protected readonly emptyStateTitle = computed(() =>
@@ -513,7 +518,6 @@ export class AdminEventsTableComponent {
     try {
       await this.eventsService.delete(event._id);
       toast.success('Event deleted');
-      this.eventsQuery.refetch();
     } catch (e) {
       logger.error('Operation failed', e);
       toast.error('Failed to delete event');

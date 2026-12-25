@@ -7,7 +7,8 @@ import {
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {RouterLink} from '@angular/router';
-import {injectQuery} from 'convex-angular';
+import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {api} from '@convex/_generated/api';
 import {type Community} from '@/core/services/communities.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
@@ -328,16 +329,19 @@ import {BraStatusBadgeComponent} from '@ui/components/primitives/status-badge/st
 export class AdminCommunityListComponent {
   private readonly dialog = inject(BraDialogService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
 
   private readonly communitiesQuery = injectQuery(
     api.communities.list.list,
-    () => ({}),
+    () => (this.convexAuthSettled() ? {} : skipToken),
   );
 
   readonly communities = computed<Community[]>(
     () => this.communitiesQuery.data() ?? [],
   );
-  protected readonly isLoading = this.communitiesQuery.isLoading;
+  protected readonly isLoading = computed(
+    () => !this.convexAuthSettled() || this.communitiesQuery.isLoading(),
+  );
 
   /** A failed query also yields no rows, so say so instead of "no communities yet". */
   protected readonly emptyStateTitle = computed(() =>

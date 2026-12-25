@@ -61,64 +61,6 @@ export class ApplicationsService {
   }
 
   /**
-   * Fetches the current user's application, if one exists.
-   *
-   * @returns The user's application or null if they haven't applied
-   */
-  async getMyApplication(): Promise<Application | null> {
-    const app = await this.convex.query(
-      api.communities.applications['getMyApplication'],
-      {},
-    );
-    return this.mapToApp(app);
-  }
-
-  /**
-   * Fetches the current user's application for a specific community.
-   *
-   * @param organizerId - The organizer/community to check for an existing application
-   * @returns The user's application for this organizer, or null if they haven't applied
-   */
-  async getMyApplicationForOrganizer(
-    organizerId: Id<'organizers'>,
-  ): Promise<Application | null> {
-    const app = await this.convex.query(
-      api.communities.applications['getMyApplicationForOrganizer'],
-      {
-        organizerId,
-      },
-    );
-    return this.mapToApp(app);
-  }
-
-  /**
-   * Fetches all pending applications awaiting review.
-   * Requires admin authentication.
-   *
-   * @returns Array of pending applications
-   */
-  async getPending(): Promise<Application[]> {
-    const apps = await this.convex.query(api.communities.applications['list'], {
-      status: 'pending',
-    });
-    return this.mapApplications(apps);
-  }
-
-  /**
-   * Fetches application history (approved, rejected, revoked).
-   * Excludes pending applications. Requires admin authentication.
-   *
-   * @returns Array of processed applications
-   */
-  async getHistory(): Promise<Application[]> {
-    const apps = await this.convex.query(
-      api.communities.applications['list'],
-      {},
-    );
-    return this.mapHistoryApplications(apps);
-  }
-
-  /**
    * Submits a new vetting application for the current user.
    *
    * @param args - Application submission data including answers to vetting questions
