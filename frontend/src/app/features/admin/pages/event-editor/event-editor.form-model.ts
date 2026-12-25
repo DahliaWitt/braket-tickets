@@ -244,9 +244,10 @@ export const SALES_NOT_COUNTED = 'sales not counted yet';
  * One ticket tier as the editor holds it. Amounts stay strings so inputs keep
  * exactly what the organizer typed; they become cents only on validate/save.
  *
- * Tiers live outside the Signal Form: `form()` cannot follow an array whose
- * items get removed (it throws "orphan field"), so the tier list is a plain
- * signal rendered with `[value]` bindings and `(input)` handlers.
+ * Tiers are held outside `eventForm` as a plain signal array: validation runs
+ * through the shared backend validator (`listTicketTierErrors`), dirty tracking
+ * uses normalized equality (`ticketTierDraftsEqual`), and the open tier form is
+ * mounted/unmounted on demand inside the accordion row.
  */
 export interface TicketTierDraft {
   /** Client-only `@for` track key. Never sent to the backend. */
