@@ -91,7 +91,7 @@ For features you need (port 3211 is the `pnpm dev` default; E2E uses ephemeral p
 - **Google OAuth** — create credentials in [Google Cloud Console](https://console.cloud.google.com/apis/dashboard). Set authorized redirect URI to `http://127.0.0.1:3211/api/auth/callback/google`.
 - **Discord OAuth** — create an app in [Discord Developer Portal](https://discord.com/developers/applications). Set redirect URI to `http://127.0.0.1:3211/api/auth/callback/discord`.
 - **Email** — grab free test credentials from [Ethereal Email](https://ethereal.email/). Emails are captured in a web inbox instead of delivered.
-- **Stripe** — use test API keys from [Stripe Dashboard](https://dashboard.stripe.com/apikeys). For webhook testing, use `stripe listen --forward-to http://127.0.0.1:3211/stripe-webhook`.
+- **Stripe** — use test API keys from [Stripe Dashboard](https://dashboard.stripe.com/apikeys). For webhook testing, use `stripe listen --all-snapshot --forward-to http://127.0.0.1:3211/stripe/webhook --forward-connect-to http://127.0.0.1:3211/stripe/connect-webhook`, and set both `STRIPE_WEBHOOK_SECRET` and `STRIPE_WEBHOOK_SECRET_CONNECT` on the local backend to the secret it prints.
 
 This covers dev, frontend tests, and E2E. Observability and deployment workflows still need Doppler.
 
@@ -161,22 +161,22 @@ Social OAuth providers require these backend variables:
 
 See [Social Auth Setup](./runbooks/social-auth-setup.md) for instructions on obtaining Google and Discord credentials.
 
-## ✉️ Email (Resend primary / Ethereal preview / Gmail SMTP fallback)
+## ✉️ Email (Resend production / Ethereal preview)
 
-Backend emails are sent from Convex through the Resend Convex component. Gmail
-SMTP is configured only as a critical fallback for auth and ticket-delivery
-email when Resend has a pre-acceptance transient failure.
+Production emails are sent from Convex through Resend (queued via the
+`@convex-dev/resend` component, with manual SDK sends for attachments, refund
+and auth mail, and immediate action-context mail).
 
-Local and staging deployments use the existing `SMTP_*` settings for Ethereal
-preview delivery. Production-like Convex deployments use Resend mode; a missing
+Local and staging deployments use the `SMTP_*` settings for Ethereal preview
+delivery. Production-like Convex deployments use Resend mode; a missing
 `RESEND_API_KEY` there is treated as misconfiguration, not a request to preview.
 
-- **`RESEND_API_KEY`**: Resend API key used for primary email delivery.
+- **`RESEND_API_KEY`**: Resend API key used for production email delivery.
 - **`RESEND_WEBHOOK_SECRET`**: Resend webhook signing secret for `/resend-webhook`.
 - **`EMAIL_FROM`**: Sender address displayed to recipients (for example `tickets@braket.gay`).
 - **`EMAIL_REPLY_TO`**: Optional platform reply-to address (for example `contact@braket.gay`). Emails sent in a community's voice reply to that community's contact email instead, falling back to this address when the community has none or its address fails the Reply-To check. See [Email Delivery](./runbooks/email-delivery.md#replies-reach-the-wrong-inbox).
-- **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, **`SMTP_PASS`**: Ethereal preview credentials in local/staging; Gmail fallback credentials in production.
-- **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to fallback if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set.
+- **`SMTP_HOST`**, **`SMTP_PORT`**, **`SMTP_USER`**, **`SMTP_PASS`**: Ethereal preview credentials in local/staging only (not synced to production).
+- **`SMTP_FROM`**, **`SMTP_REPLY_TO`**: Temporary sender/reply-to runtime fallbacks if `EMAIL_FROM` / `EMAIL_REPLY_TO` are not set (not synced to production; production uses `EMAIL_*`).
 
 Example production settings with placeholder values only:
 
@@ -185,10 +185,6 @@ RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 RESEND_WEBHOOK_SECRET=whsec_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 EMAIL_FROM=tickets@braket.gay
 EMAIL_REPLY_TO=contact@braket.gay
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=<fallback-sender@example.com>
-SMTP_PASS=<google-workspace-app-password>
 ```
 
 Example local/staging preview settings:

@@ -111,9 +111,6 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
   private getTierPricingCardEls = this.locatorForAll(
     '[data-testid="tier-pricing-card"]',
   );
-  private getTierPricingErrorEl = this.locatorForOptional(
-    '[data-testid="tier-pricing-stats-error"]',
-  );
   private getTierStatMinEls = this.locatorForAll(
     '[data-testid="tier-stat-min"]',
   );
@@ -142,11 +139,6 @@ export class EventAnalyticsTabHarness extends ComponentHarness {
 
   async getTierPricingCardCount(): Promise<number> {
     return (await this.getTierPricingCardEls()).length;
-  }
-
-  async getTierPricingErrorText(): Promise<string | null> {
-    const el = await this.getTierPricingErrorEl();
-    return el ? (await el.text()).trim() : null;
   }
 
   async getTierStatTexts(): Promise<{

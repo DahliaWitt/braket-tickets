@@ -31,6 +31,9 @@ export const ADMIN_AUDIT_ACTIONS = {
     'event.broadcast-email.send.all_holders',
   EVENT_CREATE: 'event.create',
   EVENT_DELETE: 'event.delete',
+  // No current producer — event management reads moved to reactive Convex
+  // queries. Kept so historical adminAuditLogs rows continue to read-validate
+  // against adminAuditActionValidator and render in the audit log table.
   EVENT_MANAGEMENT_VIEW: 'event.management.view',
   EVENT_MARKETING_EMAIL_AUTO_CANCELLED: 'event.marketing-email.auto-cancelled',
   EVENT_ORGANIZER_REASSIGN_FROM: 'event.organizer_reassign.from',

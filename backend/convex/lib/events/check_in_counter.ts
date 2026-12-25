@@ -33,8 +33,13 @@ export async function incrementEventCheckInCount(
 export async function decrementEventCheckInCount(
   ctx: CounterWriteCtx,
   eventId: Id<'events'>,
+  ticketCount = 1,
 ): Promise<void> {
-  await createEventCheckInCounter().dec(ctx, checkInCounterKey(eventId));
+  await createEventCheckInCounter().subtract(
+    ctx,
+    checkInCounterKey(eventId),
+    ticketCount,
+  );
 }
 
 /**

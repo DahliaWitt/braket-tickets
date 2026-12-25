@@ -104,7 +104,7 @@ import {queryLoadState} from '@/utils/resource';
               } @else {
                 <app-empty-state
                   data-testid="community-picker-empty"
-                  title="no communities listed yet"
+                  [title]="emptyPickerTitle()"
                 >
                   <a
                     data-testid="community-picker-empty-home"
@@ -130,11 +130,18 @@ import {queryLoadState} from '@/utils/resource';
               <h1
                 class="font-display text-2xl font-bold tracking-tight text-destructive-text uppercase"
               >
-                Community Not Found
+                {{
+                  queryState() === 'error'
+                    ? "couldn't load this community"
+                    : 'Community Not Found'
+                }}
               </h1>
               <p class="max-w-sm text-center font-sans text-muted-foreground">
-                The community you're looking for doesn't exist or the link may
-                be invalid.
+                {{
+                  queryState() === 'error'
+                    ? 'refresh to try again'
+                    : "The community you're looking for doesn't exist or the link may be invalid."
+                }}
               </p>
               <z-button zType="outline" routerLink="/">Back to Home</z-button>
             </div>
@@ -338,10 +345,22 @@ export class CommunityEventsComponent {
 
   readonly publicCommunities = computed(() => this.directoryQuery.data() ?? []);
 
+  /** A failed query also yields no communities, so say so. */
+  protected readonly emptyPickerTitle = computed(() =>
+    this.queryState() === 'error'
+      ? "couldn't load communities. refresh to try again"
+      : 'no communities listed yet',
+  );
+
   readonly isLoading = this.query.isLoading;
   readonly isSkipped = this.query.isSkipped;
   readonly queryData = this.query.data;
-  readonly queryState = computed(() => queryLoadState(this.query));
+  /** State of whichever of the two queries is running. */
+  readonly queryState = computed(() =>
+    this.communityParam() === null
+      ? queryLoadState(this.directoryQuery)
+      : queryLoadState(this.query),
+  );
 
   readonly organizerName = computed(
     () => this.queryData()?.organizerName ?? '',
@@ -360,18 +379,18 @@ export class CommunityEventsComponent {
   /**
    * Derive the page state from query signals for clean @switch in the template.
    * 'no-community' — no community param; show community picker
-   * 'loading'      — query is in flight
-   * 'error'        — query returned null (unknown/inaccessible organizer)
+   * 'loading'      — events or community list still loading
+   * 'error'        — query failed, or returned null (unknown/inaccessible organizer)
    * 'empty'        — query succeeded but organizer has no events
    * 'loaded'       — query succeeded with events
    */
   readonly pageState = computed<
     'no-community' | 'error' | 'loading' | 'empty' | 'loaded'
   >(() => {
-    if (this.communityParam() === null) return 'no-community';
     const state = this.queryState();
-    if (state === 'idle' || state === 'error') return 'error';
     if (state === 'loading') return 'loading';
+    if (this.communityParam() === null) return 'no-community';
+    if (state === 'idle' || state === 'error') return 'error';
     if (this.queryData() === null) return 'error';
     const evts = this.events();
     return evts.length === 0 ? 'empty' : 'loaded';

@@ -8,6 +8,7 @@ import {rateLimiter} from '../../lib/rate_limits';
 import {
   isActiveTicketStatus,
   isRefundedTicketStatus,
+  isUsedTicketStatus,
   isValidTicketStatus,
   type OrderFinancialEventKind,
   type TicketOrderKind,
@@ -22,6 +23,7 @@ import {
   completePrimaryOrderState,
   completeResaleOrderState,
 } from '../../lib/orders/complete';
+import {decrementEventCheckInCount} from '../../lib/events/check_in_counter';
 import {appendFinancialEvent} from '../../lib/orders/financial_events';
 import {findGuestSessionByToken} from '../../lib/guest_sessions/lifecycle';
 import {
@@ -33,6 +35,7 @@ import {
   openResaleOrderState,
 } from '../../lib/orders/open';
 import {getPrimaryHeldInventoryReconciliation} from '../../lib/orders/inventory_reconciliation';
+import type {CheckoutThemeMode} from '../../lib/orders/validators';
 import {releaseOpenOrder, releaseOrderState} from '../../lib/orders/release';
 import {
   assertValidListingTransition,
@@ -112,6 +115,18 @@ type NormalizeTicketOrderIdArgs = {candidate: string};
 type GetByCheckoutSessionIdArgs = {stripeCheckoutSessionId: string};
 type GetByStripePaymentIntentIdArgs = {stripePaymentIntentId: string};
 
+type BeginCheckoutSessionCreationArgs = {
+  orderId: Id<'ticket_orders'>;
+  checkoutTheme: CheckoutThemeMode;
+  eventName: string;
+  ticketDescription: string;
+  buyerEmail?: string;
+  minExpiresAtMs: number;
+  replaceStaleExpiresAtMs?: number;
+  callerGuestSessionId?: Id<'guest_sessions'>;
+  callerGuestSessionToken?: string;
+};
+
 type BindCheckoutSessionArgs = {
   orderId: Id<'ticket_orders'>;
   stripeCheckoutSessionId: string;
@@ -134,6 +149,7 @@ type ReleaseForPaymentFailureArgs = {
 
 type PrepareStripeOrderSettlementArgs = {
   orderId: Id<'ticket_orders'>;
+  stripeCheckoutSessionId?: string;
   stripePaymentIntentId?: string;
   stripeChargeId?: string;
   stripeEventId?: string;
@@ -184,10 +200,6 @@ type ApplyExternalRefundArgs = {
   auditSource?: string;
 };
 
-type ClearCheckoutSessionArgs = {
-  orderId: Id<'ticket_orders'>;
-  stripeCheckoutSessionId: string;
-};
 type CancelOpenOrdersForEventArgs = {eventId: Id<'events'>};
 type GetHeldInventoryReconciliationArgs = {eventId: Id<'events'>};
 
@@ -678,6 +690,82 @@ export async function assertGuestCheckoutAccessHandler(
   return null;
 }
 
+export async function beginCheckoutSessionCreationHandler(
+  ctx: MutationCtx,
+  args: BeginCheckoutSessionCreationArgs,
+) {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (!order) {
+    throwOrderError('INVALID_STATE', 'Order not found');
+  }
+
+  const now = Date.now();
+  if (args.callerGuestSessionId !== undefined) {
+    if (!args.callerGuestSessionToken) {
+      throwOrderError(
+        'RESERVATION_EXPIRED',
+        'Guest session is invalid or expired',
+      );
+    }
+    await requireGuestCheckoutAccess(ctx, order, {
+      callerGuestSessionId: args.callerGuestSessionId,
+      callerGuestSessionToken: args.callerGuestSessionToken,
+      now,
+    });
+  }
+
+  if (order.state !== 'open') {
+    throwOrderError('ORDER_NOT_OPEN', 'This reservation is no longer open');
+  }
+  if (order.expiresAt <= now) {
+    throwOrderError('RESERVATION_EXPIRED', 'This reservation has expired');
+  }
+
+  if (order.stripeCheckoutSessionId) {
+    return {
+      kind: 'bound' as const,
+      stripeCheckoutSessionId: order.stripeCheckoutSessionId,
+      expiresAt: order.expiresAt,
+      connectedAccountId: order.connectedAccountId ?? null,
+    };
+  }
+
+  const expiresAtMs = Math.max(order.expiresAt, args.minExpiresAtMs);
+  const existingRequest = order.stripeCheckoutSessionRequest;
+  const shouldRefreshStaleRequest =
+    existingRequest !== undefined &&
+    args.replaceStaleExpiresAtMs !== undefined &&
+    existingRequest.expiresAtMs === args.replaceStaleExpiresAtMs &&
+    args.minExpiresAtMs > existingRequest.expiresAtMs;
+  const request = shouldRefreshStaleRequest
+    ? {
+        ...existingRequest,
+        expiresAtMs,
+      }
+    : (existingRequest ?? {
+        expiresAtMs,
+        checkoutTheme: args.checkoutTheme,
+        eventName: args.eventName,
+        ticketDescription: args.ticketDescription,
+        ...(args.buyerEmail ? {buyerEmail: args.buyerEmail} : {}),
+      });
+
+  if (!existingRequest || shouldRefreshStaleRequest) {
+    await ctx.db.patch('ticket_orders', args.orderId, {
+      stripeCheckoutSessionState: 'creating',
+      stripeCheckoutSessionRequest: request,
+      expiresAt: request.expiresAtMs,
+    });
+  }
+
+  return {
+    kind: 'create' as const,
+    request,
+    expiresAt: request.expiresAtMs,
+    connectedAccountId: order.connectedAccountId ?? null,
+  };
+}
+
 export async function bindCheckoutSessionHandler(
   ctx: MutationCtx,
   args: BindCheckoutSessionArgs,
@@ -701,14 +789,22 @@ export async function bindCheckoutSessionHandler(
     });
   }
 
+  if (order.state !== 'open') {
+    throwOrderError('ORDER_NOT_OPEN', 'This reservation is no longer open');
+  }
+
   if (
     order.stripeCheckoutSessionId &&
     order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId
   ) {
-    throwOrderError(
-      'INVALID_STATE',
-      'Order is already bound to a different Checkout Session',
-    );
+    return {
+      bound: false,
+      orderId: order._id,
+      clientSecret: '',
+      stripeCheckoutSessionId: order.stripeCheckoutSessionId,
+      expiresAt: order.expiresAt,
+      connectedAccountId: order.connectedAccountId ?? null,
+    };
   }
 
   const resolvedExpiresAt =
@@ -716,21 +812,29 @@ export async function bindCheckoutSessionHandler(
       ? args.expiresAt
       : order.expiresAt;
 
-  const patch: {stripeCheckoutSessionId?: string; expiresAt?: number} = {};
+  const patch: {
+    stripeCheckoutSessionId?: string;
+    stripeCheckoutSessionState?: Doc<'ticket_orders'>['stripeCheckoutSessionState'];
+    expiresAt?: number;
+  } = {};
   if (order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId) {
     patch.stripeCheckoutSessionId = args.stripeCheckoutSessionId;
+  }
+  if (
+    order.stripeCheckoutSessionState === undefined ||
+    order.stripeCheckoutSessionState === 'creating'
+  ) {
+    patch.stripeCheckoutSessionState = 'active';
   }
   if (resolvedExpiresAt !== order.expiresAt) {
     patch.expiresAt = resolvedExpiresAt;
   }
-  if (
-    patch.stripeCheckoutSessionId !== undefined ||
-    patch.expiresAt !== undefined
-  ) {
+  if (Object.keys(patch).length > 0) {
     await ctx.db.patch('ticket_orders', args.orderId, patch);
   }
 
   return {
+    bound: true,
     orderId: order._id,
     clientSecret: '',
     stripeCheckoutSessionId: args.stripeCheckoutSessionId,
@@ -742,6 +846,22 @@ export async function bindCheckoutSessionHandler(
 export async function expireHandler(ctx: MutationCtx, args: ExpireArgs) {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) return null;
+
+  // Record Stripe-confirmed session closure even when the order was already
+  // released locally (e.g. superseded or hold-expired before the webhook).
+  const matchedBoundSession =
+    args.stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId === args.stripeCheckoutSessionId;
+  if (
+    matchedBoundSession &&
+    order.state !== 'completed' &&
+    order.stripeCheckoutSessionState !== 'settled'
+  ) {
+    await ctx.db.patch('ticket_orders', args.orderId, {
+      stripeCheckoutSessionState: 'closed',
+    });
+  }
+
   if (order.state !== 'open') return null;
   if (
     args.stripeCheckoutSessionId !== undefined &&
@@ -812,7 +932,50 @@ export async function prepareStripeOrderSettlementHandler(
     throwOrderError('INVALID_STATE', 'Order not found');
   }
 
+  if (
+    args.stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId
+  ) {
+    logger.error('orders', 'Stripe settlement session mismatch on order', {
+      orderId: order._id,
+      boundSessionId: order.stripeCheckoutSessionId,
+      receivedSessionId: args.stripeCheckoutSessionId,
+      stripePaymentIntentId: args.stripePaymentIntentId,
+    });
+    throwOrderError(
+      'INVALID_STATE',
+      'Order is already bound to a different Checkout Session',
+    );
+  }
+
+  if (
+    (order.stripePaymentIntentId &&
+      args.stripePaymentIntentId &&
+      order.stripePaymentIntentId !== args.stripePaymentIntentId) ||
+    (order.stripeChargeId &&
+      args.stripeChargeId &&
+      order.stripeChargeId !== args.stripeChargeId)
+  ) {
+    throwOrderError(
+      'INVALID_STATE',
+      'This order already has a different Stripe payment',
+    );
+  }
+
   if (order.state === 'completed') {
+    if (
+      (order.stripeCheckoutSessionId !== undefined ||
+        args.stripeCheckoutSessionId !== undefined ||
+        order.stripeCheckoutSessionState !== undefined) &&
+      order.stripeCheckoutSessionState !== 'settled'
+    ) {
+      await ctx.db.patch('ticket_orders', order._id, {
+        stripeCheckoutSessionId:
+          order.stripeCheckoutSessionId ?? args.stripeCheckoutSessionId,
+        stripeCheckoutSessionState: 'settled',
+      });
+    }
     return {
       ...toCheckoutStatus(order),
       outcome: 'completed' as const,
@@ -839,6 +1002,7 @@ export async function prepareStripeOrderSettlementHandler(
 
     const lateInvalid = await prepareLateInvalidRefundState(ctx, {
       orderId: args.orderId,
+      stripeCheckoutSessionId: args.stripeCheckoutSessionId,
       stripePaymentIntentId: args.stripePaymentIntentId,
       stripeChargeId: args.stripeChargeId,
       stripeEventId: args.stripeEventId,
@@ -1124,6 +1288,10 @@ export async function applyExternalRefundHandler(
     }
   }
 
+  const refundedUsedCount = ticketsToRefund.filter((ticket) =>
+    isUsedTicketStatus(ticket.status),
+  ).length;
+
   let event =
     order.kind === 'primary' && ticketsToRefund.length > 0
       ? await ctx.db.get('events', order.eventId)
@@ -1142,6 +1310,12 @@ export async function applyExternalRefundHandler(
         });
       }
     }
+  }
+
+  // Keep the check-in count aligned with active `used` tickets when a
+  // force-refund invalidates already-checked-in tickets.
+  if (refundedUsedCount > 0) {
+    await decrementEventCheckInCount(ctx, order.eventId, refundedUsedCount);
   }
 
   if (args.refundedBy && args.auditAction) {
@@ -1333,8 +1507,7 @@ async function confirmAppliedRefund(
  *    `refundConfirmationRetries`, so the refund still commits and the
  *    `retry pending refund confirmations` cron re-sends it after the refund
  *    state has converged. Delivery failures downstream of a successful
- *    enqueue are recorded in emailDeliveryFailures via the critical-delivery
- *    pipeline.
+ *    enqueue are recorded in emailDeliveryFailures.
  */
 async function sendRefundConfirmationEmail(
   ctx: MutationCtx,
@@ -1437,23 +1610,6 @@ async function sendRefundConfirmationEmail(
       error ?? 'unknown enqueue error',
     );
   }
-}
-
-export async function clearCheckoutSessionHandler(
-  ctx: MutationCtx,
-  args: ClearCheckoutSessionArgs,
-) {
-  const order = await ctx.db.get('ticket_orders', args.orderId);
-  if (
-    order?.state !== 'open' ||
-    order.stripeCheckoutSessionId !== args.stripeCheckoutSessionId
-  ) {
-    return false;
-  }
-  await ctx.db.patch('ticket_orders', args.orderId, {
-    stripeCheckoutSessionId: undefined,
-  });
-  return true;
 }
 
 export async function cancelOpenOrdersForEventHandler(

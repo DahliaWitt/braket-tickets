@@ -71,9 +71,11 @@ When investigating a ticketing incident, check these in order:
 - released order + expired reason: healthy cleanup path
 - released order + payment_failed reason: healthy cleanup path after a non-card Stripe processing failure
 
-If checkout creation succeeds in Stripe but Convex rejects binding the session, Stripe lets the session expire at its configured `expires_at`. The rejected request receives no client secret. An expiry webhook releases the order only when its session ID matches `stripeCheckoutSessionId`. An order with no bound session still has its scheduled expiry.
+Each order can have one bound Stripe Checkout Session. `beginCheckoutSessionCreation` freezes the request parameters before creation. Retries use the same Stripe idempotency key and reuse the bound session even if the theme changes.
 
-When a checkout restart races another request that changes `stripeCheckoutSessionId`, the stale request returns `INVALID_STATE`. A retry reads the current binding. Checkout sync also revalidates the guest token before attaching an unbound Stripe session.
+If another session wins the race or the order closes before binding, the server withholds the unbound session's client secret and tries to expire it. If expiration fails, check that session in Stripe on the order's account before assuming it closed.
+
+An expiry webhook marks a matching session `closed` even on a released order. Event deletion waits for `creating`, `active` and `needs_review` sessions to resolve. A legacy order with a session ID and no session state can also block deletion for up to 72 hours after `expiresAt`.
 
 Checkout revalidates the guest token before returning a client secret for a reused Stripe session. The mocked checkout path applies the same check before returning its test secret.
 
@@ -342,8 +344,8 @@ do not go through this handler and send no refund confirmation.
     transaction and parks the rendered email in the
     `refundConfirmationRetries` table.
   - Delivery failures after a successful enqueue are recorded in
-    `emailDeliveryFailures` with `source === 'refund'` and use the critical
-    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+    `emailDeliveryFailures` with `source === 'refund'`, by the send action or
+    by Resend webhooks (see [email-delivery.md](email-delivery.md)).
 - Parked emails are re-sent by the `retry pending refund confirmations`
   cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
   `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,

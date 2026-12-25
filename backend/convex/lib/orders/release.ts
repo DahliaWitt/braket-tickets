@@ -5,7 +5,10 @@ import {
   buildCancellationPatch,
   isPendingResaleListingStatus,
 } from '../../lib/resale_listing_transitions';
-import {isValidTicketStatus} from '../../lib/validators/ticketing';
+import {
+  isUnresolvedCheckoutSessionOrder,
+  isValidTicketStatus,
+} from '../../lib/validators/ticketing';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -34,6 +37,7 @@ export async function patchOrderState(
     completedAt?: number;
     releasedAt?: number;
     stripeCheckoutSessionId?: string;
+    stripeCheckoutSessionState?: Doc<'ticket_orders'>['stripeCheckoutSessionState'];
     stripePaymentIntentId?: string;
     stripeChargeId?: string;
   },
@@ -47,6 +51,10 @@ export async function patchOrderState(
       'stripeCheckoutSessionId' in next
         ? next.stripeCheckoutSessionId
         : order.stripeCheckoutSessionId,
+    stripeCheckoutSessionState:
+      'stripeCheckoutSessionState' in next
+        ? next.stripeCheckoutSessionState
+        : order.stripeCheckoutSessionState,
     stripePaymentIntentId:
       'stripePaymentIntentId' in next
         ? next.stripePaymentIntentId
@@ -127,10 +135,26 @@ export async function releaseOpenOrder(
     }
   }
 
+  let nextSessionState = order.stripeCheckoutSessionState;
+  if (order.stripeCheckoutSessionId) {
+    if (
+      nextSessionState === 'creating' ||
+      (nextSessionState === undefined &&
+        isUnresolvedCheckoutSessionOrder(order, now))
+    ) {
+      nextSessionState = 'active';
+    }
+  } else if (nextSessionState === 'creating') {
+    // No session ID was ever bound (so no client_secret reached a browser),
+    // and bindCheckoutSession refuses non-open orders.
+    nextSessionState = 'closed';
+  }
+
   await patchOrderState(db, order, {
     state: 'released',
     releaseReason: reason,
     releasedAt: now,
+    stripeCheckoutSessionState: nextSessionState,
   });
 }
 

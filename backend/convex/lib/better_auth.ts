@@ -30,7 +30,7 @@ import {
   enqueueEmailDelivery,
   sendEmailDeliveryNow,
 } from './email_delivery_wrapper';
-import {hasConfiguredCriticalEmailCredentials} from './email_delivery_mode';
+import {hasConfiguredEmailDeliveryCredentials} from './email_delivery_mode';
 import {resolveSiteUrl} from './site_url';
 import {normalizeEmail, sanitizeName} from './validation';
 import {logger} from './logger';
@@ -56,8 +56,6 @@ async function dispatchEmailSend(
     // field on `emailDeliveryFailures` rows.
     sourceId: 'dispatch',
     recipient: payload.to,
-    critical: true,
-    requireDelivery: options.requireDelivery,
   };
   if ('runAction' in ctx) {
     await sendEmailDeliveryNow(ctx, payload, metadata);
@@ -68,7 +66,7 @@ async function dispatchEmailSend(
     if (
       options.requireDelivery &&
       !isTestEnvironment() &&
-      !hasConfiguredCriticalEmailCredentials()
+      !hasConfiguredEmailDeliveryCredentials()
     ) {
       throw new Error('Email delivery is required but not configured');
     }

@@ -28,10 +28,6 @@
       "command": "npx",
       "args": ["-y", "convex@latest", "mcp", "start"]
     },
-    "better-auth": {
-      "command": "npx",
-      "args": ["-y", "@better-auth/mcp"]
-    },
     "better-auth-docs": {
       "type": "http",
       "url": "https://mcp.better-auth.com/mcp"

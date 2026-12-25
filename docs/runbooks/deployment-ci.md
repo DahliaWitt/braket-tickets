@@ -556,6 +556,7 @@ Production uses `deploy-convex`; preview uses `deploy-convex-dev`. The productio
 2. validate `ALLOW_LOCALHOST_CORS`
 3. sync runtime env vars with `backend/scripts/sync-env.ts`
 4. run `pnpm convex deploy` from the repo root
+5. run `pnpm convex run migrations:runPostDeployMigrations` from the repo root (`@convex-dev/migrations` skips completed entries automatically)
 
 Common failure modes:
 
@@ -750,7 +751,7 @@ This only needs to be done once (or when the pnpm version in `package.json` chan
 ```bash
 # Generate from Doppler (covers all CI jobs):
 doppler secrets download --project braket-tickets --config stg --format env --no-file \
-  | grep -E '^(RESEND_|EMAIL_|SMTP_|CONVEX_DEPLOY|CODECOV|STRIPE_SECRET_KEY|STRIPE_WEBHOOK)' > .act.secrets
+  | grep -E '^(CONVEX_DEPLOY|CODECOV|STRIPE_SECRET_KEY|STRIPE_WEBHOOK)' > .act.secrets
 ```
 
 ### Common commands
@@ -777,7 +778,7 @@ act is best suited for validating individual jobs (especially `lint`). Heavier j
 - **Codecov upload**: The `test` job's Codecov upload fails because act copies files instead of running `git clone`, so the container has no `.git` directory. The tests themselves pass — the failure is cosmetic.
 - **Job dependencies**: act resolves `needs:` chains, so `-j e2e` also evaluates `plan` and the conditional `e2e-shards` matrix first. If a dependency job fails (even for act-specific reasons), downstream jobs are skipped.
 - **WebKit system deps**: The Playwright install step (`playwright install --with-deps`) installs OS packages via apt; this works but adds ~60s to startup.
-- **Email secrets**: Email verification tests need Resend credentials in `.act.secrets`; SMTP credentials are fallback-only.
+- **Email secrets**: None needed. E2E email tests read captured messages from the `testEmails` table (`IS_TEST=true`) and never contact Resend or SMTP.
 
 **Recommended workflow**: use `act -j lint` for workflow validation, and native `ALL_BROWSERS=true pnpm test:e2e` for browser coverage.
 

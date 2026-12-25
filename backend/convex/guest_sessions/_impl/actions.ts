@@ -73,7 +73,6 @@ async function sendSessionResumeEmail(
         source: 'auth',
         sourceId: 'guest-session-resume',
         recipient: args.email,
-        critical: true,
       },
     );
     resumeEmailSent = true;

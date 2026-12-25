@@ -198,12 +198,6 @@ jobs:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       RESEND_WEBHOOK_SECRET: ${{ secrets.RESEND_WEBHOOK_SECRET }}
       SITE_URL: ${{ secrets.SITE_URL }}
-      SMTP_FROM: ${{ secrets.SMTP_FROM }}
-      SMTP_HOST: ${{ secrets.SMTP_HOST }}
-      SMTP_PASS: ${{ secrets.SMTP_PASS }}
-      SMTP_PORT: ${{ secrets.SMTP_PORT }}
-      SMTP_REPLY_TO: ${{ secrets.SMTP_REPLY_TO }}
-      SMTP_USER: ${{ secrets.SMTP_USER }}
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
       STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       STRIPE_WEBHOOK_SECRET_CONNECT: ${{ secrets.STRIPE_WEBHOOK_SECRET_CONNECT }}
@@ -252,6 +246,9 @@ jobs:
           DEPLOY_SHA: ${{ github.sha }}
           DEPLOY_ACTOR: ${{ github.actor }}
         run: pnpm convex deploy --message "production deploy ${DEPLOY_REF_NAME} @ ${DEPLOY_SHA} by ${DEPLOY_ACTOR}"
+
+      - name: Run post-deploy migrations
+        run: pnpm convex run migrations:runPostDeployMigrations
 
   deploy-frontend:
     name: Deploy Frontend to Cloudflare

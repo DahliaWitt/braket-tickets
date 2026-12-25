@@ -55,6 +55,7 @@ export type ReleasedOrderCompletion = 'caller-rolls-back-on-throw';
 
 type CompleteOrderArgs = {
   orderId: Id<'ticket_orders'>;
+  stripeCheckoutSessionId?: string;
   stripePaymentIntentId?: string;
   stripeChargeId?: string;
   stripeEventId?: string;
@@ -63,6 +64,22 @@ type CompleteOrderArgs = {
   /** Required to complete a released order. See ReleasedOrderCompletion. */
   releasedOrder?: ReleasedOrderCompletion;
 };
+
+function assertMatchingCheckoutSession(
+  order: Pick<Doc<'ticket_orders'>, 'stripeCheckoutSessionId'>,
+  stripeCheckoutSessionId: string | undefined,
+): void {
+  if (
+    stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId !== undefined &&
+    order.stripeCheckoutSessionId !== stripeCheckoutSessionId
+  ) {
+    throwOrderError(
+      'INVALID_STATE',
+      'Order is already bound to a different Checkout Session',
+    );
+  }
+}
 
 /**
  * Rejects a released order before any write unless the caller opted in.
@@ -94,6 +111,7 @@ export async function completePrimaryOrderState(
   }
 
   const now = args.now ?? Date.now();
+  assertMatchingCheckoutSession(order, args.stripeCheckoutSessionId);
   if (order.state === 'completed') {
     return order;
   }
@@ -144,11 +162,19 @@ export async function completePrimaryOrderState(
     throwOrderError('INVALID_STATE', 'Order can no longer be completed');
   }
 
+  const resolvedSessionId =
+    order.stripeCheckoutSessionId ?? args.stripeCheckoutSessionId;
   await patchOrderState(ctx.db, order, {
     state: 'completed',
     releaseReason: undefined,
     completedAt: now,
     releasedAt: undefined,
+    stripeCheckoutSessionId: resolvedSessionId,
+    stripeCheckoutSessionState:
+      resolvedSessionId !== undefined ||
+      order.stripeCheckoutSessionState !== undefined
+        ? 'settled'
+        : undefined,
     stripePaymentIntentId:
       args.stripePaymentIntentId ?? order.stripePaymentIntentId,
     stripeChargeId: args.stripeChargeId ?? order.stripeChargeId,
@@ -251,6 +277,7 @@ export async function completeResaleOrderState(
   }
 
   const now = args.now ?? Date.now();
+  assertMatchingCheckoutSession(order, args.stripeCheckoutSessionId);
   if (order.state === 'completed') {
     return order;
   }
@@ -306,11 +333,19 @@ export async function completeResaleOrderState(
     now,
   });
 
+  const resolvedSessionId =
+    order.stripeCheckoutSessionId ?? args.stripeCheckoutSessionId;
   await patchOrderState(ctx.db, order, {
     state: 'completed',
     releaseReason: undefined,
     completedAt: now,
     releasedAt: undefined,
+    stripeCheckoutSessionId: resolvedSessionId,
+    stripeCheckoutSessionState:
+      resolvedSessionId !== undefined ||
+      order.stripeCheckoutSessionState !== undefined
+        ? 'settled'
+        : undefined,
     stripePaymentIntentId:
       args.stripePaymentIntentId ?? order.stripePaymentIntentId,
     stripeChargeId: args.stripeChargeId ?? order.stripeChargeId,

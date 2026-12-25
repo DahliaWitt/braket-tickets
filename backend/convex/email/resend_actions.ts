@@ -11,40 +11,12 @@ import {
   resendReplyTo,
 } from '../lib/resend_component';
 // eslint-disable-next-line @convex-dev/import-wrong-runtime -- importer is 'use node'; plugin heuristic misses that. Same pattern as tickets/actions.ts.
-import {
-  deliverFallbackEmail,
-  deliverPreviewEmail,
-} from '../lib/email/smtp_delivery';
+import {deliverPreviewEmail} from '../lib/email/smtp_delivery';
 import {isEmailPreviewMode} from '../lib/email_delivery_mode';
 import {logger} from '../lib/logger';
+import {withRetry} from '../lib/resilience';
 import {providerEmailDeliveryArgs} from '../lib/validators/email_delivery';
 import {isTestEnvironment} from '../lib/environment';
-
-function isRetryablePreAcceptanceError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return true;
-  }
-  const record = error as Record<string, unknown>;
-  if (typeof record['resendId'] === 'string') {
-    return false;
-  }
-  const status =
-    typeof record['statusCode'] === 'number'
-      ? record['statusCode']
-      : typeof record['status'] === 'number'
-        ? record['status']
-        : undefined;
-  if (status !== undefined) {
-    return status === 429 || status >= 500;
-  }
-
-  const message =
-    error instanceof Error ? error.message.toLowerCase() : String(error);
-  if (message.includes('timeout') || message.includes('abort')) {
-    return false;
-  }
-  return true;
-}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -74,53 +46,12 @@ function sanitizeTestAttachments(
 export const send = internalAction({
   args: {
     ...providerEmailDeliveryArgs,
-    // Transitional tolerance — remove after one release. Jobs scheduled by
-    // the pre-contract wrapper spread `requireDelivery` into these args; a
-    // job enqueued just before this code deploys must not fail validation
-    // after it. The value is ignored: those jobs already carry the correct
-    // `critical` flag (the old wrapper computed and passed it too).
-    requireDelivery: v.optional(v.boolean()),
+    // Transitional tolerance — remove after one release so jobs scheduled
+    // just before failover removal still pass argument validation.
+    critical: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const critical = args.critical === true;
-    const fallbackPayload = {
-      to: args.to,
-      subject: args.subject,
-      html: args.html,
-      ...(args.text ? {text: args.text} : {}),
-      ...(args.headers ? {headers: args.headers} : {}),
-      ...(args.attachments ? {attachments: args.attachments} : {}),
-      ...(args.replyTo ? {replyTo: args.replyTo} : {}),
-    };
-    const recordFallbackFailure = async (error: unknown): Promise<never> => {
-      const message = errorMessage(error);
-      await ctx.runMutation(internal.email.email_delivery.recordFailure, {
-        source: args.source,
-        sourceId: args.sourceId,
-        recipient: args.recipient,
-        error: `Fallback SMTP failed: ${message}`,
-      });
-      throw error;
-    };
-    const sendFallbackAndRecord = async (): Promise<void> => {
-      try {
-        await deliverFallbackEmail(fallbackPayload);
-      } catch (error) {
-        await recordFallbackFailure(error);
-      }
-      await ctx.runMutation(internal.email.email_delivery.recordDelivery, {
-        emailId: `fallback:${crypto.randomUUID()}`,
-        source: args.source,
-        sourceId: args.sourceId,
-        recipient: args.recipient,
-        critical,
-        manual: true,
-        fallback: true,
-        provider: 'smtp',
-      });
-    };
-
     const replyTo = resendReplyTo(args.replyTo);
 
     if (isTestEnvironment()) {
@@ -140,11 +71,16 @@ export const send = internalAction({
 
     if (isEmailPreviewMode()) {
       await deliverPreviewEmail(ctx, {
-        ...fallbackPayload,
+        to: args.to,
+        subject: args.subject,
+        html: args.html,
+        ...(args.text ? {text: args.text} : {}),
+        ...(args.headers ? {headers: args.headers} : {}),
+        ...(args.attachments ? {attachments: args.attachments} : {}),
+        ...(args.replyTo ? {replyTo: args.replyTo} : {}),
         source: args.source,
         sourceId: args.sourceId,
         recipient: args.recipient,
-        critical,
       });
       return null;
     }
@@ -176,21 +112,10 @@ export const send = internalAction({
       throw error;
     }
     const headers = emailHeadersToArray(args.headers);
-
-    if (critical) {
-      const circuit = await ctx.runQuery(
-        internal.email.resend.getCircuitState,
-        {},
-      );
-      if (circuit.openUntil && circuit.openUntil > Date.now()) {
-        await sendFallbackAndRecord();
-        return null;
-      }
-    }
-
     const sdk = new ResendSdk(apiKey);
 
     try {
+      let resendId: string | undefined;
       const emailId = await resend.sendEmailManually(
         ctx,
         {
@@ -200,70 +125,75 @@ export const send = internalAction({
           replyTo,
           headers,
         },
-        async (emailId) => {
-          const {data, error} = await sdk.emails.send(
-            {
-              from,
-              to: args.to,
-              subject: args.subject,
-              html: args.html,
-              text: args.text,
-              replyTo,
-              headers: args.headers,
-              attachments: args.attachments?.map((attachment) => ({
-                filename: attachment.filename,
-                content: attachment.content,
-                contentType: attachment.contentType,
-                contentId: attachment.cid,
-              })),
-            },
-            {
-              idempotencyKey: emailId,
-            },
-          );
+        async (emailId) =>
+          withRetry(
+            async () => {
+              const {data, error} = await sdk.emails.send(
+                {
+                  from,
+                  to: args.to,
+                  subject: args.subject,
+                  html: args.html,
+                  text: args.text,
+                  replyTo,
+                  headers: args.headers,
+                  attachments: args.attachments?.map((attachment) => ({
+                    filename: attachment.filename,
+                    content: attachment.content,
+                    contentType: attachment.contentType,
+                    contentId: attachment.cid,
+                  })),
+                },
+                {
+                  idempotencyKey: emailId,
+                },
+              );
 
-          if (error) {
-            throw Object.assign(new Error(error.message), error);
-          }
-          if (!data?.id) {
-            throw new Error(
-              'Resend API accepted email without returning an id',
-            );
-          }
-          return data.id;
-        },
+              if (error) {
+                // withRetry treats every 4xx as final. Drop the status on the
+                // two that are safe to retry: a rate limit, and an earlier
+                // attempt still in flight.
+                const isRetryable =
+                  error.name === 'rate_limit_exceeded' ||
+                  error.name === 'concurrent_idempotent_requests';
+                throw Object.assign(
+                  new Error(error.message),
+                  isRetryable ? {name: error.name} : error,
+                );
+              }
+              if (!data?.id) {
+                throw new Error(
+                  'Resend API accepted email without returning an id',
+                );
+              }
+              resendId = data.id;
+              return data.id;
+            },
+            {
+              maxAttempts: 3,
+              initialBackoffMs: 1000,
+              base: 2,
+              onRetry: (attempt, error) => {
+                logger.warn('resend', 'Resend delivery retry', {
+                  attempt,
+                  source: args.source,
+                  sourceId: args.sourceId,
+                  error,
+                });
+              },
+            },
+          ),
       );
 
-      const status = await resend.get(ctx, emailId);
       await ctx.runMutation(internal.email.email_delivery.recordDelivery, {
         emailId,
-        ...(status?.resendId ? {resendId: status.resendId} : {}),
+        resendId,
         source: args.source,
         sourceId: args.sourceId,
         recipient: args.recipient,
-        critical,
-        manual: true,
-        fallback: false,
         provider: 'resend',
       });
-      await ctx.runMutation(internal.email.resend.recordResendSuccess, {});
     } catch (error) {
-      if (critical && isRetryablePreAcceptanceError(error)) {
-        await ctx.runMutation(internal.email.resend.recordTransientFailure, {});
-        logger.warn(
-          'resend',
-          'Resend pre-acceptance failure; using SMTP fallback',
-          {
-            source: args.source,
-            sourceId: args.sourceId,
-            recipient: args.recipient,
-            error,
-          },
-        );
-        await sendFallbackAndRecord();
-        return null;
-      }
-
       await ctx.runMutation(internal.email.email_delivery.recordFailure, {
         source: args.source,
         sourceId: args.sourceId,

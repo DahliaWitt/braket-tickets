@@ -1,8 +1,12 @@
-import type {Doc, Id} from '../../_generated/dataModel';
+import type {Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
+import {buildTierPricingStats} from './pricing';
+import {
+  countActiveTicketsByOrder,
+  loadManagementTickets,
+} from './management_tickets';
 import {batchGetUsers} from '../../lib/batch_utils';
-import {throwUnauthorized} from '../../lib/errors';
-import {loadEventOrThrow, requireManageEvent} from '../../lib/access';
+import {requireEventForManage} from '../../lib/access';
 import {
   loadManagementDatasetWithinLimit,
   runManagementDatasetLoaders,
@@ -18,7 +22,11 @@ import type {
   ManagementResaleData,
   ManagementSummary,
 } from './types';
-import {summarizeEventOrderFinancials} from '../../lib/orders/financial_reporting';
+import {
+  loadCompletedEventOrders,
+  loadEventFinancialEvents,
+  summarizeEventOrderFinancials,
+} from '../../lib/orders/financial_reporting';
 import {toEventDocShape} from '../../lib/events/read_models';
 import {
   isActiveTicketStatus,
@@ -36,82 +44,17 @@ const FIFTEEN_MIN_MS = 15 * 60 * 1000;
 
 type TierBreakdownRow = ManagementSummary['tierBreakdown'][number];
 
-type ManagementAuthArgs = {
-  eventId: Id<'events'>;
-  requestUserId: Id<'users'>;
-};
-
-/**
- * Shared auth preamble for every management surface. Loads the requesting
- * user + event, then delegates to `access.requireManageEvent` for the
- * canonical authz decision. Each management builder calls this before any
- * dataset read so the three surfaces cannot drift on who is allowed to
- * view them. Kept as a thin wrapper (not re-implemented inline) so every
- * authz log / telemetry added to `access.requireManageEvent` applies here
- * without a separate update.
- *
- * Intentionally does NOT use `requireEventForManage`: these internal queries
- * receive `requestUserId` as an explicit argument (caller-supplied identity)
- * rather than deriving it from the session via `requireUser(ctx)`. This is
- * required because the management internal queries are invoked via
- * `ctx.runQuery` from the public-facing query handlers, and the internal
- * query's auth context may not carry the caller's session in all runtimes.
- */
-async function loadAndRequireManageEvent(
-  ctx: QueryCtx,
-  args: ManagementAuthArgs,
-): Promise<{user: Doc<'users'>; event: Doc<'events'>}> {
-  const user = await ctx.db.get('users', args.requestUserId);
-  if (!user) throwUnauthorized();
-  const event = await loadEventOrThrow(ctx, args.eventId);
-  await requireManageEvent(ctx, user._id, event);
-  return {user, event};
-}
-
 export async function buildManagementSummary(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementSummary> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
 
-  // Load the three datasets this surface needs in parallel. Each is bounded
-  // by its dataset limit so oversized events fail loudly rather than silently
-  // truncating revenue / tier counts. `runManagementDatasetLoaders` surfaces
-  // EVERY offending dataset at once rather than failing fast on the first one,
-  // so operators pruning an oversized event see the full punch list.
   const {tickets, financialEvents, completedOrders, importedEntries} =
     await runManagementDatasetLoaders({
-      tickets: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'tickets',
-          load: (limit) =>
-            ctx.db
-              .query('tickets')
-              .withIndex('by_event_status', (q) =>
-                q.eq('eventId', args.eventId),
-              )
-              .take(limit),
-        }),
-      financialEvents: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orderFinancialEvents',
-          load: (limit) =>
-            ctx.db
-              .query('order_financial_events')
-              .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-              .take(limit),
-        }),
-      completedOrders: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orders',
-          load: (limit) =>
-            ctx.db
-              .query('ticket_orders')
-              .withIndex('by_event_and_state', (q) =>
-                q.eq('eventId', args.eventId).eq('state', 'completed'),
-              )
-              .take(limit),
-        }),
+      tickets: () => loadManagementTickets(ctx, args.eventId),
+      completedOrders: () => loadCompletedEventOrders(ctx.db, args.eventId),
+      financialEvents: () => loadEventFinancialEvents(ctx.db, args.eventId),
       // Imported (external) entries are a NON-financial admission roster. They
       // share the guests dataset budget (both are per-event rosters capped well
       // below the transaction read ceiling) and never feed sales/revenue math.
@@ -203,14 +146,7 @@ export async function buildManagementSummary(
     financialEvents,
   );
 
-  const ticketsByOrderId = new Map<Id<'ticket_orders'>, typeof activeTickets>();
-  for (const ticket of tickets) {
-    if (!ticket.orderId) continue;
-    const orderTickets = ticketsByOrderId.get(ticket.orderId) ?? [];
-    orderTickets.push(ticket);
-    ticketsByOrderId.set(ticket.orderId, orderTickets);
-  }
-
+  const activeCounts = countActiveTicketsByOrder(tickets);
   const salesByDayMap = new Map<string, number>();
   let grossCents = 0;
   let processingFeeCents = 0;
@@ -219,19 +155,16 @@ export async function buildManagementSummary(
   let lostProcessingFeeCents = 0;
 
   for (const order of eventOrders) {
-    const createdAt = order.createdAt;
-    const dateKey = toDateKeyInEventTimeZone(new Date(createdAt));
-    salesByDayMap.set(
-      dateKey,
-      (salesByDayMap.get(dateKey) ?? 0) + order.quantity,
-    );
-
-    const orderTickets = ticketsByOrderId.get(order.orderId) ?? [];
     const recognizedQuantity =
-      orderTickets.length > 0
-        ? orderTickets.filter((ticket) => isActiveTicketStatus(ticket.status))
-            .length
-        : order.recognizedQuantity;
+      activeCounts.get(order.orderId) ?? order.recognizedQuantity;
+
+    if (recognizedQuantity > 0) {
+      const dateKey = toDateKeyInEventTimeZone(new Date(order.createdAt));
+      salesByDayMap.set(
+        dateKey,
+        (salesByDayMap.get(dateKey) ?? 0) + recognizedQuantity,
+      );
+    }
 
     grossCents += order.capturedAmountCents;
     processingFeeCents += order.processorFeeCents;
@@ -291,6 +224,11 @@ export async function buildManagementSummary(
     isSoldOut: canonicalIsSoldOut,
     totalTickets: event.totalTickets,
     tierBreakdown: Array.from(tierBreakdownById.values()),
+    tierPricingStats: buildTierPricingStats(
+      ticketTiers,
+      eventOrders,
+      activeCounts,
+    ),
     revenue: {
       grossCents,
       processingFeeCents,
@@ -312,9 +250,9 @@ export async function buildManagementSummary(
 
 export async function buildManagementPurchases(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementPurchases> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
   const ticketTiers = resolveEventTicketTiers(event);
 
   // All three datasets participate in the per-surface cap contract so an
@@ -324,37 +262,9 @@ export async function buildManagementPurchases(
   // the full list of offenders on one query.
   const {tickets, completedOrders, financialEvents} =
     await runManagementDatasetLoaders({
-      tickets: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'tickets',
-          load: (limit) =>
-            ctx.db
-              .query('tickets')
-              .withIndex('by_event_status', (q) =>
-                q.eq('eventId', args.eventId),
-              )
-              .take(limit),
-        }),
-      completedOrders: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orders',
-          load: (limit) =>
-            ctx.db
-              .query('ticket_orders')
-              .withIndex('by_event_and_state', (q) =>
-                q.eq('eventId', args.eventId).eq('state', 'completed'),
-              )
-              .take(limit),
-        }),
-      financialEvents: () =>
-        loadManagementDatasetWithinLimit({
-          dataset: 'orderFinancialEvents',
-          load: (limit) =>
-            ctx.db
-              .query('order_financial_events')
-              .withIndex('by_event', (q) => q.eq('eventId', args.eventId))
-              .take(limit),
-        }),
+      tickets: () => loadManagementTickets(ctx, args.eventId),
+      completedOrders: () => loadCompletedEventOrders(ctx.db, args.eventId),
+      financialEvents: () => loadEventFinancialEvents(ctx.db, args.eventId),
     });
 
   const eventOrders = summarizeEventOrderFinancials(
@@ -427,9 +337,9 @@ export async function buildManagementPurchases(
 
 export async function buildManagementResale(
   ctx: QueryCtx,
-  args: ManagementAuthArgs,
+  args: {eventId: Id<'events'>},
 ): Promise<ManagementResaleData> {
-  const {event} = await loadAndRequireManageEvent(ctx, args);
+  const {event} = await requireEventForManage(ctx, args.eventId);
 
   // Both datasets participate in the cap contract; aggregation surfaces both
   // offenders in one response when an event has simultaneously exceeded the
