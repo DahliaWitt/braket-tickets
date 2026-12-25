@@ -108,14 +108,6 @@ export function stripSensitiveUserFields(u: Doc<'users'>) {
   return safe;
 }
 
-export function stripCommunityAdminFields(
-  u: ReturnType<typeof stripSensitiveUserFields>,
-) {
-  // Community admins don't need to see pending emails or verification timestamps.
-  const {pendingEmail: _pe, emailVerificationTime: _evt, ...safe} = u;
-  return safe;
-}
-
 export function throwMissingOrganizerScope(): never {
   throwAppError('MISSING_ARG', 'organizerId required for non-root admins');
 }
