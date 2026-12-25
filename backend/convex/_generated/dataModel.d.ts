@@ -346,10 +346,10 @@ export type DataModel = {
   };
   emailDeliveries: {
     document: {
-      critical: boolean;
+      critical?: boolean;
       emailId: string;
-      fallback: boolean;
-      manual: boolean;
+      fallback?: boolean;
+      manual?: boolean;
       provider: "resend" | "smtp";
       recipient: string;
       resendId?: string;
@@ -434,32 +434,6 @@ export type DataModel = {
       by_failedAt: ["failedAt", "_creationTime"];
       by_source: ["source", "sourceId", "_creationTime"];
       by_source_and_failedAt: ["source", "failedAt", "_creationTime"];
-    };
-    searchIndexes: {};
-    vectorIndexes: {};
-  };
-  emailProviderCircuit: {
-    document: {
-      failureCount: number;
-      openUntil?: number;
-      provider: string;
-      updatedAt: number;
-      windowStartedAt: number;
-      _id: Id<"emailProviderCircuit">;
-      _creationTime: number;
-    };
-    fieldPaths:
-      | "_creationTime"
-      | "_id"
-      | "failureCount"
-      | "openUntil"
-      | "provider"
-      | "updatedAt"
-      | "windowStartedAt";
-    indexes: {
-      by_id: ["_id"];
-      by_creation_time: ["_creationTime"];
-      by_provider: ["provider", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

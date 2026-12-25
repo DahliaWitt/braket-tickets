@@ -69,17 +69,12 @@ const emailPayloadArgs = {
 /**
  * The single delivery contract for provider dispatch actions
  * (smtp.sendPreview, resend_actions.send): the renderable payload plus
- * delivery-tracking metadata. Internal-only dispatch flags such as
- * `requireDelivery` are NOT part of this contract — the wrapper in
- * lib/email_delivery_wrapper.ts folds them into `critical` before dispatch,
- * and provider validators reject extra fields. (Sole exception: for one
- * release, resend_actions.send tolerates and ignores `requireDelivery` so
- * jobs scheduled by the pre-contract wrapper survive the deploy window.)
+ * delivery-tracking metadata. Provider validators reject unknown fields at
+ * runtime.
  */
 export const providerEmailDeliveryArgs = {
   ...emailPayloadArgs,
   source: emailDeliverySourceValidator,
   sourceId: v.string(),
   recipient: v.string(),
-  critical: v.optional(v.boolean()),
 } as const;
