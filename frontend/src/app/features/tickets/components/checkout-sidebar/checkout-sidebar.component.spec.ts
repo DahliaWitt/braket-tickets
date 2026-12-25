@@ -981,6 +981,7 @@ describe('CheckoutSidebarComponent', () => {
       fixture.componentRef.setInput('paymentStatus', 'processing');
       await fixture.whenStable();
 
+      expect(await harness.getHostText()).toMatch(/processing your payment/i);
       expect(await harness.isCheckingVisible()).toBe(false);
       expect(await harness.isUnconfirmedVisible()).toBe(false);
       expect(await harness.isRetryVisible()).toBe(false);
