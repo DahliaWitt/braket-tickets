@@ -4,10 +4,9 @@ This document covers all email templates, when they're triggered, how to test th
 
 ## Overview
 
-Braket Tickets sends email through a delivery wrapper with three provider paths:
+Braket Tickets sends email through a delivery wrapper with two provider paths:
 
-- **Production primary**: Resend Convex component and Resend API for attachment/manual sends
-- **Production fallback**: Gmail SMTP for critical auth and ticket mail only after Resend pre-acceptance failures
+- **Production**: Resend Convex component (with Resend SDK manual sends for attachments, refund and auth mail, and immediate action-context mail)
 - **Local/staging preview**: Ethereal SMTP on non-production deployments
 
 ### Reply-To
@@ -37,7 +36,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 1. User submits registration form
 2. Better Auth creates account with `emailVerified: false`
-3. `sendVerificationEmail` callback builds `verificationTemplate()` and dispatches through `email/smtp.ts`
+3. `sendVerificationEmail` callback builds `verificationTemplate()` and dispatches through `lib/email_delivery_wrapper.ts`
 4. Email sent with verification link
 5. User clicks link → redirected to `/login` with session established
 
@@ -61,7 +60,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 1. User clicks "Forgot Password" on login page
 2. User enters email address
-3. Better Auth's `sendResetPassword` callback builds `passwordResetTemplate()` and dispatches through `email/smtp.ts`
+3. Better Auth's `sendResetPassword` callback builds `passwordResetTemplate()` and dispatches through `lib/email_delivery_wrapper.ts`
 4. Email sent with reset link
 5. User clicks link → `/confirm/password-reset?token=xxx`
 6. User sets new password
@@ -225,7 +224,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
    - A visible unsubscribe link
    - `List-Unsubscribe`
    - `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
-7. Delivery failures are recorded through Resend webhook events or explicit fallback failure records
+7. Failures after Resend accepts the email are recorded through webhook events. Batches Resend rejects are not (see [Email Delivery](./runbooks/email-delivery.md#provider-dispatch-contract))
 
 **Reply-To**: the community's contact email, or the platform address when it has none
 
@@ -374,9 +373,8 @@ Keep transactional subjects plain, especially verification, password reset, emai
 2. **Purchase Receipt** - Detailed receipt with line items, taxes, etc.
 3. **Event Reminder** - 24h/1h before event starts
 4. **Ticket Transfer Notification** - When ticket is transferred to another user
-5. **Refund Confirmation** - When payment is refunded
-6. **Account Security Alert** - Password changed, new login from new device
-7. **Event Cancellation** - When an event is cancelled
+5. **Account Security Alert** - Password changed, new login from new device
+6. **Event Cancellation** - When an event is cancelled
 
 ### Recommended Additions
 
@@ -386,7 +384,6 @@ Keep transactional subjects plain, especially verification, password reset, emai
 export function welcomeTemplate(userName: string): EmailTemplate { ... }
 export function eventReminderTemplate(event: Event, hoursUntil: number): EmailTemplate { ... }
 export function ticketTransferTemplate(ticket: Ticket, newOwner: string): EmailTemplate { ... }
-export function refundConfirmationTemplate(payment: Payment): EmailTemplate { ... }
 export function securityAlertTemplate(action: string): EmailTemplate { ... }
 ```
 
@@ -456,8 +453,7 @@ SMTP_FROM=ethereal_user@example.com
 │  │  │  email delivery wrapper/actions       │                 ││
 │  │  │  - IS_TEST → testEmails capture       │                 ││
 │  │  │  - non-production → Ethereal SMTP     │                 ││
-│  │  │  - prod primary → Resend              │                 ││
-│  │  │  - critical fallback → Gmail SMTP     │                 ││
+│  │  │  - production → Resend                │                 ││
 │  │  └──────────────────────────┬────────────┘                 ││
 │  └─────────────────────────────┼───────────────────────────────┘│
 └────────────────────────────────┼────────────────────────────────┘

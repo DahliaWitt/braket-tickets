@@ -7,7 +7,12 @@ import {deliverPreviewEmail} from '../lib/email/smtp_delivery';
 import {providerEmailDeliveryArgs} from '../lib/validators/email_delivery';
 
 export const sendPreview = internalAction({
-  args: providerEmailDeliveryArgs,
+  args: {
+    ...providerEmailDeliveryArgs,
+    // Transitional tolerance — remove after one release so jobs scheduled
+    // just before failover removal still pass argument validation.
+    critical: v.optional(v.boolean()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     await deliverPreviewEmail(ctx, args);

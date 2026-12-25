@@ -1509,7 +1509,7 @@ const schemaTables = {
   /**
    * Append-only log of per-recipient email delivery failures.
    *
-   * Written when Resend or fallback SMTP reports a terminal delivery failure.
+   * Written when Resend or preview SMTP reports a delivery failure.
    * Pruned by a daily cleanup cron after 30 days.
    */
   emailDeliveryFailures: defineTable({
@@ -1551,9 +1551,11 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    critical: v.boolean(),
-    manual: v.boolean(),
-    fallback: v.boolean(),
+    // Legacy failover/dispatch flags — retained as optional until existing rows
+    // expire via the 30-day cleanupOldDeliveries cron.
+    critical: v.optional(v.boolean()),
+    manual: v.optional(v.boolean()),
+    fallback: v.optional(v.boolean()),
     provider: v.union(v.literal('resend'), v.literal('smtp')),
     sentAt: v.number(),
   })
@@ -1562,14 +1564,6 @@ const schemaTables = {
     .index('by_source', ['source', 'sourceId'])
     .index('by_recipient', ['recipient'])
     .index('by_sentAt', ['sentAt']),
-
-  emailProviderCircuit: defineTable({
-    provider: v.string(),
-    failureCount: v.number(),
-    windowStartedAt: v.number(),
-    updatedAt: v.number(),
-    openUntil: v.optional(v.number()),
-  }).index('by_provider', ['provider']),
 };
 
 export default defineSchema(schemaTables, {

@@ -342,8 +342,8 @@ do not go through this handler and send no refund confirmation.
     transaction and parks the rendered email in the
     `refundConfirmationRetries` table.
   - Delivery failures after a successful enqueue are recorded in
-    `emailDeliveryFailures` with `source === 'refund'` and use the critical
-    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+    `emailDeliveryFailures` with `source === 'refund'`, by the send action or
+    by Resend webhooks (see [email-delivery.md](email-delivery.md)).
 - Parked emails are re-sent by the `retry pending refund confirmations`
   cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
   `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,
