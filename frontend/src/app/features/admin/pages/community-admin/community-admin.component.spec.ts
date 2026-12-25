@@ -1149,7 +1149,14 @@ describe('CommunityAdminComponent', () => {
       const successSpy = vi
         .spyOn(toast, 'success')
         .mockImplementation(() => 'toast-id');
-      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+      const errorSpy = vi
+        .spyOn(toast, 'error')
+        .mockImplementation(() => 'toast-id');
+      // The browser blocks the automatic copy, then allows the row's button.
+      const writeTextSpy = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Document is not focused'))
+        .mockResolvedValue(undefined);
       Object.assign(navigator, {clipboard: {writeText: writeTextSpy}});
 
       convexMock.mutation.mockImplementation(
@@ -1237,6 +1244,12 @@ describe('CommunityAdminComponent', () => {
       expect(successSpy).toHaveBeenCalledWith('Magic link created');
       expect(writeTextSpy).toHaveBeenCalledWith(
         `${window.location.origin}/invite/created-token`,
+      );
+      await expect
+        .poll(() => harness.getMagicLinkCopyStatus())
+        .toMatch(/not copied/i);
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/not copied/i),
       );
       expect(await harness.getMagicLinkActionAriaLabels()).toContain(
         'Copy link QA Negative Redemption',
