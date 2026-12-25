@@ -9,6 +9,10 @@ import type {ActionCtx} from '../_generated/server';
 import {logger} from '../lib/logger';
 import {startTicketOrderCheckoutSessionImpl} from './_impl/actions';
 import {
+  SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+} from './_impl/sandbox_checkout_fixtures';
+import {
   ORDER_HOLD_EXPIRATION_MS,
   STRIPE_CHECKOUT_EXPIRY_BUFFER_MS,
 } from '../lib/constants';
@@ -237,44 +241,62 @@ describe('verifyAndProcessWebhook', () => {
     ).rejects.toThrow('Webhook signature verification failed');
   });
 
-  it('releases an order only when the expiry webhook matches its bound checkout session', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Checkout Buyer',
-      'expiry-webhook@example.com',
-    );
-    const {eventId} = await createEventForCheckout(t);
-    const {orderId} = await t
-      .withIdentity({subject: userId})
-      .mutation(api.orders.core.open, {
-        eventId,
-        quantity: 1,
-        tier: 'regular',
-        totalAmount: 2500,
+  it.each(['open', 'released'] as const)(
+    'closes only the matching checkout session when the order is %s',
+    async (initialState) => {
+      const t = convexTest();
+      const userId = await createUser(
+        t,
+        'Checkout Buyer',
+        'expiry-webhook@example.com',
+      );
+      const {eventId} = await createEventForCheckout(t);
+      const {orderId} = await t
+        .withIdentity({subject: userId})
+        .mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_bound',
       });
-    await t.mutation(internal.orders.core.bindCheckoutSession, {
-      orderId,
-      stripeCheckoutSessionId: 'cs_bound',
-    });
 
-    for (const [sessionId, expectedState] of [
-      ['cs_unbound', 'open'],
-      ['cs_bound', 'released'],
-    ]) {
-      webhooksConstructEventMock.mockReturnValueOnce({
-        id: `evt_expired_${sessionId}`,
-        type: 'checkout.session.expired',
-        data: {object: {id: sessionId, metadata: {orderId}}},
-      });
-      await t.action(internal.stripe.actions.verifyAndProcessWebhook, {
-        payload: '{}',
-        signature: 'test-signature',
-      });
-      const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
-      expect(order?.state).toBe(expectedState);
-    }
-  });
+      if (initialState === 'released') {
+        await t.mutation(internal.orders.core.expire, {orderId, force: true});
+      }
+      for (const [sessionId, expectedState, sessionState] of [
+        ['cs_unbound', initialState, 'active'],
+        ['cs_bound', 'released', 'closed'],
+      ]) {
+        webhooksConstructEventMock.mockReturnValueOnce({
+          id: `evt_expired_${sessionId}`,
+          type: 'checkout.session.expired',
+          data: {
+            object: {
+              ...SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+              id: sessionId,
+              metadata: {orderId},
+            },
+          },
+        });
+        await t.action(internal.stripe.actions.verifyAndProcessWebhook, {
+          payload: '{}',
+          signature: 'test-signature',
+        });
+        const order = await t.run((ctx) =>
+          ctx.db.get('ticket_orders', orderId),
+        );
+        expect(order).toMatchObject({
+          state: expectedState,
+          stripeCheckoutSessionId: 'cs_bound',
+          stripeCheckoutSessionState: sessionState,
+        });
+      }
+    },
+  );
 });
 
 // =============================================================================
@@ -688,6 +710,54 @@ describe('Stripe checkout creation and recovery', () => {
     }
   });
 
+  it('retries a timed-out create with the same Stripe request and reuses the session across theme changes', async () => {
+    const t = convexTest();
+    const sessionToken = 'checkout-timeout';
+    const {orderId} = await openGuestOrderForCheckout(t, sessionToken);
+    const session = {
+      ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+      metadata: {...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.metadata, orderId},
+    };
+    checkoutSessionsCreateMock.mockRejectedValue(
+      new Error('Request timed out'),
+    );
+    const start = (checkoutTheme: 'light' | 'dark') =>
+      t.action(api.orders.core.startCheckout, {
+        orderId,
+        sessionToken,
+        checkoutTheme,
+      });
+
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await expect(start('light')).rejects.toThrow();
+      const firstRequest = structuredClone(
+        checkoutSessionsCreateMock.mock.calls[0],
+      );
+      expect(firstRequest?.[1]?.idempotencyKey).toMatch(/\S/);
+
+      checkoutSessionsCreateMock.mockResolvedValue(session);
+      clock.mockReturnValue(now + 60_000);
+      const retry = await start('dark');
+      for (const request of checkoutSessionsCreateMock.mock.calls.slice(1)) {
+        expect(request).toStrictEqual(firstRequest);
+      }
+      expect(retry).toMatchObject({
+        stripeCheckoutSessionId: session.id,
+        clientSecret: session.client_secret,
+      });
+
+      checkoutSessionsCreateMock.mockClear();
+      checkoutSessionsRetrieveMock.mockResolvedValueOnce(session);
+      expect(await start('dark')).toEqual(retry);
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+      expect(checkoutSessionsExpireMock).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('keeps an idempotent checkout session usable after a guest token rotates during creation', async () => {
     const t = convexTest();
     const oldToken = 'checkout-guest-before-rotation';
@@ -845,7 +915,7 @@ describe('Stripe checkout creation and recovery', () => {
     });
   });
 
-  it('preserves the replacement binding when a stale checkout restart finishes last', async () => {
+  it('marks an expired bound session closed and releases the order instead of creating a second session', async () => {
     const t = convexTest();
     const userId = await createUser(
       t,
@@ -865,19 +935,17 @@ describe('Stripe checkout creation and recovery', () => {
       orderId,
       stripeCheckoutSessionId: expiredSession.id,
     });
-    checkoutSessionsRetrieveMock
-      .mockImplementationOnce(async () => {
-        await asUser.action(api.orders.core.startCheckout, {orderId});
-        return expiredSession;
-      })
-      .mockResolvedValueOnce(expiredSession);
+    checkoutSessionsRetrieveMock.mockResolvedValueOnce(expiredSession);
 
     await expect(
       asUser.action(api.orders.core.startCheckout, {orderId}),
-    ).rejects.toThrow('Checkout changed while opening');
-    expect(checkoutSessionsCreateMock).toHaveBeenCalledTimes(1);
+    ).rejects.toThrow('This reservation has expired');
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
     const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
-    expect(order?.stripeCheckoutSessionId).toBe('cs_test_checkout_123');
+    expect(order?.state).toBe('released');
+    expect(order?.releaseReason).toBe('expired');
+    expect(order?.stripeCheckoutSessionId).toBe(expiredSession.id);
+    expect(order?.stripeCheckoutSessionState).toBe('closed');
   });
 
   it('itemizes checkout line item quantity while preserving the canonical order total', async () => {

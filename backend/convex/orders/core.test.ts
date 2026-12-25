@@ -1676,6 +1676,31 @@ describe('orders', () => {
     expect(releasedOrder?.releaseReason).toBe('payment_failed');
   });
 
+  it('rejects a checkout session that arrives after the hold was released', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.beginCheckoutSessionCreation, {
+      orderId,
+      checkoutTheme: 'light',
+      eventName: 'Test Event',
+      ticketDescription: 'Regular ticket',
+      minExpiresAtMs: Date.now() + 3_600_000,
+    });
+    await t.mutation(internal.orders.core.expire, {orderId, force: true});
+
+    await expect(
+      t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_late',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('released');
+    expect(order?.stripeCheckoutSessionId).toBeUndefined();
+  });
+
   it('allows different guest emails to open independent holds', async () => {
     const t = convexTest();
     const sharedClientKey = 'shared-browser-client';
@@ -2911,6 +2936,29 @@ describe('orders', () => {
     expect(tickets.some((ticket) => 'paymentId' in ticket)).toBe(false);
   });
 
+  it('rejects settlement for another session before issuing tickets', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_bound',
+    });
+
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_other',
+        stripePaymentIntentId: 'pi_other',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('open');
+    expect(order?.stripeCheckoutSessionId).toBe('cs_bound');
+    expect(order?.stripePaymentIntentId).toBeUndefined();
+  });
+
   it('completion preserves the checkout session id for webhook-first buyer sync', async () => {
     const t = convexTest();
     const userId = await createUser(
@@ -2940,6 +2988,13 @@ describe('orders', () => {
       stripeChargeId: 'ch_webhook_first',
       note: 'webhook_first_regression',
     });
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: order.orderId,
+        stripeCheckoutSessionId: 'cs_webhook_first',
+        stripePaymentIntentId: 'pi_conflicting',
+      }),
+    ).rejects.toThrow();
 
     const completedOrder = await t.run(async (ctx) =>
       ctx.db.get('ticket_orders', order.orderId),

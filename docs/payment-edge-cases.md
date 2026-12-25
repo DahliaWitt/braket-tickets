@@ -67,8 +67,9 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 - post-payment confirmation enters `checking` immediately, runs serialized `orders.syncCheckoutSession` backoff retries alongside a reactive `orders.getCheckoutStatus` subscription, and falls back to `unconfirmed` (with `CHECK PAYMENT STATUS`, never `TRY AGAIN`) if confirmation is still pending
 - same-owner equivalent open orders are reused
 - same-owner changed quantity/tier supersedes the previous open order atomically
-- `orders.startCheckout` uses a Stripe idempotency key derived from `orderId`
-- binding a Checkout Session to an order accepts the same session ID and rejects conflicting ones
+- `orders.startCheckout` freezes Stripe Checkout Session request parameters transactionally (`beginCheckoutSessionCreation`) before calling Stripe so concurrent requests share one Stripe idempotency key, always reuses an open bound session regardless of theme (one Stripe session per order), expires losing/non-open unbound sessions, and tracks durable `stripeCheckoutSessionState` (`creating | active | closed | settled | needs_review`) independently of inventory hold state (`state`)
+- `checkout.session.completed` validates that the session matches the order's bound `stripeCheckoutSessionId` (`session_mismatch` if different), and `order_financial_events` refuses to overwrite an already-recorded `stripePaymentIntentId` or `stripeChargeId` with a different value
+- event deletion is blocked while any order for the event has an unresolved Stripe Checkout Session so late webhooks always find the order row
 
 ### Expected Result
 

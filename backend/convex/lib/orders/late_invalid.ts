@@ -40,12 +40,22 @@ export async function markLateInvalidRefundedState(
     connectedAccountNetCents: args.connectedAccountNetCents,
     occurredAt: args.now,
   });
+
+  if (
+    order.stripeCheckoutSessionId !== undefined ||
+    order.stripeCheckoutSessionState !== undefined
+  ) {
+    await ctx.db.patch('ticket_orders', order._id, {
+      stripeCheckoutSessionState: 'settled',
+    });
+  }
 }
 
 export async function prepareLateInvalidRefundState(
   ctx: MutationCtx,
   args: {
     orderId: Id<'ticket_orders'>;
+    stripeCheckoutSessionId?: string;
     stripePaymentIntentId?: string;
     stripeChargeId?: string;
     stripeEventId?: string;
@@ -64,11 +74,22 @@ export async function prepareLateInvalidRefundState(
   }
 
   const now = args.now ?? Date.now();
+  const resolvedSessionId =
+    order.stripeCheckoutSessionId ?? args.stripeCheckoutSessionId;
+  let nextSessionState = order.stripeCheckoutSessionState;
+  if (
+    resolvedSessionId !== undefined &&
+    (nextSessionState === undefined || nextSessionState === 'creating')
+  ) {
+    nextSessionState = 'active';
+  }
 
   await patchOrderState(ctx.db, order, {
     state: 'released',
     releaseReason: 'late_invalid',
     releasedAt: order.releasedAt ?? now,
+    stripeCheckoutSessionId: resolvedSessionId,
+    stripeCheckoutSessionState: nextSessionState,
     stripePaymentIntentId:
       args.stripePaymentIntentId ?? order.stripePaymentIntentId,
     stripeChargeId: args.stripeChargeId ?? order.stripeChargeId,
@@ -109,9 +130,21 @@ export async function prepareLateInvalidRefundState(
     alreadyRefundedAmountCents += financialEvent.amountCents ?? 0;
   }
 
+  const alreadyRefunded = alreadyRefundedAmountCents >= order.amountCents;
+  if (
+    alreadyRefunded &&
+    (updatedOrder.stripeCheckoutSessionId !== undefined ||
+      updatedOrder.stripeCheckoutSessionState !== undefined) &&
+    updatedOrder.stripeCheckoutSessionState !== 'settled'
+  ) {
+    await ctx.db.patch('ticket_orders', order._id, {
+      stripeCheckoutSessionState: 'settled',
+    });
+  }
+
   return {
     order: updatedOrder,
-    alreadyRefunded: alreadyRefundedAmountCents >= order.amountCents,
+    alreadyRefunded,
     refundedAmountCents: order.amountCents,
     stripePaymentIntentId:
       args.stripePaymentIntentId ?? updatedOrder.stripePaymentIntentId,
