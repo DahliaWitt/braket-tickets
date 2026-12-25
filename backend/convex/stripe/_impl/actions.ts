@@ -418,6 +418,16 @@ export async function startTicketOrderCheckoutSessionImpl(
     await assertGuestCheckoutAccess();
 
     if (existingSession.status !== 'expired') {
+      if (existingSession.status === 'complete') {
+        throwPaymentAppError(
+          'ORDER_PAYMENT_CONFIRMING',
+          'Your payment is being confirmed. Refresh to check your tickets before paying again.',
+          {
+            orderId: order._id,
+            stripeCheckoutSessionId: existingSession.id,
+          },
+        );
+      }
       if (existingSession.status !== 'open') {
         throwPaymentAppError(
           'INVALID_STATE',
@@ -744,18 +754,32 @@ export async function syncTicketOrderCheckoutSessionImpl(
             connectedAccountId,
           });
         } catch (error: unknown) {
-          if (!isChargeBalanceTransactionUnavailableError(error)) {
-            throw error;
+          if (isChargeBalanceTransactionUnavailableError(error)) {
+            logger.warn(
+              'stripe',
+              'checkout session sync deferred payment_captured ledger; balance_transaction unavailable',
+              {
+                orderId: order._id,
+                paymentIntentId: paymentIntent,
+                chargeId: latestCharge,
+              },
+            );
+          } else {
+            // The order is already completed and tickets are issued; do not
+            // turn a post-completion ledger enrichment failure into a buyer
+            // checkout error. Log at error level so Axiom alerts fire and
+            // webhook retry / backfillPaymentCapturedNet can repair the net.
+            logger.error(
+              'stripe',
+              'checkout session sync deferred payment_captured ledger after unexpected error',
+              summarizeStripeError(error),
+              {
+                orderId: order._id,
+                paymentIntentId: paymentIntent,
+                chargeId: latestCharge,
+              },
+            );
           }
-          logger.warn(
-            'stripe',
-            'checkout session sync deferred payment_captured ledger; balance_transaction unavailable',
-            {
-              orderId: order._id,
-              paymentIntentId: paymentIntent,
-              chargeId: latestCharge,
-            },
-          );
         }
       }
     }
