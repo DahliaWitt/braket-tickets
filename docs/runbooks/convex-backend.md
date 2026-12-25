@@ -1,11 +1,3 @@
----
-title: Convex Backend
-category: Runbooks
-order: 4
-description: Incident response runbook — convex backend
-access: public
----
-
 # Convex Backend Incidents
 
 This runbook is for engineers who support the Convex backend in production or preview. It assumes access to GitHub Actions, Convex Dashboard, and the backup host. Use it when deploys fail, functions throw, crons stop running, or data needs recovery.

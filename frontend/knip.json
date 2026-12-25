@@ -32,7 +32,6 @@
     "agent",
     "@tailwindcss/typography",
     "@angular-eslint/builder",
-    "concurrently",
     "vite-bundle-analyzer"
   ],
   "ignoreBinaries": ["tsx", "eslint"]

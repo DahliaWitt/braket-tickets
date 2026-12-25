@@ -1,11 +1,3 @@
----
-title: Deployment
-category: Operations
-order: 2
-description: Deploying to production and preview environments
-access: public
----
-
 # Deployment Guide
 
 This guide covers deploying Braket Tickets to production and preview environments.

@@ -1,11 +1,3 @@
----
-title: Privacy Requests
-category: Runbooks
-order: 12
-description: Planned operations runbook — privacy access, correction, and deletion requests
-access: public
----
-
 # Privacy Request Operations
 
 This runbook is for the Braket operator handling access, correction, deletion,

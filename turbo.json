@@ -315,19 +315,6 @@
       "inputs": ["*.{ts,tsx,html}", "package.json"],
       "outputs": []
     },
-    "//#build:docs-manifest": {
-      "inputs": [
-        "docs/**",
-        "!docs/plans/**",
-        "!docs/superpowers/**",
-        "frontend/public/docs/**",
-        "!frontend/public/docs/developers/**",
-        "!frontend/public/docs/manifest.json",
-        "scripts/build-docs-manifest.ts",
-        "scripts/lib/mirror-directory.ts"
-      ],
-      "outputs": []
-    },
     "//#test:eslint-rules": {
       "inputs": ["eslint-rules/**"],
       "outputs": []
