@@ -70,23 +70,21 @@ Keep these verified behaviors in mind:
 
 ## Explain a count mismatch
 
-The live summary in `events/analytics.getEventCheckInSummary` reads two denormalized event fields:
+The live summary in `events/analytics.getEventCheckInSummary` derives native ticket check-in stats without patching the `events` document:
 
-- `events.checkedInCount`
-- `events.lastCheckInAt`
+- `checkedIn`: `Math.max(0, (events.checkedInCount ?? 0) + shardedCounter)` where `backend/convex/lib/events/check_in_counter.ts` uses `@convex-dev/sharded-counter` (16 shards per event) and `events.checkedInCount` is the legacy pre-rollout baseline
+- `lastCheckInAt`: derived in `O(1)` from `tickets.by_event_checkedInAt` (latest checked-in native ticket timestamp, or `null` when none are checked in)
 
-`events/check_in.checkIn` and `events/check_in.revertCheckIn` maintain those fields.
+`events/check_in.checkIn` and `events/check_in.revertCheckIn` update the sharded counter and the ticket row (`status`, `checkedInAt`, `checkedInBy`) without writing to `events`.
 
 The current behavior is:
 
-- check-in increments `checkedInCount`
-- check-in updates `lastCheckInAt`
-- revert decrements `checkedInCount`
-- revert does not roll back `lastCheckInAt`
+- native ticket check-in increments the sharded counter and sets `ticket.checkedInAt`
+- revert decrements the sharded counter and clears `ticket.checkedInAt`
+- revert moves `lastCheckInAt` back to the previous checked-in native ticket (or `null` if none remain)
+- guest and imported ticket check-ins do not affect this native ticket counter
 
-`lastCheckInAt` is a most-recent-activity marker, not a fully derived aggregate. If someone expects `lastCheckInAt` to move backward after a revert, that expectation is wrong.
-
-The repo does not include a dedicated checked-in counter rebuild task. If `events.checkedInCount` drifts from the number of used tickets, treat that state as a backend repair task.
+The repo does not include a dedicated checked-in counter rebuild task. Because clamping happens on read rather than write, reverting a ticket on an already under-counted event stores a negative sharded delta that absorbs subsequent check-ins until repaired. If the combined count drifts from the number of used native tickets, treat that state as a backend repair task.
 
 ## Fix a roster mismatch
 

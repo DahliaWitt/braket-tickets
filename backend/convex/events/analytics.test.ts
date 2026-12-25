@@ -35,7 +35,6 @@ async function setupEvent(
     title?: string;
     soldCount?: number;
     checkedInCount?: number;
-    lastCheckInAt?: number | null;
   } = {},
 ) {
   const eventId = await t.mutation(api.testing.events.seedEvent, {
@@ -48,15 +47,11 @@ async function setupEvent(
     organizerId: orgId,
     soldCount: overrides.soldCount,
   });
-  if (
-    overrides.checkedInCount !== undefined ||
-    overrides.lastCheckInAt !== undefined
-  ) {
+  if (overrides.checkedInCount !== undefined) {
     await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- checkedInCount/lastCheckInAt are denormalized event-level counters not exposed by seedEvent; patching directly to set analytics state under test
+      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- checkedInCount is a legacy pre-rollout baseline not exposed by seedEvent; patching directly simulates pre-rollout analytics state
       await ctx.db.patch('events', eventId, {
         checkedInCount: overrides.checkedInCount,
-        lastCheckInAt: overrides.lastCheckInAt ?? undefined,
       });
     });
   }
@@ -157,7 +152,7 @@ async function insertTicket(
 // ---------------------------------------------------------------------------
 
 describe('getEventCheckInSummary', () => {
-  it('returns correct counts from denormalized counters', async () => {
+  it('returns the legacy checkedInCount baseline when no sharded deltas exist', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
     const eventId = await setupEvent(t, orgId, {
@@ -213,22 +208,167 @@ describe('getEventCheckInSummary', () => {
     expect(result.lastCheckInAt).toBeNull();
   });
 
-  it('returns lastCheckInAt when set', async () => {
+  it('derives lastCheckInAt from tickets.by_event_checkedInAt across check-ins and reverts', async () => {
     const t = convexTest();
     const orgId = await setupOrg(t);
-    const ts = Date.now() - 5000;
+    const eventId = await setupEvent(t, orgId, {soldCount: 5});
+    const adminId = await setupAdmin(t);
+    const earlierTs = Date.now() - 10_000;
+    const laterTs = Date.now() - 5_000;
+
+    await insertTicket(t, eventId, {
+      name: 'First Attendee',
+      status: 'used',
+      checkedInAt: earlierTs,
+      checkedInBy: adminId,
+    });
+    const {ticketId: laterTicketId} = await insertTicket(t, eventId, {
+      name: 'Second Attendee',
+      status: 'used',
+      checkedInAt: laterTs,
+      checkedInBy: adminId,
+    });
+
+    const asAdmin = t.withIdentity({subject: adminId});
+    const beforeRevert = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(beforeRevert.lastCheckInAt).toBe(laterTs);
+
+    // Reverting the latest ticket moves lastCheckInAt back to the earlier ticket.
+    await asAdmin.mutation(api.events.check_in.revertCheckIn, {
+      ticketId: laterTicketId,
+    });
+    const afterRevert = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(afterRevert.lastCheckInAt).toBe(earlierTs);
+  });
+
+  it('sums legacy event.checkedInCount baseline with sharded deltas including pre-rollout reverts', async () => {
+    const t = convexTest();
+    const orgId = await setupOrg(t);
     const eventId = await setupEvent(t, orgId, {
       soldCount: 5,
-      checkedInCount: 1,
-      lastCheckInAt: ts,
+      checkedInCount: 2,
     });
     const adminId = await setupAdmin(t);
+    const asAdmin = t.withIdentity({subject: adminId});
 
-    const result = await t
-      .withIdentity({subject: adminId})
-      .query(api.events.analytics.getEventCheckInSummary, {eventId});
+    // Two tickets checked in before the sharded-counter rollout match legacy baseline = 2.
+    const {ticketId: preRollout1} = await insertTicket(t, eventId, {
+      name: 'Legacy One',
+      status: 'used',
+      checkedInAt: Date.now() - 8_000,
+      checkedInBy: adminId,
+    });
+    await insertTicket(t, eventId, {
+      name: 'Legacy Two',
+      status: 'used',
+      checkedInAt: Date.now() - 6_000,
+      checkedInBy: adminId,
+    });
+    const {ticketId: freshTicket} = await insertTicket(t, eventId, {
+      name: 'Fresh Attendee',
+      status: 'valid',
+    });
 
-    expect(result.lastCheckInAt).toBe(ts);
+    const beforeEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+
+    // Checking in freshTicket adds +1 to the sharded counter => 2 + 1 = 3.
+    await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: freshTicket,
+    });
+    expect(
+      (
+        await asAdmin.query(api.events.analytics.getEventCheckInSummary, {
+          eventId,
+        })
+      ).checkedIn,
+    ).toBe(3);
+
+    // Reverting preRollout1 subtracts 1 => 2 + 0 = 2.
+    await asAdmin.mutation(api.events.check_in.revertCheckIn, {
+      ticketId: preRollout1,
+    });
+    expect(
+      (
+        await asAdmin.query(api.events.analytics.getEventCheckInSummary, {
+          eventId,
+        })
+      ).checkedIn,
+    ).toBe(2);
+
+    // Legacy baseline on events stays untouched across check-in and revert.
+    const afterEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(afterEvent).toEqual(beforeEvent);
+  });
+
+  it('clamps checkedIn at 0 when a revert drives the sharded delta below the baseline', async () => {
+    const t = convexTest();
+    const orgId = await setupOrg(t);
+    const adminId = await setupAdmin(t);
+    const asAdmin = t.withIdentity({subject: adminId});
+    const eventId = await setupEvent(t, orgId, {
+      soldCount: 1,
+      checkedInCount: 0,
+    });
+    const {ticketId: driftedTicket} = await insertTicket(t, eventId, {
+      name: 'Drifted Ticket',
+      status: 'used',
+      checkedInAt: Date.now() - 2_000,
+      checkedInBy: adminId,
+    });
+    await asAdmin.mutation(api.events.check_in.revertCheckIn, {
+      ticketId: driftedTicket,
+    });
+    const clampedSummary = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(clampedSummary.checkedIn).toBe(0);
+    expect(clampedSummary.rate).toBe(0);
+    expect(clampedSummary.lastCheckInAt).toBeNull();
+  });
+
+  it('excludes guest and imported ticket check-ins from native summary count and lastCheckInAt', async () => {
+    const t = convexTest();
+    const orgId = await setupOrg(t);
+    const eventId = await setupEvent(t, orgId, {soldCount: 2});
+    const adminId = await setupAdmin(t);
+    const asAdmin = t.withIdentity({subject: adminId});
+
+    const guestId = await t.mutation(api.testing.guests.seedGuest, {
+      eventId,
+      name: 'VIP Guest',
+      type: 'guest',
+    });
+    const guestResult = await asAdmin.mutation(api.events.check_in.checkIn, {
+      guestId,
+    });
+    expect(guestResult.success).toBe(true);
+
+    await asAdmin.mutation(api.events.imported_tickets.importBatch, {
+      eventId,
+      batchKey: 'test-batch-1',
+      sourceLabel: 'RA',
+      dedupMode: 'skip',
+      rows: [{name: 'External Guest', externalRef: 'EXT-BARCODE-1'}],
+    });
+    const importedResult = await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: 'EXT-BARCODE-1',
+      eventId,
+    });
+    expect(importedResult.success).toBe(true);
+
+    const summary = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(summary.checkedIn).toBe(0);
+    expect(summary.lastCheckInAt).toBeNull();
   });
 
   it('rejects unauthorized callers', async () => {

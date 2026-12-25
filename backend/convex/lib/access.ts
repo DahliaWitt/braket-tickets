@@ -47,7 +47,11 @@ import type {Doc, Id} from '../_generated/dataModel';
 import {internalQuery} from '../_generated/server';
 import {v} from 'convex/values';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
-import {organizerScope, authzUserId} from './authz';
+import {
+  authzUserId,
+  getEffectivePermissionsForScopeAndGlobal,
+  organizerScope,
+} from './authz';
 import {
   derivePublicationStatus,
   isPublishedCommunity,
@@ -56,7 +60,9 @@ import {throwNotFound, throwUnauthorized} from './errors';
 import {requireUser} from './auth_identity';
 import {
   type AccessCtx,
+  AUTHZ_USER_PERMISSIONS_CAP,
   canWithFallback,
+  hasEffectivePermission,
   isPlatformAdminCached,
 } from './access/permissions';
 import {resolvePurchaseAccessForUser} from './access/purchase';
@@ -87,6 +93,11 @@ export {
 export type EventAnalyticsAccess =
   | {authorized: true; isDoorStaff: boolean}
   | {authorized: false; isDoorStaff: false};
+
+export type CheckInAccess = {
+  canScan: boolean;
+  isEditor: boolean;
+};
 
 type EventVisibilityOrganizer = Pick<
   Doc<'organizers'>,
@@ -318,7 +329,8 @@ export async function canManageEvent(
  *   events are not scannable by non-admin scanners.
  *
  * Mirrors `canViewEventRoster` so the read and write boundaries for door
- * staff stay aligned on the same lifecycle gate.
+ * staff stay aligned on the same lifecycle gate. Keep in sync with
+ * `resolveCheckInAccess` below.
  */
 export async function canScanEvent(
   ctx: AccessCtx,
@@ -347,6 +359,62 @@ export async function canScanEvent(
     return true;
   }
   return false;
+}
+
+/**
+ * Resolve both scan and editor access for a door check-in or revert in one
+ * parallel round-trip (`organizer:<id>` + `'global'` permission slices),
+ * avoiding up to 4 serialized component queries and keeping unrelated
+ * communities out of the check-in mutation's OCC read set.
+ *
+ * Matches `[canScanEvent, canEditEvent]` under this repo's non-expiring
+ * permission model:
+ * - `event:manage` (or global `platform:admin`) grants scan on any event status.
+ * - `event:scan` grants scan only when `event.status === 'published'`.
+ * - `event:edit` (or global `platform:admin`) sets `isEditor`.
+ * - Explicit `deny` overrides (scoped or global) and wildcards are evaluated
+ *   with `matchesPermissionPattern`.
+ * - Falls back to `canScanEvent` + `canEditEvent` if either slice hits the
+ *   1,000-row query cap.
+ */
+export async function resolveCheckInAccess(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  event: Doc<'events'>,
+): Promise<CheckInAccess> {
+  const uid = authzUserId(userId);
+  const scope = organizerScope(event.organizerId);
+  const {scoped, global} = await getEffectivePermissionsForScopeAndGlobal(
+    ctx,
+    uid,
+    scope,
+  );
+
+  if (
+    scoped.length >= AUTHZ_USER_PERMISSIONS_CAP ||
+    global.length >= AUTHZ_USER_PERMISSIONS_CAP
+  ) {
+    const [canScan, isEditor] = await Promise.all([
+      canScanEvent(ctx, userId, event),
+      canEditEvent(ctx, userId, event),
+    ]);
+    return {canScan, isEditor};
+  }
+
+  const rows = [...scoped, ...global];
+  const scopeKey = `${scope.type}:${scope.id}`;
+  const isRootAdmin = hasEffectivePermission(rows, 'platform:admin', 'global');
+
+  const canManage =
+    isRootAdmin || hasEffectivePermission(rows, 'event:manage', scopeKey);
+  const canScan =
+    canManage ||
+    (event.status === 'published' &&
+      hasEffectivePermission(rows, 'event:scan', scopeKey));
+  const isEditor =
+    isRootAdmin || hasEffectivePermission(rows, 'event:edit', scopeKey);
+
+  return {canScan, isEditor};
 }
 
 /**

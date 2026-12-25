@@ -5,6 +5,7 @@ import rateLimiter from '@convex-dev/rate-limiter/convex.config';
 import resend from '@convex-dev/resend/convex.config.js';
 import workpool from '@convex-dev/workpool/convex.config';
 import migrations from '@convex-dev/migrations/convex.config';
+import shardedCounter from '@convex-dev/sharded-counter/convex.config.js';
 import authz from '@djpanda/convex-authz/convex.config';
 
 // Deploy-time env var validation (convex 1.39+). Required vars must be set on
@@ -73,6 +74,7 @@ app.use(resend);
 app.use(workpool, {name: 'payoutPool'});
 app.use(workpool, {name: 'stripePool'});
 app.use(migrations);
+app.use(shardedCounter);
 app.use(authz);
 
 export default app;

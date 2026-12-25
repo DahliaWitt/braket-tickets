@@ -316,6 +316,9 @@ importers:
       '@convex-dev/resend':
         specifier: 0.2.10
         version: 0.2.10(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.140(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7))(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
+      '@convex-dev/sharded-counter':
+        specifier: ^0.2.4
+        version: 0.2.4(convex@1.51.2(react@19.3.1))
       '@convex-dev/workpool':
         specifier: 0.5.1
         version: 0.5.1(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.140(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7))(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)
@@ -1226,6 +1229,11 @@ packages:
     peerDependencies:
       convex: ^1.43.0
       convex-helpers: ^0.1.106
+
+  '@convex-dev/sharded-counter@0.2.4':
+    resolution: {integrity: sha512-MUfwqij3guZMnurThVysdx9DxBpGlcqkueaP99VoFyr8AOc/gz4DDiuAj50+u+dSLlhcQzR/aWXPNiFYDUPHfg==}
+    peerDependencies:
+      convex: ^1.25.4
 
   '@convex-dev/workpool@0.4.16':
     resolution: {integrity: sha512-QtR9lEidys0yGtjlbtJzhcC6RGxs4uICnewWZmiolDnUlX4Y8z5v4hGwDzON3TRDIzL3Pd/WPY/jXRKZnQW4Bg==}
@@ -8142,6 +8150,10 @@ snapshots:
       - react
       - typescript
       - zod
+
+  '@convex-dev/sharded-counter@0.2.4(convex@1.51.2(react@19.3.1))':
+    dependencies:
+      convex: 1.51.2(react@19.3.1)
 
   '@convex-dev/workpool@0.4.16(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.140(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7))(convex@1.51.2(react@19.3.1))(prettier@3.10.3)(react@19.3.1)(zod@4.6.7)':
     dependencies:

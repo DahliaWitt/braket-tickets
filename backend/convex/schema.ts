@@ -349,17 +349,18 @@ const schemaTables = {
      */
     inventoryId: v.optional(v.id('event_inventory')),
     /**
-     * Denormalized count of checked-in tickets for this event.
-     * Incremented by confirmCheckIn (checkIn mutation), decremented by revertCheckIn.
-     * Optional for backward compat — undefined is treated as 0.
-     * @see coupled check-in counter writers in events/check_in.ts / events/analytics.ts
+     * Legacy pre-rollout baseline count of checked-in tickets for this event.
+     * No longer patched by `checkIn` or `revertCheckIn` — live deltas are stored
+     * in `@convex-dev/sharded-counter` (`lib/events/check_in_counter.ts`) and
+     * combined with this baseline in `events/analytics:getEventCheckInSummary`.
+     * Retained optional until a backfill migration removes the legacy field.
      */
     checkedInCount: v.optional(v.number()),
     /**
-     * Timestamp (ms since epoch) of the most recent successful check-in for this event.
-     * Set on every confirmCheckIn. Intentionally NOT rolled back on revertCheckIn —
-     * it is a "most recent activity" marker, not a derived value.
-     * Optional for backward compat — undefined means no check-ins yet.
+     * Legacy timestamp (ms since epoch) of the most recent check-in.
+     * No longer written or read by runtime code — `getEventCheckInSummary`
+     * derives `lastCheckInAt` from `tickets.by_event_checkedInAt`.
+     * Retained optional until a backfill migration removes the legacy field.
      */
     lastCheckInAt: v.optional(v.union(v.number(), v.null())),
     /**
@@ -485,7 +486,7 @@ const schemaTables = {
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
     .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
-    // Used by getRecentCheckIns and getEventCheckInPostMortem.
+    // Used by getEventCheckInSummary, getRecentCheckIns, and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
     .index('by_event_checkedInAt', ['eventId', 'checkedInAt'])
     .index('by_event_and_roster_sort', ['eventId', 'rosterSortKey'])

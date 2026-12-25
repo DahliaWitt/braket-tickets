@@ -7,7 +7,8 @@
  * for THIS event; no global bypass).
  *
  * Performance notes:
- * - getEventCheckInSummary is O(1) reads per invalidation (denormalized counters).
+ * - getEventCheckInSummary is O(1) reads per invalidation (sharded check-in
+ *   counter + indexed tickets.by_event_checkedInAt lookup).
  * - getEventCheckInPostMortem is one-shot, called only in post-event mode.
  * - getEventAttendeeRosterPage is paginated (50 rows); only the visible page
  *   is reactive on each check-in.
@@ -68,22 +69,24 @@ export type RosterRow = {
 // ---------------------------------------------------------------------------
 // LINT.IfChange
 // getEventCheckInSummary — live O(1) summary.
-// The summary depends on events.checkedInCount/events.lastCheckInAt and
-// event_inventory.soldCount being maintained by ticket/order writers.
+// The summary combines legacy events.checkedInCount with the @convex-dev/sharded-counter
+// delta (lib/events/check_in_counter.ts), derives lastCheckInAt from the
+// tickets.by_event_checkedInAt index, and reads event_inventory.soldCount.
 //
 // SCOPE: this counter is TICKET-scoped. Guest check-ins and imported
 // external-ticket check-ins (events/_impl/imported_tickets.applyImportedCheckIn)
-// deliberately do NOT increment events.checkedInCount — they patch their own
-// rows. So this summary reflects Braket-native ticket check-ins only; imported
-// door counts are derived separately from importedTicketHolders and surfaced via
-// the management summary's per-source breakdown. Keep new check-in writers off
-// this counter unless they represent native tickets.
+// deliberately do NOT increment the sharded check-in counter — they patch their
+// own rows. So this summary reflects Braket-native ticket check-ins only;
+// imported door counts are derived separately from importedTicketHolders and
+// surfaced via the management summary's per-source breakdown. Keep new check-in
+// writers off this counter unless they represent native tickets.
 // LINT.ThenChange("./check_in.ts")
 // ---------------------------------------------------------------------------
 
 /**
  * Live check-in summary for this event.
- * O(1) reads per invalidation (denormalized counters on the events document).
+ * O(1) reads per invalidation (sharded check-in counter + indexed
+ * tickets.by_event_checkedInAt lookup; avoids patching the events document).
  *
  * RLS: community admin / event manager / door staff for this event.
  */

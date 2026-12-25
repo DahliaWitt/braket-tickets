@@ -1039,7 +1039,7 @@ describe('ticketCheckIn.checkIn', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Counter cascade tests (checkedInCount / lastCheckInAt)
+// Sharded check-in counter tests (events document stays untouched)
 // ---------------------------------------------------------------------------
 
 describe('checkIn / revertCheckIn — counter cascade', () => {
@@ -1077,87 +1077,64 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     return {adminId, attendeeId, orgId, eventId, ticketId};
   }
 
-  it('checkIn increments checkedInCount and sets lastCheckInAt', async () => {
+  it('checkIn increments sharded check-in counter without patching events', async () => {
     const t = convexTest();
     const {adminId, eventId, ticketId} = await setupEventWithTicket(t);
 
-    const before = await t.run((ctx) => ctx.db.get('events', eventId));
-    expect(before?.checkedInCount).toBeUndefined();
-    expect(before?.lastCheckInAt).toBeUndefined();
+    const beforeEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(beforeEvent?.checkedInCount).toBeUndefined();
+    expect(beforeEvent?.lastCheckInAt).toBeUndefined();
 
     const beforeTs = Date.now();
     const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId});
+    const checkInResult = await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId,
+    });
+    expect(checkInResult.success).toBe(true);
 
-    const after = await t.run((ctx) => ctx.db.get('events', eventId));
-    expect(after?.checkedInCount).toBe(1);
-    expect(after?.lastCheckInAt).toBeGreaterThanOrEqual(beforeTs);
-  });
+    // Events document must remain untouched to prevent OCC contention and
+    // public query invalidations during concurrent door scans.
+    const afterEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(afterEvent).toEqual(beforeEvent);
 
-  it('checkIn increments from existing count', async () => {
-    const t = convexTest();
-    const {adminId, orgId} = await setupEventWithTicket(t);
-
-    // Create event with pre-existing checkedInCount; seedEvent does not support checkedInCount
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedEvent does not support checkedInCount; raw insert required to simulate pre-existing count */
-    const eventId2 = await t.run((ctx) =>
-      ctx.db.insert('events', {
-        title: 'Event With Prior Count',
-        date: '2030-01-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-        checkedInCount: 3,
-      }),
+    const summary = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
     );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-    const attendee2 = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Attendee2',
-      email: 'attendee2@test.com',
-    });
-    const ticket2 = await t.mutation(api.testing.tickets.seedTicket, {
-      userId: attendee2,
-      eventId: eventId2,
-      status: 'valid',
-      tier: 'regular',
-      trustSource: 'open_access',
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.check_in.checkIn, {ticketId: ticket2});
-
-    const after = await t.run((ctx) => ctx.db.get('events', eventId2));
-    expect(after?.checkedInCount).toBe(4);
+    expect(summary.checkedIn).toBe(1);
+    expect(summary.lastCheckInAt).toBeGreaterThanOrEqual(beforeTs);
   });
 
-  it('revertCheckIn decrements checkedInCount, does NOT roll back lastCheckInAt', async () => {
+  it('revertCheckIn decrements sharded counter without patching events and resets ticket', async () => {
     const t = convexTest();
     const {adminId, eventId, ticketId} = await setupEventWithTicket(t);
 
+    const beforeEvent = await t.run((ctx) => ctx.db.get('events', eventId));
     const asAdmin = t.withIdentity({subject: adminId});
 
-    // First check in
     await asAdmin.mutation(api.events.check_in.checkIn, {ticketId});
-    const afterCheckIn = await t.run((ctx) => ctx.db.get('events', eventId));
-    const lastCheckInAtAfterCheckIn = afterCheckIn?.lastCheckInAt;
-    expect(afterCheckIn?.checkedInCount).toBe(1);
-    expect(lastCheckInAtAfterCheckIn).toBeGreaterThan(0);
+    const summaryAfterCheckIn = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(summaryAfterCheckIn.checkedIn).toBe(1);
+    expect(summaryAfterCheckIn.lastCheckInAt).toBeGreaterThan(0);
 
-    // Now revert
     const result = await asAdmin.mutation(api.events.check_in.revertCheckIn, {
       ticketId,
     });
     expect(result.success).toBe(true);
 
-    const afterRevert = await t.run((ctx) => ctx.db.get('events', eventId));
-    // Counter decremented
-    expect(afterRevert?.checkedInCount).toBe(0);
-    // lastCheckInAt NOT rolled back
-    expect(afterRevert?.lastCheckInAt).toBe(lastCheckInAtAfterCheckIn);
+    const afterEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(afterEvent).toEqual(beforeEvent);
 
-    // Ticket status back to valid
+    const summaryAfterRevert = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(summaryAfterRevert.checkedIn).toBe(0);
+    expect(summaryAfterRevert.lastCheckInAt).toBeNull();
+
     const ticket = await t.run((ctx) => ctx.db.get('tickets', ticketId));
     expect(ticket?.status).toBe('valid');
     expect(ticket?.checkedInAt).toBeUndefined();
@@ -1186,50 +1163,6 @@ describe('checkIn / revertCheckIn — counter cascade', () => {
     expect(auditLogs[0].eventId).toBe(eventId);
     expect(auditLogs[0].source).toBe('admin-ui');
     vi.useRealTimers();
-  });
-
-  it('revertCheckIn clamps checkedInCount at 0 even if counter is already 0', async () => {
-    const t = convexTest();
-    const {adminId, orgId} = await setupEventWithTicket(t);
-
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedEvent does not support checkedInCount; raw insert required to create event with pre-set counter */
-    const eventId0 = await t.run((ctx) =>
-      ctx.db.insert('events', {
-        title: 'Zero Count Event',
-        date: '2030-01-01',
-        price: 1000,
-        totalTickets: 100,
-        status: 'published',
-        visibility: 'public',
-        organizerId: orgId,
-        checkedInCount: 0,
-      }),
-    );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-    const attendee0 = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'A0',
-      email: 'a0@test.com',
-    });
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- seedTicket does not support pre-set checkedInAt/checkedInBy; raw insert required to simulate a ticket that was manually checked in */
-    const ticket0 = await t.run((ctx) =>
-      ctx.db.insert('tickets', {
-        userId: attendee0,
-        eventId: eventId0,
-        status: 'used',
-        tier: 'regular',
-        checkedInAt: Date.now() - 1000,
-        checkedInBy: adminId,
-      }),
-    );
-    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await asAdmin.mutation(api.events.check_in.revertCheckIn, {
-      ticketId: ticket0,
-    });
-
-    const event0 = await t.run((ctx) => ctx.db.get('events', eventId0));
-    expect(event0?.checkedInCount).toBe(0); // clamped, not negative
   });
 
   it('revertCheckIn rejects non-used ticket', async () => {
