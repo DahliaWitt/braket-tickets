@@ -2247,6 +2247,62 @@ export declare const api: {
   };
   orders: {
     core: {
+      beginCheckout: FunctionReference<
+        "action",
+        "public",
+        {
+          checkoutTheme: "light" | "dark";
+          purchase:
+            | {
+                acknowledgedPaidOrderId?: Id<"ticket_orders">;
+                eventId: Id<"events">;
+                kind: "primary";
+                quantity: number;
+                tier: string;
+                totalAmount: number;
+              }
+            | {
+                acknowledgedPaidOrderId?: Id<"ticket_orders">;
+                eventId: Id<"events">;
+                kind: "guest";
+                quantity: number;
+                sessionToken: string;
+                termsAccepted: boolean;
+                tier: string;
+                totalAmount: number;
+              }
+            | {
+                acknowledgedPaidOrderId?: Id<"ticket_orders">;
+                eventId: Id<"events">;
+                kind: "resale";
+                tier: string;
+                totalAmount: number;
+              };
+        },
+        | {
+            kind: "checkout";
+            session: {
+              clientSecret: string;
+              connectedAccountId: string | null;
+              expiresAt: number;
+              orderId: Id<"ticket_orders">;
+              stripeCheckoutSessionId: string;
+            };
+          }
+        | {
+            kind: "already_paid";
+            order: {
+              completedAt: number;
+              orderId: Id<"ticket_orders">;
+              quantity: number;
+            };
+          }
+        | {
+            kind: "pending_confirmation" | "unconfirmed";
+            orderId: Id<"ticket_orders">;
+            stripeCheckoutSessionId: string;
+          }
+      >;
       claimFreeTicket: FunctionReference<
         "mutation",
         "public",

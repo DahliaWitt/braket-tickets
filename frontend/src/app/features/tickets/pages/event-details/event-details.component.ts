@@ -28,11 +28,7 @@ import {
   PaymentService,
 } from '@/features/tickets/services/payment.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
-import {
-  extractExistingPaidOrder,
-  extractOrderPaymentConfirming,
-  extractPaymentErrorMessage,
-} from '@/features/tickets/services/payment-error-messages';
+import {extractPaymentErrorMessage} from '@/features/tickets/services/payment-error-messages';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -708,7 +704,7 @@ export class EventDetailsComponent {
       const amount = committed.unitAmount * committed.quantity;
       const acknowledgedPaidOrderId =
         this.checkoutStore.latestPaidOrder()?.orderId ?? undefined;
-
+      let result;
       if (!this.auth.user()) {
         // The server sells resale only to signed-in buyers (and only shows
         // them resale stock), so a guest checkout is always primary.
@@ -718,7 +714,7 @@ export class EventDetailsComponent {
         const sessionToken = creation.guestSessionToken;
         if (!sessionToken) throw new Error('Guest session not initialized');
 
-        const result = await this.paymentService.startGuestCheckoutSession(
+        result = await this.paymentService.startGuestCheckoutSession(
           evt._id,
           committed.quantity,
           tier,
@@ -728,64 +724,52 @@ export class EventDetailsComponent {
           this.guestTermsAccepted(),
           acknowledgedPaidOrderId,
         );
-        if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
-          return null;
-        }
-        return {
-          clientSecret: result.clientSecret,
-          connectedAccountId: result.connectedAccountId,
-          orderId: result.orderId,
-        };
+      } else {
+        result = committed.isResale
+          ? await this.paymentService.startResaleCheckoutSession(
+              evt._id,
+              tier,
+              amount,
+              checkoutTheme,
+              acknowledgedPaidOrderId,
+            )
+          : await this.paymentService.startPrimaryCheckoutSession(
+              evt._id,
+              committed.quantity,
+              tier,
+              amount,
+              checkoutTheme,
+              acknowledgedPaidOrderId,
+            );
       }
-
-      const result = committed.isResale
-        ? await this.paymentService.startResaleCheckoutSession(
-            evt._id,
-            tier,
-            amount,
-            checkoutTheme,
-            acknowledgedPaidOrderId,
-          )
-        : await this.paymentService.startPrimaryCheckoutSession(
-            evt._id,
-            committed.quantity,
-            tier,
-            amount,
-            checkoutTheme,
-            acknowledgedPaidOrderId,
-          );
-
-      if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
+      if (result.kind !== 'checkout') {
+        if (result.kind === 'already_paid') {
+          this.checkoutStore.recordExistingPaidOrder(creation, result.order);
+        } else if (
+          this.checkoutStore.adoptConfirmingSession(creation, result)
+        ) {
+          if (result.kind === 'pending_confirmation') {
+            void this.settlement.start(
+              result.orderId,
+              result.stripeCheckoutSessionId,
+            );
+          } else {
+            this.paymentErrorMessage.set(
+              "We couldn't confirm your earlier payment. Check your tickets or contact support before paying again.",
+            );
+            this.paymentStatus.set('unconfirmed');
+          }
+        }
         return null;
       }
+      const {session} = result;
+      if (!this.checkoutStore.setActiveCheckoutSession(creation, session))
+        return null;
       return {
-        clientSecret: result.clientSecret,
-        connectedAccountId: result.connectedAccountId,
-        orderId: result.orderId,
+        clientSecret: session.clientSecret,
+        connectedAccountId: session.connectedAccountId,
+        orderId: session.orderId,
       };
-    } catch (error: unknown) {
-      const confirming = extractOrderPaymentConfirming(error);
-      if (confirming) {
-        if (this.checkoutStore.adoptConfirmingSession(creation, confirming)) {
-          void this.settlement.start(
-            confirming.orderId,
-            confirming.stripeCheckoutSessionId,
-          );
-        }
-        return null;
-      }
-
-      const existingPaid = extractExistingPaidOrder(error);
-      if (existingPaid) {
-        this.checkoutStore.recordExistingPaidOrder(creation, {
-          orderId: existingPaid.orderId as Id<'ticket_orders'>,
-          quantity: existingPaid.quantity,
-          completedAt: existingPaid.completedAt,
-        });
-        return null;
-      }
-
-      throw error;
     } finally {
       this.checkoutStore.endSessionCreation(creation);
     }

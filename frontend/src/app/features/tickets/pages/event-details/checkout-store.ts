@@ -902,11 +902,6 @@ export class CheckoutStore {
     return true;
   }
 
-  /**
-   * Adopts an already-complete Stripe session returned via
-   * `ORDER_PAYMENT_CONFIRMING` so the sidebar moves straight into `checking`
-   * against the existing order without mounting a new Stripe session.
-   */
   adoptConfirmingSession(
     creation: SessionCreation,
     details: {orderId: string; stripeCheckoutSessionId: string},
