@@ -63,6 +63,14 @@ export const ROLES = defineRoles(PERMISSIONS, {
   },
 });
 
+// Invariant: `backend/convex/lib/access/permissions.ts` (`getUserPermissionSnapshot`)
+// reads effective permissions via `authz.getUserPermissions`, which omits ABAC
+// `policyResult`/`policyName` and filters `expiresAt` after `.take(1000)`.
+// `backend/convex/lib/access/purchase.ts` (`loadInvertedTrustIndex`) relies on
+// `rebac.getObjectRelations(..., relation: 'trusts')`, which filters `relation`
+// after `.take(1000)`. Do NOT add ABAC `policies`, pass `expiresAt` to
+// role/permission writes, or add non-'trusts' relations on `objectType: 'organizer'`
+// without updating those snapshot/cap guards first.
 export const authz = new Authz(components.authz, {
   permissions: PERMISSIONS,
   roles: ROLES,
@@ -83,16 +91,10 @@ type AuthzWriteOptions = {
   actorId?: Id<'users'>;
 };
 
-export type EffectivePermissionRow = {
-  permission: string;
-  effect: string;
-  scopeKey: string;
-  sources: string[];
-};
-
 /**
  * Fetch unexpired effective permission rows for a single target scope and the
- * `'global'` scope in one parallel round-trip.
+ * `'global'` scope in one parallel round-trip. `authz.getUserPermissions` can
+ * read one entity scope or all of them, but not just `'global'`.
  *
  * Scoped queries keep unrelated communities out of a mutation's OCC read set
  * and avoid hitting `getUserPermissionsFast`'s 1,000-row cap for users who
@@ -102,10 +104,7 @@ export async function getEffectivePermissionsForScopeAndGlobal(
   ctx: AuthzQueryCtx,
   userId: string,
   scope: AuthzScope,
-): Promise<{
-  scoped: EffectivePermissionRow[];
-  global: EffectivePermissionRow[];
-}> {
+) {
   const scopeKey = `${scope.type}:${scope.id}`;
   const [scoped, global] = await Promise.all([
     ctx.runQuery(components.authz.indexed.getUserPermissionsFast, {
@@ -119,7 +118,7 @@ export async function getEffectivePermissionsForScopeAndGlobal(
       scopeKey: 'global',
     }),
   ]);
-  return {scoped, global};
+  return [...scoped, ...global];
 }
 
 export function organizerScope(organizerId: Id<'organizers'>): AuthzScope {

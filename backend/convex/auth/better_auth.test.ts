@@ -81,16 +81,10 @@ describe('Better Auth logging', () => {
 
 describe('auth password reset callback', () => {
   let originalIsTest: string | undefined;
-  let originalResendApiKey: string | undefined;
-  let originalSmtpUser: string | undefined;
-  let originalSmtpPass: string | undefined;
   let originalAuthBaseUrl: string | undefined;
 
   beforeEach(() => {
     originalIsTest = process.env.IS_TEST;
-    originalResendApiKey = process.env.RESEND_API_KEY;
-    originalSmtpUser = process.env.SMTP_USER;
-    originalSmtpPass = process.env.SMTP_PASS;
     originalAuthBaseUrl = process.env.AUTH_BASE_URL;
     process.env.IS_TEST = 'true';
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
@@ -101,21 +95,6 @@ describe('auth password reset callback', () => {
       delete process.env.IS_TEST;
     } else {
       process.env.IS_TEST = originalIsTest;
-    }
-    if (originalSmtpUser === undefined) {
-      delete process.env.SMTP_USER;
-    } else {
-      process.env.SMTP_USER = originalSmtpUser;
-    }
-    if (originalSmtpPass === undefined) {
-      delete process.env.SMTP_PASS;
-    } else {
-      process.env.SMTP_PASS = originalSmtpPass;
-    }
-    if (originalResendApiKey === undefined) {
-      delete process.env.RESEND_API_KEY;
-    } else {
-      process.env.RESEND_API_KEY = originalResendApiKey;
     }
     if (originalAuthBaseUrl === undefined) {
       delete process.env.AUTH_BASE_URL;
@@ -261,52 +240,6 @@ describe('auth password reset callback', () => {
     expect(payload?.to).toBe('current@example.com');
     expect(payload?.subject?.length).toBeGreaterThan(0);
     expect(payload?.html).toContain('new@example.com');
-  });
-
-  it('rejects required delivery in mutation context when email is not configured', async () => {
-    process.env.IS_TEST = 'false';
-    delete process.env.RESEND_API_KEY;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASS;
-
-    const {createAuth} =
-      await vi.importActual<typeof import('../lib/better_auth')>(
-        '../lib/better_auth',
-      );
-
-    const t = convexTest();
-
-    await expect(
-      t.run(async (ctx) => {
-        const auth = createAuth(ctx as never) as {
-          user?: {
-            changeEmail?: {
-              sendChangeEmailConfirmation?: (args: {
-                user: {email: string};
-                newEmail: string;
-                url: string;
-              }) => Promise<void>;
-            };
-          };
-        };
-
-        const sendChangeEmailConfirmation =
-          auth.user?.changeEmail?.sendChangeEmailConfirmation;
-        expect(sendChangeEmailConfirmation).toBeTypeOf('function');
-        if (!sendChangeEmailConfirmation) {
-          throw new Error('Expected sendChangeEmailConfirmation to be defined');
-        }
-
-        await sendChangeEmailConfirmation({
-          user: {email: 'current@example.com'},
-          newEmail: 'new@example.com',
-          url: 'https://example.com/confirm/email-change/token-123',
-        });
-      }),
-    ).rejects.toThrow(/not configured/i);
-
-    const payload = await readLatestTestEmail(t, 'current@example.com');
-    expect(payload).toBeNull();
   });
 });
 

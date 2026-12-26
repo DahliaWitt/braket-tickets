@@ -236,36 +236,12 @@ export const backfillInventoryTierCounts = migrations.define({
 });
 
 /**
- * Removes legacy failover/dispatch flags (`critical`, `manual`, `fallback`)
- * from `emailDeliveries` rows written before Gmail SMTP failover was removed.
- * Run before the follow-up narrowing PR drops those optional columns from the
- * schema. Idempotent.
- */
-export const stripLegacyEmailDeliveryFlags = migrations.define({
-  table: 'emailDeliveries',
-  migrateOne: (_ctx, delivery) => {
-    if (
-      delivery.critical === undefined &&
-      delivery.manual === undefined &&
-      delivery.fallback === undefined
-    ) {
-      return {};
-    }
-    return {
-      critical: undefined,
-      manual: undefined,
-      fallback: undefined,
-    };
-  },
-});
-
-/**
  * Rebuilds the `events.checkedInCount` baseline so that baseline plus sharded
  * counter equals the active `used` tickets. Fixes events whose scanned tickets
  * were force-refunded before `applyExternalRefund` maintained the count. The
- * baseline excludes scans the sharded counter already holds. One event per transaction; returns `{}`
- * when the baseline already matches so reruns are no-ops. Can also be re-run
- * with `{reset: true}` as a repair task.
+ * baseline excludes scans the sharded counter already holds. One event per
+ * transaction; returns `{}` when the baseline already matches so reruns are
+ * no-ops. Can also be re-run with `{reset: true}` as a repair task.
  */
 export const backfillEventCheckedInCount = migrations.define({
   table: 'events',
@@ -296,7 +272,6 @@ export const backfillEventCheckedInCount = migrations.define({
  */
 export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
-  internal.migrations.stripLegacyEmailDeliveryFlags,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */

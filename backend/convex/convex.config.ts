@@ -13,7 +13,7 @@ import authz from '@djpanda/convex-authz/convex.config';
 // - local harness: scripts/lib/ConvexBackend.ts sets env vars before deploy
 // - CI: sync:env:dev / sync:env:prod run before `convex deploy`
 // Everything feature-gated stays optional — runtime code owns the fallback
-// chains (e.g. EMAIL_FROM -> SMTP_FROM -> SMTP_USER). Convex built-ins
+// chains (e.g. EMAIL_FROM -> SMTP_USER for preview mail). Convex built-ins
 // (CONVEX_SITE_URL, CONVEX_CLOUD_URL) must not be declared here.
 // Reads stay on process.env until the typed `env` export leaves beta.
 const app: ReturnType<typeof defineApp> = defineApp({
@@ -48,8 +48,6 @@ const app: ReturnType<typeof defineApp> = defineApp({
     SMTP_PORT: v.optional(v.string()),
     SMTP_USER: v.optional(v.string()),
     SMTP_PASS: v.optional(v.string()),
-    SMTP_FROM: v.optional(v.string()),
-    SMTP_REPLY_TO: v.optional(v.string()),
 
     // Test / seed gating (lib/environment.ts enforces the pairing rules).
     // These booleans are intentionally v.string(), NOT a

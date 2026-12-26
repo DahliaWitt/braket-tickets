@@ -2902,6 +2902,12 @@ export declare const api: {
       >;
     };
     communities: {
+      deleteOrganizerLeavingTrustLinks: FunctionReference<
+        "mutation",
+        "public",
+        { organizerId: Id<"organizers"> },
+        null
+      >;
       seedCommunityAdmin: FunctionReference<
         "mutation",
         "public",
@@ -3084,12 +3090,6 @@ export declare const api: {
           to: string;
         },
         null
-      >;
-      seedLegacyEmailDelivery: FunctionReference<
-        "mutation",
-        "public",
-        { emailId: string; recipient: string },
-        Id<"emailDeliveries">
       >;
     };
     events: {
@@ -4595,7 +4595,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -4634,7 +4633,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -5381,20 +5379,6 @@ export declare const internal: {
       any
     >;
     runTokenDigestBackfills: FunctionReference<
-      "mutation",
-      "internal",
-      {
-        batchSize?: number;
-        cursor?: string | null;
-        dryRun?: boolean;
-        fn?: string;
-        next?: Array<string>;
-        oneBatchOnly?: boolean;
-        reset?: boolean;
-      },
-      any
-    >;
-    stripLegacyEmailDeliveryFlags: FunctionReference<
       "mutation",
       "internal",
       {
