@@ -11,13 +11,16 @@ import {toSignal} from '@angular/core/rxjs-interop';
 import {map} from 'rxjs/operators';
 import {AuthService} from '@/core/services/auth.service';
 import {injectMutation, injectQuery, skipToken} from 'convex-angular';
+import {ConvexError} from 'convex/values';
 import {api} from '@convex/_generated/api';
+import {isRecord} from '@shared/type-guards';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 
 type ViewState = 'loading' | 'error' | 'options' | 'redeeming' | 'success';
+const MAXED_LINK_MESSAGE = 'This link has reached its maximum uses.';
 
 @Component({
   selector: 'app-invite',
@@ -234,9 +237,18 @@ export class InviteComponent {
     return result?.communityName;
   });
 
+  private readonly redemptionLimitReached = computed(() => {
+    const error = this.redeemMutation.error();
+    return (
+      error instanceof ConvexError &&
+      isRecord(error.data) &&
+      error.data['code'] === 'MAGIC_LINK_MAXED'
+    );
+  });
+
   readonly errorMessage = computed(() => {
-    // Redemption-level failure
     if (this.redemptionStatus() === 'error') {
+      if (this.redemptionLimitReached()) return MAXED_LINK_MESSAGE;
       return 'Something went wrong while redeeming the link. Please try again.';
     }
 
@@ -259,7 +271,7 @@ export class InviteComponent {
       case 'expired':
         return 'This link has expired.';
       case 'maxed':
-        return 'This link has reached its maximum uses.';
+        return MAXED_LINK_MESSAGE;
       default:
         return 'This link is unavailable.';
     }
@@ -328,6 +340,7 @@ export class InviteComponent {
       }, 2000);
       this.redirectTimeoutId = timeoutId;
     } catch (err: unknown) {
+      if (this.redemptionLimitReached()) return;
       logger.error('[InviteComponent] Redeem failed', err);
       toast.error('Something went wrong. Please try again.');
     }

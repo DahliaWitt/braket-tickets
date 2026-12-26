@@ -106,7 +106,10 @@ If the link was valid at page load but redemption throws a Convex error, the cur
 - `This link has expired`
 - `This link has reached its maximum redemptions`
 
-Treat that state as real drift between validation and redemption, not as a frontend rendering bug.
+The link can change between validation and redemption. If two visitors try
+to redeem the last use, one succeeds and returns home. The other receives
+`MAGIC_LINK_MAXED` and sees the [`maxed` message](#validate-an-invite-link)
+without a retry prompt.
 
 ## Create or revoke a trust link
 
