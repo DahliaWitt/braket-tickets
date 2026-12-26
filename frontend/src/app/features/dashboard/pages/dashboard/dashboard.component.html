@@ -7,7 +7,7 @@
       <!-- Loading skeleton, shaped like the vetted-user layout:
            "Your Communities" label row + community-cell grid, then the
            "What's Coming Up" label + a poster/details event row. -->
-      <div class="fade-in py-6">
+      <div class="py-6">
         <div class="flex items-center justify-between gap-4 px-1 py-3">
           <z-skeleton class="h-3 w-32" />
           <z-skeleton class="h-3 w-20" />
@@ -46,7 +46,7 @@
     } @else if (hasLoadError()) {
       <!-- Error state: resource failed to load -->
       <div
-        class="animate-in fade-in zoom-in mx-auto flex w-full max-w-xl flex-col items-center justify-center py-16 text-center duration-500"
+        class="mx-auto flex w-full max-w-xl animate-in flex-col items-center justify-center py-16 text-center duration-300 zoom-in-95 fade-in"
         data-testid="dashboard-error-state"
         role="alert"
         aria-live="assertive"
@@ -85,13 +85,15 @@
     } @else if (isNewUser()) {
       <!-- New user: no community relationships -->
       <h1
-        class="fade-in py-6 font-display text-3xl leading-[0.9] font-bold tracking-tight text-foreground sm:text-4xl md:py-8 lg:text-5xl"
+        class="animate-in py-6 font-display text-3xl leading-[0.9] font-bold tracking-tight text-foreground duration-300 ease-out fade-in slide-in-from-bottom-2 sm:text-4xl md:py-8 lg:text-5xl"
       >
         find your people
       </h1>
 
       <!-- Community directory -->
-      <section class="fade-in fade-in-delay-1">
+      <section
+        class="animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
+      >
         <div class="flex items-center justify-between gap-4 px-1 py-3">
           <h2 class="mono-label text-xs text-muted-foreground">
             Communities on Braket Tickets
@@ -136,7 +138,9 @@
       </section>
 
       <!-- Public events -->
-      <section class="fade-in fade-in-delay-2 mt-6">
+      <section
+        class="mt-6 animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
+      >
         <div class="flex items-center justify-between gap-4 px-1 py-3">
           <h2 class="mono-label text-xs text-muted-foreground">
             Public Events
@@ -205,7 +209,9 @@
 
       <!-- Viewable events (vetting required) -->
       @if (viewableEvents().length > 0) {
-        <section class="fade-in fade-in-delay-3 mt-6">
+        <section
+          class="mt-6 animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
+        >
           <div class="px-1 py-3">
             <h2 class="mono-label text-2xs text-muted-foreground">
               More Events
@@ -294,7 +300,7 @@
         @let resubmit = rejectedResubmitEntries()[0];
         <section
           data-testid="dashboard-resubmit-strip"
-          class="fade-in mb-6 border-y border-destructive/30 bg-destructive/[0.07] px-4 py-5 md:px-6"
+          class="mb-6 animate-in border-y border-destructive/30 bg-destructive/[0.07] px-4 py-5 duration-300 ease-out fade-in slide-in-from-bottom-2 md:px-6"
         >
           <div
             class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
@@ -343,7 +349,9 @@
       }
 
       <!-- Section: Your Communities -->
-      <section class="fade-in">
+      <section
+        class="animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
+      >
         <div class="flex items-center justify-between gap-4 px-1 py-3">
           <h2 class="mono-label text-xs text-muted-foreground">
             Your Communities
@@ -484,7 +492,10 @@
 
       <!-- Section: Discover More -->
       @if (showDiscoverSection()) {
-        <section data-testid="dashboard-discover-section" class="fade-in mt-4">
+        <section
+          data-testid="dashboard-discover-section"
+          class="mt-4 animate-in duration-300 ease-out fade-in slide-in-from-bottom-2"
+        >
           <div class="flex items-center justify-between gap-4 px-1 py-3">
             <h2 class="mono-label text-xs text-muted-foreground">
               Discover More
@@ -531,7 +542,7 @@
       @if (visibleEvents().length > 0) {
         <section
           data-testid="dashboard-events"
-          class="fade-in fade-in-delay-1 mt-10 border-t border-border pt-6"
+          class="mt-10 animate-in border-t border-border pt-6 duration-300 ease-out fade-in slide-in-from-bottom-2"
         >
           <div class="flex items-center justify-between px-1 pb-4">
             <h2 class="mono-label text-2xs text-muted-foreground">
@@ -662,7 +673,7 @@
         <!-- No events empty state -->
         <div
           data-testid="dashboard-events-empty"
-          class="fade-in fade-in-delay-2 py-12 text-center"
+          class="animate-in py-12 text-center duration-300 ease-out fade-in slide-in-from-bottom-2"
         >
           <p class="font-mono text-sm text-muted-foreground">
             nothing on the calendar yet

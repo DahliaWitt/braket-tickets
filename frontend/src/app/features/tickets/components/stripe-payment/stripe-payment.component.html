@@ -1,6 +1,6 @@
 <div class="ph-no-capture space-y-4">
   @if (isInitializing() && !isReady()) {
-    <div class="animate-in fade-in space-y-4 duration-300">
+    <div class="animate-in space-y-4 duration-300 fade-in">
       <z-skeleton class="h-12 w-full rounded-md" />
       <div class="rounded-sm border border-border bg-card p-4">
         <z-skeleton class="h-20 w-full" />
@@ -43,7 +43,8 @@
     @if (error()) {
       <div
         data-testid="stripe-payment-error"
-        class="animate-in fade-in slide-in-from-top-2 rounded-sm border border-destructive/20 bg-destructive/10 p-3 duration-300"
+        data-state="open"
+        class="animate-in rounded-sm border border-destructive/20 bg-destructive/10 p-3 duration-300 fade-in slide-in-from-top-2"
       >
         <p
           class="font-mono text-2xs leading-tight tracking-[0.2em] text-destructive-text uppercase"

@@ -11,7 +11,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
   template: `
     <app-content-layout>
       <div
-        class="fade-in container mx-auto flex max-w-2xl grow flex-col justify-center px-4 py-8 text-center sm:py-12 md:py-24"
+        class="container mx-auto flex max-w-2xl grow animate-in flex-col justify-center px-4 py-8 text-center duration-300 ease-out fade-in slide-in-from-bottom-2 sm:py-12 md:py-24"
       >
         <h1
           class="mb-6 font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"

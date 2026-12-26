@@ -106,18 +106,9 @@ type RouteQueryParams = Readonly<
               </tr>
             }
           } @else {
-            @for (event of events(); track event._id; let i = $index) {
+            @for (event of events(); track event._id) {
               <tr
-                [class]="
-                  'group animate-in slide-in-from-bottom-2 transition-colors duration-300 hover:bg-muted/30 ' +
-                  (i === 0
-                    ? 'delay-75'
-                    : i === 1
-                      ? 'delay-150'
-                      : i === 2
-                        ? 'delay-225'
-                        : 'delay-300')
-                "
+                class="group transition-colors duration-300 hover:bg-muted/30"
                 role="row"
                 data-testid="event-entry"
               >
@@ -216,18 +207,9 @@ type RouteQueryParams = Readonly<
           <z-skeleton class="h-48 w-full rounded-lg bg-card/80" />
         }
       } @else {
-        @for (event of events(); track event._id; let i = $index) {
+        @for (event of events(); track event._id) {
           <z-card
-            [class]="
-              'animate-in slide-in-from-bottom-8 border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01] ' +
-              (i === 0
-                ? 'delay-75'
-                : i === 1
-                  ? 'delay-150'
-                  : i === 2
-                    ? 'delay-225'
-                    : 'delay-300')
-            "
+            class="border-border bg-card/80 transition-transform duration-300 motion-safe:hover:scale-[1.01]"
             [zTitle]="eventHeader"
             role="article"
             data-testid="event-entry"

@@ -44,7 +44,10 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
         [class.justify-center]="shouldCenter()"
       >
         <!-- Hero -->
-        <section data-testid="landing-hero" class="fade-in py-8 md:py-12">
+        <section
+          data-testid="landing-hero"
+          class="animate-in py-8 duration-300 ease-out fade-in slide-in-from-bottom-2 md:py-12"
+        >
           <div class="flex items-start justify-between">
             <h1 class="font-display tracking-tight text-foreground">
               <span
@@ -82,7 +85,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
         @if (eventsLoading()) {
           <section
             data-testid="landing-events-loading"
-            class="fade-in fade-in-delay-1 border-t border-border"
+            class="border-t border-border"
             aria-hidden="true"
           >
             <div class="px-1 py-3">
@@ -106,7 +109,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
         } @else if (eventsError()) {
           <section
             data-testid="landing-events-error"
-            class="fade-in fade-in-delay-1 border-t border-border py-6"
+            class="animate-in border-t border-border py-6 duration-300 ease-out fade-in slide-in-from-bottom-2"
           >
             <p class="text-sm text-muted-foreground">
               couldn't load events. refresh to try again
@@ -115,7 +118,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
         } @else if (visibleEvents().length > 0) {
           <section
             data-testid="landing-events"
-            class="fade-in fade-in-delay-1 border-t border-border"
+            class="animate-in border-t border-border duration-300 ease-out fade-in slide-in-from-bottom-2"
           >
             <div class="flex items-center justify-between px-1 py-3">
               <p class="mono-label text-2xs text-muted-foreground">
@@ -196,7 +199,7 @@ import {EventEndTimePipe} from '@/utils/event-end-time.pipe';
         @if (publicCommunities().length > 0) {
           <section
             data-testid="landing-communities"
-            class="no-scrollbar fade-in fade-in-delay-3 flex items-center gap-6 overflow-x-auto border-t border-border py-5"
+            class="no-scrollbar flex animate-in items-center gap-6 overflow-x-auto border-t border-border py-5 duration-300 ease-out fade-in slide-in-from-bottom-2"
           >
             <p class="mono-label flex-shrink-0 text-2xs text-muted-foreground">
               Communities
