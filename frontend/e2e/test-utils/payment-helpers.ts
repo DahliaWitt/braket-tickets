@@ -39,11 +39,17 @@ export async function fillAndSubmitPayment(page: Page): Promise<void> {
  */
 export async function waitForPaymentSuccess(
   page: Page,
-  mode: 'authenticated' | 'guest' = 'authenticated',
+  expectation: {mode: 'authenticated'} | {mode: 'guest'; guestEmail: string} = {
+    mode: 'authenticated',
+  },
 ) {
   await expect(page.getByText(/see you there/i)).toBeVisible({timeout: 15000});
-  if (mode === 'guest') {
-    await expect(page.getByText(/for your tickets/i)).toBeVisible({
+  if (expectation.mode === 'guest') {
+    await expect(
+      page.getByText(`check ${expectation.guestEmail} for your tickets`, {
+        exact: true,
+      }),
+    ).toBeVisible({
       timeout: 15000,
     });
     return;
