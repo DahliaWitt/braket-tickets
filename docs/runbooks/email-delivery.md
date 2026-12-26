@@ -19,6 +19,7 @@ Jump to:
 - [Replies reach the wrong inbox](#replies-reach-the-wrong-inbox)
 - [Restore daily vetting digests](#restore-daily-vetting-digests)
 - [Verify bulk email unsubscribe compliance](#verify-bulk-email-unsubscribe-compliance)
+- [Marketing announcement open and click tracking](#marketing-announcement-open-and-click-tracking)
 - [Resale "ticket sold" email to sellers](#resale-ticket-sold-email-to-sellers)
 - [Verify ticket purchase reminder delivery](#verify-ticket-purchase-reminder-delivery)
 - [Investigate a bounce spike](#investigate-a-bounce-spike)
@@ -203,6 +204,28 @@ Source of truth:
 - `backend/convex/events/broadcasts.ts`
 - `backend/convex/email/templates.ts`
 - `backend/convex/marketing/emails.ts`
+
+## Marketing announcement open and click tracking
+
+**Behavior:** Open pixels (`/api/marketing/open`) and tracked links (`/api/marketing/click`) call `internal.marketing.emails.recordDeliveryOpen` and `internal.marketing.emails.recordDeliveryClick`. Each tracking mutation patches only that recipient's `marketingEmailDeliveries` row and increments `@convex-dev/sharded-counter` (`components.shardedCounter`, 16 shards per key). It does not read or patch `eventMarketingEmails`, reducing OCC contention when mail clients prefetch pixels concurrently after a campaign send.
+
+Counter keys are namespaced per campaign as:
+
+- `marketing-email:<eventMarketingEmailId>:total-open`
+- `marketing-email:<eventMarketingEmailId>:unique-open`
+- `marketing-email:<eventMarketingEmailId>:total-click`
+- `marketing-email:<eventMarketingEmailId>:unique-click`
+
+**Read contract and migration (widen + migrate stage):** New campaigns no longer write the 4 legacy count fields on `eventMarketingEmails`. `migrations:backfillMarketingEmailShardedStats` (invoked automatically by CI via `migrations:runPostDeployMigrations`, and safe to re-run with `{"reset":true}` for drift repair) reconciles each campaign's `shardedCounter` totals from `marketingEmailDeliveries` and clears the 4 legacy fields in one transaction. While both migrated and unmigrated rows exist, `api.marketing.emails.getAnnouncementStatus` adds `legacyBaseline + shardedDelta` for unmigrated rows with numeric counts and falls back to scanning `marketingEmailDeliveries` (without adding sharded deltas) when any of the 4 fields is `undefined`. Once the migration finishes on dev and prod, the follow-up narrowing PR drops the 4 optional fields from `schema.ts` and reads solely from `shardedCounter`.
+
+Source of truth:
+
+- `backend/convex/convex.config.ts` (`shardedCounter` component registration)
+- `backend/convex/lib/marketing_emails/stats_counter.ts`
+- `backend/convex/lib/marketing_emails/tracking.ts`
+- `backend/convex/lib/marketing_emails/announcements.ts`
+- `backend/convex/marketing/emails.ts`
+- `backend/convex/migrations.ts` (`backfillMarketingEmailShardedStats`)
 
 ## Event broadcast catch-up for late ticket buyers
 
