@@ -58,14 +58,6 @@ export class CommunityAdminHarness extends ComponentHarness {
     return this.getTabLinksAll();
   }
 
-  /** Returns the text labels of all tab links. */
-  async getTabLabels(): Promise<string[]> {
-    const tabs = await this.getTabLinksAll();
-    return Promise.all(tabs.map((tab) => tab.text())).then((texts) =>
-      texts.map((text) => text.trim()),
-    );
-  }
-
   /** Returns the section selected by the shell's mobile/tablet nav. */
   async getSelectedMobileSectionValue(): Promise<string | null> {
     const select = await this.getMobileSectionSelectEl();
@@ -89,11 +81,6 @@ export class CommunityAdminHarness extends ComponentHarness {
     return this.getSkeletonsAll();
   }
 
-  /** Returns true when at least one z-skeleton is present. */
-  async hasSkeletons(): Promise<boolean> {
-    return (await this.getSkeletonsAll()).length > 0;
-  }
-
   /** Returns true when the empty state container is present. */
   async hasEmptyState(): Promise<boolean> {
     return (await this.getEmptyStateEl()) !== null;
@@ -102,11 +89,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   /** Returns the applications table element, or null if not rendered. */
   getApplicationsTable(): Promise<TestElement | null> {
     return this.getApplicationsTableEl();
-  }
-
-  /** Returns true when app-admin-applications-table is present. */
-  async hasApplicationsTable(): Promise<boolean> {
-    return (await this.getApplicationsTableEl()) !== null;
   }
 
   /** Returns the members table element, or null if not rendered. */
@@ -122,11 +104,6 @@ export class CommunityAdminHarness extends ComponentHarness {
   /** Returns the events table element, or null if not rendered. */
   getEventsTable(): Promise<TestElement | null> {
     return this.getEventsTableEl();
-  }
-
-  /** Returns true when app-admin-events-table is present. */
-  async hasEventsTable(): Promise<boolean> {
-    return (await this.getEventsTableEl()) !== null;
   }
 
   /** Returns the CREATE LINK button element, or null if not rendered. */

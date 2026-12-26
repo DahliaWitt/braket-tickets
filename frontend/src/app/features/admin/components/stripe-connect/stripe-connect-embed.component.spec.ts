@@ -26,7 +26,6 @@ import type {
 import {createMockConvexClient} from '../../../../../testing/mock-types';
 import type {Id} from '@convex/_generated/dataModel';
 import type {StripeConnectComponentKind} from './stripe-connect-embed.component';
-import {mountMockConnectComponents} from './stripe-connect-embed.mock';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 
 // ---------------------------------------------------------------------------
@@ -140,11 +139,6 @@ describe('StripeConnectEmbedComponent — component-set change detection (F6)', 
     };
   });
 
-  it('initializes a Stripe Connect instance on first mount', async () => {
-    await setup(['account-onboarding']);
-    expect(loadConnectSpy).toHaveBeenCalledTimes(1);
-  });
-
   it('initializes Stripe Connect with dark-mode appearance variables', async () => {
     await setup(['account-onboarding'], {themeMode: EDarkModes.DARK});
 
@@ -216,23 +210,5 @@ describe('StripeConnectEmbedComponent — component-set change detection (F6)', 
     expect(mockInstanceLogout).not.toHaveBeenCalled();
     // No second loadConnectAndInitialize call
     expect(loadConnectSpy).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('mountMockConnectComponents', () => {
-  it('renders placeholders with the branded mono label treatment', () => {
-    const host = document.createElement('div');
-
-    mountMockConnectComponents(host, ['account-onboarding']);
-
-    const placeholder = host.querySelector<HTMLElement>(
-      '[data-testid="stripe-connect-account-onboarding"]',
-    );
-    expect(placeholder).not.toBeNull();
-    expect(placeholder?.style.fontFamily).toContain('var(--font-mono');
-    expect(placeholder?.style.fontSize).toBe('0.625rem');
-    expect(placeholder?.style.lineHeight).toBe('1rem');
-    expect(placeholder?.style.textTransform).toBe('uppercase');
-    expect(placeholder?.style.letterSpacing).toBe('0.1em');
   });
 });

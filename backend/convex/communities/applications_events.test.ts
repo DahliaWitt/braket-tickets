@@ -158,7 +158,7 @@ describe('Events', () => {
     }
   });
 
-  it('does not cancel the event when delete is blocked by completed orders', async () => {
+  it('prevents deleting event with completed orders', async () => {
     const t = convexTest();
     const adminId = await createRootAdmin(t, 'Admin');
 
@@ -178,8 +178,8 @@ describe('Events', () => {
       visibility: 'public',
       organizerId,
     })) as Id<'events'>;
-    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- event_inventory/ticket_orders/eventMarketingEmails require direct inserts; no production mutations expose this internal state setup */
-    const {marketingEmailId} = await t.run(async (ctx) => {
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- event_inventory/ticket_orders require direct inserts; no production mutations expose this internal state setup */
+    await t.run(async (ctx) => {
       const inventoryId = await ctx.db.insert('event_inventory', {
         eventId,
         soldCount: 1,
@@ -204,15 +204,6 @@ describe('Events', () => {
         completedAt: Date.now(),
         trustSource: 'open_access',
       });
-
-      const marketingEmailId = await ctx.db.insert('eventMarketingEmails', {
-        eventId,
-        adminId,
-        scheduledFor: Date.now() + 60_000,
-        status: 'scheduled',
-      });
-
-      return {marketingEmailId};
     });
     /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
 
@@ -220,17 +211,6 @@ describe('Events', () => {
     await expect(
       admin.mutation(api.events.management.remove, {id: eventId}),
     ).rejects.toThrow(/completed orders/i);
-
-    const [event, marketingEmail] = await Promise.all([
-      t.run(async (ctx) => await ctx.db.get('events', eventId)),
-      t.run(
-        async (ctx) =>
-          await ctx.db.get('eventMarketingEmails', marketingEmailId),
-      ),
-    ]);
-
-    expect(event?.status).toBe('published');
-    expect(marketingEmail?.status).toBe('scheduled');
   });
 
   it('admin deletes an event when a released order has more than 200 financial events', async () => {

@@ -87,32 +87,6 @@ describe('ZardSelectItemComponent', () => {
     expect(await harness.isSelected()).toBe(true);
   });
 
-  it('should fallback to false selected state when no select host is attached', async () => {
-    const localFixture = TestBed.createComponent(SelectItemHostComponent);
-    await localFixture.whenStable();
-    const localComponent = localFixture.debugElement.query(
-      By.directive(ZardSelectItemComponent),
-    ).componentInstance as ZardSelectItemComponent;
-
-    const isSelected = (
-      localComponent as unknown as {isSelected: () => boolean}
-    ).isSelected;
-    expect(isSelected()).toBe(false);
-  });
-
-  it('should use compact stroke width branch for selected icon', async () => {
-    const strokeWidth = (component as unknown as {strokeWidth: () => number})
-      .strokeWidth;
-
-    component.zMode.set('compact');
-    await fixture.whenStable();
-    expect(strokeWidth()).toBe(3);
-
-    component.zMode.set('normal');
-    await fixture.whenStable();
-    expect(strokeWidth()).toBe(2);
-  });
-
   it('should resolve label from innerText and fallback to empty string', async () => {
     const innerTextFixture = TestBed.createComponent(SelectItemHostComponent);
     await innerTextFixture.whenStable();

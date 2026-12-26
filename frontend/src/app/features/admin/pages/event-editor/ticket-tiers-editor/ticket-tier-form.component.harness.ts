@@ -180,32 +180,6 @@ export class EventTicketTierFormHarness extends ComponentHarness {
       .replace(/\s+/g, ' ');
   }
 
-  /** The amount and limit inputs in tab order, as field names. */
-  async getAmountFieldOrder(): Promise<TicketTierFormHarnessField[]> {
-    const fields: TicketTierFormHarnessField[] = [
-      'price',
-      'min',
-      'default',
-      'max',
-      'limit',
-    ];
-    const byTestId = new Map(
-      fields.map((field) => [FIELD_TEST_IDS[field], field]),
-    );
-    const inputs = await this.locatorForAll(
-      fields
-        .map((field) => `[data-testid="${FIELD_TEST_IDS[field]}"]`)
-        .join(', '),
-    )();
-    const order = await Promise.all(
-      inputs.map((input) => input.getAttribute('data-testid')),
-    );
-    return order.flatMap((testId) => {
-      const field = testId ? byTestId.get(testId) : undefined;
-      return field ? [field] : [];
-    });
-  }
-
   private async fieldInput(
     field: TicketTierFormHarnessField,
   ): Promise<TestElement> {

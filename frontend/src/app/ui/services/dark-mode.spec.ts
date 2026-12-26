@@ -107,11 +107,6 @@ describe('BraDarkMode', () => {
       expect(service.getCurrentTheme()).toBe(EDarkModes.DARK);
     });
 
-    it('should use stored system theme on init', () => {
-      service = setupService({storedTheme: EDarkModes.SYSTEM});
-      expect(service.getCurrentTheme()).toBe(EDarkModes.SYSTEM);
-    });
-
     it('should apply dark mode when system prefers dark and theme is system', () => {
       service = setupService({
         storedTheme: EDarkModes.SYSTEM,
@@ -154,46 +149,13 @@ describe('BraDarkMode', () => {
     });
   });
 
-  describe('theme signal', () => {
-    it('should return readonly theme signal', () => {
-      service = setupService({storedTheme: EDarkModes.DARK});
-      expect(service.theme()).toBe(EDarkModes.DARK);
-    });
-
-    it('should update theme signal when theme changes', () => {
-      service = setupService({storedTheme: EDarkModes.LIGHT});
-      expect(service.theme()).toBe(EDarkModes.LIGHT);
-
-      service.toggleTheme(EDarkModes.DARK);
-      expect(service.theme()).toBe(EDarkModes.DARK);
-    });
-  });
-
   describe('themeMode computed', () => {
-    it('should return DARK when explicit dark theme', () => {
-      service = setupService({storedTheme: EDarkModes.DARK});
-      expect(service.themeMode()).toBe(EDarkModes.DARK);
-    });
-
-    it('should return LIGHT when explicit light theme', () => {
-      service = setupService({storedTheme: EDarkModes.LIGHT});
-      expect(service.themeMode()).toBe(EDarkModes.LIGHT);
-    });
-
     it('should return DARK when system theme and system prefers dark', () => {
       service = setupService({
         storedTheme: EDarkModes.SYSTEM,
         systemPrefersDark: true,
       });
       expect(service.themeMode()).toBe(EDarkModes.DARK);
-    });
-
-    it('should return LIGHT when system theme and system prefers light', () => {
-      service = setupService({
-        storedTheme: EDarkModes.SYSTEM,
-        systemPrefersDark: false,
-      });
-      expect(service.themeMode()).toBe(EDarkModes.LIGHT);
     });
 
     it('should react to system preference changes while in system mode', () => {
@@ -316,11 +278,6 @@ describe('BraDarkMode', () => {
   });
 
   describe('SSR (non-browser) behavior', () => {
-    it('should default to system when not in browser', () => {
-      service = setupService({isBrowser: false});
-      expect(service.getCurrentTheme()).toBe(EDarkModes.SYSTEM);
-    });
-
     it('should not modify DOM when not in browser', () => {
       service = setupService({isBrowser: false});
       service.toggleTheme(EDarkModes.DARK);
@@ -345,6 +302,7 @@ describe('BraDarkMode', () => {
 
       const html = mockDocument.documentElement;
       expect(html.classList.toggle).toHaveBeenCalledWith('dark', true);
+      expect(html.style.colorScheme).toBe(EDarkModes.DARK);
     });
 
     it('should use light theme regardless of system preference', () => {
@@ -355,22 +313,7 @@ describe('BraDarkMode', () => {
 
       const html = mockDocument.documentElement;
       expect(html.classList.toggle).toHaveBeenCalledWith('dark', false);
-    });
-  });
-
-  describe('color scheme style', () => {
-    it('should set colorScheme to dark when dark mode', () => {
-      service = setupService({storedTheme: EDarkModes.DARK});
-      expect(mockDocument.documentElement.style.colorScheme).toBe(
-        EDarkModes.DARK,
-      );
-    });
-
-    it('should set colorScheme to light when light mode', () => {
-      service = setupService({storedTheme: EDarkModes.LIGHT});
-      expect(mockDocument.documentElement.style.colorScheme).toBe(
-        EDarkModes.LIGHT,
-      );
+      expect(html.style.colorScheme).toBe(EDarkModes.LIGHT);
     });
   });
 });

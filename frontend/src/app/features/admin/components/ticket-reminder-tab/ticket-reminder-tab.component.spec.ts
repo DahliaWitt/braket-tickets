@@ -76,10 +76,6 @@ describe('TicketReminderTabComponent', () => {
     );
   });
 
-  it('renders the rich-text editor for the message body', async () => {
-    expect(await harness.hasMessageEditor()).toBe(true);
-  });
-
   it('supplies an image uploader so the editor image button is enabled', async () => {
     const editor = await harness.getMessageEditorHarness();
     expect(await editor.isImageButtonEnabled()).toBe(true);

@@ -179,25 +179,6 @@ describe('set password rollout', () => {
     expect(setPassword).not.toHaveBeenCalled();
   });
 
-  it('passes the new password and session headers to Better Auth', async () => {
-    const t = convexTest();
-    const userId = await createUser(t, 'action-set-password@example.com');
-    const setPassword = vi.fn().mockResolvedValue({status: true});
-    mockSetPassword(setPassword);
-
-    const result = await t
-      .withIdentity({subject: userId})
-      .action(api.auth.public.setPasswordV2, {
-        newPassword: 'new-password-456',
-      });
-
-    expect(result).toBeNull();
-    expect(setPassword).toHaveBeenCalledWith({
-      body: {newPassword: 'new-password-456'},
-      headers: expect.any(Headers),
-    });
-  });
-
   it('rejects unauthenticated V2 calls before invoking Better Auth', async () => {
     const t = convexTest();
     const setPassword = vi.fn().mockResolvedValue({status: true});

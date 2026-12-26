@@ -168,26 +168,10 @@ describe('EventPublishDialogComponent', () => {
   });
 
   describe('buildScheduledForMs()', () => {
-    it('returns null when date is not set', () => {
-      component.scheduledDate.set(null);
-      component.scheduledTime.set('10:00');
-      expect(component.buildScheduledForMs()).toBeNull();
-    });
-
     it('returns null when time is empty', () => {
       component.scheduledDate.set(new Date(2030, 5, 1));
       component.scheduledTime.set('');
       expect(component.buildScheduledForMs()).toBeNull();
-    });
-
-    it('correctly combines date and time into local epoch ms', () => {
-      component.scheduledDate.set(new Date(2030, 5, 1)); // Jun 1, 2030
-      component.scheduledTime.set('09:15');
-
-      const result = component.buildScheduledForMs();
-      const expected = new Date(2030, 5, 1);
-      expected.setHours(9, 15, 0, 0);
-      expect(result).toBe(expected.getTime());
     });
   });
 

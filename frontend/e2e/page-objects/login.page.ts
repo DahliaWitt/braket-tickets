@@ -119,11 +119,8 @@ export class LoginPage extends ComponentHarnessAdapter {
     return this.getRegisterPasswordConfirmError();
   }
 
-  async goto(returnUrl?: string): Promise<void> {
-    const target = returnUrl
-      ? `/login?returnUrl=${encodeURIComponent(returnUrl)}`
-      : '/login';
-    await this.page.goto(target);
+  async goto(): Promise<void> {
+    await this.page.goto('/login');
   }
 
   async waitForReady(timeout = 15000): Promise<void> {

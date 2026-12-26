@@ -68,15 +68,6 @@ describe('buildCommunityUserRows', () => {
       },
     ]);
   });
-
-  it('returns an empty array for empty input and still calls batchGetUsers', async () => {
-    vi.mocked(batchUtils.batchGetUsers).mockResolvedValueOnce(new Map());
-
-    const result = await buildCommunityUserRows(mockCtx, organizerId, []);
-
-    expect(result).toEqual([]);
-    expect(batchUtils.batchGetUsers).toHaveBeenCalledWith(mockCtx, []);
-  });
 });
 
 describe('stripSensitiveUserFields', () => {

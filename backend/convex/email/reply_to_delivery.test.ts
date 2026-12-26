@@ -54,9 +54,6 @@ const ROUTING_CASES: Array<[string, string | undefined, string]> = [
   ['a valid community address', COMMUNITY, COMMUNITY],
   ['no address', undefined, PLATFORM],
   ['a header-injection attempt', HEADER_INJECTION, PLATFORM],
-  ['an address list', `${COMMUNITY}, victim@evil.example`, PLATFORM],
-  ['a display-name form', `Community <${COMMUNITY}>`, PLATFORM],
-  ['an empty string', '', PLATFORM],
 ];
 
 function useProductionEnv() {

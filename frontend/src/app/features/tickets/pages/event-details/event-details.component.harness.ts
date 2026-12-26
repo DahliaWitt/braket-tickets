@@ -158,15 +158,6 @@ export class EventDetailsHarness extends ComponentHarness {
     return (await this._salesEndedBanner()) !== null;
   }
 
-  async getSoldOutStatusActionGapPx(): Promise<number> {
-    const el = await this._soldOutBanner();
-    if (!el) throw new Error('Sold out banner not found');
-
-    return parseCssLengthPx(
-      (await el.getCssValue('gap')) || (await el.getCssValue('row-gap')),
-    );
-  }
-
   async isUnsubscribeResaleVisible(): Promise<boolean> {
     const el = await this._unsubscribeResaleBtn();
     return el !== null;
@@ -313,11 +304,4 @@ export class EventDetailsHarness extends ComponentHarness {
     if (!btn) throw new Error('Sign in to purchase button not found');
     await btn.click();
   }
-}
-
-function parseCssLengthPx(cssValue: string): number {
-  const value = Number.parseFloat(cssValue);
-  if (Number.isNaN(value)) return 0;
-  if (cssValue.endsWith('rem')) return value * 16;
-  return value;
 }

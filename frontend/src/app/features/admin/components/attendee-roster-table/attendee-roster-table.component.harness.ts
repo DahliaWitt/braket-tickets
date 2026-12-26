@@ -1,4 +1,4 @@
-import {ComponentHarness, type TestElement} from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class AttendeeRosterTableHarness extends ComponentHarness {
   static hostSelector = 'app-attendee-roster-table';
@@ -60,16 +60,6 @@ export class AttendeeRosterTableHarness extends ComponentHarness {
   async isScrollRegionFocused(): Promise<boolean> {
     const region = await this.getScrollRegion();
     return region.isFocused();
-  }
-
-  /** Returns the row element for a given email, or null if not visible. */
-  async getRowByEmail(email: string): Promise<TestElement | null> {
-    const rows = await this.getRows();
-    for (const row of rows) {
-      const rowEmail = await row.getAttribute('data-email');
-      if (rowEmail === email) return row;
-    }
-    return null;
   }
 
   async getCheckInTimeByEmail(email: string): Promise<string | null> {

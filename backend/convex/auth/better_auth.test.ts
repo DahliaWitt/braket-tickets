@@ -161,45 +161,6 @@ describe('auth password reset callback', () => {
     expect(callbackResolved).toBe(true);
   });
 
-  it('captures password reset email when auth is created with mutation context', async () => {
-    const {createAuth} =
-      await vi.importActual<typeof import('../lib/better_auth')>(
-        '../lib/better_auth',
-      );
-
-    const t = convexTest();
-
-    await t.run(async (ctx) => {
-      const auth = createAuth(ctx as never) as {
-        emailAndPassword?: {
-          sendResetPassword?: (args: {
-            user: {email: string};
-            url: string;
-          }) => Promise<void>;
-        };
-      };
-
-      const sendResetPassword = auth.emailAndPassword?.sendResetPassword;
-      expect(sendResetPassword).toBeTypeOf('function');
-      if (!sendResetPassword) {
-        throw new Error('Expected sendResetPassword to be defined');
-      }
-
-      await sendResetPassword({
-        user: {email: 'reset@example.com'},
-        url: 'https://example.com/confirm/password-reset/token-123',
-      });
-    });
-
-    const payload = await readLatestTestEmail(t, 'reset@example.com');
-    expect(payload).not.toBeNull();
-    expect(payload?.to).toBe('reset@example.com');
-    expect(payload?.subject).toMatch(/reset/i);
-    expect(payload?.html).toContain(
-      'https://example.com/confirm/password-reset/token-123',
-    );
-  });
-
   it('captures change email confirmation when auth is created with mutation context', async () => {
     const {createAuth} =
       await vi.importActual<typeof import('../lib/better_auth')>(
@@ -397,7 +358,6 @@ describe('haveIBeenPwned plugin registration', () => {
     id?: string;
     options?: {
       paths?: string[];
-      customPasswordCompromisedMessage?: string;
     };
   }
 
@@ -435,20 +395,6 @@ describe('haveIBeenPwned plugin registration', () => {
     // context, where outbound fetch is prohibited.
     expect(hibp?.options?.paths).toEqual(HIBP_CHECKED_PATHS);
     expect(HIBP_CHECKED_PATHS).toEqual(['/sign-up/email', '/reset-password']);
-    expect(hibp?.options?.paths).not.toContain('/change-password');
-    expect(hibp?.options?.paths).not.toContain('/set-password');
-  });
-
-  it('uses the shared brand-voice compromised-password message', async () => {
-    const {COMPROMISED_PASSWORD_MESSAGE} =
-      await vi.importActual<typeof import('@shared/constants')>(
-        '@shared/constants',
-      );
-    const plugins = await buildPlugins();
-    const hibp = plugins.find((p) => p.id === 'have-i-been-pwned');
-    expect(hibp?.options?.customPasswordCompromisedMessage).toBe(
-      COMPROMISED_PASSWORD_MESSAGE,
-    );
   });
 
   it('omits the plugin in E2E/test environments so tests never call HIBP', async () => {

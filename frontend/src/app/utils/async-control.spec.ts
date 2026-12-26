@@ -50,6 +50,7 @@ describe('isNonRetryableReadError', () => {
   it.each([
     new Error('Event not found'),
     new Error('Unauthorized'),
+    new Error('Unauthenticated'),
     new Error('Forbidden'),
     new Error('Value does not match validator'),
     new ConvexError('Community not found'),

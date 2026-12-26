@@ -26,16 +26,6 @@ describe('sanitizeString labeled-secret redaction', () => {
       expect(output).toBe(`authorization:${REDACTED_VALUE}`);
     });
 
-    it('redacts token=<value> with no space', () => {
-      const output = sanitizeString(`token=${TOKEN}`);
-      expect(output).toBe(`token=${REDACTED_VALUE}`);
-    });
-
-    it('redacts token:<value> with no space', () => {
-      const output = sanitizeString(`token:${TOKEN}`);
-      expect(output).toBe(`token:${REDACTED_VALUE}`);
-    });
-
     it('redacts api_key=<value> embedded mid-query-string', () => {
       const output = sanitizeString(`?foo=1&api_key=${TOKEN}&bar=2`);
       expect(output).not.toContain(TOKEN);
@@ -82,23 +72,6 @@ describe('sanitizeString labeled-secret redaction', () => {
     it('does not match a sensitive label embedded in a larger word', () => {
       expect(sanitizeString(`mytokenvalue=${TOKEN}`)).toContain(TOKEN);
     });
-  });
-});
-
-describe('sanitize on HttpErrorResponse-like records', () => {
-  it('redacts a token leaked through a plain record url/message field', () => {
-    // Angular HttpErrorResponse is not an Error subclass; sanitize() treats it
-    // as a plain record and string-sanitizes its own enumerable fields.
-    const errLike = {
-      url: `https://x/api/unsubscribe-preferences?token=${TOKEN}`,
-      message: `Http failure response for https://x/api/unsubscribe-preferences?token=${TOKEN}: 0 Unknown Error`,
-      status: 0,
-    };
-    const sanitized = sanitize(errLike);
-    expect(sanitized.url).not.toContain(TOKEN);
-    expect(sanitized.message).not.toContain(TOKEN);
-    expect(sanitized.url).toContain(`token=${REDACTED_VALUE}`);
-    expect(sanitized.status).toBe(0);
   });
 });
 

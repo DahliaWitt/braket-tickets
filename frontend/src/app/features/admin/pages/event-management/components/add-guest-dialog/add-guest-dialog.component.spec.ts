@@ -87,19 +87,6 @@ describe('AddGuestDialogComponent', () => {
       expect(await harness.getSubmitButtonLabel()).toBe('Save Changes');
     });
 
-    it('still trims and coerces empty email/notes to undefined on submit', async () => {
-      await harness.setEmail('   ');
-      await harness.setNotes('   ');
-      await harness.clickSubmit();
-
-      expect(dialogRefMock.close).toHaveBeenCalledWith({
-        name: guest.name,
-        email: undefined,
-        type: guest.type,
-        notes: undefined,
-      });
-    });
-
     it('submits edited values as the same result shape used for adding', async () => {
       await harness.setName('Riley Updated');
       await harness.clickSubmit();

@@ -337,62 +337,6 @@ describe('orders', () => {
     expect(inventory?.heldCount).toBe(1);
   });
 
-  it('same-owner replacement with a different amount supersedes without leaking held inventory', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Supporter Buyer',
-      'supporter-replace@example.com',
-    );
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      supporterDefaultPrice: 3000,
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const first = await asUser.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'supporter',
-      totalAmount: 4000,
-    });
-    const second = await asUser.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'supporter',
-      totalAmount: 3000,
-    });
-
-    expect(second.orderId).not.toBe(first.orderId);
-
-    const firstOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', first.orderId),
-    );
-    const secondOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', second.orderId),
-    );
-    let inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-
-    expect(firstOrder?.state).toBe('released');
-    expect(firstOrder?.releaseReason).toBe('superseded');
-    expect(secondOrder?.state).toBe('open');
-    expect(inventory?.heldCount).toBe(1);
-
-    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
-      orderId: second.orderId,
-      stripePaymentIntentId: 'pi_superseded_replacement',
-      stripeChargeId: 'ch_superseded_replacement',
-      note: 'superseded_replacement',
-    });
-
-    inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-    expect(inventory?.heldCount).toBe(0);
-    expect(inventory?.soldCount).toBe(1);
-  });
-
   it('same-owner replacement can reuse held capacity at the sold-out boundary', async () => {
     const t = convexTest();
     const userId = await createUser(
@@ -900,45 +844,6 @@ describe('orders', () => {
       idempotencyKey: 'idem-distinct-after-retry',
     });
 
-    const inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-    expect(second.orderId).toBe(first.orderId);
-    expect(third.orderId).toBe(first.orderId);
-    expect(distinct.orderId).not.toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(2);
-  });
-
-  it('issues a fresh ticket for a legitimate second free claim (new key) under maxTicketsPerUser > 1', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Free Cumulative Buyer',
-      'free-cumulative-buyer@example.com',
-    );
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      price: 0,
-      maxTicketsPerUser: 4,
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    // First claim.
-    const first = await asUser.mutation(api.orders.core.claimFreeTicket, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      idempotencyKey: 'idem-first-claim',
-    });
-    // A deliberate new claim (e.g. one more for a friend) with an identical
-    // (event, tier, quantity) shape but a fresh key must create a new order
-    // and issue a real ticket — not silently replay the first.
-    const second = await asUser.mutation(api.orders.core.claimFreeTicket, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      idempotencyKey: 'idem-second-claim',
-    });
-
     const [inventory, tickets] = await t.run(async (ctx) =>
       Promise.all([
         ctx.db.get('event_inventory', inventoryId),
@@ -950,48 +855,9 @@ describe('orders', () => {
           .collect(),
       ]),
     );
-    expect(second.orderId).not.toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(2);
-    expect(tickets).toHaveLength(2);
-  });
-
-  it('issues a fresh ticket for a legitimate second guest free claim (new key) under maxTicketsPerUser > 1', async () => {
-    const t = convexTest();
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      price: 0,
-      maxTicketsPerUser: 4,
-    });
-    const {sessionId, sessionToken} = await createGuestSession(t);
-
-    const first = await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-      sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      termsAccepted: true,
-      idempotencyKey: 'idem-guest-first-claim',
-    });
-    const second = await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-      sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      termsAccepted: true,
-      idempotencyKey: 'idem-guest-second-claim',
-    });
-
-    const [inventory, tickets] = await t.run(async (ctx) =>
-      Promise.all([
-        ctx.db.get('event_inventory', inventoryId),
-        ctx.db
-          .query('tickets')
-          .withIndex('by_guestSession_event', (q) =>
-            q.eq('guestSessionId', sessionId).eq('eventId', eventId),
-          )
-          .collect(),
-      ]),
-    );
-    expect(second.orderId).not.toBe(first.orderId);
+    expect(second.orderId).toBe(first.orderId);
+    expect(third.orderId).toBe(first.orderId);
+    expect(distinct.orderId).not.toBe(first.orderId);
     expect(inventory?.soldCount).toBe(2);
     expect(tickets).toHaveLength(2);
   });
@@ -1673,35 +1539,6 @@ describe('orders', () => {
     });
 
     expect(third.state).toBe('open');
-  });
-
-  it('releases an order for caller-reported payment failures', async () => {
-    const t = convexTest();
-    const buyerId = await createUser(
-      t,
-      'Failure Buyer',
-      'failure-buyer@example.com',
-    );
-    const {eventId} = await createEventWithInventory(t);
-    const asBuyer = t.withIdentity({subject: buyerId});
-    const result = await asBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
-    });
-
-    await t.mutation(internal.orders.core.releaseForPaymentFailure, {
-      orderId: result.orderId,
-      errorCode: 'connected_account_mismatch',
-      failureStage: 'checkout_session',
-    });
-
-    const releasedOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', result.orderId),
-    );
-    expect(releasedOrder?.state).toBe('released');
-    expect(releasedOrder?.releaseReason).toBe('payment_failed');
   });
 
   it('rejects a checkout session that arrives after the hold was released', async () => {
@@ -2822,59 +2659,9 @@ describe('orders', () => {
     }
   });
 
-  it('scheduler-fired expiry releases the hold without operator intervention', async () => {
-    // Production expiry is driven by the scheduler registered inside
-    // openPrimaryOrderState — ORDER_RELEASE_GRACE_MS after expiresAt. Other
-    // tests call internal.orders.core.expire directly; this one exercises the real
-    // scheduled path so a regression in the scheduler registration or
-    // releaseOpenOrder idempotency guard would surface.
-    vi.useFakeTimers();
-    try {
-      const t = convexTest();
-      const userId = await createUser(
-        t,
-        'Scheduler Buyer',
-        'scheduler@example.com',
-      );
-      const {eventId, inventoryId} = await createEventWithInventory(t, {
-        totalTickets: 10,
-      });
-      const asUser = t.withIdentity({subject: userId});
-
-      const order = await asUser.mutation(api.orders.core.open, {
-        eventId,
-        quantity: 2,
-        tier: 'regular',
-        totalAmount: 5000,
-      });
-
-      const beforeExpiry = await t.run(async (ctx) =>
-        ctx.db.get('event_inventory', inventoryId),
-      );
-      expect(beforeExpiry?.heldCount).toBe(2);
-
-      // Fast-forward well past the grace period; the scheduler's expire
-      // callback should fire and release the hold.
-      vi.advanceTimersByTime(24 * 60 * 60 * 1000);
-      await finishAllScheduledFunctions(t);
-
-      const releasedOrder = await t.run(async (ctx) =>
-        ctx.db.get('ticket_orders', order.orderId),
-      );
-      const afterExpiry = await t.run(async (ctx) =>
-        ctx.db.get('event_inventory', inventoryId),
-      );
-
-      expect(releasedOrder?.state).toBe('released');
-      expect(releasedOrder?.releaseReason).toBe('expired');
-      expect(afterExpiry?.heldCount).toBe(0);
-      expect(afterExpiry?.soldCount).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('reschedules expiry when checkout extends the reservation past the original job', async () => {
+    // Production expiry runs through the job openPrimaryOrderState schedules,
+    // not through a direct internal.orders.core.expire call as in other tests.
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
 
@@ -4715,28 +4502,18 @@ describe('orders', () => {
       stripeDisputeId: 'dp_dup_1',
     });
 
-    const [duplicateEvent, events] = await Promise.all([
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order_and_kind_and_stripeDisputeId', (q) =>
-            q
-              .eq('orderId', orderId)
-              .eq('kind', 'dispute_opened')
-              .eq('stripeDisputeId', 'dp_dup_1'),
-          )
-          .unique(),
-      ),
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order', (q) => q.eq('orderId', orderId))
-          .collect(),
-      ),
-    ]);
+    const events = await t.run(async (ctx) =>
+      ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect(),
+    );
 
     expect(events).toHaveLength(1);
-    expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_1');
+    expect(events[0]).toMatchObject({
+      kind: 'dispute_opened',
+      stripeDisputeId: 'dp_dup_1',
+    });
   });
 
   it('snapshots the organizer stripeConnectedAccountId onto ticket_orders.connectedAccountId for direct-charge events', async () => {

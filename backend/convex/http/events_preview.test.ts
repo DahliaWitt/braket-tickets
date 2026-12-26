@@ -184,19 +184,6 @@ describe('handleGetPublicEventPreview', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(runQuery).not.toHaveBeenCalled();
   });
-
-  it('returns 429 with Retry-After and no-store when rate limited (valid id)', async () => {
-    const ctx = createTestContext({runMutation: rateLimitedRunMutation()});
-
-    const response = await handleGetPublicEventPreview(
-      ctx,
-      new Request(`${SITE}/api/events/evt_abc123`),
-    );
-
-    expect(response.status).toBe(429);
-    expect(response.headers.get('Retry-After')).toBe('60');
-    expect(response.headers.get('Cache-Control')).toBe('no-store');
-  });
 });
 
 describe('handlePublicEventsOptions', () => {

@@ -960,11 +960,12 @@ describe('refundConfirmationTemplate', () => {
     expect(html).toContain('$10.00 USD');
   });
 
-  it('keeps subjects as plain text while escaping the title in HTML', () => {
+  it('keeps subjects as plain text while escaping event fields in HTML', () => {
     const {subject, html} = refundConfirmationTemplate({
       event: {
         title: 'Drum & Bass <Night>',
         date: '2026-05-01T20:00:00.000Z',
+        location: '<img src=x>',
       },
       refundedAmountCents: 2500,
       currency: 'USD',
@@ -979,26 +980,7 @@ describe('refundConfirmationTemplate', () => {
     expect(subject).toBe('Your refund for Drum & Bass <Night>');
     expect(html).toContain('Drum &amp; Bass &lt;Night&gt;');
     expect(html).not.toContain('Drum & Bass <Night>');
-  });
-
-  it('escapes user-controlled event fields', () => {
-    const {html} = refundConfirmationTemplate({
-      event: {
-        title: '<script>alert(1)</script>',
-        date: '2026-05-01T20:00:00.000Z',
-        location: '<img src=x>',
-      },
-      refundedAmountCents: 2500,
-      currency: 'USD',
-      ticketsRefunded: 1,
-      ticketsRemaining: 1,
-      validTicketsRemaining: 1,
-      isFullRefund: false,
-      isOrderFullyRefunded: false,
-      isFreeOrder: false,
-    });
-
-    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;img src=x&gt;');
     expect(html).not.toContain('<img src=x>');
   });
 });

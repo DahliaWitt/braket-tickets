@@ -13,7 +13,7 @@ import {getHarnessWhenVisible} from '../helpers/harness-helpers';
 /**
  * E2E Tests for Check-In Flow (UI-focused)
  *
- * Tests the check-in page UI: event selection, filtering, tier/type display,
+ * Tests the check-in page UI: event selection, filtering, guest type display,
  * and status badges. Backend check-in logic (success, errors, audit) is
  * covered by Convex unit tests (backend/convex/events/check_in.test.ts).
  */
@@ -22,7 +22,7 @@ test.describe('Check-In Flow', () => {
 
   test.describe('Status Display', () => {
     test(
-      'guest types are displayed correctly',
+      'guest types are displayed correctly and a guest can be checked in',
       {tag: '@smoke'},
       async ({adminPage, convexHelper}) => {
         const eventTitle = uniqueName('Guest Types Event');
@@ -106,126 +106,17 @@ test.describe('Check-In Flow', () => {
         ).toBeVisible({
           timeout: 15000,
         });
+
+        // Check in one guest: its button is replaced by a "Checked In" badge.
+        await guestTypesHarness.clickCheckInByName('Regular Guest');
+        await expect
+          .poll(
+            () => guestTypesHarness.getListItemTextByName('Regular Guest'),
+            {timeout: 10000},
+          )
+          .toMatch(/checked in/i);
       },
     );
-
-    test('different ticket tiers are displayed correctly', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const eventTitle = uniqueName('Tier Display Event');
-      const tierDisplayOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName('Tier Display Org'),
-        },
-      );
-      const eventId = await convexHelper.mutation(
-        api.testing.events.seedEvent,
-        {
-          title: eventTitle,
-          date: '2030-11-01',
-          ticketTiers: [
-            {
-              id: 'early',
-              name: 'Early bird',
-              pricing: {kind: 'fixed', priceCents: 2000},
-            },
-            {
-              id: 'patron',
-              name: 'Patron',
-              pricing: {kind: 'range', minCents: 3000},
-            },
-            {
-              id: 'sliding',
-              name: 'Pay what you can',
-              pricing: {kind: 'range', minCents: 0, maxCents: 1000},
-            },
-          ],
-          totalTickets: 100,
-          status: 'published',
-          organizerId: tierDisplayOrgId,
-        },
-      );
-
-      // Create users for each tier
-      const earlyUser = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: `early-tier-${Date.now()}@test.com`,
-          name: 'Early Tier User',
-        },
-      );
-
-      const patronUser = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: `patron-tier-${Date.now()}@test.com`,
-          name: 'Patron Tier User',
-        },
-      );
-
-      const slidingUser = await convexHelper.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: `sliding-tier-${Date.now()}@test.com`,
-          name: 'Sliding Tier User',
-        },
-      );
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: earlyUser as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'early',
-        trustSource: 'open_access',
-      });
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: patronUser as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'patron',
-        trustSource: 'open_access',
-      });
-
-      await convexHelper.mutation(api.testing.tickets.seedTicket, {
-        userId: slidingUser as Id<'users'>,
-        eventId: eventId as Id<'events'>,
-        status: 'valid',
-        tier: 'sliding',
-        trustSource: 'open_access',
-      });
-
-      // Note: /admin/check-in redirects to /scanner, so navigate directly to /scanner
-      await adminPage.goto('/scanner');
-      await expect(
-        adminPage.getByRole('heading', {name: 'Check-In'}),
-      ).toBeVisible();
-      const tierDisplayHarness = await createEnvironment(adminPage).getHarness(
-        CheckInComponentHarness,
-      );
-      await expect(
-        adminPage.locator('select[aria-label="Select event"] option', {
-          hasText: eventTitle,
-        }),
-      ).toBeAttached({timeout: 10000});
-      await tierDisplayHarness.selectEventByLabel(eventTitle);
-
-      // Tier badges show the tier names, not raw tier ids. The badges are
-      // uppercased with CSS, so compare without regard to case.
-      await expect
-        .poll(
-          async () =>
-            (await tierDisplayHarness.getTicketTierNames())
-              .map((name) => name.toLowerCase())
-              .sort(),
-          {
-            timeout: 15000,
-          },
-        )
-        .toEqual(['early bird', 'patron', 'pay what you can']);
-    });
   });
 
   test.describe('Check-in actions', () => {

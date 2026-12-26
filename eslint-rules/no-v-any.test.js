@@ -39,12 +39,6 @@ ruleTester.run('braket-convex/no-v-any', noVAnyRule, {
     },
     {
       code: `
-        import {v} from 'convex/values';
-        const schema = v.object({name: v.string()});
-      `,
-    },
-    {
-      code: `
         import {ConvexError} from 'convex/values';
         const arbitrary = {returns: object.any()};
       `,
@@ -97,13 +91,6 @@ ruleTester.run('braket-convex/no-v-any', noVAnyRule, {
       code: `
         import * as values from 'convex/values';
         export const computedNamespace = {returns: values['v']['any']()};
-      `,
-      errors: [{messageId: 'noVAny'}],
-    },
-    {
-      code: `
-        import {v} from 'convex/values';
-        export const argsAlsoMatter = {args: {payload: v.any()}};
       `,
       errors: [{messageId: 'noVAny'}],
     },

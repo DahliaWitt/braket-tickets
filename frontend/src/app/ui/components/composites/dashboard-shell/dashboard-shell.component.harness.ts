@@ -31,9 +31,6 @@ export class DashboardShellHarness extends ComponentHarness {
   private getActionsSlot = this.locatorForOptional(
     '[data-testid="actions-slot"]',
   );
-  private getCustomHeader = this.locatorForOptional(
-    '[data-testid="dashboard-custom-header"]',
-  );
 
   async getTitlePrefixText(): Promise<string> {
     const el = await this.getTitlePrefix();
@@ -43,10 +40,6 @@ export class DashboardShellHarness extends ComponentHarness {
   async getTitleAccentText(): Promise<string> {
     const el = await this.getTitleAccent();
     return el ? (await el.text()).trim() : '';
-  }
-
-  async hasCustomHeader(): Promise<boolean> {
-    return (await this.getCustomHeader()) !== null;
   }
 
   async getTitleClass(): Promise<string | null> {
@@ -74,11 +67,6 @@ export class DashboardShellHarness extends ComponentHarness {
   async getTabLabels(): Promise<string[]> {
     const tabs = await this.getTabLinks();
     return Promise.all(tabs.map(async (tab) => (await tab.text()).trim()));
-  }
-
-  async getTabCount(): Promise<number> {
-    const tabs = await this.getTabLinks();
-    return tabs.length;
   }
 
   async getDesktopSectionNavClass(): Promise<string | null> {
@@ -152,11 +140,6 @@ export class DashboardShellHarness extends ComponentHarness {
     );
   }
 
-  async getMobileSectionCount(): Promise<number> {
-    const options = await this.getMobileSectionOptions();
-    return options.length;
-  }
-
   async getTabHrefs(): Promise<(string | null)[]> {
     const tabs = await this.getTabLinks();
     return Promise.all(tabs.map((tab) => tab.getAttribute('href')));
@@ -170,11 +153,6 @@ export class DashboardShellHarness extends ComponentHarness {
         return typeof value === 'string' ? value : null;
       }),
     );
-  }
-
-  async hasMobileSectionNav(): Promise<boolean> {
-    const nav = await this.getMobileSectionNav();
-    return nav !== null;
   }
 
   async getSelectedMobileSectionValue(): Promise<string | null> {

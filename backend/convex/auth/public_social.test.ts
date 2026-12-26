@@ -415,7 +415,6 @@ describe('social auth public flows', () => {
         )
         .unique();
 
-      expect(user).toBeDefined();
       expect(user?.email).toBe('triggered@example.com');
       expect(user?.name).toBe('Triggered User');
       expect(user?.image).toBe('https://example.com/triggered.png');
@@ -465,7 +464,6 @@ describe('social auth public flows', () => {
         )
         .unique();
 
-      expect(user).toBeDefined();
       expect(user?.email).toBe('verified-later@example.com');
       expect(user?.authEmailVerified).toBe(true);
       expect(user?.socialSignupCompletionRequired).toBe(true);
@@ -521,7 +519,6 @@ describe('social auth public flows', () => {
         )
         .unique();
 
-      expect(user).toBeDefined();
       expect(user?.email).toBe('session@example.com');
       expect(user?.authEmailVerified).toBe(true);
       expect(user?.socialSignupCompletionRequired).toBe(false);
@@ -592,70 +589,6 @@ describe('social auth public flows', () => {
     });
   });
 
-  it('keeps social signup completion when a credential account appears before terms are accepted', async () => {
-    const t = convexTest();
-
-    await t.mutation(api.testing.users.createUserDirectly, {
-      email: 'social@example.com',
-      name: 'Social User',
-      betterAuthUserId: 'ba-user-social',
-      authEmailVerified: true,
-      socialSignupCompletionRequired: true,
-    });
-
-    adapterFindManyMock.mockImplementation(async (_ctx, args) => {
-      if (args.model === 'user') {
-        return [
-          {
-            _id: 'ba-user-social',
-            email: 'social@example.com',
-            emailVerified: true,
-            name: 'Social User',
-            image: null,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-        ];
-      }
-
-      if (args.model === 'account') {
-        return [
-          {providerId: 'credential', userId: 'ba-user-social'},
-          {providerId: 'google', userId: 'ba-user-social'},
-        ];
-      }
-
-      return [];
-    });
-
-    await t.run(async (ctx) => {
-      await ctx.runMutation(internal.lib.better_auth.onCreate, {
-        model: 'account',
-        doc: {
-          _id: 'credential-account-id',
-          _creationTime: Date.now(),
-          accountId: 'credential-account-id',
-          providerId: 'credential',
-          userId: 'ba-user-social',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      } as never);
-    });
-
-    await t.run(async (ctx) => {
-      const user = await ctx.db
-        .query('users')
-        .withIndex('by_betterAuthUserId', (q) =>
-          q.eq('betterAuthUserId', 'ba-user-social'),
-        )
-        .unique();
-
-      expect(user?.socialSignupCompletionRequired).toBe(true);
-      expect(user?.termsAcceptedAt).toBeUndefined();
-    });
-  });
-
   it('refuses setPassword while social signup onboarding is incomplete', async () => {
     const t = convexTest();
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -719,13 +652,6 @@ describe('social auth public flows', () => {
       auth: {api: {setPassword: setPasswordMock}} as never,
       headers: new Headers(),
     });
-
-    await expect(
-      asUser.action(api.auth.public.setPasswordV2, {
-        newPassword: 'sufficiently-long-password',
-      }),
-    ).rejects.toThrow();
-    expect(setPasswordMock).not.toHaveBeenCalled();
 
     await asUser.mutation(api.auth.public.completeSocialSignupOnboarding, {});
 

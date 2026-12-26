@@ -218,8 +218,14 @@ describe('EventsService', () => {
       });
 
       const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-      // send() fires the load handler synchronously, triggering confirmUpload
-      await service.createWithPoster(eventData, file);
+      // send() fires the load handler synchronously, triggering confirmUpload.
+      // A signal that never aborts must not get in the way.
+      await service.createWithPoster(
+        eventData,
+        file,
+        undefined,
+        new AbortController().signal,
+      );
 
       expect(convexClientMock.mutation).toHaveBeenCalledWith(
         api.storage.files.validateUpload,
@@ -352,52 +358,6 @@ describe('EventsService', () => {
       await expect(promise).rejects.toThrow('The operation was aborted.');
 
       expect(xhrAbortCalled).toBe(true);
-    });
-
-    it('accepts optional AbortSignal without affecting normal operation', async () => {
-      // Setup a normal successful upload with a non-aborted signal
-      const controller = new AbortController();
-      let capturedLoadHandler: (() => void) | undefined;
-
-      function MockXHR(this: Record<string, unknown>) {
-        this.open = vi.fn();
-        this.setRequestHeader = vi.fn();
-        this.upload = {addEventListener: vi.fn()};
-        this.addEventListener = vi.fn((event: string, handler: () => void) => {
-          if (event === 'load') capturedLoadHandler = handler;
-        });
-        this.abort = vi.fn();
-        this.send = vi.fn(() => capturedLoadHandler?.());
-        Object.defineProperty(this, 'status', {get: () => 200});
-        Object.defineProperty(this, 'responseText', {
-          get: () => JSON.stringify({storageId: 'storage-abc'}),
-        });
-      }
-      vi.stubGlobal('XMLHttpRequest', MockXHR);
-
-      convexClientMock.mutation
-        .mockResolvedValueOnce({valid: true})
-        .mockResolvedValueOnce('https://upload.example.com');
-      convexClientMock.action.mockResolvedValue({
-        valid: true,
-        storageId: 'storage-abc',
-      });
-      convexClientMock.mutation.mockResolvedValueOnce('new-event-id');
-
-      const file = new File(['jpeg-bytes'], 'photo.jpg', {type: 'image/jpeg'});
-
-      await service.createWithPoster(
-        eventData,
-        file,
-        undefined,
-        controller.signal,
-      );
-
-      // Verify normal flow completed
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.storage.files.confirmUpload,
-        expect.objectContaining({storageId: 'storage-abc'}),
-      );
     });
   });
 
