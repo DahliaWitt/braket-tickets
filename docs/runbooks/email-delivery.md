@@ -216,7 +216,7 @@ Counter keys are namespaced per campaign as:
 - `marketing-email:<eventMarketingEmailId>:total-click`
 - `marketing-email:<eventMarketingEmailId>:unique-click`
 
-**Read contract and migration (widen + migrate stage):** New campaigns no longer write the 4 legacy count fields on `eventMarketingEmails`. `migrations:backfillMarketingEmailShardedStats` (invoked automatically by CI via `migrations:runPostDeployMigrations`, and safe to re-run with `{"reset":true}` for drift repair) reconciles each campaign's `shardedCounter` totals from `marketingEmailDeliveries` and clears the 4 legacy fields in one transaction. While both migrated and unmigrated rows exist, `api.marketing.emails.getAnnouncementStatus` adds `legacyBaseline + shardedDelta` for unmigrated rows with numeric counts and falls back to scanning `marketingEmailDeliveries` (without adding sharded deltas) when any of the 4 fields is `undefined`. Once the migration finishes on dev and prod, the follow-up narrowing PR drops the 4 optional fields from `schema.ts` and reads solely from `shardedCounter`.
+**Read contract and drift repair:** `api.marketing.emails.getAnnouncementStatus` reads aggregate open and click totals solely from `@convex-dev/sharded-counter` (single source of truth; the legacy count columns on `eventMarketingEmails` have been removed). If sharded counts ever drift from `marketingEmailDeliveries`, re-run `pnpm convex run --prod migrations:backfillMarketingEmailShardedStats '{"reset":true}'` (see [Convex Backend](./convex-backend.md#run-the-backfill-with-the-right-export-path)).
 
 Source of truth:
 
