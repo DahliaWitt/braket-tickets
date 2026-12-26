@@ -77,7 +77,7 @@ The logger sanitizes sensitive keys and common PII patterns in free-form strings
 Tests live in `convex/**/*.test.ts` (edge-runtime environment).
 Use `convexTest()`, `t.run()`, `t.mutation()`, and `t.query()` rather than Playwright.
 Backend logic tests do not belong in `frontend/e2e/`.
-`t.fetch` cannot load `convex/http.ts`, because `convex/testing/vitest.setup.ts` mocks `createAuth` to throw; test HTTP handlers directly with a mocked ActionCtx, as `convex/http/communities.test.ts` does.
+`convex/testing/vitest.setup.ts` mocks `createAuth` to throw, so `t.fetch` works for non-auth routes and `/api/auth/*` CORS preflight (via `registerRoutesLazy`), while `/api/auth/*` GET/POST handler tests need `vi.unmock('../lib/better_auth')` as in `convex/auth/better_auth_router.test.ts`. Handler-level tests with a mocked ActionCtx (as in `convex/http/communities.test.ts`) remain preferred when testing individual handlers in isolation.
 Run targeted backend checks while iterating:
 
 - `pnpm typecheck:convex`

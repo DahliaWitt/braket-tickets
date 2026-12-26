@@ -4,12 +4,6 @@ import {enqueueEmailDelivery} from '../email_delivery_wrapper';
 import {guardEmailDedup, releaseEmailDedup} from '../email_dedup';
 import {logger} from '../logger';
 
-/**
- * Attempts before a parked refund confirmation stops being retried by the
- * cron. The initial in-transaction enqueue counts as attempt 1.
- */
-export const REFUND_CONFIRMATION_MAX_ATTEMPTS = 6;
-
 export type RenderedRefundConfirmation = {
   orderId: Id<'ticket_orders'>;
   dedupKey: string;
