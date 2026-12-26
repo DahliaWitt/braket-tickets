@@ -3,11 +3,18 @@ import {ConvexError} from 'convex/values';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import type {EventStatus} from '@shared/domain/event-status';
 import type {EventVisibility} from '@shared/domain/event-visibility';
-import {beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Doc, Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
-import {addMember, addTrustLink, authz, authzUserId} from './authz';
+import {
+  addMember,
+  addTrustLink,
+  authz,
+  authzUserId,
+  grantCommunityAdminMembership,
+  revokeCommunityAdminRole,
+} from './authz';
 import {
   canCreateEvent,
   canEditEvent,
@@ -18,6 +25,7 @@ import {
   canViewCommunity,
   canViewEvent,
   canViewEventRoster,
+  filterViewableEvents,
   hasEventStaffAccess,
   isPlatformAdmin,
   requireEditEvent,
@@ -1047,5 +1055,111 @@ describe('internal query exports', () => {
         organizerId: orgId,
       }),
     ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// QueryCtx memoization & MutationCtx freshness for restricted views / admin
+// ---------------------------------------------------------------------------
+
+describe('restricted view and platform admin caching boundaries', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('resolves restricted-event views and community list visibility from one QueryCtx permission snapshot with 0 authz.can calls', async () => {
+    const t = convexTest();
+    const outsiderId = await createUser(t, 'Outsider');
+    const adminId = await createUser(t, 'Org Admin');
+    const org1 = await createOrganizer(t, 'Org 1', {isPublicDirectory: false});
+    const org2 = await createOrganizer(t, 'Org 2', {isPublicDirectory: false});
+    await assignCommunityAdmin(t, adminId, org1);
+
+    const draft1 = await loadEvent(
+      t,
+      await createEvent(t, org1, {status: 'draft', visibility: 'private'}),
+    );
+    const draft2 = await loadEvent(
+      t,
+      await createEvent(t, org1, {status: 'draft', visibility: 'public'}),
+    );
+    const cancelled = await loadEvent(
+      t,
+      await createEvent(t, org2, {status: 'cancelled', visibility: 'public'}),
+    );
+    const restrictedEvents = [draft1, draft2, cancelled];
+
+    const canSpy = vi.spyOn(authz, 'can');
+    const permsSpy = vi.spyOn(authz, 'getUserPermissions');
+
+    const outsiderVisible = await t.query((ctx) =>
+      filterViewableEvents(ctx, outsiderId, restrictedEvents),
+    );
+    expect(outsiderVisible).toEqual([]);
+    expect(permsSpy).toHaveBeenCalledTimes(1);
+    expect(canSpy).toHaveBeenCalledTimes(0);
+
+    canSpy.mockClear();
+    permsSpy.mockClear();
+    const adminVisible = await t.query((ctx) =>
+      filterViewableEvents(ctx, adminId, restrictedEvents),
+    );
+    expect(adminVisible.map((e) => e._id)).toEqual([draft1._id, draft2._id]);
+    expect(permsSpy).toHaveBeenCalledTimes(1);
+    expect(canSpy).toHaveBeenCalledTimes(0);
+
+    canSpy.mockClear();
+    permsSpy.mockClear();
+    const adminCommunities = await t
+      .withIdentity({subject: adminId})
+      .query(api.communities.list.list, {});
+    expect(adminCommunities.map((c) => c._id)).toEqual([org1]);
+    expect(permsSpy).toHaveBeenCalledTimes(1);
+    expect(canSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('bypasses platform-admin and restricted-view caches inside a single mutation', async () => {
+    const t = convexTest();
+    const actorId = await createUser(t, 'Actor');
+    const targetId = await createUser(t, 'Target');
+    const orgId = await createOrganizer(t, 'Org');
+    const draftEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'draft', visibility: 'private'}),
+    );
+
+    const states = await t.mutation(async (ctx) => {
+      const check = async () => ({
+        isAdmin: await isPlatformAdmin(ctx, targetId),
+        canViewDraft: await canViewEvent(ctx, targetId, draftEvent),
+      });
+
+      const initial = await check();
+      await authz.assignRole(ctx, authzUserId(targetId), 'root_admin');
+      const afterRootGrant = await check();
+      await authz.revokeRole(ctx, authzUserId(targetId), 'root_admin');
+      const afterRootRevoke = await check();
+
+      await grantCommunityAdminMembership(ctx, targetId, orgId, {actorId});
+      const afterOrgAdminGrant = await canViewEvent(ctx, targetId, draftEvent);
+      await revokeCommunityAdminRole(ctx, targetId, orgId, {actorId});
+      const afterOrgAdminRevoke = await canViewEvent(ctx, targetId, draftEvent);
+
+      return {
+        initial,
+        afterRootGrant,
+        afterRootRevoke,
+        afterOrgAdminGrant,
+        afterOrgAdminRevoke,
+      };
+    });
+
+    expect(states).toEqual({
+      initial: {isAdmin: false, canViewDraft: false},
+      afterRootGrant: {isAdmin: true, canViewDraft: true},
+      afterRootRevoke: {isAdmin: false, canViewDraft: false},
+      afterOrgAdminGrant: true,
+      afterOrgAdminRevoke: false,
+    });
   });
 });

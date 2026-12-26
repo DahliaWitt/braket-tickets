@@ -4,7 +4,11 @@ import type {QueryCtx} from '../../_generated/server';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
 import {countMatchingInQuery} from '../../lib/query_scan';
-import {canViewEvent, isPlatformAdmin} from '../../lib/access';
+import {
+  canViewEvent,
+  filterViewableEvents,
+  isPlatformAdmin,
+} from '../../lib/access';
 import {
   canPurchaseEventForUser,
   canPurchaseResaleForUser,
@@ -811,26 +815,26 @@ export async function loadBatchEventAvailability(
   }
 
   const isRootAdminUser = await isPlatformAdmin(ctx, userId);
-  const events = await Promise.all(
-    args.eventIds.map((eventId) => ctx.db.get('events', eventId)),
+  const uniqueEventIds = [...new Set(args.eventIds)];
+  const loadedEvents = await Promise.all(
+    uniqueEventIds.map((eventId) => ctx.db.get('events', eventId)),
   );
-  const visibleEvents = await Promise.all(
-    events.map(async (event) => {
-      if (!event) return null;
-      return (await canViewEvent(ctx, userId, event)) ? event : null;
-    }),
+  const existingEvents = loadedEvents.filter(
+    (event): event is Doc<'events'> => event !== null,
+  );
+  const viewableEvents = await filterViewableEvents(
+    ctx,
+    userId,
+    existingEvents,
   );
 
   const eventById = new Map(
-    args.eventIds
-      .map((eventId, index) => [eventId, visibleEvents[index]] as const)
-      .filter(
-        (entry): entry is [Id<'events'>, Doc<'events'>] => entry[1] !== null,
-      ),
+    viewableEvents.map((event) => [event._id, event] as const),
   );
-  const validEventIds = new Set(eventById.keys());
-
-  const orderedValidEventIds = Array.from(validEventIds);
+  const visibleEvents = args.eventIds.map(
+    (eventId) => eventById.get(eventId) ?? null,
+  );
+  const orderedValidEventIds = Array.from(eventById.keys());
 
   const [
     userTicketsByEventId,
