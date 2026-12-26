@@ -1,5 +1,10 @@
 import {ComponentHarness} from '@angular/cdk/testing';
 
+const FOCUS_TRAP_ANCHOR = '.cdk-focus-trap-anchor';
+const FOCUS_FALLBACK = '[data-testid="z-alert-focus-fallback"]';
+const CANCEL_BUTTON = '[data-testid="z-alert-cancel-button"]';
+const OK_BUTTON = '[data-testid="z-alert-ok-button"]';
+
 export class BraAlertDialogComponentHarness extends ComponentHarness {
   static hostSelector = 'bra-alert-dialog';
 
@@ -12,18 +17,10 @@ export class BraAlertDialogComponentHarness extends ComponentHarness {
   private readonly content = this.locatorForOptional(
     '[data-testid="z-alert-content"]',
   );
-  private readonly focusTrapAnchors = this.locatorForAll(
-    '.cdk-focus-trap-anchor',
-  );
-  private readonly focusFallback = this.locatorForOptional(
-    '[data-testid="z-alert-focus-fallback"]',
-  );
-  private readonly cancelButton = this.locatorForOptional(
-    '[data-testid="z-alert-cancel-button"]',
-  );
-  private readonly okButton = this.locatorForOptional(
-    '[data-testid="z-alert-ok-button"]',
-  );
+  private readonly focusTrapAnchors = this.locatorForAll(FOCUS_TRAP_ANCHOR);
+  private readonly focusFallback = this.locatorForOptional(FOCUS_FALLBACK);
+  private readonly cancelButton = this.locatorForOptional(CANCEL_BUTTON);
+  private readonly okButton = this.locatorForOptional(OK_BUTTON);
 
   async getTitleText(): Promise<string | null> {
     const el = await this.title();
@@ -59,13 +56,13 @@ export class BraAlertDialogComponentHarness extends ComponentHarness {
   }
 
   async getCancelAriaLabel(): Promise<string | null> {
-    const btn = await this.cancelButton();
-    return btn ? btn.getAttribute('aria-label') : null;
+    const btn = await this.locatorFor(CANCEL_BUTTON)();
+    return btn.getAttribute('aria-label');
   }
 
   async getOkAriaLabel(): Promise<string | null> {
-    const btn = await this.okButton();
-    return btn ? btn.getAttribute('aria-label') : null;
+    const btn = await this.locatorFor(OK_BUTTON)();
+    return btn.getAttribute('aria-label');
   }
 
   async hasFocusTrapAnchors(): Promise<boolean> {
@@ -73,13 +70,13 @@ export class BraAlertDialogComponentHarness extends ComponentHarness {
   }
 
   async isCancelInitialFocus(): Promise<boolean> {
-    const btn = await this.cancelButton();
-    return (await btn?.getAttribute('cdkFocusInitial')) !== null;
+    const btn = await this.locatorFor(CANCEL_BUTTON)();
+    return (await btn.getAttribute('cdkFocusInitial')) !== null;
   }
 
   async isFallbackInitialFocus(): Promise<boolean> {
-    const fallback = await this.focusFallback();
-    return (await fallback?.getAttribute('cdkFocusInitial')) !== null;
+    const fallback = await this.locatorFor(FOCUS_FALLBACK)();
+    return (await fallback.getAttribute('cdkFocusInitial')) !== null;
   }
 
   async isFallbackFocused(): Promise<boolean> {
@@ -98,13 +95,17 @@ export class BraAlertDialogComponentHarness extends ComponentHarness {
   }
 
   async focusStartTrapAnchor(): Promise<void> {
-    const [startAnchor] = await this.focusTrapAnchors();
-    await startAnchor?.focus();
+    const startAnchor = await this.locatorFor(FOCUS_TRAP_ANCHOR)();
+    await startAnchor.focus();
   }
 
   async focusEndTrapAnchor(): Promise<void> {
     const anchors = await this.focusTrapAnchors();
-    await anchors.at(-1)?.focus();
+    const endAnchor = anchors.length >= 2 ? anchors.at(-1) : undefined;
+    if (!endAnchor) {
+      throw new Error('End focus trap anchor is not present in the dialog');
+    }
+    await endAnchor.focus();
   }
 
   async clickCancel(): Promise<void> {
