@@ -398,6 +398,36 @@ describe('AuthService', () => {
         service.loginWithPassword('test@e.com', 'p'),
       ).rejects.toThrow('Invalid email or password');
     });
+
+    it('does not blame the password when sign-in is limited or down', async () => {
+      const failWith = (status: number) => ({data: null, error: {status}});
+      const signIn = () => service.loginWithPassword('test@e.com', 'p');
+      vi.mocked(authClient.signIn.email)
+        .mockResolvedValueOnce(failWith(429))
+        .mockResolvedValueOnce(failWith(503))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({data: {}, error: null});
+      // The password was accepted, then the connection dropped.
+      vi.mocked(authClient.getSession).mockRejectedValue(
+        new TypeError('Load failed'),
+      );
+
+      await expect(signIn()).rejects.toThrow(/too many/i);
+      await expect(signIn()).rejects.toThrow(/not working/i);
+      await expect(signIn()).rejects.toThrow(/not working/i);
+      await expect(signIn()).rejects.toThrow(/not working/i);
+    });
+
+    it('reports a rate limit when the session request follows a successful sign-in', async () => {
+      authClient.signIn.email.mockResolvedValueOnce({data: {}, error: null});
+      authClient.getSession.mockResolvedValueOnce({
+        data: null,
+        error: {status: 429},
+      });
+      await expect(
+        service.loginWithPassword('test@e.com', 'p'),
+      ).rejects.toThrow(/too many/i);
+    });
   });
 
   describe('fetchAccessToken', () => {
@@ -506,6 +536,18 @@ describe('AuthService', () => {
           returnUrl: '/admin-invite/invite-token',
         },
       });
+    });
+
+    it('distinguishes signup request failures from navigation failures', async () => {
+      const signup = () => service.signup('test@e.com', 'pass', 'pass', 'Name');
+      authClient.signUp.email
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({data: null, error: null});
+      const navigationError = new Error('Navigation failed');
+      routerSpy.navigate.mockRejectedValueOnce(navigationError);
+
+      await expect(signup()).rejects.toThrow(/not working/i);
+      await expect(signup()).rejects.toBe(navigationError);
     });
 
     it('drops unsafe signup returnUrl values', async () => {
@@ -1095,6 +1137,41 @@ describe('AuthService', () => {
       ).resolves.toBeUndefined();
       expect(authClient.getSession).toHaveBeenCalledTimes(2);
       expect(mutationMock).toHaveBeenCalled();
+    });
+
+    it('reports a rate limit when the session request follows email verification', async () => {
+      authClient.verifyEmail.mockResolvedValueOnce({data: null, error: null});
+      authClient.getSession.mockResolvedValueOnce({
+        data: null,
+        error: {status: 429},
+      });
+      await expect(service.confirmVerification('verify-token')).rejects.toThrow(
+        /too many/i,
+      );
+    });
+
+    it('distinguishes rate limits and outages from expired verification links', async () => {
+      const failWith = (status: number, message: string) => ({
+        data: null,
+        error: {status, message},
+      });
+      const verify = () => service.confirmVerification('verify-token');
+      vi.mocked(authClient.verifyEmail)
+        .mockResolvedValueOnce(failWith(429, 'Too many requests.'))
+        .mockResolvedValueOnce(failWith(503, 'Service Unavailable'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({data: null, error: null})
+        .mockResolvedValueOnce(failWith(401, 'Token expired'));
+      // The email was confirmed, then the connection dropped.
+      vi.mocked(authClient.getSession).mockRejectedValue(
+        new TypeError('Load failed'),
+      );
+
+      await expect(verify()).rejects.toThrow(/wait a minute/i);
+      await expect(verify()).rejects.toThrow(/not working/i);
+      await expect(verify()).rejects.toThrow(/not working/i);
+      await expect(verify()).rejects.toThrow(/not working/i);
+      await expect(verify()).rejects.toThrow(/link has expired/i);
     });
 
     it('fails verification when the user sync never settles (prevents /dashboard guard deadlock)', async () => {

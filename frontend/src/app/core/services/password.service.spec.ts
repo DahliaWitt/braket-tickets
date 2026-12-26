@@ -151,6 +151,40 @@ describe('PasswordService', () => {
     });
   });
 
+  it.each([
+    {
+      request: 'requestPasswordReset' as const,
+      call: authClient.requestPasswordReset,
+      run: () => service.requestPasswordReset('user@example.com'),
+    },
+    {
+      request: 'confirmPasswordReset' as const,
+      call: authClient.resetPassword,
+      run: () => service.confirmPasswordReset('token', 'pass', 'pass'),
+    },
+    {
+      request: 'requestVerificationEmail' as const,
+      call: authClient.sendVerificationEmail,
+      run: () => service.requestVerificationEmail('user@example.com'),
+    },
+  ])(
+    '$request distinguishes rate limits from service interruptions',
+    async ({call, run}) => {
+      call
+        .mockResolvedValueOnce({
+          error: {status: 429, message: 'Too many requests.'},
+        })
+        .mockResolvedValueOnce({
+          error: {status: 503, message: 'Service Unavailable'},
+        })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      await expect(run()).rejects.toThrow(/wait a minute/i);
+      await expect(run()).rejects.toThrow(/service is not working/i);
+      await expect(run()).rejects.toThrow(/service is not working/i);
+    },
+  );
+
   describe('requestVerificationEmail', () => {
     it('should call authClient.sendVerificationEmail', async () => {
       vi.mocked(authClient.sendVerificationEmail).mockResolvedValue({
