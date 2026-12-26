@@ -37,6 +37,7 @@ describe('HeaderComponent', () => {
       await harness.clickSkipLink();
       expect(followed).toBe(false);
       expect(document.activeElement).toBe(main);
+      expect(main.style.outline).toBe('');
     } finally {
       document.removeEventListener('click', watch);
       main.remove();

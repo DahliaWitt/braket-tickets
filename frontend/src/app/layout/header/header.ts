@@ -260,7 +260,6 @@ export class HeaderComponent {
     const main = this.doc.querySelector('main');
     if (!main) return;
     main.tabIndex = -1;
-    main.style.outline = 'none';
     main.focus();
   }
 
