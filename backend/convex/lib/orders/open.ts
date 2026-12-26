@@ -19,6 +19,7 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {
   isActiveTicketStatus,
+  isUnresolvedCheckoutSessionOrder,
   type TicketOrderKind,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
@@ -46,6 +47,7 @@ import {
   type OrderOwnerKey,
   cleanupExpiredOpenOrdersForOwnerAndEvent,
   listOrdersForOwnerAndEvent,
+  listOpenOrdersForOwnerAndEvent,
   releaseOpenOrder,
 } from './release';
 import {assertOrderTrustMetadata} from './trust';
@@ -217,6 +219,7 @@ async function countActiveOwnedTicketsForEvent(
   db: MutationCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
+  guestEmailLower?: string,
 ): Promise<number> {
   if (owner.type === 'user') {
     const tickets = await db
@@ -240,7 +243,8 @@ async function countActiveOwnedTicketsForEvent(
   // deduped by ticket id. The by_email scan is bounded by
   // EMAIL_SESSION_SCAN_LIMIT with realistic counts in the single digits.
   const session = await db.get('guest_sessions', owner.guestSessionId);
-  if (!session) {
+  const email = guestEmailLower ?? session?.email;
+  if (!email) {
     return await countActiveGuestTicketsForSession(
       db,
       owner.guestSessionId,
@@ -263,12 +267,12 @@ async function countActiveOwnedTicketsForEvent(
     await db
       .query('tickets')
       .withIndex('by_guestEmail_event', (q) =>
-        q.eq('guestEmailLower', session.email).eq('eventId', eventId),
+        q.eq('guestEmailLower', email).eq('eventId', eventId),
       )
       .take(200),
   );
 
-  const sessions = await listGuestSessionsByEmail(db, session.email);
+  const sessions = await listGuestSessionsByEmail(db, email);
   for (const emailSession of sessions) {
     addActiveTickets(
       await db
@@ -310,10 +314,56 @@ async function countOtherSessionOpenOrderQuantityForEmail(
   let quantity = 0;
   for (const order of orders) {
     if (order.guestSessionId === owner.guestSessionId) continue;
-    if (order.expiresAt <= now) continue;
+    if (order.expiresAt <= now && !isUnresolvedCheckoutSessionOrder(order, now))
+      continue;
     quantity += order.quantity;
   }
   return quantity;
+}
+
+export async function assertLateOrderTicketLimit(
+  db: MutationCtx['db'],
+  order: Doc<'ticket_orders'>,
+  event: Doc<'events'>,
+  now: number,
+) {
+  const owner: OrderOwnerKey = order.userId
+    ? {type: 'user', userId: order.userId}
+    : {type: 'guest', guestSessionId: order.guestSessionId!};
+  const email =
+    owner.type === 'guest'
+      ? (order.guestEmailLower ??
+        (
+          await db.get('guest_sessions', owner.guestSessionId)
+        )?.email.toLowerCase())
+      : undefined;
+  const owned = await countActiveOwnedTicketsForEvent(
+    db,
+    owner,
+    event._id,
+    email,
+  );
+  const holds = await listOpenOrdersForOwnerAndEvent(db, owner, event._id);
+  let reserved = 0;
+  for (const hold of holds) {
+    if (hold.expiresAt > now || isUnresolvedCheckoutSessionOrder(hold, now))
+      reserved += hold.quantity;
+  }
+  if (owner.type === 'guest' && email) {
+    reserved += await countOtherSessionOpenOrderQuantityForEmail(
+      db,
+      owner,
+      email,
+      event._id,
+      now,
+    );
+  }
+  assertTicketLimit(
+    owned,
+    order.quantity,
+    event.maxTicketsPerUser ?? 4,
+    reserved,
+  );
 }
 
 function assertTicketLimit(

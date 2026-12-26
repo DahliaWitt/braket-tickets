@@ -51,6 +51,7 @@ export const ticketOrderDocFields = {
   stripeCheckoutSessionRequest: v.optional(
     stripeCheckoutSessionRequestValidator,
   ),
+  lastCheckoutReconcileAttemptAt: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
   stripeChargeId: v.optional(v.string()),
   /**

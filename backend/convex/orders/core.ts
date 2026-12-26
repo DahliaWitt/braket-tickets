@@ -41,6 +41,8 @@ import {
   beginCheckoutSessionCreationHandler,
   bindCheckoutSessionHandler,
   expireHandler,
+  flagCheckoutForReviewHandler,
+  sweepCheckoutSessionsHandler,
   releaseForPaymentFailureHandler,
   prepareStripeOrderSettlementHandler,
   completeReleasedOrderHandler,
@@ -248,6 +250,18 @@ export const bindCheckoutSession = internalMutation({
   },
   returns: checkoutSessionBindResultValidator,
   handler: bindCheckoutSessionHandler,
+});
+
+export const flagCheckoutForReview = internalMutation({
+  args: {orderId: v.id('ticket_orders'), stripeCheckoutSessionId: v.string()},
+  returns: v.null(),
+  handler: flagCheckoutForReviewHandler,
+});
+
+export const sweepCheckoutSessions = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: sweepCheckoutSessionsHandler,
 });
 
 export const expire = internalMutation({
