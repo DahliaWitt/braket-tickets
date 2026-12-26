@@ -139,6 +139,10 @@ function extractConvexErrorRecord(
   return asRecord(candidate.data);
 }
 
+export function isTicketLimitError(err: unknown): boolean {
+  return extractConvexErrorRecord(err)?.['code'] === 'TICKET_LIMIT_EXCEEDED';
+}
+
 export function isRateLimitedError(err: unknown): boolean {
   const data = extractConvexErrorRecord(err);
   if (!data) return false;
