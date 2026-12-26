@@ -54,11 +54,4 @@ export class BraInputAffixHarness extends ContentContainerComponentHarness<strin
     );
     return hidden.every(Boolean);
   }
-
-  /** Whether the host reserves input padding for the given side. */
-  async reservesSpace(side: 'leading' | 'trailing'): Promise<boolean> {
-    const className = (await (await this.host()).getAttribute('class')) ?? '';
-    const prefix = side === 'leading' ? '[&>input]:pl-' : '[&>input]:pr-';
-    return className.split(/\s+/).some((token) => token.startsWith(prefix));
-  }
 }

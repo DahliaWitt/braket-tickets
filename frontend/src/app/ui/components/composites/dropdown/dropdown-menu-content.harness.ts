@@ -1,6 +1,6 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
-import { BraDropdownMenuItemComponentHarness } from './dropdown-item.component.harness';
+import {BraDropdownMenuItemComponentHarness} from './dropdown-item.component.harness';
 
 export class BraDropdownMenuContentComponentHarness extends ComponentHarness {
   static hostSelector = 'bra-dropdown-menu-content';
@@ -12,7 +12,9 @@ export class BraDropdownMenuContentComponentHarness extends ComponentHarness {
    * `TestbedHarnessEnvironment.documentRootLoader()` to locate rendered menu items at test time.
    */
 
-  private getMenuItems = this.locatorForAll(BraDropdownMenuItemComponentHarness);
+  private getMenuItems = this.locatorForAll(
+    BraDropdownMenuItemComponentHarness,
+  );
 
   /**
    * Returns all rendered dropdown menu item harnesses.
@@ -34,7 +36,9 @@ export class BraDropdownMenuContentComponentHarness extends ComponentHarness {
    * Returns the menu item harness whose text matches `label`.
    * Throws if no matching item is found.
    */
-  async getItemByLabel(label: string): Promise<BraDropdownMenuItemComponentHarness> {
+  async getItemByLabel(
+    label: string,
+  ): Promise<BraDropdownMenuItemComponentHarness> {
     const items = await this.getItems();
     for (const item of items) {
       if ((await item.getText()) === label) {
@@ -42,15 +46,5 @@ export class BraDropdownMenuContentComponentHarness extends ComponentHarness {
       }
     }
     throw new Error(`No dropdown menu item found with label "${label}"`);
-  }
-
-  /**
-   * Returns the CSS classes applied to the rendered menu container div.
-   * Returns an empty string when the template has not yet been projected.
-   */
-  async getMenuClasses(): Promise<string> {
-    const el = this.locatorForOptional('[role="menu"]');
-    const menu = await el();
-    return menu ? ((await menu.getAttribute('class')) ?? '') : '';
   }
 }

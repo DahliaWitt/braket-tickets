@@ -13,9 +13,12 @@ export class ZardAlertHarness extends ComponentHarness {
     return el ? el.text() : null;
   }
 
-  async descriptionHasClass(className: string): Promise<boolean> {
-    const el = await this.locatorForOptional('[data-alert-description]')();
-    return el ? el.hasClass(className) : false;
+  async hasIcon(): Promise<boolean> {
+    return (await this.locatorForOptional('z-icon')()) !== null;
+  }
+
+  async getContentText(): Promise<string> {
+    return (await this.host()).text();
   }
 
   async getType(): Promise<string | null> {

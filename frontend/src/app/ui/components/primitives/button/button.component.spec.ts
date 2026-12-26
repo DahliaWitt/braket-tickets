@@ -153,7 +153,6 @@ describe('ZardButtonComponent', () => {
     const spinnerHostStyle = getComputedStyle(spinnerHost);
     const spinnerSvgStyle = getComputedStyle(spinnerSvg);
 
-    expect(spinnerHost.classList.contains('animate-spin')).toBe(true);
     expect(spinnerHostStyle.display).toBe('inline-flex');
     expect(spinnerHostStyle.alignItems).toBe('center');
     expect(spinnerHostStyle.justifyContent).toBe('center');

@@ -3,9 +3,6 @@ import {ComponentHarness} from '@angular/cdk/testing';
 export class MarketingAnnouncementCardHarness extends ComponentHarness {
   static hostSelector = 'app-marketing-announcement-card';
 
-  private getCard = this.locatorFor(
-    '[data-testid="marketing-announcement-card"]',
-  );
   private getEmptyState = this.locatorForOptional(
     '[data-testid="marketing-announcement-empty"]',
   );
@@ -161,16 +158,5 @@ export class MarketingAnnouncementCardHarness extends ComponentHarness {
   async getRecipientBreakdownText(): Promise<string | null> {
     const element = await this.getRecipientBreakdown();
     return element ? element.text() : null;
-  }
-
-  async usesEmailCardSpacingContract(): Promise<boolean> {
-    const host = await this.host();
-    const card = await this.getCard();
-
-    return (
-      (await host.hasClass('block')) &&
-      (await card.hasClass('py-0')) &&
-      (await card.hasClass('[&>[data-slot=card-content]]:p-6'))
-    );
   }
 }

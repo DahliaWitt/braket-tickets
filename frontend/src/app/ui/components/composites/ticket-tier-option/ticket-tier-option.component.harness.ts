@@ -83,15 +83,6 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
     );
   }
 
-  /** Whether hovering the card changes its border or fill. */
-  async hasHoverState(): Promise<boolean> {
-    const host = await this.host();
-    return (
-      (await host.hasClass('hover:bg-muted/40')) ||
-      (await host.hasClass('hover:bg-secondary/10'))
-    );
-  }
-
   async isSoldOut(): Promise<boolean> {
     return (await this.optionalText('tier-option-sold-out')) !== null;
   }
@@ -119,27 +110,6 @@ export class BraTicketTierOptionHarness extends ComponentHarness {
   /** Drawn as unavailable or disabled: muted fill, name, and price. */
   async isDimmed(): Promise<boolean> {
     return (await (await this.host()).getAttribute('data-dimmed')) !== null;
-  }
-
-  /** Whether the card fades with opacity, which drags its text below AA. */
-  async usesOpacity(): Promise<boolean> {
-    const classes = (await (await this.host()).getAttribute('class')) ?? '';
-    return classes.split(/\s+/).some((name) => name.startsWith('opacity-'));
-  }
-
-  /** Whether the name and price use the muted text token. */
-  async hasMutedText(): Promise<boolean> {
-    const name = await this.locatorFor('[data-slot="tier-option-name"]')();
-    const price = await this.locatorFor('[data-slot="tier-option-price"]')();
-    return (
-      (await name.hasClass('text-muted-foreground')) &&
-      (await price.hasClass('text-muted-foreground'))
-    );
-  }
-
-  async isPriceStruckThrough(): Promise<boolean> {
-    const price = await this.locatorFor('[data-slot="tier-option-price"]')();
-    return price.hasClass('line-through');
   }
 
   async getTestId(): Promise<string | null> {

@@ -93,7 +93,7 @@ describe('EventTicketTierFormComponent', () => {
       );
     });
 
-    it('explains an incomplete price without the error colour when another problem is reported', async () => {
+    it('explains an incomplete price without reporting a pricing error when another problem is reported', async () => {
       host.error.set({
         index: 0,
         field: 'name',
@@ -107,7 +107,7 @@ describe('EventTicketTierFormComponent', () => {
       expect(await form.getErrorText()).toBe('Tier name is required');
     });
 
-    it('shows the reported pricing problem in the error colour', async () => {
+    it('shows the reported pricing problem as a pricing error', async () => {
       host.error.set({
         index: 0,
         field: 'pricing',

@@ -135,7 +135,7 @@ interface ConnectOnboardingLikeElement extends HTMLElement {
       <div
         #host
         class="w-full space-y-3"
-        [class.hidden]="loading() || error()"
+        [hidden]="loading() || !!error()"
         data-testid="stripe-connect-embed-host"
       ></div>
     </div>
