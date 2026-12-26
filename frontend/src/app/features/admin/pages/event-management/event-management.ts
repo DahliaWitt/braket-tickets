@@ -4,10 +4,11 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import {DatePipe} from '@angular/common';
-import {ActivatedRoute, RouterLink} from '@angular/router';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {PAYOUT_DELAY_DAYS} from '@shared/constants';
 import {eventEndInstantMs} from '@shared/event-time';
@@ -44,6 +45,15 @@ import {
   areAllTicketTierSalesStopped,
   hasVettedOnlyTier,
 } from '@shared/domain/ticket-tier';
+
+const EVENT_MANAGEMENT_TABS = [
+  'analytics',
+  'buyers',
+  'guests',
+  'resale',
+  'email',
+] as const;
+type EventManagementTab = (typeof EVENT_MANAGEMENT_TABS)[number];
 
 export type PayoutStatusResult =
   | {state: 'pre-event'}
@@ -128,6 +138,7 @@ export class EventManagement {
   private adminEventsService = inject(AdminEventsService);
   private settlementExportService = inject(SettlementExportService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private datePipe = inject(DatePipe);
   private readonly queryParamMap = toSignal(this.route.queryParamMap, {
     requireSync: true,
@@ -202,10 +213,27 @@ export class EventManagement {
     this.management.retry();
   }
 
-  /** Active tab in the management view */
-  readonly activeTab = signal<
-    'analytics' | 'buyers' | 'guests' | 'resale' | 'email'
-  >('analytics');
+  /**
+   * Active tab, read from `?tab=` so it survives a refresh. Writable because
+   * the tab bar needs the new selection before the navigation finishes.
+   */
+  readonly activeTab = linkedSignal<EventManagementTab>(() => {
+    const requested = this.queryParamMap().get('tab');
+    return (
+      EVENT_MANAGEMENT_TABS.find((tab) => tab === requested) ?? 'analytics'
+    );
+  });
+
+  protected selectTab(tab: EventManagementTab): void {
+    this.activeTab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {tab},
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+      scroll: 'manual',
+    });
+  }
 
   readonly isGeneratingSettlement = signal<boolean>(false);
   /** Current ticket sales status */
