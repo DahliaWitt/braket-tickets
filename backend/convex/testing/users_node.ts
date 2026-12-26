@@ -1,7 +1,6 @@
 'use node';
 
 import {v} from 'convex/values';
-import {parseSetCookieHeader, type CookieAttributes} from 'better-auth/cookies';
 import type {Id} from '../_generated/dataModel';
 import {internal} from '../_generated/api';
 import type {ActionCtx} from '../_generated/server';
@@ -111,7 +110,6 @@ export const seedUserAndGetTokensArgsValidator = {
   password: v.string(),
   name: v.string(),
   verifyBetterAuth: v.optional(v.boolean()),
-  includeAuthArtifacts: v.optional(v.boolean()),
 };
 
 interface SeedUserAndGetTokensArgs {
@@ -119,7 +117,6 @@ interface SeedUserAndGetTokensArgs {
   password: string;
   name: string;
   verifyBetterAuth?: boolean;
-  includeAuthArtifacts?: boolean;
 }
 
 export async function seedUserAndGetTokensImpl(
@@ -129,24 +126,8 @@ export async function seedUserAndGetTokensImpl(
     password,
     name: displayName,
     verifyBetterAuth,
-    includeAuthArtifacts,
   }: SeedUserAndGetTokensArgs,
-): Promise<{
-  token: string;
-  refreshToken: string;
-  userId: Id<'users'>;
-  email: string;
-  cookies: {
-    name: string;
-    value: string;
-    domain: string;
-    path: string;
-    expires: number;
-    sameSite?: 'Strict' | 'Lax' | 'None';
-    httpOnly: boolean;
-    secure: boolean;
-  }[];
-}> {
+): Promise<{userId: Id<'users'>; email: string}> {
   // Get the Convex site URL for Better Auth HTTP endpoints (port 3211)
   const convexSiteUrl =
     process.env.E2E_CONVEX_SITE_URL ||
@@ -162,7 +143,6 @@ export async function seedUserAndGetTokensImpl(
   let authEmailVerified = false;
 
   // 1. Try to sign up first (creates user in Better Auth)
-  // With email verification enabled, sign-up doesn't return tokens
   const signUpResult = await signUpBetterAuthUserWithRetry({
     convexSiteUrl,
     frontendUrl,
@@ -285,160 +265,12 @@ export async function seedUserAndGetTokensImpl(
     }
   }
 
-  // Most E2E tests only need a seeded identity, not auth tokens/cookies.
-  // Avoiding the extra sign-in request significantly reduces Better Auth adapter load.
-  if (!includeAuthArtifacts) {
-    logger.warn(
-      'testing_functions',
-      '[seedUserAndGetTokens] Returning empty auth artifacts. Pass includeAuthArtifacts=true if tokens/cookies are needed',
-      {email},
-    );
-    return {
-      token: '',
-      refreshToken: '',
-      userId,
-      email,
-      cookies: [],
-    };
-  }
-
-  // 4. Optional legacy path: sign in and exchange the session for a Convex JWT.
-  // Since @convex-dev/better-auth 0.13, /sign-in/email expires any previous
-  // convex_jwt cookie instead of minting a new one; /convex/token issues it.
-  const signInResponse = await fetch(
-    `${convexSiteUrl}/api/auth/sign-in/email`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: frontendUrl,
-      },
-      body: JSON.stringify({email, password}),
-    },
-  );
-
-  if (!signInResponse.ok) {
-    const errorText = await signInResponse.text();
-    throw new Error(`Sign-in failed: ${signInResponse.status} ${errorText}`);
-  }
-
-  const parsedCookies = new Map<string, CookieAttributes>();
-  const collectSetCookies = (response: Response) => {
-    const headers =
-      typeof response.headers.getSetCookie === 'function'
-        ? response.headers.getSetCookie()
-        : [];
-    const fallback =
-      headers.length === 0 ? response.headers.get('set-cookie') : null;
-    const rawHeaders = fallback ? [fallback] : headers;
-    for (const header of rawHeaders) {
-      for (const [name, attrs] of parseSetCookieHeader(header)) {
-        const isExpired =
-          (typeof attrs['max-age'] === 'number' && attrs['max-age'] <= 0) ||
-          attrs.value === '' ||
-          (attrs.expires instanceof Date &&
-            attrs.expires.getTime() <= Date.now());
-        if (isExpired) {
-          parsedCookies.delete(name);
-        } else {
-          parsedCookies.set(name, attrs);
-        }
-      }
-    }
-  };
-
-  collectSetCookies(signInResponse);
-
-  const sessionCookieHeader = [...parsedCookies.entries()]
-    .map(([name, attrs]) => `${name}=${attrs.value}`)
-    .join('; ');
-  if (!sessionCookieHeader) {
-    throw new Error('No session cookies returned from sign-in');
-  }
-
-  const tokenResponse = await fetch(`${convexSiteUrl}/api/auth/convex/token`, {
-    method: 'GET',
-    headers: {
-      Origin: frontendUrl,
-      Cookie: sessionCookieHeader,
-    },
-  });
-
-  if (!tokenResponse.ok) {
-    const errorText = await tokenResponse.text();
-    throw new Error(
-      `Convex token fetch failed: ${tokenResponse.status} ${errorText}`,
-    );
-  }
-
-  collectSetCookies(tokenResponse);
-
-  const tokenBody = (await tokenResponse.json().catch(() => null)) as {
-    token?: unknown;
-  } | null;
-  const jwtCookieEntry = [...parsedCookies.entries()].find(([name]) =>
-    /^(?:__Secure-)?better-auth\.convex_jwt$/.test(name),
-  );
-  const token =
-    typeof tokenBody?.token === 'string' && tokenBody.token.length > 0
-      ? tokenBody.token
-      : jwtCookieEntry?.[1].value;
-  if (!token) {
-    throw new Error('No convex_jwt token returned from /api/auth/convex/token');
-  }
-
-  const normalizeSameSite = (
-    value: CookieAttributes['samesite'],
-  ): 'Strict' | 'Lax' | 'None' | undefined => {
-    if (!value) return undefined;
-    switch (value.toLowerCase()) {
-      case 'strict':
-        return 'Strict';
-      case 'lax':
-        return 'Lax';
-      case 'none':
-        return 'None';
-      default:
-        return undefined;
-    }
-  };
-
-  const cookies: {
-    name: string;
-    value: string;
-    domain: string;
-    path: string;
-    expires: number;
-    sameSite?: 'Strict' | 'Lax' | 'None';
-    httpOnly: boolean;
-    secure: boolean;
-  }[] = [...parsedCookies.entries()].map(([name, attrs]) => {
-    const sameSite = normalizeSameSite(attrs.samesite);
-    return {
-      name,
-      value: attrs.value,
-      domain: '127.0.0.1',
-      path: attrs.path ?? '/',
-      expires: -1,
-      ...(sameSite && {sameSite}),
-      httpOnly: attrs.httponly === true,
-      secure: attrs.secure === true,
-    };
-  });
-
-  return {
-    token,
-    refreshToken: token,
-    userId,
-    email,
-    cookies,
-  };
+  return {userId, email};
 }
 
 /**
- * Seeds a user via Better Auth and returns JWT tokens for test authentication.
- * This function creates a user in Better Auth, signs them in, and returns
- * tokens that can be injected into localStorage for E2E tests.
+ * Creates a user via Better Auth sign-up, verifies them by default, and returns
+ * the linked app user's id and email. It does not sign the user in.
  *
  * PROTECTED: Only callable when IS_TEST env var is set.
  */
