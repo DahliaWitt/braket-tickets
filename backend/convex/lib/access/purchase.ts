@@ -201,8 +201,9 @@ async function resolveSharedPurchaseAccessFromSnapshot(
   organizerId: Id<'organizers'>,
   directPurchaseOrgIds: ReadonlySet<Id<'organizers'>>,
 ): Promise<PurchaseAccess> {
-  // `MAX_TRUST_LINKS` is enforced on write; `assertTrustLinkLimit` runs on the
-  // forward and mutation paths below.
+  // The inverted lookup never reads this organizer's outgoing links, so it can't
+  // run `assertTrustLinkLimit` like the forward and mutation paths do. The public
+  // trust-link mutation enforces the limit; only test seeds can exceed it.
   if (directPurchaseOrgIds.size <= INVERTED_TRUST_MAX_DIRECT_ORGS) {
     const inverted = await loadInvertedTrustIndex(
       ctx,
