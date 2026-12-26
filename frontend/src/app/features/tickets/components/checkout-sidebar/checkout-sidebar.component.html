@@ -653,9 +653,9 @@
           </h3>
           @if (isGuest()) {
             <p
-              class="mx-auto max-w-[250px] font-sans text-sm text-muted-foreground"
+              class="mx-auto max-w-[250px] font-sans text-sm wrap-break-word text-muted-foreground"
             >
-              check your email for your tickets
+              check {{ guestEmail() }} for your tickets
             </p>
           } @else {
             <p
@@ -730,6 +730,10 @@
 
 <!-- Guest ToS assent block (BRA-455) — shared by the paid and free ticket gates -->
 <ng-template #guestTermsAssent>
+  <p class="text-sm wrap-break-word text-muted-foreground">
+    we'll send your tickets to
+    <span class="text-foreground">{{ guestEmail() }}</span>
+  </p>
   <div
     class="flex items-start gap-3 rounded-lg border border-border bg-muted/30 p-4"
     data-testid="checkout-terms"

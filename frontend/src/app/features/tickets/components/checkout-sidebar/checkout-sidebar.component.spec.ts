@@ -778,6 +778,21 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.isStripePaymentVisible()).toBe(true);
     });
 
+    it('names the email the tickets go to before and after the guest gets them', async () => {
+      asGuestWithEmail();
+      fixture.componentRef.setInput('buyerEmail', 'session@example.com');
+      await fixture.whenStable();
+      expect(await harness.getHostText()).toContain(
+        "we'll send your tickets to guest@example.com",
+      );
+
+      fixture.componentRef.setInput('paymentStatus', 'success');
+      await fixture.whenStable();
+      expect(await harness.getHostText()).toContain(
+        'check guest@example.com for your tickets',
+      );
+    });
+
     it('keeps the free ticket button disabled until terms are accepted', async () => {
       asGuestWithEmail();
       fixture.componentRef.setInput('totalAmount', 0);
