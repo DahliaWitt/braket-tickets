@@ -9,7 +9,7 @@ import {internal} from '../_generated/api';
 import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {getAppErrorMessage, throwUnauthenticated} from '../lib/errors';
 import {rateLimiter} from '../lib/rate_limits';
-import {findPublishedEmailImage} from '../lib/email/rich_text_images';
+import {findPublishedEmailImage, recordImageUpload} from '../lib/images';
 import {
   IMAGE_TOO_LARGE_MESSAGE,
   isImageMimeType,
@@ -307,6 +307,19 @@ export const confirmUpload = action({
   },
 });
 
+/** Called by the upload endpoint right after it stores a checked image. */
+export const _recordImageUpload = internalMutation({
+  args: {
+    storageId: v.id('_storage'),
+    uploaderUserId: v.id('users'),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await recordImageUpload(ctx, args.storageId, args.uploaderUserId);
+    return null;
+  },
+});
+
 /**
  * Records a storageId as having passed magic-byte validation.
  * Called by confirmUpload after successful validation. Idempotent.
@@ -377,23 +390,15 @@ export const getPublishedEmailImage = internalQuery({
     }),
   ),
   handler: async (ctx, args) => {
-    // The published-image gate is centralized in `findPublishedEmailImage` so
-    // this serve route, upload-cleanup pinning, and the send path can never
-    // diverge on what counts as "published". A malformed id string can make the
-    // index comparison throw; treat any throw as "not found" so a forged id
-    // fails closed (404) rather than 500s.
-    let published;
-    try {
-      published = await findPublishedEmailImage(ctx, args.storageId);
-    } catch {
-      return null;
-    }
-    if (published === null) {
+    const storageId = ctx.db.system.normalizeId('_storage', args.storageId);
+    if (
+      storageId === null ||
+      (await findPublishedEmailImage(ctx, storageId)) === null
+    ) {
       return null;
     }
 
-    // published.storageId is a real stored id, so system.get is safe here.
-    const metadata = await ctx.db.system.get('_storage', published.storageId);
+    const metadata = await ctx.db.system.get('_storage', storageId);
     if (metadata === null) {
       return null;
     }
@@ -405,7 +410,7 @@ export const getPublishedEmailImage = internalQuery({
     // the public route) so it can never execute as HTML.
     const metaType = metadata.contentType ?? '';
     return {
-      storageId: published.storageId,
+      storageId,
       contentType: isImageMimeType(metaType)
         ? metaType
         : 'application/octet-stream',

@@ -18,6 +18,7 @@ import {
 } from './http/_impl/events';
 import {resolveHttpEnvironmentConfig} from './http/_impl/config';
 import {handleHealthCheck} from './http/_impl/health';
+import {createImageUploadHandlers} from './http/_impl/image_upload';
 import {handlePublicImageGet} from './http/_impl/images';
 import {createMarketingTrackingHandlers} from './http/_impl/marketing_tracking';
 import {
@@ -30,6 +31,7 @@ import {createUnsubscribeHandlers} from './http/_impl/unsubscribe';
 const http = httpRouter();
 const httpConfig = resolveHttpEnvironmentConfig();
 const marketingTrackingHandlers = createMarketingTrackingHandlers(httpConfig);
+const imageUploadHandlers = createImageUploadHandlers(httpConfig);
 const unsubscribeHandlers = createUnsubscribeHandlers(httpConfig);
 
 // Register Better Auth HTTP routes lazily with explicit trustedOrigins so
@@ -53,6 +55,18 @@ http.route({
   pathPrefix: '/api/images/',
   method: 'GET',
   handler: httpAction(handlePublicImageGet),
+});
+
+http.route({
+  path: '/api/images',
+  method: 'POST',
+  handler: httpAction(imageUploadHandlers.handleImageUploadPost),
+});
+
+http.route({
+  path: '/api/images',
+  method: 'OPTIONS',
+  handler: httpAction(imageUploadHandlers.handleImageUploadOptions),
 });
 
 http.route({

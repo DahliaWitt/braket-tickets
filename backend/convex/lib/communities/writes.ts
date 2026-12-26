@@ -1,11 +1,11 @@
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx, QueryCtx} from '../../_generated/server';
+import type {QueryCtx} from '../../_generated/server';
 import {derivePublicationStatus} from '../../lib/community_status';
 import {generateSlug, ensureUniqueSlug} from '../../lib/slugify';
 import {isCommunitySlug} from '@shared/domain/community-slug';
 import {vettingQuestionProblem} from '@shared/domain/vetting-question';
-import {assertUploadConfirmed} from '../../lib/upload_validation';
+import {requireImageUploadedBy} from '../../lib/images';
 import {applyClearableField} from '../../lib/patch';
 import {
   MAX_CODE_OF_CONDUCT_LENGTH,
@@ -28,7 +28,6 @@ import {
 } from '../../lib/stripe_connect_state';
 
 type QueryableDb = Pick<QueryCtx['db'], 'query'>;
-type ConfirmedUploadDb = MutationCtx['db'];
 type CommunityVettingQuestions = Doc<'organizers'>['vettingQuestions'];
 
 export type CommunityCreateFields = {
@@ -239,8 +238,7 @@ export async function prepareCommunityCreateData(
 }
 
 export async function buildCommunityUpdatePatch(
-  db: QueryableDb,
-  confirmedUploadDb: ConfirmedUploadDb,
+  db: QueryCtx['db'],
   uploaderUserId: Id<'users'>,
   currentOrganizer: Doc<'organizers'>,
   organizerId: Id<'organizers'>,
@@ -299,11 +297,11 @@ export async function buildCommunityUpdatePatch(
     updates.codeOfConduct = args.codeOfConduct;
 
   if (args.logoStorageId) {
-    await assertUploadConfirmed(
-      confirmedUploadDb,
+    await requireImageUploadedBy(
+      {db},
       args.logoStorageId,
-      'logoStorageId',
       uploaderUserId,
+      'logoStorageId',
     );
   }
   if (args.logoStorageId !== undefined) {

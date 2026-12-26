@@ -3388,6 +3388,14 @@ export declare const api: {
         Id<"guests">
       >;
     };
+    images: {
+      seedImage: FunctionReference<
+        "mutation",
+        "public",
+        { contentType?: string; uploaderUserId?: Id<"users"> },
+        Id<"_storage">
+      >;
+    };
     magic_links: {
       seedMagicLink: FunctionReference<
         "mutation",
@@ -6030,6 +6038,12 @@ export declare const internal: {
         null
       >;
       _markUploadConfirmed: FunctionReference<
+        "mutation",
+        "internal",
+        { storageId: Id<"_storage">; uploaderUserId: Id<"users"> },
+        null
+      >;
+      _recordImageUpload: FunctionReference<
         "mutation",
         "internal",
         { storageId: Id<"_storage">; uploaderUserId: Id<"users"> },

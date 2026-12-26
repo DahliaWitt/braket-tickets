@@ -3,11 +3,7 @@ import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {checkMagicBytes} from './files';
-import {
-  assertUploadConfirmed,
-  cleanupReplacedUpload,
-} from '../lib/upload_validation';
-import {recordPublishedEmailImages} from '../lib/email/rich_text_images';
+import {publishEmailImages} from '../lib/images';
 
 /**
  * Unit tests for convex/storage/files.ts
@@ -497,7 +493,7 @@ describe('files', () => {
         const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
         const storageId = await storeTestFile(t, jpegBytes, 'image/jpeg');
         // No confirmedUploads row: the email record alone must protect the file.
-        await t.run((ctx) => recordPublishedEmailImages(ctx, [storageId]));
+        await t.run((ctx) => publishEmailImages(ctx, [storageId]));
 
         const result = await asUser.action(api.storage.files.confirmUpload, {
           storageId,
@@ -546,51 +542,6 @@ describe('files', () => {
         });
         expect(confirmationRecord?.uploaderUserId).toBeUndefined();
       });
-    });
-  });
-
-  describe('assertUploadConfirmed', () => {
-    it('rejects reuse of a confirmed upload by a different user', async () => {
-      const {t, asUser, userId} = await createAuthenticatedUser();
-      const secondUserId = await t.mutation(
-        api.testing.users.createUserDirectly,
-        {
-          email: 'other@example.com',
-          name: 'Other User',
-        },
-      );
-
-      const jpegBytes = new Uint8Array([
-        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
-      ]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([jpegBytes.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-
-      await expect(
-        t.run(async (ctx) => {
-          await assertUploadConfirmed(
-            ctx.db,
-            storageId,
-            'poster',
-            secondUserId,
-          );
-        }),
-      ).rejects.toThrow(/poster: file was not validated by the current user/i);
-
-      await expect(
-        t.run(async (ctx) => {
-          await assertUploadConfirmed(ctx.db, storageId, 'poster', userId);
-        }),
-      ).resolves.toBeNull();
     });
   });
 
@@ -652,120 +603,6 @@ describe('files', () => {
       expect(result.storageId).toBe(storageId);
       expect(typeof result.url).toBe('string');
       expect(result.url).toBeTruthy();
-    });
-  });
-
-  describe('cleanupReplacedUpload', () => {
-    it('deletes the old stored file and confirmedUploads record', async () => {
-      const {t, asUser} = await createAuthenticatedUser();
-
-      const jpegBytes = new Uint8Array([
-        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
-      ]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([jpegBytes.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-
-      // Verify file and record exist before cleanup
-      const urlBefore = await t.run(async (ctx) =>
-        ctx.storage.getUrl(storageId),
-      );
-      expect(urlBefore).not.toBeNull();
-
-      const recordBefore = await t.run(async (ctx) =>
-        ctx.db
-          .query('confirmedUploads')
-          .withIndex('by_storageId', (q) => q.eq('storageId', storageId))
-          .first(),
-      );
-      expect(recordBefore).not.toBeNull();
-
-      // Run cleanup
-      await t.run(async (ctx) => {
-        await cleanupReplacedUpload(ctx, storageId);
-        return null;
-      });
-
-      // Verify both are deleted
-      const urlAfter = await t.run(async (ctx) =>
-        ctx.storage.getUrl(storageId),
-      );
-      expect(urlAfter).toBeNull();
-
-      const recordAfter = await t.run(async (ctx) =>
-        ctx.db
-          .query('confirmedUploads')
-          .withIndex('by_storageId', (q) => q.eq('storageId', storageId))
-          .first(),
-      );
-      expect(recordAfter).toBeNull();
-    });
-
-    it('handles already-deleted files gracefully', async () => {
-      const {t} = await createAuthenticatedUser();
-
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], {
-          type: 'image/jpeg',
-        });
-        const id = await ctx.storage.store(blob);
-        await ctx.storage.delete(id);
-        return id;
-      });
-
-      await expect(
-        t.run(async (ctx) => {
-          await cleanupReplacedUpload(ctx, storageId);
-          return null;
-        }),
-      ).resolves.toBeNull();
-    });
-
-    it('pins files published in a sent rich email (skips deletion entirely)', async () => {
-      const {t, asUser} = await createAuthenticatedUser();
-
-      const jpegBytes = new Uint8Array([
-        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
-      ]);
-      const storageId = await t.run(async (ctx) => {
-        const blob = new Blob([jpegBytes.buffer as ArrayBuffer], {
-          type: 'image/jpeg',
-        });
-        return await ctx.storage.store(blob);
-      });
-      await asUser.action(api.storage.files.confirmUpload, {
-        storageId,
-        mimeType: 'image/jpeg',
-      });
-      // Mark the upload as published in a sent email (the send-handler step).
-      await t.run((ctx) => recordPublishedEmailImages(ctx, [storageId]));
-
-      await t.run(async (ctx) => {
-        await cleanupReplacedUpload(ctx, storageId);
-        return null;
-      });
-
-      // Blob AND confirmation record both survive: sent emails reference the
-      // blob via durable /api/images URLs, so entity cleanup must not touch it.
-      const urlAfter = await t.run(async (ctx) =>
-        ctx.storage.getUrl(storageId),
-      );
-      expect(urlAfter).not.toBeNull();
-      const recordAfter = await t.run(async (ctx) =>
-        ctx.db
-          .query('confirmedUploads')
-          .withIndex('by_storageId', (q) => q.eq('storageId', storageId))
-          .first(),
-      );
-      expect(recordAfter).not.toBeNull();
     });
   });
 

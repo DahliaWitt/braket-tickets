@@ -1,8 +1,5 @@
 import type {Doc} from '../../_generated/dataModel';
-import {
-  batchGetStorageUrls,
-  type StorageUrlContext,
-} from '../../lib/storage_urls';
+import {getImageUrls, type ImageUrlContext} from '../../lib/images';
 import {isOrganizerChargeReady} from '../../lib/stripe_connect_state';
 import {resolveEventTicketTiers} from './ticket_tiers';
 import type {TicketTierStats} from './ticket_tier_stats';
@@ -57,11 +54,11 @@ export function toEventWithPosterUrl(
 }
 
 export async function mapEventsWithPosterUrls(
-  ctx: StorageUrlContext,
+  ctx: ImageUrlContext,
   events: ReadonlyArray<EventDoc>,
   availabilityByEventId?: Map<string, PublicEventAvailabilitySummary>,
 ) {
-  const posterUrlMap = await batchGetStorageUrls(
+  const posterUrlMap = await getImageUrls(
     ctx,
     events.map((event) => event.poster),
   );
@@ -102,11 +99,11 @@ export function toPublicEventCard(
 }
 
 export async function mapPublicEventCards(
-  ctx: StorageUrlContext,
+  ctx: ImageUrlContext,
   events: ReadonlyArray<EventDoc>,
   availabilityByEventId: Map<string, PublicEventAvailabilitySummary>,
 ) {
-  const posterUrlMap = await batchGetStorageUrls(
+  const posterUrlMap = await getImageUrls(
     ctx,
     events.map((event) => event.poster),
   );
@@ -119,18 +116,6 @@ export async function mapPublicEventCards(
 
     return toPublicEventCard(event, posterUrlMap, availability);
   });
-}
-
-export async function getPosterUrl(
-  ctx: StorageUrlContext,
-  posterId: string | undefined,
-) {
-  if (!posterId) return null;
-  // Plain URLs (e.g. from seed data or external sources) are passed through directly.
-  // Storage IDs are resolved via Convex file storage.
-  if (posterId.startsWith('http://') || posterId.startsWith('https://'))
-    return posterId;
-  return await ctx.storage.getUrl(posterId);
 }
 
 export function buildOrganizerPaymentState(
