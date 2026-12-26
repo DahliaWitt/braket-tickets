@@ -62,12 +62,7 @@ export function sanitizeReplyToAddress(
  * Operator-controlled, so it may use a display-name form.
  */
 export function platformReplyToAddress(): string | undefined {
-  // Trim each before falling back, so a blank EMAIL_REPLY_TO does not hide
-  // a configured SMTP_REPLY_TO.
-  const configured =
-    process.env['EMAIL_REPLY_TO']?.trim() ||
-    process.env['SMTP_REPLY_TO']?.trim();
-  return configured || undefined;
+  return process.env['EMAIL_REPLY_TO']?.trim() || undefined;
 }
 
 /**

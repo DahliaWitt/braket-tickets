@@ -2452,13 +2452,12 @@ describe('applications.submit — vetting notifications', () => {
 
 describe('applications — decision email Reply-To', () => {
   const PLATFORM_REPLY_TO = 'contact@braket.example';
-  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO'] as const;
   let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
 
   beforeEach(() => {
     replyEnv = snapshotEnv(REPLY_ENV_KEYS);
     process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
-    delete process.env['SMTP_REPLY_TO'];
   });
 
   afterEach(() => {

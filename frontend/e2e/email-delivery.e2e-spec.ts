@@ -12,7 +12,7 @@ test.describe('Email Delivery & Content Verification', () => {
     testInfo.setTimeout(300_000);
     const testEmail = `email-test-${Date.now()}@example.com`;
     const testPassword = 'EmailTestPassword123!';
-    const newEmail = `new-${Date.now()}@ethereal.email`;
+    const newEmail = `new-${Date.now()}@example.com`;
 
     const seededUser = await convexHelper.action(
       api.testing.users_node.seedUserAndGetTokens,
@@ -57,7 +57,7 @@ test.describe('Email Delivery & Content Verification', () => {
     const harness = await createEnvironment(page).getHarness(
       AccountComponentHarness,
     );
-    const cancelledEmail = `cancel-${Date.now()}@ethereal.email`;
+    const cancelledEmail = `cancel-${Date.now()}@example.com`;
     await harness.setNewEmail(cancelledEmail);
     await expect
       .poll(() => harness.isEmailSubmitEnabled(), {timeout: 5000})

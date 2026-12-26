@@ -541,7 +541,7 @@ export async function requestEmailChangeHandler(
   // Better Auth 1.7 runs sendChangeEmailConfirmation inside
   // runInBackgroundOrAwait, which logs and swallows thrown errors instead of
   // rejecting auth.api.changeEmail. Fail closed before patching pendingEmail
-  // when critical email delivery is unconfigured so pendingEmail never gets
+  // when email delivery is unconfigured so pendingEmail never gets
   // stuck with a false verification_queued audit entry.
   if (!isTestEnvironment() && !hasConfiguredEmailDeliveryCredentials()) {
     return await fail('Email change is currently unavailable');

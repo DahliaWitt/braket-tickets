@@ -125,15 +125,6 @@ describe('mapEmailChangeError', () => {
     );
   });
 
-  it('preserves prior behavior for app-level delivery failures', () => {
-    expect(
-      mapEmailChangeError(new Error('Email delivery is not configured')),
-    ).toBe('Email change is currently unavailable');
-    expect(mapEmailChangeError(new Error('SMTP connection refused'))).toBe(
-      'Email change is currently unavailable',
-    );
-  });
-
   it('returns the raw message for unmapped code-less failures', () => {
     // Preserved: "Verification email isn't enabled" is not special-cased and
     // must surface verbatim, exactly as before this refactor.
