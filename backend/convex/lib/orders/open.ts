@@ -20,6 +20,7 @@ import {
 import {
   isActiveTicketStatus,
   isUnresolvedCheckoutSessionOrder,
+  LEGACY_SESSION_RECONCILE_WINDOW_MS,
   type TicketOrderKind,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
@@ -46,7 +47,8 @@ import {
 import {
   type OrderOwnerKey,
   cleanupExpiredOpenOrdersForOwnerAndEvent,
-  listOrdersForOwnerAndEvent,
+  ordersForOwnerAndEvent,
+  requireCheckoutReconciliation,
   listOpenOrdersForOwnerAndEvent,
   releaseOpenOrder,
 } from './release';
@@ -114,40 +116,101 @@ export async function findLatestActivePaidOrder(
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<LatestPaidOrderSummary | null> {
-  const completed = await listOrdersForOwnerAndEvent(
+  const completed = ordersForOwnerAndEvent(
     db,
     owner,
     eventId,
     'completed',
-    'desc',
-  );
-  const paidOrders = completed
-    .filter((order) => order.amountCents > 0)
-    .sort(
-      (a, b) =>
-        (b.completedAt ?? b._creationTime) - (a.completedAt ?? a._creationTime),
-    );
-
-  for (const order of paidOrders) {
-    const tickets = await db
+  ).order('desc');
+  let latest: LatestPaidOrderSummary | null = null;
+  for await (const order of completed) {
+    const completedAt = order.completedAt ?? order._creationTime;
+    if (order.amountCents <= 0 || (latest && latest.completedAt >= completedAt))
+      continue;
+    for await (const ticket of db
       .query('tickets')
-      .withIndex('by_order', (q) => q.eq('orderId', order._id))
-      .take(200);
-    if (tickets.some((ticket) => isActiveTicketStatus(ticket.status))) {
-      return {
-        orderId: order._id,
-        quantity: order.quantity,
-        completedAt: order.completedAt ?? order._creationTime,
-      };
+      .withIndex('by_order', (q) => q.eq('orderId', order._id))) {
+      if (isActiveTicketStatus(ticket.status)) {
+        latest = {orderId: order._id, quantity: order.quantity, completedAt};
+        break;
+      }
     }
   }
+  return latest;
+}
 
-  return null;
+const EARLIER_SESSION_SCAN_LIMIT = 100;
+
+// A local release does not prove that Stripe stopped accepting payment.
+// Read in the reservation transaction so a concurrent bind forces a retry.
+async function checkEarlierSessions(
+  db: MutationCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+  now: number,
+) {
+  for (const state of ['needs_review', 'active'] as const) {
+    const sessions =
+      owner.type === 'user'
+        ? db
+            .query('ticket_orders')
+            .withIndex('by_owner_user_event_sessionState', (q) =>
+              q
+                .eq('userId', owner.userId)
+                .eq('eventId', eventId)
+                .eq('stripeCheckoutSessionState', state),
+            )
+        : db
+            .query('ticket_orders')
+            .withIndex('by_owner_guest_event_sessionState', (q) =>
+              q
+                .eq('guestSessionId', owner.guestSessionId)
+                .eq('eventId', eventId)
+                .eq('stripeCheckoutSessionState', state),
+            );
+    const rows = await sessions.take(EARLIER_SESSION_SCAN_LIMIT);
+    for (const order of rows) {
+      if (state === 'needs_review' || order.state === 'released')
+        requireCheckoutReconciliation(order);
+    }
+    if (rows.length === EARLIER_SESSION_SCAN_LIMIT) {
+      throwOrderError(
+        'INVALID_STATE',
+        'Could not verify earlier checkout sessions. Please contact support before paying again.',
+      );
+    }
+  }
+  // Legacy sessions lack a state. Allow a full day between creation and
+  // expiry so the rollout check also covers extended holds.
+  const cutoff = now - LEGACY_SESSION_RECONCILE_WINDOW_MS - 24 * 60 * 60_000;
+  const legacyRows = await ordersForOwnerAndEvent(
+    db,
+    owner,
+    eventId,
+    'released',
+  )
+    .order('desc')
+    .take(EARLIER_SESSION_SCAN_LIMIT);
+  let crossedCutoff = false;
+  for (const order of legacyRows) {
+    if (order._creationTime < cutoff) {
+      crossedCutoff = true;
+      break;
+    }
+    if (isUnresolvedCheckoutSessionOrder(order, now))
+      requireCheckoutReconciliation(order);
+  }
+  if (!crossedCutoff && legacyRows.length === EARLIER_SESSION_SCAN_LIMIT) {
+    throwOrderError(
+      'INVALID_STATE',
+      'Could not verify earlier checkout sessions. Please contact support before paying again.',
+    );
+  }
 }
 
 /**
  * Blocks a paid checkout open when the buyer already has a completed paid order
- * on this event that the client did not explicitly acknowledge. Protects both
+ * on this event that the selector has not yet shown. Protects both
  * stale retries after a confirmation hiccup and concurrent tabs from silently
  * opening a second charge.
  */
@@ -157,6 +220,7 @@ async function assertAcknowledgedExistingPaidOrder(
   eventId: Id<'events'>,
   acknowledgedPaidOrderId: Id<'ticket_orders'> | undefined,
 ): Promise<void> {
+  await checkEarlierSessions(db, owner, eventId, Date.now());
   const latestPaid = await findLatestActivePaidOrder(db, owner, eventId);
   if (!latestPaid || acknowledgedPaidOrderId === latestPaid.orderId) {
     return;
@@ -242,8 +306,9 @@ async function countActiveOwnedTicketsForEvent(
   // that field existed; new tickets appear in both reads, so results are
   // deduped by ticket id. The by_email scan is bounded by
   // EMAIL_SESSION_SCAN_LIMIT with realistic counts in the single digits.
-  const session = await db.get('guest_sessions', owner.guestSessionId);
-  const email = guestEmailLower ?? session?.email;
+  const email =
+    guestEmailLower ??
+    (await db.get('guest_sessions', owner.guestSessionId))?.email;
   if (!email) {
     return await countActiveGuestTicketsForSession(
       db,
@@ -287,7 +352,7 @@ async function countActiveOwnedTicketsForEvent(
 }
 
 /**
- * Sums the quantities of unexpired open orders that the same guest email holds
+ * Sums the quantities of live or payment-pending open orders that the same guest email holds
  * for this event through OTHER guest sessions. Re-entering an email mints a
  * concurrent session, and each session's open order is superseded only for
  * that session, so without this count two devices could each open a hold up
