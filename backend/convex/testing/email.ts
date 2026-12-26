@@ -81,3 +81,24 @@ export const getSentEmails = testingQuery({
     );
   },
 });
+
+// recordDelivery accepts old calls but only writes the current shape.
+export const seedLegacyEmailDelivery = testingMutation({
+  args: {},
+  returns: v.id('emailDeliveries'),
+  handler: async ({db}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- Only v0.1.18 persisted these flags.
+    return await db.insert('emailDeliveries', {
+      emailId: 'legacy-email',
+      resendId: 'provider-id',
+      source: 'ticket',
+      sourceId: 'legacy-order',
+      recipient: 'buyer@example.com',
+      critical: true,
+      manual: true,
+      fallback: false,
+      provider: 'resend',
+      sentAt: Date.now(),
+    });
+  },
+});

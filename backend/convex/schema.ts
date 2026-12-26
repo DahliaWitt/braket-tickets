@@ -118,7 +118,10 @@ import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from './lib/validators/marketing';
-import {emailDeliverySourceValidator} from './lib/validators/email_delivery';
+import {
+  emailDeliverySourceValidator,
+  legacyEmailDeliveryFlags,
+} from './lib/validators/email_delivery';
 
 const schemaTables = {
   /**
@@ -1602,6 +1605,7 @@ const schemaTables = {
     .index('by_lastFailedAt', ['lastFailedAt']),
 
   emailDeliveries: defineTable({
+    ...legacyEmailDeliveryFlags,
     emailId: v.string(),
     resendId: v.optional(v.string()),
     source: emailDeliverySourceValidator,
