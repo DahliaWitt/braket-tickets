@@ -396,7 +396,7 @@ describe('DashboardComponent', () => {
       expect(fixture.componentInstance.hasMoreCommunities()).toBe(true);
     });
 
-    it('should show only one card per community after re-submission (rejected then pending)', async () => {
+    it('should go by the newest application to each community', async () => {
       // Simulate re-submission: getMyApplications returns newest first (pending before rejected)
       setup({
         approvals: [],
@@ -415,6 +415,20 @@ describe('DashboardComponent', () => {
             organizerName: 'Underground Collective',
             status: 'rejected',
             reason: 'Incomplete answers',
+          },
+          {
+            _id: applicationId('app-revoked'),
+            _creationTime: 90,
+            organizerId: ORG_ID_B,
+            organizerName: 'Shared Community',
+            status: 'revoked',
+          },
+          {
+            _id: applicationId('app-rejected-before-approval'),
+            _creationTime: 80,
+            organizerId: ORG_ID_B,
+            organizerName: 'Shared Community',
+            status: 'rejected',
           },
         ],
       });
