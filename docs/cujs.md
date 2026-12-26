@@ -1056,7 +1056,7 @@ A community is an ongoing thing, not a setup task. Members come and go, applicat
 1. Admin opens trust-link management.
 2. Admin establishes a new trust: "this community" trusts "that community's approved members."
 3. The system blocks self-trust and duplicate trust relationships, and enforces a per-community cap on total trust links.
-4. Admin can remove a trust at any time. Removal is permanent; affected members of the trusted community lose visibility on the trusting community's events from that point forward.
+4. Admin can remove a trust at any time. It can be created again later; affected members of the trusted community lose visibility on the trusting community's events from that point forward.
 5. If announcements were scheduled for an audience that includes the trusted community, removing trust shrinks the audience.
 
 **Failure modes**
