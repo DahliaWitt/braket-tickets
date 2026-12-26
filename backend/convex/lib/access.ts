@@ -321,44 +321,43 @@ export async function canManageEvent(
 }
 
 /**
- * Whether a user can scan (check in) tickets at an event.
+ * The scan rule shared by `canScanEvent` and `resolveCheckInAccess`, which
+ * differ only in how they look up a permission.
  *
  * - Event managers can scan any status (handles pre-publish dry runs and
  *   post-cancellation cleanups authorized by an admin).
  * - Scanner-scoped users can scan only published events. Draft and cancelled
  *   events are not scannable by non-admin scanners.
+ */
+async function isScanAllowed(
+  event: Doc<'events'>,
+  hasPermission: (
+    permission: 'event:manage' | 'event:scan',
+  ) => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (await hasPermission('event:manage')) return true;
+  return event.status === 'published' && (await hasPermission('event:scan'));
+}
+
+/**
+ * Whether a user can scan (check in) tickets at an event.
  *
  * Mirrors `canViewEventRoster` so the read and write boundaries for door
- * staff stay aligned on the same lifecycle gate. Keep in sync with
- * `resolveCheckInAccess` below.
+ * staff stay aligned on the same lifecycle gate.
  */
 export async function canScanEvent(
   ctx: AccessCtx,
   userId: Id<'users'>,
   event: Doc<'events'>,
 ): Promise<boolean> {
-  if (
-    await canWithFallback(
+  return isScanAllowed(event, (permission) =>
+    canWithFallback(
       ctx,
       authzUserId(userId),
-      'event:manage',
+      permission,
       organizerScope(event.organizerId),
-    )
-  ) {
-    return true;
-  }
-  if (
-    (await canWithFallback(
-      ctx,
-      authzUserId(userId),
-      'event:scan',
-      organizerScope(event.organizerId),
-    )) &&
-    event.status === 'published'
-  ) {
-    return true;
-  }
-  return false;
+    ),
+  );
 }
 
 /**
@@ -369,9 +368,8 @@ export async function canScanEvent(
  *
  * Matches `[canScanEvent, canEditEvent]` under this repo's non-expiring
  * permission model:
- * - `event:manage` (or global `platform:admin`) grants scan on any event status.
- * - `event:scan` grants scan only when `event.status === 'published'`.
- * - `event:edit` (or global `platform:admin`) sets `isEditor`.
+ * - `canScan` follows `isScanAllowed`; `event:edit` sets `isEditor`.
+ * - Global `platform:admin` grants both.
  * - Explicit `deny` overrides (scoped or global) and wildcards are evaluated
  *   with `matchesPermissionPattern`.
  * - Falls back to `canScanEvent` + `canEditEvent` if either slice hits the
@@ -405,12 +403,11 @@ export async function resolveCheckInAccess(
   const scopeKey = `${scope.type}:${scope.id}`;
   const isRootAdmin = hasEffectivePermission(rows, 'platform:admin', 'global');
 
-  const canManage =
-    isRootAdmin || hasEffectivePermission(rows, 'event:manage', scopeKey);
-  const canScan =
-    canManage ||
-    (event.status === 'published' &&
-      hasEffectivePermission(rows, 'event:scan', scopeKey));
+  const canScan = await isScanAllowed(
+    event,
+    (permission) =>
+      isRootAdmin || hasEffectivePermission(rows, permission, scopeKey),
+  );
   const isEditor =
     isRootAdmin || hasEffectivePermission(rows, 'event:edit', scopeKey);
 

@@ -938,83 +938,83 @@ describe('resolveCheckInAccess', () => {
     ).toEqual({canScan: false, isEditor: false});
   });
 
-  it('respects explicit scoped and global deny overrides and wildcard grants', async () => {
+  it('blocks a scanner with a scoped event:scan deny', async () => {
     const t = convexTest();
     const orgId = await createOrganizer(t, 'Org');
-    const scope = {type: 'organizer', id: orgId as string};
-    const publishedEvent = await loadEvent(
+    const event = await loadEvent(
       t,
       await createEvent(t, orgId, {status: 'published'}),
     );
-    const draftEvent = await loadEvent(
+    const scannerId = await createUser(t, 'Denied Scanner');
+    await assignCommunityScanner(t, scannerId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(scannerId), 'event:scan', {
+        type: 'organizer',
+        id: orgId as string,
+      });
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, scannerId, event)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('keeps scan access but not editor access for an admin with a scoped event:edit deny', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const adminId = await createUser(t, 'No Edit Admin');
+    await assignCommunityAdmin(t, adminId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(adminId), 'event:edit', {
+        type: 'organizer',
+        id: orgId as string,
+      });
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
+    ).toEqual({canScan: true, isEditor: false});
+  });
+
+  it('lets a global event:* deny override scoped community_admin grants', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const adminId = await createUser(t, 'Globally Denied Admin');
+    await assignCommunityAdmin(t, adminId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(adminId), 'event:*');
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('honors a scoped event:* grant on a draft event', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
       t,
       await createEvent(t, orgId, {status: 'draft'}),
     );
-
-    // Scoped explicit deny on event:scan blocks a scanner.
-    const deniedScannerId = await createUser(t, 'Denied Scanner');
-    await assignCommunityScanner(t, deniedScannerId, orgId);
+    const userId = await createUser(t, 'Wildcard User');
     await t.run(async (ctx) => {
-      await authz.denyPermission(
-        ctx,
-        authzUserId(deniedScannerId),
-        'event:scan',
-        scope,
-      );
+      await authz.grantPermission(ctx, authzUserId(userId), 'event:*', {
+        type: 'organizer',
+        id: orgId as string,
+      });
     });
-    expect(
-      await t.run((ctx) =>
-        resolveCheckInAccess(ctx, deniedScannerId, publishedEvent),
-      ),
-    ).toEqual({canScan: false, isEditor: false});
 
-    // Scoped explicit deny on event:edit removes editor flag while keeping scan via event:manage.
-    const noEditAdminId = await createUser(t, 'No Edit Admin');
-    await assignCommunityAdmin(t, noEditAdminId, orgId);
-    await t.run(async (ctx) => {
-      await authz.denyPermission(
-        ctx,
-        authzUserId(noEditAdminId),
-        'event:edit',
-        scope,
-      );
-    });
     expect(
-      await t.run((ctx) =>
-        resolveCheckInAccess(ctx, noEditAdminId, publishedEvent),
-      ),
-    ).toEqual({canScan: true, isEditor: false});
-
-    // Global wildcard deny overrides scoped community_admin grants.
-    const globalDeniedAdminId = await createUser(t, 'Globally Denied Admin');
-    await assignCommunityAdmin(t, globalDeniedAdminId, orgId);
-    await t.run(async (ctx) => {
-      await authz.denyPermission(
-        ctx,
-        authzUserId(globalDeniedAdminId),
-        'event:*',
-      );
-    });
-    expect(
-      await t.run((ctx) =>
-        resolveCheckInAccess(ctx, globalDeniedAdminId, publishedEvent),
-      ),
-    ).toEqual({canScan: false, isEditor: false});
-
-    // Scoped wildcard allow matches event:manage and event:edit via matchesPermissionPattern.
-    const wildcardUserId = await createUser(t, 'Wildcard User');
-    await t.run(async (ctx) => {
-      await authz.grantPermission(
-        ctx,
-        authzUserId(wildcardUserId),
-        'event:*',
-        scope,
-      );
-    });
-    expect(
-      await t.run((ctx) =>
-        resolveCheckInAccess(ctx, wildcardUserId, draftEvent),
-      ),
+      await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
     ).toEqual({canScan: true, isEditor: true});
   });
 
