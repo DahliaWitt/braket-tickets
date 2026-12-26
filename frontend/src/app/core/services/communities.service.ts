@@ -44,28 +44,6 @@ export class CommunitiesService {
   private convex = injectConvex();
 
   /**
-   * Retrieves all communities.
-   *
-   * Returns the complete list of communities registered on the platform,
-   * including their vetting questions and configuration.
-   *
-   * @returns Array of all community records.
-   */
-  list(): Promise<Community[]> {
-    return this.convex.query(api.communities.list.list, {});
-  }
-
-  /**
-   * Fetches a single community by ID.
-   *
-   * @param id - The ID of the community to retrieve.
-   * @returns The community record, or null if not found.
-   */
-  get(id: Id<'organizers'>): Promise<Community | null> {
-    return this.convex.query(api.communities.public.get, {id});
-  }
-
-  /**
    * Fetches a single community by ID (admin view).
    *
    * Returns the full record including Stripe Connect state. Requires the caller
@@ -146,21 +124,5 @@ export class CommunitiesService {
    */
   async update(args: UpdateCommunityArgs): Promise<void> {
     await this.convex.mutation(api.communities.profile.update, args);
-  }
-
-  /**
-   * Deletes a community.
-   *
-   * Permanently removes a community from the platform. This operation may
-   * fail if the community has associated events.
-   *
-   * @param id - The ID of the community to delete.
-   *
-   * @remarks
-   * Admin-only operation.
-   * Consider archiving instead of deleting if historical data preservation is needed.
-   */
-  async remove(id: Id<'organizers'>): Promise<void> {
-    await this.convex.mutation(api.communities.profile.remove, {id});
   }
 }

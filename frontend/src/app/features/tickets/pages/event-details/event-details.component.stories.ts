@@ -8,27 +8,26 @@ import {
 import type {Meta, StoryObj} from '@storybook/angular-vite';
 import {applicationConfig} from '@storybook/angular-vite';
 import {CONVEX} from 'convex-angular';
-import type {FunctionReturnType} from 'convex/server';
+import {
+  getFunctionName,
+  type FunctionReference,
+  type FunctionReturnType,
+} from 'convex/server';
 import {of} from 'rxjs';
 
 import {STRIPE_CONFIG} from '@/app.tokens';
 import type {EventDetail} from '@/core/models/event.types';
 import {AuthService} from '@/core/services/auth.service';
-import {
-  CommunitiesService,
-  type Community,
-} from '@/core/services/communities.service';
+import {type Community} from '@/core/services/communities.service';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
-import {type api} from '@convex/_generated/api';
+import {api} from '@convex/_generated/api';
 
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {
   createStoryConvexClient,
   skipStoryConvexQueryUpdate,
 } from '../../../../../storybook/mocks/convex';
 import {PaymentService} from '../../services/payment.service';
-import {ResaleService} from '../../services/resale.service';
 import {EventDetailsComponent} from './event-details.component';
 
 type TicketAvailability = NonNullable<
@@ -54,7 +53,6 @@ interface EventDetailsStoryState {
   userRole: StoryUserRole;
   email: string | null;
   trustResult: StoryTrustResult | null;
-  applicationStatus: string | null;
   organizer: Community | null;
   queryParams: Params;
 }
@@ -169,7 +167,6 @@ const eventDetailsStoryState: EventDetailsStoryState = {
   userRole: 'user',
   email: null,
   trustResult: null,
-  applicationStatus: null,
   organizer: PUBLIC_EVENT.organizer as Community,
   queryParams: {},
 };
@@ -239,36 +236,6 @@ class StoryPaymentService {
   }
 }
 
-class StoryApplicationsService {
-  getMyApplication(): Promise<{status: string} | null> {
-    return Promise.resolve(
-      eventDetailsStoryState.applicationStatus
-        ? {status: eventDetailsStoryState.applicationStatus}
-        : null,
-    );
-  }
-
-  getMyApplicationForOrganizer(): Promise<{status: string} | null> {
-    return this.getMyApplication();
-  }
-}
-
-class StoryCommunitiesService {
-  get(): Promise<Community | null> {
-    return Promise.resolve(eventDetailsStoryState.organizer);
-  }
-}
-
-class StoryResaleService {
-  subscribeToResaleNotifications(): Promise<string> {
-    return Promise.resolve('sub_story');
-  }
-
-  unsubscribeFromResaleNotifications(): Promise<void> {
-    return Promise.resolve();
-  }
-}
-
 class StoryDialogService {
   create(): void {}
 }
@@ -280,22 +247,24 @@ class StoryDarkModeService {
 }
 
 const storyConvexClient = createStoryConvexClient({
-  onUpdate: ({args}) => {
+  onUpdate: ({query}) => {
     if (eventDetailsStoryState.queryState === 'loading') {
       return skipStoryConvexQueryUpdate();
     }
 
-    const typedArgs = args as Record<string, unknown>;
-
-    if ('id' in typedArgs) {
+    const queryName = getFunctionName(query as FunctionReference<'query'>);
+    if (queryName === getFunctionName(api.events.public.get)) {
       return eventDetailsStoryState.event;
     }
-
-    if ('eventId' in typedArgs) {
+    if (queryName === getFunctionName(api.events.public.getAvailability)) {
       return eventDetailsStoryState.availability;
     }
-
-    if ('organizerId' in typedArgs) {
+    if (queryName === getFunctionName(api.communities.public.get)) {
+      return eventDetailsStoryState.organizer;
+    }
+    if (
+      queryName === getFunctionName(api.communities.trust_links.checkUserTrust)
+    ) {
       return eventDetailsStoryState.trustResult;
     }
 
@@ -331,8 +300,6 @@ function setEventDetailsStoryState(
   eventDetailsStoryState.userRole = nextState.userRole ?? 'user';
   eventDetailsStoryState.email = nextState.email ?? null;
   eventDetailsStoryState.trustResult = nextState.trustResult ?? null;
-  eventDetailsStoryState.applicationStatus =
-    nextState.applicationStatus ?? null;
   eventDetailsStoryState.organizer =
     nextState.organizer ?? (nextState.event.organizer as Community) ?? null;
   eventDetailsStoryState.queryParams = nextState.queryParams ?? {};
@@ -351,9 +318,6 @@ const meta: Meta<EventDetailsComponent> = {
         {provide: AuthService, useClass: StoryAuthService},
         {provide: BraDarkMode, useClass: StoryDarkModeService},
         {provide: PaymentService, useClass: StoryPaymentService},
-        {provide: ApplicationsService, useClass: StoryApplicationsService},
-        {provide: CommunitiesService, useClass: StoryCommunitiesService},
-        {provide: ResaleService, useClass: StoryResaleService},
         {provide: BraDialogService, useClass: StoryDialogService},
         {
           provide: STRIPE_CONFIG,
@@ -430,7 +394,6 @@ export const VettingRequired: Story = {
       userRole: 'user',
       email: 'guest@braket.test',
       trustResult: {trusted: false, source: 'direct', via: null},
-      applicationStatus: 'pending',
     }),
 };
 
@@ -455,7 +418,6 @@ export const SoldOutWithResale: Story = {
         source: 'shared',
         via: {_id: 'org_archive_hall' as never, name: 'Archive Hall'},
       },
-      applicationStatus: 'approved',
     }),
 };
 
@@ -480,7 +442,6 @@ export const SoldOutGetNotified: Story = {
         source: 'direct',
         via: null,
       },
-      applicationStatus: 'approved',
     }),
 };
 
