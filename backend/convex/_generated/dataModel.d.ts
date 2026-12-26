@@ -1701,6 +1701,8 @@ export type DataModel = {
         "guestSessionId",
         "eventId",
         "stripeCheckoutSessionState",
+        "state",
+        "expiresAt",
         "_creationTime",
       ];
       by_owner_guest_event_state: [
@@ -1718,6 +1720,8 @@ export type DataModel = {
         "userId",
         "eventId",
         "stripeCheckoutSessionState",
+        "state",
+        "expiresAt",
         "_creationTime",
       ];
       by_owner_user_event_state: [
@@ -1837,11 +1841,24 @@ export type DataModel = {
         "_creationTime",
       ];
       by_guestEmail_event: ["guestEmailLower", "eventId", "_creationTime"];
+      by_guestEmail_event_status: [
+        "guestEmailLower",
+        "eventId",
+        "status",
+        "_creationTime",
+      ];
       by_guestSession: ["guestSessionId", "_creationTime"];
       by_guestSession_event: ["guestSessionId", "eventId", "_creationTime"];
+      by_guestSession_event_status: [
+        "guestSessionId",
+        "eventId",
+        "status",
+        "_creationTime",
+      ];
       by_order: ["orderId", "_creationTime"];
       by_user: ["userId", "_creationTime"];
       by_user_event: ["userId", "eventId", "_creationTime"];
+      by_user_event_status: ["userId", "eventId", "status", "_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

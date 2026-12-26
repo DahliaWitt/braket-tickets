@@ -78,36 +78,27 @@ export function requireCheckoutReconciliation(
   );
 }
 
-export function ordersForOwnerAndEvent(
-  db: QueryCtx['db'],
-  owner: OrderOwnerKey,
-  eventId: Id<'events'>,
-  state: Doc<'ticket_orders'>['state'],
-) {
-  if (owner.type === 'user') {
-    return db
-      .query('ticket_orders')
-      .withIndex('by_owner_user_event_state', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', state),
-      );
-  }
-
-  return db
-    .query('ticket_orders')
-    .withIndex('by_owner_guest_event_state', (q) =>
-      q
-        .eq('guestSessionId', owner.guestSessionId)
-        .eq('eventId', eventId)
-        .eq('state', state),
-    );
-}
-
 export async function listOpenOrdersForOwnerAndEvent(
   db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<Array<Doc<'ticket_orders'>>> {
-  return await ordersForOwnerAndEvent(db, owner, eventId, 'open').take(20);
+  const query = db.query('ticket_orders');
+  const orders =
+    owner.type === 'user'
+      ? query.withIndex('by_owner_user_event_state', (q) =>
+          q
+            .eq('userId', owner.userId)
+            .eq('eventId', eventId)
+            .eq('state', 'open'),
+        )
+      : query.withIndex('by_owner_guest_event_state', (q) =>
+          q
+            .eq('guestSessionId', owner.guestSessionId)
+            .eq('eventId', eventId)
+            .eq('state', 'open'),
+        );
+  return orders.take(20);
 }
 
 export async function releaseOpenOrder(
@@ -188,6 +179,8 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
   const orders = await listOpenOrdersForOwnerAndEvent(ctx.db, owner, eventId);
   const stillOpen: Array<Doc<'ticket_orders'>> = [];
   for (const order of orders) {
+    if (order.stripeCheckoutSessionState === 'needs_review')
+      requireCheckoutReconciliation(order);
     if (order.expiresAt <= now) {
       if (
         order.stripeCheckoutSessionId &&
