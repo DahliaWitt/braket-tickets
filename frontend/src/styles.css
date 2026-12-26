@@ -155,6 +155,7 @@
   }
 
   /* Screen reader only visible content */
+  .cdk-visually-hidden,
   .sr-only {
     position: absolute;
     width: 1px;
