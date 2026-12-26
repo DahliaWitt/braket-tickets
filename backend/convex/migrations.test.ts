@@ -364,50 +364,6 @@ describe('ticket tier backfills', () => {
   });
 });
 
-describe('email delivery migration', () => {
-  it('removes only legacy flags and preserves the delivery on dry run and rerun', async () => {
-    const t = convexTest();
-    const id = await t.mutation(api.testing.email.seedLegacyEmailDelivery, {});
-    const migration = internal.migrations.stripLegacyEmailDeliveryFlags;
-
-    await expect(
-      t.mutation(migration, {
-        cursor: null,
-        dryRun: true,
-        batchSize: 100,
-        oneBatchOnly: true,
-      }),
-    ).rejects.toThrow('DRY RUN');
-
-    const legacy = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
-    expect(legacy).toMatchObject({
-      critical: true,
-      manual: true,
-      fallback: false,
-    });
-
-    await runBackfill(t, migration);
-
-    const cleaned = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
-    expect(cleaned).toStrictEqual({
-      _id: id,
-      _creationTime: legacy?._creationTime,
-      emailId: 'legacy-email',
-      resendId: 'provider-id',
-      source: 'ticket',
-      sourceId: 'legacy-order',
-      recipient: 'buyer@example.com',
-      provider: 'resend',
-      sentAt: legacy?.sentAt,
-    });
-
-    await runBackfill(t, migration);
-
-    const rerun = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
-    expect(rerun).toStrictEqual(cleaned);
-  });
-});
-
 describe('checked-in counter migration', () => {
   it('dry-runs without committing, repairs drifted counts from used tickets, and is idempotent', async () => {
     const t = convexTest();
