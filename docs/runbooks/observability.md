@@ -133,6 +133,7 @@ The threshold monitors run every 5 minutes. The ops health monitor looks back 30
 | Convex ops health        | At least one `[ops-health]` ERROR in 30 minutes    | Follow [Respond to an ops health alert](#respond-to-an-ops-health-alert).                                                                                          |
 | Convex security warnings | At least five WARN messages containing `SECURITY:` | Compare [magic link validation](../../backend/convex/lib/magic_links/validation.ts) and [redemption](../../backend/convex/lib/magic_links/redemption.ts) failures. |
 | Convex function limits   | At least one nonempty `data.system_code`           | Inspect the Convex warning and the affected function's resource usage.                                                                                             |
+| Social sign-in failures  | At least one failed sign-in (disabled, see below)  | Follow [Triage failed social sign-in callbacks](./auth-incidents.md#triage-failed-social-sign-in-callbacks).                                                       |
 
 In Axiom Query, select the alert time range. To see individual events, remove `| summarize count()` from the relevant query. Axiom stores [Convex event fields](https://docs.convex.dev/production/integrations/log-streams#console-events) under `data`. The empty fallback handles fields that have not appeared in the dataset yet.
 
@@ -163,6 +164,24 @@ The 30-minute range is twice the sweep interval, so a breach that is not fixed s
 ```apl
 ['braket_community_prod'] | where ['data.topic'] == "console" and isnotempty(column_ifexists("data.system_code", "")) | summarize count()
 ```
+
+**Social sign-in failures**
+
+This monitor is saved in Axiom but disabled. Enable it only after the `[social-sign-in]` lines reach production and the query has been checked against them.
+
+```apl
+['braket_community_prod']
+| where ['data.topic'] == "console" and column_ifexists("data.message", "") contains_cs "[social-sign-in]"
+| extend message = tostring(column_ifexists("data.message", ""))
+| extend outcome = extract("\\[social-sign-in\\] (started|completed|failed)", 1, message), attempt = extract("attempt=([a-f0-9]+)", 1, message), browser = extract("browser=([a-f0-9]+)", 1, message), reason = extract("reason=([A-Za-z0-9_-]+)", 1, message)
+| summarize started = countif(outcome == "started"), completed = countif(outcome == "completed"), failed = countif(outcome == "failed" and reason != "access_denied" and _time > ago(15m)) by attempt, browser
+| extend proven = iff(isnotempty(attempt) and isnotempty(browser) and started > 0 and completed > 0, 1, 0)
+| summarize failed = sum(failed), proven = sum(proven) by attempt
+| where failed > 0 and proven == 0
+| summarize count()
+```
+
+It skips a failed callback only when the browser that started the attempt also completed it. A failure with no `attempt` always counts.
 
 ### Check delivery
 

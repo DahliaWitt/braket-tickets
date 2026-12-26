@@ -35,6 +35,7 @@ import {resolveSiteUrl} from './site_url';
 import {normalizeEmail, sanitizeName} from './validation';
 import {logger} from './logger';
 import {isHibpPasswordCheckDisabled, isTestEnvironment} from './environment';
+import {socialSignInLogPlugin} from './social_sign_in_log';
 
 type EmailSendPayload = {
   to: string;
@@ -766,6 +767,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       }),
       ...(isE2ETest ? [] : [crossDomain({siteUrl: FRONTEND_URL})]),
       ...(isE2ETest ? [] : [verifyEmailOttPlugin()]),
+      ...(isE2ETest ? [] : [socialSignInLogPlugin(ctx)]),
       // Breached-password check via the HIBP range API (k-anonymity; only a
       // 5-char SHA-1 prefix leaves the deployment). Excluded in E2E/local
       // test runs so tests never depend on an external service, and behind
