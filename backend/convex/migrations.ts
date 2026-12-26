@@ -235,6 +235,29 @@ export const backfillInventoryTierCounts = migrations.define({
   },
 });
 
+// Keep the original migration name so deployments that ran it skip this step.
+export const stripLegacyEmailDeliveryFlags = migrations.define({
+  table: 'emailDeliveries',
+  migrateOne: async (ctx, delivery) => {
+    if (
+      delivery.critical === undefined &&
+      delivery.manual === undefined &&
+      delivery.fallback === undefined
+    ) {
+      return {};
+    }
+    await ctx.db.replace('emailDeliveries', delivery._id, {
+      emailId: delivery.emailId,
+      resendId: delivery.resendId,
+      source: delivery.source,
+      sourceId: delivery.sourceId,
+      recipient: delivery.recipient,
+      provider: delivery.provider,
+      sentAt: delivery.sentAt,
+    });
+  },
+});
+
 /**
  * Rebuilds the `events.checkedInCount` baseline so that baseline plus sharded
  * counter equals the active `used` tickets. Fixes events whose scanned tickets
@@ -272,6 +295,7 @@ export const backfillEventCheckedInCount = migrations.define({
  */
 export const runPostDeployMigrations = migrations.runner([
   internal.migrations.backfillEventCheckedInCount,
+  internal.migrations.stripLegacyEmailDeliveryFlags,
 ]);
 
 /** Runs both custom-ticket-tier backfills in order. */
