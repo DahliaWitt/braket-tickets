@@ -41,12 +41,7 @@ import {
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {throwInvalidInput} from '../../lib/errors';
-
-const latestPaidOrderValidator = v.object({
-  orderId: v.id('ticket_orders'),
-  quantity: v.number(),
-  completedAt: v.number(),
-});
+import {latestPaidOrderValidator} from '../../lib/orders/validators';
 
 const purchaseAccessValidator = v.union(
   v.object({
