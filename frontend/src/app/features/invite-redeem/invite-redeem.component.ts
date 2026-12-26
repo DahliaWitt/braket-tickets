@@ -24,6 +24,7 @@ const INVALID_INVITE_MESSAGE =
 
 const GENERIC_REDEEM_FAILURE_MESSAGE = 'Failed to accept invitation.';
 
+// Keep these messages in sync with the errors thrown by redeemInvite.
 // LINT.IfChange
 const INVITE_ERROR_MESSAGES_BY_CODE = {
   INVITE_CANCELLED: 'This invitation has been cancelled',
