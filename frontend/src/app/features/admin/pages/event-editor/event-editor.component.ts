@@ -973,6 +973,11 @@ export class EventEditorComponent implements HasUnsavedChanges {
         logger.debug(
           'Upload aborted due to file change or component destruction',
         );
+        if (!this.destroyRef.destroyed) {
+          toast.error(
+            "Poster upload cancelled, so the event was not saved. Save again when you're ready.",
+          );
+        }
         return;
       }
       logger.error('Error saving event', err);
