@@ -19,9 +19,7 @@
     "src/app/ui/components/primitives/status-badge/status-badge.component.ts",
     "src/app/ui/components/primitives/status-badge/status-badge.variants.ts",
     "src/app/ui/components/primitives/switch/switch.component.ts",
-    "src/app/ui/components/primitives/switch/switch.variants.ts",
-    "src/app/ui/components/primitives/tabs/tabs.component.ts",
-    "src/app/ui/components/primitives/tabs/tabs.variants.ts"
+    "src/app/ui/components/primitives/switch/switch.variants.ts"
   ],
   "ignoreIssues": {
     "src/app/ui/components/primitives/form-field/form-field.component.ts": [

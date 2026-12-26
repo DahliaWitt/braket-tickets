@@ -114,6 +114,7 @@
       <!-- Manual List Section -->
       <div class="space-y-4">
         <z-card
+          ngTabs
           class="flex min-h-[500px] flex-col border-border bg-card/40 lg:h-[calc(100vh-160px)]"
         >
           <div class="flex h-full min-h-0 flex-col">
@@ -122,15 +123,16 @@
               <div class="space-y-4">
                 <!-- Tabs -->
                 <div
-                  zTabList="Attendee lists"
+                  ngTabList
+                  [(selectedTab)]="activeTab"
+                  aria-label="Attendee lists"
                   class="flex rounded-lg border border-border/50 bg-muted/40 p-1 backdrop-blur-sm dark:bg-background/80"
                 >
                   <button
                     type="button"
+                    ngTab
+                    value="tickets"
                     id="tab-tickets"
-                    [zTabTrigger]="activeTab() === 'tickets'"
-                    aria-controls="tickets-panel"
-                    (zActivate)="activeTab.set('tickets')"
                     class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Tickets ({{
@@ -139,10 +141,9 @@
                   </button>
                   <button
                     type="button"
+                    ngTab
+                    value="guests"
                     id="tab-guests"
-                    [zTabTrigger]="activeTab() === 'guests'"
-                    aria-controls="guests-panel"
-                    (zActivate)="activeTab.set('guests')"
                     class="min-h-[44px] flex-1 rounded-lg py-3 font-mono text-xs tracking-widest text-muted-foreground uppercase transition-all active:scale-[0.98] aria-selected:bg-muted aria-selected:text-foreground aria-selected:shadow-lg"
                   >
                     Guestlist ({{ filteredGuests().length }})
@@ -181,14 +182,12 @@
 
             <!-- List -->
             <div
+              ngTabPanel
+              value="tickets"
               id="tickets-panel"
-              role="tabpanel"
-              aria-labelledby="tab-tickets"
-              tabindex="0"
               class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
-              [hidden]="activeTab() !== 'tickets'"
             >
-              @if (activeTab() === 'tickets') {
+              <ng-template ngTabContent>
                 @if (isLoadingTickets()) {
                   <div aria-live="polite">
                     <span class="sr-only">Loading tickets...</span>
@@ -500,17 +499,15 @@
                     }
                   </div>
                 }
-              }
+              </ng-template>
             </div>
             <div
+              ngTabPanel
+              value="guests"
               id="guests-panel"
-              role="tabpanel"
-              aria-labelledby="tab-guests"
-              tabindex="0"
               class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pt-7 pb-4 md:scrollbar-thin md:scrollbar-thumb-muted md:scrollbar-track-transparent"
-              [hidden]="activeTab() !== 'guests'"
             >
-              @if (activeTab() === 'guests') {
+              <ng-template ngTabContent>
                 @if (isLoadingGuests()) {
                   <div aria-live="polite">
                     <span class="sr-only">Loading guests...</span>
@@ -659,7 +656,7 @@
                     </p>
                   </div>
                 }
-              }
+              </ng-template>
             </div>
           </div>
         </z-card>

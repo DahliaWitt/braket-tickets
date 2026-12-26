@@ -19,10 +19,7 @@ import {
 import {SettlementExportService} from '@/features/admin/services/settlement-export.service';
 import {EventManagementDataService} from '@/features/admin/services/event-management-data.service';
 import {ZardAlertComponent} from '@ui/components/primitives/alert/alert.component';
-import {
-  ZardTabListDirective,
-  ZardTabTriggerDirective,
-} from '@ui/components/primitives/tabs/tabs.component';
+import {ZardTabs} from '@ui/components/primitives/tabs/tabs.directive';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardProgressBarComponent} from '@ui/components/primitives/progress-bar/progress-bar.component';
@@ -101,8 +98,7 @@ export function computePayoutStatus(
   selector: 'app-event-management',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ZardTabListDirective,
-    ZardTabTriggerDirective,
+    ...ZardTabs,
     RouterLink,
     EventDatePipe,
     ZardAlertComponent,
@@ -203,9 +199,7 @@ export class EventManagement {
   }
 
   /** Active tab in the management view */
-  readonly activeTab = signal<
-    'analytics' | 'buyers' | 'guests' | 'resale' | 'email'
-  >('analytics');
+  readonly activeTab = signal<string | undefined>('analytics');
 
   readonly isGeneratingSettlement = signal<boolean>(false);
   /** Current ticket sales status */
