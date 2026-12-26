@@ -277,8 +277,20 @@ export function purchasedTicketTemplate(
   qrCodeSource: string,
   isGuest = false,
   community?: {slug?: string; hasCodeOfConduct?: boolean},
+  /** What was bought. Absent for guest-list tickets, which have no order. */
+  order?: {ticketName: string; quantity: number; amountCents: number},
 ): {subject: string; html: string} {
   const dateStr = formatEventDateTime(event);
+  const orderLine = order
+    ? [
+        order.quantity > 1
+          ? `${order.quantity} × ${order.ticketName}`
+          : order.ticketName,
+        order.amountCents > 0
+          ? `${formatEmailUsdCents(order.amountCents)} total`
+          : 'Free',
+      ].join(' · ')
+    : '';
 
   // Escape user-controlled data to prevent XSS
   const safeTitle = escapeHtml(event.title);
@@ -298,6 +310,7 @@ export function purchasedTicketTemplate(
           <p style="margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: ${baseStyles.accentPink};">${safeTitle}</p>
           <p style="margin: 0 0 4px 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(dateStr)}</p>
           ${safeLocation ? `<p style="margin: 0; font-size: 16px; color: ${baseStyles.textMuted};">${safeLocation}</p>` : ''}
+          ${orderLine ? `<p style="margin: 12px 0 0 0; font-size: 16px; color: ${baseStyles.textLight};">${escapeHtml(orderLine)}</p>` : ''}
       </div>
       <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: ${baseStyles.textMuted};">
           Your ticket PDF is attached~ keep the QR code handy for the door.

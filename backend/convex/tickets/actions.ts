@@ -17,6 +17,10 @@ import {
   throwUnauthenticated,
   throwUnauthorized,
 } from '../lib/errors';
+import {
+  formatTicketTierLineDescription,
+  getTicketTierName,
+} from '../lib/events/ticket_tiers';
 import {logger} from '../lib/logger';
 import {purchasedTicketTemplate} from '../email/templates';
 import {
@@ -353,6 +357,14 @@ export const sendTicketsAction = internalAction({
       {
         slug: organizer?.slug,
         hasCodeOfConduct: !!organizer?.codeOfConduct,
+      },
+      {
+        ticketName: formatTicketTierLineDescription(
+          getTicketTierName(event.ticketTiers, order.tier),
+          order.kind,
+        ),
+        quantity: order.quantity,
+        amountCents: order.amountCents,
       },
     );
 
