@@ -156,13 +156,13 @@ export class DashboardComponent {
     new Map(),
   );
 
-  /** The file each poster loaded, so its backdrop reuses that download. */
+  /** The file each poster loaded, keyed by posterUrl so updates clear stale backdrops. */
   private readonly posterSources = signal<ReadonlyMap<string, string>>(
     new Map(),
   );
 
-  posterBackdropSrc(eventId: string): string | undefined {
-    return this.posterSources().get(eventId);
+  posterBackdropSrc(posterUrl: string): string | undefined {
+    return this.posterSources().get(posterUrl);
   }
 
   /** Default flyer ratio (4:5) used until the poster image has loaded. */
@@ -185,12 +185,19 @@ export class DashboardComponent {
     );
   }
 
-  onPosterLoad(eventId: string, event: Event): void {
+  onPosterLoad(eventId: string, event: Event, posterUrl?: string | null): void {
     const img = event.target as HTMLImageElement;
     if (!img.naturalWidth || !img.naturalHeight) return;
-    this.posterSources.update((sources) =>
-      new Map(sources).set(eventId, img.currentSrc || img.src),
-    );
+    const loadedSrc = img.currentSrc || img.src;
+    if (
+      posterUrl &&
+      loadedSrc &&
+      this.posterSources().get(posterUrl) !== loadedSrc
+    ) {
+      this.posterSources.update((sources) =>
+        new Map(sources).set(posterUrl, loadedSrc),
+      );
+    }
     const ratio = Math.min(
       DashboardComponent.MAX_POSTER_RATIO,
       Math.max(
