@@ -180,6 +180,12 @@ export class CheckoutStore {
   // A rejection rules out the submitted quantity and larger orders in this
   // checkout. It says nothing about how many tickets a smaller order can get.
   private readonly guestRetryLimit = signal<number | null>(null);
+  readonly guestLimitReached = computed(
+    () =>
+      !!this.guestSessionToken() &&
+      !this.commitment() &&
+      this.personalLimitRemaining() === 0,
+  );
   readonly guestQuantityReduced = computed(
     () => this.guestRetryLimit() !== null,
   );
@@ -531,9 +537,6 @@ export class CheckoutStore {
         ? 'Resale tickets need an amount above $0'
         : 'Free tickets are not sold on resale';
     }
-    if (this.guestRetryLimit() === 0) {
-      return "We can't accept this order. Close checkout to check your email address or contact the organizer.";
-    }
     if (!this.isResalePurchase() && this.maxTickets() <= 0) {
       return this.remainingTickets() === 0
         ? 'This event is sold out'
@@ -615,23 +618,20 @@ export class CheckoutStore {
       : null;
   });
 
-  /** Most tickets the buyer can get without the tier's limit. */
-  private readonly maxTicketsBeforeTierLimit = computed(() => {
-    const evt = this.event();
-    const sources = this.sources();
-    const remaining = this.remainingTickets();
-    const limit = evt?.maxTicketsPerUser ?? 4;
-    const currentOwned = sources?.userTicketCount() ?? 0;
-    const canBuyMore = Math.min(
-      Math.max(0, limit - currentOwned),
+  private readonly personalLimitRemaining = computed(() => {
+    const limit = this.event()?.maxTicketsPerUser ?? 4;
+    const owned = this.sources()?.userTicketCount() ?? 0;
+    return Math.min(
+      Math.max(0, limit - owned),
       this.guestRetryLimit() ?? limit,
     );
+  });
 
-    if (remaining === null) {
-      return canBuyMore;
-    }
-
-    return Math.min(canBuyMore, remaining);
+  /** Most tickets the buyer can get without the tier's limit. */
+  private readonly maxTicketsBeforeTierLimit = computed(() => {
+    const remaining = this.remainingTickets();
+    const max = this.personalLimitRemaining();
+    return remaining === null ? max : Math.min(max, remaining);
   });
 
   readonly maxTickets = computed(() => {
