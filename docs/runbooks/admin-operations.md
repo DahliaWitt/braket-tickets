@@ -27,6 +27,8 @@ Jump to:
 
 ## Diagnose a failed check-in
 
+The [scanner](../../frontend/src/app/features/admin/components/check-in-scanner/check-in-scanner.component.ts) reads a held QR code once. To retry, move it out of view for about half a second, then show it again. A different code can scan as soon as the current check finishes. **Stop Scanner** turns off the camera. It does not cancel a check-in already submitted.
+
 The door and admin flows both use `events/check_in.checkIn`. The mutation accepts either `ticketId` or `guestId`.
 
 These are the current check-in failure messages:

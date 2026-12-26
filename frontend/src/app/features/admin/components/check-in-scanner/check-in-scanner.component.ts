@@ -4,7 +4,6 @@ import {
   type ElementRef,
   type OnDestroy,
   type OnInit,
-  effect,
   inject,
   input,
   model,
@@ -18,6 +17,8 @@ import {ZardButtonComponent} from '@ui/components/primitives/button/button.compo
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {logger} from '@/utils/logger';
 import {QR_SCANNER_CTOR, type QrScannerCtor} from './qr-scanner.token';
+
+const QR_ABSENCE_MS = 300;
 
 type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
 
@@ -42,7 +43,7 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
               #videoElement
               playsinline
               muted
-              [style.display]="isScanning() ? 'block' : 'none'"
+              [style.opacity]="isScanning() ? 1 : 0"
               class="h-full w-full object-cover"
               aria-label="QR code scanner camera feed"
               [attr.aria-hidden]="!isScanning()"
@@ -138,7 +139,6 @@ type CheckInResult = FunctionReturnType<typeof api.events.check_in.checkIn>;
                 zType="destructive"
                 zSize="lg"
                 (click)="stopScanning()"
-                [zDisabled]="isProcessing()"
                 class="flex-1 py-6 font-mono tracking-widest"
               >
                 STOP SCANNER
@@ -471,22 +471,15 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
   private readonly qrScannerCtor = inject(QR_SCANNER_CTOR);
   private qrScanner?: InstanceType<QrScannerCtor>;
   private lastScannedData?: string;
-
-  constructor() {
-    effect(() => {
-      const result = this.lastResult();
-      if (result && !result.success) {
-        this.lastScannedData = undefined;
-      }
-    });
-  }
+  private missingSince?: number;
 
   ngOnInit(): void {
     void this.checkCameraAvailability();
   }
 
   ngOnDestroy(): void {
-    this.stopScanning();
+    this.isScanning.set(false);
+    this.qrScanner?.destroy();
   }
 
   async checkCameraAvailability(): Promise<void> {
@@ -511,21 +504,29 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
         return;
       }
 
-      // Set scanning state BEFORE starting to ensure video element isn't hidden by display: none
       this.isScanning.set(true);
-      this.lastScannedData = undefined;
 
-      this.qrScanner = new this.qrScannerCtor(
+      // Reuse the decoder so a quick restart cancels its delayed camera shutdown.
+      this.qrScanner ??= new this.qrScannerCtor(
         video,
-        (result: {data: string}) => {
-          this.handleQRCodeDetected(result.data);
-        },
+        ({data}) => this.handleQRCodeDetected(data),
         {
           preferredCamera: 'environment',
           highlightScanRegion: true,
           highlightCodeOutline: true,
-          onDecodeError: (_error) => {
-            // ignore
+          onDecodeError: (error) => {
+            // qr-scanner prefixes misses from BarcodeDetector but not its worker.
+            const noCode = this.qrScannerCtor.NO_QR_CODE_FOUND;
+            if (error !== noCode && error !== `Scanner error: ${noCode}`) {
+              this.missingSince = undefined;
+              return;
+            }
+            // A single blurry frame can hide a code that is still in view.
+            const now = performance.now();
+            this.missingSince ??= now;
+            if (now - this.missingSince >= QR_ABSENCE_MS) {
+              this.lastScannedData = undefined;
+            }
           },
         },
       );
@@ -533,28 +534,25 @@ export class CheckInScannerComponent implements OnInit, OnDestroy {
       await this.qrScanner.start();
     } catch (err) {
       logger.error('Error starting QR scanner', err);
-      this.isScanning.set(false);
+      this.stopScanning();
       this.cameraError.set('Camera could not start.');
     }
   }
 
-  handleQRCodeDetected(data: string): void {
+  private handleQRCodeDetected(data: string): void {
+    if (!this.isScanning()) return;
+    this.missingSince = undefined;
     const trimmed = data.trim();
-    if (trimmed === this.lastScannedData) return;
-
-    if (this.isProcessing()) return;
+    if (trimmed === this.lastScannedData || this.isProcessing()) return;
 
     this.lastScannedData = trimmed;
     this.scanned.emit(trimmed);
   }
 
   stopScanning(): void {
-    if (this.qrScanner) {
-      this.qrScanner.stop();
-      this.qrScanner.destroy();
-      this.qrScanner = undefined;
-    }
     this.isScanning.set(false);
+    this.qrScanner?.stop();
     this.lastScannedData = undefined;
+    this.missingSince = undefined;
   }
 }
