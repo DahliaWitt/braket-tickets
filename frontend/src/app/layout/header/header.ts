@@ -53,12 +53,17 @@ export interface HeaderAction {
           opacity 0.2s ease-out;
       }
       .mobile-menu.open {
+        /* The screen minus the bar above: 4.25rem and 3px of borders. */
+        max-height: calc(100dvh - 4.25rem - 3px);
         grid-template-rows: 1fr;
         opacity: 1;
-        overscroll-behavior: contain;
       }
       .mobile-menu > * {
         overflow: hidden;
+      }
+      .mobile-menu.open > * {
+        overflow-y: auto;
+        overscroll-behavior: contain;
       }
       .backdrop {
         opacity: 0;
