@@ -7,6 +7,7 @@ import {ADMIN_AUDIT_ACTIONS} from '../../lib/admin_audit_actions';
 import {insertAdminAuditLog} from '../../lib/admin_audit_log';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
+import {getEventCheckInCount} from '../../lib/events/check_in_counter';
 import {loadManagementDatasetWithinLimit} from '../../lib/management_limits';
 import {
   getTicketTierListName,
@@ -154,10 +155,20 @@ export async function getEventCheckInSummary(
     throwAppError('NOT_FOUND', 'Event not found');
   }
 
-  const totalActive = await getCanonicalSoldCount(ctx.db, event);
-  const checkedIn = event.checkedInCount ?? 0;
+  const [totalActive, shardedCount, latestCheckedInTicket] = await Promise.all([
+    getCanonicalSoldCount(ctx.db, event),
+    getEventCheckInCount(ctx, event._id),
+    ctx.db
+      .query('tickets')
+      .withIndex('by_event_status_checkedInAt', (q) =>
+        q.eq('eventId', args.eventId).eq('status', 'used').gt('checkedInAt', 0),
+      )
+      .order('desc')
+      .first(),
+  ]);
+  const checkedIn = Math.max(0, (event.checkedInCount ?? 0) + shardedCount);
   const rate = totalActive > 0 ? checkedIn / totalActive : 0;
-  const lastCheckInAt = event.lastCheckInAt ?? null;
+  const lastCheckInAt = latestCheckedInTicket?.checkedInAt ?? null;
 
   return {totalActive, checkedIn, rate, lastCheckInAt};
 }

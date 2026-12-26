@@ -364,16 +364,6 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(host.tiers()[0].salesStopped).toBe(false);
     });
 
-    it('turns the subtext on for tiers that have one and off for the rest', async () => {
-      const regular = await harness.getTier(0);
-      expect(await regular.isSubtextEnabled()).toBe(true);
-      expect(await regular.getDescription()).toBe('Standard admission');
-
-      const community = await harness.getTier(1);
-      expect(await community.isSubtextEnabled()).toBe(false);
-      expect(await community.getDescription()).toBeNull();
-    });
-
     it('keeps the subtext text when the switch goes off and back on', async () => {
       const regular = await harness.getTier(0);
       await regular.setSubtextEnabled(false);

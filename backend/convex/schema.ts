@@ -351,17 +351,18 @@ const schemaTables = {
      */
     inventoryId: v.optional(v.id('event_inventory')),
     /**
-     * Denormalized count of checked-in tickets for this event.
-     * Incremented by confirmCheckIn (checkIn mutation), decremented by revertCheckIn.
-     * Optional for backward compat — undefined is treated as 0.
-     * @see coupled check-in counter writers in events/check_in.ts / events/analytics.ts
+     * Baseline count of checked-in tickets for this event. Written only by
+     * `migrations:backfillEventCheckedInCount`. Check-ins, reverts and refunds
+     * go to the sharded counter in `lib/events/check_in_counter.ts`, which
+     * `events/analytics:getEventCheckInSummary` adds to this baseline. Can be
+     * negative when the counter holds more scans than there are `used` tickets.
      */
     checkedInCount: v.optional(v.number()),
     /**
-     * Timestamp (ms since epoch) of the most recent successful check-in for this event.
-     * Set on every confirmCheckIn. Intentionally NOT rolled back on revertCheckIn —
-     * it is a "most recent activity" marker, not a derived value.
-     * Optional for backward compat — undefined means no check-ins yet.
+     * Legacy timestamp (ms since epoch) of the most recent check-in.
+     * No longer written or read by runtime code — `getEventCheckInSummary`
+     * derives `lastCheckInAt` from `tickets.by_event_status_checkedInAt`.
+     * Retained optional until a backfill migration removes the legacy field.
      */
     lastCheckInAt: v.optional(v.union(v.number(), v.null())),
     /**
@@ -498,7 +499,7 @@ const schemaTables = {
       'eventId',
       'status',
     ])
-    // Used by getRecentCheckIns and getEventCheckInPostMortem.
+    // Used by getEventCheckInSummary, getRecentCheckIns, and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
     .index('by_event_status_checkedInAt', ['eventId', 'status', 'checkedInAt'])
     .index('by_event_and_roster_sort', ['eventId', 'rosterSortKey'])

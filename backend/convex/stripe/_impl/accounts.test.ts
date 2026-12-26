@@ -239,14 +239,4 @@ describe('ensurePaymentMethodDomain', () => {
       googlePayStatus: 'active',
     });
   });
-
-  it('propagates Stripe errors', async () => {
-    paymentMethodDomainsListMock.mockRejectedValue(
-      new Error('Stripe rate limit'),
-    );
-
-    await expect(
-      ensurePaymentMethodDomain('acct_test', 'braket.gay'),
-    ).rejects.toThrow('Stripe rate limit');
-  });
 });

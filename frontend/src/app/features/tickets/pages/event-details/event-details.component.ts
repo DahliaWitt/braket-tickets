@@ -1,6 +1,5 @@
 import {
   Component,
-  DestroyRef,
   inject,
   signal,
   computed,
@@ -9,7 +8,6 @@ import {
   input,
   untracked,
   ChangeDetectionStrategy,
-  type AfterRenderRef,
 } from '@angular/core';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {NgOptimizedImage} from '@angular/common';
@@ -87,7 +85,6 @@ type EventOrganizer = NonNullable<EventDetail['organizer']>;
   templateUrl: './event-details.component.html',
 })
 export class EventDetailsComponent {
-  private readonly destroyRef = inject(DestroyRef);
   route = inject(ActivatedRoute);
   router = inject(Router);
   auth = inject(AuthService);
@@ -455,14 +452,10 @@ export class EventDetailsComponent {
       initializedEventId: this.initializedEventId,
     });
 
-    const initializationRenderRef: AfterRenderRef = afterNextRender({
+    afterNextRender({
       read: () => {
         this.initialized.set(true);
       },
-    });
-
-    this.destroyRef.onDestroy(() => {
-      initializationRenderRef.destroy();
     });
 
     effect(() => {

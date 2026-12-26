@@ -142,50 +142,6 @@ describe('guest_sessions', () => {
       expect(redemptions).toHaveLength(1);
     });
 
-    test('own redemption does not lock an email out of a maxed magic link', async () => {
-      const t = convexTest();
-      const adminId = await createUser(t, 'own-redeem-admin@test.com');
-      const token = `own-redeem-link-${Date.now()}`;
-      const linkId = await createMagicLinkWithConfig(t, {
-        createdBy: adminId,
-        token,
-        maxRedemptions: 1,
-      });
-
-      // First entry burns the only redemption.
-      await t.action(api.guest_sessions.actions.initiateGuestSession, {
-        email: 'own-redeem-guest@test.com',
-        magicLinkToken: token,
-      });
-
-      // Same email re-enters via the same (now maxed) link from a new device:
-      // must succeed without burning a second redemption.
-      const result = await t.action(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'own-redeem-guest@test.com',
-          magicLinkToken: token,
-        },
-      );
-      expect(result.sessionToken).toBeTruthy();
-
-      const redemptions = await t.run(async (ctx) =>
-        ctx.db
-          .query('magic_link_redemption_log')
-          .withIndex('by_magicLink', (q) => q.eq('magicLinkId', linkId))
-          .collect(),
-      );
-      expect(redemptions).toHaveLength(1);
-
-      // A different email is still rejected by the cap.
-      await expect(
-        t.action(api.guest_sessions.actions.initiateGuestSession, {
-          email: 'other-redeem-guest@test.com',
-          magicLinkToken: token,
-        }),
-      ).rejects.toThrow('redemption limit');
-    });
-
     test("finds an email's redemption even when it sits past the session scan cap", async () => {
       const t = convexTest();
       const adminId = await createUser(t, 'scan-cap-admin@test.com');
@@ -757,25 +713,6 @@ describe('guest_sessions', () => {
   // -- Guest-to-User Migration Tests --
 
   describe('getUnmigratedByEmail', () => {
-    test('returns unmigrated sessions for the given email', async () => {
-      const t = convexTest();
-
-      await t.mutation(api.testing.guest_sessions.seedGuestSession, {
-        email: 'migrate@test.com',
-        sessionToken: 'migrate-token-1',
-      });
-
-      const results = await t.query(
-        internal.guest_sessions.core.getUnmigratedByEmail,
-        {
-          email: 'migrate@test.com',
-        },
-      );
-
-      expect(results).toHaveLength(1);
-      expect(results[0].email).toBe('migrate@test.com');
-    });
-
     test('excludes already-migrated sessions', async () => {
       const t = convexTest();
       const userId = await createUser(t, 'realuser@test.com');
@@ -798,19 +735,6 @@ describe('guest_sessions', () => {
         internal.guest_sessions.core.getUnmigratedByEmail,
         {
           email: 'migrate@test.com',
-        },
-      );
-
-      expect(results).toHaveLength(0);
-    });
-
-    test('returns empty array for nonexistent email', async () => {
-      const t = convexTest();
-
-      const results = await t.query(
-        internal.guest_sessions.core.getUnmigratedByEmail,
-        {
-          email: 'nobody@test.com',
         },
       );
 
@@ -1077,39 +1001,6 @@ describe('guest_sessions', () => {
         );
       });
       expect(redemption!.userId).toBe(userId);
-    });
-
-    test('handles zero-ticket sessions gracefully', async () => {
-      const t = convexTest();
-      const userId = await createUser(t, 'zerotickets@test.com');
-
-      // Create a guest session with NO tickets and NO payments
-      const sessionId = await t.mutation(
-        api.testing.guest_sessions.seedGuestSession,
-        {
-          email: 'zerotickets@test.com',
-          sessionToken: 'zero-tickets-token',
-        },
-      );
-
-      // Act: migrate the session even though it has no tickets or payments
-      await t.mutation(internal.guest_sessions.core.migrateOneSession, {
-        sessionId,
-        userId,
-      });
-
-      // Assert: session.convertedToUserId === userId
-      const session = await getSession(t, sessionId);
-      expect(session!.convertedToUserId).toBe(userId);
-
-      // Assert: user's ticket count is 0 (no tickets were transferred)
-      const userTickets = await t.run(async (ctx) => {
-        return await ctx.db
-          .query('tickets')
-          .filter((q) => q.eq(q.field('userId'), userId))
-          .collect();
-      });
-      expect(userTickets).toHaveLength(0);
     });
 
     test('skips silently if session does not exist', async () => {

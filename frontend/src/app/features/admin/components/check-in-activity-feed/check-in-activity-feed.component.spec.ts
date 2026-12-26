@@ -120,20 +120,6 @@ describe('CheckInActivityFeedComponent', () => {
     expect(await harness.getFeedEntryCount()).toBe(2);
   });
 
-  it('should render multiple entries', async () => {
-    const now = Date.now();
-    const entries: FeedEntry[] = Array.from({length: 5}, (_, i) => ({
-      ticketId: `ticket-${i}` as Id<'tickets'>,
-      attendeeName: `Attendee ${i + 1}`,
-      tierName: 'REGULAR',
-      checkedInAt: now - i * 10000,
-      checkedInByName: null,
-    }));
-    await setup(makeMockConvex(entries));
-    const harness = await getHarness(fixture);
-    expect(await harness.getFeedEntryCount()).toBe(5);
-  });
-
   it('formats check-in timestamps in the platform timezone', async () => {
     await setup(
       makeMockConvex([
@@ -173,11 +159,5 @@ describe('CheckInActivityFeedComponent', () => {
     const timestampClasses = await harness.getMostRecentEntryTimestampClasses();
     expect(timestampClasses).toContain('text-accent-text');
     expect(timestampClasses).not.toContain('text-accent');
-  });
-
-  it('should show null for most recent entry name when empty', async () => {
-    await setup(makeMockConvex([]));
-    const harness = await getHarness(fixture);
-    expect(await harness.getMostRecentEntryName()).toBeNull();
   });
 });

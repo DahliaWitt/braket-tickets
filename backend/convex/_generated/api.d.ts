@@ -6589,5 +6589,6 @@ export declare const components: {
   payoutPool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"payoutPool">;
   stripePool: import("@convex-dev/workpool/_generated/component.js").ComponentApi<"stripePool">;
   migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
+  shardedCounter: import("@convex-dev/sharded-counter/_generated/component.js").ComponentApi<"shardedCounter">;
   authz: import("@djpanda/convex-authz/_generated/component.js").ComponentApi<"authz">;
 };

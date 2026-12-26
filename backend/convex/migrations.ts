@@ -3,6 +3,7 @@ import {components, internal} from './_generated/api';
 import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
+import {getEventCheckInCount} from './lib/events/check_in_counter';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -235,25 +236,28 @@ export const backfillInventoryTierCounts = migrations.define({
 });
 
 /**
- * Rebuilds `events.checkedInCount` from active `used` tickets so events with
- * scanned tickets force-refunded before `applyExternalRefund` maintained the
- * counter match live check-in counts. One event per transaction; returns `{}`
- * when the counter already matches so reruns are no-ops. Can also be re-run
- * with `{reset: true}` as a repair task.
+ * Rebuilds the `events.checkedInCount` baseline so that baseline plus sharded
+ * counter equals the active `used` tickets. Fixes events whose scanned tickets
+ * were force-refunded before `applyExternalRefund` maintained the count. The
+ * baseline excludes scans the sharded counter already holds. One event per
+ * transaction; returns `{}` when the baseline already matches so reruns are
+ * no-ops. Can also be re-run with `{reset: true}` as a repair task.
  */
 export const backfillEventCheckedInCount = migrations.define({
   table: 'events',
   batchSize: 1,
   migrateOne: async (ctx, event) => {
-    let checkedInCount = 0;
+    let usedTicketCount = 0;
     const usedTickets = ctx.db
       .query('tickets')
       .withIndex('by_event_status', (q) =>
         q.eq('eventId', event._id).eq('status', 'used'),
       );
     for await (const _ticket of usedTickets) {
-      checkedInCount += 1;
+      usedTicketCount += 1;
     }
+    const checkedInCount =
+      usedTicketCount - (await getEventCheckInCount(ctx, event._id));
     if ((event.checkedInCount ?? 0) === checkedInCount) {
       return {};
     }

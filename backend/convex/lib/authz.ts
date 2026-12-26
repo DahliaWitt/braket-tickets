@@ -91,6 +91,36 @@ type AuthzWriteOptions = {
   actorId?: Id<'users'>;
 };
 
+/**
+ * Fetch unexpired effective permission rows for a single target scope and the
+ * `'global'` scope in one parallel round-trip. `authz.getUserPermissions` can
+ * read one entity scope or all of them, but not just `'global'`.
+ *
+ * Scoped queries keep unrelated communities out of a mutation's OCC read set
+ * and avoid hitting `getUserPermissionsFast`'s 1,000-row cap for users who
+ * belong to many communities.
+ */
+export async function getEffectivePermissionsForScopeAndGlobal(
+  ctx: AuthzQueryCtx,
+  userId: string,
+  scope: AuthzScope,
+) {
+  const scopeKey = `${scope.type}:${scope.id}`;
+  const [scoped, global] = await Promise.all([
+    ctx.runQuery(components.authz.indexed.getUserPermissionsFast, {
+      tenantId: AUTHZ_NAMESPACE_ID,
+      userId,
+      scopeKey,
+    }),
+    ctx.runQuery(components.authz.indexed.getUserPermissionsFast, {
+      tenantId: AUTHZ_NAMESPACE_ID,
+      userId,
+      scopeKey: 'global',
+    }),
+  ]);
+  return [...scoped, ...global];
+}
+
 export function organizerScope(organizerId: Id<'organizers'>): AuthzScope {
   return {type: 'organizer', id: organizerId as string};
 }

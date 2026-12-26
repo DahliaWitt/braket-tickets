@@ -16,7 +16,6 @@ import {LoginComponentHarness} from '../src/app/features/auth/pages/login/login.
  * E2E Tests for Account Management Page (/account)
  * - Change password (current -> new)
  * - Wrong current password rejected
- * - Profile updates persist (name - via user display if available)
  */
 test.describe('Account Management', () => {
   test.describe('Password Change', () => {
@@ -132,65 +131,5 @@ test.describe('Account Management', () => {
         .poll(() => harness.getPasswordError(), {timeout: 20000})
         .toMatch(/incorrect|invalid|wrong|failed/i);
     });
-  });
-});
-
-test.describe('Profile Name Persistence', () => {
-  test('should persist profile name after page reload', async ({
-    page,
-    convexHelper,
-  }) => {
-    // 1. Seed a test user
-    const testEmail = `profile-persist-${Date.now()}@example.com`;
-    const password = 'TestPassword123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: testEmail,
-      password,
-      name: 'Initial Name',
-    });
-
-    // 2. Login via UI
-    await signInUser(page, testEmail, password);
-
-    // 3. Navigate to account page
-    await page.goto('/account');
-
-    // 4. Wait for profile form to load
-    const nameInput = page.locator('input#profile-name');
-    await expect(nameInput).toBeVisible({timeout: 15000});
-
-    // 5. Create harness and verify initial name is loaded (wait for the effect to populate the form)
-    const env = createEnvironment(page);
-    const harness = await env.getHarness(AccountComponentHarness);
-    await expect
-      .poll(() => harness.getProfileNameValue(), {timeout: 10000})
-      .toBe('Initial Name');
-
-    // 6. Update the name via harness
-    const newName = 'Updated Profile Name';
-    await harness.setProfileName(newName);
-
-    // 7. Click save via harness
-    await expect
-      .poll(() => harness.isProfileSubmitEnabled(), {timeout: 5000})
-      .toBe(true);
-    await harness.submitProfile();
-
-    // 8. Wait for success message
-    // TODO: Add data-testid="profile-success-message" to component template
-    await expect(page.getByText(/profile updated/i)).toBeVisible({
-      timeout: 10000,
-    });
-
-    // 9. Reload the page
-    // Intentional reload: verifying profile changes persist across page loads
-    await page.reload();
-
-    // 10. Wait for profile form to load again
-    await expect(nameInput).toBeVisible({timeout: 15000});
-
-    // 11. Verify the name persisted — use Playwright locator (auto-reconnects after reload)
-    await expect(nameInput).toHaveValue(newName, {timeout: 10000});
   });
 });

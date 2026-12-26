@@ -242,9 +242,6 @@ vi.mock('../lib/better_auth', async (importOriginal) => {
                 headers?: Headers;
               }) => {
                 const newEmail = args.body.newEmail.toLowerCase();
-                if (newEmail === 'taken@example.com') {
-                  throw new Error('User already exists');
-                }
                 if (newEmail === 'same@example.com') {
                   throw new Error('Email is the same');
                 }

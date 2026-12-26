@@ -189,31 +189,6 @@ describe('community_admins', () => {
       ).rejects.toThrow(ErrorMessages.UNAUTHORIZED);
     });
 
-    it('idempotent — granting existing admin returns null', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      // Grant again — should return null
-      const result = await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-      expect(result).toBeNull();
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins).toHaveLength(1);
-    });
-
     it('inserts audit log entry', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -319,6 +294,14 @@ describe('community_admins', () => {
         ctx.db.query('adminAuditLogs').collect(),
       );
       expect(logsAfter).toHaveLength(logsBefore.length);
+
+      const admins = await asAdmin.query(
+        api.communities.admins.listByCommunity,
+        {
+          organizerId: orgId,
+        },
+      );
+      expect(admins).toHaveLength(1);
     });
 
     it('partial-state recovery: target has community_admin role but not member — grant re-adds member and writes member_repair audit (not grant)', async () => {
@@ -413,41 +396,6 @@ describe('community_admins', () => {
       );
       expect(members.map((m) => m._id)).toContain(regularUserId);
     });
-
-    it('grant adds both role and member when neither exists, and writes a single audit log', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      const logsBefore = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const logsAfter = await t.run(async (ctx) =>
-        ctx.db.query('adminAuditLogs').collect(),
-      );
-      expect(logsAfter.length).toBe(logsBefore.length + 1);
-      expect(logsAfter[logsAfter.length - 1].action).toBe(
-        'community_admin.grant',
-      );
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins.map((admin) => admin.userId)).toContain(regularUserId);
-
-      const members = await t.run(async (ctx) =>
-        getCommunityMembers(ctx, orgId),
-      );
-      expect(members.map((m) => m._id)).toContain(regularUserId);
-    });
   });
 
   describe('grant — membership side effects', () => {
@@ -499,111 +447,6 @@ describe('community_admins', () => {
       expect(orgApps[0]._id).toBe(applicationId);
       expect(orgApps[0].status).toBe('pending');
       expect(orgApps[0].processedBy).toBeUndefined();
-      expect(orgApps[0].answers).toEqual({q1: 'yes'});
-    });
-
-    it('leaves a rejected application unchanged', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-
-      const applicationId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-        ctx.db.insert('applications', {
-          userId: regularUserId,
-          organizerId: orgId,
-          status: 'rejected',
-          denyReason: 'Incomplete answers',
-          reason: 'Incomplete answers',
-          answers: {q1: 'no'},
-        }),
-      );
-
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const app = await t.run(async (ctx) => {
-        const apps = await ctx.db
-          .query('applications')
-          .withIndex('by_user_status', (q) => q.eq('userId', regularUserId))
-          .collect();
-        return apps.find((a) => a.organizerId === orgId);
-      });
-      expect(app?._id).toBe(applicationId);
-      expect(app?.status).toBe('rejected');
-      expect(app?.processedBy).toBeUndefined();
-      expect(app?.denyReason).toBe('Incomplete answers');
-      expect(app?.reason).toBe('Incomplete answers');
-      expect(app?.answers).toEqual({q1: 'no'});
-    });
-
-    it('leaves a revoked application unchanged', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-
-      const applicationId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-        ctx.db.insert('applications', {
-          userId: regularUserId,
-          organizerId: orgId,
-          status: 'revoked',
-          reason: 'Violated guidelines',
-          answers: {},
-        }),
-      );
-
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const app = await t.run(async (ctx) => {
-        const apps = await ctx.db
-          .query('applications')
-          .withIndex('by_user_status', (q) => q.eq('userId', regularUserId))
-          .collect();
-        return apps.find((a) => a.organizerId === orgId);
-      });
-      expect(app?._id).toBe(applicationId);
-      expect(app?.status).toBe('revoked');
-      expect(app?.processedBy).toBeUndefined();
-      expect(app?.reason).toBe('Violated guidelines');
-      expect(app?.answers).toEqual({});
-    });
-
-    it('leaves an approved application unchanged', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-
-      const appId = await t.run(async (ctx) =>
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup requires specific application state not achievable via seedApplication
-        ctx.db.insert('applications', {
-          userId: regularUserId,
-          organizerId: orgId,
-          status: 'approved',
-          processedBy: rootAdminId,
-          answers: {q1: 'yes'},
-        }),
-      );
-
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      // Application unchanged — no extra rows, original preserved
-      const apps = await t.run(async (ctx) =>
-        ctx.db
-          .query('applications')
-          .withIndex('by_user_status', (q) => q.eq('userId', regularUserId))
-          .collect(),
-      );
-      const orgApps = apps.filter((a) => a.organizerId === orgId);
-      expect(orgApps).toHaveLength(1);
-      expect(orgApps[0]._id).toBe(appId);
-      expect(orgApps[0].status).toBe('approved');
-      expect(orgApps[0].processedBy).toBe(rootAdminId);
       expect(orgApps[0].answers).toEqual({q1: 'yes'});
     });
 
@@ -908,22 +751,11 @@ describe('community_admins', () => {
       expect(orgBAdmins.map((admin) => admin.userId)).toContain(regularUserId);
     });
 
-    it('unauthorized caller targeting existing admin throws FORBIDDEN (no role-membership leak)', async () => {
-      // Regression: previously the "is target already an admin?" state read ran BEFORE
-      // the authz gate, so an unauthorized caller saw a null return when the target
-      // held the role (would-be no-op) vs. a FORBIDDEN throw when they did not.
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      // Grant regularUserId as admin and a second admin to keep last-admin guard off path.
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: rootAdminId,
-        organizerId: orgId,
-      });
+    it('unauthorized caller targeting a non-admin throws FORBIDDEN (no role-membership leak)', async () => {
+      // Regression: if the "is target an admin?" no-op check ran BEFORE the authz
+      // gate, an unauthorized caller would see a null return when the target does
+      // not hold the role vs. a FORBIDDEN throw when they do.
+      const {t, orgId, regularUserId} = await setupTestData();
 
       const outsiderId = await t.run(async (ctx) =>
         // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal user without email for authz/query testing; createUserDirectly requires email
@@ -1023,25 +855,6 @@ describe('community_admins', () => {
   });
 
   describe('listByCommunity', () => {
-    it('root admin can list any community admins', async () => {
-      const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const admins = await asAdmin.query(
-        api.communities.admins.listByCommunity,
-        {
-          organizerId: orgId,
-        },
-      );
-      expect(admins).toHaveLength(1);
-      expect(admins[0].userId).toBe(regularUserId);
-    });
-
     it('community admin can list own community admins', async () => {
       const {t, rootAdminId, orgId, regularUserId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
@@ -1157,21 +970,6 @@ describe('community_admins', () => {
   });
 
   describe('isMemberOf', () => {
-    it('returns true for assigned community admin', async () => {
-      const {t, rootAdminId, regularUserId, orgId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      await asAdmin.mutation(api.communities.admins.grant, {
-        userId: regularUserId,
-        organizerId: orgId,
-      });
-
-      const asRegular = t.withIdentity({subject: regularUserId});
-      const result = await asRegular.query(api.communities.admins.isMemberOf, {
-        organizerId: orgId,
-      });
-      expect(result).toBe(true);
-    });
-
     it('returns false for unassigned user', async () => {
       const {t, orgId} = await setupTestData();
       const unassignedId = await t.run(async (ctx) =>

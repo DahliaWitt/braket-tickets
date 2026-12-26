@@ -11,6 +11,7 @@ import type {TicketTierId} from '@shared/domain/ticket-tier';
 import type {TicketStatus} from '@shared/domain/ticket-status';
 import {testingMutation} from './wrappers';
 import {insertSeedOrder} from './orders';
+import {incrementEventCheckInCount} from '../lib/events/check_in_counter';
 import {withTicketTierCountDelta} from '../lib/orders/inventory';
 
 interface InsertSeedTicketArgs {
@@ -53,18 +54,8 @@ export async function insertSeedTicket(
   if (args.status === 'valid' || args.status === 'used') {
     const event = await ctx.db.get('events', args.eventId);
     if (event) {
-      const patch: {
-        checkedInCount?: number;
-        lastCheckInAt?: number;
-      } = {};
       if (args.checkedInAt !== undefined) {
-        patch.checkedInCount = (event.checkedInCount ?? 0) + 1;
-        if (!event.lastCheckInAt || args.checkedInAt > event.lastCheckInAt) {
-          patch.lastCheckInAt = args.checkedInAt;
-        }
-      }
-      if (Object.keys(patch).length > 0) {
-        await ctx.db.patch('events', args.eventId, patch);
+        await incrementEventCheckInCount(ctx, args.eventId);
       }
       if (event.inventoryId) {
         const inventory = await ctx.db.get(

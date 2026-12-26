@@ -9,14 +9,11 @@ import {
   authz,
   authzUserId,
   type countOrganizerMembers,
-  type listOrganizerMembers,
 } from '../lib/authz';
-import {throwAppError} from '../lib/errors';
 import {MAX_TRUST_LINKS} from '../lib/trust_links';
 
 const authzMemberMocks = vi.hoisted(() => ({
   countOrganizerMembers: vi.fn<typeof countOrganizerMembers>(),
-  listOrganizerMembers: vi.fn<typeof listOrganizerMembers>(),
   reset: () => {},
 }));
 
@@ -27,10 +24,6 @@ vi.mock('../lib/authz', async (importOriginal) => {
     authzMemberMocks.countOrganizerMembers.mockImplementation(
       actual.countOrganizerMembers,
     );
-    authzMemberMocks.listOrganizerMembers.mockReset();
-    authzMemberMocks.listOrganizerMembers.mockImplementation(
-      actual.listOrganizerMembers,
-    );
   };
   authzMemberMocks.reset();
   return {
@@ -38,9 +31,6 @@ vi.mock('../lib/authz', async (importOriginal) => {
     countOrganizerMembers: (
       ...args: Parameters<typeof actual.countOrganizerMembers>
     ) => authzMemberMocks.countOrganizerMembers(...args),
-    listOrganizerMembers: (
-      ...args: Parameters<typeof actual.listOrganizerMembers>
-    ) => authzMemberMocks.listOrganizerMembers(...args),
   };
 });
 
@@ -175,11 +165,9 @@ describe('trust_links', () => {
       await addTrustLink(ctx, trustingOrganizerId, smallTrustedOrganizerId);
     });
 
-    // The small org exercises the real authz query path. For the big org,
-    // stub the authz boundary to match the at-cap behavior already proven at
-    // real 1,000-row scale in `lib/authz.test.ts`: `countOrganizerMembers`
-    // clamps to the cap without throwing, while `listOrganizerMembers` throws
-    // `MEMBER_CAP_EXCEEDED`.
+    // The small org exercises the real authz query path. For the big org, stub
+    // `countOrganizerMembers` at the cap it clamps to (proven at real
+    // 1,000-row scale in `lib/authz.test.ts`).
     await seedMembers(t, smallTrustedOrganizerId, 4);
     const actualAuthz =
       await vi.importActual<typeof import('../lib/authz')>('../lib/authz');
@@ -191,26 +179,14 @@ describe('trust_links', () => {
         return actualAuthz.countOrganizerMembers(ctx, organizerId);
       },
     );
-    authzMemberMocks.listOrganizerMembers.mockImplementation(
-      async (ctx, organizerId) => {
-        if (organizerId === bigTrustedOrganizerId) {
-          throwAppError(
-            'MEMBER_CAP_EXCEEDED',
-            `Community ${organizerId} has \u2265${AUTHZ_RELATION_QUERY_CAP} members; results are truncated.`,
-          );
-        }
-        return actualAuthz.listOrganizerMembers(ctx, organizerId);
-      },
-    );
 
     const asAdmin = t.withIdentity({subject: adminId});
     const outgoing = await asAdmin.query(api.communities.trust_links.list, {
       organizerId: trustingOrganizerId,
     });
 
-    // Both links come back via countOrganizerMembers, never listOrganizerMembers.
+    // Both links come back, each counted via countOrganizerMembers.
     expect(outgoing).toHaveLength(2);
-    expect(authzMemberMocks.listOrganizerMembers).not.toHaveBeenCalled();
     expect(authzMemberMocks.countOrganizerMembers).toHaveBeenCalledTimes(2);
 
     const bigRow = outgoing.find(

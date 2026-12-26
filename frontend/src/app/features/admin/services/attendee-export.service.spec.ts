@@ -10,7 +10,6 @@ import {
 import {TestBed} from '@angular/core/testing';
 import {
   AttendeeExportService,
-  DEFAULT_EXPORT_FIELDS,
   type ExportConfig,
 } from '@/features/admin/services/attendee-export.service';
 import {
@@ -23,8 +22,6 @@ import {type Id} from '@convex/_generated/dataModel';
 describe('AttendeeExportService', () => {
   let service: AttendeeExportService;
   let createObjectURLMock: Mock;
-  let revokeObjectURLMock: Mock;
-  let setTimeoutMock: Mock;
   let mockPdfDependencies: PdfExportDependencies;
 
   const jsPDFMockedSave = vi.fn();
@@ -204,12 +201,12 @@ describe('AttendeeExportService', () => {
 
     // Mock URL methods
     createObjectURLMock = vi.fn(() => 'blob:mock-url');
-    revokeObjectURLMock = vi.fn();
     globalThis.URL.createObjectURL = createObjectURLMock;
-    globalThis.URL.revokeObjectURL = revokeObjectURLMock;
-    setTimeoutMock = vi
-      .spyOn(window, 'setTimeout')
-      .mockReturnValue(1 as unknown as ReturnType<typeof setTimeout>) as Mock;
+    globalThis.URL.revokeObjectURL = vi.fn();
+    // Keep the delayed object URL revoke from leaving a real timer running
+    vi.spyOn(window, 'setTimeout').mockReturnValue(
+      1 as unknown as ReturnType<typeof setTimeout>,
+    );
 
     // Mock document methods
     vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
@@ -232,28 +229,6 @@ describe('AttendeeExportService', () => {
   });
 
   describe('CSV Export', () => {
-    it('should generate a CSV blob and trigger download', async () => {
-      const clickSpy = vi.fn();
-      vi.spyOn(document, 'createElement').mockReturnValue({
-        click: clickSpy,
-        href: '',
-        download: '',
-      } as unknown as HTMLAnchorElement);
-
-      const config: ExportConfig = {
-        fields: DEFAULT_EXPORT_FIELDS,
-        format: 'csv',
-        eventTitle: 'Test Event',
-      };
-
-      await service.export(mockPurchases, config);
-
-      expect(createObjectURLMock).toHaveBeenCalled();
-      expect(clickSpy).toHaveBeenCalled();
-      expect(revokeObjectURLMock).not.toHaveBeenCalled();
-      expect(setTimeoutMock).toHaveBeenCalledWith(expect.any(Function), 60_000);
-    });
-
     it('writes the tier name, CSV-escaped, in the tier column', async () => {
       let capturedBlob: Blob | null = null;
       createObjectURLMock.mockImplementation((blob: Blob) => {

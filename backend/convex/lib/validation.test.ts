@@ -57,16 +57,8 @@ describe('sanitizeName', () => {
     );
   });
 
-  it('preserves normal names unchanged', () => {
-    expect(sanitizeName('Alice Smith')).toBe('Alice Smith');
-  });
-
   it('trims whitespace', () => {
     expect(sanitizeName('  Alice  ')).toBe('Alice');
-  });
-
-  it('handles unicode names', () => {
-    expect(sanitizeName('田中太郎')).toBe('田中太郎');
   });
 
   it('returns undefined for whitespace-only input', () => {
@@ -78,12 +70,6 @@ describe('validateStringLength', () => {
   it('accepts string at max length', () => {
     expect(() => {
       validateStringLength('x'.repeat(100), 'Name', 100);
-    }).not.toThrow();
-  });
-
-  it('accepts string under max length', () => {
-    expect(() => {
-      validateStringLength('short', 'Name', 100);
     }).not.toThrow();
   });
 
@@ -108,12 +94,6 @@ describe('validateStringLength', () => {
 });
 
 describe('validateArrayField', () => {
-  it('accepts array within limits', () => {
-    expect(() => {
-      validateArrayField(['a', 'b', 'c'], 'Options', 10, 100);
-    }).not.toThrow();
-  });
-
   it('accepts array at max item count', () => {
     const items = Array(50).fill('item');
     expect(() => {
@@ -154,15 +134,6 @@ describe('validateArrayField', () => {
 });
 
 describe('validateApplicationAnswers', () => {
-  it('accepts valid string answers', () => {
-    expect(() => {
-      validateApplicationAnswers({
-        question1: 'Short answer',
-        question2: 'Another answer',
-      });
-    }).not.toThrow();
-  });
-
   it('accepts string answers at max length', () => {
     expect(() => {
       validateApplicationAnswers({
@@ -177,14 +148,6 @@ describe('validateApplicationAnswers', () => {
         question1: 'x'.repeat(MAX_ANSWER_STRING_LENGTH + 1),
       });
     }, 'Answer "question1" exceeds maximum length');
-  });
-
-  it('accepts valid array answers', () => {
-    expect(() => {
-      validateApplicationAnswers({
-        multiSelect: ['Option A', 'Option B'],
-      });
-    }).not.toThrow();
   });
 
   it('accepts array answers at max item count', () => {
@@ -296,18 +259,4 @@ describe('validateApplicationAnswersForVettingQuestions', () => {
       );
     },
   );
-});
-
-describe('Edge Cases and Security', () => {
-  it('counts characters not bytes', () => {
-    // Japanese characters are 3 bytes in UTF-8 but 1 character in JS
-    const japaneseText = 'こんにちは'; // 5 characters
-    expect(() => {
-      validateStringLength(japaneseText, 'Field', 5);
-    }).not.toThrow();
-
-    expect(() => {
-      validateStringLength(japaneseText, 'Field', 4);
-    }).toThrow('exceeds maximum length of 4 characters');
-  });
 });

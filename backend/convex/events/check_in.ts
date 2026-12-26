@@ -11,6 +11,8 @@ import {
 } from './_impl/check_in_handlers';
 
 // LINT.IfChange
+// Native ticket check-ins increment the sharded check-in counter (never
+// patching events) and set ticket.checkedInAt for indexed lastCheckInAt lookup.
 export const checkIn = mutation({
   args: {
     ticketId: v.optional(v.string()),
@@ -101,6 +103,8 @@ export const checkIn = mutation({
 
 // LINT.ThenChange("./analytics.ts")
 // LINT.IfChange
+// Reverting a ticket check-in decrements the sharded check-in counter (never
+// patching events) and clears ticket.checkedInAt.
 export const revertCheckIn = mutation({
   args: {
     ticketId: v.id('tickets'),

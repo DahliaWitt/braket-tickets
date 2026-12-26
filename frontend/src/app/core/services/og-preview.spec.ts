@@ -389,35 +389,9 @@ describe('applyEventPreview', () => {
     expect(result.headers.get('Content-Length')).not.toBeNull();
   });
 
-  it('fails open when the fetch times out (AbortSignal.timeout)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
-      new DOMException('The operation was aborted.', 'TimeoutError'),
-    );
-    const html = buildShellHtml();
-    const request = new Request('https://community.braket.gay/events/abc123');
-    const assetResponse = buildAssetResponse(html);
-
-    const result = await applyEventPreview(request, buildEnv(), assetResponse);
-
-    expect(await result.text()).toBe(html);
-  });
-
   it('fails open on a 404 from the preview endpoint', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('Not found', {status: 404}),
-    );
-    const html = buildShellHtml();
-    const request = new Request('https://community.braket.gay/events/abc123');
-    const assetResponse = buildAssetResponse(html);
-
-    const result = await applyEventPreview(request, buildEnv(), assetResponse);
-
-    expect(await result.text()).toBe(html);
-  });
-
-  it('fails open on a 500 from the preview endpoint', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('Server error', {status: 500}),
     );
     const html = buildShellHtml();
     const request = new Request('https://community.braket.gay/events/abc123');

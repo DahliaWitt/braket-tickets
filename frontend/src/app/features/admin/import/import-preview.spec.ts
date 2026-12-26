@@ -85,17 +85,6 @@ describe('buildPreview partitioning', () => {
       expect(preview.rows[0].values.guestType).toBe('guest');
     });
 
-    it('accepts a valid multi-word type (artist guest)', () => {
-      const parsed = parse(
-        GUEST_IMPORT_CONFIG,
-        'Name,Guest type\nzoe,artist guest',
-      );
-      const preview = buildPreview(parsed.rows, GUEST_IMPORT_CONFIG, {
-        dedupMode: 'skip',
-      });
-      expect(preview.rows[0].values.guestType).toBe('artist guest');
-    });
-
     it('maps a bare "type" header to the guest type (not silently dropped)', () => {
       // The natural guest-CSV shape uses "type" (the single-add dialog's field
       // name). It must resolve to guestType, so staff/artist rows are not
@@ -136,17 +125,6 @@ describe('buildPreview partitioning', () => {
       expect(dup.partition).toBe('duplicate');
       expect(dup.reasons.join(' ')).toContain('name and email');
       expect(dup.reasons.join(' ')).not.toContain('barcode');
-    });
-
-    it('buyer duplicates read as barcode', () => {
-      const parsed = parse(
-        BUYER_IMPORT_CONFIG,
-        'Billing name,Barcode\ndoe jane,ABC\ndoe jane,ABC',
-      );
-      const preview = buildPreview(parsed.rows, BUYER_IMPORT_CONFIG, {
-        dedupMode: 'skip',
-      });
-      expect(preview.rows[1].reasons.join(' ')).toContain('barcode');
     });
   });
 

@@ -5,6 +5,7 @@ This runbook is for engineers and admins who troubleshoot sign-in, password rese
 Source of truth:
 
 - `backend/convex/lib/better_auth.ts`
+- `backend/convex/lib/social_sign_in_log.ts`
 - `backend/convex/auth/password_crypto.ts`
 - `backend/convex/auth/public.ts`
 - `backend/convex/auth/sync.ts`
@@ -208,9 +209,24 @@ This state is not a generic outage. The provider did not supply a usable verifie
 
 Better Auth stores each OAuth `state` as a row in its `verification` table. The `crossDomain` plugin from `@convex-dev/better-auth` forces this database strategy and skips the state cookie check, so browser cookie policy (in-app browsers, third-party cookie blocking) plays no part. The row lasts 10 minutes and is deleted by the first callback that uses it.
 
-Log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
+Every Google or Discord sign-in and account link logs its start and outcome at INFO ([social_sign_in_log.ts](../../backend/convex/lib/social_sign_in_log.ts)):
 
-- `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Isolated events need no action.
+```text
+[social-sign-in] started attempt=94545b3c browser=e7b913a7
+[social-sign-in] completed attempt=94545b3c browser=e7b913a7
+[social-sign-in] failed attempt=94545b3c browser=f0c03083 reason=state_mismatch
+```
+
+- `attempt` is a hash of the OAuth `state` and `browser` a hash of the user agent. Two people on the same browser version share a `browser` value. An ID that cannot be determined is left out.
+- `completed` means the browser redeemed its one-time token (`POST /api/auth/cross-domain/one-time-token/verify`), or that the callback saved a linked account. A sign-in callback that worked logs nothing itself, so `started` with no outcome means the person left at the provider, or their browser never redeemed the token.
+- `reason` is the `error` code from the redirect. `access_denied` normally means the person pressed Cancel. `http_500` means the callback crashed before it could redirect; look for an ERROR line with the same request ID. `unrecognized_error` replaces a provider value that does not look like a code, and `missing_one_time_token` means the callback redirected without a token or an error.
+- `could not record an outcome` (WARN) means only the logging failed. The sign-in was not affected.
+
+To judge a failure, search for its `attempt`. If the same `browser` has both `started` and `completed`, that person got in and something reopened the used callback URL. Otherwise treat it as a real failure.
+
+Other log lines on `GET /api/auth/callback/google` or `/api/auth/callback/discord`:
+
+- `Failed to parse state` with `State mismatch: verification not found`: the callback carried a `state` whose row was already gone. Either the same callback URL loaded twice (refresh, back button, a prefetch, or an in-app browser reopening the link), or the person took more than 10 minutes at the provider and the expired row was swept. Search the `[social-sign-in]` lines for the attempt to see whether the person got in.
 - `No session found`: logged by the `crossDomain` plugin after any `/callback` or `/magic-link/verify` request that does not create a new session. That covers every successful account link and every failed callback. Match it to other errors by request ID; on its own it is not actionable.
 
 Every failed social sign-in callback redirects to `/confirm/social-signin?error=<code>` (`onAPIError.errorURL` in `backend/convex/lib/better_auth.ts`). That page shows "Sign-in could not be completed. Please try again." with a link back to `/login`, and signing in again starts a fresh `state`. Account linking passes its own `errorCallbackURL` (`backend/convex/auth/_impl/public.ts`), so a link failure with a readable `state` returns to `/confirm/social-link` instead. A link callback whose `state` row is gone also lands on `/confirm/social-signin`: without the row, Better Auth cannot tell which flow the callback belonged to.
