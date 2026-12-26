@@ -51,16 +51,14 @@ describe('PaymentService', () => {
 
   describe('startPrimaryCheckoutSession', () => {
     it('opens an order and starts checkout', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'cs_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123',
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'cs_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startPrimaryCheckoutSession(
@@ -71,29 +69,31 @@ describe('PaymentService', () => {
         'light',
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.open,
-        expect.objectContaining({
-          eventId: 'event_1',
-          quantity: 2,
-          tier: 'regular',
-          totalAmount: 2000,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({orderId: 'order_123', checkoutTheme: 'light'}),
+        api.orders.core.beginCheckout,
+        {
+          checkoutTheme: 'light',
+          purchase: {
+            kind: 'primary',
+            eventId: 'event_1',
+            quantity: 2,
+            tier: 'regular',
+            totalAmount: 2000,
+          },
+        },
       );
-      expect(result).toMatchObject({
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session).toMatchObject({
         orderId: 'order_123',
         stripeCheckoutSessionId: 'cs_123',
         clientSecret: 'cs_secret_123',
       });
-      expect(result.expiresAt).toEqual(expect.any(Number));
+      expect(result.session.expiresAt).toEqual(expect.any(Number));
     });
 
     it('maps SOLD_OUT to a user-friendly message', async () => {
-      convexClientMock.mutation.mockRejectedValue(
+      convexClientMock.action.mockRejectedValue(
         new ConvexError({code: 'SOLD_OUT'}),
       );
 
@@ -111,16 +111,14 @@ describe('PaymentService', () => {
 
   describe('startGuestCheckoutSession', () => {
     it('opens a guest order and starts checkout with the session token', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_guest_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_guest_123',
-        stripeCheckoutSessionId: 'cs_guest_123',
-        clientSecret: 'cs_guest_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_guest_123',
+          stripeCheckoutSessionId: 'cs_guest_123',
+          clientSecret: 'cs_guest_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startGuestCheckoutSession(
@@ -133,41 +131,37 @@ describe('PaymentService', () => {
         true,
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.openForGuest,
-        expect.objectContaining({
-          sessionToken: 'guest_session_token',
-          eventId: 'event_1',
-          quantity: 1,
-          tier: 'supporter',
-          totalAmount: 5000,
-          termsAccepted: true,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({
-          orderId: 'order_guest_123',
+        api.orders.core.beginCheckout,
+        {
           checkoutTheme: 'dark',
-          sessionToken: 'guest_session_token',
-        }),
+          purchase: {
+            kind: 'guest',
+            sessionToken: 'guest_session_token',
+            eventId: 'event_1',
+            quantity: 1,
+            tier: 'supporter',
+            totalAmount: 5000,
+            termsAccepted: true,
+          },
+        },
       );
-      expect(result.clientSecret).toBe('cs_guest_secret_123');
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session.clientSecret).toBe('cs_guest_secret_123');
     });
   });
 
   describe('startResaleCheckoutSession', () => {
     it('opens a resale order and starts checkout', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'cs_resale_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_resale_123',
+          stripeCheckoutSessionId: 'cs_resale_123',
+          clientSecret: 'cs_resale_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startResaleCheckoutSession(
@@ -177,22 +171,21 @@ describe('PaymentService', () => {
         'light',
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.openResale,
-        expect.objectContaining({
-          eventId: 'event_1',
-          tier: 'regular',
-          totalAmount: 1200,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({
-          orderId: 'order_resale_123',
+        api.orders.core.beginCheckout,
+        {
           checkoutTheme: 'light',
-        }),
+          purchase: {
+            kind: 'resale',
+            eventId: 'event_1',
+            tier: 'regular',
+            totalAmount: 1200,
+          },
+        },
       );
-      expect(result.clientSecret).toBe('cs_resale_secret_123');
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session.clientSecret).toBe('cs_resale_secret_123');
     });
   });
 
@@ -759,7 +752,7 @@ describe('PaymentService', () => {
       // A known payment code resolves to its friendly copy (see the
       // RESERVATION_EXPIRED / PRICE_MISMATCH cases). The raw backend message is
       // surfaced only when the code is unmapped or absent.
-      convexClientMock.mutation.mockRejectedValue(
+      convexClientMock.action.mockRejectedValue(
         new ConvexError({
           code: 'SOME_UNMAPPED_CODE',
           message: 'Invalid or expired session',
