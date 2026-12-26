@@ -484,10 +484,21 @@ const schemaTables = {
     .index('by_event_status', ['eventId', 'status'])
     .index('by_event_and_tier', ['eventId', 'tier'])
     .index('by_user_event', ['userId', 'eventId'])
+    .index('by_user_event_status', ['userId', 'eventId', 'status'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
+    .index('by_guestSession_event_status', [
+      'guestSessionId',
+      'eventId',
+      'status',
+    ])
     .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
+    .index('by_guestEmail_event_status', [
+      'guestEmailLower',
+      'eventId',
+      'status',
+    ])
     // Used by getEventCheckInSummary, getRecentCheckIns, and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
     .index('by_event_status_checkedInAt', ['eventId', 'status', 'checkedInAt'])
@@ -741,11 +752,15 @@ const schemaTables = {
       'userId',
       'eventId',
       'stripeCheckoutSessionState',
+      'state',
+      'expiresAt',
     ])
     .index('by_owner_guest_event_sessionState', [
       'guestSessionId',
       'eventId',
       'stripeCheckoutSessionState',
+      'state',
+      'expiresAt',
     ])
     .index('by_sessionState_and_expiresAt', [
       'stripeCheckoutSessionState',
