@@ -5,8 +5,7 @@ import {
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
 import {ErrorMessages} from '../lib/errors';
-import {getCommunityMembers} from '../lib/authz';
-import {authz} from '../lib/authz';
+import {authz, listOrganizerMembers} from '../lib/authz';
 import {auditLog} from '../lib/audit_log';
 
 const activeTests: Array<ReturnType<typeof baseConvexTest>> = [];
@@ -293,10 +292,10 @@ describe('community_admins', () => {
         organizerId: orgId,
       });
 
-      const members = await t.run(async (ctx) =>
-        getCommunityMembers(ctx, orgId),
+      const memberIds = await t.run(async (ctx) =>
+        listOrganizerMembers(ctx, orgId),
       );
-      expect(members.map((m) => m._id)).toContain(regularUserId);
+      expect(memberIds).toContain(regularUserId);
     });
 
     it('grant grants role when member already exists (member-only → admin promotion)', async () => {
@@ -336,10 +335,10 @@ describe('community_admins', () => {
       expect(admins.map((admin) => admin.userId)).toContain(regularUserId);
 
       // Member edge preserved (already there).
-      const members = await t.run(async (ctx) =>
-        getCommunityMembers(ctx, orgId),
+      const memberIds = await t.run(async (ctx) =>
+        listOrganizerMembers(ctx, orgId),
       );
-      expect(members.map((m) => m._id)).toContain(regularUserId);
+      expect(memberIds).toContain(regularUserId);
     });
   });
 
