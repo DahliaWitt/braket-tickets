@@ -61,14 +61,14 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
         class="py-10 text-center font-mono text-sm text-muted-foreground"
         data-testid="no-organizers-empty"
       >
-        No organizers found. Create an organizer first.
+        No communities found. Create one first.
       </div>
     } @else {
       <!-- Outgoing Trust Section -->
       <div class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="mono-label text-xs text-muted-foreground">
-            Organizers You Trust
+            Communities You Trust
           </h2>
           <button
             type="button"
@@ -256,7 +256,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
       <!-- Incoming Trust Section (read-only) -->
       <div class="mt-12 space-y-6 border-t border-border pt-8">
         <h2 class="mono-label text-xs text-muted-foreground">
-          Organizers That Trust You
+          Communities That Trust You
         </h2>
 
         @if (incomingLoading()) {
@@ -269,7 +269,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
             class="py-6 text-center text-sm text-muted-foreground"
             data-testid="incoming-empty"
           >
-            No other organizers have created trust links to you yet.
+            No other community trusts yours yet.
           </div>
         } @else {
           <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -302,7 +302,7 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
           for="trust-link-org-select"
           class="mono-label block text-2xs text-muted-foreground"
         >
-          Select Organizer To Trust
+          Select Community To Trust
         </label>
         <select
           id="trust-link-org-select"
@@ -316,8 +316,8 @@ type OutgoingTrustLink = TrustLink & {direction: 'outgoing'};
           }
         </select>
         <p class="text-xs text-muted-foreground">
-          Their approved users will be able to purchase tickets for your events
-          without re-vetting.
+          Their members will be able to purchase tickets for your events without
+          re-vetting.
         </p>
       </div>
     </ng-template>
@@ -466,7 +466,7 @@ export class SharedVettingTableComponent {
   openCreateDialog(): void {
     const availableOrgs = this.availableOrganizers();
     if (availableOrgs.length === 0) {
-      toast.info('No organizers available to trust');
+      toast.info('No other communities available to trust');
       return;
     }
 
@@ -503,8 +503,7 @@ export class SharedVettingTableComponent {
       zTitle: 'Remove Trust Link',
       zDescription:
         `Are you sure you want to remove trust to ${link.trustedOrganizerName}? ` +
-        'Users approved by them will no longer be able to purchase tickets for your events without re-vetting. ' +
-        'This action cannot be undone.',
+        'Their members will no longer be able to purchase tickets for your events without re-vetting.',
       zOkText: 'Remove',
       zOkDestructive: true,
       zCancelText: 'Cancel',
