@@ -25,7 +25,6 @@ export const PROJECT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
-export const BACKEND_ROOT = path.join(PROJECT_ROOT, 'backend');
 export const CONVEX_CLI = path.join(
   PROJECT_ROOT,
   'node_modules',
@@ -115,86 +114,6 @@ export function treeKill(pid: number): Promise<void> {
       }
     });
   });
-}
-
-// ── convexRun ──────────────────────────────────────────────────────────────────
-
-/** Parse the JSON return value out of `convex run` stdout. */
-function parseConvexRunOutput(stdout: string): unknown {
-  const trimmed = stdout.trim();
-  if (!trimmed) return undefined;
-
-  // Try parsing the whole output first (works for single-line returns)
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // Fall through to multi-line extraction
-  }
-
-  // Find the last closing brace/bracket and extract the JSON block
-  const lastClose = Math.max(
-    trimmed.lastIndexOf('}'),
-    trimmed.lastIndexOf(']'),
-  );
-  if (lastClose === -1) {
-    // Try parsing as a primitive (string, number, boolean, null)
-    try {
-      const lastLine = trimmed.split('\n').pop();
-      return lastLine ? JSON.parse(lastLine.trim()) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  const closeChar = trimmed[lastClose] as '}' | ']';
-  const openChar = closeChar === '}' ? '{' : '[';
-
-  // Scan backwards to find the matching opener
-  let depth = 0;
-  for (let i = lastClose; i >= 0; i--) {
-    if (trimmed[i] === closeChar) depth++;
-    if (trimmed[i] === openChar) depth--;
-    if (depth === 0) {
-      try {
-        return JSON.parse(trimmed.slice(i, lastClose + 1));
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
-
-export interface ConvexRunOpts {
-  url?: string;
-  adminKey?: string;
-  cwd?: string;
-}
-
-export function convexRun(
-  fnName: string,
-  args?: Record<string, unknown>,
-  opts?: ConvexRunOpts,
-): unknown {
-  const cmd: string[] = ['run', fnName];
-  if (args !== undefined) {
-    cmd.push(JSON.stringify(args));
-  }
-  if (opts?.url) {
-    cmd.push('--url', opts.url);
-  }
-  if (opts?.adminKey) {
-    cmd.push('--admin-key', opts.adminKey);
-  }
-
-  const result = execFileSync(CONVEX_CLI, cmd, {
-    cwd: opts?.cwd ?? PROJECT_ROOT,
-    encoding: 'utf-8',
-    timeout: 30000,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-
-  return parseConvexRunOutput(result);
 }
 
 // ── ensureDopplerEnv ───────────────────────────────────────────────────────────
