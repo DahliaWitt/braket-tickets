@@ -70,6 +70,7 @@ interface QuestionsResourceResult {
   isApplicationUnavailable: boolean;
   unavailableMessage?: string;
   codeOfConduct?: string;
+  communityName?: string;
 }
 
 type VettingAnswerValue = string | string[];
@@ -255,6 +256,7 @@ export class VettingComponent {
             isApplicationUnavailable: true,
             unavailableMessage:
               "This community isn't accepting applications right now.",
+            communityName: community.name,
           };
         }
 
@@ -279,6 +281,7 @@ export class VettingComponent {
           organizerId: community._id,
           isApplicationUnavailable: false,
           codeOfConduct: community.codeOfConduct,
+          communityName: community.name,
         };
       } else {
         // No organizer specified - cannot show vetting form
@@ -320,6 +323,9 @@ export class VettingComponent {
     ),
   );
   readonly hasCodeOfConduct = computed(() => this.codeOfConduct() !== null);
+  readonly communityName = computed(
+    () => safeResourceValue(this.questionsResource)?.communityName,
+  );
   isLoading = this.questionsResource.isLoading;
   readonly isExistingApplicationGateLoading = computed(() => {
     if (!this.id()) {
