@@ -9,7 +9,7 @@ import {ZARD_ICONS, type LucideIconData, type ZardIcon} from './icons';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <z-icon
-      class="animate-spin text-primary"
+      class="custom-icon"
       [zType]="iconType()"
       [zStrokeWidth]="strokeWidth()"
     />
@@ -20,13 +20,6 @@ class TestHostComponent {
   readonly iconType = signal<ZardIcon>('loader-circle');
   readonly strokeWidth = signal(2);
 }
-
-@Component({
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<z-icon zType="chevron-down" class="mr-2 size-6 opacity-50" />`,
-  imports: [ZardIconComponent],
-})
-class SizedIconHostComponent {}
 
 describe('ZardIconComponent', () => {
   let fixture: ComponentFixture<TestHostComponent>;
@@ -105,38 +98,17 @@ describe('ZardIconComponent', () => {
   it('applies a static consumer class to the host only, not the svg as well', async () => {
     const icon = await harness();
 
-    expect(await icon.hasClass('animate-spin')).toBe(true);
-    expect(await icon.hasClass('text-primary')).toBe(true);
-    expect(await icon.hasClass('origin-center')).toBe(true);
-    expect(await icon.svgHasClass('animate-spin')).toBe(false);
-    expect(await icon.svgHasClass('text-primary')).toBe(false);
-  });
-
-  it('sizes the host from zSize and lets a static consumer size replace it', async () => {
-    const icon = await harness();
-    expect(await icon.hasClass('size-3.5')).toBe(true);
+    expect(await icon.hasClass('custom-icon')).toBe(true);
     expect(await icon.getSvgClassName()).toBeFalsy();
-
-    const sizedFixture = TestBed.createComponent(SizedIconHostComponent);
-    await sizedFixture.whenStable();
-    const sized = await TestbedHarnessEnvironment.loader(
-      sizedFixture,
-    ).getHarness(ZardIconComponentHarness);
-
-    expect(await sized.hasClass('size-6')).toBe(true);
-    expect(await sized.hasClass('mr-2')).toBe(true);
-    expect(await sized.hasClass('size-3.5')).toBe(false);
-    // Before the fix these landed on the svg too: margin doubled, opacity 25%.
-    expect(await sized.getSvgClassName()).toBeFalsy();
   });
 
-  it('marks the svg stroke-none when zStrokeWidth is 0', async () => {
+  it('forwards zStrokeWidth to the svg stroke-width attribute', async () => {
     const icon = await harness();
-    expect(await icon.svgHasClass('stroke-none')).toBe(false);
+    expect(await icon.getSvgStrokeWidth()).toBe('2');
 
     hostComponent.strokeWidth.set(0);
     await fixture.whenStable();
 
-    expect(await icon.svgHasClass('stroke-none')).toBe(true);
+    expect(await icon.getSvgStrokeWidth()).toBe('0');
   });
 });

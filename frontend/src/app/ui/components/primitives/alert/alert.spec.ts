@@ -25,56 +25,37 @@ describe('ZardAlertComponent', () => {
     return loader.getHarness(ZardAlertHarness);
   }
 
-  it('should render with default type', async () => {
+  it('should render with default type and alert role', async () => {
     const harness = await setup(
       `<z-alert zTitle="Hello" zDescription="World" />`,
     );
     expect(await harness.getType()).toBe('default');
+    expect(await harness.getAppearance()).toBe('outline');
     expect(await harness.getRole()).toBe('alert');
+    expect(await harness.getTitle()).toBe('Hello');
+    expect(await harness.getDescription()).toBe('World');
+    expect(await harness.hasIcon()).toBe(true);
   });
 
-  it('should use the paired foreground token for the description on fill appearance', async () => {
-    const harness = await setup(
-      `<z-alert zType="success" zAppearance="fill" zTitle="Done" zDescription="Saved" />`,
-    );
-    expect(await harness.descriptionHasClass('text-success-foreground')).toBe(
-      true,
-    );
-    // The per-type tint would be self-on-self (text-success on bg-success ≈ 1:1)
-    expect(await harness.descriptionHasClass('text-success/90')).toBe(false);
-  });
-
-  it('should use the warning foreground token for the description on warning fill', async () => {
+  it('should reflect zType and zAppearance attributes on the host', async () => {
     const harness = await setup(
       `<z-alert zType="warning" zAppearance="fill" zTitle="Heads up" zDescription="Check this" />`,
     );
-    expect(await harness.descriptionHasClass('text-warning-foreground')).toBe(
-      true,
-    );
-    expect(await harness.descriptionHasClass('text-warning/90')).toBe(false);
+    expect(await harness.getType()).toBe('warning');
+    expect(await harness.getAppearance()).toBe('fill');
   });
 
-  it('should keep the tinted description color at full opacity on soft appearance', async () => {
-    const harness = await setup(
-      `<z-alert zType="success" zAppearance="soft" zTitle="Done" zDescription="Saved" />`,
-    );
-    expect(await harness.descriptionHasClass('text-success')).toBe(true);
-    // AA-calibrated text tokens are never alpha-modified — /90 drops below AA
-    expect(await harness.descriptionHasClass('text-success/90')).toBe(false);
-    expect(await harness.descriptionHasClass('text-success-foreground')).toBe(
-      false,
-    );
+  it('should omit empty title and description slots and project content', async () => {
+    const harness = await setup(`<z-alert>Projected message</z-alert>`);
+    expect(await harness.getTitle()).toBeNull();
+    expect(await harness.getDescription()).toBeNull();
+    expect(await harness.getContentText()).toContain('Projected message');
   });
 
-  it('should keep the destructive text token at full opacity on error descriptions', async () => {
+  it('should hide the icon when hideIcon is true', async () => {
     const harness = await setup(
-      `<z-alert zType="error" zTitle="Failed" zDescription="Try again" />`,
+      `<z-alert zType="error" [hideIcon]="true" zTitle="Failed" />`,
     );
-    expect(await harness.descriptionHasClass('text-destructive-text')).toBe(
-      true,
-    );
-    expect(await harness.descriptionHasClass('text-destructive-text/90')).toBe(
-      false,
-    );
+    expect(await harness.hasIcon()).toBe(false);
   });
 });

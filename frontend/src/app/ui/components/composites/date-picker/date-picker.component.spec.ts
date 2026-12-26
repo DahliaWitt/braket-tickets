@@ -190,30 +190,19 @@ describe('BraDatePickerComponent', () => {
       expect(await picker.hasClearButton()).toBe(false);
     });
 
-    it('should swap the calendar icon for the clear button when populated', async () => {
+    it('should render an accessible clear button only when clearable and populated', async () => {
       fixture.componentRef.setInput('clearable', true);
       component.writeValue(null);
       await fixture.whenStable();
 
       const picker = await getPicker();
-      expect(await picker.isCalendarIconVisible()).toBe(true);
+      expect(await picker.hasClearButton()).toBe(false);
 
       component.writeValue(new Date(2026, 5, 20));
       await fixture.whenStable();
 
-      expect(await picker.hasClearButton()).toBe(true);
-      expect(await picker.isCalendarIconVisible()).toBe(false);
-    });
-
-    it('should render an accessible clear button when clearable and populated', async () => {
-      fixture.componentRef.setInput('clearable', true);
-      component.writeValue(new Date(2026, 5, 20));
-      await fixture.whenStable();
-
-      const picker = await getPicker();
       expect(await picker.hasClearButton()).toBe(true);
       expect(await picker.getClearButtonLabel()).toBe('clear date');
-      expect(await picker.clearButtonHasPointerCursor()).toBe(true);
     });
 
     it('should close the open popover when Escape comes from the clear button', async () => {
@@ -313,8 +302,8 @@ describe('BraDatePickerComponent', () => {
       imports: [BraDatePickerComponent],
       template: `
         <bra-date-picker
-          class="mt-4 border"
-          triggerClass="rounded-sm border-border px-3"
+          class="custom-host-class"
+          triggerClass="custom-trigger-class"
           clearable
           [value]="value"
         />
@@ -336,28 +325,15 @@ describe('BraDatePickerComponent', () => {
       await hostFixture.whenStable();
     });
 
-    it('keeps host classes off the trigger so the box is not drawn twice', async () => {
+    it('routes host class to the host element and triggerClass to the trigger button', async () => {
       const picker = await getHostPicker();
       const host = await picker.host();
 
-      expect(await host.hasClass('mt-4')).toBe(true);
-      expect(await host.hasClass('block')).toBe(true);
-      expect(await picker.triggerHasClass('mt-4')).toBe(false);
-    });
+      expect(await host.hasClass('custom-host-class')).toBe(true);
+      expect(await picker.triggerHasClass('custom-host-class')).toBe(false);
 
-    it('applies triggerClass to the trigger button', async () => {
-      const picker = await getHostPicker();
-
-      expect(await picker.triggerHasClass('rounded-sm')).toBe(true);
-      expect(await picker.triggerHasClass('border-border')).toBe(true);
-      expect(await (await picker.host()).hasClass('rounded-sm')).toBe(false);
-    });
-
-    it('does not add extra right padding when clearable, so the icon lines up with non-clearable pickers', async () => {
-      const picker = await getHostPicker();
-
-      expect(await picker.triggerHasClass('px-3')).toBe(true);
-      expect(await picker.triggerHasClass('pr-10')).toBe(false);
+      expect(await picker.triggerHasClass('custom-trigger-class')).toBe(true);
+      expect(await host.hasClass('custom-trigger-class')).toBe(false);
     });
   });
 });

@@ -258,10 +258,12 @@ export class EventTicketTierFormHarness extends ComponentHarness {
     return textOf(await this.takeFees());
   }
 
-  /** Whether the readout shows a validation problem in the error colour. */
+  /** Whether the readout renders a reported pricing validation error. */
   async isBuyersPayError(): Promise<boolean> {
-    const readout = await this.buyersPay();
-    return (await readout?.hasClass('text-destructive-text')) ?? false;
+    const errorEl = await this.locatorForOptional(
+      '[data-testid="ticket-tier-buyers-pay"] [data-testid="ticket-tier-error"]',
+    )();
+    return errorEl !== null;
   }
 
   async isSalesStopped(): Promise<boolean> {

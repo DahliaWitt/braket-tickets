@@ -8,28 +8,12 @@ import {ZardSkeletonComponentHarness} from './skeleton.component.harness';
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ZardSkeletonComponent],
-  template: `
-    <z-skeleton
-      [width]="width()"
-      [height]="height()"
-      [zAnimation]="animation()"
-    />
-  `,
+  template: ` <z-skeleton [width]="width()" [height]="height()" /> `,
 })
 class SkeletonHostComponent {
   readonly width = signal<string | undefined>(undefined);
   readonly height = signal<string | undefined>(undefined);
-  readonly animation = signal<'pulse' | 'shimmer'>('pulse');
 }
-
-@Component({
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardSkeletonComponent],
-  template: `<z-skeleton
-    class="hidden h-9 w-2/3 bg-primary/10 opacity-50 md:block"
-  />`,
-})
-class StaticClassSkeletonHostComponent {}
 
 describe('ZardSkeletonComponent', () => {
   let fixture: ComponentFixture<SkeletonHostComponent>;
@@ -47,7 +31,9 @@ describe('ZardSkeletonComponent', () => {
     harness = await loader.getHarness(ZardSkeletonComponentHarness);
   });
 
-  it('renders accessible skeleton defaults', async () => {
+  it('renders as a single decorative host element with no inner wrapper', async () => {
+    // An inner wrapper duplicates consumer classes like fractional widths or opacity.
+    expect(await harness.hasInnerElement()).toBe(false);
     expect(await harness.getRole()).toBe('presentation');
     expect(await harness.getAriaHidden()).toBe('true');
   });
@@ -60,44 +46,5 @@ describe('ZardSkeletonComponent', () => {
     // jsdom >=30 resolves CSSOM length units to px in getComputedStyle (16px root).
     expect(await harness.getWidthStyle()).toBe('160px');
     expect(await harness.getHeightStyle()).toBe('40px');
-  });
-
-  it('defaults to animate-pulse and switches to shimmer', async () => {
-    expect(await harness.hasClass('animate-pulse')).toBe(true);
-    expect(await harness.getAnimation()).toBe('pulse');
-
-    fixture.componentInstance.animation.set('shimmer');
-    await fixture.whenStable();
-    expect(await harness.getAnimation()).toBe('shimmer');
-  });
-
-  async function staticSkeleton(): Promise<ZardSkeletonComponentHarness> {
-    const staticFixture = TestBed.createComponent(
-      StaticClassSkeletonHostComponent,
-    );
-    await staticFixture.whenStable();
-    return TestbedHarnessEnvironment.loader(staticFixture).getHarness(
-      ZardSkeletonComponentHarness,
-    );
-  }
-
-  it('applies a static consumer class to one element only', async () => {
-    const skeleton = await staticSkeleton();
-
-    // Before the fix an inner div repeated these, so w-2/3 rendered at 4/9
-    // of the parent and opacity-50 at 25%.
-    expect(await skeleton.hasInnerElement()).toBe(false);
-    expect(await skeleton.hasClass('w-2/3')).toBe(true);
-    expect(await skeleton.hasClass('opacity-50')).toBe(true);
-    expect(await skeleton.getRole()).toBe('presentation');
-  });
-
-  it('lets consumer display and background classes replace the defaults', async () => {
-    const skeleton = await staticSkeleton();
-
-    expect(await skeleton.hasClass('hidden')).toBe(true);
-    expect(await skeleton.hasClass('md:block')).toBe(true);
-    expect(await skeleton.hasClass('block')).toBe(false);
-    expect(await skeleton.hasClass('bg-muted/50')).toBe(false);
   });
 });

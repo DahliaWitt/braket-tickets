@@ -19,16 +19,12 @@ export class CheckInComponentHarness extends ComponentHarness {
   );
   // Camera buttons use z-button custom element; not needed for spec (camera functionality tested separately)
   protected getActionButtons = this.locatorForAll('z-button');
-  protected getVideoElement = this.locatorForOptional('video');
   // Manual check-in feedback message (rendered inside the [data-testid="manual-check-in-feedback"] alert)
   protected getCameraError = this.locatorForOptional(
     '[data-testid="manual-check-in-feedback"] p',
   );
   protected getLastResult = this.locatorForOptional('[role="alert"]');
   protected getListItems = this.locatorForAll('[data-testid="buyer-entry"]');
-  protected getCardContents = this.locatorForAll('[data-slot="card-content"]');
-  protected getAttendeeListScrollContainer =
-    this.locatorFor('.overflow-y-auto');
   protected getTicketTierBadges = this.locatorForAll(
     '[data-testid="ticket-tier"]',
   );
@@ -188,20 +184,6 @@ export class CheckInComponentHarness extends ComponentHarness {
     return items.length;
   }
 
-  async getManualListCardContentClasses(): Promise<string> {
-    const cardContents = await this.getCardContents();
-    const manualListContent = cardContents[1];
-    if (!manualListContent) {
-      throw new Error('Manual attendee list card content not found');
-    }
-    return (await manualListContent.getAttribute('class')) ?? '';
-  }
-
-  async getAttendeeListScrollContainerClasses(): Promise<string> {
-    const container = await this.getAttendeeListScrollContainer();
-    return (await container.getAttribute('class')) ?? '';
-  }
-
   async clickCheckInOnItem(index: number): Promise<void> {
     const buttons = await this.getCheckInButtons();
     if (buttons[index]) {
@@ -299,13 +281,6 @@ export class CheckInComponentHarness extends ComponentHarness {
   async getLastResultText(): Promise<string | null> {
     const result = await this.getLastResult();
     return result ? result.text() : null;
-  }
-
-  async isVideoElementVisible(): Promise<boolean> {
-    const video = await this.getVideoElement();
-    if (!video) return false;
-    const classes = await video.getAttribute('class');
-    return classes ? !classes.includes('hidden') : false;
   }
 
   async getSoundToggleText(): Promise<string | null> {

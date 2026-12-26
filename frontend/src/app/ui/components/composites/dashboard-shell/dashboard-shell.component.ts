@@ -47,8 +47,8 @@ export interface DashboardTab {
               <h1
                 class="min-w-0 truncate font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl"
               >
-                <span data-testid="title-prefix">{{ titlePrefix() }}</span
-                >{{ ' '
+                <span data-testid="title-prefix">{{ titlePrefix() }}</span>{{
+                  ' '
                 }}<span data-testid="title-accent">{{ titleAccent() }}</span>
               </h1>
             </div>
@@ -93,7 +93,7 @@ export interface DashboardTab {
           <!-- Desktop Nav Rail -->
           <nav
             class="sticky top-10 hidden max-h-[calc(100dvh-5rem)] w-48 shrink-0 overflow-y-auto lg:block"
-            [class.lg:hidden]="tabs().length < 2"
+            [hidden]="tabs().length < 2"
             aria-label="Dashboard sections"
             data-testid="desktop-section-nav"
           >

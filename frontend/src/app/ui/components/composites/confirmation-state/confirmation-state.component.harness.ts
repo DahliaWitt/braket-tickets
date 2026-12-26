@@ -1,14 +1,18 @@
-import { ComponentHarness } from '@angular/cdk/testing';
+import {ComponentHarness} from '@angular/cdk/testing';
 
 export class ConfirmationStateHarness extends ComponentHarness {
   static hostSelector = 'app-confirmation-state';
 
   private readonly iconCircle = this.locatorFor('.rounded-full');
+  private readonly busyRegion = this.locatorForOptional('[aria-busy="true"]');
+  private readonly icon = this.locatorForOptional(
+    '[data-testid="confirmation-icon"]',
+  );
+  private readonly spinner = this.locatorForOptional(
+    '[data-testid="confirmation-spinner"]',
+  );
   private readonly heading = this.locatorFor('h2');
   private readonly description = this.locatorForOptional('p');
-  private readonly projected = this.locatorForOptional(
-    '.space-y-4 > :last-child:not(h2):not(p):not(.rounded-full)',
-  );
 
   async getHeadingText(): Promise<string> {
     return (await this.heading()).text();
@@ -17,11 +21,6 @@ export class ConfirmationStateHarness extends ComponentHarness {
   async getDescriptionText(): Promise<string | null> {
     const desc = await this.description();
     return desc ? desc.text() : null;
-  }
-
-  async getIconCircleClasses(): Promise<string> {
-    const circle = await this.iconCircle();
-    return (await circle.getAttribute('class')) ?? '';
   }
 
   async getIconCircleId(): Promise<string | null> {
@@ -33,15 +32,16 @@ export class ConfirmationStateHarness extends ComponentHarness {
     return desc ? desc.getAttribute('id') : null;
   }
 
-  async getDescriptionClasses(): Promise<string | null> {
-    const desc = await this.description();
-    return desc ? desc.getAttribute('class') : null;
+  async hasIcon(): Promise<boolean> {
+    return (await this.icon()) !== null;
   }
 
   async hasSpinner(): Promise<boolean> {
-    const circle = await this.iconCircle();
-    const classes = (await circle.getAttribute('class')) ?? '';
-    return classes.includes('animate-pulse');
+    return (await this.spinner()) !== null;
+  }
+
+  async isBusy(): Promise<boolean> {
+    return (await this.busyRegion()) !== null;
   }
 
   async getActionBtn() {

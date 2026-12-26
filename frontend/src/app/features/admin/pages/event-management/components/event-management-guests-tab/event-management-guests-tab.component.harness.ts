@@ -93,11 +93,6 @@ export class EventManagementGuestsTabHarness extends ComponentHarness {
     return button.isDisabled();
   }
 
-  async isSendAllButtonMuted(): Promise<boolean> {
-    const button = await this.getSendAllButton();
-    return button.hasClass('text-muted-foreground');
-  }
-
   async getSendButtonTexts(): Promise<string[]> {
     const buttons = await this.getSendButtonHarnesses();
     return Promise.all(buttons.map((button) => button.getText()));

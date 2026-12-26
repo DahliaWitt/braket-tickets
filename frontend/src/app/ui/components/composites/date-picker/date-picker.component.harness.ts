@@ -6,9 +6,6 @@ export class BraDatePickerComponentHarness extends ComponentHarness {
   private getTriggerButton = this.locatorFor(
     'button[type="button"]:not([data-testid="date-picker-clear"])',
   );
-  private getCalendarIconIfPresent = this.locatorForOptional(
-    'button[type="button"]:not([data-testid="date-picker-clear"]) z-icon',
-  );
   private getClearButtonIfPresent = this.locatorForOptional(
     '[data-testid="date-picker-clear"]',
   );
@@ -19,12 +16,6 @@ export class BraDatePickerComponentHarness extends ComponentHarness {
     const span = await btn.text();
     // Strip leading/trailing whitespace and the calendar icon text
     return span.trim();
-  }
-
-  /** Returns true if the trigger's trailing calendar icon is visible. */
-  async isCalendarIconVisible(): Promise<boolean> {
-    const icon = await this.getCalendarIconIfPresent();
-    return icon !== null && !(await icon.hasClass('invisible'));
   }
 
   /** Returns true if the trigger button carries the given CSS class. */
@@ -99,12 +90,6 @@ export class BraDatePickerComponentHarness extends ComponentHarness {
   async getClearButtonLabel(): Promise<string | null> {
     const btn = await this.getClearButtonIfPresent();
     return btn ? btn.getAttribute('aria-label') : null;
-  }
-
-  /** Whether the clear affordance opts into a pointer cursor. */
-  async clearButtonHasPointerCursor(): Promise<boolean> {
-    const btn = await this.getClearButtonIfPresent();
-    return btn ? btn.hasClass('cursor-pointer') : false;
   }
 
   /** Sends Escape from the clear affordance while leaving its value intact. */

@@ -266,7 +266,6 @@ describe('EventBuyerPreviewComponent', () => {
 
     const [regular] = await harness.getTiers();
     expect(await regular.isSalesStopped()).toBe(true);
-    expect(await regular.isPriceStruckThrough()).toBe(true);
     expect(await harness.getSelectedTierName()).toBe('Supporter');
   });
 

@@ -15,11 +15,11 @@ export class ZardIconComponentHarness extends ComponentHarness {
     return (await this.host()).hasClass(className);
   }
 
-  async svgHasClass(className: string): Promise<boolean> {
-    return (await this.svg()).hasClass(className);
-  }
-
   async getSvgClassName(): Promise<string | null> {
     return (await this.svg()).getAttribute('class');
+  }
+
+  async getSvgStrokeWidth(): Promise<string | null> {
+    return (await this.svg()).getAttribute('stroke-width');
   }
 }

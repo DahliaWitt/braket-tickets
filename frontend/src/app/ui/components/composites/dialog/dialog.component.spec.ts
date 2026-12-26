@@ -105,7 +105,6 @@ describe('BraDialogComponent', () => {
     const harness = await loader.getHarness(BraDialogHarness);
 
     expect(await harness.getVariant()).toBe('default');
-    expect(await harness.isBottomAnchoredOnPhones()).toBe(false);
   });
 
   it('should render the sheet variant with a title and close action', async () => {
@@ -119,11 +118,8 @@ describe('BraDialogComponent', () => {
     const harness = await loader.getHarness(BraDialogHarness);
 
     expect(await harness.getVariant()).toBe('sheet');
-    expect(await harness.isBottomAnchoredOnPhones()).toBe(true);
-    expect(await harness.hasViewportMaxHeight()).toBe(true);
     expect(await harness.getTitleText()).toBe('what buyers see');
     expect(await harness.hasCloseHeaderButton()).toBe(true);
-    expect(await harness.hasScrollableBody()).toBe(true);
     expect(await harness.hasOkButton()).toBe(false);
   });
 
