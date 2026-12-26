@@ -256,7 +256,7 @@ That means root admins, event admins, and eligible scanners can check in attende
 
 `backend/convex/events/analytics_export.ts` is stricter than live roster viewing:
 
-- roster CSV export requires event-admin access
+- roster CSV export requires a community admin or root admin
 - scanners are rejected
 - exports are rate-limited and audited
 
