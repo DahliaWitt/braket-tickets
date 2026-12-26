@@ -18,6 +18,7 @@ import {
   withTicketTierCountDelta,
   requireEventWithInventory,
 } from './inventory';
+import {assertLateOrderTicketLimit} from './open';
 import {patchOrderState} from './release';
 import {findEventTicketTier} from '../events/ticket_tiers';
 
@@ -134,6 +135,7 @@ export async function completePrimaryOrderState(
     });
   } else if (order.releaseReason === 'expired') {
     assertEventStillFulfillable(event);
+    await assertLateOrderTicketLimit(ctx.db, order, event, now);
     // An expired hold no longer protects its tier from removal. If the
     // organizer removed it since, refund instead of issuing tickets for a
     // tier the event does not have.
@@ -289,6 +291,10 @@ export async function completeResaleOrderState(
   // primary inventory freeing up (an expired or cancelled primary hold) must
   // not block delivery of the resale ticket they already reserved.
   assertEventStillFulfillable(event);
+
+  if (order.releaseReason === 'expired') {
+    await assertLateOrderTicketLimit(ctx.db, order, event, now);
+  }
 
   const listing = await ctx.db.get('resale_listings', order.resaleListingId);
   if (!listing) {

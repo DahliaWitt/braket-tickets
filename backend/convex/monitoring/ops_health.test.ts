@@ -239,14 +239,28 @@ describe('checkOpsInvariant', () => {
     const t = convexTest();
     const first = await seedOpenOrder(t, 'ops-buyer-1');
     const second = await seedOpenOrder(t, 'ops-buyer-2');
+    const flagged = await seedOpenOrder(t, 'ops-buyer-3');
     const stale = Date.now() - OPEN_ORDER_STUCK_GRACE_MS - MINUTE_MS;
     await setOrderExpiresAt(t, first, stale);
     await setOrderExpiresAt(t, second, stale);
+    await setOrderExpiresAt(t, flagged, stale);
+    await t.run(async (ctx) => {
+      await ctx.db.patch('ticket_orders', flagged, {
+        stripeCheckoutSessionId: 'cs_ops_needs_review',
+        stripeCheckoutSessionState: 'needs_review',
+      });
+    });
 
     expect(await runSweep(t)).toEqual([
       '[ERROR][ops-health] invariant breach: order_stuck_open',
+      '[ERROR][ops-health] invariant breach: checkout_needs_review',
     ]);
     expect(opsHealthLogs(errorSpy)).toEqual({
+      '[ERROR][ops-health] invariant breach: checkout_needs_review': {
+        count: 1,
+        capped: false,
+        runbook: 'docs/runbooks/payments.md#review-an-unconfirmed-checkout',
+      },
       '[ERROR][ops-health] invariant breach: order_stuck_open': {
         count: 2,
         capped: false,

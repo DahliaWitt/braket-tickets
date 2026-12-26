@@ -4,10 +4,12 @@ import {internal} from '../../_generated/api';
 import {getAuthUser, getAuthUserId} from '../../lib/auth_identity';
 import {resolveCallerIdentity} from '../../lib/caller_identity';
 import {requireGuestCheckoutAccess} from '../../lib/access';
+import {stripePool} from '../../lib/resilience';
 import {rateLimiter} from '../../lib/rate_limits';
 import {
   isActiveTicketStatus,
   isRefundedTicketStatus,
+  isUnresolvedCheckoutSessionOrder,
   isUsedTicketStatus,
   isValidTicketStatus,
   type OrderFinancialEventKind,
@@ -843,6 +845,61 @@ export async function bindCheckoutSessionHandler(
   };
 }
 
+export async function flagCheckoutForReviewHandler(
+  ctx: MutationCtx,
+  args: {orderId: Id<'ticket_orders'>; stripeCheckoutSessionId: string},
+) {
+  const order = await ctx.db.get('ticket_orders', args.orderId);
+  if (
+    order?.stripeCheckoutSessionId === args.stripeCheckoutSessionId &&
+    order.state !== 'completed' &&
+    order.stripeCheckoutSessionState !== 'closed' &&
+    order.stripeCheckoutSessionState !== 'settled'
+  ) {
+    await ctx.db.patch('ticket_orders', order._id, {
+      stripeCheckoutSessionState: 'needs_review',
+    });
+  }
+  return null;
+}
+
+const CHECKOUT_RECONCILE_COOLDOWN_MS = 2 * 60_000;
+const CHECKOUT_RECONCILE_SWEEP_BATCH_SIZE = 50;
+const CHECKOUT_RECONCILE_SWEEP_SCAN_LIMIT = 200;
+
+export async function sweepCheckoutSessionsHandler(ctx: MutationCtx) {
+  const now = Date.now();
+  const overdue = await ctx.db
+    .query('ticket_orders')
+    .withIndex('by_sessionState_and_expiresAt', (q) =>
+      q.eq('stripeCheckoutSessionState', 'active').lte('expiresAt', now),
+    )
+    .take(CHECKOUT_RECONCILE_SWEEP_SCAN_LIMIT);
+  const ready = overdue
+    .filter(
+      (order) =>
+        (order.lastCheckoutReconcileAttemptAt ?? 0) <=
+        now - CHECKOUT_RECONCILE_COOLDOWN_MS,
+    )
+    .slice(0, CHECKOUT_RECONCILE_SWEEP_BATCH_SIZE);
+  if (ready.length) {
+    await Promise.all(
+      ready.map((order) =>
+        ctx.db.patch('ticket_orders', order._id, {
+          lastCheckoutReconcileAttemptAt: now,
+        }),
+      ),
+    );
+    await stripePool.enqueueActionBatch(
+      ctx,
+      internal.stripe.actions.reconcileCheckoutSession,
+      ready.map((order) => ({orderId: order._id})),
+      {retry: false},
+    );
+  }
+  return null;
+}
+
 export async function expireHandler(ctx: MutationCtx, args: ExpireArgs) {
   const order = await ctx.db.get('ticket_orders', args.orderId);
   if (!order) return null;
@@ -876,6 +933,22 @@ export async function expireHandler(ctx: MutationCtx, args: ExpireArgs) {
       internal.orders.core.expire,
       {orderId: args.orderId},
     );
+    return null;
+  }
+
+  if (
+    !args.force &&
+    !matchedBoundSession &&
+    order.stripeCheckoutSessionId &&
+    order.stripeCheckoutSessionState !== 'closed' &&
+    isUnresolvedCheckoutSessionOrder(order, now)
+  ) {
+    // Bring pre-deploy holds into the sweep even if this job crashes after commit.
+    if (!order.stripeCheckoutSessionState) {
+      await ctx.db.patch('ticket_orders', order._id, {
+        stripeCheckoutSessionState: 'active',
+      });
+    }
     return null;
   }
 

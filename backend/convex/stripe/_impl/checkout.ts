@@ -337,3 +337,26 @@ export async function retrieveCheckoutSessionWithBalance(args: {
     requestOptions,
   );
 }
+
+// The buyer can finish paying between retrieve and expire. Only a fresh
+// read can distinguish that race from an unsuccessful expiry request.
+export async function closeCheckoutSession(args: {
+  checkoutSessionId: string;
+  connectedAccountId: string | undefined;
+}): Promise<Stripe.Checkout.Session> {
+  const session = await retrieveCheckoutSessionWithBalance(args);
+  if (session.status !== 'open' || session.payment_status === 'paid')
+    return session;
+  try {
+    return await getStripeClient().checkout.sessions.expire(
+      args.checkoutSessionId,
+      {},
+      args.connectedAccountId ? {stripeAccount: args.connectedAccountId} : {},
+    );
+  } catch (error: unknown) {
+    const current = await retrieveCheckoutSessionWithBalance(args);
+    if (current.status === 'expired' || current.payment_status === 'paid')
+      return current;
+    throw error;
+  }
+}
