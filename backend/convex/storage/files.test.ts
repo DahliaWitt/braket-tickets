@@ -668,6 +668,20 @@ describe('files', () => {
       expect(url).not.toBeNull();
     });
 
+    it('keeps an aged image that a sent email links to', async () => {
+      const {t} = await createAuthenticatedUser();
+      const [emailedImage, orphan] = await storeBlobs(t, 2);
+      await t.run((ctx) => publishEmailImages(ctx, [emailedImage]));
+
+      await t.mutation(internal.storage.files._cleanupOrphanedUploads, {
+        nowMs: agedNowMs(),
+      });
+
+      const remaining = await remainingStorageIds(t);
+      expect(remaining.has(emailedImage)).toBe(true);
+      expect(remaining.has(orphan)).toBe(false);
+    });
+
     // Regression: with 500+ confirmed files at the head of the creation-time
     // ordering, the previous from-the-head scan budget (500) was exhausted by
     // confirmed files every run and never reached newer orphans — cleanup

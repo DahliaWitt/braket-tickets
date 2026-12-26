@@ -2,6 +2,7 @@ import {v, type Infer} from 'convex/values';
 import type {Id} from '../_generated/dataModel';
 import type {MutationCtx} from '../_generated/server';
 import {authz} from '../lib/authz';
+import {recordImageUpload} from '../lib/images';
 import {ADMIN_AUDIT_ACTIONS} from '../lib/admin_audit_actions';
 import {seedDemoDataValidator, testingMutation} from './wrappers';
 import {
@@ -50,11 +51,11 @@ export const seedDemoDataArgsValidator = {
   // LINT.IfChange
   posterIds: v.optional(
     v.object({
-      concreteWax: v.string(),
-      lowFrequency: v.string(),
-      nightMarket: v.string(),
-      springFundraiser: v.string(),
-      rooftopListening: v.string(),
+      concreteWax: v.id('_storage'),
+      lowFrequency: v.id('_storage'),
+      nightMarket: v.id('_storage'),
+      springFundraiser: v.id('_storage'),
+      rooftopListening: v.id('_storage'),
     }),
   ),
   // LINT.ThenChange("../../scripts/seed.ts")
@@ -82,11 +83,11 @@ interface SeedDemoDataArgs {
   tobiasId: Id<'users'>;
   cherylId: Id<'users'>;
   posterIds?: {
-    concreteWax: string;
-    lowFrequency: string;
-    nightMarket: string;
-    springFundraiser: string;
-    rooftopListening: string;
+    concreteWax: Id<'_storage'>;
+    lowFrequency: Id<'_storage'>;
+    nightMarket: Id<'_storage'>;
+    springFundraiser: Id<'_storage'>;
+    rooftopListening: Id<'_storage'>;
   };
   logoIds?: {
     lot45: Id<'_storage'>;
@@ -121,6 +122,15 @@ export async function insertSeedDemoData(
 
   // ── 1. Role assignments ──
   await authz.assignRole(ctx, cooperId, 'root_admin');
+
+  // Without an uploader, the hourly cleanup would delete these images.
+  const images = [
+    ...Object.values(posterIds ?? {}),
+    ...Object.values(logoIds ?? {}),
+  ];
+  for (const storageId of images) {
+    await recordImageUpload(ctx, storageId, cooperId);
+  }
 
   // ── 2. Communities ──
   const lot45Id = await insertSeedOrganizer(ctx, {

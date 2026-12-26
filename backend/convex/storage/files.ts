@@ -9,7 +9,11 @@ import {internal} from '../_generated/api';
 import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {getAppErrorMessage, throwUnauthenticated} from '../lib/errors';
 import {rateLimiter} from '../lib/rate_limits';
-import {findPublishedEmailImage, recordImageUpload} from '../lib/images';
+import {
+  findPublishedEmailImage,
+  isImageInUse,
+  recordImageUpload,
+} from '../lib/images';
 import {
   IMAGE_TOO_LARGE_MESSAGE,
   isImageMimeType,
@@ -485,12 +489,7 @@ export const _cleanupOrphanedUploads = internalMutation({
         break;
       }
 
-      const confirmed = await ctx.db
-        .query('confirmedUploads')
-        .withIndex('by_storageId', (q) => q.eq('storageId', file._id))
-        .first();
-
-      if (!confirmed) {
+      if (!(await isImageInUse(ctx, file._id))) {
         await ctx.storage.delete(file._id);
       }
 

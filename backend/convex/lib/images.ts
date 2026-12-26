@@ -26,6 +26,16 @@ export async function recordImageUpload(
   });
 }
 
+async function findImageUpload(
+  ctx: Pick<QueryCtx, 'db'>,
+  storageId: Id<'_storage'>,
+): Promise<Doc<'confirmedUploads'> | null> {
+  return await ctx.db
+    .query('confirmedUploads')
+    .withIndex('by_storageId', (q) => q.eq('storageId', storageId))
+    .first();
+}
+
 /** `image` can be any client-supplied string; malformed ids return false. */
 export async function isImageUploadedBy(
   ctx: Pick<QueryCtx, 'db'>,
@@ -119,6 +129,17 @@ export async function findPublishedEmailImage(
     .first();
 }
 
+/** Whether a stored file has an owner or appears in a sent email. */
+export async function isImageInUse(
+  ctx: Pick<QueryCtx, 'db'>,
+  storageId: Id<'_storage'>,
+): Promise<boolean> {
+  const upload = await findImageUpload(ctx, storageId);
+  return (
+    upload !== null || (await findPublishedEmailImage(ctx, storageId)) !== null
+  );
+}
+
 /**
  * Marks images as used in a sent email. Call it in the same mutation that sends
  * the email, after checking the sender uploaded each image.
@@ -153,10 +174,7 @@ export async function releaseImage(
   if (storageId === null) return;
   if ((await findPublishedEmailImage(ctx, storageId)) !== null) return;
 
-  const upload = await ctx.db
-    .query('confirmedUploads')
-    .withIndex('by_storageId', (q) => q.eq('storageId', storageId))
-    .first();
+  const upload = await findImageUpload(ctx, storageId);
   if (upload !== null) {
     await ctx.db.delete('confirmedUploads', upload._id);
   }

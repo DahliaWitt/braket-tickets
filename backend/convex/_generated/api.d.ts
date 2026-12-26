@@ -2644,11 +2644,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           seedToken: string;
           stripeAccountLot45?: string;
@@ -3048,11 +3048,11 @@ export declare const api: {
           };
           nomiId: Id<"users">;
           posterIds?: {
-            concreteWax: string;
-            lowFrequency: string;
-            nightMarket: string;
-            rooftopListening: string;
-            springFundraiser: string;
+            concreteWax: Id<"_storage">;
+            lowFrequency: Id<"_storage">;
+            nightMarket: Id<"_storage">;
+            rooftopListening: Id<"_storage">;
+            springFundraiser: Id<"_storage">;
           };
           stripeAccountLot45?: string;
           stripeAccountLot45Status?: {
