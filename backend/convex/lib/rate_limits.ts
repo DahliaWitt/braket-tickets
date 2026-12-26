@@ -171,9 +171,6 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Admin invite creation: 5 per root admin per hour.
   createAdminInvite: {kind: 'fixed window', rate: 5, period: HOUR},
 
-  // Admin invite to existing community: 5 per admin per hour.
-  inviteAdminToExisting: {kind: 'fixed window', rate: 5, period: HOUR},
-
   // Admin invite redemption: 10 per user per hour.
   // Prevents brute-force token guessing.
   redeemAdminInvite: {kind: 'fixed window', rate: 10, period: HOUR},

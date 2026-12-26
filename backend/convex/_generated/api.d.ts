@@ -530,12 +530,6 @@ export declare const api: {
         >;
       };
       invites: {
-        inviteToExisting: FunctionReference<
-          "mutation",
-          "public",
-          { email: string; organizerId: Id<"organizers"> },
-          { inviteId: Id<"admin_invites">; inviteUrl: string }
-        >;
         redeem: FunctionReference<
           "mutation",
           "public",
