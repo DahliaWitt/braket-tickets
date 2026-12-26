@@ -47,7 +47,7 @@ Minimal pattern:
 ```ts
 import {query} from './_generated/server';
 import {v} from 'convex/values';
-import {getAuthUserId} from './lib/auth_helpers';
+import {getAuthUserId} from './lib/auth_identity';
 import {requireManageCommunity} from './lib/access';
 import {throwUnauthenticated} from './lib/errors';
 
