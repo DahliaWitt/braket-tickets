@@ -392,6 +392,28 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       this.activeParamQuerySlug.set(communityParam);
     });
 
+    // After a rename, the old slug in ?community= no longer finds the community.
+    let previousDoc: ReturnType<typeof this.communityDoc> = null;
+    effect(() => {
+      const doc = this.communityDoc();
+      if (!doc) return;
+      const oldSlug = previousDoc?._id === doc._id ? previousDoc.slug : null;
+      previousDoc = doc;
+      if (
+        oldSlug &&
+        oldSlug !== doc.slug &&
+        oldSlug === untracked(this.pinnedCommunity)
+      ) {
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: {community: doc.slug},
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+          scroll: 'manual',
+        });
+      }
+    });
+
     // Notify the user when live revocation drops the active community while no
     // explicit ?community= param is pinned, so fallback to another community is
     // visible rather than silent.

@@ -2225,6 +2225,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     let failAccess = false;
     let hasAccess = true;
     let heldContext: (() => void)[] | null = null;
+    let emitCommunity: (data: unknown) => void = () => void 0;
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     const getAdminBySlugOrId = vi.fn().mockResolvedValue(null);
     const sessionUserId = signal<string | null>('user-1');
@@ -2295,6 +2296,7 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
             return track('profile.getAdmin');
           }
           if (functionReferenceMatches(query, api.communities.public.get)) {
+            emitCommunity = onData;
             emitAsync(() =>
               onData({_id: communityId, name: 'Test Community', slug: 'test'}),
             );
@@ -2397,6 +2399,8 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       setCommunity: (id: Id<'organizers'>) => {
         communityId = id;
       },
+      rename: (slug: string) =>
+        emitCommunity({_id: communityId, name: 'Test Community', slug}),
     };
   }
 
@@ -2467,6 +2471,38 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
     expect(await fresh.isLogoVisible()).toBe(true);
     expect(await fresh.getVettingQuestionCount()).toBe(0);
     expect(fixture.componentInstance.isDirty()).toBe(false);
+  });
+
+  it('keeps a draft through a reconnection after the community slug changes', async () => {
+    const {
+      fixture,
+      convexAuthReady,
+      pin,
+      getAdminBySlugOrId,
+      settings,
+      rename,
+    } = await setupAuthGate('settings');
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(
+      (_commands, extras) => {
+        pin(String(extras?.queryParams?.['community']));
+        return Promise.resolve(true);
+      },
+    );
+    pin('test');
+    await fixture.whenStable();
+    getAdminBySlugOrId.mockImplementation((slug: string) =>
+      Promise.resolve(slug === 'new-name' ? {_id: FAKE_ORG_ID} : null),
+    );
+    rename('new-name');
+    await fixture.whenStable();
+    await (await settings()).setProfileName('Private draft');
+
+    convexAuthReady.set(false);
+    await fixture.whenStable();
+    convexAuthReady.set(true);
+    await fixture.whenStable();
+
+    expect(await (await settings()).getProfileName()).toBe('Private draft');
   });
 
   it('resolves only the latest pinned slug after auth returns', async () => {
