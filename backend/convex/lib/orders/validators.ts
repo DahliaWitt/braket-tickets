@@ -183,3 +183,22 @@ export const orderDisputeStatusValidator = v.union(
   disputeStatusValidator,
   v.null(),
 );
+
+export const latestPaidOrderValidator = v.object({
+  orderId: v.id('ticket_orders'),
+  quantity: v.number(),
+  completedAt: v.number(),
+});
+
+export const beginCheckoutResultValidator = v.union(
+  v.object({
+    kind: v.literal('checkout'),
+    session: checkoutSessionResultValidator,
+  }),
+  v.object({kind: v.literal('already_paid'), order: latestPaidOrderValidator}),
+  v.object({
+    kind: v.union(v.literal('pending_confirmation'), v.literal('unconfirmed')),
+    orderId: v.id('ticket_orders'),
+    stripeCheckoutSessionId: v.string(),
+  }),
+);

@@ -14,6 +14,7 @@ import {
   ticketTierIdValidator,
 } from '../lib/validators/ticketing';
 import {
+  beginCheckoutResultValidator,
   beginCheckoutSessionCreationResultValidator,
   checkoutSessionBindResultValidator,
   checkoutThemeModeValidator,
@@ -24,6 +25,7 @@ import {
   ticketOrderDocValidator,
 } from '../lib/orders/validators';
 import {
+  beginCheckoutHandler,
   openHandler,
   openForGuestHandler,
   openResaleHandler,
@@ -60,39 +62,46 @@ const checkoutFailureStageValidator = v.union(
   v.literal('payment_intent'),
 );
 
-export const open = mutation({
+const resaleArgs = {
+  eventId: v.id('events'),
+  tier: ticketTierIdValidator,
+  totalAmount: v.number(),
+  acknowledgedPaidOrderId: v.optional(v.id('ticket_orders')),
+};
+const primaryArgs = {...resaleArgs, quantity: v.number()};
+const guestArgs = {
+  ...primaryArgs,
+  sessionToken: v.string(),
+  termsAccepted: v.boolean(),
+};
+
+export const beginCheckout = action({
   args: {
-    eventId: v.id('events'),
-    quantity: v.number(),
-    tier: ticketTierIdValidator,
-    totalAmount: v.number(),
-    acknowledgedPaidOrderId: v.optional(v.id('ticket_orders')),
+    purchase: v.union(
+      v.object({kind: v.literal('primary'), ...primaryArgs}),
+      v.object({kind: v.literal('guest'), ...guestArgs}),
+      v.object({kind: v.literal('resale'), ...resaleArgs}),
+    ),
+    checkoutTheme: checkoutThemeModeValidator,
   },
+  returns: beginCheckoutResultValidator,
+  handler: beginCheckoutHandler,
+});
+
+export const open = mutation({
+  args: primaryArgs,
   returns: openOrderResultValidator,
   handler: openHandler,
 });
 
 export const openForGuest = mutation({
-  args: {
-    sessionToken: v.string(),
-    eventId: v.id('events'),
-    quantity: v.number(),
-    tier: ticketTierIdValidator,
-    totalAmount: v.number(),
-    termsAccepted: v.boolean(),
-    acknowledgedPaidOrderId: v.optional(v.id('ticket_orders')),
-  },
+  args: guestArgs,
   returns: openOrderResultValidator,
   handler: openForGuestHandler,
 });
 
 export const openResale = mutation({
-  args: {
-    eventId: v.id('events'),
-    tier: ticketTierIdValidator,
-    totalAmount: v.number(),
-    acknowledgedPaidOrderId: v.optional(v.id('ticket_orders')),
-  },
+  args: resaleArgs,
   returns: openOrderResultValidator,
   handler: openResaleHandler,
 });

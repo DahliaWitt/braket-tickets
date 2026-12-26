@@ -9,7 +9,7 @@ import {
   isUnresolvedCheckoutSessionOrder,
   isValidTicketStatus,
 } from '../../lib/validators/ticketing';
-import {throwOrderError} from './access';
+import {throwAppError} from '../errors';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -65,33 +65,41 @@ export async function patchOrderState(
   });
 }
 
-export async function listOrdersForOwnerAndEvent(
+export function requireCheckoutReconciliation(
+  order: Doc<'ticket_orders'>,
+): never {
+  throwAppError(
+    'CHECKOUT_RECONCILIATION_REQUIRED',
+    'Check your earlier payment before starting a new checkout.',
+    {
+      orderId: order._id,
+      stripeCheckoutSessionId: order.stripeCheckoutSessionId,
+    },
+  );
+}
+
+export function ordersForOwnerAndEvent(
   db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
   state: Doc<'ticket_orders'>['state'],
-  order: 'asc' | 'desc' = 'asc',
-): Promise<Array<Doc<'ticket_orders'>>> {
+) {
   if (owner.type === 'user') {
-    return await db
+    return db
       .query('ticket_orders')
       .withIndex('by_owner_user_event_state', (q) =>
         q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', state),
-      )
-      .order(order)
-      .take(20);
+      );
   }
 
-  return await db
+  return db
     .query('ticket_orders')
     .withIndex('by_owner_guest_event_state', (q) =>
       q
         .eq('guestSessionId', owner.guestSessionId)
         .eq('eventId', eventId)
         .eq('state', state),
-    )
-    .order(order)
-    .take(20);
+    );
 }
 
 export async function listOpenOrdersForOwnerAndEvent(
@@ -99,7 +107,7 @@ export async function listOpenOrdersForOwnerAndEvent(
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<Array<Doc<'ticket_orders'>>> {
-  return await listOrdersForOwnerAndEvent(db, owner, eventId, 'open', 'asc');
+  return await ordersForOwnerAndEvent(db, owner, eventId, 'open').take(20);
 }
 
 export async function releaseOpenOrder(
@@ -111,6 +119,13 @@ export async function releaseOpenOrder(
   if (order.state !== 'open') {
     return;
   }
+
+  if (
+    reason === 'superseded' &&
+    order.stripeCheckoutSessionId &&
+    order.stripeCheckoutSessionState !== 'closed'
+  )
+    requireCheckoutReconciliation(order);
 
   if (order.kind === 'primary') {
     const {inventory} = await requireEventWithInventory({db}, order.eventId);
@@ -178,10 +193,7 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
         order.stripeCheckoutSessionId &&
         order.stripeCheckoutSessionState !== 'closed'
       ) {
-        throwOrderError(
-          'ORDER_PAYMENT_CONFIRMING',
-          'We are checking your earlier checkout. Check your tickets before paying again.',
-        );
+        requireCheckoutReconciliation(order);
       }
       await releaseOpenOrder(ctx.db, order, 'expired', now);
     } else {
