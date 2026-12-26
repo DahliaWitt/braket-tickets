@@ -3,11 +3,6 @@ import {
   ChangeDetectionStrategy,
   computed,
   input,
-  signal,
-  ElementRef,
-  inject,
-  afterNextRender,
-  type OnDestroy,
 } from '@angular/core';
 import {NgOptimizedImage} from '@angular/common';
 import {RouterLink} from '@angular/router';
@@ -51,7 +46,6 @@ export interface EventCardData {
   template: `
     <z-card
       data-testid="event-card"
-      [zVariant]="cardVariant()"
       [class]="cardClasses()"
       role="article"
       [attr.aria-label]="'Event: ' + event().title"
@@ -179,7 +173,7 @@ export interface EventCardData {
     </z-card>
   `,
 })
-export class EventCardComponent implements OnDestroy {
+export class EventCardComponent {
   readonly event = input.required<EventCardData>();
   readonly priority = input(false);
   readonly showBuyButton = input(true);
@@ -200,41 +194,13 @@ export class EventCardComponent implements OnDestroy {
     () => `Get tickets for ${this.event().title}`,
   );
 
-  // Track the rendered width of the host element to derive the card variant.
-  private readonly containerWidth = signal(0);
-  private readonly isWide = computed(() => this.containerWidth() >= 600);
-
-  /** Variant passed to z-card — switches flex direction at 600 px. */
-  readonly cardVariant = computed(() =>
-    this.isWide() ? 'horizontal' : 'default',
-  );
-
-  /** Extra classes passed to z-card's host: hover effects, full height, and gap suppression. */
+  /** Extra classes passed to z-card's host: side-by-side layout from 600 px, hover effects, full height, and gap suppression. */
   readonly cardClasses = computed(() =>
     [
       'h-full gap-0 pt-0',
+      '@[600px]:flex-row @[600px]:pb-0',
       'transition-[transform,border-color] duration-300',
       'motion-safe:hover:scale-[1.01] hover:border-foreground/50',
     ].join(' '),
   );
-
-  private readonly host = inject(ElementRef<HTMLElement>);
-  private resizeObserver: ResizeObserver | null = null;
-
-  constructor() {
-    afterNextRender(() => {
-      this.resizeObserver = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        if (entry) {
-          this.containerWidth.set(entry.contentRect.width);
-        }
-      });
-      this.resizeObserver.observe(this.host.nativeElement as Element);
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-  }
 }
