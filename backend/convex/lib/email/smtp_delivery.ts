@@ -48,8 +48,7 @@ async function sendViaPreviewSmtp(args: SmtpEmailPayload): Promise<void> {
   const SMTP_PORT = process.env['SMTP_PORT'] || '587';
   const SMTP_USER = process.env['SMTP_USER'];
   const SMTP_PASS = process.env['SMTP_PASS'];
-  const SMTP_FROM =
-    process.env['EMAIL_FROM'] || process.env['SMTP_FROM'] || SMTP_USER;
+  const from = process.env['EMAIL_FROM'] || SMTP_USER;
 
   if (!SMTP_USER || !SMTP_PASS) {
     throw new Error(
@@ -71,7 +70,7 @@ async function sendViaPreviewSmtp(args: SmtpEmailPayload): Promise<void> {
     await withRetry(
       () =>
         transporter.sendMail({
-          from: `Braket Tickets <${SMTP_FROM}>`,
+          from: `Braket Tickets <${from}>`,
           replyTo: resolveReplyTo(args.replyTo),
           to: args.to,
           subject: args.subject,

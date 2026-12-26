@@ -5,10 +5,10 @@ import {api} from '@convex/_generated/api';
 import {LoginComponentHarness} from '../../src/app/features/auth/pages/login/login.component.harness';
 import {ConfirmPasswordResetComponentHarness} from '../../src/app/features/auth/pages/confirm/confirm-password-reset.component.harness';
 
-test.describe('Password Reset Flow via Ethereal', () => {
+test.describe('Password Reset Flow', () => {
   test.slow();
 
-  test('should complete a full password reset flow via Ethereal', async ({
+  test('should complete a full password reset flow', async ({
     page,
     convexHelper,
   }) => {
@@ -42,7 +42,7 @@ test.describe('Password Reset Flow via Ethereal', () => {
       })
       .toMatch(/check.*email|reset.*sent|success/i);
 
-    // 3. Navigate to Reset Email in Ethereal
+    // 3. Navigate to captured reset email
     await emailHarness.navigateToLatestEmail(
       testEmail,
       /password reset link/i,

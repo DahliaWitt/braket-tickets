@@ -51,11 +51,9 @@ type Env = {
   readonly RESEND_TEST_MODE: string | undefined;
   readonly RESEND_WEBHOOK_SECRET: string | undefined;
   readonly SITE_URL: string;
-  readonly SMTP_FROM: string | undefined;
   readonly SMTP_HOST: string | undefined;
   readonly SMTP_PASS: string | undefined;
   readonly SMTP_PORT: string | undefined;
-  readonly SMTP_REPLY_TO: string | undefined;
   readonly SMTP_USER: string | undefined;
   readonly STRIPE_SECRET_KEY: string | undefined;
   readonly STRIPE_WEBHOOK_SECRET: string | undefined;

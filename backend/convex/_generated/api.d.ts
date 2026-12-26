@@ -3085,12 +3085,6 @@ export declare const api: {
         },
         null
       >;
-      seedLegacyEmailDelivery: FunctionReference<
-        "mutation",
-        "public",
-        { emailId: string; recipient: string },
-        Id<"emailDeliveries">
-      >;
     };
     events: {
       getEvent: FunctionReference<
@@ -4595,7 +4589,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -4634,7 +4627,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -5381,20 +5373,6 @@ export declare const internal: {
       any
     >;
     runTokenDigestBackfills: FunctionReference<
-      "mutation",
-      "internal",
-      {
-        batchSize?: number;
-        cursor?: string | null;
-        dryRun?: boolean;
-        fn?: string;
-        next?: Array<string>;
-        oneBatchOnly?: boolean;
-        reset?: boolean;
-      },
-      any
-    >;
-    stripLegacyEmailDeliveryFlags: FunctionReference<
       "mutation",
       "internal",
       {

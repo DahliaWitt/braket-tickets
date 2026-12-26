@@ -13,11 +13,8 @@ const ENV_KEYS = [
   'CONVEX_CLOUD_URL',
   'EMAIL_FROM',
   'EMAIL_REPLY_TO',
-  'SMTP_HOST',
-  'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
-  'SMTP_FROM',
 ] as const;
 
 describe('Resend email delivery wrapper', () => {
@@ -409,7 +406,6 @@ describe('Resend email delivery wrapper', () => {
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
     process.env.RESEND_API_KEY = 're_test_key';
     delete process.env.EMAIL_FROM;
-    delete process.env.SMTP_FROM;
     try {
       const t = convexTest();
 

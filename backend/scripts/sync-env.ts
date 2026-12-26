@@ -72,11 +72,9 @@ const COMMON_SYNC_KEYS = [
 const DEV_ONLY_SYNC_KEYS = [
   'ALLOW_LOCALHOST_CORS',
   'IS_TEST',
-  'SMTP_FROM',
   'SMTP_HOST',
   'SMTP_PASS',
   'SMTP_PORT',
-  'SMTP_REPLY_TO',
   'SMTP_USER',
 ] as const;
 
