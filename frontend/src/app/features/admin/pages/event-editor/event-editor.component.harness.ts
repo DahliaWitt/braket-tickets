@@ -30,6 +30,15 @@ const SECTIONS: readonly EventEditorSection[] = [
   'description',
 ];
 
+/** Fields that can block a save: their section and the control that takes focus. */
+const BLOCKING_FIELDS = {
+  title: ['details', '#title'],
+  date: ['details', '[data-testid="start-date-picker"] button'],
+  time: ['details', '#time'],
+  totalTickets: ['tickets', '#totalTickets'],
+  maxTicketsPerUser: ['tickets', '#maxTicketsPerUser'],
+} as const;
+
 /**
  * Page harness. Fields live in collapsible sections whose bodies leave the DOM
  * while closed, so every field method opens the field's section first.
@@ -509,6 +518,19 @@ export class EventEditorHarness extends ComponentHarness {
     await this.openSection('details');
     const input = await this.getEndTimeInput();
     return (await input.getAttribute('aria-invalid')) === 'true';
+  }
+
+  /** The error a field marked invalid points a screen reader to, or null. */
+  async getInvalidFieldDescription(
+    name: keyof typeof BLOCKING_FIELDS,
+  ): Promise<string | null> {
+    const [section, selector] = BLOCKING_FIELDS[name];
+    await this.openSection(section);
+    const field = await this.locatorFor(selector)();
+    if ((await field.getAttribute('aria-invalid')) !== 'true') return null;
+    const id = await field.getAttribute('aria-describedby');
+    const error = id ? await this.locatorForOptional(`[id="${id}"]`)() : null;
+    return error ? (await error.text()).trim() : null;
   }
 
   async getEndTimeValue(): Promise<string> {

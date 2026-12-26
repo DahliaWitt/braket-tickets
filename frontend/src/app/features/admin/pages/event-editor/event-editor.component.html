@@ -149,6 +149,10 @@
                     type="text"
                     id="title"
                     [formField]="eventForm.title"
+                    [attr.aria-invalid]="titleErrorShown() ? 'true' : null"
+                    [attr.aria-describedby]="
+                      titleErrorShown() ? 'title-error' : null
+                    "
                     placeholder="event name"
                     [class]="
                       inputClasses +
@@ -158,6 +162,7 @@
                   <div class="flex items-center justify-between">
                     @if (hasError(eventForm.title, 'maxLength')) {
                       <p
+                        id="title-error"
                         data-testid="title-too-long-error"
                         class="text-xs text-destructive-text uppercase"
                       >
@@ -167,13 +172,17 @@
                       hasError(eventForm.title, 'required') && titleErrorShown()
                     ) {
                       <p
+                        id="title-error"
                         data-testid="title-blank-error"
                         class="text-xs text-destructive-text uppercase"
                       >
                         Title is required
                       </p>
                     } @else if (isFieldInvalid(eventForm.title)) {
-                      <p class="text-xs text-destructive-text uppercase">
+                      <p
+                        id="title-error"
+                        class="text-xs text-destructive-text uppercase"
+                      >
                         Title is required
                       </p>
                     } @else {
@@ -222,9 +231,11 @@
                         (dateErrorShown() ? ' ' + errorClasses : '')
                       "
                       [ariaInvalid]="dateErrorShown()"
+                      [ariaDescribedBy]="dateErrorShown() ? 'date-error' : null"
                     />
                     @if (hasError(eventForm.date, 'pastDate')) {
                       <p
+                        id="date-error"
                         data-testid="date-error"
                         class="text-xs text-destructive-text uppercase"
                       >
@@ -232,6 +243,7 @@
                       </p>
                     } @else if (isFieldInvalid(eventForm.date)) {
                       <p
+                        id="date-error"
                         data-testid="date-error"
                         class="text-xs text-destructive-text uppercase"
                       >
@@ -252,6 +264,10 @@
                       id="time"
                       [formField]="eventForm.time"
                       (input)="onStartTimeInput(startTimeInput.value)"
+                      [attr.aria-invalid]="timeErrorShown() ? 'true' : null"
+                      [attr.aria-describedby]="
+                        timeErrorShown() ? 'time-error' : null
+                      "
                       [class]="
                         inputClasses +
                         (timeErrorShown() ? ' ' + errorClasses : '')
@@ -259,6 +275,7 @@
                     />
                     @if (hasError(eventForm.time, 'invalidEventTime')) {
                       <p
+                        id="time-error"
                         data-testid="time-error"
                         class="text-xs text-destructive-text uppercase"
                       >
@@ -266,6 +283,7 @@
                       </p>
                     } @else if (isFieldInvalid(eventForm.time)) {
                       <p
+                        id="time-error"
                         data-testid="time-error"
                         class="text-xs text-destructive-text uppercase"
                       >
@@ -420,9 +438,13 @@
                     [attr.aria-invalid]="
                       totalTicketsErrorShown() ? 'true' : null
                     "
+                    [attr.aria-describedby]="
+                      totalTicketsErrorShown() ? 'totalTickets-error' : null
+                    "
                   />
                   @if (totalTicketsErrorShown()) {
                     <p
+                      id="totalTickets-error"
                       data-testid="totalTickets-error"
                       class="text-xs text-destructive-text uppercase"
                     >
@@ -452,9 +474,14 @@
                       inputClasses +
                       (maxTicketsErrorShown() ? ' ' + errorClasses : '')
                     "
+                    [attr.aria-invalid]="maxTicketsErrorShown() ? 'true' : null"
+                    [attr.aria-describedby]="
+                      maxTicketsErrorShown() ? 'maxTicketsPerUser-error' : null
+                    "
                   />
                   @if (maxTicketsErrorShown()) {
                     <p
+                      id="maxTicketsPerUser-error"
                       data-testid="maxTicketsPerUser-error"
                       class="text-xs text-destructive-text uppercase"
                     >
