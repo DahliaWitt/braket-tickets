@@ -164,10 +164,16 @@ export const validateUpload = mutation({
 });
 
 /**
- * Internal mutation: delete a file from Convex storage.
+ * Internal mutation: delete an uploaded file that failed validation, unless it
+ * is already in use.
  *
- * Called by confirmUpload when magic byte validation fails.
- * Prevents malicious files from persisting in storage.
+ * Called by confirmUpload when the size or magic byte check fails. A file is in
+ * use once it has a `confirmedUploads` row or is published in a sent email.
+ * The two are checked separately because sent emails must keep their images even
+ * without a confirmation row.
+ *
+ * The checks and the delete share this transaction, so a confirm or publish
+ * cannot land between them. If a check throws, nothing is deleted.
  */
 export const _deleteStoredFile = internalMutation({
   args: {
@@ -175,6 +181,19 @@ export const _deleteStoredFile = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const confirmed = await ctx.db
+      .query('confirmedUploads')
+      .withIndex('by_storageId', (q) => q.eq('storageId', args.storageId))
+      .first();
+    if (confirmed !== null) {
+      return null;
+    }
+
+    const published = await findPublishedEmailImage(ctx, args.storageId);
+    if (published !== null) {
+      return null;
+    }
+
     await ctx.storage.delete(args.storageId);
     return null;
   },
@@ -188,7 +207,8 @@ export const _deleteStoredFile = internalMutation({
  *
  * Security model:
  * - Client reports MIME type; we verify the file header independently.
- * - Mismatched or unknown files are deleted from storage immediately.
+ * - New uploads that fail validation are deleted from storage immediately.
+ *   Files already in use are kept (see _deleteStoredFile).
  * - Rate-limited to the same bucket as generateUploadUrl (10/min per user).
  *
  * Call this immediately after a successful file upload with the storageId
@@ -247,7 +267,7 @@ export const confirmUpload = action({
           storageId: args.storageId,
         });
       } catch {
-        // File may have already been deleted
+        // Already deleted, or the in-use check failed and the file was kept
       }
       return {
         valid: false,
@@ -264,13 +284,14 @@ export const confirmUpload = action({
     // Validate magic bytes
     const validation = checkMagicBytes(bytes, args.mimeType);
     if (!validation.valid) {
-      // Best-effort deletion — ignore errors if the file was already removed
+      // Best-effort: removes new uploads only, never a file already in use
       try {
         await ctx.runMutation(internal.storage.files._deleteStoredFile, {
           storageId: args.storageId,
         });
       } catch {
-        // File may have already been deleted; the validation result stands
+        // Already deleted, or the in-use check failed and the file was kept.
+        // The validation result stands either way.
       }
       return {valid: false, error: validation.error};
     }
