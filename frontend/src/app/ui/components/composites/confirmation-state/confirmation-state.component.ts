@@ -28,12 +28,20 @@ type ConfirmationVariant = keyof typeof VARIANT_STYLES;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ZardIconComponent],
   template: `
-    <div class="space-y-4">
+    <div class="space-y-4" [attr.aria-busy]="loading() ? 'true' : null">
       <div [attr.id]="iconId() || null" [class]="iconContainerClass()">
         @if (loading()) {
-          <z-icon zType="loader-circle" [class]="loadingIconClass()" />
+          <z-icon
+            data-testid="confirmation-spinner"
+            zType="loader-circle"
+            [class]="loadingIconClass()"
+          />
         } @else {
-          <z-icon [zType]="icon()" [class]="iconClass()" />
+          <z-icon
+            data-testid="confirmation-icon"
+            [zType]="icon()"
+            [class]="iconClass()"
+          />
         }
       </div>
       <h2

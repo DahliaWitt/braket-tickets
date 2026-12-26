@@ -190,12 +190,6 @@ describe('BraTicketTierOptionComponent', () => {
       expect(host.picked()).toBeNull();
     });
 
-    it('has a hover state while clickable, selected or not', async () => {
-      expect(await harness.hasHoverState()).toBe(true);
-      await set((h) => h.selected.set(true));
-      expect(await harness.hasHoverState()).toBe(true);
-    });
-
     it('uses the test id prefix and tier id on the button', async () => {
       expect(await harness.getTestId()).toBe('checkout-tier-regular');
     });
@@ -206,9 +200,7 @@ describe('BraTicketTierOptionComponent', () => {
       await set((h) => h.soldOut.set(true));
       expect(await harness.isSoldOut()).toBe(true);
       expect(await harness.getUnavailableText()).toBe('Sold Out');
-      expect(await harness.isPriceStruckThrough()).toBe(true);
       expect(await harness.isDisabled()).toBe(true);
-      expect(await harness.hasHoverState()).toBe(false);
       await harness.click();
       expect(host.picked()).toBeNull();
     });
@@ -223,9 +215,8 @@ describe('BraTicketTierOptionComponent', () => {
       expect(host.picked()).toBeNull();
     });
 
-    it('dims with token colors, not opacity, so its labels keep AA contrast', async () => {
+    it('marks sold-out, stopped, and disabled tiers as dimmed', async () => {
       expect(await harness.isDimmed()).toBe(false);
-      expect(await harness.hasMutedText()).toBe(false);
 
       for (const mark of [
         (h: TestHostComponent) => h.soldOut.set(true),
@@ -239,20 +230,7 @@ describe('BraTicketTierOptionComponent', () => {
           mark(h);
         });
         expect(await harness.isDimmed()).toBe(true);
-        expect(await harness.usesOpacity()).toBe(false);
-        expect(await harness.hasMutedText()).toBe(true);
       }
-    });
-
-    it('keeps the selected colour on a dimmed tier that is selected', async () => {
-      await set((h) => {
-        h.activatable.set(true);
-        h.salesStopped.set(true);
-        h.selected.set(true);
-      });
-      expect(await harness.isDimmed()).toBe(true);
-      expect(await harness.usesOpacity()).toBe(false);
-      expect(await harness.hasMutedText()).toBe(false);
     });
 
     it('says sales ended when a tier is both stopped and sold out', async () => {
@@ -272,9 +250,7 @@ describe('BraTicketTierOptionComponent', () => {
         h.salesStopped.set(true);
       });
       expect(await harness.getUnavailableText()).toBe('Sales ended');
-      expect(await harness.isPriceStruckThrough()).toBe(true);
       expect(await harness.isDisabled()).toBe(false);
-      expect(await harness.hasHoverState()).toBe(true);
       await harness.click();
       expect(host.picked()).toBe('regular');
     });

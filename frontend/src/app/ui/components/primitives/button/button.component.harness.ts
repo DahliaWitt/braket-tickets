@@ -88,9 +88,4 @@ export class ZardButtonComponentHarness extends ComponentHarness {
     const host = await this.host();
     await host.dispatchEvent('keydown', {key});
   }
-
-  async hasClass(className: string): Promise<boolean> {
-    const host = await this.host();
-    return host.hasClass(className);
-  }
 }
