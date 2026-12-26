@@ -313,9 +313,11 @@ localStorage.setItem('debug', 'verbose');
 | Cleanup stale email dedup keys                | Every 6 hours    | `emailDedup` table, keys older than 24h                                                                                                              |
 | Send daily vetting digests                    | Hourly           | New vetting submissions for community admins                                                                                                         |
 | Cleanup old email delivery failures           | Daily            | `emailDeliveryFailures` rows older than 30 days                                                                                                      |
+| Cleanup old email delivery metadata           | Daily            | `emailDeliveries` rows older than 30 days                                                                                                            |
 | Retry pending refund confirmations            | Every 15 minutes | `refundConfirmationRetries` rows parked after a refund email enqueue failed; see payments.md                                                         |
 | Cleanup exhausted refund confirmation retries | Daily            | `refundConfirmationRetries` rows that exhausted retries more than 30 days ago                                                                        |
 | Cleanup Resend component email records        | Daily            | Resend component delivery metadata after provider status retention windows                                                                           |
+| Cleanup orphaned storage uploads              | Hourly           | Stored files older than 1 hour with no `confirmedUploads` row: deletes them as abandoned uploads                                                     |
 | Ops health sweep (one cron per invariant)     | Every 15 minutes | Rows left by silent payment and email failures. A breach logs an ERROR line that Axiom alerts on; see observability.md                               |
 
 Expired ticket orders are released by the order expiry path, not by a cron. If that path is broken, investigate `orders/core:expire` and the Stripe checkout expiry handler. If inventory appears held with no open primary orders, use the held-count reconciliation steps in `docs/runbooks/payments.md`.

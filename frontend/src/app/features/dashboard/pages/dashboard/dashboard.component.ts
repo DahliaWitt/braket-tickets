@@ -113,11 +113,11 @@ export class DashboardComponent {
     for (const app of this.myApplications()) {
       if (!app.organizerId) continue; // skip platform-level apps
       if (approvalsByOrg.has(app.organizerId)) continue; // already covered by approval
+      if (seenApplicationOrgIds.has(app.organizerId)) continue; // deduplicate: keep latest per organizer
+      seenApplicationOrgIds.add(app.organizerId);
       if (app.status === 'approved') continue; // covered by getUserApprovals
       if (app.status === 'revoked') continue; // don't show revoked
-      if (seenApplicationOrgIds.has(app.organizerId)) continue; // deduplicate: keep latest per organizer
 
-      seenApplicationOrgIds.add(app.organizerId);
       entries.push({
         organizerId: app.organizerId,
         organizerName: app.organizerName,

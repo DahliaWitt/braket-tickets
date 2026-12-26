@@ -326,7 +326,8 @@
     <div
       class="flex overflow-x-auto border-b border-border whitespace-nowrap"
       ngTabList
-      [(selectedTab)]="activeTab"
+      [selectedTab]="activeTab()"
+      (selectedTabChange)="selectTab($event)"
       aria-label="Event management sections"
     >
       <button

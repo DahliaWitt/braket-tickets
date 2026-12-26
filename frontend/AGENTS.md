@@ -21,7 +21,7 @@ Before proposing or changing frontend auth, token handling, or Convex query and 
 
 - **`z-` prefix**: Reserved for components derived from ZardUI (`ng add`). These are copy-paste
   owned code (ShadCN-style) — modify freely, but the prefix signals ZardUI lineage.
-  Examples: `z-card`, `z-button`, `z-input`, `z-alert`, `z-switch`, `z-tabs`
+  Examples: `z-card`, `z-button`, `z-input`, `z-alert`, `z-switch`
 - **`bra-` prefix**: For Braket-native shared library components built from scratch, not derived
   from ZardUI. Lives in `ui/components/`. Examples: `bra-status-badge`, `bra-page-header`
 - **No prefix**: Feature-level and page-level components do NOT get a prefix. Components under

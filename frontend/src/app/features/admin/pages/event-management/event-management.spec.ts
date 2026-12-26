@@ -3,7 +3,14 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {parallel} from '@angular/cdk/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {By} from '@angular/platform-browser';
-import {ActivatedRoute, convertToParamMap} from '@angular/router';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+  provideRouter,
+  Router,
+  withComponentInputBinding,
+} from '@angular/router';
+import {RouterTestingHarness} from '@angular/router/testing';
 import type {RichTextEditorComponent} from '@/features/admin/components/rich-text-editor/rich-text-editor.component';
 import {ConvexError} from 'convex/values';
 import {of} from 'rxjs';
@@ -532,6 +539,10 @@ describe('EventManagement', () => {
         {provide: BraAlertDialogService, useValue: alertDialogServiceMock},
         {provide: ResaleService, useValue: resaleServiceMock},
         {provide: CONVEX, useValue: convexMock},
+        provideRouter(
+          [{path: 'events/:id/manage', component: EventManagement}],
+          withComponentInputBinding(),
+        ),
         {
           provide: ActivatedRoute,
           useValue: {
@@ -806,6 +817,25 @@ describe('EventManagement', () => {
     expect(await harness.getAnalyticsTabHarness()).not.toBeNull();
     await harness.clickTab('analytics');
     expect((await harness.getTabState('analytics')).hidden).toBe(false);
+  });
+
+  it('keeps the open section in the URL', async () => {
+    const page = await RouterTestingHarness.create(
+      '/events/event1/manage?community=lot-45&tab=guests',
+    );
+    const routed = await TestbedHarnessEnvironment.loader(
+      page.fixture,
+    ).getHarness(EventManagementHarness);
+    expect((await routed.getTabState('guests')).selected).toBe('true');
+
+    await routed.clickTab('buyers');
+    await page.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe(
+      '/events/event1/manage?community=lot-45&tab=buyers',
+    );
+
+    await page.navigateByUrl('/events/event1/manage?tab=unknown');
+    expect((await routed.getTabState('analytics')).selected).toBe('true');
   });
 
   it('should show count badges on buyers and guests tabs', async () => {

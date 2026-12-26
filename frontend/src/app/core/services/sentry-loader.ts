@@ -7,9 +7,9 @@ import {
 import {Router} from '@angular/router';
 import {logger} from '@/utils/logger';
 import type {AppEnvironment} from '../../../environments/environment.model';
-import type * as SentryAngular from '@sentry/angular';
 import {CONVEX_CUSTOM_DOMAINS} from '@shared/convex-custom-domains';
 import {INJECTED_SCRIPT_ERRORS} from './sentry-ignore-errors';
+import type * as SentrySdk from './sentry-sdk';
 
 const CONVEX_API_HOST_PATTERNS = Object.values(CONVEX_CUSTOM_DOMAINS).map(
   ({apiHostname}) =>
@@ -27,7 +27,7 @@ export type SentryRuntimeConfig = Pick<
   | 'sentryReplayOnErrorSampleRate'
 >;
 
-type SentryModule = typeof SentryAngular;
+type SentryModule = typeof SentrySdk;
 
 let sentryLoadPromise: Promise<SentryModule> | null = null;
 let sentryInitPromise: Promise<SentryModule> | null = null;
@@ -49,12 +49,12 @@ export function isSentryEnabled(config: SentryRuntimeConfig): boolean {
 }
 
 /**
- * Lazily loads the `@sentry/angular` module and caches the import for reuse.
+ * Lazily loads the Sentry SDK and caches the import for reuse.
  *
- * @returns The imported `@sentry/angular` module
+ * @returns The parts of `@sentry/angular` that `sentry-sdk.ts` exports
  */
 function loadSentry(): Promise<SentryModule> {
-  sentryLoadPromise ??= import('@sentry/angular');
+  sentryLoadPromise ??= import('./sentry-sdk');
   return sentryLoadPromise;
 }
 
