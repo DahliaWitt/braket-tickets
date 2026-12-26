@@ -254,7 +254,7 @@ All email templates use the Braket voice from the Voice & Copy section of `PRODU
 
 ### Test Email Capture
 
-When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP:
+When `IS_TEST=true` environment variable is set, the email system captures rows without contacting Resend or SMTP. Staging and production ignore the variable and send real provider requests:
 
 1. **Row Capture**: `backend/convex/lib/email_delivery_wrapper.ts` and `backend/convex/email/resend_actions.ts` write the rendered message to `testEmails`
 2. **EmailHarness**: `frontend/e2e/helpers/email-harness.ts` polls `testEmails` and renders the captured HTML in the page
@@ -333,7 +333,7 @@ Or use local/staging Ethereal preview delivery by setting
 
 ### From Name/Address
 
-- All production emails should be sent from `EMAIL_FROM`; `SMTP_FROM` remains a fallback while older environment sets are migrated.
+- All production emails should be sent from `EMAIL_FROM`.
 - Recommendation: Use a dedicated sender like `noreply@braket.tickets` or `tickets@braket.gay`
 
 ### Subject Lines
@@ -413,7 +413,6 @@ SMTP_HOST=smtp.ethereal.email
 SMTP_PORT=587
 SMTP_USER=ethereal_user@example.com
 SMTP_PASS=ethereal_password
-SMTP_FROM=ethereal_user@example.com
 ```
 
 ---

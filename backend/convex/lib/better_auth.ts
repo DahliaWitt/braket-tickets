@@ -30,7 +30,6 @@ import {
   enqueueEmailDelivery,
   sendEmailDeliveryNow,
 } from './email_delivery_wrapper';
-import {hasConfiguredEmailDeliveryCredentials} from './email_delivery_mode';
 import {resolveSiteUrl} from './site_url';
 import {normalizeEmail, sanitizeName} from './validation';
 import {logger} from './logger';
@@ -48,7 +47,6 @@ const LOCAL_FRONTEND_PORTS = ['4200', '4201', '4202'] as const;
 async function dispatchEmailSend(
   ctx: GenericCtx<DataModel>,
   payload: EmailSendPayload,
-  options: {requireDelivery?: boolean} = {},
 ): Promise<void> {
   const metadata = {
     source: 'auth' as const,
@@ -64,13 +62,6 @@ async function dispatchEmailSend(
   }
 
   if ('scheduler' in ctx) {
-    if (
-      options.requireDelivery &&
-      !isTestEnvironment() &&
-      !hasConfiguredEmailDeliveryCredentials()
-    ) {
-      throw new Error('Email delivery is required but not configured');
-    }
     await enqueueEmailDelivery(ctx, payload, metadata);
     return;
   }
@@ -82,7 +73,7 @@ async function dispatchEmailSend(
  * Sends the email-change confirmation to the user's CURRENT address.
  *
  * Exported so contract tests can exercise the exact production dispatch —
- * template, requireDelivery flag, and provider args — end to end. The vitest
+ * template and provider args — end to end. The vitest
  * setup mocks authComponent.getAuth (Better Auth's HTTP layer), so nothing
  * above this function is reachable in convex-test; this is the highest
  * production-shaped entry point for the email-change delivery contract.
@@ -95,11 +86,7 @@ export async function dispatchEmailChangeConfirmation(
     args.newEmail,
     args.url,
   );
-  await dispatchEmailSend(
-    ctx,
-    {to: args.to, subject, html},
-    {requireDelivery: true},
-  );
+  await dispatchEmailSend(ctx, {to: args.to, subject, html});
 }
 
 /**
