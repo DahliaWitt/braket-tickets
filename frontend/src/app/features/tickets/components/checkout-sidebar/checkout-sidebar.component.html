@@ -122,6 +122,33 @@
             Sign In
           </a>
         </div>
+      } @else if (isGuest() && guestLimitReached()) {
+        @let limit = event().maxTicketsPerUser ?? 4;
+        <div
+          class="flex min-h-full flex-col items-center justify-center gap-8 text-center"
+        >
+          <div role="alert" class="max-w-xs space-y-4">
+            <h3
+              class="font-display text-2xl tracking-tight text-warning uppercase"
+            >
+              Ticket limit reached
+            </h3>
+            <p class="font-sans leading-relaxed">
+              This event allows up to {{ limit }}
+              {{ limit === 1 ? 'ticket' : 'tickets' }} per person. We can't add
+              another ticket to this order.
+            </p>
+            <p class="font-sans text-sm leading-relaxed text-muted-foreground">
+              Check your inbox for your tickets or contact the organizer if you
+              need help.
+            </p>
+          </div>
+          <z-button
+            class="w-full font-display tracking-widest uppercase"
+            (click)="closeRequested.emit()"
+            >Close checkout</z-button
+          >
+        </div>
       } @else {
         <div class="space-y-8">
           @if (latestPaidOrder(); as priorOrder) {
