@@ -2,6 +2,7 @@ import {beforeAll, describe, expect, it} from 'vitest';
 import Stripe from 'stripe';
 import {checkConnectedAccountStatus} from './_impl/accounts';
 import {
+  closeCheckoutSession,
   createDirectChargeCheckoutSession,
   createPlatformCheckoutSession,
 } from './_impl/checkout';
@@ -147,12 +148,17 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
       });
 
       // Expiring the open session transitions it to expired immediately.
-      const expired = await stripe.checkout.sessions.expire(
-        first.checkoutSessionId,
-        {},
-        {stripeAccount: connectedAccountId},
-      );
+      const expired = await closeCheckoutSession({
+        checkoutSessionId: first.checkoutSessionId,
+        connectedAccountId,
+      });
       sessionExpired = true;
+      const replay = await closeCheckoutSession({
+        checkoutSessionId: first.checkoutSessionId,
+        connectedAccountId,
+      });
+      expect(replay.id).toBe(first.checkoutSessionId);
+      expect(replay.status).toBe('expired');
       expect(expired.status).toBe(
         SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE.status,
       );
@@ -240,9 +246,10 @@ describeSandbox('Stripe V2 sandbox contract tests', () => {
       expect(second.checkoutSessionId).toBe(first.checkoutSessionId);
       expect(second.clientSecret).toBe(first.clientSecret);
 
-      const expired = await stripe.checkout.sessions.expire(
-        first.checkoutSessionId,
-      );
+      const expired = await closeCheckoutSession({
+        checkoutSessionId: first.checkoutSessionId,
+        connectedAccountId: undefined,
+      });
       sessionExpired = true;
       expect(expired.status).toBe('expired');
       expect(expired.payment_status).toBe('unpaid');

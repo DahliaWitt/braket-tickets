@@ -9,6 +9,7 @@ import {
   isUnresolvedCheckoutSessionOrder,
   isValidTicketStatus,
 } from '../../lib/validators/ticketing';
+import {throwOrderError} from './access';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -173,6 +174,15 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
   const stillOpen: Array<Doc<'ticket_orders'>> = [];
   for (const order of orders) {
     if (order.expiresAt <= now) {
+      if (
+        order.stripeCheckoutSessionId &&
+        order.stripeCheckoutSessionState !== 'closed'
+      ) {
+        throwOrderError(
+          'ORDER_PAYMENT_CONFIRMING',
+          'We are checking your earlier checkout. Check your tickets before paying again.',
+        );
+      }
       await releaseOpenOrder(ctx.db, order, 'expired', now);
     } else {
       stillOpen.push(order);

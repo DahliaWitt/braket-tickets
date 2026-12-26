@@ -56,6 +56,8 @@ import {
 import {
   createDirectChargeCheckoutSession,
   createPlatformCheckoutSession,
+  retrieveCheckoutSessionWithBalance,
+  closeCheckoutSession,
 } from './checkout';
 import {
   buildPayoutPlan,
@@ -799,14 +801,12 @@ export async function syncTicketOrderCheckoutSessionImpl(
   }
 
   const connectedAccountId = order?.connectedAccountId ?? undefined;
-  const stripe = getStripeClient();
-  const session: Stripe.Response<Stripe.Checkout.Session> = await withRetry(
-    (): Promise<Stripe.Response<Stripe.Checkout.Session>> =>
-      stripe.checkout.sessions.retrieve(
-        args.checkoutSessionId,
-        {expand: ['payment_intent.latest_charge.balance_transaction']},
-        connectedAccountId ? {stripeAccount: connectedAccountId} : {},
-      ),
+  const session = await withRetry(
+    () =>
+      retrieveCheckoutSessionWithBalance({
+        checkoutSessionId: args.checkoutSessionId,
+        connectedAccountId,
+      }),
     {
       onRetry: (attempt, error) => {
         logger.warn('stripe', `Checkout session sync retry ${attempt}`, error);
@@ -867,6 +867,80 @@ export async function syncTicketOrderCheckoutSessionImpl(
     }
   }
 
+  return applyCheckoutSession(ctx, order, session);
+}
+
+export async function reconcileCheckoutSessionImpl(
+  ctx: ActionCtx,
+  {orderId}: {orderId: Id<'ticket_orders'>},
+): Promise<null> {
+  const order: TicketOrderDoc | null = await ctx.runQuery(
+    internal.orders.core.getInternal,
+    {orderId},
+  );
+  if (
+    !order?.stripeCheckoutSessionId ||
+    order.state === 'completed' ||
+    order.stripeCheckoutSessionState === 'settled' ||
+    order.stripeCheckoutSessionState === 'closed'
+  )
+    return null;
+  const checkoutSessionId = order.stripeCheckoutSessionId;
+  const connectedAccountId = order.connectedAccountId;
+  if (isTestEnvironment()) {
+    await ctx.runMutation(internal.orders.core.expire, {
+      orderId,
+      force: true,
+      stripeCheckoutSessionId: checkoutSessionId,
+    });
+    return null;
+  }
+  try {
+    const session = await closeCheckoutSession({
+      checkoutSessionId,
+      connectedAccountId,
+    });
+    if (session.id !== checkoutSessionId)
+      throw new Error('Stripe returned a different session');
+    if (session.payment_status === 'paid' || session.status === 'expired') {
+      await applyCheckoutSession(ctx, order, session);
+      return null;
+    }
+  } catch (error: unknown) {
+    const status =
+      error && typeof error === 'object' && 'statusCode' in error
+        ? error.statusCode
+        : undefined;
+    logger.warn(
+      'stripe',
+      'Checkout reconciliation failed',
+      summarizeStripeError(error),
+      {orderId},
+    );
+    if (status === 403 || status === 404) {
+      await ctx.runMutation(internal.orders.core.flagCheckoutForReview, {
+        orderId,
+        stripeCheckoutSessionId: checkoutSessionId,
+      });
+      return null;
+    }
+    if (Date.now() < order.expiresAt + 10 * 60_000) throw error;
+  }
+  if (Date.now() >= order.expiresAt + 10 * 60_000) {
+    await ctx.runMutation(internal.orders.core.flagCheckoutForReview, {
+      orderId,
+      stripeCheckoutSessionId: checkoutSessionId,
+    });
+  }
+  return null;
+}
+
+async function applyCheckoutSession(
+  ctx: ActionCtx,
+  order: TicketOrderDoc,
+  session: Stripe.Checkout.Session,
+): Promise<TicketOrderCheckoutStatus> {
+  const connectedAccountId = order.connectedAccountId;
   if (session.payment_status === 'paid') {
     const paymentIntent =
       typeof session.payment_intent === 'string'
@@ -903,7 +977,7 @@ export async function syncTicketOrderCheckoutSessionImpl(
         try {
           await recordPaymentCaptured({
             ctx,
-            stripe,
+            stripe: getStripeClient(),
             orderId: order._id,
             eventId: settledOrder.eventId,
             stripePaymentIntentId: paymentIntent,
@@ -925,7 +999,7 @@ export async function syncTicketOrderCheckoutSessionImpl(
             // The order is already completed and tickets are issued; do not
             // turn a post-completion ledger enrichment failure into a buyer
             // checkout error. Log at error level so Axiom alerts fire and
-            // webhook retry / backfillPaymentCapturedNet can repair the net.
+            // the webhook retry can record the capture.
             logger.error(
               'stripe',
               'checkout session sync deferred payment_captured ledger after unexpected error',

@@ -18,6 +18,7 @@ export const OPS_INVARIANT_NAMES = [
   'order_stuck_open',
   'refund_confirmation_exhausted',
   'email_delivery_failures',
+  'checkout_needs_review',
 ] as const;
 export type OpsInvariantName = (typeof OPS_INVARIANT_NAMES)[number];
 
@@ -27,6 +28,7 @@ export const opsInvariantNameValidator = v.union(
   v.literal(OPS_INVARIANT_NAMES[2]),
   v.literal(OPS_INVARIANT_NAMES[3]),
   v.literal(OPS_INVARIANT_NAMES[4]),
+  v.literal(OPS_INVARIANT_NAMES[5]),
 );
 
 const _opsInvariantNameValidatorMatchesType: AssertEqual<
