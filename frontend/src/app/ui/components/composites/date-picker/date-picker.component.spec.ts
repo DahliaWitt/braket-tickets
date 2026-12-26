@@ -8,7 +8,6 @@ import {BraDatePickerComponentHarness} from './date-picker.component.harness';
 interface DatePickerTestApi {
   displayText: () => string;
   onDateChange: (date: Date | Date[]) => void;
-  onPopoverVisibilityChange: (visible: boolean) => void;
 }
 
 describe('BraDatePickerComponent', () => {
@@ -24,24 +23,6 @@ describe('BraDatePickerComponent', () => {
       BraDatePickerComponentHarness,
     );
 
-  const setPopoverDirectiveStub = (
-    hideSpy = vi.fn(),
-  ): ReturnType<typeof vi.fn> => {
-    Object.defineProperty(component, 'popoverDirective', {
-      configurable: true,
-      value: () => ({hide: hideSpy}),
-    });
-    return hideSpy;
-  };
-
-  const setCalendarStub = (resetSpy = vi.fn()): ReturnType<typeof vi.fn> => {
-    Object.defineProperty(component, 'calendar', {
-      configurable: true,
-      value: () => ({resetNavigation: resetSpy}),
-    });
-    return resetSpy;
-  };
-
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [BraDatePickerComponent],
@@ -53,7 +34,6 @@ describe('BraDatePickerComponent', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -76,7 +56,6 @@ describe('BraDatePickerComponent', () => {
   });
 
   it('should normalize array date selection and notify CVA/output callbacks', () => {
-    const hideSpy = setPopoverDirectiveStub();
     const onChange = vi.fn();
     const onTouched = vi.fn();
     const emitSpy = vi.spyOn(component.dateChange, 'emit');
@@ -90,11 +69,9 @@ describe('BraDatePickerComponent', () => {
     expect(onChange).toHaveBeenCalledWith(selectedDate);
     expect(onTouched).toHaveBeenCalledTimes(1);
     expect(emitSpy).toHaveBeenCalledWith(selectedDate);
-    expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
   it('component harness should find the trigger after placeholder and selected-date label changes', async () => {
-    const hideSpy = setPopoverDirectiveStub();
     fixture.componentRef.setInput('placeholder', 'Pick a date');
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
     await fixture.whenStable();
@@ -108,11 +85,9 @@ describe('BraDatePickerComponent', () => {
 
     expect(await picker.getDisplayText()).toContain('2026-04-21');
     expect(await picker.getAriaLabel()).toBe('Selected date 2026-04-21');
-    expect(hideSpy).toHaveBeenCalledTimes(1);
   });
 
   it('starts the trigger name with the field label, with or without a date', async () => {
-    setPopoverDirectiveStub();
     fixture.componentRef.setInput('label', 'end date');
     fixture.componentRef.setInput('placeholder', 'Pick a date');
     fixture.componentRef.setInput('zFormat', 'yyyy-MM-dd');
@@ -128,7 +103,6 @@ describe('BraDatePickerComponent', () => {
   });
 
   it('should map empty date arrays to null and still notify consumers', () => {
-    const hideSpy = setPopoverDirectiveStub();
     const onChange = vi.fn();
     const emitSpy = vi.spyOn(component.dateChange, 'emit');
 
@@ -138,39 +112,6 @@ describe('BraDatePickerComponent', () => {
     expect(component.value()).toBeNull();
     expect(onChange).toHaveBeenCalledWith(null);
     expect(emitSpy).toHaveBeenCalledWith(null);
-    expect(hideSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('should reset calendar navigation when popover becomes visible', () => {
-    vi.useFakeTimers();
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(true);
-    expect(component.isOpen()).toBe(true);
-    expect(resetSpy).not.toHaveBeenCalled();
-
-    vi.runAllTimers();
-    expect(resetSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('should not reset calendar navigation when the popover closes before it renders', () => {
-    vi.useFakeTimers();
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(true);
-    getApi().onPopoverVisibilityChange(false);
-    vi.runAllTimers();
-
-    expect(resetSpy).not.toHaveBeenCalled();
-  });
-
-  it('should not reset calendar navigation when popover stays hidden', () => {
-    const resetSpy = setCalendarStub();
-
-    getApi().onPopoverVisibilityChange(false);
-
-    expect(component.isOpen()).toBe(false);
-    expect(resetSpy).not.toHaveBeenCalled();
   });
 
   it('should propagate disabled state to trigger button', async () => {
@@ -224,7 +165,6 @@ describe('BraDatePickerComponent', () => {
       const picker = await getPicker();
       await picker.open();
       await fixture.whenStable();
-      await new Promise<void>((resolve) => setTimeout(resolve));
       expect(await picker.isOpen()).toBe(true);
 
       await picker.dispatchEscapeFromClearButton();
@@ -264,7 +204,7 @@ describe('BraDatePickerComponent', () => {
       expect(onChange).toHaveBeenCalledWith(null);
       expect(onTouched).toHaveBeenCalledTimes(1);
       expect(emitSpy).toHaveBeenCalledWith(null);
-      expect(component.isOpen()).toBe(false);
+      expect(await picker.isOpen()).toBe(false);
       expect(await picker.hasClearButton()).toBe(false);
       expect(await picker.getDisplayText()).toContain('Same night (optional)');
     });

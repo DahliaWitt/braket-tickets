@@ -3,7 +3,7 @@ import {ComponentHarness} from '@angular/cdk/testing';
 /**
  * Harness for a `[zTooltip]` trigger element. The directive is applied via a
  * property binding (`[zTooltip]="..."`), so it leaves no attribute in the DOM
- * to key a `hostSelector` on. Following {@link PopoverTriggerHarness}, this
+ * to key a `hostSelector` on. This
  * targets the trigger `button` and exposes the affordances (e.g. the
  * pointer-cursor host binding) as a stable API instead of raw DOM/style reads.
  */
