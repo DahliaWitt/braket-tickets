@@ -36,9 +36,12 @@ function eventDateFormatOptions(
 ): Intl.DateTimeFormatOptions | undefined {
   switch (format) {
     case 'mediumDate':
-      return {year: 'numeric', month: 'short', day: 'numeric'};
-    case 'longDate':
-      return {year: 'numeric', month: 'long', day: 'numeric'};
+      return {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      };
     case 'fullDate':
       return {
         weekday: 'long',
@@ -85,7 +88,7 @@ export function formatEventDate(
  * Same day or a genuine overnight wrap (next calendar day at an earlier clock
  * time, like 9pm–3am) shows only the end time — e.g. ' – 3:00 AM'. Multi-day
  * events — including a next-day end at a later clock time (a 24h+ span) —
- * include the end date — e.g. ' – Aug 3, 2:00 AM' — so the span is
+ * include the end date — e.g. ' – Mon, Aug 3, 2026, 2:00 AM' — so the span is
  * unambiguous. Returns '' when endDate is missing, unparseable, or not after
  * the start, so templates can append it unconditionally.
  */

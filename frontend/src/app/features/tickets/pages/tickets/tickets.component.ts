@@ -167,7 +167,7 @@ interface TicketResaleInfo {
                         class="mt-1 font-mono text-2xs text-muted-foreground uppercase"
                       >
                         @if (ticket.resolvedEvent?.date; as eventDate) {
-                          {{ eventDate | eventDate: 'longDate' }},
+                          {{ eventDate | eventDate: 'fullDate' }},
                           {{ eventDate | eventDate: 'shortTime'
                           }}{{
                             ticket.resolvedEvent.endDate
