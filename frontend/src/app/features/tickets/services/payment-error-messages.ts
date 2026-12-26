@@ -54,7 +54,7 @@ const PAYMENT_ERROR_MESSAGES = {
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',
   HELD_IN_OTHER_CHECKOUT:
-    'Tickets for this email are already on hold in another checkout. Finish that checkout on the device where you started it (or from a resume link, if we emailed you one), or try again in 30 minutes when the hold expires.',
+    'Tickets for this email are on hold in another checkout. Finish that checkout on the original device or use the resume link if we emailed you one. Otherwise, try again later.',
 } satisfies Record<PaymentErrorCode, string>;
 
 const GENERIC_PAYMENT_FALLBACK =
