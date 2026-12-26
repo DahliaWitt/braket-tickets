@@ -387,6 +387,29 @@ describe('EventEditorComponent', () => {
     expect(await harness.getEndTimeAriaDescribedBy()).toBe('end-window-error');
   });
 
+  it('ties each blocked field to its error', async () => {
+    component.eventModel.update((m) => ({
+      ...m,
+      title: '',
+      date: null,
+      time: '',
+      totalTickets: '0',
+      maxTicketsPerUser: '0',
+    }));
+    await fixture.whenStable();
+    await harness.clickSaveDraft();
+
+    for (const [field, error] of [
+      ['title', 'Title is required'],
+      ['date', 'Date is required'],
+      ['time', 'Time is required'],
+      ['totalTickets', 'Must have at least 1 ticket'],
+      ['maxTicketsPerUser', 'Must be at least 1'],
+    ] as const) {
+      expect(await harness.getInvalidFieldDescription(field)).toBe(error);
+    }
+  });
+
   it('should reject an end before the event start', async () => {
     const eventDate = getFutureDate(31);
     component.eventModel.update((m) => ({
