@@ -5,7 +5,7 @@ import {logger} from '@/utils/logger';
 import {
   authRequestError,
   isCompromisedPasswordError,
-  throwAuthUnavailable,
+  throwAuthRequestError,
 } from '@/core/utils/auth-error-codes';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {AUTH_CLIENT} from './auth-client.token';
@@ -36,7 +36,7 @@ export class PasswordService {
         email,
         redirectTo: this.browser.absoluteUrl('/confirm/password-reset'),
       })
-      .catch(throwAuthUnavailable);
+      .catch(throwAuthRequestError);
 
     if (error) {
       logger.error('Password reset request failed:', error);
@@ -66,7 +66,7 @@ export class PasswordService {
 
     const {error} = await this.authClient
       .resetPassword({newPassword: password, token})
-      .catch(throwAuthUnavailable);
+      .catch(throwAuthRequestError);
 
     if (error) {
       if (isCompromisedPasswordError(error)) {
@@ -146,7 +146,7 @@ export class PasswordService {
         email,
         callbackURL: this.browser.absoluteUrl('/confirm/verification'),
       })
-      .catch(throwAuthUnavailable);
+      .catch(throwAuthRequestError);
 
     if (error) {
       logger.error('Verification email request failed:', error);

@@ -168,7 +168,7 @@ describe('PasswordService', () => {
       run: () => service.requestVerificationEmail('user@example.com'),
     },
   ])(
-    '$request says so when sign-in is limited or down',
+    '$request distinguishes rate limits from service interruptions',
     async ({call, run}) => {
       call
         .mockResolvedValueOnce({
@@ -180,8 +180,8 @@ describe('PasswordService', () => {
         .mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
       await expect(run()).rejects.toThrow(/wait a minute/i);
-      await expect(run()).rejects.toThrow(/not working/i);
-      await expect(run()).rejects.toThrow(/not working/i);
+      await expect(run()).rejects.toThrow(/service is not working/i);
+      await expect(run()).rejects.toThrow(/service is not working/i);
     },
   );
 

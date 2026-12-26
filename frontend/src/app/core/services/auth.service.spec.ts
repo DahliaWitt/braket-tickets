@@ -417,6 +417,17 @@ describe('AuthService', () => {
       await expect(signIn()).rejects.toThrow(/not working/i);
       await expect(signIn()).rejects.toThrow(/not working/i);
     });
+
+    it('reports a rate limit when the session request follows a successful sign-in', async () => {
+      authClient.signIn.email.mockResolvedValueOnce({data: {}, error: null});
+      authClient.getSession.mockResolvedValueOnce({
+        data: null,
+        error: {status: 429},
+      });
+      await expect(
+        service.loginWithPassword('test@e.com', 'p'),
+      ).rejects.toThrow(/too many/i);
+    });
   });
 
   describe('fetchAccessToken', () => {
@@ -525,6 +536,18 @@ describe('AuthService', () => {
           returnUrl: '/admin-invite/invite-token',
         },
       });
+    });
+
+    it('distinguishes signup request failures from navigation failures', async () => {
+      const signup = () => service.signup('test@e.com', 'pass', 'pass', 'Name');
+      authClient.signUp.email
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({data: null, error: null});
+      const navigationError = new Error('Navigation failed');
+      routerSpy.navigate.mockRejectedValueOnce(navigationError);
+
+      await expect(signup()).rejects.toThrow(/not working/i);
+      await expect(signup()).rejects.toBe(navigationError);
     });
 
     it('drops unsafe signup returnUrl values', async () => {
@@ -1116,7 +1139,18 @@ describe('AuthService', () => {
       expect(mutationMock).toHaveBeenCalled();
     });
 
-    it('says so when sign-in is limited or down, and only then', async () => {
+    it('reports a rate limit when the session request follows email verification', async () => {
+      authClient.verifyEmail.mockResolvedValueOnce({data: null, error: null});
+      authClient.getSession.mockResolvedValueOnce({
+        data: null,
+        error: {status: 429},
+      });
+      await expect(service.confirmVerification('verify-token')).rejects.toThrow(
+        /too many/i,
+      );
+    });
+
+    it('distinguishes rate limits and outages from expired verification links', async () => {
       const failWith = (status: number, message: string) => ({
         data: null,
         error: {status, message},

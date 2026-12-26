@@ -97,31 +97,31 @@ export function collectAuthErrorText(error: unknown): string {
 }
 
 const AUTH_UNAVAILABLE_MESSAGE =
-  'Sign-in is not working right now. Check your connection and try again.';
+  'The service is not working right now. Check your connection and try again.';
 
-/** Rethrows an auth request that never got an answer in words for the user. */
-export function throwAuthUnavailable(cause: unknown): never {
-  throw new Error(AUTH_UNAVAILABLE_MESSAGE, {cause});
+export function throwAuthRequestError(cause: unknown): never {
+  throw authRequestError(cause);
 }
 
-/**
- * The error to show for an auth request the server answered with an error.
- * `refusedMessage` is only used when the server really refused the request,
- * not when it was down or limiting requests.
- */
+/** Use the caller's refusal message only when the server answered the request. */
 export function authRequestError(
-  error: {status?: number},
-  refusedMessage: string,
+  error: unknown,
+  refusedMessage = AUTH_UNAVAILABLE_MESSAGE,
 ): Error {
-  const status = error.status ?? 0;
+  const status = isRecord(error) ? error['status'] : undefined;
   if (status === 429) {
     return new Error('Too many attempts. Wait a minute and try again.', {
       cause: error,
     });
   }
-  return new Error(status >= 500 ? AUTH_UNAVAILABLE_MESSAGE : refusedMessage, {
-    cause: error,
-  });
+  return new Error(
+    typeof status === 'number' && status >= 500
+      ? AUTH_UNAVAILABLE_MESSAGE
+      : refusedMessage,
+    {
+      cause: error,
+    },
+  );
 }
 
 /** Better Auth codes that mean "email must be verified before sign-in". */

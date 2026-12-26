@@ -46,7 +46,7 @@ import {
   isCompromisedPasswordError,
   isDuplicateSignupError,
   isVerificationRequiredError,
-  throwAuthUnavailable,
+  throwAuthRequestError,
 } from '@/core/utils/auth-error-codes';
 import {PasswordService} from '@/core/services/password.service';
 import {UserProfileService} from '@/core/services/user-profile.service';
@@ -1138,7 +1138,7 @@ export class AuthService implements ConvexAuthProvider {
           password: pass,
           callbackURL: this.browser.absoluteUrl(destination),
         })
-        .catch(throwAuthUnavailable);
+        .catch(throwAuthRequestError);
 
       if (error) {
         // Check if this is an email verification error
@@ -1148,10 +1148,9 @@ export class AuthService implements ConvexAuthProvider {
         throw authRequestError(error, 'Invalid email or password');
       }
 
-      const session =
-        await this.loadSessionAfterAuth('password sign-in').catch(
-          throwAuthUnavailable,
-        );
+      const session = await this.loadSessionAfterAuth('password sign-in').catch(
+        throwAuthRequestError,
+      );
 
       this.adoptSession(session);
       // Notify other tabs about login
@@ -1201,17 +1200,8 @@ export class AuthService implements ConvexAuthProvider {
         ? {registered: 'true'}
         : {registered: 'true', returnUrl: destination};
 
-    // Destructure directly from the auth client call so TypeScript infers the
-    // return type from the SDK (BetterFetchResponse<Data, Error>).  No hand-
-    // maintained interface needed — the contract stays locked to the SDK.
-    //
-    // No throws inside the try block — the catch only handles errors thrown
-    // by the auth client itself.  Failures from the returned-error path are
-    // captured in `registrationError` and thrown after the catch, avoiding a
-    // fragile string-match re-throw.
-    let registrationError: Error | null = null;
-    try {
-      const {data, error} = await this.authClient.signUp.email({
+    const result = await this.authClient.signUp
+      .email({
         email,
         password: pass,
         name,
@@ -1220,88 +1210,41 @@ export class AuthService implements ConvexAuthProvider {
           {returnUrl: destination === '/' ? undefined : destination},
           this.browser.absoluteUrl('/'),
         ),
-      });
+      })
+      .catch((cause: unknown) => ({cause}));
 
-      if (error) {
-        // Check if this is an email verification error
-        if (isVerificationRequiredError(error)) {
-          await this.router.navigate(['/login'], {
-            queryParams: registeredQueryParams,
-          });
-          return;
-        }
-
-        // Check for existing account errors — treat silently to prevent email enumeration.
-        // Navigate to the same success destination instead of throwing so the response
-        // is indistinguishable from a successful new-account registration.
-        if (isDuplicateSignupError(error)) {
-          await this.router.navigate(['/login'], {
-            queryParams: registeredQueryParams,
-          });
-          return;
-        }
-
+    if ('cause' in result || result.error) {
+      const error = 'cause' in result ? result.cause : result.error;
+      // Use the same redirect for new and existing accounts to avoid revealing membership.
+      if (
+        !isVerificationRequiredError(error) &&
+        !isDuplicateSignupError(error)
+      ) {
         if (isCompromisedPasswordError(error)) {
-          // haveIBeenPwned plugin rejected the password. Safe to surface —
-          // reveals nothing about the account, only about the password.
-          registrationError = new Error(COMPROMISED_PASSWORD_MESSAGE, {
-            cause: error,
-          });
-        } else {
-          logger.error('Signup failed', error);
-          registrationError = authRequestError(error, 'Registration failed');
+          throw new Error(COMPROMISED_PASSWORD_MESSAGE, {cause: error});
         }
-      } else {
-        // If signup returned session data and user is verified, sync to app
-        // With requireEmailVerification: true, user won't be verified yet
-        if (data?.user.emailVerified) {
-          try {
-            const session = await this.loadSessionAfterAuth('post-signup');
-            this.adoptSession(session);
-          } catch (syncErr) {
-            logger.warn('Post-signup session refresh failed:', syncErr);
-          }
-        } else {
-          // User not verified - Better Auth's sendOnSignUp handles verification email automatically
-          logger.info(
-            '[signup] User not verified, verification email sent by Better Auth sendOnSignUp',
-          );
-        }
-
-        // Navigate to login with success message - signup was successful
-        await this.router.navigate(['/login'], {
-          queryParams: registeredQueryParams,
-        });
+        logger.error('Signup failed', error);
+        throw authRequestError(
+          error,
+          'cause' in result ? undefined : 'Registration failed',
+        );
       }
-    } catch (err) {
-      // Handle errors thrown by the auth client itself (network errors, etc.)
-      if (isVerificationRequiredError(err)) {
-        await this.router.navigate(['/login'], {
-          queryParams: registeredQueryParams,
-        });
-        return;
+    } else if (result.data?.user.emailVerified) {
+      try {
+        const session = await this.loadSessionAfterAuth('post-signup');
+        this.adoptSession(session);
+      } catch (syncErr) {
+        logger.warn('Post-signup session refresh failed:', syncErr);
       }
-
-      if (isDuplicateSignupError(err)) {
-        await this.router.navigate(['/login'], {
-          queryParams: registeredQueryParams,
-        });
-        return;
-      }
-
-      if (isCompromisedPasswordError(err)) {
-        registrationError = new Error(COMPROMISED_PASSWORD_MESSAGE, {
-          cause: err,
-        });
-      } else {
-        logger.error('Signup failed', err);
-        throwAuthUnavailable(err);
-      }
+    } else {
+      logger.info(
+        '[signup] User not verified, verification email sent by Better Auth sendOnSignUp',
+      );
     }
 
-    if (registrationError) {
-      throw registrationError;
-    }
+    await this.router.navigate(['/login'], {
+      queryParams: registeredQueryParams,
+    });
   }
 
   async loginWithSocial(
@@ -1401,7 +1344,7 @@ export class AuthService implements ConvexAuthProvider {
   async confirmVerification(token: string): Promise<void> {
     const {error} = await this.authClient
       .verifyEmail({query: {token}})
-      .catch(throwAuthUnavailable);
+      .catch(throwAuthRequestError);
 
     if (error) {
       logger.error('Email verification failed:', error);
@@ -1420,10 +1363,9 @@ export class AuthService implements ConvexAuthProvider {
 
     logger.info('Email verified successfully');
 
-    const session =
-      await this.loadSessionAfterAuth('email verification').catch(
-        throwAuthUnavailable,
-      );
+    const session = await this.loadSessionAfterAuth('email verification').catch(
+      throwAuthRequestError,
+    );
     this.setSessionState(session);
     this.notifyConvexAuthChanged();
     // Critical: do not swallow a failed sync here. The rest of the app (route guards)
@@ -1711,8 +1653,12 @@ export class AuthService implements ConvexAuthProvider {
         if (error) {
           throw error instanceof Error
             ? error
-            : new Error(
-                error.message || `Failed to establish session after ${context}`,
+            : Object.assign(
+                new Error(
+                  error.message ||
+                    `Failed to establish session after ${context}`,
+                ),
+                {status: error.status},
               );
         }
 
