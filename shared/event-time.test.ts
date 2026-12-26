@@ -116,6 +116,12 @@ describe('event-time', () => {
     expect(startOfDateKeyInEventTimeZone('2026-01-01')).toBe(
       '2026-01-01T08:00:00.000Z',
     );
+    expect(startOfDateKeyInEventTimeZone('2026-03-08')).toBe(
+      '2026-03-08T08:00:00.000Z',
+    );
+    expect(startOfDateKeyInEventTimeZone('2026-11-01')).toBe(
+      '2026-11-01T07:00:00.000Z',
+    );
   });
 
   it('rejects invalid date keys instead of normalizing them', () => {
