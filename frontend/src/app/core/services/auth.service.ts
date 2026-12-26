@@ -169,10 +169,6 @@ export class AuthService implements ConvexAuthProvider {
   private convexAuthRecoveryAttempt = 0;
   private recoverySessionVersion: number | null = null;
   private lastResumeRecoveryAt = 0;
-  /** Both belong to the current session; `clearAccessTokenCache` drops them. */
-  private cachedAccessToken: string | null = null;
-  private pendingAccessToken: Promise<string | null> | null = null;
-  private accessTokenRequestId = 0;
 
   /**
    * Better Auth session data.
@@ -607,7 +603,6 @@ export class AuthService implements ConvexAuthProvider {
 
   private setSessionState(session: BetterAuthSession | null): void {
     this.sessionStateVersion += 1;
-    this.clearAccessTokenCache();
     this.lastResumeRecoveryAt = 0;
     this.isSyncingUser.set(false);
     this.authSyncFailed.set(false);
@@ -622,13 +617,6 @@ export class AuthService implements ConvexAuthProvider {
       this.missingUserRepairQueuedSessionKey = null;
       this.missingUserRepairInFlightSessionKey = null;
     }
-  }
-
-  private clearAccessTokenCache(): void {
-    // Any request still in flight is no longer the latest one.
-    this.accessTokenRequestId += 1;
-    this.cachedAccessToken = null;
-    this.pendingAccessToken = null;
   }
 
   private handleFatalConvexAuthError(err: unknown): void {
@@ -646,7 +634,6 @@ export class AuthService implements ConvexAuthProvider {
   }
 
   private notifyConvexAuthChanged(): void {
-    this.clearAccessTokenCache();
     this.error.set(undefined);
     this.reauthVersion.update((version) => version + 1);
   }
@@ -937,34 +924,22 @@ export class AuthService implements ConvexAuthProvider {
       return null;
     }
 
-    // Prefer an in-flight request: it may be replacing a rejected cached token.
-    const reusable = this.pendingAccessToken ?? this.cachedAccessToken;
-    if (!args.forceRefreshToken && reusable !== null) {
-      return reusable;
-    }
-
-    const request = this.requestAccessToken();
-    this.pendingAccessToken = request;
-    return request;
-  }
-
-  private async requestAccessToken(): Promise<string | null> {
-    const requestId = ++this.accessTokenRequestId;
     const sessionVersion = this.sessionStateVersion;
-    const isLatest = (): boolean => requestId === this.accessTokenRequestId;
-    // convex-angular reads `null` as lost auth, so a request replaced within
-    // the same session resolves to its replacement.
-    const replacement = (): Promise<string | null> | string | null =>
-      sessionVersion === this.sessionStateVersion
-        ? (this.pendingAccessToken ?? this.cachedAccessToken)
-        : null;
-
     try {
+      if (args.forceRefreshToken) {
+        // Stateless contract: we do not memoize access tokens in this service.
+        // Convex may request a forced refresh, but that is just a signal to fetch
+        // a fresh Better Auth token on demand.
+        logger.debug(
+          '[AuthService] forceRefreshToken requested; fetching a fresh Better Auth Convex token',
+        );
+      }
+
       const retryDelaysMs = [0, 250, 750, 1500, 3000] as const;
       const token = await retryWithDelays({
         delaysMs: retryDelaysMs,
         run: async () => {
-          if (!isLatest()) return null;
+          if (sessionVersion !== this.sessionStateVersion) return null;
           const {data, error} = await this.authClient.convex.token();
           if (error) {
             throw error instanceof Error
@@ -975,7 +950,6 @@ export class AuthService implements ConvexAuthProvider {
         },
         shouldRetry: (err, attemptIndex) => {
           const shouldRetry =
-            isLatest() &&
             isRetryableAuthBackendError(err) &&
             attemptIndex < retryDelaysMs.length - 1;
           if (shouldRetry) {
@@ -987,9 +961,7 @@ export class AuthService implements ConvexAuthProvider {
           return shouldRetry;
         },
       });
-      if (!isLatest()) return await replacement();
-      this.pendingAccessToken = null;
-      this.cachedAccessToken = token;
+      if (sessionVersion !== this.sessionStateVersion) return null;
       this.error.set(undefined);
       if (token === null) {
         this.scheduleConvexAuthRecovery();
@@ -998,9 +970,7 @@ export class AuthService implements ConvexAuthProvider {
       }
       return token;
     } catch (err) {
-      if (!isLatest()) return replacement();
-      this.pendingAccessToken = null;
-      this.cachedAccessToken = null;
+      if (sessionVersion !== this.sessionStateVersion) return null;
       const authError =
         err instanceof Error
           ? err

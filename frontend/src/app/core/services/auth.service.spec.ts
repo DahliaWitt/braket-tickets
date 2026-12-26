@@ -19,7 +19,6 @@ import {
 import {AUTH_CLIENT, type AuthClient} from './auth-client.token';
 import {AUTH_SETTLE_TIMEOUT_MS} from './auth.service.helpers';
 import {CONVEX_AUTH_READY} from '@/core/utils/convex-auth-ready';
-import {createDeferred} from '@/testing/deferred';
 import {COMPROMISED_PASSWORD_MESSAGE} from '@shared/constants';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 
@@ -446,103 +445,19 @@ describe('AuthService', () => {
       );
     });
 
-    it('caches tokens per session and coalesces concurrent fetches when forceRefreshToken is false', async () => {
-      setSession({
-        user: {email: 'test@example.com', name: 'Test User'},
-        session: {id: 'session-1'},
+    it('treats forceRefreshToken as an explicit stateless token fetch hint', async () => {
+      setSession({user: {email: 'test@example.com', name: 'Test User'}});
+      vi.mocked(authClient.convex.token).mockResolvedValueOnce({
+        data: {token: 'fresh-token'},
+        error: null,
       });
-      const pending = createDeferred<{data: {token: string}; error: null}>();
-      vi.mocked(authClient.convex.token).mockReturnValueOnce(pending.promise);
-
-      const first = service.fetchAccessToken({forceRefreshToken: false});
-      const second = service.fetchAccessToken({forceRefreshToken: false});
-      expect(authClient.convex.token).toHaveBeenCalledTimes(1);
-
-      pending.resolve({data: {token: 'cached-token'}, error: null});
-      await expect(Promise.all([first, second])).resolves.toEqual([
-        'cached-token',
-        'cached-token',
-      ]);
-
-      // Subsequent non-forced call reuses the cached token for the same session.
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('cached-token');
-      expect(authClient.convex.token).toHaveBeenCalledTimes(1);
-    });
-
-    it('bypasses the cache on forceRefreshToken and updates the cached token', async () => {
-      setSession({
-        user: {email: 'test@example.com', name: 'Test User'},
-        session: {id: 'session-1'},
-      });
-      vi.mocked(authClient.convex.token)
-        .mockResolvedValueOnce({data: {token: 'initial-token'}, error: null})
-        .mockResolvedValueOnce({data: {token: 'fresh-token'}, error: null});
-
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('initial-token');
 
       await expect(
         service.fetchAccessToken({forceRefreshToken: true}),
       ).resolves.toBe('fresh-token');
-      expect(authClient.convex.token).toHaveBeenCalledTimes(2);
-
-      // Next non-forced read returns the refreshed token without another fetch.
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('fresh-token');
-      expect(authClient.convex.token).toHaveBeenCalledTimes(2);
-    });
-
-    it('resolves a superseded in-flight fetch to the newer forced refresh instead of null', async () => {
-      setSession({
-        user: {id: 'u1', email: 'u1@example.com'},
-        session: {id: 'session-1'},
-      });
-      const initial = createDeferred<{data: {token: string}; error: null}>();
-      const forced = createDeferred<{data: {token: string}; error: null}>();
-      vi.mocked(authClient.convex.token)
-        .mockReturnValueOnce(initial.promise)
-        .mockReturnValueOnce(forced.promise);
-
-      const first = service.fetchAccessToken({forceRefreshToken: false});
-      const second = service.fetchAccessToken({forceRefreshToken: true});
-
-      forced.resolve({data: {token: 'replacement-token'}, error: null});
-      await expect(second).resolves.toBe('replacement-token');
-
-      initial.reject(new Error('stale request failed'));
-      await expect(first).resolves.toBe('replacement-token');
-    });
-
-    it('drops cached and in-flight tokens on account switch and retryConvexAuth', async () => {
-      setSession({
-        user: {id: 'u1', email: 'u1@example.com'},
-        session: {id: 'session-1'},
-      });
-      const stale = createDeferred<{data: {token: string}; error: null}>();
-      vi.mocked(authClient.convex.token)
-        .mockReturnValueOnce(stale.promise)
-        .mockResolvedValueOnce({data: {token: 'session-2-token'}, error: null})
-        .mockResolvedValueOnce({data: {token: 'retry-token'}, error: null});
-      const staleRequest = service.fetchAccessToken({forceRefreshToken: false});
-
-      setSession({
-        user: {id: 'u2', email: 'u2@example.com'},
-        session: {id: 'session-2'},
-      });
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('session-2-token');
-      stale.resolve({data: {token: 'stale-token'}, error: null});
-      await expect(staleRequest).resolves.toBeNull();
-
-      service.retryConvexAuth();
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: false}),
-      ).resolves.toBe('retry-token');
+      expect(logger.debug).toHaveBeenCalledWith(
+        '[AuthService] forceRefreshToken requested; fetching a fresh Better Auth Convex token',
+      );
     });
 
     it('returns null after a non-retryable token fetch failure', async () => {
