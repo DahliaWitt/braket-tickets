@@ -20,13 +20,28 @@ describe('HeaderComponent', () => {
     await fixture.whenStable();
   });
 
-  it('should have skip to content link', async () => {
-    const harness = await TestbedHarnessEnvironment.harnessForFixture(
-      fixture,
-      HeaderHarness,
-    );
-    const text = await harness.getSkipLinkText();
-    expect(text).toContain('Skip to main content');
+  it('skips to the page content without following the link', async () => {
+    const main = document.body.appendChild(document.createElement('main'));
+    let followed: boolean | undefined;
+    const watch = (event: Event) => {
+      followed = !event.defaultPrevented;
+      event.preventDefault();
+    };
+    document.addEventListener('click', watch);
+    try {
+      const harness = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        HeaderHarness,
+      );
+      expect(await harness.getSkipLinkText()).toContain('Skip to main content');
+      await harness.clickSkipLink();
+      expect(followed).toBe(false);
+      expect(document.activeElement).toBe(main);
+      expect(main.style.outline).toBe('');
+    } finally {
+      document.removeEventListener('click', watch);
+      main.remove();
+    }
   });
 
   describe('focus restoration (BRA-341)', () => {
