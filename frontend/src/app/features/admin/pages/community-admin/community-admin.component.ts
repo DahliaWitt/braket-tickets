@@ -154,6 +154,10 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
   private readonly lastHandledCommunityParam = signal<string | null>(null);
   private readonly activeParamQuerySlug = signal<string | null>(null);
   private readonly resolvedParamId = signal<Id<'organizers'> | null>(null);
+  private readonly resolvedParamSlug = signal<{
+    id: Id<'organizers'>;
+    slug: string;
+  } | null>(null);
 
   /**
    * Resolves `?community=` once: a match clears `activeParamQuerySlug`, which
@@ -171,6 +175,9 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       onSuccess: (community) => {
         if (!community) return;
         this.resolvedParamId.set(community._id);
+        this.resolvedParamSlug.set(
+          community.slug ? {id: community._id, slug: community.slug} : null,
+        );
         this.communityCtx.selectCommunity(community._id);
         this.activeParamQuerySlug.set(null);
       },
@@ -346,12 +353,14 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
         this.lastHandledCommunityParam.set(null);
         this.activeParamQuerySlug.set(null);
         this.resolvedParamId.set(null);
+        this.resolvedParamSlug.set(null);
         return;
       }
       if (untracked(() => this.lastHandledCommunityParam()) === communityParam)
         return;
       this.lastHandledCommunityParam.set(communityParam);
       this.resolvedParamId.set(null);
+      this.resolvedParamSlug.set(null);
 
       if (legacyOrgId && !qp.get('community')) {
         afterNextRender(
@@ -385,11 +394,39 @@ export class CommunityAdminComponent implements HasUnsavedChanges {
       ) {
         this.activeParamQuerySlug.set(null);
         this.resolvedParamId.set(activeId);
+        this.resolvedParamSlug.set({id: activeId, slug: activeSlug});
         this.communityCtx.selectCommunity(activeId);
         return;
       }
 
       this.activeParamQuerySlug.set(communityParam);
+    });
+
+    // After a rename, the old slug in ?community= no longer finds the community.
+    let previousDoc: ReturnType<typeof this.communityDoc> = null;
+    effect(() => {
+      const doc = this.communityDoc();
+      const baseline = this.resolvedParamSlug();
+      if (!doc) return;
+      const previousSlug =
+        previousDoc?._id === doc._id ? previousDoc.slug : null;
+      const baselineSlug = baseline?.id === doc._id ? baseline.slug : null;
+      previousDoc = doc;
+      const pinned = untracked(this.pinnedCommunity);
+      if (
+        doc.slug &&
+        pinned &&
+        pinned !== doc.slug &&
+        (pinned === previousSlug || pinned === baselineSlug)
+      ) {
+        void this.router.navigate([], {
+          relativeTo: this.route,
+          queryParams: {community: doc.slug},
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+          scroll: 'manual',
+        });
+      }
     });
 
     // Notify the user when live revocation drops the active community while no
