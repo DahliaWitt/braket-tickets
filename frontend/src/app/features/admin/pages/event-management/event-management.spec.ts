@@ -700,6 +700,7 @@ describe('EventManagement', () => {
 
       await pushManagementData(named);
 
+      await harness.clickTab('buyers');
       expect(await harness.getPurchaseStatusText(purchaseId)).toBe(
         'Early bird',
       );
@@ -804,7 +805,7 @@ describe('EventManagement', () => {
         selected: String(selected),
         tabIndex: selected ? 0 : -1,
         labelledBy: `tab-${tab}`,
-        panelIndex: 0,
+        panelIndex: selected ? 0 : -1,
         hidden: !selected,
       });
     }

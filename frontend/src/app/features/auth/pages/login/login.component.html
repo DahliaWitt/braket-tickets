@@ -2,6 +2,7 @@
   class="bg-waterfall ph-no-capture flex min-h-screen items-center justify-center bg-background p-4 selection:bg-primary selection:text-primary-foreground"
 >
   <z-card
+    ngTabs
     class="glass-panel animate-fade-in relative z-10 w-full max-w-md border-border shadow-lg transition-[opacity,transform] duration-300"
   >
     <div class="pb-2">
@@ -20,24 +21,25 @@
       @if (!isResetMode()) {
         <div
           class="flex gap-4 border-b border-border pb-0"
-          zTabList="Authentication"
+          ngTabList
+          [selectedTab]="activeTab()"
+          (selectedTabChange)="switchTab($event)"
+          aria-label="Authentication"
         >
           <button
             type="button"
+            ngTab
+            value="login"
             id="tab-login"
-            [zTabTrigger]="activeTab() === 'login'"
-            aria-controls="login-panel"
-            (zActivate)="switchTab('login')"
             class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Login
           </button>
           <button
             type="button"
+            ngTab
+            value="register"
             id="tab-register"
-            [zTabTrigger]="activeTab() === 'register'"
-            aria-controls="register-panel"
-            (zActivate)="switchTab('register')"
             class="min-h-11 border-b-4 border-transparent pb-2 font-display text-sm tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground"
           >
             Register
@@ -53,15 +55,13 @@
     @if (!isResetMode()) {
       <!-- LOGIN FORM -->
       <div
+        ngTabPanel
+        value="login"
         id="login-panel"
         data-testid="login-form"
         class="ph-no-capture space-y-4 pt-6"
-        role="tabpanel"
-        aria-labelledby="tab-login"
-        tabindex="-1"
-        [hidden]="activeTab() !== 'login'"
       >
-        @if (activeTab() === 'login') {
+        <ng-template ngTabContent>
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -222,19 +222,17 @@
               </button>
             </div>
           </form>
-        }
+        </ng-template>
       </div>
 
       <!-- REGISTER FORM -->
       <div
+        ngTabPanel
+        value="register"
         id="register-panel"
         class="ph-no-capture space-y-4 pt-6"
-        role="tabpanel"
-        aria-labelledby="tab-register"
-        tabindex="-1"
-        [hidden]="activeTab() !== 'register'"
       >
-        @if (activeTab() === 'register') {
+        <ng-template ngTabContent>
           @if (socialProviders.length > 0) {
             @for (provider of socialProviders; track provider.provider) {
               <button
@@ -500,7 +498,7 @@
               </button>
             </div>
           </form>
-        }
+        </ng-template>
       </div>
     } @else {
       <!-- RESET FORM -->

@@ -14,10 +14,7 @@ import {AuthService} from '@/core/services/auth.service';
 import {injectQueries, injectQuery, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
-import {
-  ZardTabListDirective,
-  ZardTabTriggerDirective,
-} from '@ui/components/primitives/tabs/tabs.component';
+import {ZardTabs} from '@ui/components/primitives/tabs/tabs.directive';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {api} from '@convex/_generated/api';
@@ -61,8 +58,7 @@ interface ManualFeedback {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [CheckInService],
   imports: [
-    ZardTabListDirective,
-    ZardTabTriggerDirective,
+    ...ZardTabs,
     EventDatePipe,
     RouterLink,
     FormField,
@@ -224,7 +220,7 @@ export class CheckInComponent implements OnInit {
       this.rosterQueries.statuses().guests === 'pending',
   );
 
-  readonly activeTab = signal<'tickets' | 'guests'>('tickets');
+  readonly activeTab = signal<string | undefined>('tickets');
 
   /** Tiers of the selected event; ticket rows only carry the tier id. */
   private readonly selectedEventTiers = computed(

@@ -33,10 +33,7 @@ import {
   signalFormFieldHasError,
   notBlank,
 } from '@/utils/signal-form';
-import {
-  ZardTabListDirective,
-  ZardTabTriggerDirective,
-} from '@ui/components/primitives/tabs/tabs.component';
+import {ZardTabs} from '@ui/components/primitives/tabs/tabs.directive';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {BraPasswordFieldComponent} from '@ui/components/composites/password-field/password-field.component';
@@ -47,8 +44,6 @@ import {
   ZardFormLabelComponent,
   ZardFormMessageComponent,
 } from '@ui/components/primitives/form-field/form-field.component';
-
-type Tab = 'login' | 'register';
 
 /** Single source for the invalid-email format message across all three login-page forms. */
 export const INVALID_EMAIL_MESSAGE = 'Please enter a valid email address';
@@ -65,8 +60,7 @@ interface LoginRouteState {
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    ZardTabListDirective,
-    ZardTabTriggerDirective,
+    ...ZardTabs,
     RouterLink,
     ZardButtonComponent,
     ZardCardComponent,
@@ -90,7 +84,7 @@ export class LoginComponent {
     requireSync: true,
   });
 
-  readonly activeTab = signal<Tab>('login');
+  readonly activeTab = signal<string | undefined>('login');
   readonly isResetMode = signal(false);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -370,7 +364,7 @@ export class LoginComponent {
       .subscribe(() => this.clearQueryParams(['registered']));
   }
 
-  switchTab(tab: Tab) {
+  switchTab(tab: string | undefined) {
     this.activeTab.set(tab);
     this.isResetMode.set(false);
     this.error.set(null);
