@@ -60,7 +60,11 @@
           class="animate-in slide-in-from-bottom-2 fade-in space-y-8 duration-300"
         >
           <div class="space-y-2">
-            <p class="mono-label text-2xs text-muted-foreground">Your Email</p>
+            <label
+              for="guest-sidebar-email"
+              class="mono-label block text-2xs text-muted-foreground"
+              >Your Email</label
+            >
             <p class="text-sm text-muted-foreground">
               we'll send your tickets here
             </p>
@@ -85,6 +89,7 @@
             </div>
             @if (isGuestEmailInvalid()) {
               <p
+                id="guest-sidebar-email-error"
                 class="font-mono text-xs tracking-wide text-destructive-text uppercase"
                 role="alert"
               >
