@@ -15,6 +15,7 @@ import {
   listOneHopSharedAccessOrganizers,
   organizerScope,
 } from '../authz';
+import {logger} from '../logger';
 import {assertTrustLinkLimit} from '../trust_links';
 import {throwUnauthorized} from '../errors';
 import {
@@ -169,6 +170,10 @@ function loadInvertedTrustIndex(
       for (const [index, trustedOrgId] of liveDirectOrgIds.entries()) {
         const relations = incomingPerOrg[index]!;
         if (relations.length >= AUTHZ_RELATION_QUERY_CAP) {
+          logger.warn(
+            'authz',
+            `Community ${trustedOrgId} has \u2265${AUTHZ_RELATION_QUERY_CAP} incoming trust links; falling back to one trust lookup per community.`,
+          );
           return {truncated: true};
         }
         for (const relation of relations) {

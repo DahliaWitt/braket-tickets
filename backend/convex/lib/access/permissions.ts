@@ -5,6 +5,7 @@ import {
 import type {Id} from '../../_generated/dataModel';
 import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {authz, type AuthzScope, PERMISSIONS} from '../authz';
+import {logger} from '../logger';
 
 export type AccessCtx = QueryCtx | MutationCtx;
 
@@ -186,7 +187,14 @@ export function getUserPermissionSnapshot(
     userId,
     async () => {
       const rows = await authz.getUserPermissions(ctx, userId);
-      return buildUserPermissionSnapshot(rows);
+      const snapshot = buildUserPermissionSnapshot(rows);
+      if (snapshot === null) {
+        logger.warn(
+          'authz',
+          `User ${userId} has \u2265${USER_PERMISSIONS_SNAPSHOT_CAP} permissions; falling back to one authz check per scope.`,
+        );
+      }
+      return snapshot;
     },
   );
 }

@@ -583,8 +583,9 @@ describe('QueryCtx permission snapshot, inverted trust lookup, and MutationCtx f
       await addTrustLink(ctx, targetLive, deletedOrg);
       await addTrustLink(ctx, targetLive, liveOrg1);
       await addTrustLink(ctx, targetLive, liveOrg2);
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test dangling trust relation to deleted organizer
-      await ctx.db.delete('organizers', deletedOrg);
+    });
+    await t.mutation(api.testing.communities.deleteOrganizerLeavingTrustLinks, {
+      organizerId: deletedOrg,
     });
 
     const expectedVia = [liveOrg1, liveOrg2].sort()[0]!;
