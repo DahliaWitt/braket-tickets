@@ -15,11 +15,7 @@ import {
   getAnnouncementRecipients,
   type MarketingAnnouncementRecipient,
 } from './audience';
-import {
-  buildMarketingTrackingUrls,
-  createEmptyMarketingDeliveryStats,
-  createMarketingDelivery,
-} from './tracking';
+import {buildMarketingTrackingUrls, createMarketingDelivery} from './tracking';
 import {throwAppError} from '../errors';
 
 type AnnouncementWriteDb = Pick<
@@ -111,7 +107,6 @@ export async function replaceScheduledAnnouncement(args: {
     adminId: args.adminId,
     scheduledFor: args.scheduledFor,
     status: 'scheduled',
-    ...createEmptyMarketingDeliveryStats(),
     ...(args.audienceScope !== undefined
       ? {audienceScope: args.audienceScope}
       : {}),
@@ -228,7 +223,6 @@ export async function sendScheduledAnnouncement(
     status: 'sent',
     recipientCount: recipients.length,
     sentAt,
-    ...createEmptyMarketingDeliveryStats(),
   });
 
   await ctx.runMutation(internal.communities.management.audit.logAdminAccess, {

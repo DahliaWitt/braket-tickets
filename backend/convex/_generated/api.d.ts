@@ -5340,6 +5340,20 @@ export declare const internal: {
       },
       any
     >;
+    backfillMarketingEmailShardedStats: FunctionReference<
+      "mutation",
+      "internal",
+      {
+        batchSize?: number;
+        cursor?: string | null;
+        dryRun?: boolean;
+        fn?: string;
+        next?: Array<string>;
+        oneBatchOnly?: boolean;
+        reset?: boolean;
+      },
+      any
+    >;
     backfillUserMarketingUnsubscribeTokenDigests: FunctionReference<
       "mutation",
       "internal",

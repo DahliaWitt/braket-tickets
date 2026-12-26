@@ -421,10 +421,10 @@ describe('marketing_emails.scheduleAnnouncement', () => {
     );
     expect(record?.status).toBe('scheduled');
     expect(record?.scheduledFor).toBe(scheduledFor);
-    expect(record?.totalOpenCount).toBe(0);
-    expect(record?.uniqueOpenCount).toBe(0);
-    expect(record?.totalClickCount).toBe(0);
-    expect(record?.uniqueClickCount).toBe(0);
+    expect(record?.totalOpenCount).toBeUndefined();
+    expect(record?.uniqueOpenCount).toBeUndefined();
+    expect(record?.totalClickCount).toBeUndefined();
+    expect(record?.uniqueClickCount).toBeUndefined();
   });
 
   it('rejects scheduledFor less than 60 seconds away', async () => {
@@ -643,10 +643,10 @@ describe('marketing_emails.sendAnnouncement', () => {
     expect(record?.status).toBe('sent');
     expect(record?.recipientCount).toBe(1);
     expect(record?.sentAt).toBeDefined();
-    expect(record?.totalOpenCount).toBe(0);
-    expect(record?.uniqueOpenCount).toBe(0);
-    expect(record?.totalClickCount).toBe(0);
-    expect(record?.uniqueClickCount).toBe(0);
+    expect(record?.totalOpenCount).toBeUndefined();
+    expect(record?.uniqueOpenCount).toBeUndefined();
+    expect(record?.totalClickCount).toBeUndefined();
+    expect(record?.uniqueClickCount).toBeUndefined();
   });
 
   it(
@@ -814,14 +814,16 @@ describe('marketing_emails.sendAnnouncement', () => {
 });
 
 describe('marketing email tracking', () => {
-  it('records opens and clicks against a delivery row and parent aggregate counters', async () => {
+  it('records opens and clicks in sharded counters and combines them with frozen baselines without patching eventMarketingEmails', async () => {
     const t = convexTest();
     const orgId = await seedOrg(t, `Org-${crypto.randomUUID()}`);
-    const userId = await seedUser(
-      t,
-      `recipient-${crypto.randomUUID()}@test.com`,
-    );
     const adminId = await seedUser(t, `admin-${crypto.randomUUID()}@test.com`);
+    await seedCommunityAdmin(t, adminId, orgId);
+    const userA = await seedUser(t, `legacy-a-${crypto.randomUUID()}@test.com`);
+    const userB = await seedUser(
+      t,
+      `tracked-b-${crypto.randomUUID()}@test.com`,
+    );
     const eventId = await t.mutation(api.testing.events.seedEvent, {
       title: 'Tracked Event',
       date: '2026-12-01',
@@ -831,38 +833,76 @@ describe('marketing email tracking', () => {
       visibility: 'public',
       organizerId: orgId,
     });
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; a pre-sent record is required to seed delivery tracking rows
+    const sentAt = Date.now() - 10 * 60_000;
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- eventMarketingEmails has no seed helper; pre-rollout baseline counts require direct insert
     const recordId = await t.run((ctx) =>
       // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for eventMarketingEmails
       ctx.db.insert('eventMarketingEmails', {
         eventId,
         adminId,
-        scheduledFor: Date.now() - 1000,
+        scheduledFor: sentAt,
         status: 'sent',
-        recipientCount: 1,
-        sentAt: Date.now() - 1000,
+        recipientCount: 5,
+        sentAt,
+        totalOpenCount: 5,
+        uniqueOpenCount: 3,
+        totalClickCount: 2,
+        uniqueClickCount: 1,
       }),
     );
 
-    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- marketingEmailDeliveries has no seed helper; direct insert is the only way to set up tracking state for open/click tests
-    await t.run((ctx) =>
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailDeliveries
-      ctx.db.insert('marketingEmailDeliveries', {
-        eventMarketingEmailId: recordId,
-        eventId,
-        organizerId: orgId,
-        userId,
-        recipient: 'tracked@example.com',
-        targetUrl: 'https://braket.gay/events/tracked-event',
-        openToken: 'open-token',
-        clickToken: 'click-token',
-        sentAt: Date.now() - 1000,
-        openCount: 0,
-        clickCount: 0,
-      }),
+    /* eslint-disable no-raw-db-mutations/no-raw-db-mutation -- marketingEmailDeliveries has no seed helper; direct inserts are required to set up pre-rollout and unopened tracking states */
+    const deliveryIds = await t.run((ctx) =>
+      Promise.all([
+        // Recipient A already opened before rollout, has not clicked yet.
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailDeliveries
+        ctx.db.insert('marketingEmailDeliveries', {
+          eventMarketingEmailId: recordId,
+          eventId,
+          organizerId: orgId,
+          userId: userA,
+          recipient: 'legacy-a@example.com',
+          targetUrl: 'https://braket.gay/events/tracked-event',
+          openToken: 'legacy-open-a',
+          clickToken: 'legacy-click-a',
+          sentAt,
+          openCount: 2,
+          clickCount: 0,
+          openedAt: sentAt + 60_000,
+        }),
+        // Recipient B has not opened or clicked yet.
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- test setup for marketingEmailDeliveries
+        ctx.db.insert('marketingEmailDeliveries', {
+          eventMarketingEmailId: recordId,
+          eventId,
+          organizerId: orgId,
+          userId: userB,
+          recipient: 'tracked@example.com',
+          targetUrl: 'https://braket.gay/events/tracked-event',
+          openToken: 'open-token',
+          clickToken: 'click-token',
+          sentAt,
+          openCount: 0,
+          clickCount: 0,
+        }),
+      ]),
     );
+    /* eslint-enable no-raw-db-mutations/no-raw-db-mutation */
+    const deliveryBId = deliveryIds[1];
 
     const redirectTarget = await t.run(async (ctx) => {
+      // Repeat open for already-opened recipient A (+1 totalOpen, +0 uniqueOpen)
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'legacy-open-a',
+      });
+      // First click for recipient A (+1 totalClick, +1 uniqueClick)
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryClick, {
+        token: 'legacy-click-a',
+      });
+      // Three opens + two clicks for unopened recipient B (+3 totalOpen/+1 uniqueOpen, +2 totalClick/+1 uniqueClick)
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'open-token',
+      });
       await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
         token: 'open-token',
       });
@@ -879,31 +919,39 @@ describe('marketing email tracking', () => {
 
     expect(redirectTarget).toBe('https://braket.gay/events/tracked-event');
 
-    const delivery = await t.run((ctx) =>
-      ctx.db
-        .query('marketingEmailDeliveries')
-        .withIndex('by_eventMarketingEmail', (query) =>
-          query.eq('eventMarketingEmailId', recordId),
-        )
-        .first(),
+    const deliveryB = await t.run((ctx) =>
+      ctx.db.get('marketingEmailDeliveries', deliveryBId),
     );
+    expect(deliveryB?.openCount).toBe(3);
+    expect(deliveryB?.clickCount).toBe(2);
+    expect(deliveryB?.openToken).toBeUndefined();
+    expect(deliveryB?.clickToken).toBeUndefined();
+    expect(deliveryB?.openTokenDigest).toBeTruthy();
+    expect(deliveryB?.clickTokenDigest).toBeTruthy();
+    expect(deliveryB?.openedAt).toBeDefined();
+    expect(deliveryB?.clickedAt).toBeDefined();
 
-    expect(delivery?.openCount).toBe(2);
-    expect(delivery?.clickCount).toBe(2);
-    expect(delivery?.openToken).toBeUndefined();
-    expect(delivery?.clickToken).toBeUndefined();
-    expect(delivery?.openTokenDigest).toBeTruthy();
-    expect(delivery?.clickTokenDigest).toBeTruthy();
-    expect(delivery?.openedAt).toBeDefined();
-    expect(delivery?.clickedAt).toBeDefined();
-
+    // Hot parent document must remain untouched (counters live in shardedCounter).
     const emailRecord = await t.run((ctx) =>
       ctx.db.get('eventMarketingEmails', recordId),
     );
-    expect(emailRecord?.totalOpenCount).toBe(2);
-    expect(emailRecord?.uniqueOpenCount).toBe(1);
+    expect(emailRecord?.totalOpenCount).toBe(5);
+    expect(emailRecord?.uniqueOpenCount).toBe(3);
     expect(emailRecord?.totalClickCount).toBe(2);
     expect(emailRecord?.uniqueClickCount).toBe(1);
+
+    const status = await t
+      .withIdentity({subject: adminId})
+      .query(api.marketing.emails.getAnnouncementStatus, {eventId});
+    expect(status).toEqual(
+      expect.objectContaining({
+        _id: recordId,
+        totalOpenCount: 9,
+        uniqueOpenCount: 4,
+        totalClickCount: 5,
+        uniqueClickCount: 3,
+      }),
+    );
   });
 });
 
@@ -2005,6 +2053,33 @@ describe('marketing_emails.getAnnouncementStatus', () => {
         status: 'sent',
         uniqueOpenCount: 2,
         totalOpenCount: 3,
+        uniqueClickCount: 1,
+        totalClickCount: 1,
+      }),
+    );
+
+    // A subsequent open on a truly legacy row (undefined count fields) must
+    // neither patch eventMarketingEmails nor double-count via shardedCounter.
+    await t.run(async (ctx) => {
+      await ctx.runMutation(internal.marketing.emails.recordDeliveryOpen, {
+        token: 'status-open-a',
+      });
+    });
+
+    const emailAfterOpen = await t.run((ctx) =>
+      ctx.db.get('eventMarketingEmails', recordId),
+    );
+    expect(emailAfterOpen?.totalOpenCount).toBeUndefined();
+
+    const resultAfterOpen = await asAdmin.query(
+      api.marketing.emails.getAnnouncementStatus,
+      {eventId},
+    );
+    expect(resultAfterOpen).toEqual(
+      expect.objectContaining({
+        _id: recordId,
+        uniqueOpenCount: 2,
+        totalOpenCount: 4,
         uniqueClickCount: 1,
         totalClickCount: 1,
       }),
