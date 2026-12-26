@@ -1,12 +1,27 @@
 import '../../../../../test-setup';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
+import {ZardButtonComponentHarness} from '@ui/components/primitives/button/button.component.harness';
+import QrScanner from 'qr-scanner';
 import {vi} from 'vitest';
 import {CheckInScannerComponent} from './check-in-scanner.component';
 import {CheckInScannerComponentHarness} from './check-in-scanner.component.harness';
 import {QR_SCANNER_CTOR} from './qr-scanner.token';
 
 class MockQrScanner {
+  static readonly NO_QR_CODE_FOUND = QrScanner.NO_QR_CODE_FOUND;
+  static decode: (result: {data: string}) => void;
+  static miss: (error: Error | string) => void;
+
+  constructor(
+    _video: HTMLVideoElement,
+    decode: typeof MockQrScanner.decode,
+    options: {onDecodeError: typeof MockQrScanner.miss},
+  ) {
+    MockQrScanner.decode = decode;
+    MockQrScanner.miss = options.onDecodeError;
+  }
+
   start = vi.fn().mockResolvedValue(undefined);
   stop = vi.fn();
   destroy = vi.fn();
@@ -86,15 +101,13 @@ describe('CheckInScannerComponent', () => {
     expect(await harness.isCheckInResultVisible()).toBe(true);
   });
 
-  it('clears duplicate scan suppression after a failed check-in result', async () => {
-    const scannedSpy = vi.fn();
-    fixture.componentInstance.scanned.subscribe(scannedSpy);
-
-    fixture.componentInstance.handleQRCodeDetected('ticket-retry');
-    fixture.componentInstance.handleQRCodeDetected('ticket-retry');
-
-    expect(scannedSpy).toHaveBeenCalledTimes(1);
-
+  it('ignores a held rejection but accepts a different code immediately', async () => {
+    const scans: string[] = [];
+    fixture.componentInstance.scanned.subscribe((data) => scans.push(data));
+    await harness.clickStartScanner();
+    const ticket = {data: 'ticket-retry'};
+    MockQrScanner.decode(ticket);
+    MockQrScanner.decode(ticket);
     fixture.componentRef.setInput('lastResult', {
       success: false,
       message: 'Temporary scanner failure',
@@ -102,10 +115,59 @@ describe('CheckInScannerComponent', () => {
     });
     await fixture.whenStable();
 
-    fixture.componentInstance.handleQRCodeDetected('ticket-retry');
-    fixture.componentInstance.handleQRCodeDetected('ticket-retry');
+    MockQrScanner.decode(ticket);
+    MockQrScanner.decode({data: 'next-ticket'});
+    expect(scans).toEqual(['ticket-retry', 'next-ticket']);
+  });
 
-    expect(scannedSpy).toHaveBeenCalledTimes(2);
+  it('retries the same code after sustained absence, ignoring brief gaps', async () => {
+    const scans: string[] = [];
+    fixture.componentInstance.scanned.subscribe((data) => scans.push(data));
+    await harness.clickStartScanner();
+    const ticket = {data: 'ticket-retry'};
+    MockQrScanner.decode(ticket);
+    const clock = vi.spyOn(performance, 'now');
+    clock.mockReturnValueOnce(0);
+    MockQrScanner.miss(QrScanner.NO_QR_CODE_FOUND);
+    clock.mockReturnValueOnce(100);
+    MockQrScanner.miss(QrScanner.NO_QR_CODE_FOUND);
+    MockQrScanner.decode(ticket);
+    expect(scans).toEqual(['ticket-retry']);
+
+    clock.mockReturnValueOnce(1000);
+    MockQrScanner.miss(QrScanner.NO_QR_CODE_FOUND);
+    clock.mockReturnValueOnce(1500);
+    MockQrScanner.miss(`Scanner error: ${QrScanner.NO_QR_CODE_FOUND}`);
+    clock.mockRestore();
+    MockQrScanner.decode(ticket);
+    expect(scans).toEqual(['ticket-retry', 'ticket-retry']);
+  });
+
+  it('keeps a pending ticket suppressed through Stop, restart and success', async () => {
+    const scans: string[] = [];
+    fixture.componentInstance.scanned.subscribe((data) => scans.push(data));
+    await harness.clickStartScanner();
+    const ticket = {data: 'pending-ticket'};
+    MockQrScanner.decode(ticket);
+    fixture.componentRef.setInput('isProcessing', true);
+    await fixture.whenStable();
+
+    const stop = await TestbedHarnessEnvironment.loader(fixture).getHarness(
+      ZardButtonComponentHarness.with({text: /STOP SCANNER/}),
+    );
+    expect(await stop.isDisabled()).toBe(false);
+    await stop.click();
+    await harness.clickStartScanner();
+    MockQrScanner.decode(ticket);
+    fixture.componentRef.setInput('lastResult', {
+      success: true,
+      message: 'Checked in',
+    });
+    fixture.componentRef.setInput('isProcessing', false);
+    await fixture.whenStable();
+
+    MockQrScanner.decode(ticket);
+    expect(scans).toEqual(['pending-ticket']);
   });
 
   it('should hide result content but keep aria-live region after result is cleared', async () => {
