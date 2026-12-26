@@ -2396,6 +2396,10 @@ describe('EventDetailsComponent', () => {
       it('sends its guest session to availability and keeps it after checkout closes', async () => {
         const checkout = await openAsGuest();
         expect(lastAvailabilityArgs()).not.toHaveProperty('guestSessionToken');
+        availabilityByEventId.set('public-event-1', {
+          ...defaultAvailability,
+          userTicketCount: 2,
+        });
 
         await submitEmail(checkout, 'buyer@example.com');
         await fixture.whenStable();
@@ -2404,39 +2408,53 @@ describe('EventDetailsComponent', () => {
           guestSessionToken: 'guest_session_123',
         });
 
+        await checkout.increaseQuantity();
+        expect(await checkout.getQuantity()).toBe('2');
+        expect(await checkout.isIncreaseDisabled()).toBe(true);
+
         await close();
         expect(lastAvailabilityArgs()).toMatchObject({
           guestSessionToken: 'guest_session_123',
         });
       });
 
-      it('keeps the page up while availability reloads for the guest session', async () => {
-        type OnUpdate = (
-          queryRef: unknown,
-          args: Record<string, unknown>,
-          onData: (data: unknown) => void,
-        ) => () => void;
-        const answer =
-          mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
-        // The availability query for the guest session never answers.
-        mockConvexClient.onUpdate.mockImplementation(
-          (queryRef: unknown, args: Record<string, unknown>, onData) =>
-            'guestSessionToken' in args
-              ? () => void 0
-              : answer(queryRef, args, onData as (data: unknown) => void),
-        );
-        const checkout = await openAsGuest();
+      it('keeps the event visible but hides the previous purchase while a new guest loads', async () => {
+        const first = await openAsGuest();
+        availabilityByEventId.set('public-event-1', {
+          ...defaultAvailability,
+          userTicketCount: 3,
+          latestPaidOrder: {
+            orderId: 'guest_order' as Id<'ticket_orders'>,
+            quantity: 3,
+            completedAt: Date.now(),
+          },
+        });
+        await submitEmail(first, 'buyer@example.com');
+        expect(await first.getPriorPurchaseText()).toBeTruthy();
+        expect(await first.isIncreaseDisabled()).toBe(true);
+        await close();
 
-        await submitEmail(checkout, 'buyer@example.com');
+        const checkout = await reopen();
+        mockPaymentService.initiateGuestSession.mockResolvedValueOnce({
+          sessionToken: 'next_guest',
+        });
+        // Leave the new subscription pending.
+        mockConvexClient.onUpdate.mockImplementation(() => () => void 0);
+        await submitEmail(checkout, 'next@example.com');
         await fixture.whenStable();
 
         const page = await TestbedHarnessEnvironment.harnessForFixture(
           fixture,
           EventDetailsHarness,
         );
-        expect(lastAvailabilityArgs()).toHaveProperty('guestSessionToken');
+        expect(lastAvailabilityArgs()?.['guestSessionToken']).toBe(
+          'next_guest',
+        );
+        expect(await checkout.getPriorPurchaseText()).toBeNull();
+        expect(component.userTicketCount()).toBe(0);
         expect(await page.isEventTitleVisible()).toBe(true);
         expect(await checkout.isGuestEmailFormVisible()).toBe(false);
+        expect(await checkout.isAmountInvalidCtaDisabled()).toBe(true);
       });
 
       it('blocks a second submit while the first is pending', async () => {
@@ -2500,6 +2518,37 @@ describe('EventDetailsComponent', () => {
         expect(component.paymentErrorMessage()).toBeNull();
         expect(await checkout.isGuestEmailFormVisible()).toBe(true);
         expect(await checkout.isGuestEmailContinueDisabled()).toBe(false);
+      });
+
+      it('lets a guest review a smaller quantity before retrying a rejected order', async () => {
+        eventDocsById.set('public-event-1', {
+          ...publicEvent,
+          maxTicketsPerUser: 10,
+        });
+        const checkout = await openAsGuest();
+        await submitEmail(checkout, 'BUYER@example.com');
+        await checkout.acceptTerms();
+        component.updateQuantity(8);
+        expect(await checkout.getQuantity()).toBe('9');
+        mockPaymentService.startGuestCheckoutSession.mockRejectedValueOnce(
+          new Error('Checkout failed', {
+            cause: new ConvexError({code: 'TICKET_LIMIT_EXCEEDED'}),
+          }),
+        );
+
+        expect(await component.createCheckoutSession()).toBeNull();
+        await fixture.whenStable();
+
+        expect(component.paymentStatus()).toBe('idle');
+        expect(component.activeCheckoutSessionId()).toBeNull();
+        expect(await checkout.getPriorPurchaseText()).toBeNull();
+        expect(await checkout.getQuantity()).toBe('8');
+        expect(await checkout.isIncreaseDisabled()).toBe(true);
+        expect(await checkout.getMaxTicketsNotice()).toBeTruthy();
+        expect(await checkout.getTotalText()).toBe('$80.00');
+
+        const retry = await component.createCheckoutSession();
+        expect(retry?.clientSecret).toBe('secret_guest_123');
       });
 
       it('asks for more tickets instead of opening a $0.25 guest order', async () => {

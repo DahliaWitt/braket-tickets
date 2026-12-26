@@ -212,9 +212,13 @@
                 >
                 Resale checkout is limited to one ticket per purchase.
               </div>
-            } @else if (isAtMaxTickets()) {
+            } @else if (
+              isAtMaxTickets() &&
+              (!isGuest() || (maxTickets() > 0 && !checkoutLocked()))
+            ) {
               <div
                 data-testid="checkout-max-tickets-notice"
+                role="status"
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >
                 <span

@@ -669,7 +669,7 @@ describe('events.getAvailability latestPaidOrder', () => {
     }
   });
 
-  it('returns latestPaidOrder for a token-verified guest session and omits it for invalid tokens, other sessions, or anonymous callers', async () => {
+  it('shows the guest ticket count and latest paid order only to the purchasing session', async () => {
     const t = convexTest();
     const eventId = await seedMixedEvent(t);
     const now = Date.now();
@@ -718,6 +718,7 @@ describe('events.getAvailability latestPaidOrder', () => {
       now: Date.now(),
       guestSessionToken: ownerToken,
     });
+    expect(ownerAvail?.userTicketCount).toBe(2);
     expect(ownerAvail?.latestPaidOrder).toEqual({
       orderId: guestOrder.orderId,
       quantity: 2,
@@ -747,7 +748,9 @@ describe('events.getAvailability latestPaidOrder', () => {
           guestSessionToken: ownerToken,
         }),
     ]) {
-      expect((await query)?.latestPaidOrder).toBeUndefined();
+      const availability = await query;
+      expect(availability?.userTicketCount).toBe(0);
+      expect(availability?.latestPaidOrder).toBeUndefined();
     }
 
     const tickets = await t.run((ctx) =>
@@ -756,17 +759,42 @@ describe('events.getAvailability latestPaidOrder', () => {
         .withIndex('by_order', (q) => q.eq('orderId', guestOrder.orderId))
         .collect(),
     );
-    for (const ticket of tickets) {
-      await t.mutation(api.testing.tickets.setTicketStatus, {
-        ticketId: ticket._id,
-        status: 'refunded',
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
+    });
+    const partlyRefunded = await t.query(api.events.public.getAvailability, {
+      eventId,
+      now: Date.now(),
+      guestSessionToken: ownerToken,
+    });
+    expect(partlyRefunded?.userTicketCount).toBe(1);
+
+    // A stale client clock cannot extend access to the session.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(now + 25 * 60 * 60 * 1000);
+      const expired = await t.query(api.events.public.getAvailability, {
+        eventId,
+        now,
+        guestSessionToken: ownerToken,
       });
+      expect(expired?.userTicketCount).toBe(0);
+      expect(expired?.latestPaidOrder).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
     }
+
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[1]!._id,
+      status: 'refunded',
+    });
     const afterRefund = await t.query(api.events.public.getAvailability, {
       eventId,
       now: Date.now(),
       guestSessionToken: ownerToken,
     });
+    expect(afterRefund?.userTicketCount).toBe(0);
     expect(afterRefund?.latestPaidOrder).toBeUndefined();
   });
 });
