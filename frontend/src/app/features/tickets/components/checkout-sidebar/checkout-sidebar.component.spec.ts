@@ -441,6 +441,18 @@ describe('CheckoutSidebarComponent', () => {
       expect(await harness.hasApplyForVettingLink()).toBe(true);
     });
 
+    it('names the guest email box and ties its error to it', async () => {
+      fixture.componentRef.setInput('isGuest', true);
+      await fixture.whenStable();
+      expect(await harness.getGuestEmailLabel()).toBe('Your Email');
+
+      await harness.setGuestEmail('not-an-email');
+      await harness.pressEnterInGuestEmail();
+      expect(await harness.getGuestEmailDescription()).toBe(
+        'enter a valid email address',
+      );
+    });
+
     it('preserves the current URL on the guest sign-in CTA', async () => {
       fixture.componentRef.setInput('isGuest', true);
       fixture.componentRef.setInput('purchaseBlockedByVetting', false);
