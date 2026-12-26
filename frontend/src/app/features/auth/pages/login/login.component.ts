@@ -104,6 +104,8 @@ export class LoginComponent {
   readonly resetEmailBlurred = signal(false);
   readonly resendingVerification = signal(false);
   readonly lastAttemptedEmail = signal<string | null>(null);
+  /** The last attempt was refused because its email isn't confirmed yet. */
+  readonly needsEmailConfirmation = signal(false);
 
   readonly resendCooldown = signal(0);
   private resendCooldownInterval: ReturnType<typeof setInterval> | null = null;
@@ -350,14 +352,6 @@ export class LoginComponent {
     }, 1000);
   }
 
-  // Check if the current error is about email verification
-  readonly isEmailVerificationError = computed(() => {
-    const err = this.error();
-    const msg = this.message();
-    const text = (err || msg || '').toLowerCase();
-    return text.includes('verify') || text.includes('verification');
-  });
-
   private clearQueryParams(keys: string[] = ['error']) {
     const queryParams: Record<string, string | null> = {};
     keys.forEach((k) => (queryParams[k] = null));
@@ -413,6 +407,7 @@ export class LoginComponent {
     }
 
     this.loginSubmitted.set(true);
+    this.needsEmailConfirmation.set(false);
 
     // Access form state by calling the form property
     if (this.loginForm().invalid()) {
@@ -435,6 +430,7 @@ export class LoginComponent {
     } catch (err: unknown) {
       if (err instanceof UnverifiedEmailError) {
         this.error.set(err.message);
+        this.needsEmailConfirmation.set(true);
       } else {
         const error =
           err instanceof Error ? err.message : 'Authentication failed';
@@ -498,6 +494,7 @@ export class LoginComponent {
         this.message.set(
           `If this email is not already registered, a verification email has been sent.`,
         );
+        this.needsEmailConfirmation.set(true);
       } else {
         const error =
           err instanceof Error ? err.message : 'Registration failed';
@@ -546,6 +543,7 @@ export class LoginComponent {
 
     this.loading.set(true);
     this.error.set(null);
+    this.needsEmailConfirmation.set(false);
     try {
       await this.auth.loginWithSocial(provider, this.routeState().returnUrl);
     } catch (err: unknown) {
