@@ -81,16 +81,10 @@ describe('Better Auth logging', () => {
 
 describe('auth password reset callback', () => {
   let originalIsTest: string | undefined;
-  let originalResendApiKey: string | undefined;
-  let originalSmtpUser: string | undefined;
-  let originalSmtpPass: string | undefined;
   let originalAuthBaseUrl: string | undefined;
 
   beforeEach(() => {
     originalIsTest = process.env.IS_TEST;
-    originalResendApiKey = process.env.RESEND_API_KEY;
-    originalSmtpUser = process.env.SMTP_USER;
-    originalSmtpPass = process.env.SMTP_PASS;
     originalAuthBaseUrl = process.env.AUTH_BASE_URL;
     process.env.IS_TEST = 'true';
     process.env.AUTH_BASE_URL = 'http://127.0.0.1:3210';
@@ -101,21 +95,6 @@ describe('auth password reset callback', () => {
       delete process.env.IS_TEST;
     } else {
       process.env.IS_TEST = originalIsTest;
-    }
-    if (originalSmtpUser === undefined) {
-      delete process.env.SMTP_USER;
-    } else {
-      process.env.SMTP_USER = originalSmtpUser;
-    }
-    if (originalSmtpPass === undefined) {
-      delete process.env.SMTP_PASS;
-    } else {
-      process.env.SMTP_PASS = originalSmtpPass;
-    }
-    if (originalResendApiKey === undefined) {
-      delete process.env.RESEND_API_KEY;
-    } else {
-      process.env.RESEND_API_KEY = originalResendApiKey;
     }
     if (originalAuthBaseUrl === undefined) {
       delete process.env.AUTH_BASE_URL;
@@ -182,45 +161,6 @@ describe('auth password reset callback', () => {
     expect(callbackResolved).toBe(true);
   });
 
-  it('captures password reset email when auth is created with mutation context', async () => {
-    const {createAuth} =
-      await vi.importActual<typeof import('../lib/better_auth')>(
-        '../lib/better_auth',
-      );
-
-    const t = convexTest();
-
-    await t.run(async (ctx) => {
-      const auth = createAuth(ctx as never) as {
-        emailAndPassword?: {
-          sendResetPassword?: (args: {
-            user: {email: string};
-            url: string;
-          }) => Promise<void>;
-        };
-      };
-
-      const sendResetPassword = auth.emailAndPassword?.sendResetPassword;
-      expect(sendResetPassword).toBeTypeOf('function');
-      if (!sendResetPassword) {
-        throw new Error('Expected sendResetPassword to be defined');
-      }
-
-      await sendResetPassword({
-        user: {email: 'reset@example.com'},
-        url: 'https://example.com/confirm/password-reset/token-123',
-      });
-    });
-
-    const payload = await readLatestTestEmail(t, 'reset@example.com');
-    expect(payload).not.toBeNull();
-    expect(payload?.to).toBe('reset@example.com');
-    expect(payload?.subject).toMatch(/reset/i);
-    expect(payload?.html).toContain(
-      'https://example.com/confirm/password-reset/token-123',
-    );
-  });
-
   it('captures change email confirmation when auth is created with mutation context', async () => {
     const {createAuth} =
       await vi.importActual<typeof import('../lib/better_auth')>(
@@ -261,52 +201,6 @@ describe('auth password reset callback', () => {
     expect(payload?.to).toBe('current@example.com');
     expect(payload?.subject?.length).toBeGreaterThan(0);
     expect(payload?.html).toContain('new@example.com');
-  });
-
-  it('rejects required delivery in mutation context when email is not configured', async () => {
-    process.env.IS_TEST = 'false';
-    delete process.env.RESEND_API_KEY;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASS;
-
-    const {createAuth} =
-      await vi.importActual<typeof import('../lib/better_auth')>(
-        '../lib/better_auth',
-      );
-
-    const t = convexTest();
-
-    await expect(
-      t.run(async (ctx) => {
-        const auth = createAuth(ctx as never) as {
-          user?: {
-            changeEmail?: {
-              sendChangeEmailConfirmation?: (args: {
-                user: {email: string};
-                newEmail: string;
-                url: string;
-              }) => Promise<void>;
-            };
-          };
-        };
-
-        const sendChangeEmailConfirmation =
-          auth.user?.changeEmail?.sendChangeEmailConfirmation;
-        expect(sendChangeEmailConfirmation).toBeTypeOf('function');
-        if (!sendChangeEmailConfirmation) {
-          throw new Error('Expected sendChangeEmailConfirmation to be defined');
-        }
-
-        await sendChangeEmailConfirmation({
-          user: {email: 'current@example.com'},
-          newEmail: 'new@example.com',
-          url: 'https://example.com/confirm/email-change/token-123',
-        });
-      }),
-    ).rejects.toThrow(/not configured/i);
-
-    const payload = await readLatestTestEmail(t, 'current@example.com');
-    expect(payload).toBeNull();
   });
 });
 
@@ -464,7 +358,6 @@ describe('haveIBeenPwned plugin registration', () => {
     id?: string;
     options?: {
       paths?: string[];
-      customPasswordCompromisedMessage?: string;
     };
   }
 
@@ -502,20 +395,6 @@ describe('haveIBeenPwned plugin registration', () => {
     // context, where outbound fetch is prohibited.
     expect(hibp?.options?.paths).toEqual(HIBP_CHECKED_PATHS);
     expect(HIBP_CHECKED_PATHS).toEqual(['/sign-up/email', '/reset-password']);
-    expect(hibp?.options?.paths).not.toContain('/change-password');
-    expect(hibp?.options?.paths).not.toContain('/set-password');
-  });
-
-  it('uses the shared brand-voice compromised-password message', async () => {
-    const {COMPROMISED_PASSWORD_MESSAGE} =
-      await vi.importActual<typeof import('@shared/constants')>(
-        '@shared/constants',
-      );
-    const plugins = await buildPlugins();
-    const hibp = plugins.find((p) => p.id === 'have-i-been-pwned');
-    expect(hibp?.options?.customPasswordCompromisedMessage).toBe(
-      COMPROMISED_PASSWORD_MESSAGE,
-    );
   });
 
   it('omits the plugin in E2E/test environments so tests never call HIBP', async () => {

@@ -42,6 +42,14 @@ const _emailDeliverySourceValidatorMatchesType: AssertEqual<
   EmailDeliverySource
 > = true;
 
+// v0.1.18 stored these flags and passed them to recordDelivery.
+// Accept calls from sends already in progress without writing the flags again.
+export const legacyEmailDeliveryFlags = {
+  critical: v.optional(v.boolean()),
+  manual: v.optional(v.boolean()),
+  fallback: v.optional(v.boolean()),
+} as const;
+
 export const emailAttachmentValidator = v.object({
   filename: v.string(),
   content: v.string(),
@@ -67,19 +75,16 @@ const emailPayloadArgs = {
 } as const;
 
 /**
- * The single delivery contract for provider dispatch actions
+ * The shared delivery contract for provider dispatch actions
  * (smtp.sendPreview, resend_actions.send): the renderable payload plus
- * delivery-tracking metadata. Internal-only dispatch flags such as
- * `requireDelivery` are NOT part of this contract — the wrapper in
- * lib/email_delivery_wrapper.ts folds them into `critical` before dispatch,
- * and provider validators reject extra fields. (Sole exception: for one
- * release, resend_actions.send tolerates and ignores `requireDelivery` so
- * jobs scheduled by the pre-contract wrapper survive the deploy window.)
+ * delivery-tracking metadata. Provider validators reject unknown fields at
+ * runtime.
  */
 export const providerEmailDeliveryArgs = {
   ...emailPayloadArgs,
+  // Both provider queues can contain v0.1.18 jobs. Ignore their dispatch flag.
+  critical: legacyEmailDeliveryFlags.critical,
   source: emailDeliverySourceValidator,
   sourceId: v.string(),
   recipient: v.string(),
-  critical: v.optional(v.boolean()),
 } as const;

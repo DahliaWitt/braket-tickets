@@ -51,16 +51,14 @@ describe('PaymentService', () => {
 
   describe('startPrimaryCheckoutSession', () => {
     it('opens an order and starts checkout', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'cs_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123',
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'cs_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startPrimaryCheckoutSession(
@@ -71,29 +69,31 @@ describe('PaymentService', () => {
         'light',
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.open,
-        expect.objectContaining({
-          eventId: 'event_1',
-          quantity: 2,
-          tier: 'regular',
-          totalAmount: 2000,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({orderId: 'order_123', checkoutTheme: 'light'}),
+        api.orders.core.beginCheckout,
+        {
+          checkoutTheme: 'light',
+          purchase: {
+            kind: 'primary',
+            eventId: 'event_1',
+            quantity: 2,
+            tier: 'regular',
+            totalAmount: 2000,
+          },
+        },
       );
-      expect(result).toMatchObject({
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session).toMatchObject({
         orderId: 'order_123',
         stripeCheckoutSessionId: 'cs_123',
         clientSecret: 'cs_secret_123',
       });
-      expect(result.expiresAt).toEqual(expect.any(Number));
+      expect(result.session.expiresAt).toEqual(expect.any(Number));
     });
 
     it('maps SOLD_OUT to a user-friendly message', async () => {
-      convexClientMock.mutation.mockRejectedValue(
+      convexClientMock.action.mockRejectedValue(
         new ConvexError({code: 'SOLD_OUT'}),
       );
 
@@ -111,16 +111,14 @@ describe('PaymentService', () => {
 
   describe('startGuestCheckoutSession', () => {
     it('opens a guest order and starts checkout with the session token', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_guest_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_guest_123',
-        stripeCheckoutSessionId: 'cs_guest_123',
-        clientSecret: 'cs_guest_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_guest_123',
+          stripeCheckoutSessionId: 'cs_guest_123',
+          clientSecret: 'cs_guest_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startGuestCheckoutSession(
@@ -133,41 +131,37 @@ describe('PaymentService', () => {
         true,
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.openForGuest,
-        expect.objectContaining({
-          sessionToken: 'guest_session_token',
-          eventId: 'event_1',
-          quantity: 1,
-          tier: 'supporter',
-          totalAmount: 5000,
-          termsAccepted: true,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({
-          orderId: 'order_guest_123',
+        api.orders.core.beginCheckout,
+        {
           checkoutTheme: 'dark',
-          sessionToken: 'guest_session_token',
-        }),
+          purchase: {
+            kind: 'guest',
+            sessionToken: 'guest_session_token',
+            eventId: 'event_1',
+            quantity: 1,
+            tier: 'supporter',
+            totalAmount: 5000,
+            termsAccepted: true,
+          },
+        },
       );
-      expect(result.clientSecret).toBe('cs_guest_secret_123');
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session.clientSecret).toBe('cs_guest_secret_123');
     });
   });
 
   describe('startResaleCheckoutSession', () => {
     it('opens a resale order and starts checkout', async () => {
-      convexClientMock.mutation.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        expiresAt: Date.now() + 1_000,
-        state: 'open',
-      });
       convexClientMock.action.mockResolvedValueOnce({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'cs_resale_secret_123',
-        expiresAt: Date.now() + 1_000,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_resale_123',
+          stripeCheckoutSessionId: 'cs_resale_123',
+          clientSecret: 'cs_resale_secret_123',
+          expiresAt: Date.now() + 1_000,
+        },
       });
 
       const result = await service.startResaleCheckoutSession(
@@ -177,22 +171,21 @@ describe('PaymentService', () => {
         'light',
       );
 
-      expect(convexClientMock.mutation).toHaveBeenCalledWith(
-        api.orders.core.openResale,
-        expect.objectContaining({
-          eventId: 'event_1',
-          tier: 'regular',
-          totalAmount: 1200,
-        }),
-      );
       expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.orders.core.startCheckout,
-        expect.objectContaining({
-          orderId: 'order_resale_123',
+        api.orders.core.beginCheckout,
+        {
           checkoutTheme: 'light',
-        }),
+          purchase: {
+            kind: 'resale',
+            eventId: 'event_1',
+            tier: 'regular',
+            totalAmount: 1200,
+          },
+        },
       );
-      expect(result.clientSecret).toBe('cs_resale_secret_123');
+      if (result.kind !== 'checkout')
+        throw new Error('Expected a payable session');
+      expect(result.session.clientSecret).toBe('cs_resale_secret_123');
     });
   });
 
@@ -273,29 +266,6 @@ describe('PaymentService', () => {
       expect(result).toEqual({sessionToken: 'sess_123'});
     });
 
-    it('passes through the magic link token when provided', async () => {
-      convexClientMock.action.mockResolvedValue({sessionToken: 'sess_magic'});
-
-      const result = await service.initiateGuestSession(
-        'guest@example.com',
-        'magic_token_abc',
-        'event_123' as never,
-      );
-
-      expect(convexClientMock.action).toHaveBeenCalledWith(
-        api.guest_sessions.actions.initiateGuestSession,
-        {
-          email: 'guest@example.com',
-          eventId: 'event_123',
-          magicLinkToken: 'magic_token_abc',
-        },
-      );
-      expect(
-        localStorage.getItem('bt-guest-session-token:guest@example.com'),
-      ).toBe('sess_magic');
-      expect(result).toEqual({sessionToken: 'sess_magic'});
-    });
-
     it('omits magicLinkToken when one is not provided', async () => {
       convexClientMock.action.mockResolvedValue({sessionToken: 'sess_456'});
       await service.initiateGuestSession(' First@Example.com ');
@@ -369,31 +339,6 @@ describe('PaymentService', () => {
         },
       );
       expect(result.success).toBe(true);
-    });
-  });
-
-  describe('getMyTickets', () => {
-    it('maps ticket rows from Convex', async () => {
-      const mockTickets = [
-        {
-          _id: 'ticket_1',
-          _creationTime: Date.now(),
-          eventId: 'e1',
-          userId: 'u1',
-          status: 'valid',
-          tier: 'regular',
-        },
-      ];
-      convexClientMock.query.mockResolvedValue(mockTickets);
-
-      const tickets = await service.getMyTickets();
-
-      expect(convexClientMock.query).toHaveBeenCalledWith(
-        api.tickets.public.getMyTickets,
-        {},
-      );
-      expect(tickets.length).toBe(1);
-      expect(tickets[0]._id).toBe('ticket_1');
     });
   });
 
@@ -600,67 +545,6 @@ describe('PaymentService', () => {
       ]);
     });
 
-    it('defers manual refreshes until the active query settles', async () => {
-      TestBed.resetTestingModule();
-
-      const localConvexMock = createMockConvexClient();
-      const localAuthMock: MockAuthService = createMockAuthService({
-        user: {
-          _id: 'u1' as Id<'users'>,
-          _creationTime: Date.now(),
-          name: 'Test User',
-          email: 'test@example.com',
-        },
-        isAuthenticated: true,
-      });
-
-      const firstUnsubscribe = vi.fn();
-      let firstOnData: ((value: unknown) => void) | undefined;
-
-      localConvexMock.onUpdate
-        .mockImplementationOnce(
-          (_query, _args, onData: (value: unknown) => void) => {
-            firstOnData = onData;
-            return firstUnsubscribe;
-          },
-        )
-        .mockImplementationOnce(() => () => void 0);
-      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
-
-      TestBed.configureTestingModule({
-        providers: [
-          PaymentService,
-          {provide: CONVEX, useValue: localConvexMock},
-          {provide: AuthService, useValue: localAuthMock},
-        ],
-      });
-
-      const localService = TestBed.inject(PaymentService);
-      await flushReactiveWork();
-
-      localService.triggerRefresh();
-      await flushReactiveWork();
-
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
-      expect(localService.ticketsResource.value()).toEqual([]);
-
-      firstOnData?.([
-        {
-          _id: 'ticket_1',
-          _creationTime: Date.now(),
-          eventId: 'event_1',
-          userId: 'u1',
-          status: 'valid',
-          tier: 'regular',
-        },
-      ]);
-      await flushReactiveWork();
-
-      expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
-      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(2);
-      expect(localService.ticketsResource.value()).toEqual([]);
-    });
-
     it('clears queued refresh state when auth scope is skipped before the query settles', async () => {
       TestBed.resetTestingModule();
 
@@ -760,6 +644,43 @@ describe('PaymentService', () => {
           userId: 'u1',
         }),
       ]);
+
+      localService.triggerRefresh();
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(3);
+    });
+
+    it('subscribes once, after the user id syncs', async () => {
+      TestBed.resetTestingModule();
+
+      const localConvexMock = createMockConvexClient();
+      const localAuthMock: MockAuthService = createMockAuthService({
+        user: null,
+        isAuthenticated: true,
+      });
+      localConvexMock.onUpdate.mockReturnValue(vi.fn());
+      localConvexMock.client.onUpdate = localConvexMock.onUpdate;
+
+      TestBed.configureTestingModule({
+        providers: [
+          PaymentService,
+          {provide: CONVEX, useValue: localConvexMock},
+          {provide: AuthService, useValue: localAuthMock},
+        ],
+      });
+
+      TestBed.inject(PaymentService);
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).not.toHaveBeenCalled();
+
+      localAuthMock.user.set({
+        _id: 'u1' as Id<'users'>,
+        _creationTime: Date.now(),
+        name: 'Test User',
+        email: 'test@example.com',
+      });
+      await flushReactiveWork();
+      expect(localConvexMock.onUpdate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -784,7 +705,7 @@ describe('PaymentService', () => {
       // A known payment code resolves to its friendly copy (see the
       // RESERVATION_EXPIRED / PRICE_MISMATCH cases). The raw backend message is
       // surfaced only when the code is unmapped or absent.
-      convexClientMock.mutation.mockRejectedValue(
+      convexClientMock.action.mockRejectedValue(
         new ConvexError({
           code: 'SOME_UNMAPPED_CODE',
           message: 'Invalid or expired session',

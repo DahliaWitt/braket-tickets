@@ -93,7 +93,8 @@ async function purchaseTicket(
   userId: Id<'users'>,
   eventId: Id<'events'>,
   paymentSuffix: string,
-): Promise<void> {
+  acknowledgedPaidOrderId?: Id<'ticket_orders'>,
+): Promise<Id<'ticket_orders'>> {
   const order = await t
     .withIdentity({subject: userId})
     .mutation(api.orders.core.open, {
@@ -101,6 +102,7 @@ async function purchaseTicket(
       quantity: 1,
       tier: 'regular',
       totalAmount: TICKET_PRICE_CENTS,
+      ...(acknowledgedPaidOrderId ? {acknowledgedPaidOrderId} : {}),
     });
   await t.action(internal.orders.core.settlePaidOrderFromStripe, {
     orderId: order.orderId,
@@ -108,6 +110,7 @@ async function purchaseTicket(
     stripeChargeId: `ch_catchup_${paymentSuffix}`,
     note: 'broadcast_catchup_test',
   });
+  return order.orderId;
 }
 
 async function getDeliveryRows(
@@ -279,7 +282,12 @@ describe('broadcast catch-up for late audience joins', () => {
     await finishAllScheduledFunctions(t);
 
     const buyerId = await createUser(t, 'Buyer', 'multi-buyer@example.com');
-    await purchaseTicket(t, buyerId, eventId, 'multi_first');
+    const firstOrderId = await purchaseTicket(
+      t,
+      buyerId,
+      eventId,
+      'multi_first',
+    );
     await finishAllScheduledFunctions(t);
 
     const afterFirstPurchase = await getCapturedEmails(
@@ -296,7 +304,7 @@ describe('broadcast catch-up for late audience joins', () => {
     vi.advanceTimersByTime(10);
     await sendBroadcastAs(t, admin3Id, eventId, 'Third Update');
     await finishAllScheduledFunctions(t);
-    await purchaseTicket(t, buyerId, eventId, 'multi_second');
+    await purchaseTicket(t, buyerId, eventId, 'multi_second', firstOrderId);
     await finishAllScheduledFunctions(t);
 
     const afterSecondPurchase = await getCapturedEmails(
@@ -446,9 +454,6 @@ describe('broadcast catch-up for late audience joins', () => {
     const broadcastId = broadcast!._id;
 
     const recordDeliveryBase = {
-      critical: false,
-      manual: false,
-      fallback: false,
       provider: 'smtp' as const,
     };
     // Pre-feature recipient known only via emailDeliveries.

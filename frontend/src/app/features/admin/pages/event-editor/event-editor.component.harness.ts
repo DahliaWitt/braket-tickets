@@ -162,15 +162,6 @@ export class EventEditorHarness extends ComponentHarness {
     });
   }
 
-  /** Whether the side panel is capped to the viewport and scrolls inside. */
-  async isBuyerViewPanelScrollable(): Promise<boolean> {
-    const panel = await this.locatorFor('[data-testid="buyer-view-panel"]')();
-    return (
-      (await panel.hasClass('overflow-y-auto')) &&
-      (await panel.hasClass('max-h-[calc(100dvh-3rem)]'))
-    );
-  }
-
   /** Whether "[ see buyer view ]" holds focus. */
   async isSeeBuyerViewFocused(): Promise<boolean> {
     const button = await this.locatorForOptional(
@@ -285,12 +276,6 @@ export class EventEditorHarness extends ComponentHarness {
     await replaceText(input, value);
   }
 
-  async getLocation(): Promise<string> {
-    await this.openSection('details');
-    const input = await this.getLocationInput();
-    return input.getProperty('value');
-  }
-
   async setDescription(value: string) {
     await this.openSection('description');
     const input = await this.getDescriptionTextArea();
@@ -349,11 +334,6 @@ export class EventEditorHarness extends ComponentHarness {
     await button.click();
   }
 
-  /** Picked poster file name, or '' when none is picked. */
-  async getFileName(): Promise<string> {
-    return (await (await this.getPosterUploader()).getFileName()) ?? '';
-  }
-
   /** The poster uploader in the details section (opens the section). */
   async getPosterUploader(): Promise<EventPosterUploaderHarness> {
     await this.openSection('details');
@@ -385,14 +365,6 @@ export class EventEditorHarness extends ComponentHarness {
     await this.openSection('details');
     const btn = await this.getClearFileButton();
     return !(await btn.matchesSelector(':disabled'));
-  }
-
-  async hasClearFileButton() {
-    await this.openSection('details');
-    const btn = await this.locatorForOptional(
-      '[data-testid="poster-clear-btn"]',
-    )();
-    return !!btn;
   }
 
   async clickClearFile() {
@@ -462,7 +434,7 @@ export class EventEditorHarness extends ComponentHarness {
     return error ? error.text() : null;
   }
 
-  /** The ticket tier list (add, remove, reorder, presets, per-tier fields). */
+  /** The ticket tier list (add, remove, reorder, per-tier fields). */
   async getTicketTiersEditor(): Promise<EventTicketTiersEditorHarness> {
     await this.openSection('tickets');
     return this.locatorFor(EventTicketTiersEditorHarness)();
@@ -483,11 +455,6 @@ export class EventEditorHarness extends ComponentHarness {
   async getTotalTickets(): Promise<string> {
     await this.openSection('tickets');
     return (await this.getTotalTicketsInput()).getProperty('value');
-  }
-
-  async getMaxTicketsPerUser(): Promise<string> {
-    await this.openSection('tickets');
-    return (await this.getMaxTicketsPerUserInput()).getProperty('value');
   }
 
   async getTitleTooLongErrorText() {

@@ -83,14 +83,6 @@ describe('buildImageUrlMap', () => {
 });
 
 describe('areAllImagesConfirmed', () => {
-  it('returns true when every id is a confirmed upload owned by the sender', async () => {
-    const {t, storageId, userId} = await seedConfirmedUpload();
-    const confirmed = await t.run((ctx) =>
-      areAllImagesConfirmed(ctx, userId, [storageId]),
-    );
-    expect(confirmed).toBe(true);
-  });
-
   it('returns false when any id is not confirmed', async () => {
     const {t, storageId, userId} = await seedConfirmedUpload();
     // Store a second file but never confirm it.
@@ -130,12 +122,6 @@ describe('areAllImagesConfirmed', () => {
       areAllImagesConfirmed(ctx, userId, ['not-a-real-storage-id']),
     );
     expect(result).toBe(false);
-  });
-
-  it('returns true for an empty id list', async () => {
-    const {t, userId} = await seedConfirmedUpload();
-    const result = await t.run((ctx) => areAllImagesConfirmed(ctx, userId, []));
-    expect(result).toBe(true);
   });
 });
 

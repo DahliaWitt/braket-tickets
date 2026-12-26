@@ -22,6 +22,7 @@ import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {form, FormField, type MaybeFieldTree} from '@angular/forms/signals';
 import {ConvexError} from 'convex/values';
 import {type HasUnsavedChanges} from '../../guards/unsaved-changes.guard';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AuthService} from '@/core/services/auth.service';
 import {CommunitiesService} from '@/core/services/communities.service';
 import {EventsService} from '@/features/admin/services/events.service';
@@ -142,6 +143,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private route = inject(ActivatedRoute);
   private auth = inject(AuthService);
   private communitiesService = inject(CommunitiesService);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   private eventsService = inject(EventsService);
   private destroyRef = inject(DestroyRef);
   private readonly dialog = inject(BraDialogService);
@@ -226,7 +228,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   private readonly createCommunityScopeResource = resource({
     params: () => {
       const community = this.createCommunityScopeParam();
-      return community ? {community} : undefined;
+      return community && this.convexAuthSettled() ? {community} : undefined;
     },
     loader: async ({params}): Promise<ResolvedCreateCommunityScope> => {
       const community = await this.communitiesService.getAdminBySlugOrId(
@@ -325,8 +327,9 @@ export class EventEditorComponent implements HasUnsavedChanges {
   });
 
   /**
-   * Ticket tiers, kept outside the Signal Form because `form()` cannot follow
-   * removals from an array (see TicketTierDraft).
+   * Ticket tiers, held as a signal separate from `eventForm` because the tier
+   * list validates through the shared backend validator (`listTicketTierErrors`)
+   * and tracks dirty state via normalized equality (see TicketTierDraft).
    */
   readonly ticketTiers = linkedSignal<
     EventEditorSourceState,
@@ -716,6 +719,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
   );
   readonly buyerViewShown = computed(() => this.openSection() === 'tickets');
 
+  private readonly posterUploader = viewChild(EventPosterUploaderComponent);
   private readonly tiersEditor = viewChild(EventTicketTiersEditorComponent);
 
   private readonly buyerSheetTemplate =
@@ -960,6 +964,7 @@ export class EventEditorComponent implements HasUnsavedChanges {
         this.hasPosterChange.set(false);
         // The page may be gone or show another event by now; leave it alone.
         if (!this.destroyRef.destroyed && this.id() === submittedId) {
+          this.posterUploader()?.clearFile();
           this.editEventResource.set(this.toLoadedState(saved));
         }
       }

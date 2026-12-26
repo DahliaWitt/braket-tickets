@@ -433,52 +433,6 @@
   .bra-dialog-title {
     @apply font-display text-xl tracking-widest text-balance wrap-anywhere text-foreground uppercase;
   }
-
-  [data-testid='help-article-content'] .hljs {
-    display: block;
-    overflow-x: auto;
-    background: transparent;
-    color: hsl(var(--foreground));
-  }
-
-  [data-testid='help-article-content'] .hljs-comment,
-  [data-testid='help-article-content'] .hljs-quote {
-    color: hsl(var(--muted-foreground));
-  }
-
-  [data-testid='help-article-content'] .hljs-keyword,
-  [data-testid='help-article-content'] .hljs-selector-tag,
-  [data-testid='help-article-content'] .hljs-literal {
-    color: hsl(var(--secondary));
-  }
-
-  [data-testid='help-article-content'] .hljs-string,
-  [data-testid='help-article-content'] .hljs-attr,
-  [data-testid='help-article-content'] .hljs-template-tag,
-  [data-testid='help-article-content'] .hljs-template-variable {
-    color: hsl(var(--accent));
-  }
-
-  [data-testid='help-article-content'] .hljs-number,
-  [data-testid='help-article-content'] .hljs-symbol,
-  [data-testid='help-article-content'] .hljs-bullet,
-  [data-testid='help-article-content'] .hljs-variable {
-    color: hsl(var(--primary));
-  }
-
-  [data-testid='help-article-content'] .hljs-title,
-  [data-testid='help-article-content'] .hljs-section,
-  [data-testid='help-article-content'] .hljs-property,
-  [data-testid='help-article-content'] .hljs-attribute {
-    color: hsl(var(--foreground));
-    font-weight: 600;
-  }
-
-  [data-testid='help-article-content'] .hljs-built_in,
-  [data-testid='help-article-content'] .hljs-function,
-  [data-testid='help-article-content'] .hljs-params {
-    color: color-mix(in oklab, hsl(var(--foreground)) 80%, hsl(var(--primary)));
-  }
 }
 
 /* ── View Transition API (route-level crossfade) ─────────────── */

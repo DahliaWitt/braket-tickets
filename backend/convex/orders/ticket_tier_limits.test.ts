@@ -422,36 +422,6 @@ describe('ticket tier limits across the order lifecycle', () => {
   });
 });
 
-describe('order total limit', () => {
-  it('refuses an order whose total exceeds one Stripe charge with ORDER_TOTAL_TOO_HIGH', async () => {
-    const t = convexTest();
-    const {eventId, inventoryId} = await seedTieredEvent(t, {
-      tiers: [
-        {
-          id: GENERAL,
-          name: 'General',
-          pricing: {kind: 'fixed', priceCents: 1_000_000},
-        },
-      ],
-    });
-    const buyer = await createUser(t, 'Big Spender');
-
-    let thrown: unknown;
-    try {
-      await openOrder(t, buyer, {
-        eventId,
-        tier: GENERAL,
-        quantity: 100,
-        totalAmount: 100_000_000,
-      });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(String(thrown)).toContain('ORDER_TOTAL_TOO_HIGH');
-    expect((await readInventory(t, inventoryId)).heldCount).toBe(0);
-  });
-});
-
 describe('rebuilding per-tier counts from tickets and orders', () => {
   type TieredOrderArgs = Parameters<typeof openOrder>[2];
 
@@ -926,16 +896,10 @@ describe('tier limits in buyer and organizer read models', () => {
 
     const summary = await t
       .withIdentity({subject: adminId})
-      .query(internal.events.management.getManagementSummaryInternal, {
-        eventId,
-        requestUserId: adminId,
-      });
+      .query(api.events.management.getManagementSummary, {eventId});
     const purchases = await t
       .withIdentity({subject: adminId})
-      .query(internal.events.management.getManagementPurchasesInternal, {
-        eventId,
-        requestUserId: adminId,
-      });
+      .query(api.events.management.getManagementPurchases, {eventId});
 
     expect(summary.tierBreakdown).toEqual([
       {

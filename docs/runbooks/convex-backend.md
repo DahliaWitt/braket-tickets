@@ -1,11 +1,3 @@
----
-title: Convex Backend
-category: Runbooks
-order: 4
-description: Incident response runbook — convex backend
-access: public
----
-
 # Convex Backend Incidents
 
 This runbook is for engineers who support the Convex backend in production or preview. It assumes access to GitHub Actions, Convex Dashboard, and the backup host. Use it when deploys fail, functions throw, crons stop running, or data needs recovery.
@@ -94,11 +86,13 @@ Every backfill is a `migrations.define` (from `@convex-dev/migrations`) in `back
 
 Verified examples from the current repo:
 
-| Migration                    | Invocation                                                                                                                                                                              | Notes                                                                                                                                         |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run                                                                                       | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                 |
-| Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run                                                                              | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`) |
-| Custom ticket tier backfill  | `pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'` and `migrations:backfillInventoryTierCounts '{"dryRun":true}'`, then `migrations:runTicketTierBackfills` | Uses `@convex-dev/migrations`; moves legacy event pricing columns into `ticketTiers`, then rebuilds `event_inventory.tierCounts`              |
+| Migration                    | Invocation                                                                                                                                                                                                                | Notes                                                                                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bearer token digest backfill | `pnpm convex run --prod migrations:runTokenDigestBackfills '{"dryRun":true}'` before the real run                                                                                                                         | Uses `@convex-dev/migrations`; requires `TOKEN_DIGEST_SECRET` to be set first                                                                                                                |
+| Broadcast delivery backfill  | `pnpm convex run --prod migrations:backfillEventBroadcastDeliveries '{"dryRun":true}'` before the real run                                                                                                                | Uses `@convex-dev/migrations`; seeds `eventBroadcastDeliveries` from 30-day `emailDeliveries` history (see `docs/runbooks/email-delivery.md`)                                                |
+| Custom ticket tier backfill  | `pnpm convex run --prod migrations:backfillEventTicketTiers '{"dryRun":true}'` and `migrations:backfillInventoryTierCounts '{"dryRun":true}'`, then `migrations:runTicketTierBackfills`                                   | Uses `@convex-dev/migrations`; moves legacy event pricing columns into `ticketTiers`, then rebuilds `event_inventory.tierCounts`                                                             |
+| Checked-in counter backfill  | CI runs `migrations:runPostDeployMigrations` after `pnpm convex deploy` (manual deploys must run it separately); re-run as a repair with `pnpm convex run --prod migrations:backfillEventCheckedInCount '{"reset":true}'` | Uses `@convex-dev/migrations`; sets the `events.checkedInCount` baseline to active `used` tickets minus the sharded check-in counter (one event per transaction, no-op when already aligned) |
+| Legacy email delivery flags  | CI runs `migrations:stripLegacyEmailDeliveryFlags` after the checked-in counter in `migrations:runPostDeployMigrations`                                                                                                   | Follow the [email upgrade checks](./email-delivery.md#upgrade-email-deliveries-from-v0118) before removing the optional fields.                                                              |
 
 ### Custom ticket tier migration
 

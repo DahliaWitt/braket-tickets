@@ -61,20 +61,25 @@ const COMMON_SYNC_KEYS = [
   'EMAIL_REPLY_TO',
   'RESEND_API_KEY',
   'RESEND_WEBHOOK_SECRET',
-  'SMTP_FROM',
-  'SMTP_HOST',
-  'SMTP_PASS',
-  'SMTP_PORT',
-  'SMTP_REPLY_TO',
-  'SMTP_USER',
   'STRIPE_SECRET_KEY',
   'STRIPE_WEBHOOK_SECRET',
   'STRIPE_WEBHOOK_SECRET_CONNECT',
   'STRIPE_WEBHOOK_SECRET_V2_EVENTS',
 ] as const;
 
+// Ethereal preview SMTP is non-production only; production sends exclusively
+// through Resend.
+const DEV_ONLY_SYNC_KEYS = [
+  'ALLOW_LOCALHOST_CORS',
+  'IS_TEST',
+  'SMTP_HOST',
+  'SMTP_PASS',
+  'SMTP_PORT',
+  'SMTP_USER',
+] as const;
+
 const MODE_SYNC_KEYS = {
-  dev: [...COMMON_SYNC_KEYS, 'ALLOW_LOCALHOST_CORS', 'IS_TEST'] as string[],
+  dev: [...COMMON_SYNC_KEYS, ...DEV_ONLY_SYNC_KEYS] as string[],
   prod: COMMON_SYNC_KEYS as unknown as string[],
 };
 

@@ -1,11 +1,3 @@
----
-title: Observability
-category: Runbooks
-order: 10
-description: Incident response runbook — observability
-access: public
----
-
 # Observability Incidents
 
 This runbook is for engineers who troubleshoot error reporting and backups. It assumes access to Sentry, the Convex dashboard, and the NAS host. Use it when backend errors stop reaching Sentry, backups stop running, or frontend error reporting disappears.
@@ -141,6 +133,7 @@ The threshold monitors run every 5 minutes. The ops health monitor looks back 30
 | Convex ops health        | At least one `[ops-health]` ERROR in 30 minutes    | Follow [Respond to an ops health alert](#respond-to-an-ops-health-alert).                                                                                          |
 | Convex security warnings | At least five WARN messages containing `SECURITY:` | Compare [magic link validation](../../backend/convex/lib/magic_links/validation.ts) and [redemption](../../backend/convex/lib/magic_links/redemption.ts) failures. |
 | Convex function limits   | At least one nonempty `data.system_code`           | Inspect the Convex warning and the affected function's resource usage.                                                                                             |
+| Social sign-in failures  | At least one failed sign-in (disabled, see below)  | Follow [Triage failed social sign-in callbacks](./auth-incidents.md#triage-failed-social-sign-in-callbacks).                                                       |
 
 In Axiom Query, select the alert time range. To see individual events, remove `| summarize count()` from the relevant query. Axiom stores [Convex event fields](https://docs.convex.dev/production/integrations/log-streams#console-events) under `data`. The empty fallback handles fields that have not appeared in the dataset yet.
 
@@ -171,6 +164,24 @@ The 30-minute range is twice the sweep interval, so a breach that is not fixed s
 ```apl
 ['braket_community_prod'] | where ['data.topic'] == "console" and isnotempty(column_ifexists("data.system_code", "")) | summarize count()
 ```
+
+**Social sign-in failures**
+
+This monitor is saved in Axiom but disabled. Enable it only after the `[social-sign-in]` lines reach production and the query has been checked against them.
+
+```apl
+['braket_community_prod']
+| where ['data.topic'] == "console" and column_ifexists("data.message", "") contains_cs "[social-sign-in]"
+| extend message = tostring(column_ifexists("data.message", ""))
+| extend outcome = extract("\\[social-sign-in\\] (started|completed|failed)", 1, message), attempt = extract("attempt=([a-f0-9]+)", 1, message), browser = extract("browser=([a-f0-9]+)", 1, message), reason = extract("reason=([A-Za-z0-9_-]+)", 1, message)
+| summarize started = countif(outcome == "started"), completed = countif(outcome == "completed"), failed = countif(outcome == "failed" and reason != "access_denied" and _time > ago(15m)) by attempt, browser
+| extend proven = iff(isnotempty(attempt) and isnotempty(browser) and started > 0 and completed > 0, 1, 0)
+| summarize failed = sum(failed), proven = sum(proven) by attempt
+| where failed > 0 and proven == 0
+| summarize count()
+```
+
+It skips a failed callback only when the browser that started the attempt also completed it. A failure with no `attempt` always counts.
 
 ### Check delivery
 
@@ -238,22 +249,23 @@ To see which invariant broke, run the **Convex ops health** query in Axiom witho
 
 A failed run in the Convex dashboard's cron history (Schedules, Cron jobs) means a check itself crashed, not that it found a breach. Treat it as a bug. Thresholds live in [monitoring/\_impl/invariants.ts](../../backend/convex/monitoring/_impl/invariants.ts).
 
-| Invariant                       | Fires when                                                                                                           | Resolve with                                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `stripe_webhook_failed`         | A `stripe_webhook_events` row reached `status = failed` in the last 30 minutes (terminal failure or the 96h reaper)  | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
-| `stripe_webhook_stuck_pending`  | A `stripe_webhook_events` row has been `pending` with `claimedAt` more than 1 hour old                               | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
-| `order_stuck_open`              | A `ticket_orders` row is `open` more than 15 minutes past `expiresAt` (the scheduled expiry runs 2 minutes after it) | [Release a stuck open order](./payments.md#release-a-stuck-open-order)                           |
-| `refund_confirmation_exhausted` | A `refundConfirmationRetries` row has `attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS`                                 | [Buyer refund confirmation email](./payments.md#buyer-refund-confirmation-email)                 |
-| `email_delivery_failures`       | 10 or more `emailDeliveryFailures` rows in the last hour, not counting `broadcast` and `announcement` sends          | [Restore transactional email delivery](./email-delivery.md#restore-transactional-email-delivery) |
+| Invariant                       | Fires when                                                                                                                                                            | Resolve with                                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `stripe_webhook_failed`         | A `stripe_webhook_events` row reached `status = failed` in the last 30 minutes (terminal failure or the 96h reaper)                                                   | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `stripe_webhook_stuck_pending`  | A `stripe_webhook_events` row has been `pending` with `claimedAt` more than 1 hour old                                                                                | [Repair Stripe webhook processing](./payments.md#repair-stripe-webhook-processing)               |
+| `checkout_needs_review`         | Stripe could not confirm a checkout and the worker flagged the order for review                                                                                       | [Review an unconfirmed checkout](./payments.md#review-an-unconfirmed-checkout)                   |
+| `order_stuck_open`              | A `ticket_orders` row is `open` more than 15 minutes past `expiresAt` (the scheduled expiry runs 2 minutes after it), excluding orders already flagged `needs_review` | [Release a stuck open order](./payments.md#release-a-stuck-open-order)                           |
+| `refund_confirmation_exhausted` | A `refundConfirmationRetries` row has `attempts >= REFUND_CONFIRMATION_MAX_ATTEMPTS`                                                                                  | [Buyer refund confirmation email](./payments.md#buyer-refund-confirmation-email)                 |
+| `email_delivery_failures`       | 10 or more `emailDeliveryFailures` rows in the last hour, not counting `broadcast` and `announcement` sends                                                           | [Restore transactional email delivery](./email-delivery.md#restore-transactional-email-delivery) |
 
 Two kinds of check:
 
 - `stripe_webhook_failed` and `email_delivery_failures` look at a recent window, so they stop on their own once new failures stop. Failed webhook rows stay in the table for inspection, so a standing check would never clear.
-- The other three report standing state and log again every 15 minutes until the rows are fixed. The Axiom monitor stays open and sends no repeat email. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
+- The remaining checks report standing state and log again every 15 minutes until the rows are fixed. The Axiom monitor stays open and sends no repeat email. A stuck pending webhook clears when a Stripe retry completes it or the reaper fails it (which then fires `stripe_webhook_failed` once). A stuck order clears once it is released or completed. An exhausted refund confirmation clears when a forced retry enqueues it (the row is deleted) or the row is deleted by hand or by the 30-day cleanup cron.
 
 The sweep does not check for a paid order with no ticket. Order completion writes the order state, the tickets, and the `payment_captured` ledger row in one transaction ([lib/orders/complete.ts](../../backend/convex/lib/orders/complete.ts)), so `completed` without tickets takes a code bug. An order that Stripe charged but Convex never completed usually shows up as `stripe_webhook_stuck_pending`, `stripe_webhook_failed`, or `order_stuck_open` first.
 
-One case raises no alert. If the buyer leaves before the checkout return page loads and the Stripe webhook never reaches Convex, Convex has no webhook claim row. The scheduled `orders/core:expire` then releases the order 2 minutes after `expiresAt` without asking Stripe. The return page fetches the session from Stripe and completes the order, so this needs both failures at once. When a buyer reports a charge with no ticket, check the payment in the Stripe dashboard even if no alert fired. Use [Resolve a paid order with no ticket](./payments.md#resolve-a-paid-order-with-no-ticket) for buyer reports.
+If the browser and webhook both miss a payment, the checkout sweep checks overdue active sessions against Stripe. See [Review an unconfirmed checkout](./payments.md#review-an-unconfirmed-checkout) for sessions the worker could not resolve.
 
 ---
 

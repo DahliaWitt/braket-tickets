@@ -12,6 +12,7 @@ import {PublicCommunitiesService} from '@/core/services/public-communities.servi
 import {api} from '@convex/_generated/api';
 import {type FunctionReturnType} from 'convex/server';
 import {injectQueries, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AuthService} from '@/core/services/auth.service';
 import {ZardSkeletonComponent} from '@ui/components/primitives/skeleton/skeleton.component';
 import {BraCommunityAvatarComponent} from '@ui/components/primitives/community-avatar/community-avatar.component';
@@ -105,7 +106,7 @@ type CommunityListItem = FunctionReturnType<
         } @else if (communities().length > 0) {
           <div
             data-testid="community-list"
-            class="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+            class="grid grid-cols-1 gap-3 wrap-break-word md:grid-cols-2 lg:grid-cols-3"
           >
             @for (
               community of communities();
@@ -302,6 +303,7 @@ type CommunityListItem = FunctionReturnType<
 })
 export class CommunityDirectoryComponent {
   protected readonly auth = inject(AuthService);
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   protected readonly fallbackDescription = 'profile coming soon.';
   private readonly publicCommunitiesService = inject(PublicCommunitiesService);
   private readonly publicDirectoryAttempt = signal(0);
@@ -311,7 +313,7 @@ export class CommunityDirectoryComponent {
   // Key order (communities -> approvals -> myApplications) is load-bearing:
   // injectQueries subscribes in Object.keys insertion order.
   private readonly queries = injectQueries(() => {
-    const authed = this.auth.isAuthenticated();
+    const authed = this.auth.isAuthenticated() && this.convexAuthSettled();
     return {
       communities: authed
         ? {query: api.communities.list.list, args: {}}
@@ -338,7 +340,8 @@ export class CommunityDirectoryComponent {
 
   readonly isLoading = computed(() =>
     this.auth.isAuthenticated()
-      ? this.queries.statuses().communities === 'pending'
+      ? !this.convexAuthSettled() ||
+        this.queries.statuses().communities === 'pending'
       : this.publicDirectoryResource.isLoading(),
   );
 
@@ -366,6 +369,7 @@ export class CommunityDirectoryComponent {
 
   readonly isRelationshipLoading = computed(() => {
     if (!this.auth.isAuthenticated()) return false;
+    if (!this.convexAuthSettled()) return true;
     const statuses = this.queries.statuses();
     return (
       statuses.approvals === 'pending' || statuses.myApplications === 'pending'

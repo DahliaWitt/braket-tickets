@@ -28,7 +28,6 @@ import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
       [error]="error()"
       [soldCount]="soldCount()"
       [canDelete]="canDelete()"
-      [deleteBlockedReason]="deleteBlockedReason()"
       [totalTickets]="totalTickets()"
       [isPlatformOrganizer]="isPlatformOrganizer()"
       [touched]="touched()"
@@ -37,8 +36,6 @@ import {EventTicketTierFormHarness} from './ticket-tier-form.component.harness';
       errorClasses="input-error"
       (tierChange)="tier.set($event)"
       (fieldTouched)="touch($event)"
-      (deleteTier)="deleted = deleted + 1"
-      (done)="doneCount = doneCount + 1"
     />
   `,
 })
@@ -52,13 +49,10 @@ class HostComponent {
   readonly error = signal<TicketTierDraftError | null>(null);
   readonly soldCount = signal<number | null>(12);
   readonly canDelete = signal(false);
-  readonly deleteBlockedReason = signal<string | null>(null);
   readonly totalTickets = signal<number | null>(100);
   readonly isPlatformOrganizer = signal(false);
   readonly touched = signal<ReadonlySet<TicketTierFormField>>(new Set());
   readonly revealErrors = signal(false);
-  deleted = 0;
-  doneCount = 0;
 
   touch(field: TicketTierFormField): void {
     this.touched.update((fields) => new Set(fields).add(field));
@@ -260,19 +254,6 @@ describe('EventTicketTierFormComponent', () => {
     });
   });
 
-  describe('layout', () => {
-    it('puts the price before the tier limit in both pricing modes', async () => {
-      expect(await form.getAmountFieldOrder()).toEqual([
-        'min',
-        'default',
-        'max',
-        'limit',
-      ]);
-      await form.setPricingKind('fixed');
-      expect(await form.getAmountFieldOrder()).toEqual(['price', 'limit']);
-    });
-  });
-
   describe('sales', () => {
     it('shows the sold count, with a bar once the tier has a limit', async () => {
       expect(await form.getSalesLabel()).toBe('on sale');
@@ -393,36 +374,10 @@ describe('EventTicketTierFormComponent', () => {
   });
 
   describe('footer', () => {
-    it('offers delete only when allowed', async () => {
-      expect(await form.isDeleteOffered()).toBe(false);
-      await expect(form.remove()).rejects.toThrow('no delete control');
-
-      host.canDelete.set(true);
-      await fixture.whenStable();
-      await form.remove();
-      expect(host.deleted).toBe(1);
-    });
-
     it('names delete with its visible label and the tier (WCAG 2.5.3)', async () => {
       host.canDelete.set(true);
       await fixture.whenStable();
       expect(await form.getDeleteLabel()).toBe('delete tier Supporter');
-    });
-
-    it('says why a tier cannot be deleted', async () => {
-      host.deleteBlockedReason.set(
-        'this tier may have tickets or checkouts in progress, so it cannot be deleted. stop its sales instead.',
-      );
-      await fixture.whenStable();
-      expect(await form.isDeleteOffered()).toBe(false);
-      expect(await form.getDeleteBlockedReason()).toBe(
-        'this tier may have tickets or checkouts in progress, so it cannot be deleted. stop its sales instead.',
-      );
-    });
-
-    it('emits done', async () => {
-      await form.done();
-      expect(host.doneCount).toBe(1);
     });
   });
 });

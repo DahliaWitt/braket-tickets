@@ -1,15 +1,11 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
-import {
-  convexTest,
-  finishAllScheduledFunctions,
-  restoreEnv,
-  snapshotEnv,
-} from '../setup.testing';
+import {convexTest, restoreEnv, snapshotEnv} from '../setup.testing';
 import {
   enqueueEmailDelivery,
   sendEmailDeliveryNow,
 } from '../lib/email_delivery_wrapper';
+import {resend} from '../lib/resend_component';
 
 const ENV_KEYS = [
   'IS_TEST',
@@ -17,8 +13,6 @@ const ENV_KEYS = [
   'CONVEX_CLOUD_URL',
   'EMAIL_FROM',
   'EMAIL_REPLY_TO',
-  'SMTP_HOST',
-  'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
 ] as const;
@@ -46,7 +40,6 @@ describe('Resend email delivery wrapper', () => {
             source: 'auth',
             sourceId: 'test',
             recipient: 'capture@example.com',
-            critical: true,
           },
         );
       });
@@ -83,7 +76,6 @@ describe('Resend email delivery wrapper', () => {
             source: 'auth',
             sourceId: 'test',
             recipient: 'action-capture@example.com',
-            critical: true,
           },
         );
       });
@@ -104,18 +96,16 @@ describe('Resend email delivery wrapper', () => {
 
   it('does not capture queued emails when IS_TEST is set on a production-like deployment', async () => {
     const env = snapshotEnv(ENV_KEYS);
-    vi.useFakeTimers();
     process.env.IS_TEST = 'true';
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
     process.env.RESEND_API_KEY = 're_test_key';
     process.env.EMAIL_FROM = 'tickets@example.com';
     try {
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({id: 'resend-provider-id'}), {
-          status: 200,
-          headers: {'content-type': 'application/json'},
-        }),
-      );
+      const sendEmailSpy = vi
+        .spyOn(resend, 'sendEmail')
+        .mockResolvedValue(
+          'component-email-id' as Awaited<ReturnType<typeof resend.sendEmail>>,
+        );
       const t = convexTest();
 
       await t.run(async (ctx) => {
@@ -127,10 +117,9 @@ describe('Resend email delivery wrapper', () => {
             html: '<p>queued production</p>',
           },
           {
-            source: 'auth',
+            source: 'broadcast',
             sourceId: 'queued-prod',
             recipient: 'queued-prod@example.com',
-            critical: true,
           },
         );
       });
@@ -139,22 +128,26 @@ describe('Resend email delivery wrapper', () => {
         to: 'queued-prod@example.com',
       });
       expect(captured).toHaveLength(0);
-      await finishAllScheduledFunctions(t);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
+      expect(sendEmailSpy.mock.calls[0]?.[1]).toMatchObject({
+        from: 'Braket Tickets <tickets@example.com>',
+        to: 'queued-prod@example.com',
+        subject: 'Queued production',
+        html: '<p>queued production</p>',
+      });
 
       const deliveries = await t.run(async (ctx) =>
         ctx.db.query('emailDeliveries').collect(),
       );
       expect(deliveries).toHaveLength(1);
       expect(deliveries[0]).toMatchObject({
-        source: 'auth',
+        emailId: 'component-email-id',
+        source: 'broadcast',
         sourceId: 'queued-prod',
         recipient: 'queued-prod@example.com',
         provider: 'resend',
-        fallback: false,
       });
     } finally {
-      vi.useRealTimers();
       restoreEnv(ENV_KEYS, env);
     }
   });
@@ -185,7 +178,6 @@ describe('Resend email delivery wrapper', () => {
         source: 'ticket',
         sourceId: 'order-attachment',
         recipient: 'attachment@example.com',
-        critical: true,
       });
 
       const emails = await t.query(api.testing.email.getSentEmails, {
@@ -250,7 +242,6 @@ describe('Resend email delivery wrapper', () => {
         source: 'ticket',
         sourceId: 'order-manual',
         recipient: 'buyer@example.com',
-        critical: true,
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -288,8 +279,6 @@ describe('Resend email delivery wrapper', () => {
         sourceId: 'order-manual',
         recipient: 'buyer@example.com',
         provider: 'resend',
-        manual: true,
-        fallback: false,
       });
     } finally {
       restoreEnv(ENV_KEYS, env);
@@ -318,7 +307,6 @@ describe('Resend email delivery wrapper', () => {
         source: 'ticket',
         sourceId: 'manual-prod',
         recipient: 'manual-prod@example.com',
-        critical: true,
       });
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -336,8 +324,6 @@ describe('Resend email delivery wrapper', () => {
         sourceId: 'manual-prod',
         recipient: 'manual-prod@example.com',
         provider: 'resend',
-        manual: true,
-        fallback: false,
       });
     } finally {
       restoreEnv(ENV_KEYS, env);
@@ -362,7 +348,6 @@ describe('Resend email delivery wrapper', () => {
           source: 'auth',
           sourceId: 'preview-failure',
           recipient: 'preview@example.com',
-          critical: true,
         }),
       ).rejects.toThrow(/SMTP_USER\/SMTP_PASS/);
 
@@ -381,25 +366,22 @@ describe('Resend email delivery wrapper', () => {
     }
   });
 
-  it('records a config failure without SMTP fallback when production Resend config is missing', async () => {
+  it('records a config failure when production Resend config is missing', async () => {
     const env = snapshotEnv(ENV_KEYS);
     process.env.IS_TEST = 'false';
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
     delete process.env.RESEND_API_KEY;
-    process.env.SMTP_USER = 'fallback@example.com';
-    process.env.SMTP_PASS = 'fallback-password';
     try {
       const t = convexTest();
 
       await expect(
         t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
+          to: 'auth@example.com',
+          subject: 'Auth',
+          html: '<p>auth</p>',
           source: 'auth',
           sourceId: 'missing-resend-config',
-          recipient: 'critical@example.com',
-          critical: true,
+          recipient: 'auth@example.com',
         }),
       ).rejects.toThrow(/missing RESEND_API_KEY/);
 
@@ -410,7 +392,7 @@ describe('Resend email delivery wrapper', () => {
       expect(failures[0]).toMatchObject({
         source: 'auth',
         sourceId: 'missing-resend-config',
-        recipient: 'critical@example.com',
+        recipient: 'auth@example.com',
         error: 'Email delivery is not configured (missing RESEND_API_KEY)',
       });
     } finally {
@@ -418,82 +400,23 @@ describe('Resend email delivery wrapper', () => {
     }
   });
 
-  it('records a config failure before consulting an open circuit', async () => {
-    const env = snapshotEnv(ENV_KEYS);
-    process.env.IS_TEST = 'false';
-    process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
-    delete process.env.RESEND_API_KEY;
-    process.env.SMTP_USER = 'fallback@example.com';
-    process.env.SMTP_PASS = 'fallback-password';
-    try {
-      const t = convexTest();
-      await t.run(async (ctx) => {
-        await ctx.db.insert('emailProviderCircuit', {
-          provider: 'resend',
-          failureCount: 3,
-          windowStartedAt: Date.now(),
-          updatedAt: Date.now(),
-          openUntil: Date.now() + 60_000,
-        });
-      });
-
-      await expect(
-        t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
-          source: 'auth',
-          sourceId: 'open-circuit-missing-resend-config',
-          recipient: 'critical@example.com',
-          critical: true,
-        }),
-      ).rejects.toThrow(/missing RESEND_API_KEY/);
-
-      const failures = await t.run(async (ctx) =>
-        ctx.db.query('emailDeliveryFailures').collect(),
-      );
-      expect(failures).toHaveLength(1);
-      expect(failures[0]).toMatchObject({
-        source: 'auth',
-        sourceId: 'open-circuit-missing-resend-config',
-        recipient: 'critical@example.com',
-        error: 'Email delivery is not configured (missing RESEND_API_KEY)',
-      });
-    } finally {
-      restoreEnv(ENV_KEYS, env);
-    }
-  });
-
-  it('records a missing sender config failure before open-circuit fallback', async () => {
+  it('records a missing sender config failure when EMAIL_FROM is unset', async () => {
     const env = snapshotEnv(ENV_KEYS);
     process.env.IS_TEST = 'false';
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
     process.env.RESEND_API_KEY = 're_test_key';
     delete process.env.EMAIL_FROM;
-    delete process.env.SMTP_FROM;
-    process.env.SMTP_USER = 'fallback@example.com';
-    process.env.SMTP_PASS = 'fallback-password';
     try {
       const t = convexTest();
-      await t.run(async (ctx) => {
-        await ctx.db.insert('emailProviderCircuit', {
-          provider: 'resend',
-          failureCount: 3,
-          windowStartedAt: Date.now(),
-          updatedAt: Date.now(),
-          openUntil: Date.now() + 60_000,
-        });
-      });
 
       await expect(
         t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
+          to: 'auth@example.com',
+          subject: 'Auth',
+          html: '<p>auth</p>',
           source: 'auth',
-          sourceId: 'open-circuit-missing-sender-config',
-          recipient: 'critical@example.com',
-          critical: true,
+          sourceId: 'missing-sender-config',
+          recipient: 'auth@example.com',
         }),
       ).rejects.toThrow(/missing EMAIL_FROM/);
 
@@ -503,8 +426,8 @@ describe('Resend email delivery wrapper', () => {
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatchObject({
         source: 'auth',
-        sourceId: 'open-circuit-missing-sender-config',
-        recipient: 'critical@example.com',
+        sourceId: 'missing-sender-config',
+        recipient: 'auth@example.com',
         error: 'Email delivery is not configured (missing EMAIL_FROM)',
       });
     } finally {
@@ -512,45 +435,128 @@ describe('Resend email delivery wrapper', () => {
     }
   });
 
-  it('records a delivery failure when fallback SMTP fails after a Resend transient failure', async () => {
+  it('retries a Resend 429 and an in-flight 409 with the same idempotency key', async () => {
     const env = snapshotEnv(ENV_KEYS);
     process.env.IS_TEST = 'false';
     process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
     process.env.RESEND_API_KEY = 're_test_key';
     process.env.EMAIL_FROM = 'tickets@example.com';
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASS;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+      (cb: TimerHandler) => {
+        if (typeof cb === 'function') cb();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      },
+    );
     try {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        new Response(JSON.stringify({message: 'provider unavailable'}), {
-          status: 500,
-          headers: {'content-type': 'application/json'},
-        }),
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              name: 'rate_limit_exceeded',
+              message: 'Too many requests',
+              statusCode: 429,
+            }),
+            {status: 429, headers: {'content-type': 'application/json'}},
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              name: 'concurrent_idempotent_requests',
+              message: 'Another request is in progress',
+              statusCode: 409,
+            }),
+            {status: 409, headers: {'content-type': 'application/json'}},
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({id: 'resend-retry-id'}), {
+            status: 200,
+            headers: {'content-type': 'application/json'},
+          }),
+        );
+      const t = convexTest();
+
+      await t.action(internal.email.resend_actions.send, {
+        to: 'buyer@example.com',
+        subject: 'Ticket',
+        html: '<p>ticket</p>',
+        source: 'ticket',
+        sourceId: 'order-retry',
+        recipient: 'buyer@example.com',
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      const idempotencyKeys = fetchMock.mock.calls.map(([, init]) => {
+        const headers = new Headers((init as RequestInit | undefined)?.headers);
+        return headers.get('idempotency-key');
+      });
+      expect(idempotencyKeys[0]).toBeTruthy();
+      expect(new Set(idempotencyKeys).size).toBe(1);
+
+      const deliveries = await t.run(async (ctx) =>
+        ctx.db.query('emailDeliveries').collect(),
+      );
+      expect(deliveries).toHaveLength(1);
+      expect(deliveries[0]).toMatchObject({
+        source: 'ticket',
+        sourceId: 'order-retry',
+        recipient: 'buyer@example.com',
+        provider: 'resend',
+      });
+
+      const failures = await t.run(async (ctx) =>
+        ctx.db.query('emailDeliveryFailures').collect(),
+      );
+      expect(failures).toHaveLength(0);
+    } finally {
+      restoreEnv(ENV_KEYS, env);
+    }
+  });
+
+  it('fails fast on Resend 4xx validation errors without retrying and records failure', async () => {
+    const env = snapshotEnv(ENV_KEYS);
+    process.env.IS_TEST = 'false';
+    process.env.CONVEX_CLOUD_URL = 'https://prod.example.convex.cloud';
+    process.env.RESEND_API_KEY = 're_test_key';
+    process.env.EMAIL_FROM = 'tickets@example.com';
+    try {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            name: 'validation_error',
+            message: 'Invalid recipient address',
+            statusCode: 422,
+          }),
+          {status: 422, headers: {'content-type': 'application/json'}},
+        ),
       );
       const t = convexTest();
 
       await expect(
         t.action(internal.email.resend_actions.send, {
-          to: 'critical@example.com',
-          subject: 'Critical',
-          html: '<p>critical</p>',
-          source: 'auth',
-          sourceId: 'transient-fallback-failure',
-          recipient: 'critical@example.com',
-          critical: true,
+          to: 'bad@example.com',
+          subject: 'Ticket',
+          html: '<p>ticket</p>',
+          source: 'ticket',
+          sourceId: 'order-422',
+          recipient: 'bad@example.com',
         }),
-      ).rejects.toThrow(/SMTP_USER\/SMTP_PASS/);
+      ).rejects.toThrow(/Invalid recipient address/);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
 
       const failures = await t.run(async (ctx) =>
         ctx.db.query('emailDeliveryFailures').collect(),
       );
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatchObject({
-        source: 'auth',
-        sourceId: 'transient-fallback-failure',
-        recipient: 'critical@example.com',
+        source: 'ticket',
+        sourceId: 'order-422',
+        recipient: 'bad@example.com',
+        error: 'Invalid recipient address',
       });
-      expect(failures[0].error).toContain('Fallback SMTP failed');
     } finally {
       restoreEnv(ENV_KEYS, env);
     }
@@ -566,9 +572,6 @@ describe('Resend email delivery wrapper', () => {
         source: 'ticket',
         sourceId: 'order-123',
         recipient: 'buyer@example.com',
-        critical: true,
-        manual: true,
-        fallback: false,
         provider: 'resend',
         sentAt: Date.now(),
       });

@@ -1,3 +1,4 @@
+import {ConvexError} from 'convex/values';
 import {internal} from '../../_generated/api';
 import type {ActionCtx} from '../../_generated/server';
 import {logger} from '../../lib/logger';
@@ -55,8 +56,12 @@ export function createMarketingTrackingHandlers(
           token,
         });
       } catch (error: unknown) {
-        // Return a generic success response to satisfy one-click clients.
         logger.warn('marketing', 'One-click unsubscribe failed', {error});
+        // An error status lets the mail app retry. A ConvexError is a refusal
+        // that would only repeat, so it still gets the generic OK.
+        if (!(error instanceof ConvexError)) {
+          return new Response('Error', {status: 500});
+        }
       }
     }
 

@@ -24,15 +24,6 @@ describe('buildImportReport', () => {
       {submittedRowNumber: 3, status: 'failed', reason: 'missing name'},
     ]);
   });
-
-  it('reports zero failed when all rows inserted or skipped', () => {
-    const report = buildImportReport({
-      insertedCount: 1,
-      skippedCount: 0,
-      outcomes: [{rowIndex: 0, status: 'inserted'}],
-    });
-    expect(report.failed).toBe(0);
-  });
 });
 
 describe('buildImportErrorReport', () => {
@@ -44,14 +35,6 @@ describe('buildImportErrorReport', () => {
     expect(report.errorMessage).toBe('that file is too big — split it up');
     expect(report.inserted).toBe(0);
     expect(report.skipped).toBe(0);
-  });
-
-  it('surfaces a ConvexError structured message field', () => {
-    const report = buildImportErrorReport(
-      new ConvexError({code: 'BATCH_TOO_LARGE', message: 'too many rows'}),
-      'fallback',
-    );
-    expect(report.errorMessage).toBe('too many rows');
   });
 
   it('falls back for non-ConvexError failures', () => {

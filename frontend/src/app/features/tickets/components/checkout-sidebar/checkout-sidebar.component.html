@@ -124,6 +124,30 @@
         </div>
       } @else {
         <div class="space-y-8">
+          @if (latestPaidOrder(); as priorOrder) {
+            <div
+              data-testid="checkout-prior-purchase"
+              class="rounded-lg border border-success/30 bg-success/10 p-4"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <p class="font-sans text-sm leading-relaxed text-foreground">
+                  You purchased {{ priorOrder.quantity }}
+                  {{ priorOrder.quantity === 1 ? 'ticket' : 'tickets' }} on
+                  {{ priorOrder.completedAt | date: 'MMM d, y' }}
+                </p>
+                @if (!isGuest()) {
+                  <a
+                    routerLink="/tickets"
+                    data-testid="checkout-prior-purchase-link"
+                    class="shrink-0 font-mono text-2xs tracking-widest text-secondary-text uppercase underline decoration-secondary/30 underline-offset-4 transition-colors hover:text-primary hover:decoration-primary/50"
+                  >
+                    view tickets
+                  </a>
+                }
+              </div>
+            </div>
+          }
+
           <!-- Ticket Selection -->
           <div class="space-y-6">
             <div class="flex items-center justify-between">
@@ -188,9 +212,13 @@
                 >
                 Resale checkout is limited to one ticket per purchase.
               </div>
-            } @else if (isAtMaxTickets()) {
+            } @else if (
+              isAtMaxTickets() &&
+              (!isGuest() || (maxTickets() > 0 && !checkoutLocked()))
+            ) {
               <div
                 data-testid="checkout-max-tickets-notice"
+                role="status"
                 class="rounded-lg border border-warning/40 bg-warning/10 p-3 font-sans text-xs leading-relaxed text-foreground dark:text-warning"
               >
                 <span
@@ -484,9 +512,26 @@
         </div>
       }
       <!-- end @else (isGuest() && !guestEmail()) -->
-    } @else if (paymentStatus() === 'processing') {
-      <div class="flex h-full flex-col items-center justify-center space-y-6">
-        <div class="relative" role="status" aria-label="Processing payment">
+    } @else if (
+      paymentStatus() === 'processing' || paymentStatus() === 'checking'
+    ) {
+      <div
+        class="flex h-full flex-col items-center justify-center space-y-6"
+        [attr.data-testid]="
+          paymentStatus() === 'checking'
+            ? 'checkout-checking'
+            : 'checkout-processing'
+        "
+      >
+        <div
+          class="relative"
+          role="status"
+          [attr.aria-label]="
+            paymentStatus() === 'checking'
+              ? 'Checking payment status'
+              : 'Processing payment'
+          "
+        >
           <div class="h-16 w-16 rounded-full border-2 border-border"></div>
           <div
             class="absolute top-0 left-0 h-16 w-16 animate-spin rounded-full border-2 border-secondary border-t-transparent"
@@ -495,12 +540,68 @@
         <p
           class="animate-pulse text-center font-mono text-xs tracking-widest text-secondary-text uppercase"
         >
-          processing your payment...<br />
+          {{
+            paymentStatus() === 'checking'
+              ? "we're still checking your payment"
+              : 'processing your payment...'
+          }}<br />
           <span
             class="mt-2 block text-2xs text-muted-foreground normal-case opacity-70"
-            >Please do not refresh the page</span
+            >{{
+              paymentStatus() === 'checking'
+                ? "please don't pay again. this page will update by itself"
+                : 'Please do not refresh the page'
+            }}</span
           >
         </p>
+      </div>
+    } @else if (paymentStatus() === 'unconfirmed') {
+      <div
+        data-testid="checkout-unconfirmed"
+        class="flex h-full flex-col items-center justify-center space-y-6 text-center"
+      >
+        <div
+          class="mb-4 flex h-20 w-20 items-center justify-center rounded-full border border-warning/30 bg-warning/10"
+        >
+          <span class="font-display text-3xl text-warning">?</span>
+        </div>
+        <div class="space-y-2">
+          <h3
+            class="font-display text-2xl tracking-tight text-foreground uppercase"
+          >
+            payment confirmation pending
+          </h3>
+          <p
+            data-testid="checkout-unconfirmed-message"
+            class="mx-auto max-w-[280px] font-sans text-sm leading-relaxed text-muted-foreground"
+          >
+            {{ paymentErrorMessage() }}
+          </p>
+        </div>
+        <div class="mt-8 w-full space-y-3">
+          <z-button
+            data-testid="checkout-check-status"
+            (click)="checkPaymentStatus.emit()"
+            class="w-full"
+            >CHECK PAYMENT STATUS</z-button
+          >
+          @if (!isGuest()) {
+            <z-button
+              data-testid="checkout-view-tickets"
+              routerLink="/tickets"
+              zType="outline"
+              class="w-full"
+              >VIEW TICKETS</z-button
+            >
+          }
+          <button
+            type="button"
+            (click)="closeRequested.emit()"
+            class="font-mono text-2xs tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+          >
+            Close
+          </button>
+        </div>
       </div>
     } @else if (paymentStatus() === 'success') {
       <div

@@ -9,12 +9,6 @@ import {
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {BraAlertDialogComponentHarness} from '@ui/components/composites/alert-dialog/alert-dialog.component.harness';
-import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
-import {
-  CLASSIC_TICKET_TIER_PRESET,
-  type TicketTierPreset,
-} from '@shared/domain/ticket-tier';
 import {
   createTicketTierDrafts,
   type TicketTierDraft,
@@ -28,24 +22,6 @@ import {
 } from './ticket-tiers-editor.component';
 import {EventTicketTiersEditorHarness} from './ticket-tiers-editor.component.harness';
 
-const PRESETS: TicketTierPreset[] = [
-  {
-    id: 'two-step',
-    name: 'Early + Door',
-    description: 'A cheaper early tier and a door price.',
-    tiers: [
-      {name: 'Early', pricing: {kind: 'fixed', priceCents: 1000}, limit: 50},
-      {name: 'Door', pricing: {kind: 'fixed', priceCents: 1500}},
-    ],
-  },
-  {
-    id: 'pwyc',
-    name: 'Pay what you can',
-    description: 'One open range.',
-    tiers: [{name: 'Pay what you can', pricing: {kind: 'range', minCents: 0}}],
-  },
-];
-
 @Component({
   imports: [EventTicketTiersEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,8 +31,6 @@ const PRESETS: TicketTierPreset[] = [
       [(openTierKey)]="openTierKey"
       [tierStats]="tierStats()"
       [errors]="errors()"
-      [hasUnsavedChanges]="hasUnsavedChanges()"
-      [presets]="presets()"
       [totalTickets]="totalTickets()"
       [saveAttempted]="saveAttempted()"
       inputClasses="input"
@@ -87,8 +61,6 @@ class HostComponent {
     community: {soldCount: 20, canRemove: false},
   });
   readonly errors = signal<readonly TicketTierDraftError[]>([]);
-  readonly hasUnsavedChanges = signal(false);
-  readonly presets = signal<readonly TicketTierPreset[]>(PRESETS);
   readonly totalTickets = signal<string | number | null>('100');
   readonly saveAttempted = signal(false);
   readonly editor = viewChild.required(EventTicketTiersEditorComponent);
@@ -98,17 +70,12 @@ describe('EventTicketTiersEditorComponent', () => {
   let fixture: ComponentFixture<HostComponent>;
   let host: HostComponent;
   let harness: EventTicketTiersEditorHarness;
-  let alertDialogMock: {confirm: ReturnType<typeof vi.fn>};
   let announce: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
-    alertDialogMock = {confirm: vi.fn()};
     await TestBed.configureTestingModule({
       imports: [HostComponent],
-      providers: [
-        provideZonelessChangeDetection(),
-        {provide: BraAlertDialogService, useValue: alertDialogMock},
-      ],
+      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
 
     announce = vi
@@ -397,16 +364,6 @@ describe('EventTicketTiersEditorComponent', () => {
       expect(host.tiers()[0].salesStopped).toBe(false);
     });
 
-    it('turns the subtext on for tiers that have one and off for the rest', async () => {
-      const regular = await harness.getTier(0);
-      expect(await regular.isSubtextEnabled()).toBe(true);
-      expect(await regular.getDescription()).toBe('Standard admission');
-
-      const community = await harness.getTier(1);
-      expect(await community.isSubtextEnabled()).toBe(false);
-      expect(await community.getDescription()).toBeNull();
-    });
-
     it('keeps the subtext text when the switch goes off and back on', async () => {
       const regular = await harness.getTier(0);
       await regular.setSubtextEnabled(false);
@@ -494,30 +451,6 @@ describe('EventTicketTiersEditorComponent', () => {
       await (await harness.getTier(2)).remove();
       expect(host.editor().restoreRemovedTiers(['regular'])).toEqual([]);
       expect(await harness.getTierCount()).toBe(2);
-    });
-
-    it('restores saved tiers a preset dropped', async () => {
-      host.tierStats.set({
-        regular: {soldCount: 0, canRemove: true},
-        community: {soldCount: 20, canRemove: false},
-      });
-      await fixture.whenStable();
-      await harness.applyPreset('Early + Door');
-      (alertDialogMock.confirm.mock.calls[0][0] as {zOnOk: () => void}).zOnOk();
-      await fixture.whenStable();
-      expect(await harness.getTierNames()).toEqual([
-        'Community',
-        'Early',
-        'Door',
-      ]);
-
-      expect(host.editor().restoreRemovedTiers(['regular'])).toHaveLength(1);
-      expect(await harness.getTierNames()).toEqual([
-        'Regular',
-        'Community',
-        'Early',
-        'Door',
-      ]);
     });
   });
 
@@ -638,254 +571,24 @@ describe('EventTicketTiersEditorComponent', () => {
     });
   });
 
-  describe('presets', () => {
-    it('lists every preset under "create from preset"', async () => {
-      expect(await harness.isPresetListOpen()).toBe(false);
-      expect(await harness.getPresetNames()).toEqual([
-        'Early + Door',
-        'Pay what you can',
-      ]);
-      expect(await harness.isPresetListOpen()).toBe(true);
+  it("says when a saved tier's sales are not counted yet, and blocks deletion", async () => {
+    host.tierStats.set({
+      regular: {soldCount: null, canRemove: false},
+      community: {soldCount: 0, canRemove: true},
     });
+    await fixture.whenStable();
 
-    /** A list with no saved tiers, so a preset has nothing to keep or ask about. */
-    function useUnsavedTiers(): void {
-      host.tiers.set(
-        createTicketTierDrafts([
-          {name: 'Regular', pricing: {kind: 'fixed', priceCents: 2000}},
-          {name: 'Community', pricing: {kind: 'range', minCents: 0}},
-        ]),
-      );
-    }
+    const regular = await harness.getTier(0);
+    expect(await regular.getRowSoldText()).toMatch(/not counted/i);
+    expect(await regular.getSoldText()).toMatch(/not counted/i);
+    expect(await regular.isDeleteOffered()).toBe(false);
+  });
 
-    it('replaces an unsaved list with fresh, id-less tiers and closes rows', async () => {
-      useUnsavedTiers();
-      await fixture.whenStable();
-      await (await harness.getTier(0)).open();
-      await harness.applyPreset('Early + Door');
+  it('treats a saved tier without stats as one that cannot be removed', async () => {
+    host.tierStats.set({regular: {soldCount: 0, canRemove: true}});
+    await fixture.whenStable();
 
-      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
-      expect(await harness.getTierNames()).toEqual(['Early', 'Door']);
-      expect(host.tiers().map((tier) => tier.id)).toEqual([
-        undefined,
-        undefined,
-      ]);
-      expect(host.openTierKey()).toBeNull();
-      expect(await harness.isPresetListOpen()).toBe(false);
-      expect(await (await harness.getTier(0)).getLimit()).toBe('50');
-    });
-
-    it('hides the control when there are no presets', async () => {
-      host.presets.set([]);
-      await fixture.whenStable();
-      expect(await harness.hasPresets()).toBe(false);
-    });
-
-    it('asks before replacing unsaved changes, and waits for the answer', async () => {
-      // No saved tiers, so the unsaved changes are the only reason to ask.
-      useUnsavedTiers();
-      host.hasUnsavedChanges.set(true);
-      await fixture.whenStable();
-
-      await harness.applyPreset('Pay what you can');
-
-      expect(alertDialogMock.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          zTitle: 'replace ticket tiers',
-          zDescription: expect.stringMatching(
-            /"Pay what you can".*unsaved changes/i,
-          ) as string,
-          zOkText: 'replace tiers',
-          zCancelText: 'keep my tiers',
-        }),
-      );
-      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
-    });
-
-    it('asks again when the tiers to replace change while it asks', async () => {
-      await harness.applyPreset('Early + Door');
-      const first = alertDialogMock.confirm.mock.calls[0][0] as {
-        zOnOk: () => void;
-      };
-
-      // Community's sales are freed while the dialog is open.
-      host.tierStats.set({
-        regular: {soldCount: 0, canRemove: true},
-        community: {soldCount: 0, canRemove: true},
-      });
-      await fixture.whenStable();
-      first.zOnOk();
-      await fixture.whenStable();
-
-      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(2);
-      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
-
-      const second = alertDialogMock.confirm.mock.calls[1][0] as {
-        zDescription: string;
-        zOnOk: () => void;
-      };
-      expect(second.zDescription).toMatch(/"Early \+ Door".*the saved tiers/i);
-      expect(second.zDescription).not.toMatch(/unsaved|may have sales/i);
-      second.zOnOk();
-      await fixture.whenStable();
-      expect(await harness.getTierNames()).toEqual(['Early', 'Door']);
-    });
-
-    it('keeps a tier that became locked while it asked', async () => {
-      await harness.applyPreset('Early + Door');
-      const config = alertDialogMock.confirm.mock.calls[0][0] as {
-        zOnOk: () => void;
-      };
-
-      // Regular sells a ticket while the dialog is open.
-      host.tierStats.set({
-        regular: {soldCount: 1, canRemove: false},
-        community: {soldCount: 20, canRemove: false},
-      });
-      await fixture.whenStable();
-      config.zOnOk();
-      await fixture.whenStable();
-
-      // Nothing saved would be dropped now, so it applies without asking again.
-      expect(alertDialogMock.confirm).toHaveBeenCalledTimes(1);
-      expect(host.tiers().map((tier) => tier.id)).toEqual([
-        'regular',
-        'community',
-        undefined,
-        undefined,
-      ]);
-    });
-
-    it('keeps tiers that cannot be removed and adds the preset after them', async () => {
-      expect(await harness.getPresetNote()).toMatch(/may have sales stay/i);
-
-      await harness.applyPreset('Early + Door');
-
-      const config = alertDialogMock.confirm.mock.calls[0][0] as {
-        zDescription: string;
-        zOnOk: () => void;
-      };
-      expect(config.zDescription).toMatch(
-        /"Early \+ Door".*the saved tiers.*may have sales stay/i,
-      );
-      config.zOnOk();
-      await fixture.whenStable();
-
-      expect(await harness.getTierNames()).toEqual([
-        'Community',
-        'Early',
-        'Door',
-      ]);
-      expect(host.tiers().map((tier) => tier.id)).toEqual([
-        'community',
-        undefined,
-        undefined,
-      ]);
-    });
-
-    it('skips preset tiers whose names a kept tier already uses', async () => {
-      host.tierStats.set({
-        regular: {soldCount: 3, canRemove: false},
-        community: {soldCount: 0, canRemove: true},
-      });
-      host.presets.set([CLASSIC_TICKET_TIER_PRESET]);
-      await fixture.whenStable();
-
-      await harness.applyPreset(CLASSIC_TICKET_TIER_PRESET.name);
-      (alertDialogMock.confirm.mock.calls[0][0] as {zOnOk: () => void}).zOnOk();
-      await fixture.whenStable();
-
-      expect(await harness.getTierNames()).toEqual([
-        'Regular',
-        'Supporter',
-        'Community',
-      ]);
-      expect(host.tiers()[0].id).toBe('regular');
-      expect(host.tiers()[2].id).toBeUndefined();
-    });
-
-    it('returns focus to the presets toggle once a preset is applied', async () => {
-      useUnsavedTiers();
-      await fixture.whenStable();
-      await harness.applyPreset('Early + Door');
-      await fixture.whenStable();
-
-      expect(alertDialogMock.confirm).not.toHaveBeenCalled();
-
-      expect(await harness.isPresetsToggleFocused()).toBe(true);
-    });
-
-    it('matches kept tier names the way the validator does', async () => {
-      host.tiers.set(
-        createTicketTierDrafts([
-          {
-            id: 'early',
-            name: ' EARLY   bird ',
-            pricing: {kind: 'fixed', priceCents: 2000},
-          },
-        ]),
-      );
-      host.tierStats.set({early: {soldCount: 3, canRemove: false}});
-      host.presets.set([
-        {
-          id: 'early-door',
-          name: 'Early bird + Door',
-          description: 'Two tiers.',
-          tiers: [
-            {name: 'Early bird', pricing: {kind: 'fixed', priceCents: 1000}},
-            {name: 'Door', pricing: {kind: 'fixed', priceCents: 1500}},
-          ],
-        },
-      ]);
-      await fixture.whenStable();
-
-      await harness.applyPreset('Early bird + Door');
-      await fixture.whenStable();
-
-      expect(await harness.getTierNames()).toEqual([' EARLY   bird ', 'Door']);
-    });
-
-    it('asks before discarding saved tiers even with no unsaved edits', async () => {
-      host.tierStats.set({
-        regular: {soldCount: 0, canRemove: true},
-        community: {soldCount: 0, canRemove: true},
-      });
-      await fixture.whenStable();
-      expect(await harness.getPresetNote()).toBeNull();
-
-      await harness.applyPreset('Pay what you can');
-
-      expect(alertDialogMock.confirm).toHaveBeenCalledWith(
-        expect.objectContaining({
-          zDescription: expect.stringMatching(
-            /"Pay what you can".*the saved tiers(?!.*(unsaved|may have sales))/i,
-          ) as string,
-        }),
-      );
-      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
-    });
-
-    it("says when a saved tier's sales are not counted yet, and keeps it", async () => {
-      host.tierStats.set({
-        regular: {soldCount: null, canRemove: false},
-        community: {soldCount: 0, canRemove: true},
-      });
-      await fixture.whenStable();
-
-      const regular = await harness.getTier(0);
-      expect(await regular.getRowSoldText()).toMatch(/not counted/i);
-      expect(await regular.getSoldText()).toMatch(/not counted/i);
-      expect(await regular.isDeleteOffered()).toBe(false);
-      expect(await harness.getPresetNote()).not.toBeNull();
-    });
-
-    it('treats a saved tier without stats as one that cannot be removed', async () => {
-      host.tierStats.set({regular: {soldCount: 0, canRemove: true}});
-      await fixture.whenStable();
-
-      expect(await (await harness.getTier(1)).isDeleteOffered()).toBe(false);
-      expect(await harness.getPresetNote()).not.toBeNull();
-    });
+    expect(await (await harness.getTier(1)).isDeleteOffered()).toBe(false);
   });
 
   it('disables adding past the tier limit', async () => {
@@ -943,39 +646,5 @@ describe('EventTicketTiersEditorComponent', () => {
 
     const second = await harness.getTier(1);
     expect(await second.hasErrorMarker()).toBe(true);
-  });
-
-  describe('with the real confirmation dialog', () => {
-    beforeEach(async () => {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [HostComponent],
-        providers: [provideZonelessChangeDetection()],
-      }).compileComponents();
-      fixture = TestBed.createComponent(HostComponent);
-      host = fixture.componentInstance;
-      harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventTicketTiersEditorHarness,
-      );
-      await fixture.whenStable();
-    });
-
-    it('keeps the tiers when the organizer picks "keep my tiers"', async () => {
-      await harness.applyPreset('Early + Door');
-      const dialog = await TestbedHarnessEnvironment.documentRootLoader(
-        fixture,
-      ).getHarness(BraAlertDialogComponentHarness);
-      expect(await dialog.getCancelText()).toBe('keep my tiers');
-
-      await dialog.clickCancel();
-      await fixture.whenStable();
-
-      expect(await harness.getTierNames()).toEqual(['Regular', 'Community']);
-      expect(host.tiers().map((tier) => tier.id)).toEqual([
-        'regular',
-        'community',
-      ]);
-    });
   });
 });

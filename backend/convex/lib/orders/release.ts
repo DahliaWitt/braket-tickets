@@ -5,7 +5,11 @@ import {
   buildCancellationPatch,
   isPendingResaleListingStatus,
 } from '../../lib/resale_listing_transitions';
-import {isValidTicketStatus} from '../../lib/validators/ticketing';
+import {
+  isUnresolvedCheckoutSessionOrder,
+  isValidTicketStatus,
+} from '../../lib/validators/ticketing';
+import {throwAppError} from '../errors';
 import {reopenResaleListing} from '../resale/helpers';
 import {requireEventWithInventory, withTicketTierCountDelta} from './inventory';
 
@@ -34,6 +38,7 @@ export async function patchOrderState(
     completedAt?: number;
     releasedAt?: number;
     stripeCheckoutSessionId?: string;
+    stripeCheckoutSessionState?: Doc<'ticket_orders'>['stripeCheckoutSessionState'];
     stripePaymentIntentId?: string;
     stripeChargeId?: string;
   },
@@ -47,6 +52,10 @@ export async function patchOrderState(
       'stripeCheckoutSessionId' in next
         ? next.stripeCheckoutSessionId
         : order.stripeCheckoutSessionId,
+    stripeCheckoutSessionState:
+      'stripeCheckoutSessionState' in next
+        ? next.stripeCheckoutSessionState
+        : order.stripeCheckoutSessionState,
     stripePaymentIntentId:
       'stripePaymentIntentId' in next
         ? next.stripePaymentIntentId
@@ -56,29 +65,40 @@ export async function patchOrderState(
   });
 }
 
+export function requireCheckoutReconciliation(
+  order: Doc<'ticket_orders'>,
+): never {
+  throwAppError(
+    'CHECKOUT_RECONCILIATION_REQUIRED',
+    'Check your earlier payment before starting a new checkout.',
+    {
+      orderId: order._id,
+      stripeCheckoutSessionId: order.stripeCheckoutSessionId,
+    },
+  );
+}
+
 export async function listOpenOrdersForOwnerAndEvent(
   db: QueryCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
 ): Promise<Array<Doc<'ticket_orders'>>> {
-  if (owner.type === 'user') {
-    return await db
-      .query('ticket_orders')
-      .withIndex('by_owner_user_event_state', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId).eq('state', 'open'),
-      )
-      .take(20);
-  }
-
-  return await db
-    .query('ticket_orders')
-    .withIndex('by_owner_guest_event_state', (q) =>
-      q
-        .eq('guestSessionId', owner.guestSessionId)
-        .eq('eventId', eventId)
-        .eq('state', 'open'),
-    )
-    .take(20);
+  const query = db.query('ticket_orders');
+  const orders =
+    owner.type === 'user'
+      ? query.withIndex('by_owner_user_event_state', (q) =>
+          q
+            .eq('userId', owner.userId)
+            .eq('eventId', eventId)
+            .eq('state', 'open'),
+        )
+      : query.withIndex('by_owner_guest_event_state', (q) =>
+          q
+            .eq('guestSessionId', owner.guestSessionId)
+            .eq('eventId', eventId)
+            .eq('state', 'open'),
+        );
+  return orders.take(20);
 }
 
 export async function releaseOpenOrder(
@@ -90,6 +110,13 @@ export async function releaseOpenOrder(
   if (order.state !== 'open') {
     return;
   }
+
+  if (
+    reason === 'superseded' &&
+    order.stripeCheckoutSessionId &&
+    order.stripeCheckoutSessionState !== 'closed'
+  )
+    requireCheckoutReconciliation(order);
 
   if (order.kind === 'primary') {
     const {inventory} = await requireEventWithInventory({db}, order.eventId);
@@ -115,10 +142,26 @@ export async function releaseOpenOrder(
     }
   }
 
+  let nextSessionState = order.stripeCheckoutSessionState;
+  if (order.stripeCheckoutSessionId) {
+    if (
+      nextSessionState === 'creating' ||
+      (nextSessionState === undefined &&
+        isUnresolvedCheckoutSessionOrder(order, now))
+    ) {
+      nextSessionState = 'active';
+    }
+  } else if (nextSessionState === 'creating') {
+    // No session ID was ever bound (so no client_secret reached a browser),
+    // and bindCheckoutSession refuses non-open orders.
+    nextSessionState = 'closed';
+  }
+
   await patchOrderState(db, order, {
     state: 'released',
     releaseReason: reason,
     releasedAt: now,
+    stripeCheckoutSessionState: nextSessionState,
   });
 }
 
@@ -136,7 +179,15 @@ export async function cleanupExpiredOpenOrdersForOwnerAndEvent(
   const orders = await listOpenOrdersForOwnerAndEvent(ctx.db, owner, eventId);
   const stillOpen: Array<Doc<'ticket_orders'>> = [];
   for (const order of orders) {
+    if (order.stripeCheckoutSessionState === 'needs_review')
+      requireCheckoutReconciliation(order);
     if (order.expiresAt <= now) {
+      if (
+        order.stripeCheckoutSessionId &&
+        order.stripeCheckoutSessionState !== 'closed'
+      ) {
+        requireCheckoutReconciliation(order);
+      }
       await releaseOpenOrder(ctx.db, order, 'expired', now);
     } else {
       stillOpen.push(order);

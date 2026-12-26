@@ -46,7 +46,6 @@ export async function guardAndEnqueueRefundConfirmation(
         source: 'refund',
         sourceId: email.sourceId,
         recipient: email.recipient,
-        critical: true,
       },
     );
     return {result: 'enqueued'};

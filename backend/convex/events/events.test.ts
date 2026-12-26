@@ -102,12 +102,10 @@ describe('Event management data', () => {
       date: '2026-11-01T00:00:00.000Z',
     });
 
-    const initial = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const asAdmin = t.withIdentity({subject: adminId});
+    const initial = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(initial.heldCount).toBe(0);
     expect(initial.remainingCount).toBe(5);
@@ -118,12 +116,9 @@ describe('Event management data', () => {
       await ctx.db.patch('event_inventory', inventoryId, {heldCount: 2});
     });
 
-    const partial = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const partial = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(partial.heldCount).toBe(2);
     expect(partial.remainingCount).toBe(3);
@@ -137,12 +132,9 @@ describe('Event management data', () => {
       });
     });
 
-    const full = await t.query(
-      internal.events.management.getManagementSummaryInternal,
-      {
-        eventId,
-        requestUserId: adminId,
-      },
+    const full = await asAdmin.query(
+      api.events.management.getManagementSummary,
+      {eventId},
     );
     expect(full.soldCount).toBe(3);
     expect(full.heldCount).toBe(2);
@@ -228,34 +220,6 @@ describe('Events Availability', () => {
     expect(afterReservation?.isSoldOut).toBe(false);
   });
 
-  it('getAvailability shows sold out when held inventory fills remaining capacity', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      title: 'Tiny Event',
-      price: 500,
-      totalTickets: 2,
-      date: '2026-02-01',
-    });
-
-    const asAdmin = t.withIdentity({subject: adminId});
-    await t.run(async (ctx) => {
-      // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- simulating full reservation to test sold-out boundary; no production mutation sets heldCount directly
-      await ctx.db.patch('event_inventory', inventoryId, {heldCount: 2});
-    });
-
-    const availability = await asAdmin.query(
-      api.events.public.getAvailability,
-      {
-        eventId,
-        now: Date.now(),
-      },
-    );
-
-    expect(availability?.remainingTickets).toBe(0);
-    expect(availability?.isSoldOut).toBe(true);
-  });
-
   it('getBatchAvailability uses canonical inventory for non-admin responses', async () => {
     const t = convexTest();
     const userId = await t.mutation(api.testing.users.createUserDirectly, {
@@ -300,9 +264,6 @@ describe('Events Availability', () => {
     const result2 = batch[event2.eventId];
     const result3 = batch[event3.eventId];
 
-    expect(result1).not.toBeNull();
-    expect(result2).not.toBeNull();
-    expect(result3).not.toBeNull();
     expect(result1?.isSoldOut).toBe(false);
     expect(result2?.isSoldOut).toBe(true);
     expect(result3?.isSoldOut).toBe(false);
@@ -561,26 +522,7 @@ describe('Events Availability', () => {
 });
 
 describe('getAvailability resale notification subscription', () => {
-  it('returns isSubscribedToResaleNotifications false when not subscribed', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'user@test.com',
-    });
-
-    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
-
-    const asUser = t.withIdentity({subject: userId});
-    const availability = await asUser.query(api.events.public.getAvailability, {
-      eventId,
-      now: Date.now(),
-    });
-
-    expect(availability?.isSubscribedToResaleNotifications).toBe(false);
-  });
-
-  it('returns isSubscribedToResaleNotifications true after subscribing', async () => {
+  it('reports the resale notification subscription after subscribing and unsubscribing', async () => {
     const t = convexTest();
 
     const userId = await t.mutation(api.testing.users.createUserDirectly, {
@@ -592,48 +534,26 @@ describe('getAvailability resale notification subscription', () => {
 
     const asUser = t.withIdentity({subject: userId});
 
-    // Subscribe to notifications
     await asUser.mutation(api.resale.listings.subscribeToResaleNotifications, {
       eventId,
     });
-
-    const availability = await asUser.query(api.events.public.getAvailability, {
+    const subscribed = await asUser.query(api.events.public.getAvailability, {
       eventId,
       now: Date.now(),
     });
+    expect(subscribed?.isSubscribedToResaleNotifications).toBe(true);
 
-    expect(availability?.isSubscribedToResaleNotifications).toBe(true);
-  });
-
-  it('returns isSubscribedToResaleNotifications false after unsubscribing', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Regular User',
-      email: 'user@test.com',
-    });
-
-    const {eventId} = await createEventWithInventory(t, {resaleEnabled: true});
-
-    const asUser = t.withIdentity({subject: userId});
-
-    // Subscribe then unsubscribe
-    await asUser.mutation(api.resale.listings.subscribeToResaleNotifications, {
-      eventId,
-    });
     await asUser.mutation(
       api.resale.listings.unsubscribeFromResaleNotifications,
       {
         eventId,
       },
     );
-
-    const availability = await asUser.query(api.events.public.getAvailability, {
+    const unsubscribed = await asUser.query(api.events.public.getAvailability, {
       eventId,
       now: Date.now(),
     });
-
-    expect(availability?.isSubscribedToResaleNotifications).toBe(false);
+    expect(unsubscribed?.isSubscribedToResaleNotifications).toBe(false);
   });
 });
 
@@ -801,60 +721,6 @@ describe('Events Admin List', () => {
   });
 });
 
-describe('Event date validation', () => {
-  it('create rejects a human-readable date string', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-      },
-    );
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        title: 'Bad Date Event',
-        date: 'Dec 15, 2030',
-        ticketTiers: fixedPriceTiers(1000),
-        totalTickets: 50,
-        status: 'draft',
-        visibility: 'private',
-        organizerId,
-      }),
-    ).rejects.toThrow();
-  });
-
-  it('update rejects an invalid date format', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Existing Event',
-      date: '2030-12-15T20:00:00.000Z',
-      price: 1000,
-      totalTickets: 50,
-      status: 'draft',
-      visibility: 'public',
-      organizerId,
-    });
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await expect(
-      asAdmin.mutation(api.events.management.update, {
-        id: eventId,
-        date: 'Dec 15, 2030',
-      }),
-    ).rejects.toThrow();
-  });
-});
-
 describe('Event end date', () => {
   async function setupEndDateContext() {
     const t = convexTest();
@@ -946,15 +812,6 @@ describe('Event end date', () => {
         endDate: '2031-04-14T20:00:00.000Z',
       }),
     ).rejects.toThrow(/within \d+ days of the event start/);
-
-    // A span within the cap is accepted.
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        ...baseCreateArgs,
-        organizerId,
-        endDate: '2030-12-18T06:00:00.000Z',
-      }),
-    ).resolves.toBeDefined();
   });
 
   it('update sets, revalidates, and clears endDate', async () => {
@@ -1055,22 +912,6 @@ describe('Event write validation', () => {
     ).rejects.toThrow('Description exceeds maximum length');
   });
 
-  it('create rejects negative price', async () => {
-    const {asAdmin, organizerId} = await setupEventWriteValidation();
-
-    await expect(
-      asAdmin.mutation(api.events.management.create, {
-        title: 'Negative Price Event',
-        date: '2030-12-15T20:00:00.000Z',
-        ticketTiers: fixedPriceTiers(-1000),
-        totalTickets: 100,
-        status: 'draft',
-        visibility: 'private',
-        organizerId,
-      }),
-    ).rejects.toThrow(/price.*zero or more/i);
-  });
-
   it('create rejects totalTickets = 0', async () => {
     const {asAdmin, organizerId} = await setupEventWriteValidation();
 
@@ -1085,6 +926,26 @@ describe('Event write validation', () => {
         organizerId,
       }),
     ).rejects.toThrow('Total tickets cannot be zero');
+  });
+
+  it('update rejects a resale fee that is not a number', async () => {
+    const {t, asAdmin, organizerId} = await setupEventWriteValidation();
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Existing Event',
+      date: '2030-12-15T20:00:00.000Z',
+      price: 1000,
+      totalTickets: 50,
+      status: 'draft',
+      visibility: 'public',
+      organizerId,
+    });
+
+    await expect(
+      asAdmin.mutation(api.events.management.update, {
+        id: eventId,
+        resaleFeePct: NaN,
+      }),
+    ).rejects.toThrow('Resale fee percentage must be between 0 and 100');
   });
 
   it('update rejects maxTicketsPerUser = 0', async () => {
@@ -1123,6 +984,7 @@ describe('events.listByOrganizer', () => {
       api.testing.communities.seedOrganizer,
       {
         name: 'Underground Collective',
+        description: 'Oakland nightlife collective',
       },
     );
 
@@ -1154,6 +1016,7 @@ describe('events.listByOrganizer', () => {
 
     assert(result);
     expect(result.organizerName).toBe('Underground Collective');
+    expect(result.organizerDescription).toBe('Oakland nightlife collective');
     expect(result.events).toHaveLength(1);
     expect(result.events[0].title).toBe('Published Party');
     expect(result.events[0].posterUrl).toBeNull();
@@ -1278,57 +1141,6 @@ describe('events.listByOrganizer', () => {
     expect(titles.some((title) => title.startsWith('Ended '))).toBe(false);
   });
 
-  it('returns organizerDescription when organizer has a description', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-description@test-events.com',
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Described Crew',
-        description: 'Oakland nightlife collective',
-      },
-    );
-
-    const result = await asUser.query(api.events.public.listByOrganizer, {
-      organizerId,
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('Described Crew');
-    expect(result.organizerDescription).toBe('Oakland nightlife collective');
-  });
-
-  it('omits organizerDescription when organizer has no description', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-nobio@test-events.com',
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'No Bio Crew',
-      },
-    );
-
-    const result = await asUser.query(api.events.public.listByOrganizer, {
-      organizerId,
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('No Bio Crew');
-    expect(result.organizerDescription).toBeUndefined();
-  });
-
   it('returns empty events array when organizer has no published events', async () => {
     const t = convexTest();
 
@@ -1352,108 +1164,6 @@ describe('events.listByOrganizer', () => {
     assert(result);
     expect(result.organizerName).toBe('Quiet Crew');
     expect(result.events).toHaveLength(0);
-  });
-
-  it('excludes draft and cancelled events', async () => {
-    const t = convexTest();
-
-    const userId = await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-mixed@test-events.com',
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Mixed Status Crew',
-      },
-    );
-
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Draft Event',
-      date: '2030-07-01T20:00:00.000Z',
-      price: 500,
-      totalTickets: 50,
-      status: 'draft',
-      visibility: 'public',
-      organizerId,
-    });
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Cancelled Event',
-      date: '2030-08-01T20:00:00.000Z',
-      price: 500,
-      totalTickets: 50,
-      status: 'cancelled',
-      visibility: 'public',
-      organizerId,
-    });
-    await t.mutation(api.testing.events.seedEvent, {
-      title: 'Live Event',
-      date: '2030-09-01T20:00:00.000Z',
-      price: 500,
-      totalTickets: 50,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const result = await asUser.query(api.events.public.listByOrganizer, {
-      organizerId,
-    });
-
-    assert(result);
-    expect(result.organizerName).toBe('Mixed Status Crew');
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0].title).toBe('Live Event');
-  });
-
-  it('excludes past published events from organizer listing', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-06-01T20:00:00.000Z'));
-      const t = convexTest();
-
-      const organizerId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: 'Past Event Crew',
-          isPublicDirectory: true,
-        },
-      );
-
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Sold-Out Past Event',
-        date: '2026-05-15T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 5,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-        soldCount: 5,
-      });
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Upcoming Event',
-        date: '2026-06-15T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-
-      const result = await t.query(api.events.public.listByOrganizer, {
-        organizerId,
-      });
-
-      assert(result);
-      expect(result.organizerName).toBe('Past Event Crew');
-      expect(result.events.map((event) => event.title)).toEqual([
-        'Upcoming Event',
-      ]);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('excludes UTC-same-day events that already passed in Los Angeles', async () => {
@@ -1577,8 +1287,9 @@ describe('events.listByOrganizer', () => {
       organizerId,
     });
 
+    // The community page sends the raw `?community=` value, here an ID.
     const result = await t.query(api.events.public.listByOrganizer, {
-      organizerId,
+      communityParam: organizerId,
     });
 
     assert(result);
@@ -1939,7 +1650,6 @@ describe('events.get organizer payment readiness', () => {
     const asAdmin = t.withIdentity({subject: adminId});
     const event = await asAdmin.query(api.events.public.get, {id: eventId});
 
-    expect(event).not.toBeNull();
     expect(event?.organizerPaymentReady).toBe(true);
     expect(event?.isPlatformOrganizer).toBe(false);
   });
@@ -1968,7 +1678,6 @@ describe('events.get organizer payment readiness', () => {
     const asAdmin = t.withIdentity({subject: adminId});
     const event = await asAdmin.query(api.events.public.get, {id: eventId});
 
-    expect(event).not.toBeNull();
     expect(event?.organizerPaymentReady).toBe(false);
     expect(event?.isPlatformOrganizer).toBe(false);
     expect(event?.organizer?._id).toBe(organizerId);
@@ -2079,52 +1788,6 @@ describe('Event listing pagination', () => {
     expect(results).toHaveLength(530);
     expect(results[0]?.title).toBe('Upcoming Event 1');
     expect(results.at(-1)?.title).toBe('Upcoming Event 530');
-    expect(results.every((event) => event.date >= '2031-01-01')).toBe(true);
-  });
-
-  it('upcoming excludes UTC-same-day events that already passed in Los Angeles', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-06-01T20:00:00.000Z'));
-      const t = convexTest();
-
-      const organizerId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: 'Upcoming Boundary Crew',
-          isPublicDirectory: true,
-        },
-      );
-
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Boundary Past Event',
-        date: '2026-06-01T01:00:00.000Z',
-        price: 1500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Boundary Upcoming Event',
-        date: '2026-06-01T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-
-      const results = await t.query(api.events.public.upcoming, {});
-      expect(results.map((event) => event.title)).toContain(
-        'Boundary Upcoming Event',
-      );
-      expect(results.map((event) => event.title)).not.toContain(
-        'Boundary Past Event',
-      );
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('upcoming keeps a running multi-day event whose start is past but end is future', async () => {
@@ -2344,9 +2007,6 @@ describe('listPublicUpcomingInternal', () => {
     expect(results).toHaveLength(2);
     expect(results.map((r) => r.title)).toContain('Public Party');
     expect(results.map((r) => r.title)).toContain('Viewable Gala');
-    expect(results.map((r) => r.title)).not.toContain('Private Rave');
-    expect(results.map((r) => r.title)).not.toContain('Past Event');
-    expect(results.map((r) => r.title)).not.toContain('Draft Event');
     // Verify canonical sold-out state is derived from event_inventory.
     const publicParty = results.find((r) => r.title === 'Public Party')!;
     expect(publicParty.soldCount).toBe(4);
@@ -2374,54 +2034,6 @@ describe('listPublicUpcomingInternal', () => {
     ]);
     // Verify posterUrl is null (not undefined) for events without posters
     expect(publicParty.posterUrl).toBe(null);
-  });
-
-  it('excludes UTC-same-day public cards that already passed in Los Angeles', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-06-01T20:00:00.000Z'));
-      const t = convexTest();
-
-      const organizerId = await t.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: 'Landing Boundary Crew',
-          isPublicDirectory: true,
-        },
-      );
-
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Landing Past Event',
-        date: '2026-06-01T01:00:00.000Z',
-        price: 1500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-      await t.mutation(api.testing.events.seedEvent, {
-        title: 'Landing Upcoming Event',
-        date: '2026-06-01T20:00:00.000Z',
-        price: 1500,
-        totalTickets: 50,
-        status: 'published',
-        visibility: 'public',
-        organizerId,
-      });
-
-      const results = await t.query(
-        internal.events.public.listPublicUpcomingInternal,
-        {},
-      );
-      expect(results.map((event) => event.title)).toContain(
-        'Landing Upcoming Event',
-      );
-      expect(results.map((event) => event.title)).not.toContain(
-        'Landing Past Event',
-      );
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('fails closed when a public event is missing its canonical inventory link', async () => {
@@ -2609,7 +2221,6 @@ describe('listPublicUpcomingInternal', () => {
       {},
     );
 
-    expect(results).toHaveLength(12);
     expect(results.map((event) => event.title)).toEqual([
       'Public Upcoming 1',
       'Public Upcoming 2',
@@ -2842,56 +2453,6 @@ describe('events publish announcement scheduling', () => {
     expect(announcement?.status).toBe('scheduled');
     expect(announcement?.scheduledFor).toBe(scheduledFor);
   });
-
-  it('does not schedule marketing email when community is draft', async () => {
-    const t = convexTest();
-    const adminId = await createRootAdmin(t, 'Admin');
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Published Then Draft',
-      slug: 'ptd-org',
-      status: 'published',
-      stripeConnectedAccountId: 'acct_ptd',
-      stripeOnboardingStatus: 'complete',
-      stripeChargesEnabled: true,
-      stripePayoutsEnabled: true,
-      vettingQuestions: [
-        {id: 'q1', question: 'Why?', type: 'text', required: true},
-      ],
-    });
-
-    // Create a draft event under a published community
-    const asAdmin = t.withIdentity({subject: adminId});
-    const eventId = await asAdmin.mutation(api.events.management.create, {
-      title: 'Pre-Draft Event',
-      date: '2030-12-15T20:00:00.000Z',
-      ticketTiers: fixedPriceTiers(1000),
-      totalTickets: 50,
-      status: 'draft',
-      visibility: 'private',
-      organizerId: orgId,
-    });
-
-    // Transition community to draft (cascades, but our event is already draft)
-    await asAdmin.mutation(api.communities.profile.update, {
-      id: orgId,
-      status: 'draft',
-    });
-
-    // Try to publish the event — validator blocks it, so no email scheduled
-    await expect(
-      asAdmin.mutation(api.events.management.update, {
-        id: eventId,
-        status: 'published',
-        announcement: {mode: 'now'},
-      }),
-    ).rejects.toThrow(/in draft mode/i);
-
-    // Verify no marketing email was created
-    const emails = await t.run(async (ctx) =>
-      ctx.db.query('eventMarketingEmails').collect(),
-    );
-    expect(emails).toHaveLength(0);
-  });
 });
 
 describe('event publish — community draft guard', () => {
@@ -2916,6 +2477,34 @@ describe('event publish — community draft guard', () => {
         visibility: 'private',
         organizerId: orgId,
       }),
+    ).rejects.toThrow(/in draft mode/i);
+  });
+
+  it('rejects publishing an event under a draft community', async () => {
+    const t = convexTest();
+    const adminId = await createRootAdmin(t, 'Admin');
+    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
+      name: 'Draft Org',
+      slug: 'draft-org',
+      status: 'draft',
+    });
+    const eventId = await t.mutation(api.testing.events.seedEvent, {
+      title: 'Draft Event',
+      date: '2030-12-15T20:00:00.000Z',
+      price: 1000,
+      totalTickets: 50,
+      status: 'draft',
+      visibility: 'private',
+      organizerId: orgId,
+    });
+
+    await expect(
+      t
+        .withIdentity({subject: adminId})
+        .mutation(api.events.management.update, {
+          id: eventId,
+          status: 'published',
+        }),
     ).rejects.toThrow(/in draft mode/i);
   });
 

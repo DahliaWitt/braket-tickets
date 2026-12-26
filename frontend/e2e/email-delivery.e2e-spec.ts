@@ -12,7 +12,7 @@ test.describe('Email Delivery & Content Verification', () => {
     testInfo.setTimeout(300_000);
     const testEmail = `email-test-${Date.now()}@example.com`;
     const testPassword = 'EmailTestPassword123!';
-    const newEmail = `new-${Date.now()}@ethereal.email`;
+    const newEmail = `new-${Date.now()}@example.com`;
 
     const seededUser = await convexHelper.action(
       api.testing.users_node.seedUserAndGetTokens,
@@ -57,7 +57,7 @@ test.describe('Email Delivery & Content Verification', () => {
     const harness = await createEnvironment(page).getHarness(
       AccountComponentHarness,
     );
-    const cancelledEmail = `cancel-${Date.now()}@ethereal.email`;
+    const cancelledEmail = `cancel-${Date.now()}@example.com`;
     await harness.setNewEmail(cancelledEmail);
     await expect
       .poll(() => harness.isEmailSubmitEnabled(), {timeout: 5000})
@@ -188,56 +188,5 @@ test.describe('Email Delivery & Content Verification', () => {
         {timeout: 15000},
       )
       .toContain(newEmail);
-  });
-
-  test('should show clear error when requesting a duplicate email', async ({
-    page,
-    convexHelper,
-  }) => {
-    const firstEmail = `email-dup-a-${Date.now()}@example.com`;
-    const secondEmail = `email-dup-b-${Date.now()}@example.com`;
-    const password = 'EmailDupPassword123!';
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: firstEmail,
-      password,
-      name: 'Email Dup A',
-    });
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email: secondEmail,
-      password,
-      name: 'Email Dup B',
-    });
-
-    await signInUser(page, firstEmail, password);
-    await page.goto('/account', {waitUntil: 'domcontentloaded'});
-    await expect
-      .poll(
-        async () => {
-          try {
-            const harness = await createEnvironment(page).getHarness(
-              AccountComponentHarness,
-            );
-            return await harness.isVisible();
-          } catch {
-            return false;
-          }
-        },
-        {timeout: 15000},
-      )
-      .toBe(true);
-    const dupHarness = await createEnvironment(page).getHarness(
-      AccountComponentHarness,
-    );
-    await dupHarness.setNewEmail(secondEmail);
-    await expect
-      .poll(() => dupHarness.isEmailSubmitEnabled(), {timeout: 5000})
-      .toBe(true);
-    await dupHarness.submitEmailChange();
-
-    await expect(page.getByText(/already in use/i)).toBeVisible({
-      timeout: 15000,
-    });
   });
 });

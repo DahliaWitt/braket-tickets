@@ -105,25 +105,6 @@ export function resolveCheckoutBranding(checkoutTheme: CheckoutThemeMode): {
   };
 }
 
-export function hasCurrentCheckoutBranding(
-  session: Pick<Stripe.Checkout.Session, 'branding_settings' | 'metadata'>,
-  checkoutTheme: CheckoutThemeMode,
-): boolean {
-  const {brandingSettings, brandingVersion} =
-    resolveCheckoutBranding(checkoutTheme);
-  const branding = session.branding_settings;
-  if (!branding) {
-    return false;
-  }
-  return (
-    session.metadata?.['checkoutBrandingVersion'] === brandingVersion &&
-    branding.background_color === brandingSettings.background_color &&
-    branding.button_color === brandingSettings.button_color &&
-    branding.border_style === brandingSettings.border_style &&
-    branding.font_family === brandingSettings.font_family
-  );
-}
-
 function toStripeSessionResult(
   session: Stripe.Checkout.Session,
 ): CheckoutSessionResult {
@@ -158,24 +139,8 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-/**
- * Derive a Stripe idempotency key that is stable for identical Checkout
- * Session parameters but changes whenever any session-defining parameter
- * changes.
- *
- * Stripe stores idempotency keys for at least 24h and rejects a replay of the
- * same key with *different* parameters with an `idempotency_error` (HTTP 400).
- * A Checkout Session for one still-open order is legitimately re-created with
- * different parameters mid-flight: the buyer flips the checkout theme
- * (`branding_settings` + `metadata.checkoutBrandingVersion` change) or the hold
- * is extended (`expires_at` advances with the wall clock). A fixed
- * `braket-checkout-${orderId}` key therefore wedges every restart with a 400,
- * and the wedge persists until the 30-minute hold expires. Folding the full
- * request body (plus the connected-account routing, which changes the target
- * account) into the key gives each distinct session its own key while keeping
- * true retries — `withRetry`'s transient-network replays send byte-identical
- * params — collapsed onto a single key so a lost response never double-creates.
- */
+// Keep the existing key format across deployments. The order freezes the
+// request before the first attempt, including the theme and expiration.
 function buildCheckoutIdempotencyKey(
   orderId: string,
   params: CheckoutSessionCreateParams,
@@ -371,4 +336,27 @@ export async function retrieveCheckoutSessionWithBalance(args: {
     {expand: ['payment_intent.latest_charge.balance_transaction']},
     requestOptions,
   );
+}
+
+// The buyer can finish paying between retrieve and expire. Only a fresh
+// read can distinguish that race from an unsuccessful expiry request.
+export async function closeCheckoutSession(args: {
+  checkoutSessionId: string;
+  connectedAccountId: string | undefined;
+}): Promise<Stripe.Checkout.Session> {
+  const session = await retrieveCheckoutSessionWithBalance(args);
+  if (session.status !== 'open' || session.payment_status === 'paid')
+    return session;
+  try {
+    return await getStripeClient().checkout.sessions.expire(
+      args.checkoutSessionId,
+      {},
+      args.connectedAccountId ? {stripeAccount: args.connectedAccountId} : {},
+    );
+  } catch (error: unknown) {
+    const current = await retrieveCheckoutSessionWithBalance(args);
+    if (current.status === 'expired' || current.payment_status === 'paid')
+      return current;
+    throw error;
+  }
 }

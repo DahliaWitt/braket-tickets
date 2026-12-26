@@ -1,12 +1,3 @@
----
-title: E2E Environment Setup
-category: Testing
-categoryOrder: 3
-order: 1
-description: How Convex URLs are injected into the Angular frontend during E2E testing
-access: public
----
-
 # E2E Environment Setup
 
 How the Angular frontend connects to the correct Convex backend during E2E testing — and why you can run `pnpm start` and `pnpm test:e2e:serve` at the same time without conflicts.
@@ -38,7 +29,7 @@ E2E now uses the same typed runtime-config builder as every other frontend comma
 │  ┌───────────────────────────────────────────────┐  │
 │  │ Angular bootstraps                            │  │
 │  │   → environment.ts reads __BRAKET_RUNTIME__   │  │
-│  │   → ConvexService connects to correct port    │  │
+│  │   → ConvexClient (convex-angular) connects    │  │
 │  └───────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────┘
 ```

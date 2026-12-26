@@ -85,14 +85,19 @@
       >
         <option value="">Select Event...</option>
         @for (event of events(); track event._id) {
-          <option [value]="event._id">{{ event.title }}</option>
+          <option
+            [value]="event._id"
+            [selected]="event._id === selectedEventId()"
+          >
+            {{ event.title }}
+          </option>
         }
       </select>
     </div>
   </div>
 
   @if (selectedEventId()) {
-    <div class="grid items-start gap-6 lg:grid-cols-2">
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
       <!-- QR Scanner Section -->
       <app-check-in-scanner
         [(isExpanded)]="isScannerExpanded"
@@ -212,9 +217,9 @@
                       data-testid="buyer-entry"
                     >
                       <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                        <div class="mb-1 flex items-center gap-2">
+                        <div class="mb-1 flex flex-wrap items-center gap-2">
                           <p
-                            class="truncate text-sm font-bold tracking-tight text-foreground"
+                            class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
                           >
                             {{
                               ticket.user?.name ||
@@ -418,15 +423,16 @@
                         data-testid="imported-entry"
                       >
                         <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                          <div class="mb-1 flex items-center gap-2">
+                          <div class="mb-1 flex flex-wrap items-center gap-2">
                             <p
-                              class="truncate text-sm font-bold tracking-tight text-foreground"
+                              class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
                             >
                               {{ entry.name }}
                             </p>
                             <span
-                              class="shrink-0 rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
+                              class="max-w-24 shrink-0 truncate rounded border border-border/70 bg-background/60 px-1.5 py-0.5 font-mono text-2xs tracking-widest text-foreground uppercase"
                               data-testid="imported-source-badge"
+                              [attr.title]="entry.sourceLabel"
                               >{{ entry.sourceLabel }}</span
                             >
                           </div>
@@ -533,9 +539,9 @@
                       data-testid="buyer-entry"
                     >
                       <div class="min-w-0 flex-1 overflow-hidden pr-4">
-                        <div class="mb-1 flex items-center gap-2">
+                        <div class="mb-1 flex flex-wrap items-center gap-2">
                           <p
-                            class="truncate text-sm font-bold tracking-tight text-foreground"
+                            class="text-sm font-bold tracking-tight wrap-anywhere text-foreground"
                           >
                             {{ guest.name }}
                           </p>

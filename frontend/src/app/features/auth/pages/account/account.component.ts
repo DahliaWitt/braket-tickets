@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   computed,
   effect,
+  untracked,
 } from '@angular/core';
 import {
   FormField,
@@ -17,6 +18,10 @@ import {
 import {ContentLayoutComponent} from '@/layout/content-layout/content-layout.component';
 import {RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
+import {
+  injectConvexAuthReady,
+  injectConvexAuthSettled,
+} from '@/core/utils/convex-auth-ready';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -28,7 +33,7 @@ import {ZardInputDirective} from '@ui/components/primitives/input/input.directiv
 import {type Id} from '@convex/_generated/dataModel';
 import {type FunctionReturnType} from 'convex/server';
 import {logger} from '@/utils/logger';
-import {injectMutation, injectQuery} from 'convex-angular';
+import {injectMutation, injectQuery, skipToken} from 'convex-angular';
 import {api} from '@convex/_generated/api';
 import {toast} from 'ngx-sonner';
 import {readInputChecked} from '@ui/utils/dom-event';
@@ -57,18 +62,6 @@ interface PendingEmailOverride {
   previousServerValue: string | null;
 }
 
-interface EmailPreferenceOverride {
-  operationId: number;
-  previousValue: boolean;
-  expectedServerValue: boolean;
-}
-
-interface EmailPreferenceRollback {
-  organizerId: string;
-  operationId: number;
-  previousOverride: EmailPreferenceOverride | undefined;
-}
-
 @Component({
   selector: 'app-account',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,7 +83,8 @@ export class AccountComponent {
   readonly connectedProviders = CONNECTED_PROVIDERS;
 
   readonly externalAuths = signal<ExternalAuth[]>([]);
-  readonly providerLoading = signal(false);
+  /** Starts true: until the first load, an empty list doesn't mean unlinked. */
+  readonly providerLoading = signal(true);
   readonly providerWarning = signal('');
 
   readonly setPasswordModel = signal({
@@ -155,7 +149,14 @@ export class AccountComponent {
   });
 
   constructor() {
-    void this.refreshProviderStates();
+    // Without an identity this returns no accounts, so wait for a token Convex
+    // has accepted, then load once.
+    const convexAuthReady = injectConvexAuthReady();
+    const initialLoad = effect(() => {
+      if (!convexAuthReady()) return;
+      initialLoad.destroy();
+      untracked(() => void this.refreshProviderStates());
+    });
   }
 
   async refreshProviderStates(): Promise<void> {
@@ -438,37 +439,20 @@ export class AccountComponent {
   readonly profileError = signal('');
 
   // Email preferences
+  protected readonly convexAuthSettled = injectConvexAuthSettled();
   readonly emailPrefs = injectQuery(
     api.marketing.emails.getUserPreferences,
-    () => ({}),
+    () => (this.convexAuthSettled() ? {} : skipToken),
   );
   readonly globalOptOutQuery = injectQuery(
     api.marketing.emails.getGlobalOptOutStatus,
-    () => ({}),
+    () => (this.convexAuthSettled() ? {} : skipToken),
   );
-  private readonly emailPrefOverrides = signal<
-    ReadonlyMap<string, EmailPreferenceOverride>
-  >(new Map());
-  private readonly globalOptOutOverride =
-    signal<EmailPreferenceOverride | null>(null);
-  readonly displayedEmailPrefs = computed<EmailPreferences>(() => {
-    const prefs = this.emailPrefs.data() ?? [];
-    const overrides = this.emailPrefOverrides();
-    if (overrides.size === 0) {
-      return prefs;
-    }
-    return prefs.map((pref: EmailPreference) => {
-      const override = overrides.get(pref.organizerId);
-      return override === undefined
-        ? pref
-        : {...pref, optedIn: override.expectedServerValue};
-    });
-  });
+  readonly displayedEmailPrefs = computed<EmailPreferences>(
+    () => this.emailPrefs.data() ?? [],
+  );
   readonly hasGlobalMarketingOptOut = computed(
-    () =>
-      this.globalOptOutOverride()?.expectedServerValue ??
-      this.globalOptOutQuery.data() ??
-      false,
+    () => this.globalOptOutQuery.data() ?? false,
   );
   readonly hasAnyOptedIn = computed(() =>
     this.displayedEmailPrefs().some((p: EmailPreference) => p.optedIn),
@@ -480,20 +464,89 @@ export class AccountComponent {
   );
   readonly updatePref = injectMutation(
     api.marketing.emails.updateMarketingPreference,
+    {
+      optimisticUpdate: (localStore, args) => {
+        const current = localStore.getQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+        );
+        if (!current) return;
+        localStore.setQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+          current.map((pref) =>
+            pref.organizerId === args.organizerId
+              ? {...pref, optedIn: args.optedIn}
+              : pref,
+          ),
+        );
+      },
+    },
   );
   readonly unsubAllMutation = injectMutation(
     api.marketing.emails.unsubscribeAll,
+    {
+      optimisticUpdate: (localStore) => {
+        localStore.setQuery(
+          api.marketing.emails.getGlobalOptOutStatus,
+          {},
+          true,
+        );
+        const current = localStore.getQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+        );
+        if (!current) return;
+        localStore.setQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+          current.map((pref) =>
+            pref.isAdmin ? pref : {...pref, optedIn: false},
+          ),
+        );
+      },
+    },
   );
   readonly clearGlobalOptOut = injectMutation(
     api.marketing.emails.clearGlobalMarketingOptOut,
+    {
+      optimisticUpdate: (localStore) => {
+        localStore.setQuery(
+          api.marketing.emails.getGlobalOptOutStatus,
+          {},
+          false,
+        );
+      },
+    },
   );
   readonly reEnableAllMarketing = injectMutation(
     api.marketing.emails.reEnableAll,
+    {
+      optimisticUpdate: (localStore) => {
+        localStore.setQuery(
+          api.marketing.emails.getGlobalOptOutStatus,
+          {},
+          false,
+        );
+        const current = localStore.getQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+        );
+        if (!current) return;
+        localStore.setQuery(
+          api.marketing.emails.getUserPreferences,
+          {},
+          current.map((pref) => ({...pref, optedIn: true})),
+        );
+      },
+    },
   );
-  readonly unsubAllLoading = signal(false);
-  readonly reEnableMarketingLoading = signal(false);
-  private emailPreferenceOperationSeq = 0;
-  private readonly rejectedEmailPreferenceOperationIds = new Set<number>();
+  readonly unsubAllLoading = this.unsubAllMutation.isLoading;
+  readonly reEnableMarketingLoading = computed(
+    () =>
+      this.reEnableAllMarketing.isLoading() ||
+      this.clearGlobalOptOut.isLoading(),
+  );
 
   onToggleEmailPref(event: Event, organizerId: string): void {
     const checked = readInputChecked(event.target);
@@ -502,21 +555,6 @@ export class AccountComponent {
   }
 
   async toggleEmailPref(organizerId: string, optedIn: boolean) {
-    const operationId = this.nextEmailPreferenceOperationId();
-    const previousOverride = this.emailPrefOverrides().get(organizerId);
-    const currentPref = this.displayedEmailPrefs().find(
-      (pref: EmailPreference) => pref.organizerId === organizerId,
-    );
-    this.emailPrefOverrides.update((current) => {
-      const next = new Map(current);
-      next.set(organizerId, {
-        operationId,
-        previousValue: currentPref?.optedIn ?? !optedIn,
-        expectedServerValue: optedIn,
-      });
-      return next;
-    });
-
     try {
       await this.updatePref.mutate({
         organizerId: organizerId as Id<'organizers'>,
@@ -528,99 +566,25 @@ export class AccountComponent {
           : 'Marketing preference disabled.',
       );
     } catch (err) {
-      this.markEmailPreferenceOperationRejected(operationId);
-      this.rollbackEmailPreferenceOverrides([
-        {organizerId, operationId, previousOverride},
-      ]);
       logger.error('Failed to update email preference', err);
       toast.error('Something went wrong. Please try again.');
     }
   }
 
   async unsubscribeFromAll() {
-    const operationId = this.nextEmailPreferenceOperationId();
-    const previousOverrides = this.emailPrefOverrides();
-    const previousGlobalOptOut = this.globalOptOutOverride();
-    const currentPrefs = this.displayedEmailPrefs();
-    const preferenceRollbacks = currentPrefs
-      .filter((pref: EmailPreference) => !pref.isAdmin)
-      .map((pref: EmailPreference) => ({
-        organizerId: pref.organizerId,
-        operationId,
-        previousOverride: previousOverrides.get(pref.organizerId),
-      }));
-
-    this.globalOptOutOverride.set({
-      operationId,
-      previousValue: this.hasGlobalMarketingOptOut(),
-      expectedServerValue: true,
-    });
-    this.emailPrefOverrides.update((current) => {
-      const next = new Map(current);
-      for (const pref of currentPrefs) {
-        if (pref.isAdmin) continue;
-        next.set(pref.organizerId, {
-          operationId,
-          previousValue: pref.optedIn,
-          expectedServerValue: false,
-        });
-      }
-      return next;
-    });
-
-    this.unsubAllLoading.set(true);
     try {
       await this.unsubAllMutation.mutate({});
       toast.success('Unsubscribed from all marketing emails.');
     } catch (err) {
-      this.markEmailPreferenceOperationRejected(operationId);
-      this.rollbackEmailPreferenceOverrides(preferenceRollbacks);
-      this.rollbackGlobalOptOutOverride(operationId, previousGlobalOptOut);
       logger.error('Failed to unsubscribe all', err);
       toast.error('Something went wrong. Please try again.');
-    } finally {
-      this.unsubAllLoading.set(false);
     }
   }
 
   async reEnableMarketingEmails(): Promise<void> {
     if (this.reEnableMarketingLoading()) return;
 
-    const operationId = this.nextEmailPreferenceOperationId();
-    const previousGlobalOptOut = this.globalOptOutOverride();
-    const currentPrefs = this.displayedEmailPrefs();
     const shouldReEnableExistingPrefs = this.enabledCommunityCount() === 0;
-    const prefsToReEnable = shouldReEnableExistingPrefs
-      ? currentPrefs.filter((pref: EmailPreference) => !pref.optedIn)
-      : [];
-    const preferenceRollbacks = prefsToReEnable.map(
-      (pref: EmailPreference) => ({
-        organizerId: pref.organizerId,
-        operationId,
-        previousOverride: this.emailPrefOverrides().get(pref.organizerId),
-      }),
-    );
-
-    this.globalOptOutOverride.set({
-      operationId,
-      previousValue: this.hasGlobalMarketingOptOut(),
-      expectedServerValue: false,
-    });
-    if (prefsToReEnable.length > 0) {
-      this.emailPrefOverrides.update((current) => {
-        const next = new Map(current);
-        for (const pref of prefsToReEnable) {
-          next.set(pref.organizerId, {
-            operationId,
-            previousValue: pref.optedIn,
-            expectedServerValue: true,
-          });
-        }
-        return next;
-      });
-    }
-
-    this.reEnableMarketingLoading.set(true);
     try {
       if (shouldReEnableExistingPrefs) {
         await this.reEnableAllMarketing.mutate({});
@@ -633,13 +597,8 @@ export class AccountComponent {
           : 'Marketing opt-out default cleared.',
       );
     } catch (err) {
-      this.markEmailPreferenceOperationRejected(operationId);
-      this.rollbackEmailPreferenceOverrides(preferenceRollbacks);
-      this.rollbackGlobalOptOutOverride(operationId, previousGlobalOptOut);
       logger.error('Failed to re-enable marketing emails', err);
       toast.error('Something went wrong. Please try again.');
-    } finally {
-      this.reEnableMarketingLoading.set(false);
     }
   }
 
@@ -670,51 +629,6 @@ export class AccountComponent {
       !samePendingEmail(serverValue, override.previousServerValue)
     ) {
       this.pendingEmailOverride.set(null);
-    }
-  });
-
-  private readonly emailPreferenceOverrideEffect = effect(() => {
-    const overrides = this.emailPrefOverrides();
-    if (overrides.size === 0) return;
-
-    const serverPrefs = this.emailPrefs.data();
-    if (!serverPrefs) return;
-
-    const serverPrefsByOrganizer = new Map(
-      serverPrefs.map((pref: EmailPreference) => [
-        String(pref.organizerId),
-        pref.optedIn,
-      ]),
-    );
-    const next = new Map(overrides);
-    for (const [organizerId, override] of overrides) {
-      const serverValue = serverPrefsByOrganizer.get(organizerId);
-      if (
-        serverValue === undefined ||
-        serverValue === override.expectedServerValue ||
-        serverValue !== override.previousValue
-      ) {
-        next.delete(organizerId);
-      }
-    }
-
-    if (next.size !== overrides.size) {
-      this.emailPrefOverrides.set(next);
-    }
-  });
-
-  private readonly globalOptOutOverrideEffect = effect(() => {
-    const override = this.globalOptOutOverride();
-    if (!override) return;
-
-    const serverValue = this.globalOptOutQuery.data();
-    if (serverValue === undefined) return;
-
-    if (
-      serverValue === override.expectedServerValue ||
-      serverValue !== override.previousValue
-    ) {
-      this.globalOptOutOverride.set(null);
     }
   });
 
@@ -816,12 +730,7 @@ export class AccountComponent {
       this.profileFormModel.set({name: trimmedName});
       // Mark field touched so isFieldInvalid() renders the required error
       // even without prior DOM interaction (defense-in-depth)
-      const nameField = (
-        this.profileForm as unknown as Record<string, MaybeFieldTree<unknown>>
-      ).name;
-      if (typeof nameField === 'function') {
-        (nameField as () => {markAsTouched: () => void})().markAsTouched();
-      }
+      this.profileForm.name().markAsTouched();
     }
     if (!trimmedName) return;
 
@@ -837,63 +746,5 @@ export class AccountComponent {
     } finally {
       this.profileLoading.set(false);
     }
-  }
-
-  private nextEmailPreferenceOperationId(): number {
-    this.emailPreferenceOperationSeq += 1;
-    return this.emailPreferenceOperationSeq;
-  }
-
-  private rollbackEmailPreferenceOverrides(
-    rollbacks: readonly EmailPreferenceRollback[],
-  ): void {
-    this.emailPrefOverrides.update((current) => {
-      const next = new Map(current);
-      let changed = false;
-
-      for (const rollback of rollbacks) {
-        const currentOverride = next.get(rollback.organizerId);
-        if (currentOverride?.operationId !== rollback.operationId) continue;
-
-        if (
-          this.isRestorableEmailPreferenceOverride(rollback.previousOverride)
-        ) {
-          next.set(rollback.organizerId, rollback.previousOverride);
-        } else {
-          next.delete(rollback.organizerId);
-        }
-        changed = true;
-      }
-
-      return changed ? next : current;
-    });
-  }
-
-  private rollbackGlobalOptOutOverride(
-    operationId: number,
-    previousOverride: EmailPreferenceOverride | null,
-  ): void {
-    const currentOverride = this.globalOptOutOverride();
-    if (currentOverride?.operationId === operationId) {
-      this.globalOptOutOverride.set(
-        this.isRestorableEmailPreferenceOverride(previousOverride)
-          ? previousOverride
-          : null,
-      );
-    }
-  }
-
-  private markEmailPreferenceOperationRejected(operationId: number): void {
-    this.rejectedEmailPreferenceOperationIds.add(operationId);
-  }
-
-  private isRestorableEmailPreferenceOverride(
-    override: EmailPreferenceOverride | null | undefined,
-  ): override is EmailPreferenceOverride {
-    return (
-      override !== null &&
-      override !== undefined &&
-      !this.rejectedEmailPreferenceOperationIds.has(override.operationId)
-    );
   }
 }

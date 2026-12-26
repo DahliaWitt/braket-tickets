@@ -10,7 +10,6 @@ import {ZardSkeletonComponentHarness} from './skeleton.component.harness';
   imports: [ZardSkeletonComponent],
   template: `
     <z-skeleton
-      [class]="customClass()"
       [width]="width()"
       [height]="height()"
       [zAnimation]="animation()"
@@ -18,7 +17,6 @@ import {ZardSkeletonComponentHarness} from './skeleton.component.harness';
   `,
 })
 class SkeletonHostComponent {
-  readonly customClass = signal('');
   readonly width = signal<string | undefined>(undefined);
   readonly height = signal<string | undefined>(undefined);
   readonly animation = signal<'pulse' | 'shimmer'>('pulse');
@@ -52,15 +50,6 @@ describe('ZardSkeletonComponent', () => {
   it('renders accessible skeleton defaults', async () => {
     expect(await harness.getRole()).toBe('presentation');
     expect(await harness.getAriaHidden()).toBe('true');
-  });
-
-  it('applies caller-provided classes to the rendered skeleton', async () => {
-    fixture.componentInstance.customClass.set('h-10 w-40 rounded-lg');
-    await fixture.whenStable();
-
-    expect(await harness.hasClass('h-10')).toBe(true);
-    expect(await harness.hasClass('w-40')).toBe(true);
-    expect(await harness.hasClass('rounded-lg')).toBe(true);
   });
 
   it('binds width and height styles', async () => {

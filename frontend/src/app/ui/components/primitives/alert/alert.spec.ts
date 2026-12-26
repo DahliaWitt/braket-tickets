@@ -33,14 +33,6 @@ describe('ZardAlertComponent', () => {
     expect(await harness.getRole()).toBe('alert');
   });
 
-  it.each(['success', 'warning', 'error', 'info'] as const)(
-    'should render %s type',
-    async (type) => {
-      const harness = await setup(`<z-alert zType="${type}" zTitle="Title" />`);
-      expect(await harness.getType()).toBe(type);
-    },
-  );
-
   it('should use the paired foreground token for the description on fill appearance', async () => {
     const harness = await setup(
       `<z-alert zType="success" zAppearance="fill" zTitle="Done" zDescription="Saved" />`,

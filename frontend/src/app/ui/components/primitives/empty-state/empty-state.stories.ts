@@ -13,7 +13,7 @@ const meta: Meta<EmptyStateComponent> = {
     docs: {
       description: {
         component:
-          'Empty state is app-proven across ticketing, help, and admin surfaces. These stories document the product layouts it actually inhabits, plus the smaller status-only mode used for accessible loading and announcement states.',
+          'These stories show empty states on ticketing and admin pages. Status mode announces loading and other updates to screen readers.',
       },
     },
   },

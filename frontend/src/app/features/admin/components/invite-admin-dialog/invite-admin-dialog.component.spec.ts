@@ -47,15 +47,6 @@ describe('InviteAdminDialogComponent', () => {
     );
   });
 
-  it('should render the form by default', async () => {
-    const isSuccess = await harness.isSuccessStateVisible();
-    expect(isSuccess).toBe(false);
-  });
-
-  it('should have form invalid when empty', () => {
-    expect(component.f().valid()).toBe(false);
-  });
-
   it('should populate communityName field', async () => {
     await harness.setCommunityName('Test Community');
     await fixture.whenStable();

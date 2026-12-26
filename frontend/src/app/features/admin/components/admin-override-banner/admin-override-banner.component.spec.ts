@@ -87,12 +87,4 @@ describe('AdminOverrideBannerComponent', () => {
     const {harness} = await setup({isOverride: true});
     expect(await harness.getPortalLinkHref()).toBe('/admin/communities');
   });
-
-  it('styles the banner with semantic warning tokens (no hardcoded colors)', async () => {
-    const {harness} = await setup({isOverride: true});
-    const bannerClass = await harness.getBannerClass();
-    expect(bannerClass).toContain('bg-warning/10');
-    expect(bannerClass).toContain('border-warning/40');
-    expect(bannerClass).not.toContain('var(--override');
-  });
 });

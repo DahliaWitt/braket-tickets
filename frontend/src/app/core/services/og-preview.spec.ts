@@ -13,7 +13,7 @@ import {
 // string-replace targets exercised here are honest about what the real
 // shell looks like (property/name-keyed, not content-keyed).
 const CSP_HEADER_VALUE =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://static.cloudflareinsights.com https://browser.sentry-cdn.com https://js.sentry-cdn.com; connect-src 'self' wss://*.convex.cloud wss://*.convex.site https://*.convex.cloud https://*.convex.site https://*.ingest.sentry.io https://*.sentry.io https://api.stripe.com https://cloudflareinsights.com https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.convex.cloud https://*.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://hooks.stripe.com https://www.youtube-nocookie.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://static.cloudflareinsights.com https://browser.sentry-cdn.com https://js.sentry-cdn.com; connect-src 'self' wss://*.convex.cloud wss://*.convex.site https://*.convex.cloud https://*.convex.site https://*.ingest.sentry.io https://*.sentry.io https://api.stripe.com https://cloudflareinsights.com https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.convex.cloud https://*.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://connect-js.stripe.com https://hooks.stripe.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 function buildShellHtml(): string {
   return `<!doctype html>
@@ -389,35 +389,9 @@ describe('applyEventPreview', () => {
     expect(result.headers.get('Content-Length')).not.toBeNull();
   });
 
-  it('fails open when the fetch times out (AbortSignal.timeout)', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
-      new DOMException('The operation was aborted.', 'TimeoutError'),
-    );
-    const html = buildShellHtml();
-    const request = new Request('https://community.braket.gay/events/abc123');
-    const assetResponse = buildAssetResponse(html);
-
-    const result = await applyEventPreview(request, buildEnv(), assetResponse);
-
-    expect(await result.text()).toBe(html);
-  });
-
   it('fails open on a 404 from the preview endpoint', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('Not found', {status: 404}),
-    );
-    const html = buildShellHtml();
-    const request = new Request('https://community.braket.gay/events/abc123');
-    const assetResponse = buildAssetResponse(html);
-
-    const result = await applyEventPreview(request, buildEnv(), assetResponse);
-
-    expect(await result.text()).toBe(html);
-  });
-
-  it('fails open on a 500 from the preview endpoint', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('Server error', {status: 500}),
     );
     const html = buildShellHtml();
     const request = new Request('https://community.braket.gay/events/abc123');

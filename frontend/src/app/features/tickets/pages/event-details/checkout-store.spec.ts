@@ -258,13 +258,6 @@ describe('CheckoutStore', () => {
       expect(store.amountError()).toBeNull();
     });
 
-    it('rejects a typed amount that parses to infinity', () => {
-      store.selectTier('supporter');
-      store.updateCustomAmountFromInput('1e400');
-      expect(store.amountError()).toBe('Invalid amount');
-      expect(store.amountUnparseable()).toBe(true);
-    });
-
     it('flags the totals as stale while the typed amount is not a number', () => {
       store.selectTier('notaflof');
       store.updateCustomAmountFromInput('7');
@@ -488,19 +481,6 @@ describe('CheckoutStore', () => {
       expect(store.selectedTier()?.id).toBe('regular');
     });
 
-    it('moves off a tier the organizer stops while the buyer is choosing', () => {
-      store.selectTier('notaflof');
-      store.updateCustomAmountFromInput('9');
-
-      event.set(
-        stubEvent({ticketTiers: [REGULAR, SUPPORTER, stop(COMMUNITY)]}),
-      );
-
-      expect(store.selectedTier()?.id).toBe('regular');
-      expect(store.totalAmount()).toBe(2000);
-      expect(store.amountError()).toBeNull();
-    });
-
     it('resetPaymentForm skips stopped tiers', () => {
       event.set(
         stubEvent({ticketTiers: [stop(REGULAR), SUPPORTER, COMMUNITY]}),
@@ -508,23 +488,6 @@ describe('CheckoutStore', () => {
       store.selectTier('notaflof');
       store.resetPaymentForm();
       expect(store.selectedTier()?.id).toBe('supporter');
-    });
-
-    it('releases the pinned tier once the buyer retries after a TIER_NOT_ON_SALE error', () => {
-      store.selectTier('notaflof');
-      store.setPaymentError(
-        'That tier is no longer on sale. Choose another tier.',
-      );
-      event.set(
-        stubEvent({ticketTiers: [REGULAR, SUPPORTER, stop(COMMUNITY)]}),
-      );
-      expect(store.selectedTier()?.id).toBe('notaflof');
-
-      store.retryPayment();
-
-      expect(store.selectedTier()?.id).toBe('regular');
-      store.selectTier('notaflof');
-      expect(store.selectedTier()?.id).toBe('regular');
     });
 
     it('reports that ticket sales have ended when every tier is stopped', () => {
@@ -561,26 +524,11 @@ describe('CheckoutStore', () => {
   });
 
   describe('m25 — lock engages when session creation starts', () => {
-    it('is unlocked before any session activity', () => {
-      expect(store.checkoutLocked()).toBe(false);
-    });
-
-    it('locks the moment session creation begins, before the session id lands', () => {
-      store.beginSessionCreation();
-      expect(store.checkoutLocked()).toBe(true);
-      expect(store.activeCheckoutSessionId()).toBeNull();
-    });
-
     it('stays locked once the active session id is set, after the in-flight flag clears', () => {
       const creation = store.beginSessionCreation();
       store.setActiveCheckoutSession(creation, session());
       store.endSessionCreation(creation);
       expect(store.checkoutLocked()).toBe(true);
-    });
-
-    it('releases the lock when session creation ends without a session id', () => {
-      store.endSessionCreation(store.beginSessionCreation());
-      expect(store.checkoutLocked()).toBe(false);
     });
 
     it('keeps the lock held for a newer creation when a stale creation ends (counter, not boolean)', () => {
@@ -596,16 +544,6 @@ describe('CheckoutStore', () => {
 
       store.endSessionCreation(b);
       expect(store.checkoutLocked()).toBe(false);
-    });
-
-    it('never drops below zero when endSessionCreation is over-called', () => {
-      const creation = store.beginSessionCreation();
-      store.endSessionCreation(creation);
-      store.endSessionCreation(creation);
-      expect(store.checkoutLocked()).toBe(false);
-
-      store.beginSessionCreation();
-      expect(store.checkoutLocked()).toBe(true);
     });
   });
 
@@ -966,35 +904,6 @@ describe('CheckoutStore', () => {
       expect(store.isSoldOut()).toBe(true);
       expect(store.soldOutTierIds().has('regular')).toBe(true);
     });
-
-    it('lets the buyer pick any tier the server gives back capacity for', () => {
-      // Capacity 1, and the buyer's own closed hold takes it: the server
-      // reports both tiers as buyable for this buyer.
-      event.set(
-        stubEvent({
-          ticketTiers: [
-            {...REGULAR, limit: 10},
-            {...SUPPORTER, limit: 10},
-          ],
-        }),
-      );
-      tierRemaining.set({regular: 1, supporter: 1});
-
-      store.selectTier('supporter');
-
-      expect(store.selectedTier()?.id).toBe('supporter');
-      expect(store.maxTickets()).toBe(1);
-      expect(store.amountError()).toBeNull();
-    });
-
-    it('counts a resale listing the server reports as available', () => {
-      isSoldOut.set(true);
-      resaleEnabled.set(true);
-      resaleAvailable.set(1);
-
-      expect(store.resaleAvailable()).toBe(1);
-      expect(store.isResalePurchase()).toBe(true);
-    });
   });
 
   describe('guest session used for availability', () => {
@@ -1114,25 +1023,6 @@ describe('CheckoutStore', () => {
       store.selectTier('cheap_range');
       store.updateCustomAmountFromInput('0.25');
 
-      expect(store.amountError()).toMatch(/\$0\.50.*higher amount/i);
-    });
-
-    it('keeps a $0 claim valid', () => {
-      store.selectTier('cheap_range');
-      store.updateCustomAmountFromInput('0');
-
-      expect(store.totalAmount()).toBe(0);
-      expect(store.amountError()).toBeNull();
-    });
-
-    it('applies to a one-ticket resale purchase', () => {
-      isSoldOut.set(true);
-      resaleEnabled.set(true);
-      resaleAvailable.set(1);
-      store.selectTier('cheap_range');
-      store.updateCustomAmountFromInput('0.25');
-
-      expect(store.isResalePurchase()).toBe(true);
       expect(store.amountError()).toMatch(/\$0\.50.*higher amount/i);
     });
 

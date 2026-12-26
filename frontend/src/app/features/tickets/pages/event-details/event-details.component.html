@@ -476,6 +476,7 @@
       [initialized]="initialized()"
       [paymentStatus]="paymentStatus()"
       [paymentErrorMessage]="paymentErrorMessage()"
+      [latestPaidOrder]="latestPaidOrder()"
       [ticketQuantity]="ticketQuantity()"
       [selectedTier]="selectedTier()"
       [soldOutTierIds]="soldOutTierIdSet()"
@@ -488,6 +489,7 @@
       [unitAmount]="unitAmount()"
       [totalAmount]="totalAmount()"
       [maxTickets]="maxTickets()"
+      [guestQuantityReduced]="checkoutStore.guestQuantityReduced()"
       [isAtMaxTickets]="isAtMaxTickets()"
       [maxTicketsLimitingTier]="maxTicketsLimitingTier()"
       [checkoutLocked]="checkoutLocked()"
@@ -511,6 +513,7 @@
       (paymentError)="onStripePaymentError($event)"
       (freeTicketClaimed)="onFreeTicketClaimed()"
       (retryPayment)="retryPayment()"
+      (checkPaymentStatus)="checkPaymentStatus()"
     />
   }
 </div>

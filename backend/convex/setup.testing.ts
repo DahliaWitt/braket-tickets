@@ -5,6 +5,7 @@ import schema from './schema';
 import {register as registerRateLimiter} from '@convex-dev/rate-limiter/test';
 import resendTest from '@convex-dev/resend/test';
 import workpoolTest from '@convex-dev/workpool/test';
+import shardedCounterTest from '@convex-dev/sharded-counter/test';
 import authzTest from '@djpanda/convex-authz/test';
 
 type BaseConvexTest = TestConvex<typeof schema>;
@@ -43,6 +44,7 @@ export const convexTest = (): ConvexTestInstance => {
   resendTest.register(t);
   workpoolTest.register(t, 'payoutPool');
   workpoolTest.register(t, 'stripePool');
+  shardedCounterTest.register(t);
   authzTest.register(t, 'authz');
   return t;
 };

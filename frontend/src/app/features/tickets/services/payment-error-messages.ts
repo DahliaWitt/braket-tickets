@@ -32,6 +32,10 @@ const PAYMENT_ERROR_MESSAGES = {
   RESALE_VETTED_ONLY:
     'Resale tickets for this event are for vetted community members only.',
   ORDER_NOT_OPEN: 'This reservation is no longer open',
+  EXISTING_PAID_ORDER:
+    'You already purchased tickets for this event. Refresh to view your tickets before buying more.',
+  ORDER_PAYMENT_CONFIRMING:
+    'Your payment is being confirmed. Refresh to check your tickets before paying again.',
   RESERVATION_EXPIRED: 'This reservation has expired. Please try again.',
   EVENT_UNAVAILABLE: 'This event is no longer available for checkout',
   LISTING_UNAVAILABLE: 'This resale listing is no longer available',
@@ -50,7 +54,7 @@ const PAYMENT_ERROR_MESSAGES = {
     'Checkout configuration changed. Please close the checkout and try again.',
   TERMS_NOT_ACCEPTED: 'Please accept the terms of service to continue',
   HELD_IN_OTHER_CHECKOUT:
-    'Tickets for this email are already on hold in another checkout. Finish that checkout on the device where you started it (or from a resume link, if we emailed you one), or try again in 30 minutes when the hold expires.',
+    'Tickets for this email are on hold in another checkout. Finish that checkout on the original device or use the resume link if we emailed you one. Otherwise, try again later.',
 } satisfies Record<PaymentErrorCode, string>;
 
 const GENERIC_PAYMENT_FALLBACK =
@@ -120,4 +124,37 @@ export function extractPaymentErrorMessage(
   }
 
   return message;
+}
+
+function extractConvexErrorRecord(
+  err: unknown,
+): Record<string, unknown> | null {
+  const candidate =
+    err instanceof ConvexError
+      ? err
+      : err instanceof Error && err.cause instanceof ConvexError
+        ? err.cause
+        : null;
+  if (!candidate) return null;
+  return asRecord(candidate.data);
+}
+
+export function isTicketLimitError(err: unknown): boolean {
+  return extractConvexErrorRecord(err)?.['code'] === 'TICKET_LIMIT_EXCEEDED';
+}
+
+export function isRateLimitedError(err: unknown): boolean {
+  const data = extractConvexErrorRecord(err);
+  if (!data) return false;
+  return data['kind'] === 'RateLimited' || data['code'] === 'RATE_LIMITED';
+}
+
+export function isCheckoutAuthError(err: unknown): boolean {
+  const data = extractConvexErrorRecord(err);
+  if (!data) return false;
+  return (
+    data['code'] === 'UNAUTHENTICATED' ||
+    data['code'] === 'FORBIDDEN' ||
+    data['code'] === 'RESERVATION_EXPIRED'
+  );
 }

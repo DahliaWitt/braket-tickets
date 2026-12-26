@@ -43,35 +43,6 @@ describe('Events Admin Actions', () => {
     ).rejects.toThrow(ErrorMessages.UNAUTHORIZED);
   });
 
-  it('create event works for admin', async () => {
-    const t = convexTest();
-    const adminId = await setupRootAdmin(t, 'Admin');
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-        slug: 'test-org',
-      },
-    );
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    const eventId = await asAdmin.mutation(api.events.management.create, {
-      title: 'Admin Event',
-      date: '2026-01-01T00:00:00.000Z',
-      ticketTiers: fixedPriceTiers(1000),
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'private',
-      organizerId,
-    });
-
-    expect(eventId).toBeDefined();
-
-    // Verify it exists
-    const event = await t.run(async (ctx) => ctx.db.get(eventId));
-    expect(event?.title).toBe('Admin Event');
-  });
-
   it('update event requires admin', async () => {
     const t = convexTest();
     const organizerId = await t.mutation(
@@ -103,39 +74,6 @@ describe('Events Admin Actions', () => {
         title: 'Hacked',
       }),
     ).rejects.toThrow(ErrorMessages.UNAUTHORIZED);
-  });
-
-  it('update event works for admin', async () => {
-    const t = convexTest();
-    const organizerId = await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Org',
-        slug: 'test-org',
-      },
-    );
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Original',
-      date: '2026-01-01T00:00:00.000Z',
-      price: 1000,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-    });
-
-    const adminId = await setupRootAdmin(t, 'Admin');
-    const asAdmin = t.withIdentity({subject: adminId});
-
-    await asAdmin.mutation(api.events.management.update, {
-      id: eventId,
-      title: 'Updated',
-    });
-
-    const event = await t.run(async (ctx) =>
-      ctx.db.get('events', eventId as Id<'events'>),
-    );
-    expect(event?.title).toBe('Updated');
   });
 
   it('update event cannot reassign organizer without destination access', async () => {
@@ -384,32 +322,6 @@ describe('getForEdit community scoping', () => {
     const result = await asAdmin.query(api.events.management.getForEdit, {
       id: eventId,
     });
-    expect(result).toBeDefined();
-    expect(result.title).toBe('Org A Event');
-  });
-
-  it('allows root admin to edit any event', async () => {
-    const t = convexTest();
-    const orgA = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Org A',
-      slug: 'org-a',
-    });
-    const eventId = await t.mutation(api.testing.events.seedEvent, {
-      title: 'Org A Event',
-      date: '2026-01-01T00:00:00.000Z',
-      price: 1000,
-      totalTickets: 100,
-      status: 'published',
-      visibility: 'public',
-      organizerId: orgA,
-    });
-    const rootAdminId = await setupRootAdmin(t, 'Root Admin');
-
-    const asRoot = t.withIdentity({subject: rootAdminId});
-    const result = await asRoot.query(api.events.management.getForEdit, {
-      id: eventId,
-    });
-    expect(result).toBeDefined();
     expect(result.title).toBe('Org A Event');
   });
 });

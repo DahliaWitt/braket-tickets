@@ -3,6 +3,7 @@ import {
   callerTrustSourceValidator,
   disputeStatusValidator,
   orderFinancialEventKindValidator,
+  stripeCheckoutSessionStateValidator,
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
@@ -16,6 +17,14 @@ export const checkoutThemeModeValidator = v.union(
   v.literal('light'),
   v.literal('dark'),
 );
+
+export const stripeCheckoutSessionRequestValidator = v.object({
+  expiresAtMs: v.number(),
+  checkoutTheme: checkoutThemeModeValidator,
+  eventName: v.string(),
+  ticketDescription: v.string(),
+  buyerEmail: v.optional(v.string()),
+});
 
 export const ticketOrderDocFields = {
   _id: v.id('ticket_orders'),
@@ -38,6 +47,11 @@ export const ticketOrderDocFields = {
   completedAt: v.optional(v.number()),
   releasedAt: v.optional(v.number()),
   stripeCheckoutSessionId: v.optional(v.string()),
+  stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
+  stripeCheckoutSessionRequest: v.optional(
+    stripeCheckoutSessionRequestValidator,
+  ),
+  lastCheckoutReconcileAttemptAt: v.optional(v.number()),
   stripePaymentIntentId: v.optional(v.string()),
   stripeChargeId: v.optional(v.string()),
   /**
@@ -116,6 +130,30 @@ export const checkoutSessionResultValidator = v.object({
   connectedAccountId: v.union(v.string(), v.null()),
 });
 
+export const checkoutSessionBindResultValidator = v.object({
+  bound: v.boolean(),
+  orderId: v.id('ticket_orders'),
+  clientSecret: v.string(),
+  stripeCheckoutSessionId: v.string(),
+  expiresAt: v.number(),
+  connectedAccountId: v.union(v.string(), v.null()),
+});
+
+export const beginCheckoutSessionCreationResultValidator = v.union(
+  v.object({
+    kind: v.literal('bound'),
+    stripeCheckoutSessionId: v.string(),
+    expiresAt: v.number(),
+    connectedAccountId: v.union(v.string(), v.null()),
+  }),
+  v.object({
+    kind: v.literal('create'),
+    request: stripeCheckoutSessionRequestValidator,
+    expiresAt: v.number(),
+    connectedAccountId: v.union(v.string(), v.null()),
+  }),
+);
+
 export const checkoutStatusValidator = v.object({
   orderId: v.id('ticket_orders'),
   state: ticketOrderStateValidator,
@@ -144,4 +182,23 @@ export const listMyOrdersValidator = v.array(ticketOrderSummaryValidator);
 export const orderDisputeStatusValidator = v.union(
   disputeStatusValidator,
   v.null(),
+);
+
+export const latestPaidOrderValidator = v.object({
+  orderId: v.id('ticket_orders'),
+  quantity: v.number(),
+  completedAt: v.number(),
+});
+
+export const beginCheckoutResultValidator = v.union(
+  v.object({
+    kind: v.literal('checkout'),
+    session: checkoutSessionResultValidator,
+  }),
+  v.object({kind: v.literal('already_paid'), order: latestPaidOrderValidator}),
+  v.object({
+    kind: v.union(v.literal('pending_confirmation'), v.literal('unconfirmed')),
+    orderId: v.id('ticket_orders'),
+    stripeCheckoutSessionId: v.string(),
+  }),
 );

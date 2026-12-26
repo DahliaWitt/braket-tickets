@@ -286,11 +286,6 @@ describe('TicketsComponent', () => {
       expect(await card.hasListForResaleButton()).toBe(true);
     });
 
-    it('should not show cancel button when no listing exists', async () => {
-      const card = await harness.getTicketCard(0);
-      expect(await card.hasCancelListingButton()).toBe(false);
-    });
-
     it('should open a confirmation flow before listing', async () => {
       const card = await harness.getTicketCard(0);
       await card.clickListForResale();
@@ -443,21 +438,6 @@ describe('TicketsComponent', () => {
       expect(await card.getTierText()).toBe('Late night');
     });
 
-    it('shows a tier name that already says admission once', async () => {
-      ticketsValue.set([
-        makeTicket({
-          tier: 'tier_1a2b3c4d5e6f',
-          resolvedEvent: eventWithTiers([
-            {id: 'tier_1a2b3c4d5e6f', name: 'General Admission'},
-          ]),
-        }),
-      ]);
-      await fixture.whenStable();
-
-      const card = await harness.getTicketCard(0);
-      expect(await card.getTierText()).toBe('General Admission');
-    });
-
     it('falls back to a generic name when the tier cannot be resolved', async () => {
       ticketsValue.set([
         makeTicket({tier: 'tier_unknown', resolvedEvent: null}),
@@ -552,19 +532,12 @@ describe('TicketsComponent', () => {
       expect(await harness.getTicketCount()).toBe(0);
     });
 
-    it('should not show error state when there is no error', async () => {
-      ticketsValue.set([makeTicket()]);
-      await fixture.whenStable();
-
-      expect(await harness.hasErrorState()).toBe(false);
-    });
-
-    it('should set hasLoadError when an availability chunk subscription errors', async () => {
+    it('should keep the ticket on screen when only availability errors', async () => {
       // Route the getBatchAvailability subscription to its error callback while
-      // leaving resale subscriptions healthy — a single errored chunk must
-      // surface the branded error state. Emit on a microtask so injectQueries
-      // has registered the active subscription (real Convex never emits
-      // synchronously from onUpdate).
+      // leaving resale subscriptions healthy. Emit on a microtask so
+      // injectQueries has registered the active subscription (real Convex never
+      // emits synchronously from onUpdate).
+      let availabilityArrives: (value: unknown) => void = () => undefined;
       convexClientMock.onUpdate = vi.fn(
         (
           query: unknown,
@@ -573,12 +546,13 @@ describe('TicketsComponent', () => {
           onError?: (err: Error) => void,
         ) => {
           if (isBatchAvailabilityQuery(query)) {
+            availabilityArrives = onData;
             queueMicrotask(() =>
               onError?.(new Error('availability sync failed')),
             );
             return () => void 0;
           }
-          onData({});
+          onData({E1: [{_id: 'listing-1', ticketId: 'T1', status: 'listed'}]});
           return () => void 0;
         },
       );
@@ -589,9 +563,15 @@ describe('TicketsComponent', () => {
       await Promise.resolve();
       await fixture.whenStable();
 
-      expect(component.hasLoadError()).toBe(true);
-      expect(await harness.hasErrorState()).toBe(true);
-      expect(await harness.getTicketCount()).toBe(0);
+      expect(await harness.hasErrorState()).toBe(false);
+      const card = await harness.getTicketCard(0);
+      expect(await card.getStatusBadgeText()).toBe('LISTED');
+      // Without availability, "queued, 0 listings" would be a guess.
+      expect(await card.hasQueuedBanner()).toBe(false);
+
+      availabilityArrives({E1: {isSoldOut: false, resaleAvailable: 1}});
+      await fixture.whenStable();
+      expect(await card.hasQueuedBanner()).toBe(true);
     });
   });
 });

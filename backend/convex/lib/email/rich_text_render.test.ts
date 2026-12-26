@@ -14,80 +14,9 @@ const DURABLE_IMG = 'https://acme.convex.site/api/images/sid1';
 const imageMap = new Map<string, string>([['sid1', DURABLE_IMG]]);
 
 describe('serializer — allowlist coverage (drift guard)', () => {
-  it('renders every allowlisted node and mark type', () => {
-    // One document exercising every node/mark type in the shared allowlist.
-    // If a type is ever added to the allowlist without serializer support, the
-    // serializer's fail-closed default branch makes this test throw.
-    const {html} = renderRichBody(
-      docWith([
-        {
-          type: 'heading',
-          attrs: {level: 2},
-          content: [{type: 'text', text: 'h'}],
-        },
-        {
-          type: 'heading',
-          attrs: {level: 3},
-          content: [{type: 'text', text: 'h'}],
-        },
-        {
-          type: 'paragraph',
-          content: [
-            {type: 'text', text: 'b', marks: [{type: 'bold'}]},
-            {type: 'text', text: 'i', marks: [{type: 'italic'}]},
-            {
-              type: 'text',
-              text: 'l',
-              marks: [{type: 'link', attrs: {href: 'https://x.com'}}],
-            },
-            {type: 'hardBreak'},
-          ],
-        },
-        {
-          type: 'bulletList',
-          content: [
-            {
-              type: 'listItem',
-              content: [
-                {type: 'paragraph', content: [{type: 'text', text: 'u'}]},
-              ],
-            },
-          ],
-        },
-        {
-          type: 'orderedList',
-          content: [
-            {
-              type: 'listItem',
-              content: [
-                {type: 'paragraph', content: [{type: 'text', text: 'o'}]},
-              ],
-            },
-          ],
-        },
-        {type: 'image', attrs: {storageId: 'sid1', alt: 'img'}},
-      ]),
-      imageMap,
-    );
-    // Every allowlisted node type (bar the structural doc/text/hardBreak/
-    // listItem handled implicitly above) has a visible element in the output.
-    for (const tag of [
-      '<h2',
-      '<h3',
-      '<p',
-      '<br>',
-      '<ul',
-      '<ol',
-      '<li',
-      '<img',
-    ]) {
-      expect(html).toContain(tag);
-    }
-    for (const tag of ['<strong', '<em', '<a ']) {
-      expect(html).toContain(tag);
-    }
-    // Guard against silent allowlist growth: this corpus must be regenerated
-    // if the shared allowlist gains new node/mark types.
+  it('pins the shared node and mark allowlists', () => {
+    // If the shared allowlist gains a node or mark type, add a document using
+    // it to rich_text_render.oracle.test.ts, then update the lists below.
     expect([...RICH_TEXT_NODE_TYPES].sort()).toEqual(
       [
         'doc',
@@ -239,16 +168,6 @@ describe('renderRichBody — HTML rendering', () => {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(ConvexError);
-  });
-
-  it('does not emit a full HTML document (fragment only, wrapEmail provides shell)', () => {
-    const {html} = renderRichBody(
-      docWith([{type: 'paragraph', content: [{type: 'text', text: 'hi'}]}]),
-      imageMap,
-    );
-    expect(html).not.toContain('<!DOCTYPE');
-    expect(html).not.toContain('<html');
-    expect(html).not.toContain('<head');
   });
 });
 

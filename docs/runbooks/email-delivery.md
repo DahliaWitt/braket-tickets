@@ -1,11 +1,3 @@
----
-title: Email Delivery
-category: Runbooks
-order: 6
-description: Incident response runbook — email delivery
-access: public
----
-
 # Email Delivery Incidents
 
 This runbook is for engineers or admins who troubleshoot outbound email from Braket Tickets. It assumes access to Convex Dashboard and the Resend dashboard. Use it when transactional email, vetting digests, or delivery reputation looks wrong.
@@ -14,7 +6,7 @@ Source of truth:
 
 - `backend/convex/email/resend_actions.ts`
 - `backend/convex/email/smtp.ts` (Ethereal preview action)
-- `backend/convex/lib/email/smtp_delivery.ts` (shared SMTP transport: Ethereal preview and Gmail fallback)
+- `backend/convex/lib/email/smtp_delivery.ts` (Ethereal preview SMTP transport)
 - `backend/convex/lib/email_delivery_wrapper.ts`
 - `backend/convex/lib/email/reply_to.ts` (Reply-To routing)
 - `backend/convex/marketing/digests.ts`
@@ -22,6 +14,7 @@ Source of truth:
 
 Jump to:
 
+- [Upgrade email deliveries from v0.1.18](#upgrade-email-deliveries-from-v0118)
 - [Restore transactional email delivery](#restore-transactional-email-delivery)
 - [Replies reach the wrong inbox](#replies-reach-the-wrong-inbox)
 - [Restore daily vetting digests](#restore-daily-vetting-digests)
@@ -29,6 +22,49 @@ Jump to:
 - [Resale "ticket sold" email to sellers](#resale-ticket-sold-email-to-sellers)
 - [Verify ticket purchase reminder delivery](#verify-ticket-purchase-reminder-delivery)
 - [Investigate a bounce spike](#investigate-a-bounce-spike)
+
+## Upgrade email deliveries from v0.1.18
+
+Convex checks existing rows before the post-deploy runner can start. Keep
+`critical`, `manual` and `fallback` optional on `emailDeliveries` through this
+release. New writes omit them, even when an old action calls
+`email/email_delivery:recordDelivery`.
+
+1. Before deploying, confirm a recent backup, the Resend credentials, the verified
+   sender in `EMAIL_FROM` and the platform mailbox in `EMAIL_REPLY_TO`. Production
+   uses Resend without Gmail fallback. Keep the compatible release SHA for rollback.
+2. Deploy the compatible release through the normal workflow. The
+   [production job](../../.github/workflows/deploy.yml) requires a ref on
+   `main`. After the push, both deploy workflows start
+   [`migrations:runPostDeployMigrations`](../../backend/convex/migrations.ts).
+   For a manual production deploy, run `pnpm convex run --prod migrations:runPostDeployMigrations`.
+   The runner skips completed migrations, including the cleanup already run on dev.
+3. Check each deployment separately. On production, run
+   `pnpm convex run --prod --component migrations lib:getStatus --watch`.
+   On dev, check the same component query in the Convex dashboard.
+   Wait for both `migrations:backfillEventCheckedInCount` and
+   `migrations:stripLegacyEmailDeliveryFlags` to show `state: "success"` and
+   `isDone: true`. The runner can return before the second migration finishes.
+4. In the dashboard, filter `emailDeliveries` by Boolean type for each old
+   field separately. Each filter must return zero rows. A value of `false` still
+   counts. Check scheduled functions and logs for `email/resend_actions:send`
+   and `email/smtp:sendPreview`. Confirm all pre-deploy jobs and in-flight
+   sends finished without argument or missing-function errors.
+5. Only after both deployments pass these checks, remove the optional fields,
+   migration and compatibility code in a separate release. Both actions ignore
+   `critical`, and Resend also accepts `requireDelivery`. The old circuit calls
+   return without reading or writing state.
+
+**If cleanup stalls**, keep the compatible release deployed. Fix the reported
+error and rerun the post-deploy runner. If a completed cleanup missed rows,
+stop the legacy writer first. On production, restart just the cleanup with
+`pnpm convex run --prod migrations:stripLegacyEmailDeliveryFlags '{"reset":true}'`
+and repeat the checks.
+
+**Rollback** must preserve both row shapes. Revert the failing change while
+keeping this compatibility code, or redeploy the compatible SHA after a later
+release. Once any new write or cleanup omits the flags, v0.1.18 rejects those
+rows. A narrowed schema rejects any remaining legacy rows.
 
 ## Restore transactional email delivery
 
@@ -47,21 +83,19 @@ Start with these checks:
 
 1. Check Convex Dashboard logs for failures in `email/` functions.
 2. Check the Resend dashboard for delivery failures or bounces.
-3. Confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, and sender-domain DNS are valid.
+3. For production, confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`, and sender-domain DNS are valid.
 4. For local or staging preview delivery, confirm `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`.
-5. For critical production auth, ticket, or refund-confirmation email only, confirm Gmail SMTP fallback credentials are still valid.
 
 The table below lists the common causes in the current system:
 
-| Cause                                         | Fix                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Resend API key expired or rotated             | Update `RESEND_API_KEY` in Doppler for production, then run `DOPPLER_CONFIG=prd pnpm sync:env:prod`. Local/staging use Ethereal preview SMTP.                                                                                                                                                                                                                                                                                                                  |
-| Local/staging preview SMTP is missing         | Set `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`, then sync the affected non-production deployment.                                                                                                                                                                                                                                                                                                                          |
-| Gmail fallback credentials expired or rotated | Update `SMTP_USER` and `SMTP_PASS`; fallback is only used for critical auth, ticket-delivery, and refund-confirmation mail after Resend pre-acceptance transient failures                                                                                                                                                                                                                                                                                      |
-| Resend sending limit reached                  | Check the Resend quota and raise the limit if needed                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Email dedup guard blocked a legitimate retry  | Check the `emailDedup` table for the idempotency key                                                                                                                                                                                                                                                                                                                                                                                                           |
-| From address or domain is blocked             | Verify SPF, DKIM, and sender-domain status in Resend                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Immediate vetting-notification recipient cap  | Immediate ("all" mode) vetting notifications are capped per submission by [`MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS`](../../backend/convex/lib/applications/queries.ts) — see that file for the current cap value. Admins past the cap get no immediate email; Convex logs warn `Immediate vetting-notification recipients exceed cap; truncating` from the `applications` module. Affected admins still receive the daily digest if they switch to digest mode. |
+| Cause                                        | Fix                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resend API key expired or rotated            | Update `RESEND_API_KEY` in Doppler for production, then run `DOPPLER_CONFIG=prd pnpm sync:env:prod`. Local/staging use Ethereal preview SMTP.                                                                                                                                                                                                                                                                                                                  |
+| Local/staging preview SMTP is missing        | Set `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`, then sync the affected non-production deployment.                                                                                                                                                                                                                                                                                                                          |
+| Resend sending limit reached                 | Check the Resend quota and raise the limit if needed                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Email dedup guard blocked a legitimate retry | Check the `emailDedup` table for the idempotency key                                                                                                                                                                                                                                                                                                                                                                                                           |
+| From address or domain is blocked            | Verify SPF, DKIM, and sender-domain status in Resend                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Immediate vetting-notification recipient cap | Immediate ("all" mode) vetting notifications are capped per submission by [`MAX_IMMEDIATE_NOTIFICATION_RECIPIENTS`](../../backend/convex/lib/applications/queries.ts) — see that file for the current cap value. Admins past the cap get no immediate email; Convex logs warn `Immediate vetting-notification recipients exceed cap; truncating` from the `applications` module. Affected admins still receive the daily digest if they switch to digest mode. |
 
 ### Provider dispatch contract
 
@@ -69,16 +103,23 @@ All outbound email flows through
 [`backend/convex/lib/email_delivery_wrapper.ts`](../../backend/convex/lib/email_delivery_wrapper.ts),
 which builds the exact argument object the provider actions accept
 (`email/smtp:sendPreview` for Ethereal preview, `email/resend_actions:send` for
-production). Both actions share the `providerEmailDeliveryArgs` validator in
+attachment, immediate, refund and auth sends; all other queued production sends
+use the `@convex-dev/resend` component queue directly). Both actions share the
+`providerEmailDeliveryArgs` validator in
 [`backend/convex/lib/validators/email_delivery.ts`](../../backend/convex/lib/validators/email_delivery.ts),
-and that validator rejects unknown fields at runtime. Internal-only dispatch flags such as
-`requireDelivery` never reach a provider action — the wrapper folds them into
-the `critical` flag.
+which rejects unknown fields at runtime.
 
-When troubleshooting, distinguish two failure shapes in the Convex logs:
+When troubleshooting, distinguish three failure shapes in the Convex logs:
 
-- **Handler failures** (SMTP/Resend errors) record a row in
-  `emailDeliveryFailures` before rethrowing — check that table first.
+- **Handler failures** (`email/resend_actions:send`, `email/smtp:sendPreview`)
+  record a row in `emailDeliveryFailures` before rethrowing — check that table
+  first.
+- **Resend component queue failures** (sends via `resend.sendEmail`): if Resend
+  rejects a batch or its retries run out, the row in `emailDeliveries` stays and
+  nothing is written to `emailDeliveryFailures`. Check for `failed` rows in the
+  `resend` component's `emails` table in the Convex Dashboard, and for
+  `permanent_failure` in the Convex logs. Bounces and failures after Resend
+  accepts the email do reach `emailDeliveryFailures`, through `/resend-webhook`.
 - **Argument validation failures** (`Validator error: Unexpected field ...`)
   fail before the handler runs, so nothing is recorded in
   `emailDeliveryFailures`. These indicate a contract drift between the wrapper
@@ -120,12 +161,14 @@ Check these items in order:
 
 1. Confirm which email the member replied to, then find its row in the table above.
 2. For a community-voiced email, read `organizers.email` for that community in the Convex Dashboard. Fix a missing or malformed value from the community's settings page. The next email uses the new value; already-sent emails keep their old Reply-To.
-3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or blank. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
+3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. Without it, emails carry no Reply-To and replies go to the From address.
 4. To see the Reply-To an email actually carried, open the received message's raw headers: in Ethereal for local/staging, or in the recipient's mail client (ask the member to forward it as an attachment) for production.
 
 ## Restore daily vetting digests
 
 **Symptom:** Community admins do not receive the daily digest for new vetting applications.
+
+The digest goes to admins who still manage the community.
 
 Check these items in order:
 

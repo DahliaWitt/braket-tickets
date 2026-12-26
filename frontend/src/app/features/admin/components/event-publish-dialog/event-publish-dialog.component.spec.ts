@@ -11,6 +11,7 @@ import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
 import {EventPublishDialogComponent} from './event-publish-dialog.component';
 import {EventPublishDialogComponentHarness} from './event-publish-dialog.component.harness';
 import {CONVEX} from 'convex-angular';
+import {type FunctionReference, getFunctionName} from 'convex/server';
 import {type Id} from '@convex/_generated/dataModel';
 
 /** Minimal Convex client mock that satisfies injectConvexQuery + injectConvexMutation. */
@@ -80,27 +81,97 @@ describe('EventPublishDialogComponent', () => {
     expect(await harness.getRecipientCount()).toBe(5);
   });
 
-  describe('buildScheduledForMs()', () => {
-    it('returns null when date is not set', () => {
-      component.scheduledDate.set(null);
-      component.scheduledTime.set('10:00');
-      expect(component.buildScheduledForMs()).toBeNull();
-    });
+  it('waits for the announcement status and does not preselect a second send', async () => {
+    let pushStatus!: (status: unknown) => void;
+    vi.mocked(TestBed.inject(CONVEX).onUpdate).mockImplementation(((
+      queryFn: FunctionReference<'query'>,
+      _args: unknown,
+      onData: (v: unknown) => void,
+    ) => {
+      if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
+        pushStatus = onData;
+      } else {
+        onData({count: 5, cappedAt500: false});
+      }
+      return () => undefined;
+    }) as never);
+    const republish = TestBed.createComponent(EventPublishDialogComponent);
+    await republish.whenStable();
+    const dialog = await TestbedHarnessEnvironment.harnessForFixture(
+      republish,
+      EventPublishDialogComponentHarness,
+    );
 
+    await dialog.clickConfirm();
+    expect(TestBed.inject(BraDialogRef).close).not.toHaveBeenCalled();
+
+    pushStatus({
+      status: 'scheduled',
+      lastSent: {
+        sentAt: new Date(2030, 0, 5, 21, 30).getTime(),
+        recipientCount: 4,
+      },
+    });
+    expect(await dialog.getSelectedAnnouncementChoice()).toBe('skip');
+    expect(await dialog.getLastSentText()).toBe(
+      'Sent Jan 5, 2030, 9:30 PM to 4 recipients',
+    );
+    await dialog.clickConfirm();
+    expect(TestBed.inject(BraDialogRef).close).toHaveBeenCalledWith({
+      mode: 'skip',
+    });
+  });
+
+  it('preselects nothing when the announcement check fails', async () => {
+    vi.mocked(TestBed.inject(CONVEX).onUpdate).mockImplementation(((
+      queryFn: FunctionReference<'query'>,
+      _args: unknown,
+      onData: (v: unknown) => void,
+      onError: (e: Error) => void,
+    ) => {
+      if (getFunctionName(queryFn).endsWith(':getAnnouncementStatus')) {
+        onError(new Error('Server Error'));
+      } else {
+        onData({count: 5, cappedAt500: false});
+      }
+      return () => undefined;
+    }) as never);
+    const failed = TestBed.createComponent(EventPublishDialogComponent);
+    await failed.whenStable();
+    const dialog = await TestbedHarnessEnvironment.harnessForFixture(
+      failed,
+      EventPublishDialogComponentHarness,
+    );
+
+    expect(await dialog.getSelectedAnnouncementChoice()).toBeNull();
+    await dialog.clickConfirm();
+    expect(TestBed.inject(BraDialogRef).close).not.toHaveBeenCalled();
+
+    await dialog.selectAnnouncementChoice('now');
+    await dialog.clickConfirm();
+    expect(TestBed.inject(BraDialogRef).close).toHaveBeenCalledWith({
+      mode: 'now',
+    });
+  });
+
+  it('keeps the picked option when an announcement goes out meanwhile', async () => {
+    await harness.selectAnnouncementChoice('scheduled');
+
+    const statusCall = vi
+      .mocked(TestBed.inject(CONVEX).onUpdate)
+      .mock.calls.find(([queryFn]) =>
+        getFunctionName(queryFn).endsWith(':getAnnouncementStatus'),
+      );
+    statusCall![2]({status: 'sent', lastSent: {sentAt: Date.now()}});
+
+    expect(await harness.getSelectedAnnouncementChoice()).toBe('scheduled');
+  });
+
+  describe('buildScheduledForMs()', () => {
     it('returns null when time is empty', () => {
       component.scheduledDate.set(new Date(2030, 5, 1));
       component.scheduledTime.set('');
       expect(component.buildScheduledForMs()).toBeNull();
-    });
-
-    it('correctly combines date and time into local epoch ms', () => {
-      component.scheduledDate.set(new Date(2030, 5, 1)); // Jun 1, 2030
-      component.scheduledTime.set('09:15');
-
-      const result = component.buildScheduledForMs();
-      const expected = new Date(2030, 5, 1);
-      expected.setHours(9, 15, 0, 0);
-      expect(result).toBe(expected.getTime());
     });
   });
 

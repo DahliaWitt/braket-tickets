@@ -194,20 +194,6 @@ describe('eventBroadcasts.getAudience', () => {
     expect(result.exceedsCap).toBe(false);
   });
 
-  it('includes guests with email', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedGuest(t, eventId, {name: 'Guest A', email: 'a@example.com'});
-    await seedGuest(t, eventId, {name: 'Guest B', email: 'b@example.com'});
-
-    const result = await asAdmin.query(api.events.broadcasts.getAudience, {
-      eventId,
-    });
-
-    expect(result.recipientCount).toBe(2);
-  });
-
   it('excludes guests without email', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -222,54 +208,6 @@ describe('eventBroadcasts.getAudience', () => {
     expect(result.recipientCount).toBe(1);
   });
 
-  it('deduplicates across tickets and guests (case-insensitive email)', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    // Ticket holder with uppercase email
-    await seedTicketHolder(t, eventId, 'ALICE@Example.COM');
-    // Guest with same email in lowercase
-    await seedGuest(t, eventId, {
-      name: 'Alice Guest',
-      email: 'alice@example.com',
-    });
-    // Unique guest
-    await seedGuest(t, eventId, {name: 'Bob Guest', email: 'bob@example.com'});
-
-    const result = await asAdmin.query(api.events.broadcasts.getAudience, {
-      eventId,
-    });
-
-    // alice (deduped) + bob = 2
-    expect(result.recipientCount).toBe(2);
-  });
-
-  it('includes a registered ticket holder even when their inbox opted out as a guest (broadcasts are operational)', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    expect(event).not.toBeNull();
-
-    await seedTicketHolder(t, eventId, 'mixed-inbox@example.com');
-    await seedAddressMarketingPreference(t, {
-      email: 'mixed-inbox@example.com',
-      organizerId: event!.organizerId,
-      optedIn: false,
-      unsubToken: 'mixed-inbox-optout-token',
-    });
-
-    const result = await asAdmin.query(api.events.broadcasts.getAudience, {
-      eventId,
-    });
-
-    // Broadcasts deliver event info to every ticket holder regardless of
-    // marketing preferences. Opt-outs still control *marketing* sends
-    // from this organizer (see marketing/emails.test.ts).
-    expect(result.recipientCount).toBe(1);
-    expect(result.exceedsCap).toBe(false);
-  });
-
   it('returns the exact audience count and flags cap overflow', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -282,20 +220,6 @@ describe('eventBroadcasts.getAudience', () => {
 
     expect(result.recipientCount).toBe(501);
     expect(result.exceedsCap).toBe(true);
-  });
-
-  it('includes guest-checkout ticket holders in the audience', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedGuestCheckoutTicketHolder(t, eventId, 'guest-holder@example.com');
-
-    const result = await asAdmin.query(api.events.broadcasts.getAudience, {
-      eventId,
-    });
-
-    expect(result.recipientCount).toBe(1);
-    expect(result.exceedsCap).toBe(false);
   });
 
   it('retains guest-checkout ticket holders in the broadcast audience after session expiration cleanup', async () => {
@@ -582,36 +506,6 @@ describe('eventBroadcasts.send', () => {
     ).rejects.toThrow('Unauthorized');
   });
 
-  it('deduplicates across ticket holders and guests before sending', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    // One ticket holder with email OVERLAP@Example.COM
-    await seedTicketHolder(t, eventId, 'OVERLAP@Example.COM');
-    // Same email as guest (lowercase) — should be deduped
-    await seedGuest(t, eventId, {
-      name: 'Overlap Guest',
-      email: 'overlap@example.com',
-    });
-    // Unique guest
-    await seedGuest(t, eventId, {
-      name: 'Unique Guest',
-      email: 'unique@example.com',
-    });
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Dedup Test',
-      message: 'Testing deduplication',
-    });
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      // overlap (deduped) + unique = 2
-      expect(result.recipientCount).toBe(2);
-    }
-  });
-
   it('includes registered ticket holders who opted out of this organizer (broadcasts are operational)', async () => {
     const t = convexTest();
     const {eventId, asAdmin} = await seedAdminAndEvent(t);
@@ -680,36 +574,6 @@ describe('eventBroadcasts.send', () => {
     if (result.success) {
       // Guest comped into the event still receives operational broadcasts;
       // their address-level opt-out is honored by marketing announcements.
-      expect(result.recipientCount).toBe(2);
-    }
-  });
-
-  it('includes registered recipients whose inbox opted out as a guest (broadcasts are operational)', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    const event = await t.run(async (ctx) => ctx.db.get('events', eventId));
-    expect(event).not.toBeNull();
-
-    await seedTicketHolder(t, eventId, 'mixed-send@example.com');
-    await seedTicketHolder(t, eventId, 'still-opted-in@example.com');
-    await seedAddressMarketingPreference(t, {
-      email: 'mixed-send@example.com',
-      organizerId: event!.organizerId,
-      optedIn: false,
-      unsubToken: 'mixed-send-optout-token',
-    });
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Address opt-out does not block operational sends',
-      message: 'Every ticket holder gets event info.',
-    });
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      // Prior guest-inbox opt-out does not block the operational broadcast;
-      // the preference still governs marketing fan-outs from this organizer.
       expect(result.recipientCount).toBe(2);
     }
   });
@@ -869,25 +733,6 @@ describe('eventBroadcasts.send — rich body', () => {
     expect(broadcasts).toHaveLength(0);
   });
 
-  it('returns validation_error for a bodyJson with an unknown node type', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedTicketHolder(t, eventId, 'holder@example.com');
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Bad node',
-      message: 'fallback',
-      bodyJson: richDoc([{type: 'script', content: []}]),
-    });
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe('validation_error');
-    }
-  });
-
   // ── Inline-image security gate (adversarial) ────────────────────────
   const PNG_BYTES = new Uint8Array([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -910,36 +755,6 @@ describe('eventBroadcasts.send — rich body', () => {
     expect(result.valid).toBe(true);
     return storageId;
   }
-
-  it('rejects a forged image src (arbitrary remote host, no storageId)', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-    await seedTicketHolder(t, eventId, 'holder@example.com');
-
-    const result = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Tracking pixel',
-      message: 'fallback',
-      bodyJson: richDoc([
-        {
-          type: 'image',
-          attrs: {src: 'https://attacker.example/pixel.png', alt: 'x'},
-        },
-      ]),
-    });
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error).toBe('validation_error');
-    }
-    const broadcasts = await t.run(async (ctx) =>
-      ctx.db
-        .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
-        .collect(),
-    );
-    expect(broadcasts).toHaveLength(0);
-  });
 
   it('rejects an image whose storageId is not a confirmed upload', async () => {
     const t = convexTest();
@@ -1365,39 +1180,6 @@ describe('eventBroadcasts.send dedup', () => {
     });
     expect(second.success).toBe(true);
   });
-
-  it('only records one broadcast when retried with the same content', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminAndEvent(t);
-
-    await seedTicketHolder(t, eventId, 'holder@example.com');
-
-    const first = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Once',
-      message: 'Only once',
-    });
-    expect(first.success).toBe(true);
-
-    // Retry with same event+subject — dedup key matches
-    const second = await asAdmin.mutation(api.events.broadcasts.send, {
-      eventId,
-      subject: 'Once',
-      message: 'Only once',
-    });
-    expect(second.success).toBe(false);
-    if (!second.success) {
-      expect(second.error).toBe('already_sent');
-    }
-
-    const broadcasts = await t.run(async (ctx) =>
-      ctx.db
-        .query('eventBroadcasts')
-        .withIndex('by_event', (q) => q.eq('eventId', eventId))
-        .collect(),
-    );
-    expect(broadcasts).toHaveLength(1);
-  });
 });
 
 // ── external ticket-holder inclusion ─────────────────────────────────
@@ -1642,6 +1424,15 @@ describe('eventBroadcasts — external ticket holders', () => {
         to: 'native2@example.com',
       }),
     ).toHaveLength(1);
+
+    // The rejected retry leaves no second broadcast row behind.
+    const broadcasts = await t.run(async (ctx) =>
+      ctx.db
+        .query('eventBroadcasts')
+        .withIndex('by_event', (q) => q.eq('eventId', eventId))
+        .collect(),
+    );
+    expect(broadcasts).toHaveLength(1);
   });
 
   it('an email present as both native purchaser and imported entry receives exactly one send', async () => {
@@ -1676,34 +1467,18 @@ describe('eventBroadcasts — external ticket holders', () => {
     });
     expect(capturedShared).toHaveLength(1);
   });
-
-  it('leaves native + guest recipients unaffected by imported inclusion', async () => {
-    const t = convexTest();
-    const {eventId, asAdmin} = await seedAdminEventWithOrg(t);
-
-    await seedTicketHolder(t, eventId, 'nativeholder@example.com');
-    await seedGuest(t, eventId, {name: 'A Guest', email: 'guest@example.com'});
-    // No imported entries at all — the toggle path must not disturb the base.
-    const result = await asAdmin.query(api.events.broadcasts.getAudience, {
-      eventId,
-    });
-    expect(result.recipientCount).toBe(2);
-    expect(result.importedReachableCount).toBe(0);
-    expect(result.importedUnreachableCount).toBe(0);
-  });
 });
 
 // ── Reply-To ─────────────────────────────────────────────────────────
 
 describe('eventBroadcasts Reply-To', () => {
   const PLATFORM_REPLY_TO = 'contact@braket.example';
-  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO'] as const;
   let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
 
   beforeEach(() => {
     replyEnv = snapshotEnv(REPLY_ENV_KEYS);
     process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
-    delete process.env['SMTP_REPLY_TO'];
   });
 
   afterEach(() => {

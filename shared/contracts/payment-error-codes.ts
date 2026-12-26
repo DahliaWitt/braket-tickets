@@ -15,6 +15,10 @@ export const PAYMENT_ERROR_CODES = [
    */
   'RESALE_VETTED_ONLY',
   'ORDER_NOT_OPEN',
+  /** Buyer already has a completed paid order for this event that wasn't acknowledged. */
+  'EXISTING_PAID_ORDER',
+  /** Bound Stripe Checkout Session is already complete and settling in Convex. */
+  'ORDER_PAYMENT_CONFIRMING',
   'RESERVATION_EXPIRED',
   'EVENT_UNAVAILABLE',
   'LISTING_UNAVAILABLE',

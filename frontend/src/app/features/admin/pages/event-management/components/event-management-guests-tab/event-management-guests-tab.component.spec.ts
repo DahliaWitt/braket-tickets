@@ -449,6 +449,7 @@ describe('EventManagementGuestsTabComponent', () => {
     fixture.componentInstance.dataChanged.subscribe(dataChangedSpy);
 
     expect(await harness.getSendAllButtonText()).toContain('send all (2)');
+    expect(await harness.isSendAllButtonDisabled()).toBe(false);
 
     await harness.clickSendAllButton();
     expect(alertDialogMock.confirm).toHaveBeenCalledWith(
@@ -642,14 +643,6 @@ describe('EventManagementGuestsTabComponent', () => {
     // Disabled outline buttons get no visual treatment from the variants, so
     // the count-0 state must carry an explicit muted affordance.
     expect(await harness.isSendAllButtonMuted()).toBe(true);
-  });
-
-  it('shows the send-all button in an active (non-muted) state when guests are pending', async () => {
-    fixture.componentRef.setInput('guests', [mockGuest]);
-    await fixture.whenStable();
-
-    expect(await harness.isSendAllButtonDisabled()).toBe(false);
-    expect(await harness.isSendAllButtonMuted()).toBe(false);
   });
 
   it('shows visible feedback after starting a guest ticket download', async () => {

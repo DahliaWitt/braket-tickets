@@ -65,6 +65,7 @@
  *
  * @see convex/orders.ts - Order lifecycle, checkout entrypoints, and completion helpers
  */
+import {stripeCheckoutSessionRequestValidator} from './lib/orders/validators';
 import {defineSchema, defineTable} from 'convex/server';
 import {v} from 'convex/values';
 import {
@@ -73,6 +74,7 @@ import {
   resaleListingStatusValidator,
   rosterStatusValidator,
   sellerRefundStateValidator,
+  stripeCheckoutSessionStateValidator,
   ticketOrderKindValidator,
   ticketOrderReleaseReasonValidator,
   ticketOrderStateValidator,
@@ -116,7 +118,10 @@ import {
   audienceScopeValidator,
   marketingEmailStatusValidator,
 } from './lib/validators/marketing';
-import {emailDeliverySourceValidator} from './lib/validators/email_delivery';
+import {
+  emailDeliverySourceValidator,
+  legacyEmailDeliveryFlags,
+} from './lib/validators/email_delivery';
 
 const schemaTables = {
   /**
@@ -349,17 +354,18 @@ const schemaTables = {
      */
     inventoryId: v.optional(v.id('event_inventory')),
     /**
-     * Denormalized count of checked-in tickets for this event.
-     * Incremented by confirmCheckIn (checkIn mutation), decremented by revertCheckIn.
-     * Optional for backward compat — undefined is treated as 0.
-     * @see coupled check-in counter writers in events/check_in.ts / events/analytics.ts
+     * Baseline count of checked-in tickets for this event. Written only by
+     * `migrations:backfillEventCheckedInCount`. Check-ins, reverts and refunds
+     * go to the sharded counter in `lib/events/check_in_counter.ts`, which
+     * `events/analytics:getEventCheckInSummary` adds to this baseline. Can be
+     * negative when the counter holds more scans than there are `used` tickets.
      */
     checkedInCount: v.optional(v.number()),
     /**
-     * Timestamp (ms since epoch) of the most recent successful check-in for this event.
-     * Set on every confirmCheckIn. Intentionally NOT rolled back on revertCheckIn —
-     * it is a "most recent activity" marker, not a derived value.
-     * Optional for backward compat — undefined means no check-ins yet.
+     * Legacy timestamp (ms since epoch) of the most recent check-in.
+     * No longer written or read by runtime code — `getEventCheckInSummary`
+     * derives `lastCheckInAt` from `tickets.by_event_status_checkedInAt`.
+     * Retained optional until a backfill migration removes the legacy field.
      */
     lastCheckInAt: v.optional(v.union(v.number(), v.null())),
     /**
@@ -481,13 +487,24 @@ const schemaTables = {
     .index('by_event_status', ['eventId', 'status'])
     .index('by_event_and_tier', ['eventId', 'tier'])
     .index('by_user_event', ['userId', 'eventId'])
+    .index('by_user_event_status', ['userId', 'eventId', 'status'])
     .index('by_order', ['orderId'])
     .index('by_guestSession', ['guestSessionId'])
     .index('by_guestSession_event', ['guestSessionId', 'eventId'])
+    .index('by_guestSession_event_status', [
+      'guestSessionId',
+      'eventId',
+      'status',
+    ])
     .index('by_guestEmail_event', ['guestEmailLower', 'eventId'])
-    // Used by getRecentCheckIns and getEventCheckInPostMortem.
+    .index('by_guestEmail_event_status', [
+      'guestEmailLower',
+      'eventId',
+      'status',
+    ])
+    // Used by getEventCheckInSummary, getRecentCheckIns, and getEventCheckInPostMortem.
     // Descending on checkedInAt yields newest check-ins first.
-    .index('by_event_checkedInAt', ['eventId', 'checkedInAt'])
+    .index('by_event_status_checkedInAt', ['eventId', 'status', 'checkedInAt'])
     .index('by_event_and_roster_sort', ['eventId', 'rosterSortKey'])
     .index('by_event_and_roster_active_and_sort', [
       'eventId',
@@ -684,6 +701,26 @@ const schemaTables = {
      * One Checkout Session per order. Used for idempotent embedded Checkout flows.
      */
     stripeCheckoutSessionId: v.optional(v.string()),
+    /**
+     * Durable Stripe Checkout Session lifecycle, independent of inventory hold
+     * state (`state`). Absent on orders that never created a Stripe session and
+     * on legacy rows written before this field existed.
+     */
+    stripeCheckoutSessionState: v.optional(stripeCheckoutSessionStateValidator),
+    /**
+     * Frozen parameters captured transactionally before `sessions.create` so
+     * concurrent callers and retries send byte-identical params and reuse the
+     * exact same Stripe idempotency key.
+     */
+    stripeCheckoutSessionRequest: v.optional(
+      stripeCheckoutSessionRequestValidator,
+    ),
+    /**
+     * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
+     * for this order. Keeps the per-minute sweep from piling up duplicate jobs
+     * on `stripePool` during transient Stripe slowness or outages.
+     */
+    lastCheckoutReconcileAttemptAt: v.optional(v.number()),
     stripePaymentIntentId: v.optional(v.string()),
     stripeChargeId: v.optional(v.string()),
     /**
@@ -714,6 +751,28 @@ const schemaTables = {
   })
     .index('by_owner_user_event_state', ['userId', 'eventId', 'state'])
     .index('by_owner_guest_event_state', ['guestSessionId', 'eventId', 'state'])
+    .index('by_owner_user_event_sessionState', [
+      'userId',
+      'eventId',
+      'stripeCheckoutSessionState',
+      'state',
+      'expiresAt',
+    ])
+    .index('by_owner_guest_event_sessionState', [
+      'guestSessionId',
+      'eventId',
+      'stripeCheckoutSessionState',
+      'state',
+      'expiresAt',
+    ])
+    .index('by_sessionState_and_expiresAt', [
+      'stripeCheckoutSessionState',
+      'expiresAt',
+    ])
+    .index('by_event_and_sessionState', [
+      'eventId',
+      'stripeCheckoutSessionState',
+    ])
     .index('by_owner_user_idempotencyKey', ['userId', 'idempotencyKey'])
     .index('by_owner_guest_idempotencyKey', [
       'guestSessionId',
@@ -1509,7 +1568,7 @@ const schemaTables = {
   /**
    * Append-only log of per-recipient email delivery failures.
    *
-   * Written when Resend or fallback SMTP reports a terminal delivery failure.
+   * Written when Resend or preview SMTP reports a delivery failure.
    * Pruned by a daily cleanup cron after 30 days.
    */
   emailDeliveryFailures: defineTable({
@@ -1546,14 +1605,12 @@ const schemaTables = {
     .index('by_lastFailedAt', ['lastFailedAt']),
 
   emailDeliveries: defineTable({
+    ...legacyEmailDeliveryFlags,
     emailId: v.string(),
     resendId: v.optional(v.string()),
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    critical: v.boolean(),
-    manual: v.boolean(),
-    fallback: v.boolean(),
     provider: v.union(v.literal('resend'), v.literal('smtp')),
     sentAt: v.number(),
   })
@@ -1562,14 +1619,6 @@ const schemaTables = {
     .index('by_source', ['source', 'sourceId'])
     .index('by_recipient', ['recipient'])
     .index('by_sentAt', ['sentAt']),
-
-  emailProviderCircuit: defineTable({
-    provider: v.string(),
-    failureCount: v.number(),
-    windowStartedAt: v.number(),
-    updatedAt: v.number(),
-    openUntil: v.optional(v.number()),
-  }).index('by_provider', ['provider']),
 };
 
 export default defineSchema(schemaTables, {

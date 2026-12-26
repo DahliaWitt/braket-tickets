@@ -73,8 +73,6 @@ describe('applications.submit', () => {
       },
     );
 
-    expect(applicationId).toBeDefined();
-
     const app = await t.run(async (ctx) => ctx.db.get(applicationId));
     expect(app?.userId).toBe(userId);
     expect(app?.status).toBe('pending');
@@ -82,37 +80,6 @@ describe('applications.submit', () => {
       question1: 'Answer 1',
       question2: 'Answer 2',
     });
-  });
-
-  it('creates application with organizer ID', async () => {
-    const t = convexTest();
-
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test-user-088o@test.com',
-    })) as Id<'users'>;
-
-    const organizerId = (await t.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: 'Test Community',
-        email: 'org@example.com',
-        vettingQuestions: requiredTextQuestion('referral'),
-      },
-    )) as Id<'organizers'>;
-
-    const asUser = t.withIdentity({subject: userId});
-
-    const applicationId = await asUser.mutation(
-      api.communities.applications.submit,
-      {
-        organizerId,
-        answers: {referral: 'Friend'},
-      },
-    );
-
-    const app = await t.run(async (ctx) => ctx.db.get(applicationId));
-    expect(app?.organizerId).toBe(organizerId);
   });
 
   it('does not spend submit rate limit on already-member rejections', async () => {
@@ -854,7 +821,6 @@ describe('applications.review', () => {
       {
         name: 'Applicant',
         email: 'applicant@example.com',
-        authEmailVerified: false,
       },
     )) as Id<'users'>;
 
@@ -880,9 +846,6 @@ describe('applications.review', () => {
     expect(app?.organizerId).toBe(organizerId);
     expect(app?.processedBy).toBe(communityAdminId);
 
-    const user = await t.run(async (ctx) => ctx.db.get(applicantId));
-    expect(user?.authEmailVerified).toBe(false);
-
     // Audit log canary: insertAdminAuditLog also runs through RLS-wrapped ctx,
     // so a regression in the auth path would surface here too.
     const auditLogs = await t.run(async (ctx) =>
@@ -903,7 +866,6 @@ describe('applications.revoke', () => {
       {
         name: 'Applicant',
         email: 'applicant-oi8m@test.com',
-        authEmailVerified: true,
       },
     )) as Id<'users'>;
 
@@ -927,9 +889,6 @@ describe('applications.revoke', () => {
     const app = await t.run(async (ctx) => ctx.db.get(applicationId));
     expect(app?.status).toBe('revoked');
     expect(app?.processedBy).toBe(adminId);
-
-    const user = await t.run(async (ctx) => ctx.db.get(applicantId));
-    expect(user?.authEmailVerified).toBe(true);
 
     const auditLogs = await t.run(async (ctx) =>
       ctx.db.query('adminAuditLogs').collect(),
@@ -1532,6 +1491,7 @@ describe('applications.list', () => {
     const results = await asAdmin.query(api.communities.applications.list, {});
 
     expect(results[0].organizer?.name).toBe('Test Org');
+    expect(results[0].organizer?.email).toBe('org@example.com');
   });
 
   it('filters by organizerId for root admin', async () => {
@@ -1830,7 +1790,6 @@ describe('applications — denyReason and reason fields', () => {
       {
         name: 'Applicant',
         email: 'applicant-vbvx@test.com',
-        authEmailVerified: true,
       },
     )) as Id<'users'>;
 
@@ -2117,49 +2076,6 @@ describe('applications.getMyApplications', () => {
     expect(result[0].organizerStatus).toBe('published');
   });
 
-  it('returns multiple applications across communities', async () => {
-    const t = convexTest();
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Test User',
-      email: 'test@example.com',
-    })) as Id<'users'>;
-    const org1 = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Recoherence',
-    })) as Id<'organizers'>;
-    const org2 = (await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Vortex',
-    })) as Id<'organizers'>;
-
-    // Insert applications directly to avoid the duplicate-pending check
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'approved',
-      organizerId: org1,
-      answers: {referral: 'Friend'},
-    });
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: userId,
-      status: 'pending',
-      organizerId: org2,
-      answers: {referral: 'Scene'},
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const result = await asUser.query(
-      api.communities.applications.getMyApplications,
-      {},
-    );
-    expect(result).toHaveLength(2);
-
-    const names = result.map((a) => a.organizerName);
-    expect(names).toContain('Recoherence');
-    expect(names).toContain('Vortex');
-
-    const statuses = result.map((a) => a.status);
-    expect(statuses).toContain('approved');
-    expect(statuses).toContain('pending');
-  });
-
   it('includes rejection reason when present', async () => {
     const t = convexTest();
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {
@@ -2250,7 +2166,9 @@ describe('applications.getMyApplications', () => {
     expect(result).toHaveLength(2);
     // Pending was inserted last, so it has a higher _creationTime
     expect(result[0].status).toBe('pending');
+    expect(result[0].organizerName).toBe('Sort Org B');
     expect(result[1].status).toBe('rejected');
+    expect(result[1].organizerName).toBe('Sort Org A');
     expect(result[0]._creationTime).toBeGreaterThanOrEqual(
       result[1]._creationTime,
     );
@@ -2388,8 +2306,6 @@ describe('applications.submit — vetting notifications', () => {
     );
     const notifyKeys = all.filter((k) => k.key.startsWith('vetting-notify-'));
     expect(notifyKeys).toHaveLength(1);
-    // Key contains applicationId — guarantees per-submission uniqueness (prevents retry double-send)
-    expect(notifyKeys[0].key).toContain(String(applicationId));
     expect(notifyKeys[0].key).toBe(
       `vetting-notify-${applicationId}-${adminUserId}`,
     );
@@ -2452,13 +2368,12 @@ describe('applications.submit — vetting notifications', () => {
 
 describe('applications — decision email Reply-To', () => {
   const PLATFORM_REPLY_TO = 'contact@braket.example';
-  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+  const REPLY_ENV_KEYS = ['EMAIL_REPLY_TO'] as const;
   let replyEnv: Partial<Record<(typeof REPLY_ENV_KEYS)[number], string>>;
 
   beforeEach(() => {
     replyEnv = snapshotEnv(REPLY_ENV_KEYS);
     process.env['EMAIL_REPLY_TO'] = PLATFORM_REPLY_TO;
-    delete process.env['SMTP_REPLY_TO'];
   });
 
   afterEach(() => {

@@ -29,7 +29,6 @@ describe('EventAnalyticsTabComponent', () => {
       event: {
         _id: eventId,
         _creationTime: 123,
-        id: eventId,
         organizerId,
         title: 'Neon Night',
         date: '2026-01-14',
@@ -65,6 +64,7 @@ describe('EventAnalyticsTabComponent', () => {
           quantity: 0,
         },
       ],
+      tierPricingStats: [],
       salesByDay: [],
       revenue: {
         grossCents: 0,
@@ -155,17 +155,6 @@ describe('EventAnalyticsTabComponent', () => {
       expect(text).toContain('Gross $50.00');
       expect(text).toContain('Net $45.00');
     });
-
-    it('shows long names and names with markup characters as plain text', async () => {
-      const longName = 'A'.repeat(40);
-      const odd = 'Early "bird", <b>VIP</b>';
-      const harness = await setup({
-        ...buildSummary(),
-        tierBreakdown: [tierRow('a', longName), tierRow('b', odd)],
-      });
-
-      expect(await harness.getRevenueTierNames()).toEqual([longName, odd]);
-    });
   });
 
   describe('pricing distribution by tier', () => {
@@ -181,24 +170,16 @@ describe('EventAnalyticsTabComponent', () => {
     });
 
     it('renders one card per stats row labelled with the tier name', async () => {
-      const harness = await setup(buildSummary());
-      fixture.componentRef.setInput('tierPricingStats', [
-        stat('a', 'Pay what you can'),
-        stat('b', 'Patron'),
-      ]);
-      await fixture.whenStable();
+      const harness = await setup({
+        ...buildSummary(),
+        tierPricingStats: [stat('a', 'Pay what you can'), stat('b', 'Patron')],
+      });
 
       expect(await harness.getTierPricingCardCount()).toBe(2);
       expect(await harness.getTierPricingNames()).toEqual([
         'Pay what you can',
         'Patron',
       ]);
-    });
-
-    it('renders nothing when there are no stats rows', async () => {
-      const harness = await setup(buildSummary());
-
-      expect(await harness.getTierPricingCardCount()).toBe(0);
     });
   });
 

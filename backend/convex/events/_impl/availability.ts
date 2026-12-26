@@ -4,7 +4,11 @@ import type {QueryCtx} from '../../_generated/server';
 import {getAuthUserId} from '../../lib/auth_identity';
 import {calculateEventInventory} from '../../lib/inventory';
 import {countMatchingInQuery} from '../../lib/query_scan';
-import {canViewEvent, isPlatformAdmin} from '../../lib/access';
+import {
+  canViewEvent,
+  filterViewableEvents,
+  isPlatformAdmin,
+} from '../../lib/access';
 import {
   canPurchaseEventForUser,
   canPurchaseResaleForUser,
@@ -17,6 +21,11 @@ import {
 } from '../../lib/resale_listing_transitions';
 import {getActiveGuestSession} from '../../lib/guest_sessions/lifecycle';
 import {
+  findLatestActivePaidOrder,
+  listActiveTicketsForEvent,
+  type LatestPaidOrderSummary,
+} from '../../lib/orders/open';
+import {
   listOpenOrdersForOwnerAndEvent,
   type OrderOwnerKey,
 } from '../../lib/orders/release';
@@ -28,11 +37,11 @@ import {resolveEventTicketTiers} from '../../lib/events/ticket_tiers';
 import {isTierResalePayable} from '../../lib/payments/pricing';
 import {ticketSalesStatusValidator} from '../../lib/validators/events';
 import {
-  isActiveTicketStatus,
   ticketTierIdValidator,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
 import {throwInvalidInput} from '../../lib/errors';
+import {latestPaidOrderValidator} from '../../lib/orders/validators';
 
 const purchaseAccessValidator = v.union(
   v.object({
@@ -89,6 +98,11 @@ export const eventAvailabilityAdminValidator = v.object({
    */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
+  /**
+   * Caller's newest completed paid order with active tickets on this event.
+   * Only populated on the single-event query.
+   */
+  latestPaidOrder: v.optional(latestPaidOrderValidator),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -128,6 +142,11 @@ export const eventAvailabilityUserValidator = v.object({
    */
   resaleEnabled: v.optional(v.boolean()),
   isSubscribedToResaleNotifications: v.optional(v.boolean()),
+  /**
+   * Caller's newest completed paid order with active tickets on this event.
+   * Only populated on the single-event query.
+   */
+  latestPaidOrder: v.optional(latestPaidOrderValidator),
   purchaseAccess: purchaseAccessValidator,
 });
 
@@ -160,6 +179,7 @@ export interface AvailabilityShape {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -180,6 +200,7 @@ export interface EventAvailabilityUser {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }
 
@@ -224,6 +245,7 @@ export function buildUserAvailability(
       ? {lockedTierIds: base.lockedTierIds}
       : {}),
     resaleEnabled: base.resaleEnabled,
+    ...(base.latestPaidOrder ? {latestPaidOrder: base.latestPaidOrder} : {}),
     purchaseAccess: base.purchaseAccess,
     ...(base.isSubscribedToResaleNotifications !== undefined
       ? {
@@ -266,21 +288,6 @@ async function resolveEventInventory(args: {
   };
 }
 
-async function countUserTicketsForEvent(
-  db: Pick<QueryCtx['db'], 'query'>,
-  userId: Id<'users'>,
-  eventId: Id<'events'>,
-): Promise<number> {
-  return countMatchingInQuery(
-    db
-      .query('tickets')
-      .withIndex('by_user_event', (q) =>
-        q.eq('userId', userId).eq('eventId', eventId),
-      ),
-    (ticket) => isActiveTicketStatus(ticket.status),
-  );
-}
-
 async function countUserTicketsForEvents(args: {
   db: Pick<QueryCtx['db'], 'query'>;
   userId: Id<'users'>;
@@ -289,7 +296,13 @@ async function countUserTicketsForEvents(args: {
   const counts = await Promise.all(
     args.eventIds.map(async (eventId) => ({
       eventId,
-      count: await countUserTicketsForEvent(args.db, args.userId, eventId),
+      count: (
+        await listActiveTicketsForEvent(
+          args.db,
+          {type: 'user', userId: args.userId},
+          eventId,
+        )
+      ).length,
     })),
   );
 
@@ -312,7 +325,6 @@ async function resolveAvailabilityOwner(
   args: {
     userId: Id<'users'> | null;
     guestSessionToken?: string;
-    now: number;
   },
 ): Promise<OrderOwnerKey | null> {
   if (args.userId) {
@@ -324,7 +336,7 @@ async function resolveAvailabilityOwner(
   const session = await getActiveGuestSession(
     ctx,
     args.guestSessionToken,
-    args.now,
+    Date.now(),
   );
   return session ? {type: 'guest', guestSessionId: session._id} : null;
 }
@@ -490,6 +502,7 @@ function buildAvailabilityBase(args: {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }): AvailabilityShape {
   return {
@@ -507,6 +520,7 @@ function buildAvailabilityBase(args: {
       ? {lockedTierIds: args.lockedTierIds}
       : {}),
     resaleEnabled: args.resaleEnabled,
+    ...(args.latestPaidOrder ? {latestPaidOrder: args.latestPaidOrder} : {}),
     purchaseAccess: args.purchaseAccess,
     ...(args.isSubscribedToResaleNotifications !== undefined
       ? {
@@ -529,6 +543,7 @@ function buildEventAvailabilityResult(args: {
   lockedTierIds?: TicketTierId[];
   resaleEnabled: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: LatestPaidOrderSummary;
   purchaseAccess: PurchaseAccess;
 }): EventAvailabilityResult {
   const base = buildAvailabilityBase({
@@ -541,6 +556,7 @@ function buildEventAvailabilityResult(args: {
     lockedTierIds: args.lockedTierIds,
     resaleEnabled: args.resaleEnabled,
     isSubscribedToResaleNotifications: args.isSubscribedToResaleNotifications,
+    latestPaidOrder: args.latestPaidOrder,
     purchaseAccess: args.purchaseAccess,
   });
 
@@ -668,7 +684,6 @@ export async function loadEventAvailability(
   const owner = await resolveAvailabilityOwner(ctx, {
     userId,
     guestSessionToken: args.guestSessionToken,
-    now: args.now,
   });
   const ownOpenOrders = await listOwnUnexpiredOpenOrders(
     ctx.db,
@@ -699,17 +714,31 @@ export async function loadEventAvailability(
   );
   const resaleEnabled = (event.resaleEnabled ?? false) && !resaleRefused;
 
+  const tickets = owner
+    ? await listActiveTicketsForEvent(ctx.db, owner, args.eventId)
+    : [];
+  const latestPaidOrder = owner
+    ? ((await findLatestActivePaidOrder(
+        ctx.db,
+        owner,
+        args.eventId,
+        tickets,
+      )) ?? undefined)
+    : undefined;
+
   if (!userId) {
     return buildUserAvailability({
       isSoldOut: inventory.isSoldOut,
       soldOutTierIds: inventory.soldOutTierIds,
       tierRemaining: inventory.tierRemaining,
-      userTicketCount: 0,
+      // Only the token's session can disclose its tickets. Checkout enforces the email limit.
+      userTicketCount: tickets.length,
       ticketSalesStatus,
       resaleAvailable: 0,
       resaleTierIds: [],
       lockedTierIds,
       resaleEnabled,
+      ...(latestPaidOrder ? {latestPaidOrder} : {}),
       purchaseAccess,
     });
   }
@@ -717,28 +746,23 @@ export async function loadEventAvailability(
   const ownPendingResaleTierIds = resaleEnabled
     ? await listOwnPendingResaleTierIds(ctx.db, ownOpenOrders)
     : [];
-  const [
-    userTicketCount,
-    listedResaleCount,
-    resaleTierIds,
-    isSubscribedToResaleNotifications,
-  ] = await Promise.all([
-    countUserTicketsForEvent(ctx.db, userId, args.eventId),
-    resaleEnabled
-      ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
-      : Promise.resolve({count: 0, capped: false}),
-    resaleEnabled
-      ? listResaleTierIdsForBuyer(
-          ctx.db,
-          event,
-          userId,
-          ownPendingResaleTierIds,
-        )
-      : Promise.resolve([]),
-    resaleRefused
-      ? Promise.resolve(false)
-      : hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
-  ]);
+  const [listedResaleCount, resaleTierIds, isSubscribedToResaleNotifications] =
+    await Promise.all([
+      resaleEnabled
+        ? countListedResaleTicketsForEvent(ctx.db, args.eventId)
+        : Promise.resolve({count: 0, capped: false}),
+      resaleEnabled
+        ? listResaleTierIdsForBuyer(
+            ctx.db,
+            event,
+            userId,
+            ownPendingResaleTierIds,
+          )
+        : Promise.resolve([]),
+      resaleRefused
+        ? Promise.resolve(false)
+        : hasResaleNotificationSubscription(ctx.db, userId, args.eventId),
+    ]);
   const resaleCount = withOwnPendingResale(
     listedResaleCount,
     ownPendingResaleTierIds.length,
@@ -749,13 +773,14 @@ export async function loadEventAvailability(
     inventory,
     isRootAdmin: isRootAdminUser,
     ticketSalesStatus,
-    userTicketCount,
+    userTicketCount: tickets.length,
     resaleAvailable: resaleCount.count,
     resaleAvailableCapped: resaleCount.capped,
     resaleTierIds,
     lockedTierIds,
     resaleEnabled,
     isSubscribedToResaleNotifications,
+    ...(latestPaidOrder ? {latestPaidOrder} : {}),
     purchaseAccess,
   });
 }
@@ -777,26 +802,26 @@ export async function loadBatchEventAvailability(
   }
 
   const isRootAdminUser = await isPlatformAdmin(ctx, userId);
-  const events = await Promise.all(
-    args.eventIds.map((eventId) => ctx.db.get('events', eventId)),
+  const uniqueEventIds = [...new Set(args.eventIds)];
+  const loadedEvents = await Promise.all(
+    uniqueEventIds.map((eventId) => ctx.db.get('events', eventId)),
   );
-  const visibleEvents = await Promise.all(
-    events.map(async (event) => {
-      if (!event) return null;
-      return (await canViewEvent(ctx, userId, event)) ? event : null;
-    }),
+  const existingEvents = loadedEvents.filter(
+    (event): event is Doc<'events'> => event !== null,
+  );
+  const viewableEvents = await filterViewableEvents(
+    ctx,
+    userId,
+    existingEvents,
   );
 
   const eventById = new Map(
-    args.eventIds
-      .map((eventId, index) => [eventId, visibleEvents[index]] as const)
-      .filter(
-        (entry): entry is [Id<'events'>, Doc<'events'>] => entry[1] !== null,
-      ),
+    viewableEvents.map((event) => [event._id, event] as const),
   );
-  const validEventIds = new Set(eventById.keys());
-
-  const orderedValidEventIds = Array.from(validEventIds);
+  const visibleEvents = args.eventIds.map(
+    (eventId) => eventById.get(eventId) ?? null,
+  );
+  const orderedValidEventIds = Array.from(eventById.keys());
 
   const [
     userTicketsByEventId,

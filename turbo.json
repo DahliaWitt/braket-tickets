@@ -222,11 +222,6 @@
         "BACKEND_PROGRESS_LOG_INTERVAL_MS",
         "E2E_REPLAY_ONLY",
         "DOPPLER_CONFIG",
-        "SMTP_HOST",
-        "SMTP_PORT",
-        "SMTP_USER",
-        "SMTP_PASS",
-        "SMTP_FROM",
         "EMAIL_FROM",
         "EMAIL_REPLY_TO",
         "RESEND_API_KEY",
@@ -313,19 +308,6 @@
         "@braket/scripts#sources"
       ],
       "inputs": ["*.{ts,tsx,html}", "package.json"],
-      "outputs": []
-    },
-    "//#build:docs-manifest": {
-      "inputs": [
-        "docs/**",
-        "!docs/plans/**",
-        "!docs/superpowers/**",
-        "frontend/public/docs/**",
-        "!frontend/public/docs/developers/**",
-        "!frontend/public/docs/manifest.json",
-        "scripts/build-docs-manifest.ts",
-        "scripts/lib/mirror-directory.ts"
-      ],
       "outputs": []
     },
     "//#test:eslint-rules": {

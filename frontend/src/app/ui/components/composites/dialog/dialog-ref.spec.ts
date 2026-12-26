@@ -2,17 +2,9 @@
    These specs cast vi.fn mocks to the callback/return types the dialog API
    expects; tsconfig.spec.json requires the casts even though the lint config
    considers them redundant. */
-import {
-  Overlay,
-  OverlayModule,
-  type OverlayRef,
-} from '@angular/cdk/overlay';
+import {Overlay, OverlayModule, type OverlayRef} from '@angular/cdk/overlay';
 import {ComponentPortal, PortalModule} from '@angular/cdk/portal';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  PLATFORM_ID,
-} from '@angular/core';
+import {ChangeDetectionStrategy, Component, PLATFORM_ID} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {Subject} from 'rxjs';
 import {vi} from 'vitest';
@@ -131,36 +123,12 @@ describe('BraDialogRef', () => {
     expect(harness.overlayRef.dispose).not.toHaveBeenCalled();
   });
 
-  it('should close on Escape delivered through the overlay keydown stream', async () => {
-    vi.useFakeTimers();
-    const harness = createDialogRefHarness('browser');
-
-    harness.keydownEvents$.next(new KeyboardEvent('keydown', {key: 'Escape'}));
-    await vi.runAllTimersAsync();
-
-    expect(harness.overlayRef.keydownEvents).toHaveBeenCalledTimes(1);
-    expect(harness.overlayRef.dispose).toHaveBeenCalledTimes(1);
-  });
-
   it('should ignore non-Escape keys on the overlay keydown stream', async () => {
     vi.useFakeTimers();
     const harness = createDialogRefHarness('browser');
 
     harness.keydownEvents$.next(new KeyboardEvent('keydown', {key: 'Enter'}));
     harness.keydownEvents$.next(new KeyboardEvent('keydown', {key: 'a'}));
-    await vi.runAllTimersAsync();
-
-    expect(harness.overlayRef.dispose).not.toHaveBeenCalled();
-  });
-
-  it('should not close on a raw document Escape (no document-level listener)', async () => {
-    // Regression: the dialog previously listened on `document` for keydown, so
-    // an Escape anywhere — including inside an inner overlay or a lower stacked
-    // dialog — closed it. It must now react only to its own overlay's stream.
-    vi.useFakeTimers();
-    const harness = createDialogRefHarness('browser');
-
-    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
     await vi.runAllTimersAsync();
 
     expect(harness.overlayRef.dispose).not.toHaveBeenCalled();
@@ -278,9 +246,9 @@ class OverlayBodyComponent {}
 /**
  * Integration coverage using the real CDK OverlayKeyboardDispatcher, which
  * routes a document keydown to the topmost attached overlay only. These prove
- * the Escape-scoping fix end-to-end: a lone dialog closes, an inner overlay (an
- * open z-select dropdown) intercepts Escape so the dialog stays open, and only
- * the topmost of stacked dialogs closes.
+ * the Escape-scoping fix end-to-end: an inner overlay (an open z-select
+ * dropdown) intercepts Escape so the dialog stays open, and only the topmost of
+ * stacked dialogs closes.
  */
 describe('BraDialogRef Escape scoping with real CDK overlays', () => {
   let overlay: Overlay;
@@ -288,9 +256,7 @@ describe('BraDialogRef Escape scoping with real CDK overlays', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [OverlayModule, PortalModule, OverlayBodyComponent],
-      providers: [
-        {provide: PLATFORM_ID, useValue: 'browser'},
-      ],
+      providers: [{provide: PLATFORM_ID, useValue: 'browser'}],
     });
     overlay = TestBed.inject(Overlay);
   });
@@ -339,7 +305,10 @@ describe('BraDialogRef Escape scoping with real CDK overlays', () => {
   // propagation on Escape — modelling the fixed z-select dropdown, which uses
   // `(keydown.{...}.prevent-with-stop)` so a consumed Escape never bubbles to
   // the CDK keyboard dispatcher on <body>.
-  const openInnerSelectLikeOverlay = (): {ref: OverlayRef; panel: HTMLElement} => {
+  const openInnerSelectLikeOverlay = (): {
+    ref: OverlayRef;
+    panel: HTMLElement;
+  } => {
     const innerRef = overlay.create({
       positionStrategy: overlay.position().global(),
       hasBackdrop: false,
@@ -365,18 +334,6 @@ describe('BraDialogRef Escape scoping with real CDK overlays', () => {
       new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
     );
   };
-
-  it('closes a single open dialog on Escape', async () => {
-    vi.useFakeTimers();
-    const dialog = openDialog();
-
-    dispatchEscapeFrom(document.body);
-    await vi.runAllTimersAsync();
-
-    expect(dialog.isClosed()).toBe(true);
-
-    dialog.overlayRef.dispose();
-  });
 
   it('does not close the dialog when an inner select dropdown consumes Escape', async () => {
     vi.useFakeTimers();

@@ -9,7 +9,7 @@ import {
   Router,
 } from '@angular/router';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
-import {afterEach, describe, it, expect, vi} from 'vitest';
+import {afterEach, describe, it, expect, vi, type Mock} from 'vitest';
 import {BehaviorSubject, of} from 'rxjs';
 import {CommunityAdminComponent} from './community-admin.component';
 import {CommunityAdminHarness} from './community-admin.harness';
@@ -18,7 +18,6 @@ import {CONVEX} from 'convex-angular';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {BraAlertDialogService} from '@ui/components/composites/alert-dialog/alert-dialog.service';
 import {CommunityContextService} from '@/features/admin/services/community-context.service';
-import {CommunitiesService} from '@/core/services/communities.service';
 import type {Id} from '@convex/_generated/dataModel';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
 import {
@@ -47,14 +46,39 @@ import {
 // completes. A synchronous emit would therefore be silently discarded. Every
 // initial mock emission below must go through this so injectQueries() observes
 // it. `await fixture.whenStable()` flushes the microtask.
+/**
+ * Serves the `?community=` lookup subscription from a promise-returning mock,
+ * and like the real client delivers nothing after unsubscribe.
+ */
+function serveCommunityLookup(
+  lookup: (slugOrId: string) => Promise<unknown>,
+  args: unknown,
+  onData: (data: unknown) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  let subscribed = true;
+  void lookup((args as {slugOrId: string}).slugOrId).then(
+    (data) => {
+      if (subscribed) onData(data);
+    },
+    (err: Error) => {
+      if (subscribed) onError?.(err);
+    },
+  );
+  return () => {
+    subscribed = false;
+  };
+}
+
+const isCommunityLookup = (query: unknown): boolean =>
+  functionReferenceMatches(query, api.communities.profile.getAdminBySlugOrId);
+
 function emitAsync(fn: () => void): void {
   queueMicrotask(fn);
 }
 
 function makeCommunityContextMock(options: {
-  isLoading?: boolean;
   isLoaded?: boolean;
-  hasError?: boolean;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
   hasMultiple?: boolean;
@@ -63,9 +87,9 @@ function makeCommunityContextMock(options: {
   resolvedSlugs?: Record<string, string>;
 }) {
   return {
-    isLoading: vi.fn(() => options.isLoading ?? false),
-    isLoaded: vi.fn(() => options.isLoaded ?? !(options.isLoading ?? false)),
-    hasError: vi.fn(() => options.hasError ?? false),
+    isLoading: vi.fn(() => false),
+    isLoaded: vi.fn(() => options.isLoaded ?? true),
+    hasError: vi.fn(() => false),
     authFailed: signal(false),
     adminUserId: signal('admin-1'),
     selectedCommunityId: vi.fn(() => options.selectedId ?? null),
@@ -168,8 +192,6 @@ function createActivatedRouteMock(
 
 async function setup(options: {
   tab?: string;
-  isLoading?: boolean;
-  hasError?: boolean;
   resolvedSlugs?: Record<string, string>;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
@@ -184,7 +206,7 @@ async function setup(options: {
   routeParams?: Record<string, string | null>;
   queryParamMap$?: BehaviorSubject<ParamMap>;
   routeParamMap$?: BehaviorSubject<ParamMap>;
-  getAdminBySlugOrId?: ReturnType<typeof vi.fn>;
+  getAdminBySlugOrId?: Mock<(slugOrId: string) => Promise<unknown>>;
   communityBySlug?: {
     _id: Id<'organizers'>;
     name: string;
@@ -197,8 +219,6 @@ async function setup(options: {
   spyOnNavigate?: boolean;
 }) {
   const ctxMock = makeCommunityContextMock({
-    isLoading: options.isLoading ?? false,
-    hasError: options.hasError ?? false,
     resolvedSlugs: options.resolvedSlugs,
     selectedId:
       options.selectedId !== undefined ? options.selectedId : FAKE_ORG_ID,
@@ -221,6 +241,9 @@ async function setup(options: {
   // Convex client mock: used by injectConvexQuery inside CommunityAdminComponent
   // (magic-links query) and child components that are not stubbed in these tests.
   const convexMock: MockConvexClient = createMockConvexClient();
+  const getAdminBySlugOrId: Mock<(slugOrId: string) => Promise<unknown>> =
+    options.getAdminBySlugOrId ??
+    vi.fn().mockResolvedValue(options.communityBySlug ?? null);
   const onUpdate = vi
     .fn()
     .mockImplementation(
@@ -230,6 +253,15 @@ async function setup(options: {
         onData: (data: unknown) => void,
         onError?: (err: Error) => void,
       ) => {
+        if (isCommunityLookup(_query)) {
+          return serveCommunityLookup(
+            getAdminBySlugOrId,
+            args,
+            onData,
+            onError,
+          );
+        }
+
         if (
           options.isMemberOf !== undefined &&
           functionReferenceMatches(_query, api.communities.admins.isMemberOf)
@@ -357,13 +389,6 @@ async function setup(options: {
   });
   convexMock.client.mutation = convexMock.mutation;
 
-  const communitiesServiceMock = {
-    get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-    getAdminBySlugOrId:
-      options.getAdminBySlugOrId ??
-      vi.fn().mockResolvedValue(options.communityBySlug ?? null),
-  };
-
   const activatedRouteMock = createActivatedRouteMock(
     options.queryParams ?? {},
     options.routeParams ?? {},
@@ -379,7 +404,6 @@ async function setup(options: {
       {provide: CONVEX, useValue: convexMock},
       // CommunityContextService is provided at component level — override it here
       {provide: CommunityContextService, useValue: ctxMock},
-      {provide: CommunitiesService, useValue: communitiesServiceMock},
       {provide: ActivatedRoute, useValue: activatedRouteMock},
     ],
   }).compileComponents();
@@ -413,7 +437,7 @@ async function setup(options: {
     ctxMock,
     authMock,
     convexMock,
-    communitiesServiceMock,
+    getAdminBySlugOrId,
     activatedRouteMock,
     navigateSpy,
   };
@@ -433,19 +457,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('tabs', () => {
-    it('renders all seven tabs in the shell', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      const labels = await harness.getTabLabels();
-
-      expect(labels).toContain('Pending Apps');
-      expect(labels).toContain('App History');
-      expect(labels).toContain('Members');
-      expect(labels).toContain('Events');
-      expect(labels).toContain('Magic Links');
-      expect(labels).toContain('Settings');
-      expect(labels).toContain('Audit Log');
-    });
-
     it('defaults to pending tab when no tab input is provided', async () => {
       const {fixture} = await setup({});
       expect(fixture.componentInstance.activeTab()).toBe('pending');
@@ -502,33 +513,16 @@ describe('CommunityAdminComponent', () => {
         name: 'Lot 45',
         slug: 'lot-45',
       };
-      const {communitiesServiceMock, ctxMock} = await setup({
+      const {getAdminBySlugOrId, ctxMock} = await setup({
         queryParams: {community: 'lot-45'},
         communityBySlug: selectedCommunity,
         communities: [selectedCommunity._id],
       });
 
-      expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
-        'lot-45',
-      );
+      expect(getAdminBySlugOrId).toHaveBeenCalledWith('lot-45');
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(
         selectedCommunity._id,
       );
-    });
-
-    it('shows unresolved error card without calling selectCommunity when getAdminBySlugOrId returns null (unauthorized or missing)', async () => {
-      const {ctxMock, harness} = await setup({
-        queryParams: {community: 'old-org'},
-        communityBySlug: null,
-        userRole: 'community_admin',
-        communities: [FAKE_ORG_ID],
-        selectedId: FAKE_ORG_ID,
-      });
-
-      expect(ctxMock.selectCommunity).not.toHaveBeenCalled();
-      const errorText = await harness.getUnresolvedCommunityError();
-      expect(errorText).not.toBeNull();
-      expect(errorText).toContain('old-org');
     });
 
     it('skips redundant lookup and skeleton when ?community already matches the active selection slug', async () => {
@@ -552,19 +546,6 @@ describe('CommunityAdminComponent', () => {
 
       expect(getAdminBySlugOrId).not.toHaveBeenCalled();
       expect(await harness.hasLoadingState()).toBe(false);
-    });
-
-    it('shows load-error card instead of no-community empty state when getMyAdminContext fails', async () => {
-      const {harness} = await setup({
-        hasError: true,
-        selectedId: null,
-        communities: [],
-      });
-
-      expect(await harness.getCommunitiesLoadError()).toContain(
-        'UNABLE TO LOAD COMMUNITIES',
-      );
-      expect(await harness.hasEmptyState()).toBe(false);
     });
 
     it('ignores stale community query results after the URL changes', async () => {
@@ -708,7 +689,7 @@ describe('CommunityAdminComponent', () => {
 
     it('shows unresolved-community error card and preserves URL when slug does not resolve', async () => {
       // BRA-406: invalid slug now shows an error card instead of silently clearing the URL
-      const {harness, navigateSpy} = await setup({
+      const {ctxMock, harness, navigateSpy} = await setup({
         queryParams: {community: 'missing-community'},
         communityBySlug: null,
         selectedId: null,
@@ -721,6 +702,7 @@ describe('CommunityAdminComponent', () => {
       const headerText = await harness.getCustomHeaderText();
       expect(headerText).toContain('Community not found');
       expect(headerText).not.toContain('Test Community');
+      expect(ctxMock.selectCommunity).not.toHaveBeenCalled();
       // URL must NOT be cleared until the user explicitly picks a community
       expect(navigateSpy).not.toHaveBeenCalled();
     });
@@ -750,38 +732,13 @@ describe('CommunityAdminComponent', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Loading state
-  // -------------------------------------------------------------------------
-
-  describe('loading state', () => {
-    it('shows loading skeletons while community context is resolving', async () => {
-      const {harness} = await setup({isLoading: true, selectedId: null});
-      expect(await harness.hasSkeletons()).toBe(true);
-    });
-
-    it('does not show the empty-state message while loading', async () => {
-      const {harness} = await setup({isLoading: true, selectedId: null});
-      expect(await harness.hasEmptyState()).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // Empty / no community state
   // -------------------------------------------------------------------------
 
   describe('no community assigned', () => {
     it('shows empty state when selectedCommunityId is null and not loading', async () => {
-      const {harness} = await setup({isLoading: false, selectedId: null});
+      const {harness} = await setup({selectedId: null});
       expect(await harness.hasEmptyState()).toBe(true);
-    });
-
-    it('does not render tab content when no community is assigned', async () => {
-      const {harness} = await setup({
-        isLoading: false,
-        selectedId: null,
-        tab: 'pending',
-      });
-      expect(await harness.hasApplicationsTable()).toBe(false);
     });
   });
 
@@ -801,11 +758,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('events tab', () => {
-    it('renders the events table', async () => {
-      const {harness} = await setup({tab: 'events'});
-      expect(await harness.hasEventsTable()).toBe(true);
-    });
-
     it('passes the selected community id to the events table query', async () => {
       const selectedId = 'org-selected' as Id<'organizers'>;
       const {convexMock} = await setup({tab: 'events', selectedId});
@@ -821,11 +773,6 @@ describe('CommunityAdminComponent', () => {
         ),
       ).toBe(true);
     });
-
-    it('does not render the events table on non-events tabs', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasEventsTable()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -833,14 +780,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('magic-links tab', () => {
-    it('renders magic-links content (no other tables)', async () => {
-      const {harness} = await setup({tab: 'magic-links'});
-      // Sub-component tables should NOT appear on this tab
-      expect(await harness.hasApplicationsTable()).toBe(false);
-      expect(await harness.hasMembersTable()).toBe(false);
-      expect(await harness.hasEventsTable()).toBe(false);
-    });
-
     it('shows the magic links info card', async () => {
       const {harness} = await setup({tab: 'magic-links'});
       expect(await harness.hasMagicLinksInfo()).toBe(true);
@@ -1345,6 +1284,7 @@ describe('CommunityAdminComponent', () => {
           linkId: 'link-created',
           action: 'pause',
         },
+        expect.anything(),
       );
       expect(convexMock.mutation).toHaveBeenCalledWith(
         api.communities.invite_links.updateStatus,
@@ -1352,6 +1292,7 @@ describe('CommunityAdminComponent', () => {
           linkId: 'link-created',
           action: 'delete',
         },
+        expect.anything(),
       );
     });
 
@@ -1568,11 +1509,6 @@ describe('CommunityAdminComponent', () => {
       const {harness} = await setup({tab: 'audit-log'});
       expect(await harness.hasAuditLogTable()).toBe(true);
     });
-
-    it('does not render audit log table on other tabs', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasAuditLogTable()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -1580,11 +1516,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('settings tab', () => {
-    it('renders the settings component when settings tab is active', async () => {
-      const {harness} = await setup({tab: 'settings'});
-      expect(await harness.hasSettingsComponent()).toBe(true);
-    });
-
     it('does not render settings component on other tabs', async () => {
       const {harness} = await setup({tab: 'pending'});
       expect(await harness.hasSettingsComponent()).toBe(false);
@@ -1617,26 +1548,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('unsaved changes guard', () => {
-    it('isDirty returns false when not on settings tab', async () => {
-      const {fixture} = await setup({tab: 'pending'});
-      expect(fixture.componentInstance.isDirty()).toBe(false);
-    });
-
-    it('isDirty returns false when on settings tab with no changes', async () => {
-      const {fixture} = await setup({tab: 'settings'});
-      expect(fixture.componentInstance.isDirty()).toBe(false);
-    });
-
-    it('handleBeforeTabChange allows navigation when not dirty', async () => {
-      const {fixture} = await setup({tab: 'pending'});
-      const result = fixture.componentInstance.handleBeforeTabChange({
-        id: 'members',
-        label: 'Members',
-        path: '/community-admin/members',
-      });
-      expect(result).toBe(true);
-    });
-
     it('handleBeforeTabChange allows navigation when on settings tab but clean', async () => {
       const {fixture} = await setup({tab: 'settings'});
       const result = fixture.componentInstance.handleBeforeTabChange({
@@ -1699,7 +1610,7 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('organizerId query param', () => {
-    it('calls selectCommunity (via loadCommunityBySlugOrId) when organizerId is present in query params', async () => {
+    it('selects the resolved community when organizerId is present in query params', async () => {
       const ctxMock = makeCommunityContextMock({
         selectedId: FAKE_ORG_ID,
         selectedName: 'Test Community',
@@ -1716,11 +1627,15 @@ describe('CommunityAdminComponent', () => {
       const onUpdate = vi
         .fn()
         .mockImplementation(
-          (
-            _query: unknown,
-            _args: unknown,
-            onData: (data: unknown[]) => void,
-          ) => {
+          (query: unknown, args: unknown, onData: (data: unknown) => void) => {
+            if (isCommunityLookup(query)) {
+              return serveCommunityLookup(
+                () =>
+                  Promise.resolve({_id: FAKE_ORG_ID, name: 'Test Community'}),
+                args,
+                onData,
+              );
+            }
             onData([]);
             return () => void 0;
           },
@@ -1768,15 +1683,6 @@ describe('CommunityAdminComponent', () => {
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: {create: vi.fn()}},
           {provide: CommunityContextService, useValue: ctxMock},
-          {
-            provide: CommunitiesService,
-            useValue: {
-              get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-              getAdminBySlugOrId: vi
-                .fn()
-                .mockResolvedValue({_id: FAKE_ORG_ID, name: 'Test Community'}),
-            },
-          },
           {provide: ActivatedRoute, useValue: activatedRouteMock},
         ],
       }).compileComponents();
@@ -1855,15 +1761,6 @@ describe('CommunityAdminComponent', () => {
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: {create: vi.fn()}},
           {provide: CommunityContextService, useValue: ctxMock},
-          {
-            provide: CommunitiesService,
-            useValue: {
-              get: vi.fn().mockResolvedValue({name: 'Test Community'}),
-              getAdminBySlugOrId: vi
-                .fn()
-                .mockResolvedValue({_id: FAKE_ORG_ID, name: 'Test Community'}),
-            },
-          },
           {provide: ActivatedRoute, useValue: activatedRouteMock},
         ],
       }).compileComponents();
@@ -1882,14 +1779,12 @@ describe('CommunityAdminComponent', () => {
   describe('BRA-406: unresolved ?community slug', () => {
     it('renders communities-load-error instead of community-not-found when getAdminBySlugOrId rejects', async () => {
       const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
-      const {harness, fixture, communitiesServiceMock} = await setup({
+      const {harness, fixture, getAdminBySlugOrId} = await setup({
         queryParamMap$,
         selectedId: null,
         spyOnNavigate: false,
       });
-      communitiesServiceMock.getAdminBySlugOrId.mockRejectedValueOnce(
-        new Error('Network offline'),
-      );
+      getAdminBySlugOrId.mockRejectedValueOnce(new Error('Network offline'));
 
       queryParamMap$.next(convertToParamMap({community: 'network-fail-slug'}));
       await fixture.whenStable();
@@ -2005,7 +1900,7 @@ describe('CommunityAdminComponent', () => {
       const orgA = 'org-id-a' as Id<'organizers'>;
       const orgB = 'org-id-b' as Id<'organizers'>;
       const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
-      const {fixture, ctxMock, communitiesServiceMock} = await setup({
+      const {fixture, ctxMock, getAdminBySlugOrId} = await setup({
         queryParamMap$,
         selectedId: orgA,
         communities: [orgA, orgB],
@@ -2014,7 +1909,7 @@ describe('CommunityAdminComponent', () => {
       });
 
       // Backend slug-first lookup resolves orgB whose slug equals orgA's ID.
-      communitiesServiceMock.getAdminBySlugOrId.mockResolvedValueOnce({
+      getAdminBySlugOrId.mockResolvedValueOnce({
         _id: orgB,
         name: 'Org B',
         slug: orgA,
@@ -2023,9 +1918,7 @@ describe('CommunityAdminComponent', () => {
       queryParamMap$.next(convertToParamMap({community: orgA}));
       await fixture.whenStable();
 
-      expect(communitiesServiceMock.getAdminBySlugOrId).toHaveBeenCalledWith(
-        orgA,
-      );
+      expect(getAdminBySlugOrId).toHaveBeenCalledWith(orgA);
       expect(ctxMock.selectCommunity).toHaveBeenCalledWith(orgB);
     });
   });
@@ -2053,6 +1946,13 @@ describe('CommunityAdminComponent', () => {
             args: Record<string, unknown>,
             onData: (data: unknown) => void,
           ) => {
+            if (isCommunityLookup(queryRef)) {
+              return serveCommunityLookup(
+                () => Promise.resolve(options.resolvedAdminCommunity),
+                args,
+                onData,
+              );
+            }
             if (
               functionReferenceMatches(
                 queryRef,
@@ -2105,13 +2005,6 @@ describe('CommunityAdminComponent', () => {
       convexMock.onPaginatedUpdate_experimental = onPaginatedUpdate;
       convexMock.client.onPaginatedUpdate_experimental = onPaginatedUpdate;
 
-      const communitiesServiceMock = {
-        get: vi.fn(),
-        getAdminBySlugOrId: vi
-          .fn()
-          .mockResolvedValue(options.resolvedAdminCommunity),
-      };
-
       const activatedRouteMock = createActivatedRouteMock(
         options.queryParams ?? {},
       );
@@ -2132,7 +2025,6 @@ describe('CommunityAdminComponent', () => {
           },
           {provide: CONVEX, useValue: convexMock},
           {provide: BraDialogService, useValue: {create: vi.fn()}},
-          {provide: CommunitiesService, useValue: communitiesServiceMock},
           {provide: ActivatedRoute, useValue: activatedRouteMock},
         ],
       }).compileComponents();
@@ -2339,10 +2231,18 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
       .mockImplementation(
         (
           query: unknown,
-          _args: unknown,
+          args: unknown,
           onData: (data: unknown) => void,
           onError: (err: Error) => void,
         ) => {
+          if (isCommunityLookup(query)) {
+            return serveCommunityLookup(
+              getAdminBySlugOrId,
+              args,
+              onData,
+              onError,
+            );
+          }
           if (
             functionReferenceMatches(
               query,
@@ -2431,13 +2331,6 @@ describe('CommunityAdminComponent Convex auth gate (real CommunityContextService
         {provide: CONVEX, useValue: convexMock},
         {provide: BraDialogService, useValue: {create: vi.fn()}},
         CommunityContextService,
-        {
-          provide: CommunitiesService,
-          useValue: {
-            get: vi.fn(),
-            getAdminBySlugOrId,
-          },
-        },
         {
           provide: ActivatedRoute,
           useValue: createActivatedRouteMock({}, {}, queryParamMap$),

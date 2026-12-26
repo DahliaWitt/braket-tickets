@@ -10,6 +10,7 @@ import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {type Id} from '@convex/_generated/dataModel';
 import {api} from '@convex/_generated/api';
 import {injectQuery, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {readInputValue} from '@ui/utils/dom-event';
 import {BraDialogRef} from '@ui/components/composites/dialog/dialog-ref';
@@ -18,6 +19,8 @@ import {
   BraDialogService,
 } from '@ui/components/composites/dialog/dialog.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
+import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
+import {announcementSentText} from '@/features/admin/utils/announcement-sent-text';
 import {isRecord} from '@shared/type-guards';
 
 interface EventPublishDialogData {
@@ -69,13 +72,37 @@ function parseLocalDateInput(value: string): Date | null {
 @Component({
   selector: 'app-event-publish-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ZardButtonComponent],
+  imports: [ZardButtonComponent, ZardIconComponent],
   template: `
     <div class="space-y-5" data-testid="publish-dialog">
       <div class="space-y-3 rounded-lg border border-border p-4">
         <p class="mono-label text-xs text-muted-foreground">
           Send announcement email
         </p>
+
+        @if (announcementStatus.error()) {
+          <p class="font-mono text-sm text-destructive-text" role="alert">
+            Couldn't check for earlier announcements. One may already be sent or
+            scheduled. Pick an option to publish.
+          </p>
+        } @else if (lastSent(); as sent) {
+          <div
+            class="space-y-1 rounded-lg border border-border/60 bg-muted/40 p-3"
+          >
+            <p
+              class="flex items-center gap-2 text-sm font-medium text-foreground"
+            >
+              <z-icon zType="badge-check" class="h-4 w-4" />
+              Already sent
+            </p>
+            <p
+              class="font-mono text-xs text-muted-foreground"
+              data-testid="announcement-last-sent"
+            >
+              {{ announcementSentText(sent.sentAt, sent.recipientCount) }}
+            </p>
+          </div>
+        }
 
         <label
           class="flex cursor-pointer items-center gap-3"
@@ -86,7 +113,7 @@ function parseLocalDateInput(value: string): Date | null {
             name="announcement"
             value="skip"
             [checked]="announcementChoice() === 'skip'"
-            (change)="announcementChoice.set('skip')"
+            (change)="pickedChoice.set('skip')"
             class="accent-primary"
           />
           <span class="text-sm text-foreground">Don't send</span>
@@ -101,7 +128,7 @@ function parseLocalDateInput(value: string): Date | null {
             name="announcement"
             value="now"
             [checked]="announcementChoice() === 'now'"
-            (change)="announcementChoice.set('now')"
+            (change)="pickedChoice.set('now')"
             class="accent-primary"
           />
           <span class="text-sm text-foreground">Send now</span>
@@ -116,7 +143,7 @@ function parseLocalDateInput(value: string): Date | null {
             name="announcement"
             value="scheduled"
             [checked]="announcementChoice() === 'scheduled'"
-            (change)="announcementChoice.set('scheduled')"
+            (change)="pickedChoice.set('scheduled')"
             class="accent-primary"
           />
           <span class="text-sm text-foreground">Schedule for later</span>
@@ -147,8 +174,10 @@ function parseLocalDateInput(value: string): Date | null {
         }
       </div>
 
-      @if (announcementChoice() !== 'skip') {
-        @if (recipientCount.isLoading()) {
+      @if (
+        announcementChoice() === 'now' || announcementChoice() === 'scheduled'
+      ) {
+        @if (!convexAuthSettled() || recipientCount.isLoading()) {
           <p class="animate-pulse font-mono text-sm text-muted-foreground">
             Counting opted-in members...
           </p>
@@ -179,6 +208,7 @@ function parseLocalDateInput(value: string): Date | null {
         <button
           type="button"
           z-button
+          [zDisabled]="isAnnouncementStatusPending() || !announcementChoice()"
           (click)="confirmPublish()"
           data-testid="publish-dialog-confirm"
         >
@@ -190,12 +220,35 @@ function parseLocalDateInput(value: string): Date | null {
 })
 export class EventPublishDialogComponent {
   private readonly data = inject<EventPublishDialogData>(BRA_MODAL_DATA);
+  protected readonly convexAuthSettled = injectConvexAuthSettled();
   protected readonly dialogRef =
     inject<BraDialogRef<EventPublishDialogComponent, PublishedEvent>>(
       BraDialogRef,
     );
 
-  readonly announcementChoice = signal<'skip' | 'now' | 'scheduled'>('now');
+  readonly announcementStatus = injectQuery(
+    api.marketing.emails.getAnnouncementStatus,
+    () =>
+      this.convexAuthSettled() && this.data.eventId
+        ? {eventId: this.data.eventId}
+        : skipToken,
+  );
+  /** Block publishing until we know whether an announcement already went out. */
+  protected readonly isAnnouncementStatusPending = computed(
+    () => !this.convexAuthSettled() || this.announcementStatus.isLoading(),
+  );
+  protected readonly lastSent = computed(
+    () => this.announcementStatus.data()?.lastSent ?? null,
+  );
+  protected readonly announcementSentText = announcementSentText;
+  protected readonly pickedChoice = signal<'skip' | 'now' | 'scheduled' | null>(
+    null,
+  );
+  readonly announcementChoice = computed(() => {
+    const picked = this.pickedChoice();
+    if (this.announcementStatus.error()) return picked;
+    return picked ?? (this.lastSent() ? 'skip' : 'now');
+  });
   readonly scheduledDate = signal<Date | null>(null);
   readonly scheduledTime = signal<string>('12:00');
 
@@ -211,6 +264,7 @@ export class EventPublishDialogComponent {
   readonly recipientCount = injectQuery(
     api.marketing.emails.getRecipientCount,
     () => {
+      if (!this.convexAuthSettled()) return skipToken;
       const {eventId, communityId} = this.data;
       if (eventId) {
         return {eventId};
@@ -225,6 +279,7 @@ export class EventPublishDialogComponent {
 
   confirmPublish(): void {
     const choice = this.announcementChoice();
+    if (!choice) return;
     if (choice === 'scheduled') {
       const scheduledFor = this.buildScheduledForMs();
       if (!scheduledFor) {

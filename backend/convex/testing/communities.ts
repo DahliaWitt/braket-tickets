@@ -276,6 +276,22 @@ export const seedCommunityScanner = testingMutation({
 });
 
 /**
+ * Deletes an organizer row but leaves trust links that point at it, bypassing the
+ * cleanup in the production `communities.profile` delete. Used to check that access
+ * code never grants purchase access through a community that no longer exists.
+ * PROTECTED: Only callable when IS_TEST env var is set.
+ */
+export const deleteOrganizerLeavingTrustLinks = testingMutation({
+  args: {organizerId: v.id('organizers')},
+  returns: v.null(),
+  handler: async (ctx, {organizerId}) => {
+    // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- production delete removes trust links, so a dangling link needs a raw delete
+    await ctx.db.delete('organizers', organizerId);
+    return null;
+  },
+});
+
+/**
  * Directly patches an organizer's publication status, bypassing the
  * production `communities.profile.update` cascade that auto-unpublishes an
  * organizer's events whenever the community itself transitions to draft

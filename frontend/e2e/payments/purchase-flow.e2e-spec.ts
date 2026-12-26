@@ -36,64 +36,6 @@ async function goToMyTickets(page: Page): Promise<ZardTicketsHarness> {
   return getHarnessWhenVisible(page, ZardTicketsHarness);
 }
 
-type DemoSeedKey =
-  | 'cooperId'
-  | 'kimId'
-  | 'nomiId'
-  | 'barneyId'
-  | 'charlieId'
-  | 'tobiasId'
-  | 'cherylId';
-
-const DEMO_CHECKOUT_USERS: Array<{key: DemoSeedKey; name: string}> = [
-  {key: 'cooperId', name: 'Dale Cooper'},
-  {key: 'kimId', name: 'Kim Wexler'},
-  {key: 'nomiId', name: 'Nomi Marks'},
-  {key: 'barneyId', name: 'Barney Calhoun'},
-  {key: 'charlieId', name: 'Charlie Kelly'},
-  {key: 'tobiasId', name: 'Tobias Funke'},
-  {key: 'cherylId', name: 'Cheryl Tunt'},
-];
-
-async function seedDemoCheckoutFixture(convexHelper: ConvexHelper) {
-  const nonce = Date.now();
-  const password = 'Password123!';
-  const seededUsers = await Promise.all(
-    DEMO_CHECKOUT_USERS.map(async (user) => {
-      const email = `seeded-checkout-${user.key}-${nonce}@example.com`;
-      const result = (await convexHelper.action(
-        api.testing.users_node.seedUserAndGetTokens,
-        {
-          email,
-          password,
-          name: `${user.name} ${nonce}`,
-        },
-      )) as {userId: Id<'users'>};
-      return [user.key, {email, userId: result.userId}] as const;
-    }),
-  );
-  const usersByKey = Object.fromEntries(seededUsers) as Record<
-    DemoSeedKey,
-    {email: string; userId: Id<'users'>}
-  >;
-
-  const demo = await convexHelper.mutation(api.testing.demo.seedDemoData, {
-    cooperId: usersByKey.cooperId.userId,
-    kimId: usersByKey.kimId.userId,
-    nomiId: usersByKey.nomiId.userId,
-    barneyId: usersByKey.barneyId.userId,
-    charlieId: usersByKey.charlieId.userId,
-    tobiasId: usersByKey.tobiasId.userId,
-    cherylId: usersByKey.cherylId.userId,
-  });
-
-  return {
-    eventId: demo.events.rooftopListeningId as Id<'events'>,
-    tobiasEmail: usersByKey.tobiasId.email,
-    password,
-  };
-}
-
 async function seedStripeIncompleteOrganizer(
   convexHelper: ConvexHelper,
   label: string,
@@ -111,47 +53,6 @@ async function seedStripeIncompleteOrganizer(
 }
 
 test.describe('Payment Purchase Flow', () => {
-  test(
-    'seeded Rooftop Listening checkout exposes embedded payment',
-    {tag: '@smoke'},
-    async ({page, convexHelper}) => {
-      test.slow();
-
-      const {eventId, tobiasEmail, password} =
-        await seedDemoCheckoutFixture(convexHelper);
-
-      await signInUser(page, tobiasEmail, password);
-      await page.goto(`/events/${eventId}?buy=true`);
-
-      const checkout = await getHarnessWhenVisible(
-        page,
-        CheckoutSidebarHarness,
-        15000,
-        'attached',
-      );
-      await expect
-        .poll(() => checkout.getHeadingText(), {timeout: 10000})
-        .toBe('Checkout');
-      await expect
-        .poll(() => checkout.isPaymentSetupIncomplete(), {timeout: 10000})
-        .toBe(false);
-
-      const stripePayment = await getHarnessWhenVisible(
-        page,
-        AppStripePaymentHarness,
-        15000,
-        'attached',
-      );
-      await expect
-        .poll(() => stripePayment.isReady(), {timeout: 10000})
-        .toBe(true);
-      await stripePayment.clickPay();
-      await expect
-        .poll(() => stripePayment.isPaymentElementVisible(), {timeout: 15000})
-        .toBe(true);
-    },
-  );
-
   test('guest can complete a public ticket purchase @smoke', async ({
     page,
     convexHelper,
@@ -226,79 +127,6 @@ test.describe('Payment Purchase Flow', () => {
 
     await waitForPaymentSuccess(page, 'guest');
     await expect(page.getByTestId('checkout-view-tickets')).toHaveCount(0);
-  });
-
-  test('member can claim a free ticket while Stripe onboarding is incomplete', async ({
-    page,
-    convexHelper,
-  }) => {
-    const nonce = uniqueName('free-member').replace(/\s+/g, '-').toLowerCase();
-    const email = `free-member-${nonce}@example.com`;
-    const password = 'FreeMemberPassword123!';
-    const eventTitle = uniqueName('Free Incomplete Stripe Event');
-
-    await convexHelper.action(api.testing.users_node.seedUserAndGetTokens, {
-      email,
-      password,
-      name: `Free Member ${nonce}`,
-    });
-    const organizerId = await seedStripeIncompleteOrganizer(
-      convexHelper,
-      'Free Member Org',
-    );
-    const eventId = await convexHelper.mutation(api.testing.events.seedEvent, {
-      title: eventTitle,
-      date: new Date(2030, 0, 5).toISOString(),
-      price: 0,
-      totalTickets: 20,
-      status: 'published',
-      visibility: 'public',
-      organizerId,
-      maxTicketsPerUser: 2,
-    });
-
-    await signInUser(page, email, password);
-    await page.goto(`/events/${eventId}`);
-    const eventDetails = await getHarnessWhenVisible(page, EventDetailsHarness);
-    await expect
-      .poll(() => eventDetails.getEventTitle(), {timeout: 20000})
-      .toBe(eventTitle);
-    await eventDetails.clickGetTickets();
-
-    const checkout = await getHarnessWhenVisible(
-      page,
-      CheckoutSidebarHarness,
-      15000,
-      'attached',
-    );
-    await expect
-      .poll(() => checkout.isFreeTicketVisible(), {timeout: 10000})
-      .toBe(true);
-    await expect
-      .poll(() => checkout.isPaymentSetupIncomplete(), {timeout: 10000})
-      .toBe(false);
-    await expect
-      .poll(() => checkout.isFreeTicketEnabled(), {timeout: 10000})
-      .toBe(true);
-
-    await checkout.claimFreeTicket();
-    await expect
-      .poll(async () => (await checkout.getHostText()).toLowerCase(), {
-        timeout: 15000,
-      })
-      .toContain('see you there');
-    await expect
-      .poll(async () => (await checkout.getHostText()).toLowerCase(), {
-        timeout: 15000,
-      })
-      .toContain('your tickets are ready');
-
-    const tickets = await goToMyTickets(page);
-    await expect
-      .poll(() => tickets.getTicketCardByEventTitle(eventTitle), {
-        timeout: 30000,
-      })
-      .toBeTruthy();
   });
 
   test('guest can claim a free ticket while Stripe onboarding is incomplete', async ({

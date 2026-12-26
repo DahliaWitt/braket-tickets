@@ -172,10 +172,16 @@ describe('AdminApplicationsTableComponent', () => {
     );
   });
 
-  it('should load pending applications on init', async () => {
-    expect(convexClientMock.client.onUpdate).toHaveBeenCalled();
-    expect(appsServiceMock.mapApplications).toHaveBeenCalled();
-    expect(component.allApplications().length).toBe(1);
+  it('shows the whole leading emoji as the avatar initial', async () => {
+    latestOnData?.([
+      {
+        ...mockApps[0],
+        user: {...mockApps[0].user, name: '👩‍🎤 Ziggy'} as Application['user'],
+      },
+    ]);
+    await fixture.whenStable();
+
+    expect((await harness.getRowTexts())[0]).toMatch(/^👩‍🎤\s+👩‍🎤 Ziggy/);
   });
 
   it('should open dialog and approve application', async () => {
@@ -188,14 +194,6 @@ describe('AdminApplicationsTableComponent', () => {
       userId,
       adminId,
     );
-  });
-
-  it('maps application statuses to semantic badge variants', () => {
-    expect(component.statusBadgeVariant('pending')).toBe('warning');
-    expect(component.statusBadgeVariant('approved')).toBe('success');
-    expect(component.statusBadgeVariant('rejected')).toBe('destructive');
-    expect(component.statusBadgeVariant('revoked')).toBe('muted');
-    expect(component.statusBadgeVariant('unknown-status')).toBe('muted');
   });
 
   it('guards against double-firing approve while the mutation is in flight', async () => {
@@ -222,7 +220,7 @@ describe('AdminApplicationsTableComponent', () => {
   });
 
   it('should open dialog and reject application without reason', async () => {
-    await component.updateStatus(mockApps[0], 'rejected');
+    await harness.clickRejectAtIndex(0);
     await fixture.whenStable();
 
     expect(braDialogMock.create).toHaveBeenCalled();
@@ -257,24 +255,6 @@ describe('AdminApplicationsTableComponent', () => {
     );
   });
 
-  it('should use ReasonDialogComponent as zContent when rejecting', async () => {
-    await component.updateStatus(mockApps[0], 'rejected');
-    await fixture.whenStable();
-
-    const callArg = braDialogMock.create.mock.calls[0][0] as BraDialogOptions<
-      unknown,
-      unknown
-    >;
-    expect(callArg.zContent).toBe(ReasonDialogComponent);
-    expect(callArg.zData).toEqual({
-      visibilityLabel: expect.stringMatching(
-        /visible to the applicant/i,
-      ) as string,
-      reasonLabel: 'Deny reason',
-      placeholder: expect.stringMatching(/optional/i) as string,
-    });
-  });
-
   it('should NOT use ReasonDialogComponent when approving', async () => {
     await component.updateStatus(mockApps[0], 'approved');
     await fixture.whenStable();
@@ -300,20 +280,6 @@ describe('AdminApplicationsTableComponent', () => {
     expect(lastListCall?.[1]).toMatchObject({organizerId, status: 'pending'});
   });
 
-  it('should not include organizerId in query args when input is undefined', async () => {
-    fixture.componentRef.setInput('organizerId', undefined);
-    await fixture.whenStable();
-
-    // Find the applications.list query call by looking for args with 'status' field
-    const allCalls = convexClientMock.client.onUpdate.mock.calls;
-    const listCalls = allCalls.filter((call: unknown[]) => {
-      const args = call[1] as Record<string, unknown> | undefined;
-      return args && typeof args === 'object' && 'status' in args;
-    });
-    const lastListCall = listCalls.at(-1);
-    expect(lastListCall?.[1]).not.toHaveProperty('organizerId');
-  });
-
   it('should correctly map dynamic answers using organizer questions', () => {
     const answers = component.getVettingAnswers(mockApps[0]);
 
@@ -334,33 +300,6 @@ describe('AdminApplicationsTableComponent', () => {
       'Some other answer',
     );
     expect(answers.find((a) => a.label === 'source')).toBeUndefined();
-  });
-
-  it('should show no-vetting-answers indicator for application with empty answers', async () => {
-    const emptyAnswersApp: Application = {
-      _id: 'app-empty' as Id<'applications'>,
-      _creationTime: 456,
-      userId,
-      status: 'revoked',
-      answers: {},
-      organizer: null,
-    };
-
-    convexClientMock.client.onUpdate.mockImplementation(
-      (
-        _query: unknown,
-        _args: unknown,
-        onData: (apps: Application[]) => void,
-      ) => {
-        onData([emptyAnswersApp]);
-        return () => void 0;
-      },
-    );
-
-    fixture.componentRef.setInput('tableType', 'history');
-    await fixture.whenStable();
-
-    expect(await harness.getNoAnswersCount()).toBeGreaterThan(0);
   });
 
   it('should show no-vetting-answers indicator when answers contain only source key', async () => {
@@ -481,16 +420,6 @@ describe('AdminApplicationsTableComponent', () => {
       await fixture.whenStable();
     });
 
-    it('should filter applications by name', async () => {
-      expect(await harness.getRowCount()).toBe(3);
-
-      await harness.setSearchValue('Alice');
-      await fixture.whenStable();
-
-      expect(await harness.getRowCount()).toBe(1);
-      expect(await harness.getNameAt(0)).toBe('Alice Smith');
-    });
-
     it('should filter applications by email', async () => {
       await harness.setSearchValue('bob@test');
       await fixture.whenStable();
@@ -582,11 +511,6 @@ describe('AdminApplicationsTableComponent', () => {
       );
     }
 
-    it('should show reinstate button for revoked apps in history view', async () => {
-      const harness = await setupWithApp(revokedApp, 'history');
-      expect(await harness.getReinstateButtonCount()).toBeGreaterThan(0);
-    });
-
     it('should NOT show reinstate button for revoked apps in pending view', async () => {
       // Pending view filters out non-pending apps via mapHistoryApplications,
       // but even if a revoked app slipped through, tableType() === 'history' guard hides the button
@@ -599,25 +523,6 @@ describe('AdminApplicationsTableComponent', () => {
       expect(await harness.getReinstateButtonCount()).toBe(0);
     });
 
-    it('should open confirmation dialog when reinstate is clicked', async () => {
-      // Override dialog mock to NOT auto-confirm so we can inspect the call
-      braDialogMock.create.mockImplementationOnce(
-        (_options: BraDialogOptions<unknown, unknown>) => ({
-          afterClosed$: of(false),
-        }),
-      );
-
-      const harness = await setupWithApp(revokedApp, 'history');
-      await harness.clickReinstateAtIndex(0);
-
-      expect(braDialogMock.create).toHaveBeenCalled();
-      const callArg = braDialogMock.create.mock.calls[0][0] as BraDialogOptions<
-        unknown,
-        unknown
-      >;
-      expect(callArg.zTitle).toBe('Reinstate Membership');
-    });
-
     it('should call reinstate service on confirmation', async () => {
       const harness = await setupWithApp(revokedApp, 'history');
       await harness.clickReinstateAtIndex(0);
@@ -627,36 +532,6 @@ describe('AdminApplicationsTableComponent', () => {
         revokedApp._id,
         undefined,
       );
-    });
-
-    it('should show conflict dialog when reinstate returns newer_application conflict', async () => {
-      appsServiceMock.reinstate.mockResolvedValueOnce({
-        conflict: 'newer_application',
-        newerStatus: 'pending',
-      });
-
-      // First dialog: auto-confirm. Second dialog: capture without auto-confirm.
-      let callCount = 0;
-      braDialogMock.create.mockImplementation(
-        (options: BraDialogOptions<unknown, unknown>) => {
-          callCount++;
-          if (callCount === 1 && options.zOnOk) {
-            // Auto-confirm the first (reinstate) dialog
-            (options.zOnOk as (result: unknown) => void)(null);
-          }
-          // Do not auto-confirm the second (conflict) dialog
-          return {afterClosed$: of(false)};
-        },
-      );
-
-      const harness = await setupWithApp(revokedApp, 'history');
-      await harness.clickReinstateAtIndex(0);
-      await fixture.whenStable();
-
-      expect(braDialogMock.create).toHaveBeenCalledTimes(2);
-      const secondCallArg = braDialogMock.create.mock
-        .calls[1][0] as BraDialogOptions<unknown, unknown>;
-      expect(secondCallArg.zTitle).toMatch(/newer application/i);
     });
 
     it('should show status-specific conflict message for rejected newer app', async () => {

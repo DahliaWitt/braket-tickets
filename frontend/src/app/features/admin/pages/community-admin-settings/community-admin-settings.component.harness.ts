@@ -35,14 +35,7 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
     '[data-testid="public-directory-toggle"]',
   );
   private _saveProfile = this.locatorFor('[data-testid="save-profile"]');
-  private _logoLabel = this.locatorForOptional('label[for="logoUpload"]');
   private _logoUpload = this.locatorForOptional('[data-testid="logo-upload"]');
-  private _profileStatusDraft = this.locatorForOptional(
-    '[data-testid="profile-status-draft"]',
-  );
-  private _profileStatusPublishedEl = this.locatorForOptional(
-    '[data-testid="profile-status-published"]',
-  );
 
   // Section locators
   private _sectionProfile = this.locatorForOptional(
@@ -333,6 +326,24 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   private _saveVetting = this.locatorForOptional(
     '[data-testid="save-vetting"]',
   );
+
+  async getQuestionProblems(): Promise<string[]> {
+    const problems = await this.locatorForAll(
+      '[data-testid="question-problem"]',
+    )();
+    return Promise.all(problems.map((problem) => problem.text()));
+  }
+
+  /** The error text a vetting field points to, or null when it is valid. */
+  async getQuestionFieldError(
+    field: 'question' | 'options',
+    index: number,
+  ): Promise<string | null> {
+    const input = await this.locatorFor(`#settings-${field}-${index}`)();
+    if ((await input.getAttribute('aria-invalid')) !== 'true') return null;
+    const errorId = await input.getAttribute('aria-describedby');
+    return (await this.locatorFor(`#${errorId}`)()).text();
+  }
 
   async clickAddQuestion(): Promise<void> {
     const btn = await this._addQuestion();
@@ -650,41 +661,11 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async hasTeamSection(): Promise<boolean> {
     return (await this._sectionTeam()) !== null;
   }
-  async hasProfileDescription(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional(
-        '[data-testid="profile-description"]',
-      )()) !== null
-    );
-  }
-  async hasProfileWebsite(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional('[data-testid="profile-website"]')()) !==
-      null
-    );
-  }
-  async hasProfileSlug(): Promise<boolean> {
-    return (
-      (await this.locatorForOptional('[data-testid="profile-slug"]')()) !== null
-    );
-  }
-  async hasPublicDirectoryToggle(): Promise<boolean> {
-    return (await this._publicDirectoryToggle()) !== null;
-  }
-  async hasProfileStatusDraft(): Promise<boolean> {
-    return (await this._profileStatusDraft()) !== null;
-  }
-  async hasProfileStatusPublished(): Promise<boolean> {
-    return (await this._profileStatusPublishedEl()) !== null;
-  }
   async hasVettingEmptyState(): Promise<boolean> {
     return (await this._vettingEmpty()) !== null;
   }
   async hasAdminList(): Promise<boolean> {
     return (await this._adminList()) !== null;
-  }
-  async hasScannerList(): Promise<boolean> {
-    return (await this._scannerList()) !== null;
   }
   async hasScannerEmptyState(): Promise<boolean> {
     return (await this._scannerEmpty()) !== null;
@@ -696,14 +677,6 @@ export class CommunityAdminSettingsHarness extends ComponentHarness {
   async getScannerListText(): Promise<string | null> {
     const el = await this._scannerList();
     return el ? (await el.text()).trim() : null;
-  }
-  async getLogoLabelFor(): Promise<string | null> {
-    const el = await this._logoLabel();
-    return el ? el.getAttribute('for') : null;
-  }
-  async getLogoUploadId(): Promise<string | null> {
-    const el = await this._logoUpload();
-    return el ? el.getAttribute('id') : null;
   }
 
   async getLogoUploadAccept(): Promise<string | null> {

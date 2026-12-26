@@ -108,7 +108,7 @@
                 <div
                   class="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-muted font-display text-sm font-bold text-foreground/80"
                 >
-                  {{ member.user['name']?.charAt(0)?.toUpperCase() || '?' }}
+                  {{ nameInitial(member.user['name']) }}
                 </div>
                 <div>
                   <div
@@ -307,7 +307,7 @@
               <div
                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-muted font-display text-sm font-bold text-foreground/80"
               >
-                {{ member.user['name']?.charAt(0)?.toUpperCase() || '?' }}
+                {{ nameInitial(member.user['name']) }}
               </div>
               <div class="min-w-0">
                 <div
@@ -457,7 +457,7 @@
 </div>
 
 <!-- Pagination / Load More -->
-@if (!isDone() && !isLoading()) {
+@if (canLoadMore() || isLoadingMore()) {
   <div
     class="animate-in fade-in slide-in-from-bottom-4 mt-8 flex justify-center pb-8 duration-700"
   >

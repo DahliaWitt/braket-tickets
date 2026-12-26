@@ -136,7 +136,7 @@ async function selectCommunityInSharedVetting(
  * The system under test is always the UI.
  */
 test.describe('Admin Trust Link Management', () => {
-  test('can create a trust link via the dialog', async ({
+  test('can create a trust link via the dialog and remove it', async ({
     adminPage,
     convexHelper,
   }) => {
@@ -230,109 +230,17 @@ test.describe('Admin Trust Link Management', () => {
         {timeout: 15000},
       )
       .toBe(true);
-  });
 
-  test('remove requires confirmation dialog', async ({
-    adminPage,
-    convexHelper,
-  }) => {
-    const suffix = Date.now();
-
-    // Get the admin user
-    const adminUser = await convexHelper.query(api.testing.users.getByEmail, {
-      email: 'global-admin@example.com',
-    });
-    if (!adminUser) throw new Error('Admin user not found');
-
-    // Seed communities and an active trust link
-    const orgA = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: `REMOVE_SRC_${suffix}`,
-      },
-    );
-    const orgB = await convexHelper.mutation(
-      api.testing.communities.seedOrganizer,
-      {
-        name: `REMOVE_TGT_${suffix}`,
-      },
-    );
-
-    // Assign admin to the source community so it appears in the selector
-    await convexHelper.mutation(api.testing.communities.seedCommunityAdmin, {
-      userId: adminUser._id,
-      organizerId: orgA,
-      grantedBy: adminUser._id,
-    });
-
-    await convexHelper.mutation(api.testing.trust_links.seedTrustLink, {
-      trustingOrganizerId: orgA,
-      trustedOrganizerId: orgB,
-      createdBy: adminUser._id,
-    });
-
-    // Select source community (wait for dropdown to populate)
-    await selectCommunityInSharedVetting(
-      adminPage,
-      orgA,
-      new RegExp(`REMOVE_SRC_${suffix}`),
-    );
-
-    // Wait for link to appear after community selection, then get harness
-    await expect(
-      adminPage
-        .locator('[data-testid="outgoing-row"], [data-testid="outgoing-card"]')
-        .first(),
-    ).toBeVisible({timeout: 15000});
-    const env = createEnvironment(adminPage);
-    const harness = await env.getHarness(SharedVettingTableHarness);
-    const toastHarness = await env.getHarness(BraToastHarness);
-
-    // Click Remove via harness — should open confirmation dialog
-    await harness.clickRemove(`REMOVE_TGT_${suffix}`);
-
-    // Confirmation dialog should appear
-    const dialog = adminPage.locator('[role="dialog"]');
-    await expect(dialog).toBeVisible({timeout: 5000});
-    await expect(dialog.locator('[data-testid="z-title"]')).toContainText(
-      'Remove Trust Link',
-    );
-
-    // Cancel first — link should remain present
-    const cancelDialogHarness = await env.getHarness(BraDialogHarness);
-    await cancelDialogHarness.clickCancel();
-    await expect(dialog).not.toBeVisible({timeout: 3000});
+    // Remove the link again, confirming in the dialog
+    await harness.clickRemove(`CREATE_TGT_${suffix}`);
+    await expect.poll(() => env.hasHarness(BraDialogHarness)).toBe(true);
+    const removeDialogHarness = await env.getHarness(BraDialogHarness);
+    await removeDialogHarness.clickOk();
     await expect
       .poll(
         async () => {
           const links = await harness.getOutgoingLinks();
-          return links.some((l) => l.name === `REMOVE_TGT_${suffix}`);
-        },
-        {timeout: 10000},
-      )
-      .toBe(true);
-
-    // Remove again, this time confirm
-    await harness.clickRemove(`REMOVE_TGT_${suffix}`);
-    const confirmDialog = adminPage.locator('[role="dialog"]:visible');
-    await expect(confirmDialog.getByTestId('z-ok-button')).toBeVisible({
-      timeout: 5000,
-    });
-    await confirmDialog.getByTestId('z-ok-button').click();
-
-    // Toast confirms removal
-    await expect
-      .poll(() => toastHarness.hasToastWithText(/removed/i), {timeout: 10000})
-      .toBe(true);
-
-    // Row should be removed from the table.
-    await adminPage.keyboard.press('Escape');
-    await toastHarness.waitForToastHidden();
-    await expect
-      .poll(
-        async () => {
-          const links = await harness.getOutgoingLinks();
-          return links.some((l) => l.name === `REMOVE_TGT_${suffix}`);
+          return links.some((l) => l.name === `CREATE_TGT_${suffix}`);
         },
         {timeout: 20000},
       )

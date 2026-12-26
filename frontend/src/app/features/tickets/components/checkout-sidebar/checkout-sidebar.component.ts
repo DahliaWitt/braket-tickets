@@ -15,7 +15,7 @@ import {
   type ElementRef,
   viewChild,
 } from '@angular/core';
-import {CurrencyPipe, NgTemplateOutlet} from '@angular/common';
+import {CurrencyPipe, DatePipe, NgTemplateOutlet} from '@angular/common';
 import {Router, RouterLink} from '@angular/router';
 import {A11yModule} from '@angular/cdk/a11y';
 import {form, FormField, required, email} from '@angular/forms/signals';
@@ -41,12 +41,15 @@ import {BraInputAffixComponent} from '@ui/components/primitives/input-affix/inpu
 import {formatUsdCents} from '@shared/pricing/pricing-summary';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
 import {type EventDetail} from '@/core/models/event.types';
+import {type CheckoutPaymentStatus} from '../../pages/event-details/checkout-store';
+import {type LatestPaidOrder} from '../../services/payment.service';
 
 @Component({
   selector: 'app-checkout-sidebar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     CurrencyPipe,
+    DatePipe,
     NgTemplateOutlet,
     RouterLink,
     A11yModule,
@@ -91,10 +94,9 @@ export class CheckoutSidebarComponent {
   readonly event = input.required<EventDetail>();
   readonly isOpen = model.required<boolean>();
   readonly initialized = input.required<boolean>();
-  readonly paymentStatus = input.required<
-    'idle' | 'processing' | 'success' | 'error'
-  >();
+  readonly paymentStatus = input.required<CheckoutPaymentStatus>();
   readonly paymentErrorMessage = input.required<string | null>();
+  readonly latestPaidOrder = input<LatestPaidOrder | null>(null);
   readonly ticketQuantity = input.required<number>();
   /** Tier being bought; `null` only when no tier can be chosen. */
   readonly selectedTier = input.required<EventTicketTier | null>();
@@ -120,6 +122,7 @@ export class CheckoutSidebarComponent {
   readonly unitAmount = input.required<number>();
   readonly totalAmount = input.required<number>();
   readonly maxTickets = input.required<number>();
+  readonly guestQuantityReduced = input(false);
   readonly isAtMaxTickets = input.required<boolean>();
   /** The selected tier when its own limit, not the per-person maximum, caps the quantity. */
   readonly maxTicketsLimitingTier = input<EventTicketTier | null>(null);
@@ -155,6 +158,7 @@ export class CheckoutSidebarComponent {
   paymentError = output<string>();
   freeTicketClaimed = output();
   retryPayment = output();
+  checkPaymentStatus = output();
 
   constructor() {
     effect((onCleanup) => {
@@ -231,6 +235,9 @@ export class CheckoutSidebarComponent {
   }
 
   readonly maxTicketsNotice = computed(() => {
+    if (this.guestQuantityReduced()) {
+      return "We couldn't accept that quantity. Review the smaller order and total before continuing.";
+    }
     const remaining = this.maxTickets();
     const limitingTier = this.maxTicketsLimitingTier();
     if (remaining <= 0) {
@@ -242,6 +249,9 @@ export class CheckoutSidebarComponent {
     if (limitingTier) {
       return `Only ${remaining} left in the ${limitingTier.name} tier.`;
     }
+    if (this.isGuest()) {
+      return "We'll check the event's ticket limit when you continue.";
+    }
     return remaining === 1
       ? `You can buy 1 more ticket for this event.`
       : `You can buy up to ${remaining} more tickets for this event.`;
@@ -250,6 +260,7 @@ export class CheckoutSidebarComponent {
   /** Past the per-person maximum, friends can buy; a non-public event needs them vetted. */
   protected readonly showVettingReferral = computed(
     () =>
+      !this.guestQuantityReduced() &&
       this.maxTickets() > 0 &&
       this.maxTicketsLimitingTier() === null &&
       this.event().visibility !== EVENT_VISIBILITY.PUBLIC,

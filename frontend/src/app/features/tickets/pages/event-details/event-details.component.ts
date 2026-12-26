@@ -1,6 +1,5 @@
 import {
   Component,
-  DestroyRef,
   inject,
   signal,
   computed,
@@ -8,23 +7,29 @@ import {
   afterNextRender,
   input,
   untracked,
-  resource,
   ChangeDetectionStrategy,
-  type AfterRenderRef,
 } from '@angular/core';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {NgOptimizedImage} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {AuthService} from '@/core/services/auth.service';
-import {injectQueries, skipToken} from 'convex-angular';
+import {
+  injectMutation,
+  injectQueries,
+  injectQuery,
+  skipToken,
+} from 'convex-angular';
 import {injectScopedQuery} from '@/core/utils/scoped-query';
-import {PaymentService} from '@/features/tickets/services/payment.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {type Application} from '@/features/vetting/models/application.model';
-import {CommunitiesService} from '@/core/services/communities.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
+import {
+  type LatestPaidOrder,
+  PaymentService,
+} from '@/features/tickets/services/payment.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
-import {extractPaymentErrorMessage} from '@/features/tickets/services/payment-error-messages';
+import {
+  extractPaymentErrorMessage,
+  isTicketLimitError,
+} from '@/features/tickets/services/payment-error-messages';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -36,7 +41,6 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {CheckoutSidebarComponent} from '../../components/checkout-sidebar/checkout-sidebar.component';
 import {toast} from 'ngx-sonner';
 import {logger} from '@/utils/logger';
-import {safeResourceValue} from '@/utils/resource';
 import {createSubmitGuard} from '@/utils/submit-guard';
 import {sanitizeInternalReturnUrl} from '@/core/services/auth-navigation';
 import {api} from '@convex/_generated/api';
@@ -51,7 +55,7 @@ import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {ContactCommunityDialogComponent} from './contact-community-dialog.component';
 import {EventDetailsSidebarFocusService} from './event-details-sidebar-focus.service';
 import {EventTicketStatusComponent} from './event-ticket-status.component';
-import {awaitCheckoutSettlement} from './checkout-settlement';
+import {CheckoutSettlementController} from './checkout-settlement';
 import {CheckoutStore} from './checkout-store';
 import {getContactDialogDescription} from './event-details-copy';
 import {EventDatePipe} from '@/utils/event-date.pipe';
@@ -76,23 +80,24 @@ type EventOrganizer = NonNullable<EventDetail['organizer']>;
     CheckoutSidebarComponent,
     EventTicketStatusComponent,
   ],
-  providers: [EventDetailsSidebarFocusService, CheckoutStore],
+  providers: [
+    EventDetailsSidebarFocusService,
+    CheckoutStore,
+    CheckoutSettlementController,
+  ],
   templateUrl: './event-details.component.html',
 })
 export class EventDetailsComponent {
-  private readonly destroyRef = inject(DestroyRef);
   route = inject(ActivatedRoute);
   router = inject(Router);
   auth = inject(AuthService);
   paymentService = inject(PaymentService);
-  appsService = inject(ApplicationsService);
-  communitiesService = inject(CommunitiesService);
   stripeConfig = inject<StripeConfig>(STRIPE_CONFIG);
   dialogService = inject(BraDialogService);
-  resaleService = inject(ResaleService);
   private readonly darkMode = inject(BraDarkMode);
   private readonly sidebarFocus = inject(EventDetailsSidebarFocusService);
   readonly checkoutStore = inject(CheckoutStore);
+  private readonly settlement = inject(CheckoutSettlementController);
   protected readonly EVENT_VISIBILITY = EVENT_VISIBILITY;
   readonly id = input.required<string>();
   readonly buy = input<string>();
@@ -115,6 +120,8 @@ export class EventDetailsComponent {
         null),
   );
 
+  private readonly convexAuthSettled = injectConvexAuthSettled();
+
   private readonly queries = injectQueries(() => {
     const guestSessionToken = this.availabilityGuestToken();
     return {
@@ -133,76 +140,24 @@ export class EventDetailsComponent {
     };
   });
 
-  private readonly organizerResource = resource({
-    params: () => {
+  private readonly organizerQuery = injectQuery(
+    api.communities.public.get,
+    () => {
       if (this.event()?.organizer !== undefined) {
-        return undefined;
+        return skipToken;
       }
 
       const user = this.auth.user();
       const organizerId = this.event()?.organizerId;
-      return user && organizerId ? {organizerId} : undefined;
-    },
-    loader: async ({params}): Promise<EventOrganizer | null> => {
-      if (!params?.organizerId) return null;
-      try {
-        const community = await this.communitiesService.get(params.organizerId);
-        if (!community) return null;
-        return {
-          _id: community._id,
-          name: community.name,
-          slug: community.slug,
-          logoUrl: community.logoUrl,
-          email: community.email,
-          contactInfo: community.contactInfo,
-          codeOfConduct: community.codeOfConduct,
-        };
-      } catch (e) {
-        logger.error('Error loading organizer', e);
-        return null;
-      }
-    },
-  });
-
-  private readonly appStatusRequestParams = computed(
-    () => {
-      const evt = this.event();
-      const user = this.auth.user();
-      const organizerId = evt?.organizerId;
-
-      if (!evt || !user?._id || !organizerId) {
-        return null;
-      }
-
-      return {userId: user._id, organizerId};
+      return user && organizerId && this.convexAuthSettled()
+        ? {id: organizerId}
+        : skipToken;
     },
     {
-      equal: (prev, curr) =>
-        prev?.userId === curr?.userId &&
-        prev?.organizerId === curr?.organizerId,
+      onError: (e) => logger.error('Error loading organizer', e),
     },
   );
 
-  readonly appStatusResource = resource<
-    Application | null,
-    {userId: string; organizerId: Id<'organizers'>} | null
-  >({
-    params: () => this.appStatusRequestParams(),
-    loader: async ({params}): Promise<Application | null> => {
-      if (!params) {
-        return null;
-      }
-
-      try {
-        return await this.appsService.getMyApplicationForOrganizer(
-          params.organizerId,
-        );
-      } catch (error: unknown) {
-        logger.error('Error loading application status', error);
-        throw error;
-      }
-    },
-  });
   private readonly trustScope = computed(() => this.auth.user()?._id ?? null);
   private readonly trustQuery = injectScopedQuery(
     api.communities.trust_links.checkUserTrust,
@@ -235,26 +190,31 @@ export class EventDetailsComponent {
     () => this.queries.results().event ?? null,
   );
   readonly hasLoadError = computed(
-    () =>
-      !!this.queries.errors().event ||
-      !!this.queries.errors().availability ||
-      !!this.organizerResource.error() ||
-      !!this.appStatusResource.error(),
+    () => !!this.queries.errors().event || !!this.queries.errors().availability,
   );
   readonly eventNotFound = computed(
     () => !this.loading() && !this.hasLoadError() && !this.event(),
   );
-  readonly organizer = computed(() => {
+  readonly organizer = computed<EventOrganizer | null>(() => {
     const eventOrganizer = this.event()?.organizer;
     if (eventOrganizer !== undefined) {
       return eventOrganizer ?? null;
     }
 
-    return safeResourceValue(this.organizerResource) ?? null;
+    // injectQuery keeps the previous result while new args load, so ignore an
+    // organizer that belongs to the event shown before this one.
+    const community = this.organizerQuery.data();
+    if (!community || community._id !== this.event()?.organizerId) return null;
+    return {
+      _id: community._id,
+      name: community.name,
+      slug: community.slug,
+      logoUrl: community.logoUrl,
+      email: community.email,
+      contactInfo: community.contactInfo,
+      codeOfConduct: community.codeOfConduct,
+    };
   });
-  readonly applicationStatus = computed(
-    () => safeResourceValue(this.appStatusResource)?.status ?? null,
-  );
   readonly loading = computed(() => {
     // Availability resubscribes when the guest session changes. Keep showing
     // the last result meanwhile instead of the page skeleton; a new event
@@ -269,8 +229,7 @@ export class EventDetailsComponent {
     }
 
     return (
-      this.event()?.organizer === undefined &&
-      this.organizerResource.isLoading()
+      this.event()?.organizer === undefined && this.organizerQuery.isLoading()
     );
   });
 
@@ -312,8 +271,16 @@ export class EventDetailsComponent {
   readonly tierRemaining = computed(
     () => this.availability()?.tierRemaining ?? this.noTierRemaining,
   );
+  // injectQueries retains the last result while a new guest token loads.
+  // Keep the event visible without showing the previous session's purchases.
+  private readonly buyerAvailability = computed(() => {
+    if (!this.auth.user() && !this.guestSessionToken()) return null;
+    return this.queries.statuses().availability === 'success'
+      ? this.availability()
+      : null;
+  });
   readonly userTicketCount = computed(
-    () => this.availability()?.userTicketCount ?? 0,
+    () => this.buyerAvailability()?.userTicketCount ?? 0,
   );
   /** Listed resale tickets, counting one the buyer's own order has pending. */
   readonly resaleAvailable = computed(
@@ -334,16 +301,65 @@ export class EventDetailsComponent {
   readonly resaleEnabled = computed(
     () => this.availability()?.resaleEnabled ?? false,
   );
-  private readonly _optimisticSubscriptionOverride = signal<boolean | null>(
-    null,
+  private readonly liveLatestPaidOrder = computed<LatestPaidOrder | null>(
+    () => this.buyerAvailability()?.latestPaidOrder ?? null,
   );
-  readonly isSubscribedToResale = computed(() => {
-    const override = this._optimisticSubscriptionOverride();
-    if (override !== null) return override;
-    return this.availability()?.isSubscribedToResaleNotifications ?? false;
-  });
-  readonly isSubscribing = signal(false);
-  readonly isUnsubscribing = signal(false);
+  readonly latestPaidOrder = this.checkoutStore.latestPaidOrder;
+  private readonly subscribeResaleMutation = injectMutation(
+    api.resale.listings.subscribeToResaleNotifications,
+    {
+      optimisticUpdate: (localStore, args) => {
+        // The server rejects guests, so don't tell them they subscribed.
+        if (!this.auth.isAuthenticated()) return;
+        for (const queryResult of localStore.getAllQueries(
+          api.events.public.getAvailability,
+        )) {
+          if (
+            queryResult.args.eventId === args.eventId &&
+            queryResult.value != null
+          ) {
+            localStore.setQuery(
+              api.events.public.getAvailability,
+              queryResult.args,
+              {
+                ...queryResult.value,
+                isSubscribedToResaleNotifications: true,
+              },
+            );
+          }
+        }
+      },
+    },
+  );
+  private readonly unsubscribeResaleMutation = injectMutation(
+    api.resale.listings.unsubscribeFromResaleNotifications,
+    {
+      optimisticUpdate: (localStore, args) => {
+        for (const queryResult of localStore.getAllQueries(
+          api.events.public.getAvailability,
+        )) {
+          if (
+            queryResult.args.eventId === args.eventId &&
+            queryResult.value != null
+          ) {
+            localStore.setQuery(
+              api.events.public.getAvailability,
+              queryResult.args,
+              {
+                ...queryResult.value,
+                isSubscribedToResaleNotifications: false,
+              },
+            );
+          }
+        }
+      },
+    },
+  );
+  readonly isSubscribedToResale = computed(
+    () => this.availability()?.isSubscribedToResaleNotifications ?? false,
+  );
+  readonly isSubscribing = this.subscribeResaleMutation.isLoading;
+  readonly isUnsubscribing = this.unsubscribeResaleMutation.isLoading;
 
   readonly canSeeResale = computed(() => {
     const evt = this.event();
@@ -389,7 +405,18 @@ export class EventDetailsComponent {
   readonly soldOutTierIdSet = this.checkoutStore.soldOutTierIds;
   readonly salesStoppedTierIdSet = this.checkoutStore.salesStoppedTierIds;
   readonly customAmount = this.checkoutStore.customAmount;
-  readonly amountError = this.checkoutStore.amountError;
+  readonly amountError = computed(() => {
+    if (
+      this.guestSessionToken() &&
+      !this.buyerAvailability() &&
+      !this.checkoutLocked()
+    ) {
+      return this.queries.statuses().availability === 'pending'
+        ? 'Checking ticket availability…'
+        : 'Could not check ticket availability. Refresh to try again.';
+    }
+    return this.checkoutStore.amountError();
+  });
   readonly amountUnparseable = this.checkoutStore.amountUnparseable;
   private paymentGuard = createSubmitGuard();
   readonly activeOrderId = this.checkoutStore.activeOrderId;
@@ -440,16 +467,17 @@ export class EventDetailsComponent {
       tierRemaining: this.tierRemaining,
       resaleTierIds: this.resaleTierIds,
       lockedTierIds: this.lockedTierIds,
+      latestPaidOrder: this.liveLatestPaidOrder,
+    });
+    this.settlement.bind({
+      eventId: this.eventId,
+      initializedEventId: this.initializedEventId,
     });
 
-    const initializationRenderRef: AfterRenderRef = afterNextRender({
+    afterNextRender({
       read: () => {
         this.initialized.set(true);
       },
-    });
-
-    this.destroyRef.onDestroy(() => {
-      initializationRenderRef.destroy();
     });
 
     effect(() => {
@@ -466,7 +494,6 @@ export class EventDetailsComponent {
         const previousEventId = this.initializedEventId();
         if (previousEventId !== null && previousEventId !== evt._id) {
           this.isPaymentSidebarOpen.set(false);
-          this._optimisticSubscriptionOverride.set(null);
           this.resetPaymentForm();
         }
         this.initializedEventId.set(evt._id);
@@ -515,6 +542,7 @@ export class EventDetailsComponent {
       if (!isSidebarOpen) return;
 
       untracked(() => {
+        this.settlement.cancel();
         this.isPaymentSidebarOpen.set(false);
         this.checkoutStore.resetSidebarState();
         this.sidebarFocus.restoreTrigger();
@@ -629,6 +657,7 @@ export class EventDetailsComponent {
   }
 
   closePaymentSidebar() {
+    this.settlement.cancel();
     this.isPaymentSidebarOpen.set(false);
     this.checkoutStore.closeCheckout();
     this.sidebarFocus.restoreTrigger();
@@ -640,6 +669,7 @@ export class EventDetailsComponent {
   }
 
   resetPaymentForm() {
+    this.settlement.cancel();
     this.checkoutStore.resetPaymentForm();
   }
 
@@ -687,7 +717,9 @@ export class EventDetailsComponent {
       if (!committed) throw new Error('Choose a ticket tier');
       const tier = committed.tier.id;
       const amount = committed.unitAmount * committed.quantity;
-
+      const acknowledgedPaidOrderId =
+        this.checkoutStore.latestPaidOrder()?.orderId ?? undefined;
+      let result;
       if (!this.auth.user()) {
         // The server sells resale only to signed-in buyers (and only shows
         // them resale stock), so a guest checkout is always primary.
@@ -697,7 +729,7 @@ export class EventDetailsComponent {
         const sessionToken = creation.guestSessionToken;
         if (!sessionToken) throw new Error('Guest session not initialized');
 
-        const result = await this.paymentService.startGuestCheckoutSession(
+        result = await this.paymentService.startGuestCheckoutSession(
           evt._id,
           committed.quantity,
           tier,
@@ -705,99 +737,80 @@ export class EventDetailsComponent {
           sessionToken,
           checkoutTheme,
           this.guestTermsAccepted(),
+          acknowledgedPaidOrderId,
         );
-        if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
-          return null;
-        }
-        return {
-          clientSecret: result.clientSecret,
-          connectedAccountId: result.connectedAccountId,
-          orderId: result.orderId,
-        };
+      } else {
+        result = committed.isResale
+          ? await this.paymentService.startResaleCheckoutSession(
+              evt._id,
+              tier,
+              amount,
+              checkoutTheme,
+              acknowledgedPaidOrderId,
+            )
+          : await this.paymentService.startPrimaryCheckoutSession(
+              evt._id,
+              committed.quantity,
+              tier,
+              amount,
+              checkoutTheme,
+              acknowledgedPaidOrderId,
+            );
       }
-
-      const result = committed.isResale
-        ? await this.paymentService.startResaleCheckoutSession(
-            evt._id,
-            tier,
-            amount,
-            checkoutTheme,
-          )
-        : await this.paymentService.startPrimaryCheckoutSession(
-            evt._id,
-            committed.quantity,
-            tier,
-            amount,
-            checkoutTheme,
-          );
-
-      if (!this.checkoutStore.setActiveCheckoutSession(creation, result)) {
+      if (result.kind !== 'checkout') {
+        if (result.kind === 'already_paid') {
+          this.checkoutStore.recordExistingPaidOrder(creation, result.order);
+        } else if (
+          this.checkoutStore.adoptConfirmingSession(creation, result)
+        ) {
+          if (result.kind === 'pending_confirmation') {
+            void this.settlement.start(
+              result.orderId,
+              result.stripeCheckoutSessionId,
+            );
+          } else {
+            this.paymentErrorMessage.set(
+              "We couldn't confirm your earlier payment. Check your tickets or contact support before paying again.",
+            );
+            this.paymentStatus.set('unconfirmed');
+          }
+        }
         return null;
       }
+      const {session} = result;
+      if (!this.checkoutStore.setActiveCheckoutSession(creation, session))
+        return null;
       return {
-        clientSecret: result.clientSecret,
-        connectedAccountId: result.connectedAccountId,
-        orderId: result.orderId,
+        clientSecret: session.clientSecret,
+        connectedAccountId: session.connectedAccountId,
+        orderId: session.orderId,
       };
+    } catch (error: unknown) {
+      if (!creation.guestSessionToken || !isTicketLimitError(error))
+        throw error;
+      this.checkoutStore.recoverGuestQuantity(creation);
+      return null;
     } finally {
       this.checkoutStore.endSessionCreation(creation);
     }
   };
+
   async onStripePaymentConfirmed() {
     const orderId = this.activeOrderId();
     const checkoutSessionId = this.activeCheckoutSessionId();
     if (!orderId || !checkoutSessionId) return;
-
-    const targetEventId = this.eventId();
-    const sessionToken =
-      this.checkoutStore.activeSessionGuestToken() ??
-      (this.auth.user() ? undefined : (this.guestSessionToken() ?? undefined));
-
-    this.paymentStatus.set('processing');
-
-    try {
-      const finalState = await awaitCheckoutSettlement({
-        paymentService: this.paymentService,
-        orderId,
-        checkoutSessionId,
-        sessionToken,
-      });
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      if (finalState === 'completed') {
-        this.paymentService.triggerRefresh();
-        this.paymentStatus.set('success');
-        return;
-      }
-
-      if (finalState === 'released') {
-        this.paymentStatus.set('error');
-        this.paymentErrorMessage.set(
-          'Your reservation expired or could not be completed. If you were charged, Stripe will refund it automatically.',
-        );
-        return;
-      }
-
-      this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(
-        'Your payment is still being confirmed. Please refresh your tickets shortly.',
-      );
-    } catch (error: unknown) {
-      if (
-        this.eventId() !== targetEventId ||
-        this.activeOrderId() !== orderId
-      ) {
-        return;
-      }
-      this.paymentStatus.set('error');
-      this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
-    }
+    await this.settlement.start(orderId, checkoutSessionId);
   }
+
+  checkPaymentStatus() {
+    const orderId = this.activeOrderId();
+    const checkoutSessionId = this.activeCheckoutSessionId();
+    if (!orderId || !checkoutSessionId) return;
+    void this.settlement.start(orderId, checkoutSessionId);
+  }
+
   retryPayment() {
+    this.settlement.cancel();
     this.checkoutStore.retryPayment();
   }
   onStripePaymentError(message: string) {
@@ -850,6 +863,10 @@ export class EventDetailsComponent {
         this.paymentStatus.set('success');
       } catch (error: unknown) {
         if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
+        if (this.guestSessionToken() && isTicketLimitError(error)) {
+          this.checkoutStore.recoverGuestQuantity(claim);
+          return;
+        }
         this.paymentStatus.set('error');
         this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
       }
@@ -860,18 +877,14 @@ export class EventDetailsComponent {
     const eventId = this.event()?._id;
     if (!eventId || this.isSubscribing() || this.isSubscribedToResale()) return;
 
-    this.isSubscribing.set(true);
     try {
-      await this.resaleService.subscribeToResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(true);
+      await this.subscribeResaleMutation.mutate({eventId});
       toast.success(
         "You'll be notified when a resale ticket becomes available",
       );
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to subscribe to resale notifications', err);
-    } finally {
-      this.isSubscribing.set(false);
     }
   }
 
@@ -880,16 +893,12 @@ export class EventDetailsComponent {
     if (!eventId || this.isUnsubscribing() || !this.isSubscribedToResale())
       return;
 
-    this.isUnsubscribing.set(true);
     try {
-      await this.resaleService.unsubscribeFromResaleNotifications(eventId);
-      this._optimisticSubscriptionOverride.set(false);
+      await this.unsubscribeResaleMutation.mutate({eventId});
       toast.success('You will no longer receive resale notifications');
     } catch (err: unknown) {
       toast.error(extractErrorMessage(err));
       logger.error('Failed to unsubscribe from resale notifications', err);
-    } finally {
-      this.isUnsubscribing.set(false);
     }
   }
 }

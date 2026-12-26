@@ -1,11 +1,3 @@
----
-title: Payments
-category: Runbooks
-order: 11
-description: Incident response runbook — payments
-access: public
----
-
 # Payment Incidents
 
 This runbook is for engineers or admins who investigate checkout, webhook, refund, or settlement issues in the ticketing flow. It assumes access to Convex Dashboard and Stripe Dashboard. Use it when orders stick, tickets do not issue, or payment state and ticket state drift apart. Use [Event Change Refunds](./event-change-refunds.md) for cancellation, postponement, reschedule, moved-event, or buyer refund-request operations. Use [Stripe Connect Ops](./stripe-connect-ops.md) for organizer onboarding or payouts.
@@ -22,6 +14,7 @@ Do not diagnose ticket sales incidents from ticket rows alone. Use the order plu
 
 Jump to:
 
+- [Review an unconfirmed checkout](#review-an-unconfirmed-checkout)
 - [Release a stuck open order](#release-a-stuck-open-order)
 - [Resolve a paid order with no ticket](#resolve-a-paid-order-with-no-ticket)
 - [Handle a late success after expiry](#handle-a-late-success-after-expiry)
@@ -44,6 +37,10 @@ When investigating a ticketing incident, check these in order:
 ### Quick invariants
 
 - `TICKET_LIMIT_EXCEEDED` means the buyer's active tickets plus the requested quantity exceed the event's per-person limit. Check `events.maxTicketsPerUser` and count guest tickets across sessions for the same email. If another guest checkout's hold alone puts the buyer over the limit, [`assertTicketLimit`](../../backend/convex/lib/orders/open.ts) returns `HELD_IN_OTHER_CHECKOUT` instead.
+- `orders/core:beginCheckout` returns `checkout` only when it has a payable session. The selector shows the latest paid order with active tickets for this account or guest session. A new purchase includes the displayed order ID as `acknowledgedPaidOrderId`. A stale request gets `already_paid` and the purchase card updates without a second confirmation dialog.
+- [Guest availability](../../backend/convex/events/_impl/availability.ts) counts only `valid` and `used` tickets for the active session. Entering the same email in another browser does not grant access to the original count or purchase card. The selector can offer more tickets than the server will accept. After `TICKET_LIMIT_EXCEEDED`, [checkout](../../frontend/src/app/features/tickets/pages/event-details/checkout-store.ts) lowers the selection by at least one for review. The server checks each new attempt. If it rejects one ticket, checkout blocks submission.
+- `pending_confirmation` means Stripe finished checkout while Braket is still checking the order. `unconfirmed` means the server could not safely replace an earlier checkout. Both keep the buyer on the original order. Check its payment status before suggesting another purchase.
+- Older clients may see `EXISTING_PAID_ORDER`, `ORDER_PAYMENT_CONFIRMING` or `CHECKOUT_RECONCILIATION_REQUIRED`. Ask the buyer to refresh and check their tickets. A changed quantity, tier or price can replace a bound session only after Stripe confirms it expired.
 - Purchases and new resale listings are blocked once the event has ended: at `events.endDate` when set, otherwise at midnight (platform event timezone, `America/Los_Angeles`) after `events.date`. A customer seeing "This event has already occurred" mid-event usually means the event is missing an `endDate` that crosses midnight — see `hasEventEnded` in [shared/event-time.ts](../../shared/event-time.ts) and the gates in [backend/convex/lib/orders/access.ts](../../backend/convex/lib/orders/access.ts).
 - Primary remaining inventory = `events.totalTickets - event_inventory.soldCount - event_inventory.heldCount`, capped by the sum of remaining capacity across on-sale (`salesStopped !== true`) tiers when every on-sale tier has a `limit` (see `getRemainingPrimaryInventory` in [backend/convex/lib/orders/inventory.ts](../../backend/convex/lib/orders/inventory.ts))
 - `ticket_orders.state = open` means the order currently holds inventory or a resale listing
@@ -53,6 +50,21 @@ When investigating a ticketing incident, check these in order:
 - Refund/dispute status is derived from `order_financial_events` and ticket state, not from mutable order summary fields
 
 ---
+
+## Review an unconfirmed checkout
+
+Every minute, `orders/core:sweepCheckoutSessions` queues up to 50 overdue active sessions on `stripePool`, skipping any order already queued within the last two minutes (`lastCheckoutReconcileAttemptAt`). The worker checks Stripe on the account saved on the order. It settles paid sessions and releases expired sessions. If an open session cannot be expired, it reads Stripe again before deciding.
+
+A 403 or 404, or an inconclusive check at least ten minutes past expiry, sets `stripeCheckoutSessionState` to `needs_review`. The hold stays in place until Stripe confirms the outcome. While any such row remains, the ops health sweep logs a `checkout_needs_review` breach every 15 minutes. Axiom emails once when the monitor opens and once when it clears, with no repeats in between.
+
+1. Compare the order's `connectedAccountId` and `stripeCheckoutSessionId` with the account and session in Stripe.
+2. Check the payment and refund history before taking action. A missing session does not prove that the buyer was never charged.
+3. After resolving any account or access problem, run the internal action `stripe/actions:reconcileCheckoutSession` with the `orderId` in the Convex dashboard. It can expire an open session. Check that the order now shows `closed` or `settled`.
+4. If Stripe permanently returns 404 (or access cannot be restored) and you confirmed in Stripe Dashboard that no charge exists for this order, close the session and release any remaining hold with:
+
+```bash
+pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true,"stripeCheckoutSessionId":"<cs_...>"}'
+```
 
 ## Release a stuck open order
 
@@ -77,18 +89,20 @@ When investigating a ticketing incident, check these in order:
 - released order + expired reason: healthy cleanup path
 - released order + payment_failed reason: healthy cleanup path after a non-card Stripe processing failure
 
-If checkout creation succeeds in Stripe but Convex rejects binding the session, Stripe lets the session expire at its configured `expires_at`. The rejected request receives no client secret. An expiry webhook releases the order only when its session ID matches `stripeCheckoutSessionId`. An order with no bound session still has its scheduled expiry.
+Each order can have one bound Stripe Checkout Session. `beginCheckoutSessionCreation` freezes the request parameters before creation. Retries use the same Stripe idempotency key and reuse the bound session even if the theme changes.
 
-When a checkout restart races another request that changes `stripeCheckoutSessionId`, the stale request returns `INVALID_STATE`. A retry reads the current binding. Checkout sync also revalidates the guest token before attaching an unbound Stripe session.
+If another session wins the race or the order closes before binding, the server withholds the unbound session's client secret and tries to expire it. If expiration fails, check that session in Stripe on the order's account before assuming it closed.
+
+An expiry webhook marks a matching session `closed` even on a released order. Event deletion waits for `creating`, `active` and `needs_review` sessions to resolve. A legacy order with a session ID and no session state can also block deletion for up to 72 hours after `expiresAt`.
 
 Checkout revalidates the guest token before returning a client secret for a reused Stripe session. The mocked checkout path applies the same check before returning its test secret.
 
 ### Resolution
 
-- If Stripe shows the Checkout Session is `expired` but the order is still `open`, manually run:
+- If Stripe shows the Checkout Session is `expired` but the order is still `open`, manually run (include `stripeCheckoutSessionId` when bound so the session state also transitions to `closed`):
 
 ```bash
-pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true}'
+pnpm convex run --prod orders/core:expire '{"orderId":"<order_id>","force":true,"stripeCheckoutSessionId":"<cs_...>"}'
 ```
 
 - If this is a primary order, verify `event_inventory.heldCount` decreases after release.
@@ -219,7 +233,7 @@ DOPPLER_CONFIG=prd pnpm sync:env:prod
 
 - Retry failed deliveries from Stripe Dashboard once the secret/config issue is fixed
 - If Stripe keeps retrying the same event and the row is `pending` but never advances: handler is crashing silently. Pull Convex logs for the `stripeEventId` and investigate. A retry within 5 min will skip as `in_flight`; after 5 min the next retry reclaims and re-runs.
-- New Checkout Sessions explicitly set `payment_intent_data.capture_method = automatic` to avoid Stripe's `automatic_async` balance-transaction timing gap in the capture ledger path. If logs still mention `payment_captured missing balance_transaction`, the event is likely from an older `automatic_async` session or a transient Stripe lag; keep the Stripe delivery retrying. Buyer checkout sync may still return a completed status while webhook retry waits to enrich the `payment_captured` ledger row with the real connected-account net.
+- New Checkout Sessions explicitly set `payment_intent_data.capture_method = automatic` to avoid Stripe's `automatic_async` balance-transaction timing gap in the capture ledger path. If logs still mention `payment_captured missing balance_transaction`, the event is likely from an older `automatic_async` session or a transient Stripe lag; keep the Stripe delivery retrying. Buyer checkout sync (`syncTicketOrderCheckoutSessionImpl`) also defers unexpected post-completion `recordPaymentCaptured` errors at error level (`checkout session sync deferred payment_captured ledger after unexpected error`) after ticket issuance. A webhook retry can record a missing capture. Use `stripe/actions:backfillPaymentCapturedNet` only to fill a missing net amount on an existing capture row.
 - If logs mention `Refund balance transaction unavailable`, `refund missing balance_transaction`, or `charge.refunded missing refund object`, keep the Stripe delivery retrying. The handler is waiting for Stripe to expose the BalanceTransaction so the payout ledger can record the real connected-account net.
 - If the row is already `completed` but Stripe keeps delivering, Stripe has a stale retry queue — the handler is idempotent and will short-circuit, no action required.
 - If the row is `failed` with `failureReason = 'stale_timeout'`, the reaper gave up after 96h. Inspect the event payload in Stripe, decide whether to replay it manually (clear the row first, then retry from Stripe) or write it off.
@@ -348,8 +362,8 @@ do not go through this handler and send no refund confirmation.
     transaction and parks the rendered email in the
     `refundConfirmationRetries` table.
   - Delivery failures after a successful enqueue are recorded in
-    `emailDeliveryFailures` with `source === 'refund'` and use the critical
-    Gmail SMTP fallback (see [email-delivery.md](email-delivery.md)).
+    `emailDeliveryFailures` with `source === 'refund'`, by the send action or
+    by Resend webhooks (see [email-delivery.md](email-delivery.md)).
 - Parked emails are re-sent by the `retry pending refund confirmations`
   cron ([crons.ts](../../backend/convex/crons.ts), every 15 minutes). It calls
   `orders/refund_confirmation_retries:retryPendingRefundConfirmations`,

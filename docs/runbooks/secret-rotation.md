@@ -1,11 +1,3 @@
----
-title: Secret Rotation
-category: Runbooks
-order: 12
-description: Incident response runbook — secret rotation
-access: public
----
-
 # Secret Rotation
 
 This runbook is for engineers who rotate production or preview credentials. It assumes access to the provider dashboard, Doppler, and the GitHub environment secrets used by the deploy workflows. Use it for planned maintenance during a low-traffic window.
@@ -59,13 +51,6 @@ If you rotate test-mode Stripe credentials for preview or sandbox work, repeat t
 4. Run `DOPPLER_CONFIG=prd pnpm sync:env:prod`.
 5. Verify with a low-risk production email flow, such as a controlled password-reset or verification send.
 6. Delete the old API key in Resend Dashboard.
-
-## Rotate Gmail SMTP fallback credentials
-
-1. Create or rotate the Google Workspace app password for the fallback sender.
-2. Update `SMTP_USER` and `SMTP_PASS` in Doppler `prd`.
-3. Run `DOPPLER_CONFIG=prd pnpm sync:env:prod`.
-4. Verify a controlled critical email flow while Resend fallback is forced in staging first.
 
 ## Rotate the Convex deploy key
 

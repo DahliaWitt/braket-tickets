@@ -9,7 +9,9 @@ import {
   linkedSignal,
   model,
   type OnDestroy,
+  output,
 } from '@angular/core';
+import type {FormValueControl} from '@angular/forms/signals';
 
 import type {ClassValue} from 'clsx';
 
@@ -28,12 +30,15 @@ import {mergeClasses, transform} from '@ui/utils/merge-classes';
   host: {
     '[class]': 'classes()',
     '(input)': 'updateValue($event.target)',
+    '(blur)': 'touch.emit()',
     '[attr.aria-invalid]': 'isInvalid()',
     '[attr.aria-describedby]': 'describedBy()',
   },
   exportAs: 'zInput',
 })
-export class ZardInputDirective implements AfterViewInit, OnDestroy {
+export class ZardInputDirective
+  implements FormValueControl<string>, AfterViewInit, OnDestroy
+{
   private readonly elementRef =
     inject<ElementRef<HTMLInputElement | HTMLTextAreaElement>>(ElementRef);
   private passwordPlaceholderObserver?: MutationObserver;
@@ -42,9 +47,11 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
   readonly zBorderless = input(false, {transform});
   readonly zSize = input<ZardInputSizeVariants>('default');
   readonly zStatus = input<ZardInputStatusVariants>();
+  readonly zDescribedBy = input<string | null>();
   readonly value = model<string>('');
 
   readonly size = linkedSignal<ZardInputSizeVariants>(() => this.zSize());
+  readonly touch = output<void>();
 
   protected readonly classes = computed(() =>
     mergeClasses(
@@ -60,11 +67,13 @@ export class ZardInputDirective implements AfterViewInit, OnDestroy {
 
   protected readonly isInvalid = computed(() => this.zStatus() === 'error');
 
-  protected readonly describedBy = computed(() => {
-    const status = this.zStatus();
+  // Not a computed: the id can change while the status stays the same.
+  protected describedBy(): string | null {
+    const ids = this.zDescribedBy();
+    if (ids !== undefined) return ids;
     const id = this.elementRef.nativeElement.id;
-    return status === 'error' && id ? `${id}-error` : null;
-  });
+    return this.isInvalid() && id ? `${id}-error` : null;
+  }
 
   private valueInitialized = false;
 

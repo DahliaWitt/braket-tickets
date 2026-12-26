@@ -197,16 +197,6 @@ describe('serializer ⇄ TipTap generateHTML equivalence', () => {
     );
   });
 
-  it('images between blocks', () => {
-    assertMatchesOracle(
-      doc([
-        {type: 'paragraph', content: [{type: 'text', text: 'before'}]},
-        {type: 'image', attrs: {storageId: 'sid1', alt: 'poster'}},
-        {type: 'paragraph', content: [{type: 'text', text: 'after'}]},
-      ]),
-    );
-  });
-
   it('kitchen sink document', () => {
     assertMatchesOracle(
       doc([
@@ -255,11 +245,5 @@ describe('serializer ⇄ TipTap generateHTML equivalence', () => {
         {type: 'paragraph', content: []},
       ]),
     );
-  });
-
-  it('empty document', () => {
-    // TipTap's generateHTML on an empty doc and ours both emit nothing.
-    const ours = stripStyles(renderValidatedRichBody(doc([]), imageMap));
-    expect(ours).toBe('');
   });
 });

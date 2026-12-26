@@ -1,11 +1,3 @@
----
-title: Community Access Ops
-category: Runbooks
-order: 3
-description: Incident response runbook — community access ops
-access: public
----
-
 # Community Access Ops
 
 This runbook is for community admins, root admins, and engineers who troubleshoot invite links or shared vetting. It assumes access to Convex Dashboard, the community-admin UI, and the affected organizer records. Use [Admin Operations](./admin-operations.md) for check-in, roster, and audit incidents.
@@ -114,7 +106,10 @@ If the link was valid at page load but redemption throws a Convex error, the cur
 - `This link has expired`
 - `This link has reached its maximum redemptions`
 
-Treat that state as real drift between validation and redemption, not as a frontend rendering bug.
+The link can change between validation and redemption. If two visitors try
+to redeem the last use, one succeeds and returns home. The other receives
+`MAGIC_LINK_MAXED` and sees the [`maxed` message](#validate-an-invite-link)
+without a retry prompt.
 
 ## Create or revoke a trust link
 
@@ -128,7 +123,7 @@ Trust links control shared vetting between organizers. The current backend rules
 - community admins can create and remove outgoing trust links for organizers they administer
 - incoming-link visibility is scoped to admins of the queried organizer
 
-The one-hop limit is a product decision for this phase, not a `convex-authz` limitation. Per-user organizer access is resolved centrally in `backend/convex/lib/authz.ts` with the library traversal query plus a fixed traversal depth.
+The one-hop limit is a product decision for this phase, not a `convex-authz` limitation. `resolvePurchaseAccessForUser` in `backend/convex/lib/access/purchase.ts` resolves per-user organizer access: it checks direct access first, then one trust hop.
 
 Use this checklist:
 

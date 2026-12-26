@@ -22,7 +22,8 @@ import {
   MAX_TICKET_REMINDER_MESSAGE_LENGTH,
   MAX_TICKET_REMINDER_SUBJECT_LENGTH,
 } from '@shared/constants';
-import {injectConvex, injectQueries, skipToken} from 'convex-angular';
+import {injectMutation, injectQueries, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {EventsService} from '@/features/admin/services/events.service';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardCardComponent} from '@ui/components/primitives/card/card.component';
@@ -50,7 +51,10 @@ import {logger} from '@/utils/logger';
   templateUrl: './broadcast-email-tab.component.html',
 })
 export class BroadcastEmailTabComponent {
-  private convex = injectConvex();
+  private readonly sendBroadcastMutation = injectMutation(
+    api.events.broadcasts.send,
+  );
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   private dialogService = inject(BraDialogService);
   private eventsService = inject(EventsService);
 
@@ -70,7 +74,6 @@ export class BroadcastEmailTabComponent {
 
   readonly eventId = input.required<string>();
   readonly communityId = input.required<string>();
-  readonly reloadToken = input<number>(0);
   readonly eventTitle = input<string>('');
   readonly dataChanged = output();
 
@@ -119,7 +122,10 @@ export class BroadcastEmailTabComponent {
 
   readonly queries = injectQueries(() => {
     const rawEventId = this.eventId();
-    const eventId = rawEventId ? (rawEventId as Id<'events'>) : null;
+    const eventId =
+      this.convexAuthSettled() && rawEventId
+        ? (rawEventId as Id<'events'>)
+        : null;
     return {
       audience: eventId
         ? {
@@ -142,7 +148,9 @@ export class BroadcastEmailTabComponent {
     () => this.queries.results().audience ?? null,
   );
   readonly isLoadingBroadcastAudience = computed(
-    () => this.queries.statuses().audience === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().audience === 'pending',
   );
   readonly broadcastRecipientCount = computed(
     () => this.broadcastAudience()?.recipientCount ?? 0,
@@ -173,7 +181,9 @@ export class BroadcastEmailTabComponent {
     () => this.queries.results().history ?? [],
   );
   readonly isLoadingBroadcastHistory = computed(
-    () => this.queries.statuses().history === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().history === 'pending',
   );
   readonly broadcastHistoryError = computed(() => {
     return this.queries.errors().history
@@ -199,7 +209,7 @@ export class BroadcastEmailTabComponent {
       this.broadcastMessageLength() > this.maxTicketReminderMessageLength,
   );
 
-  readonly isSendingBroadcast = signal(false);
+  readonly isSendingBroadcast = this.sendBroadcastMutation.isLoading;
   readonly sendFeedback = signal<null | {
     kind: 'success' | 'error';
     message: string;
@@ -254,7 +264,6 @@ export class BroadcastEmailTabComponent {
     const bodyJson = this.broadcastFormModel().bodyJson;
     if (!subject || !message) return;
 
-    this.isSendingBroadcast.set(true);
     this.sendFeedback.set(null);
     try {
       // Backend re-derives the canonical plaintext from bodyJson; the trimmed
@@ -266,10 +275,7 @@ export class BroadcastEmailTabComponent {
         bodyJson,
         includeExternalTicketHolders: this.includeExternalTicketHolders(),
       };
-      const result = await this.convex.mutation(
-        api.events.broadcasts.send,
-        args,
-      );
+      const result = await this.sendBroadcastMutation.mutate(args);
       if (result.success) {
         const label = result.recipientCount === 1 ? 'recipient' : 'recipients';
         const successMessage = `Broadcast queued for ${result.recipientCount} ${label}`;
@@ -298,8 +304,6 @@ export class BroadcastEmailTabComponent {
         extractErrorMessage(error) || 'Failed to send broadcast email';
       toast.error(messageText);
       this.sendFeedback.set({kind: 'error', message: messageText});
-    } finally {
-      this.isSendingBroadcast.set(false);
     }
   }
 

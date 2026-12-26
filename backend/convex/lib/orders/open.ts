@@ -1,6 +1,6 @@
 import {internal} from '../../_generated/api';
 import type {Doc, Id} from '../../_generated/dataModel';
-import type {MutationCtx} from '../../_generated/server';
+import type {MutationCtx, QueryCtx} from '../../_generated/server';
 import {
   canPurchaseEvent,
   canPurchaseResaleForUser,
@@ -18,7 +18,9 @@ import {
   isPendingResaleListingStatus,
 } from '../../lib/resale_listing_transitions';
 import {
-  isActiveTicketStatus,
+  ACTIVE_TICKET_STATUSES,
+  isUnresolvedCheckoutSessionOrder,
+  LEGACY_SESSION_RECONCILE_WINDOW_MS,
   type TicketOrderKind,
   type TicketTierId,
 } from '../../lib/validators/ticketing';
@@ -30,6 +32,8 @@ import {
   RESALE_LISTING_SCAN_LIMIT,
 } from '../resale/helpers';
 import {getOrganizerChargeReadiness} from '../stripe_connect_state';
+import {throwPaymentAppError} from '../payment_errors';
+import {collectAllQueryUnsafe} from '../query_scan';
 import {
   assertPositiveInteger,
   assertPurchasableEvent,
@@ -44,6 +48,8 @@ import {
 import {
   type OrderOwnerKey,
   cleanupExpiredOpenOrdersForOwnerAndEvent,
+  requireCheckoutReconciliation,
+  listOpenOrdersForOwnerAndEvent,
   releaseOpenOrder,
 } from './release';
 import {assertOrderTrustMetadata} from './trust';
@@ -92,6 +98,179 @@ async function assertPaidEventPaymentReady(
   }
 }
 
+export type LatestPaidOrderSummary = {
+  orderId: Id<'ticket_orders'>;
+  quantity: number;
+  completedAt: number;
+};
+
+// Deliberate exact full read of a single owner's active (`valid` / `used`)
+// tickets for one event via `collectAllQueryUnsafe`:
+// - Refunded and expired tickets (the unbounded history) are excluded by the
+//   active-status indexes.
+// - `events.maxTicketsPerUser` has no 200-ticket ceiling, so truncating this
+//   read would silently undercount ownership or hide an older paid ticket
+//   behind newer free tickets.
+export async function listActiveTicketsForEvent(
+  db: Pick<QueryCtx['db'], 'query'>,
+  owner: OrderOwnerKey | {type: 'email'; email: string},
+  eventId: Id<'events'>,
+) {
+  const tickets: Doc<'tickets'>[] = [];
+  for (const status of ACTIVE_TICKET_STATUSES) {
+    const query = db.query('tickets');
+    const active =
+      owner.type === 'user'
+        ? query.withIndex('by_user_event_status', (q) =>
+            q
+              .eq('userId', owner.userId)
+              .eq('eventId', eventId)
+              .eq('status', status),
+          )
+        : owner.type === 'guest'
+          ? query.withIndex('by_guestSession_event_status', (q) =>
+              q
+                .eq('guestSessionId', owner.guestSessionId)
+                .eq('eventId', eventId)
+                .eq('status', status),
+            )
+          : query.withIndex('by_guestEmail_event_status', (q) =>
+              q
+                .eq('guestEmailLower', owner.email)
+                .eq('eventId', eventId)
+                .eq('status', status),
+            );
+    const batch = await collectAllQueryUnsafe(active);
+    tickets.push(...batch);
+  }
+  return tickets;
+}
+
+// An email alone never authorizes access to another guest session's purchases.
+export async function findLatestActivePaidOrder(
+  db: QueryCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+  tickets: Doc<'tickets'>[],
+): Promise<LatestPaidOrderSummary | null> {
+  const ids = [
+    ...new Set(
+      tickets.flatMap((ticket) => (ticket.orderId ? [ticket.orderId] : [])),
+    ),
+  ];
+  let latest: LatestPaidOrderSummary | null = null;
+  // Even events with unusually high limits stay below the concurrent I/O cap.
+  for (let start = 0; start < ids.length; start += 50) {
+    const orders = await Promise.all(
+      ids.slice(start, start + 50).map((id) => db.get('ticket_orders', id)),
+    );
+    for (const order of orders) {
+      if (
+        !order ||
+        order.eventId !== eventId ||
+        order.state !== 'completed' ||
+        order.amountCents <= 0
+      )
+        continue;
+      if (
+        owner.type === 'user'
+          ? order.userId !== owner.userId
+          : order.guestSessionId !== owner.guestSessionId
+      )
+        continue;
+      const completedAt = order.completedAt ?? order._creationTime;
+      if (
+        !latest ||
+        completedAt > latest.completedAt ||
+        (completedAt === latest.completedAt && order._id > latest.orderId)
+      ) {
+        latest = {orderId: order._id, quantity: order.quantity, completedAt};
+      }
+    }
+  }
+  return latest;
+}
+
+const EARLIER_SESSION_SCAN_LIMIT = 100;
+
+// Open sessions are handled by reservation cleanup and supersession. A local
+// release alone does not prove that Stripe stopped accepting payment.
+async function checkEarlierSessions(
+  db: MutationCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+  now: number,
+) {
+  for (const state of ['needs_review', 'active', undefined] as const) {
+    const after =
+      state === undefined ? now - LEGACY_SESSION_RECONCILE_WINDOW_MS : 0;
+    const query = db.query('ticket_orders');
+    const released =
+      owner.type === 'user'
+        ? query.withIndex('by_owner_user_event_sessionState', (q) =>
+            q
+              .eq('userId', owner.userId)
+              .eq('eventId', eventId)
+              .eq('stripeCheckoutSessionState', state)
+              .eq('state', 'released')
+              .gt('expiresAt', after),
+          )
+        : query.withIndex('by_owner_guest_event_sessionState', (q) =>
+            q
+              .eq('guestSessionId', owner.guestSessionId)
+              .eq('eventId', eventId)
+              .eq('stripeCheckoutSessionState', state)
+              .eq('state', 'released')
+              .gt('expiresAt', after),
+          );
+    const rows = await released.order('desc').take(EARLIER_SESSION_SCAN_LIMIT);
+    for (const order of rows) {
+      if (order.stripeCheckoutSessionId) requireCheckoutReconciliation(order);
+    }
+    if (rows.length === EARLIER_SESSION_SCAN_LIMIT) {
+      throwOrderError(
+        'INVALID_STATE',
+        'Could not verify earlier checkout sessions. Please contact support before paying again.',
+      );
+    }
+  }
+}
+
+/**
+ * Blocks a paid checkout open when the buyer already has a completed paid order
+ * on this event that the selector has not yet shown. Protects both
+ * stale retries after a confirmation hiccup and concurrent tabs from silently
+ * opening a second charge.
+ */
+async function assertAcknowledgedExistingPaidOrder(
+  db: MutationCtx['db'],
+  owner: OrderOwnerKey,
+  eventId: Id<'events'>,
+  acknowledgedPaidOrderId: Id<'ticket_orders'> | undefined,
+): Promise<void> {
+  await checkEarlierSessions(db, owner, eventId, Date.now());
+  const tickets = await listActiveTicketsForEvent(db, owner, eventId);
+  const latestPaid = await findLatestActivePaidOrder(
+    db,
+    owner,
+    eventId,
+    tickets,
+  );
+  if (!latestPaid || acknowledgedPaidOrderId === latestPaid.orderId) {
+    return;
+  }
+
+  throwPaymentAppError(
+    'EXISTING_PAID_ORDER',
+    'You already purchased tickets for this event. Refresh to view your tickets before buying more.',
+    {
+      orderId: latestPaid.orderId,
+      quantity: latestPaid.quantity,
+      completedAt: latestPaid.completedAt,
+    },
+  );
+}
+
 function getOwnerKey(identity: CallerIdentity): OrderOwnerKey {
   return identity.type === 'user'
     ? {type: 'user', userId: identity.userId}
@@ -120,91 +299,42 @@ function isEquivalentOpenOrder(
   );
 }
 
-async function countActiveGuestTicketsForSession(
-  db: MutationCtx['db'],
-  guestSessionId: Id<'guest_sessions'>,
-  eventId: Id<'events'>,
-): Promise<number> {
-  const tickets = await db
-    .query('tickets')
-    .withIndex('by_guestSession_event', (q) =>
-      q.eq('guestSessionId', guestSessionId).eq('eventId', eventId),
-    )
-    .take(200);
-  return tickets.filter((ticket) => isActiveTicketStatus(ticket.status)).length;
-}
-
 async function countActiveOwnedTicketsForEvent(
   db: MutationCtx['db'],
   owner: OrderOwnerKey,
   eventId: Id<'events'>,
+  guestEmailLower?: string,
 ): Promise<number> {
-  if (owner.type === 'user') {
-    const tickets = await db
-      .query('tickets')
-      .withIndex('by_user_event', (q) =>
-        q.eq('userId', owner.userId).eq('eventId', eventId),
-      )
-      .take(200);
-    return tickets.filter((ticket) => isActiveTicketStatus(ticket.status))
-      .length;
-  }
+  if (owner.type === 'user')
+    return (await listActiveTicketsForEvent(db, owner, eventId)).length;
+  const email =
+    guestEmailLower ??
+    (await db.get('guest_sessions', owner.guestSessionId))?.email;
+  if (!email)
+    return (await listActiveTicketsForEvent(db, owner, eventId)).length;
 
-  // Guests: enforce maxTicketsPerUser per EMAIL, not per session. Re-entering
-  // an email on a new device mints a fresh guest session, so a per-session
-  // count would reset the cap on every device switch.
-  //
-  // The primary anchor is tickets.guestEmailLower, written at issuance — it
-  // survives guest session deletion by the cleanup cron. The per-session scan
-  // over the email's surviving sessions covers legacy tickets issued before
-  // that field existed; new tickets appear in both reads, so results are
-  // deduped by ticket id. The by_email scan is bounded by
-  // EMAIL_SESSION_SCAN_LIMIT with realistic counts in the single digits.
-  const session = await db.get('guest_sessions', owner.guestSessionId);
-  if (!session) {
-    return await countActiveGuestTicketsForSession(
+  // Issued tickets retain the email after session cleanup. Surviving sessions
+  // also cover legacy tickets issued before the email snapshot was added.
+  const byEmail = await listActiveTicketsForEvent(
+    db,
+    {type: 'email', email},
+    eventId,
+  );
+  const counted = new Set(byEmail.map((ticket) => ticket._id));
+  const sessions = await listGuestSessionsByEmail(db, email);
+  for (const session of sessions) {
+    const tickets = await listActiveTicketsForEvent(
       db,
-      owner.guestSessionId,
+      {type: 'guest', guestSessionId: session._id},
       eventId,
     );
+    for (const ticket of tickets) counted.add(ticket._id);
   }
-
-  const countedTicketIds = new Set<string>();
-  let count = 0;
-  const addActiveTickets = (tickets: Doc<'tickets'>[]): void => {
-    for (const ticket of tickets) {
-      if (!isActiveTicketStatus(ticket.status)) continue;
-      if (countedTicketIds.has(ticket._id)) continue;
-      countedTicketIds.add(ticket._id);
-      count += 1;
-    }
-  };
-
-  addActiveTickets(
-    await db
-      .query('tickets')
-      .withIndex('by_guestEmail_event', (q) =>
-        q.eq('guestEmailLower', session.email).eq('eventId', eventId),
-      )
-      .take(200),
-  );
-
-  const sessions = await listGuestSessionsByEmail(db, session.email);
-  for (const emailSession of sessions) {
-    addActiveTickets(
-      await db
-        .query('tickets')
-        .withIndex('by_guestSession_event', (q) =>
-          q.eq('guestSessionId', emailSession._id).eq('eventId', eventId),
-        )
-        .take(200),
-    );
-  }
-  return count;
+  return counted.size;
 }
 
 /**
- * Sums the quantities of unexpired open orders that the same guest email holds
+ * Sums the quantities of live or payment-pending open orders that the same guest email holds
  * for this event through OTHER guest sessions. Re-entering an email mints a
  * concurrent session, and each session's open order is superseded only for
  * that session, so without this count two devices could each open a hold up
@@ -231,10 +361,56 @@ async function countOtherSessionOpenOrderQuantityForEmail(
   let quantity = 0;
   for (const order of orders) {
     if (order.guestSessionId === owner.guestSessionId) continue;
-    if (order.expiresAt <= now) continue;
+    if (order.expiresAt <= now && !isUnresolvedCheckoutSessionOrder(order, now))
+      continue;
     quantity += order.quantity;
   }
   return quantity;
+}
+
+export async function assertLateOrderTicketLimit(
+  db: MutationCtx['db'],
+  order: Doc<'ticket_orders'>,
+  event: Doc<'events'>,
+  now: number,
+) {
+  const owner: OrderOwnerKey = order.userId
+    ? {type: 'user', userId: order.userId}
+    : {type: 'guest', guestSessionId: order.guestSessionId!};
+  const email =
+    owner.type === 'guest'
+      ? (order.guestEmailLower ??
+        (
+          await db.get('guest_sessions', owner.guestSessionId)
+        )?.email.toLowerCase())
+      : undefined;
+  const owned = await countActiveOwnedTicketsForEvent(
+    db,
+    owner,
+    event._id,
+    email,
+  );
+  const holds = await listOpenOrdersForOwnerAndEvent(db, owner, event._id);
+  let reserved = 0;
+  for (const hold of holds) {
+    if (hold.expiresAt > now || isUnresolvedCheckoutSessionOrder(hold, now))
+      reserved += hold.quantity;
+  }
+  if (owner.type === 'guest' && email) {
+    reserved += await countOtherSessionOpenOrderQuantityForEmail(
+      db,
+      owner,
+      email,
+      event._id,
+      now,
+    );
+  }
+  assertTicketLimit(
+    owned,
+    order.quantity,
+    event.maxTicketsPerUser ?? 4,
+    reserved,
+  );
 }
 
 function assertTicketLimit(
@@ -445,6 +621,12 @@ export async function openPrimaryOrderState(
      * ticket. Omitted for paid checkout opens.
      */
     idempotencyKey?: string;
+    /**
+     * Latest active paid order the client already displayed to the buyer for
+     * this event. Paid opens fail with `EXISTING_PAID_ORDER` if a newer active
+     * paid order exists on the server.
+     */
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   assertPositiveInteger(args.quantity, 'Quantity');
@@ -469,6 +651,15 @@ export async function openPrimaryOrderState(
     'primary',
   );
   assertOrderTrustMetadata(trust);
+
+  if (args.amountCents > 0) {
+    await assertAcknowledgedExistingPaidOrder(
+      ctx.db,
+      owner,
+      args.eventId,
+      args.acknowledgedPaidOrderId,
+    );
+  }
 
   for (const order of existingOrders) {
     if (
@@ -617,6 +808,7 @@ export async function openResaleOrderState(
     tier: TicketTierId;
     amountCents: number;
     now?: number;
+    acknowledgedPaidOrderId?: Id<'ticket_orders'>;
   },
 ): Promise<Doc<'ticket_orders'>> {
   if (args.identity.type !== 'user') {
@@ -654,6 +846,13 @@ export async function openResaleOrderState(
     'resale',
   );
   assertOrderTrustMetadata(trust);
+
+  await assertAcknowledgedExistingPaidOrder(
+    ctx.db,
+    owner,
+    args.eventId,
+    args.acknowledgedPaidOrderId,
+  );
 
   // Idempotent resume: if the buyer re-enters checkout while already holding a
   // matching open resale order, return it before the availability gate. The

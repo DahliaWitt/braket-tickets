@@ -5,14 +5,9 @@ import {
   CHECKOUT_BRANDING_VERSION,
   createDirectChargeCheckoutSession,
   createPlatformCheckoutSession,
-  hasCurrentCheckoutBranding,
-  resolveCheckoutBranding,
 } from './checkout';
 
 const checkoutSessionsCreateMock = vi.hoisted(() => vi.fn());
-type CheckoutSessionBrandingSettings = NonNullable<
-  Stripe.Checkout.Session['branding_settings']
->;
 
 vi.mock('../../lib/stripe_node', () => ({
   getStripeClient: () => ({
@@ -221,33 +216,6 @@ describe('Stripe Checkout session branding', () => {
     expect(secondKey).not.toBe(firstKey);
   });
 
-  it('separates platform and direct-charge sessions by connected-account routing', async () => {
-    const shared = {
-      orderId: baseMetadata.orderId,
-      amountCents: 2500,
-      quantity: 1,
-      checkoutTheme: 'light' as const,
-      eventName: 'Concrete & Wax',
-      ticketDescription: 'regular ticket',
-      expiresAtMs: 1893456000000,
-      metadata: baseMetadata,
-    };
-
-    await createPlatformCheckoutSession(shared);
-    await createDirectChargeCheckoutSession({
-      ...shared,
-      connectedAccountId: 'acct_direct_idem',
-    });
-
-    const platformKey =
-      checkoutSessionsCreateMock.mock.calls[0]?.[1]?.idempotencyKey;
-    const directKey =
-      checkoutSessionsCreateMock.mock.calls[1]?.[1]?.idempotencyKey;
-    // Both are for order_test_123 but route to different Stripe accounts;
-    // folding stripeAccount into the fingerprint keeps them distinct.
-    expect(platformKey).not.toBe(directKey);
-  });
-
   it('folds the connected account into the key even when every body param is identical', async () => {
     // Isolates stripeAccount: two direct-charge sessions with byte-identical
     // bodies but different connected accounts. Without stripeAccount in the
@@ -316,52 +284,5 @@ describe('Stripe Checkout session branding', () => {
     const secondKey =
       checkoutSessionsCreateMock.mock.calls[1]?.[1]?.idempotencyKey;
     expect(secondKey).toBe(firstKey);
-  });
-
-  it('recognizes only sessions with the current requested branding theme', () => {
-    const darkBranding = resolveCheckoutBranding('dark');
-
-    expect(
-      hasCurrentCheckoutBranding(
-        {
-          metadata: {checkoutBrandingVersion: darkBranding.brandingVersion},
-          branding_settings: {
-            background_color: darkBranding.brandingSettings.background_color,
-            button_color: darkBranding.brandingSettings.button_color,
-            border_style: darkBranding.brandingSettings.border_style,
-            font_family: darkBranding.brandingSettings.font_family,
-          } as CheckoutSessionBrandingSettings,
-        },
-        'dark',
-      ),
-    ).toBe(true);
-
-    expect(
-      hasCurrentCheckoutBranding(
-        {
-          metadata: {},
-          branding_settings: {
-            background_color: '#ffffff',
-            button_color: '#00d66f',
-            border_style: 'rounded',
-            font_family: 'default',
-          } as CheckoutSessionBrandingSettings,
-        },
-        'dark',
-      ),
-    ).toBe(false);
-
-    expect(
-      hasCurrentCheckoutBranding(
-        {
-          metadata: {
-            checkoutBrandingVersion: `${CHECKOUT_BRANDING_VERSION}:light`,
-          },
-          branding_settings:
-            CHECKOUT_BRANDING_SETTINGS.light as CheckoutSessionBrandingSettings,
-        },
-        'dark',
-      ),
-    ).toBe(false);
   });
 });

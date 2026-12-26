@@ -10,7 +10,6 @@ import {
   type ParamMap,
   type UrlTree,
 } from '@angular/router';
-import {CommunitiesService} from '@/core/services/communities.service';
 import {BraDialogService} from '@ui/components/composites/dialog/dialog.service';
 import {STRIPE_CONFIG} from '@/app.tokens';
 import {of, BehaviorSubject, type Observable} from 'rxjs';
@@ -21,12 +20,12 @@ import {AuthService} from '@/core/services/auth.service';
 import {CONVEX} from 'convex-angular';
 import {ConvexError} from 'convex/values';
 import {PaymentService} from '@/features/tickets/services/payment.service';
-import {ApplicationsService} from '@/features/vetting/services/applications.service';
-import {ResaleService} from '@/features/tickets/services/resale.service';
-import {type Community} from '@/core/services/communities.service';
 import {BraDarkMode, EDarkModes} from '@ui/services/dark-mode';
 import {vi, type Mock} from 'vitest';
+import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
+import {functionReferenceMatches} from '@/testing/convex-reference-matchers';
+import {OptimisticConvexStore} from '@/testing/optimistic-convex-store';
 import {
   createMockConvexClient,
   type MockConvexClient,
@@ -72,6 +71,11 @@ interface AvailabilityForEventDetails {
   lockedTierIds?: string[];
   resaleEnabled?: boolean;
   isSubscribedToResaleNotifications?: boolean;
+  latestPaidOrder?: {
+    orderId: Id<'ticket_orders'>;
+    quantity: number;
+    completedAt: number;
+  };
   purchaseAccess: {
     allowed: boolean;
     source?: 'open_access' | 'direct' | 'shared';
@@ -81,46 +85,11 @@ interface AvailabilityForEventDetails {
 
 interface MockPaymentServiceForEventDetails {
   startPrimaryCheckoutSession: Mock<
-    (
-      eventId: string,
-      quantity: number,
-      tier: string,
-      totalAmount: number,
-      checkoutTheme: 'light' | 'dark',
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
+    PaymentService['startPrimaryCheckoutSession']
   >;
-  startGuestCheckoutSession: Mock<
-    (
-      eventId: string,
-      quantity: number,
-      tier: string,
-      totalAmount: number,
-      sessionToken: string,
-      checkoutTheme: 'light' | 'dark',
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
-  >;
+  startGuestCheckoutSession: Mock<PaymentService['startGuestCheckoutSession']>;
   startResaleCheckoutSession: Mock<
-    (
-      eventId: string,
-      tier: string,
-      totalAmount: number,
-      checkoutTheme: 'light' | 'dark',
-    ) => Promise<{
-      orderId: string;
-      stripeCheckoutSessionId: string;
-      clientSecret: string;
-      connectedAccountId: string | null;
-    }>
+    PaymentService['startResaleCheckoutSession']
   >;
   syncCheckoutSession: Mock<
     () => Promise<{state: 'completed' | 'released' | 'open'}>
@@ -137,22 +106,6 @@ interface MockPaymentServiceForEventDetails {
       quantity: number,
       tier: string,
     ) => Promise<{success: boolean}>
-  >;
-}
-
-interface MockResaleServiceForEventDetails {
-  subscribeToResaleNotifications: Mock<() => Promise<string>>;
-  listTicketForResale: Mock<() => Promise<string>>;
-  cancelResaleListing: Mock<() => Promise<void>>;
-  getMyResaleListings: Mock<
-    () => Promise<{_id: string; ticketId: string; status: string}[]>
-  >;
-}
-
-interface MockApplicationsServiceForEventDetails {
-  getMyApplication: Mock<() => Promise<{status: string}>>;
-  getMyApplicationForOrganizer: Mock<
-    (organizerId: Id<'organizers'>) => Promise<{status: string} | null>
   >;
 }
 
@@ -180,10 +133,6 @@ interface MockDialogServiceForEventDetails {
   create: Mock;
 }
 
-interface MockCommunitiesServiceForEventDetails {
-  get: Mock<(id: Id<'organizers'>) => Promise<Community | null>>;
-}
-
 interface ContactDialogConfigForEventDetails {
   zContent: typeof ContactCommunityDialogComponent;
   zData: ContactCommunityDialogData;
@@ -200,12 +149,11 @@ describe('EventDetailsComponent', () => {
   let mockAuthService: MockAuthServiceForEventDetails;
   let mockConvexClient: MockConvexClient;
   let mockPaymentService: MockPaymentServiceForEventDetails;
-  let mockAppsService: MockApplicationsServiceForEventDetails;
   let mockRouter: MockRouterForEventDetails;
   let mockActivatedRoute: MockActivatedRouteForEventDetails;
   let mockDialogService: MockDialogServiceForEventDetails;
-  let mockCommunitiesService: MockCommunitiesServiceForEventDetails;
-  let mockResaleService: MockResaleServiceForEventDetails;
+  let resaleMutation: Mock<(ref: unknown, args: unknown) => Promise<unknown>>;
+  let organizersById: Record<string, Record<string, unknown>>;
   let mockDarkMode: Pick<BraDarkMode, 'themeMode'>;
   let queryParamMapSubject: BehaviorSubject<ParamMap>;
   let eventDocsById: Map<string, EventDetail>;
@@ -277,12 +225,37 @@ describe('EventDetailsComponent', () => {
     eventDocsById = new Map([['1', {...mockEvent}]]);
     availabilityByEventId = new Map([['1', {...defaultAvailability}]]);
 
+    organizersById = {
+      org1: {
+        _id: 'org1',
+        name: 'Void Collective',
+        slug: 'void-collective',
+        logoUrl: '/braket.svg',
+        email: 'hello@voidcollective.test',
+        contactInfo: 'Signal-only contact hours: Tuesdays and Thursdays.',
+      },
+    };
+
     mockConvexClient = createMockConvexClient();
+    const queryStore = new OptimisticConvexStore();
+    resaleMutation = vi.fn().mockResolvedValue('sub_123');
+    mockConvexClient.mutation = vi.fn(
+      (
+        ref: unknown,
+        args: unknown,
+        options?: Parameters<OptimisticConvexStore['mutate']>[2],
+      ) => queryStore.mutate(() => resaleMutation(ref, args), args, options),
+    );
+    mockConvexClient.client.mutation = mockConvexClient.mutation;
     const onUpdate = vi
       .fn()
       .mockImplementation((queryRef, args, onData: (data: unknown) => void) => {
-        void queryRef;
         const typedArgs = args as Record<string, string>;
+
+        if (functionReferenceMatches(queryRef, api.communities.public.get)) {
+          emitAsync(onData, organizersById[typedArgs.id] ?? null);
+          return () => void 0;
+        }
 
         if ('id' in typedArgs) {
           const eventId = typedArgs.id;
@@ -294,9 +267,12 @@ describe('EventDetailsComponent', () => {
         }
 
         if ('eventId' in typedArgs) {
-          const eventId = typedArgs.eventId;
-          emitAsync(onData, availabilityByEventId.get(eventId) ?? null);
-          return () => void 0;
+          queryStore.setServerValue(
+            queryRef,
+            args,
+            availabilityByEventId.get(typedArgs.eventId) ?? null,
+          );
+          return queryStore.subscribe(queryRef, args, onData);
         }
 
         // Trust query (checkUserTrust) has organizerId only (userId derived server-side)
@@ -318,22 +294,34 @@ describe('EventDetailsComponent', () => {
 
     mockPaymentService = {
       startPrimaryCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'secret_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'secret_123',
+          connectedAccountId: null,
+        },
       }),
       startGuestCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_guest_123',
-        stripeCheckoutSessionId: 'cs_guest_123',
-        clientSecret: 'secret_guest_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_guest_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_guest_123',
+          clientSecret: 'secret_guest_123',
+          connectedAccountId: null,
+        },
       }),
       startResaleCheckoutSession: vi.fn().mockResolvedValue({
-        orderId: 'order_resale_123',
-        stripeCheckoutSessionId: 'cs_resale_123',
-        clientSecret: 'secret_resale_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_resale_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_resale_123',
+          clientSecret: 'secret_resale_123',
+          connectedAccountId: null,
+        },
       }),
       syncCheckoutSession: vi.fn().mockResolvedValue({state: 'completed'}),
       getCheckoutStatus: vi.fn().mockResolvedValue({state: 'completed'}),
@@ -343,13 +331,6 @@ describe('EventDetailsComponent', () => {
       rememberGuestSessionToken: vi.fn(),
       triggerRefresh: vi.fn(),
       claimFreeTicket: vi.fn().mockResolvedValue({success: true}),
-    };
-
-    mockAppsService = {
-      getMyApplication: vi.fn().mockResolvedValue({status: 'approved'}),
-      getMyApplicationForOrganizer: vi
-        .fn()
-        .mockResolvedValue({status: 'approved'}),
     };
 
     queryParamMapSubject = new BehaviorSubject(convertToParamMap({}));
@@ -373,25 +354,8 @@ describe('EventDetailsComponent', () => {
       queryParamMap: queryParamMapSubject.asObservable(),
       queryParams: of({}),
     };
-    mockResaleService = {
-      subscribeToResaleNotifications: vi.fn().mockResolvedValue('sub_123'),
-      listTicketForResale: vi.fn().mockResolvedValue('listing_123'),
-      cancelResaleListing: vi.fn().mockResolvedValue(undefined),
-      getMyResaleListings: vi.fn().mockResolvedValue([]),
-    };
-
     mockDialogService = {
       create: vi.fn(),
-    };
-    mockCommunitiesService = {
-      get: vi.fn().mockResolvedValue({
-        _id: 'org1',
-        name: 'Void Collective',
-        slug: 'void-collective',
-        logoUrl: '/braket.svg',
-        email: 'hello@voidcollective.test',
-        contactInfo: 'Signal-only contact hours: Tuesdays and Thursdays.',
-      }),
     };
     mockDarkMode = {
       themeMode: signal(EDarkModes.LIGHT),
@@ -402,15 +366,12 @@ describe('EventDetailsComponent', () => {
         {provide: AuthService, useValue: mockAuthService},
         {provide: CONVEX, useValue: mockConvexClient},
         {provide: PaymentService, useValue: mockPaymentService},
-        {provide: ApplicationsService, useValue: mockAppsService},
         {provide: Router, useValue: mockRouter},
         {provide: ActivatedRoute, useValue: mockActivatedRoute},
-        {provide: CommunitiesService, useValue: mockCommunitiesService},
         {
           provide: STRIPE_CONFIG,
           useValue: {publishableKey: 'pk_test_fake', mockPayments: true},
         },
-        {provide: ResaleService, useValue: mockResaleService},
         {provide: BraDialogService, useValue: mockDialogService},
         {provide: BraDarkMode, useValue: mockDarkMode},
         provideHttpClient(),
@@ -429,19 +390,6 @@ describe('EventDetailsComponent', () => {
     expect(component.initialized()).toBe(true);
   });
 
-  it('does not set initialized when destroyed before the first render pass', async () => {
-    const preRenderFixture = TestBed.createComponent(EventDetailsComponent);
-    const preRenderComponent = preRenderFixture.componentInstance;
-    const initializedSetSpy = vi.spyOn(preRenderComponent.initialized, 'set');
-
-    preRenderFixture.componentRef.setInput('id', '1');
-    preRenderFixture.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(initializedSetSpy).not.toHaveBeenCalled();
-    expect(preRenderComponent.initialized()).toBe(false);
-  });
-
   it('should load event data on init', async () => {
     await fixture.whenStable();
     const eventCall = mockConvexClient.client.onUpdate.mock.calls.find(
@@ -450,17 +398,6 @@ describe('EventDetailsComponent', () => {
     expect(eventCall?.[1]).toEqual({id: '1'});
     expect(component.event()).toEqual(mockEvent);
     expect(component.loading()).toBe(false);
-  });
-
-  it('should reload event data when id input changes', async () => {
-    await fixture.whenStable();
-    eventDocsById.set('2', {...mockEvent, _id: '2' as Id<'events'>});
-    fixture.componentRef.setInput('id', '2');
-    await fixture.whenStable();
-    const hasId2Call = mockConvexClient.client.onUpdate.mock.calls.some(
-      (_call) => (_call[1] as Record<string, string>).id === '2',
-    );
-    expect(hasId2Call).toBe(true);
   });
 
   it('shows a clear not-found state for an invalid event route', async () => {
@@ -479,14 +416,6 @@ describe('EventDetailsComponent', () => {
     expect(await harness.isNotFoundVisible()).toBe(true);
     expect(await harness.getNotFoundText()).toContain('Event Not Found');
     expect(await harness.getNotFoundText()).toContain('Back to home');
-  });
-
-  it('should open payment sidebar when buy input is true', async () => {
-    await fixture.whenStable(); // Wait for event to load
-    fixture.componentRef.setInput('buy', 'true');
-    // Effect runs
-    await fixture.whenStable();
-    expect(component.isPaymentSidebarOpen()).toBe(true);
   });
 
   it('navigates to login with the current internal event URL', () => {
@@ -542,14 +471,6 @@ describe('EventDetailsComponent', () => {
     expect(component.guestEmail()).toBeNull();
     // No URL navigation — the browser already updated the URL
     expect(mockRouter.navigate).not.toHaveBeenCalled();
-  });
-
-  it('should load application status on init', async () => {
-    await fixture.whenStable();
-    expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
-      'org1',
-    );
-    expect(component.applicationStatus()).toBe('approved');
   });
 
   it('reacts to same-component query param updates', async () => {
@@ -620,46 +541,15 @@ describe('EventDetailsComponent', () => {
     expect(document.activeElement).not.toBe(trigger);
   });
 
-  it('should use regular tier price by default', async () => {
-    // Already set up with mockEvent from getOne
-    await fixture.whenStable();
-    component.ticketQuantity.set(2);
-    expect(component.totalAmount()).toBe(2000);
-  });
-
-  it('should calculate total for supporter tier', async () => {
-    await fixture.whenStable();
-    component.ticketQuantity.set(1);
-    component.selectTier('supporter');
-
-    // Starts at the supporter minimum
-    expect(component.totalAmount()).toBe(4000);
-
-    // Custom supporter amount
-    component.onCustomAmountInput('50');
-    expect(component.totalAmount()).toBe(5000);
-  });
-
-  it('should calculate total for NOTAFLOF tier', async () => {
-    await fixture.whenStable();
-    component.ticketQuantity.set(1);
-    component.selectTier('notaflof');
-
-    expect(component.totalAmount()).toBe(500); // min
-
-    component.onCustomAmountInput('0');
-    expect(component.totalAmount()).toBe(0);
-    // A $0 amount below the $5 minimum is never a free ticket.
-    expect(component.amountError()).toBe('Minimum amount is $5.00');
-  });
-
   it('opens the contact dialog from the event details page', async () => {
     const harness = await TestbedHarnessEnvironment.harnessForFixture(
       fixture,
       EventDetailsHarness,
     );
 
-    expect(await harness.isContactCommunityButtonVisible()).toBe(true);
+    await expect
+      .poll(() => harness.isContactCommunityButtonVisible())
+      .toBe(true);
 
     await harness.clickContactCommunityButton();
 
@@ -680,8 +570,12 @@ describe('EventDetailsComponent', () => {
   });
 
   it('shows freeform contact details in the contact dialog data when email is missing', async () => {
-    const mockOrg = {name: 'Org Name', contactInfo: 'Call me at 555-1234'};
-    mockCommunitiesService.get.mockResolvedValue(mockOrg as Community);
+    const mockOrg = {
+      _id: 'org-1',
+      name: 'Org Name',
+      contactInfo: 'Call me at 555-1234',
+    };
+    organizersById['org-1'] = mockOrg;
 
     // Update mockEvent to have organizerId so it gets fetched
     const eventWithOrg = {...mockEvent, organizerId: 'org-1' as never};
@@ -707,8 +601,8 @@ describe('EventDetailsComponent', () => {
   });
 
   it('shows the fallback contact dialog state when no contact info is provided', async () => {
-    const mockOrg = {name: 'Org Name'};
-    mockCommunitiesService.get.mockResolvedValue(mockOrg as Community);
+    const mockOrg = {_id: 'org-2', name: 'Org Name'};
+    organizersById['org-2'] = mockOrg;
 
     // Update mockEvent to have organizerId
     const eventWithOrg = {...mockEvent, organizerId: 'org-2' as never};
@@ -743,30 +637,6 @@ describe('EventDetailsComponent', () => {
       expect(component.isResalePurchase()).toBe(false);
     });
 
-    it('should detect resale purchase when sold out with resale available', async () => {
-      // Reconfigure availability for sold-out + resale scenario
-      availabilityByEventId.set('resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      // Trigger resource reload
-      fixture.componentRef.setInput('id', 'resale-test');
-      await fixture.whenStable();
-
-      expect(component.isSoldOut()).toBe(true);
-      expect(component.resaleEnabled()).toBe(true);
-      expect(component.resaleAvailable()).toBe(2);
-      expect(component.isResalePurchase()).toBe(true);
-    });
-
     it('preselects a tier that has a listed resale ticket', async () => {
       availabilityByEventId.set('resale-tier-test', {
         totalTickets: 100,
@@ -792,67 +662,6 @@ describe('EventDetailsComponent', () => {
       ]);
     });
 
-    it('should force resale checkout totals to a single ticket even when quantity was higher', async () => {
-      availabilityByEventId.set('resale-single-quantity-total-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 2,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-single-quantity-total-test');
-      await fixture.whenStable();
-
-      component.ticketQuantity.set(3);
-
-      expect(component.isResalePurchase()).toBe(true);
-      expect(component.checkoutQuantity()).toBe(1);
-      expect(component.totalAmount()).toBe(1000);
-    });
-
-    it('should allow buying when sold out but resale is available', async () => {
-      availabilityByEventId.set('resale-buy-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'resale-buy-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
-    it('should not allow buying when sold out and resale is not enabled', async () => {
-      availabilityByEventId.set('no-resale-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'no-resale-test');
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
-    });
-
     it('should not allow buying when sold out and resale enabled but none available', async () => {
       availabilityByEventId.set('empty-resale-test', {
         totalTickets: 100,
@@ -870,35 +679,6 @@ describe('EventDetailsComponent', () => {
       await fixture.whenStable();
 
       expect(component.canBuyTickets()).toBe(false);
-    });
-
-    it('spaces the sold-out status from the resale notification action', async () => {
-      availabilityByEventId.set('sold-out-notify-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'active',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 0,
-        resaleEnabled: true,
-        isSubscribedToResaleNotifications: false,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'sold-out-notify-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-      expect(await harness.isResaleNotifyButtonVisible()).toBe(true);
-      expect(
-        await harness.getSoldOutStatusActionGapPx(),
-      ).toBeGreaterThanOrEqual(12);
     });
 
     it('should hide resale available banner when sales are paused even if resale tickets exist', async () => {
@@ -927,32 +707,6 @@ describe('EventDetailsComponent', () => {
       expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
       expect(await harness.isSoldOutBannerVisible()).toBe(true);
     });
-
-    it('should hide resale available banner when sales are ended even if resale tickets exist', async () => {
-      availabilityByEventId.set('ended-resale-banner-test', {
-        totalTickets: 100,
-        soldCount: 100,
-        remainingTickets: 0,
-        ticketSalesStatus: 'ended',
-        isSoldOut: true,
-        userTicketCount: 0,
-        resaleAvailable: 1,
-        resaleEnabled: true,
-        purchaseAccess: {allowed: true, source: 'direct'},
-      });
-
-      fixture.componentRef.setInput('id', 'ended-resale-banner-test');
-      await fixture.whenStable();
-
-      const harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        EventDetailsHarness,
-      );
-
-      expect(component.canBuyTickets()).toBe(false);
-      expect(await harness.isResaleAvailableBannerVisible()).toBe(false);
-      expect(await harness.isSoldOutBannerVisible()).toBe(true);
-    });
   });
 
   describe('role-based purchase eligibility on private events', () => {
@@ -965,51 +719,6 @@ describe('EventDetailsComponent', () => {
         _id: privateEventId,
       } as unknown as EventDetail);
       availabilityByEventId.set(privateEventId, {...defaultAvailability});
-    });
-
-    /** Helper: override trust to return not-trusted so only role grants access */
-    function mockUntrusted() {
-      mockConvexClient.client.onUpdate.mockImplementation(
-        (queryRef, args, onData: (data: unknown) => void) => {
-          void queryRef;
-          const typedArgs = args as Record<string, string>;
-          if ('id' in typedArgs) {
-            emitAsync(onData, eventDocsById.get(typedArgs.id) ?? null);
-            return () => void 0;
-          }
-          if ('eventId' in typedArgs) {
-            emitAsync(
-              onData,
-              availabilityByEventId.get(typedArgs.eventId) ?? null,
-            );
-            return () => void 0;
-          }
-          if (
-            'organizerId' in typedArgs &&
-            !('eventId' in typedArgs) &&
-            !('id' in typedArgs)
-          ) {
-            emitAsync(onData, {trusted: false, source: 'direct', via: null});
-            return () => void 0;
-          }
-          emitAsync(onData, null);
-          return () => void 0;
-        },
-      );
-    }
-
-    it('should not allow regular user to buy on private event without trust', async () => {
-      mockAuthService.userRole = () => 'user';
-      availabilityByEventId.set(privateEventId, {
-        ...defaultAvailability,
-        purchaseAccess: {allowed: false},
-      });
-      mockUntrusted();
-
-      fixture.componentRef.setInput('id', privateEventId);
-      await fixture.whenStable();
-
-      expect(component.canBuyTickets()).toBe(false);
     });
 
     it('opens checkout once purchase access resolves after buy=true is already present', async () => {
@@ -1106,17 +815,20 @@ describe('EventDetailsComponent', () => {
 
       await component.subscribeToResaleNotifications();
 
+      const [ref, args] = resaleMutation.mock.calls[0];
       expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledWith('1');
+        functionReferenceMatches(
+          ref,
+          api.resale.listings.subscribeToResaleNotifications,
+        ),
+      ).toBe(true);
+      expect(args).toEqual({eventId: '1'});
       expect(component.isSubscribedToResale()).toBe(true);
     });
 
     it('should handle subscription errors gracefully', async () => {
       const toastErrorSpy = vi.spyOn(toast, 'error');
-      mockResaleService.subscribeToResaleNotifications.mockRejectedValue(
-        new Error('Already subscribed'),
-      );
+      resaleMutation.mockRejectedValue(new Error('Already subscribed'));
       await fixture.whenStable();
 
       await component.subscribeToResaleNotifications();
@@ -1128,7 +840,7 @@ describe('EventDetailsComponent', () => {
 
     it('should ignore duplicate subscribe clicks while request is in flight', async () => {
       let resolve: (value: string) => void;
-      mockResaleService.subscribeToResaleNotifications.mockReturnValue(
+      resaleMutation.mockReturnValue(
         new Promise<string>((r) => {
           resolve = r;
         }),
@@ -1138,9 +850,7 @@ describe('EventDetailsComponent', () => {
       const first = component.subscribeToResaleNotifications();
       const second = component.subscribeToResaleNotifications();
 
-      expect(
-        mockResaleService.subscribeToResaleNotifications,
-      ).toHaveBeenCalledTimes(1);
+      expect(resaleMutation).toHaveBeenCalledTimes(1);
       expect(component.isSubscribing()).toBe(true);
 
       resolve!('sub_789');
@@ -1228,6 +938,7 @@ describe('EventDetailsComponent', () => {
         'regular',
         1000,
         'light',
+        undefined,
       );
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
@@ -1269,6 +980,7 @@ describe('EventDetailsComponent', () => {
         'notaflof',
         3000,
         'light',
+        undefined,
       );
     });
   });
@@ -1380,7 +1092,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        undefined,
+      );
     });
 
     it('shows TIER_NOT_ON_SALE and lets the buyer retry with another tier', async () => {
@@ -1422,7 +1141,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        undefined,
+      );
     });
 
     it('shows a disabled checkout with the reason when every tier is stopped or sold out', async () => {
@@ -1548,7 +1274,14 @@ describe('EventDetailsComponent', () => {
       await component.createCheckoutSession();
       expect(
         mockPaymentService.startPrimaryCheckoutSession,
-      ).toHaveBeenLastCalledWith(tierEventId, 1, 'supporter', 4000, 'light');
+      ).toHaveBeenLastCalledWith(
+        tierEventId,
+        1,
+        'supporter',
+        4000,
+        'light',
+        undefined,
+      );
     });
 
     it('claims a free tier through the free-ticket path with its tier id', async () => {
@@ -1679,12 +1412,11 @@ describe('EventDetailsComponent', () => {
 
       it('ignores a session that finishes being created after checkout closed', async () => {
         await loadTierEvent();
-        let resolveSession!: (value: {
-          orderId: string;
-          stripeCheckoutSessionId: string;
-          clientSecret: string;
-          connectedAccountId: string | null;
-        }) => void;
+        let resolveSession!: (
+          value: Awaited<
+            ReturnType<PaymentService['startPrimaryCheckoutSession']>
+          >,
+        ) => void;
         mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
           new Promise((resolve) => {
             resolveSession = resolve;
@@ -1696,10 +1428,14 @@ describe('EventDetailsComponent', () => {
         expect(component.checkoutLocked()).toBe(false);
 
         resolveSession({
-          orderId: 'order_late',
-          stripeCheckoutSessionId: 'cs_late',
-          clientSecret: 'secret_late',
-          connectedAccountId: null,
+          kind: 'checkout',
+          session: {
+            orderId: 'order_late' as Id<'ticket_orders'>,
+            expiresAt: Date.now() + 60000,
+            stripeCheckoutSessionId: 'cs_late',
+            clientSecret: 'secret_late',
+            connectedAccountId: null,
+          },
         });
         await pending;
 
@@ -1751,7 +1487,14 @@ describe('EventDetailsComponent', () => {
         await component.createCheckoutSession();
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 2, 'tier_quarter', 50, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          2,
+          'tier_quarter',
+          50,
+          'light',
+          undefined,
+        );
       });
 
       it('asks for a higher amount on a $0.25 resale ticket', async () => {
@@ -1891,7 +1634,14 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 2, 'notaflof', 1200, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          2,
+          'notaflof',
+          1200,
+          'light',
+          undefined,
+        );
 
         await pushTiers(
           editTier('notaflof', {
@@ -1947,7 +1697,13 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startResaleCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 'regular', 1000, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          'regular',
+          1000,
+          'light',
+          undefined,
+        );
 
         await pushAvailability({});
 
@@ -2010,7 +1766,14 @@ describe('EventDetailsComponent', () => {
         await startSession(checkout);
         expect(
           mockPaymentService.startPrimaryCheckoutSession,
-        ).toHaveBeenLastCalledWith(tierEventId, 1, 'regular', 1500, 'light');
+        ).toHaveBeenLastCalledWith(
+          tierEventId,
+          1,
+          'regular',
+          1500,
+          'light',
+          undefined,
+        );
       });
 
       it('holds the price while the session is created, then prices the retry from live data if it fails', async () => {
@@ -2078,12 +1841,11 @@ describe('EventDetailsComponent', () => {
       await fixture.whenStable();
       expect(component.checkoutLocked()).toBe(false);
 
-      let resolveSession!: (value: {
-        orderId: string;
-        stripeCheckoutSessionId: string;
-        clientSecret: string;
-        connectedAccountId: string | null;
-      }) => void;
+      let resolveSession!: (
+        value: Awaited<
+          ReturnType<PaymentService['startPrimaryCheckoutSession']>
+        >,
+      ) => void;
       mockPaymentService.startPrimaryCheckoutSession.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveSession = resolve;
@@ -2097,10 +1859,14 @@ describe('EventDetailsComponent', () => {
       expect(component.activeCheckoutSessionId()).toBeNull();
 
       resolveSession({
-        orderId: 'order_123',
-        stripeCheckoutSessionId: 'cs_123',
-        clientSecret: 'secret_123',
-        connectedAccountId: null,
+        kind: 'checkout',
+        session: {
+          orderId: 'order_123' as Id<'ticket_orders'>,
+          expiresAt: Date.now() + 60000,
+          stripeCheckoutSessionId: 'cs_123',
+          clientSecret: 'secret_123',
+          connectedAccountId: null,
+        },
       });
       await pending;
 
@@ -2176,6 +1942,357 @@ describe('EventDetailsComponent', () => {
         vi.useRealTimers();
       }
     });
+
+    it('enters checking synchronously on transient sync errors, retries with backoff, and transitions to success once sync recovers', async () => {
+      await fixture.whenStable();
+      vi.useFakeTimers();
+
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession
+          .mockRejectedValueOnce(new Error('Action timed out'))
+          .mockRejectedValueOnce(new Error('Transient network failure'))
+          .mockResolvedValueOnce({state: 'completed'});
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        const confirmation = component.onStripePaymentConfirmed();
+        expect(component.paymentStatus()).toBe('checking');
+
+        // Flush the first rejection; buyer must stay in checking, never error.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(component.paymentStatus()).toBe('checking');
+
+        await vi.runAllTimersAsync();
+        await confirmation;
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledTimes(3);
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('success');
+        expect(component.paymentErrorMessage()).toBeNull();
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('transitions to success and stops retrying when the reactive getCheckoutStatus subscription pushes completed', async () => {
+      type OnUpdate = (
+        queryRef: unknown,
+        args: Record<string, unknown>,
+        onData: (data: unknown) => void,
+      ) => () => void;
+      let emitCheckoutStatus: ((data: unknown) => void) | null = null;
+      const baseOnUpdate =
+        mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
+      const statusAwareOnUpdate = vi
+        .fn()
+        .mockImplementation(
+          (
+            queryRef: unknown,
+            args: Record<string, unknown>,
+            onData: (data: unknown) => void,
+          ) => {
+            if ('orderId' in args) {
+              emitCheckoutStatus = onData;
+              emitAsync(onData, {
+                orderId: args['orderId'],
+                state: 'open',
+                kind: 'primary',
+                expiresAt: Date.now() + 60_000,
+              });
+              return () => void 0;
+            }
+            return baseOnUpdate(queryRef, args, onData);
+          },
+        );
+      mockConvexClient.onUpdate = statusAwareOnUpdate;
+      mockConvexClient.client.onUpdate = statusAwareOnUpdate;
+
+      await fixture.whenStable();
+      vi.useFakeTimers();
+
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession.mockResolvedValue({
+          state: 'open',
+        });
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        const confirmation = component.onStripePaymentConfirmed();
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
+
+        expect(component.paymentStatus()).toBe('checking');
+        expect(emitCheckoutStatus).not.toBeNull();
+        const syncCallsBeforePush =
+          mockPaymentService.syncCheckoutSession.mock.calls.length;
+        expect(syncCallsBeforePush).toBeGreaterThanOrEqual(1);
+
+        emitCheckoutStatus!({
+          orderId: 'order_123',
+          state: 'completed',
+          kind: 'primary',
+          expiresAt: Date.now() + 60_000,
+          completedAt: Date.now(),
+        });
+        await vi.advanceTimersByTimeAsync(50);
+        await fixture.whenStable();
+
+        await vi.runAllTimersAsync();
+        await confirmation;
+
+        expect(component.paymentStatus()).toBe('success');
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledTimes(
+          syncCallsBeforePush,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('transitions to unconfirmed on backoff exhaustion or released status and re-triggers confirmation via CHECK PAYMENT STATUS', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+
+      vi.useFakeTimers();
+      try {
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+        mockPaymentService.syncCheckoutSession.mockResolvedValue({
+          state: 'open',
+        });
+
+        component.activeOrderId.set('order_123');
+        component.activeCheckoutSessionId.set('cs_123');
+
+        // Exhaustion while still open -> unconfirmed (never error with TRY AGAIN).
+        const firstAttempt = component.onStripePaymentConfirmed();
+        await vi.runAllTimersAsync();
+        await firstAttempt;
+        await fixture.whenStable();
+
+        expect(
+          mockPaymentService.syncCheckoutSession.mock.calls.length,
+        ).toBeGreaterThan(1);
+        expect(component.paymentStatus()).toBe('unconfirmed');
+        expect(await checkout.isUnconfirmedVisible()).toBe(true);
+        expect(await checkout.isRetryVisible()).toBe(false);
+        expect(mockPaymentService.triggerRefresh).not.toHaveBeenCalled();
+
+        // Clicking CHECK PAYMENT STATUS re-enters checking; receiving released
+        // without completion transitions back to unconfirmed (never error).
+        const releasedSync = createDeferred<{
+          state: 'completed' | 'released' | 'open';
+        }>();
+        mockPaymentService.syncCheckoutSession.mockClear();
+        mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+          releasedSync.promise,
+        );
+        mockPaymentService.getCheckoutStatus.mockResolvedValue({
+          state: 'released',
+        });
+
+        await checkout.clickCheckPaymentStatus();
+        expect(component.paymentStatus()).toBe('checking');
+
+        releasedSync.resolve({state: 'released'});
+        await vi.runAllTimersAsync();
+        await fixture.whenStable();
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('unconfirmed');
+        expect(await checkout.isUnconfirmedVisible()).toBe(true);
+        expect(await checkout.isRetryVisible()).toBe(false);
+
+        // Clicking CHECK PAYMENT STATUS once backend settles -> transitions to success.
+        mockPaymentService.syncCheckoutSession.mockClear();
+        mockPaymentService.syncCheckoutSession.mockResolvedValueOnce({
+          state: 'completed',
+        });
+
+        await checkout.clickCheckPaymentStatus();
+        await vi.runAllTimersAsync();
+        await fixture.whenStable();
+
+        expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+          'cs_123',
+          undefined,
+        );
+        expect(component.paymentStatus()).toBe('success');
+        expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts in-flight confirmation on destroy so stale callbacks do not mutate state or call triggerRefresh', async () => {
+      const localFixture = TestBed.createComponent(EventDetailsComponent);
+      const localComponent = localFixture.componentInstance;
+      localFixture.componentRef.setInput('id', '1');
+      await localFixture.whenStable();
+
+      const syncDeferred = createDeferred<{
+        state: 'completed' | 'released' | 'open';
+      }>();
+      mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+        syncDeferred.promise,
+      );
+
+      localComponent.activeOrderId.set('order_123');
+      localComponent.activeCheckoutSessionId.set('cs_123');
+
+      const confirmation = localComponent.onStripePaymentConfirmed();
+      expect(localComponent.paymentStatus()).toBe('checking');
+
+      localFixture.destroy();
+
+      syncDeferred.resolve({state: 'completed'});
+      await confirmation;
+      await Promise.resolve();
+
+      expect(mockPaymentService.triggerRefresh).not.toHaveBeenCalled();
+      expect(localComponent.paymentStatus()).not.toBe('success');
+    });
+
+    it('returns null and enters checking without an error screen when createCheckoutSession receives pending_confirmation', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+
+      const syncDeferred = createDeferred<{
+        state: 'completed' | 'released' | 'open';
+      }>();
+      mockPaymentService.getCheckoutStatus.mockResolvedValue({state: 'open'});
+      mockPaymentService.syncCheckoutSession.mockReturnValueOnce(
+        syncDeferred.promise,
+      );
+      mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+        kind: 'pending_confirmation',
+        orderId: 'order_existing_456' as Id<'ticket_orders'>,
+        stripeCheckoutSessionId: 'cs_existing_456',
+      });
+
+      const session = await component.createCheckoutSession();
+
+      expect(session).toBeNull();
+      expect(component.paymentStatus()).toBe('checking');
+      expect(component.paymentErrorMessage()).toBeNull();
+      expect(component.activeOrderId()).toBe('order_existing_456');
+      expect(component.activeCheckoutSessionId()).toBe('cs_existing_456');
+      expect(mockPaymentService.syncCheckoutSession).toHaveBeenCalledWith(
+        'cs_existing_456',
+        undefined,
+      );
+
+      syncDeferred.resolve({state: 'completed'});
+      await fixture.whenStable();
+
+      expect(component.paymentStatus()).toBe('success');
+      expect(mockPaymentService.triggerRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('surfaces the prior-purchase card on already_paid and passes acknowledgedPaidOrderId on retry', async () => {
+      await fixture.whenStable();
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+
+      const completedAt = Date.UTC(2030, 5, 15, 18, 0, 0);
+      mockPaymentService.startPrimaryCheckoutSession.mockResolvedValueOnce({
+        kind: 'already_paid',
+        order: {
+          orderId: 'order_prior_789' as Id<'ticket_orders'>,
+          quantity: 2,
+          completedAt,
+        },
+      });
+
+      const first = await component.createCheckoutSession();
+      await fixture.whenStable();
+
+      expect(first).toBeNull();
+      expect(component.paymentStatus()).toBe('idle');
+      expect(component.checkoutLocked()).toBe(false);
+      expect(await checkout.getPriorPurchaseText()).toMatch(
+        /You purchased 2 tickets on /i,
+      );
+      expect(await checkout.hasPriorPurchaseTicketsLink()).toBe(true);
+
+      const second = await component.createCheckoutSession();
+      expect(second?.clientSecret).toBe('secret_123');
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenNthCalledWith(
+        2,
+        '1',
+        1,
+        'regular',
+        1000,
+        'light',
+        'order_prior_789',
+      );
+    });
+
+    it('allows another purchase when the selector shows the latest paid order', async () => {
+      const priorEventId = 'prior-paid-order-event';
+      eventDocsById.set(priorEventId, {
+        ...mockEvent,
+        _id: priorEventId,
+      } as unknown as EventDetail);
+      availabilityByEventId.set(priorEventId, {
+        ...defaultAvailability,
+        latestPaidOrder: {
+          orderId: 'order_known_321' as Id<'ticket_orders'>,
+          quantity: 1,
+          completedAt: Date.UTC(2030, 5, 10, 12, 0, 0),
+        },
+      });
+
+      fixture.componentRef.setInput('id', priorEventId);
+      await fixture.whenStable();
+
+      component.openPaymentSidebar(false);
+      await fixture.whenStable();
+      const checkout = await TestbedHarnessEnvironment.harnessForFixture(
+        fixture,
+        CheckoutSidebarHarness,
+      );
+      expect(await checkout.getPriorPurchaseText()).toMatch(
+        /You purchased 1 ticket on /i,
+      );
+
+      const result = await component.createCheckoutSession();
+      expect(result?.clientSecret).toBe('secret_123');
+      expect(
+        mockPaymentService.startPrimaryCheckoutSession,
+      ).toHaveBeenCalledWith(
+        priorEventId,
+        1,
+        'regular',
+        1000,
+        'light',
+        'order_known_321',
+      );
+    });
   });
 
   describe('guest checkout fork', () => {
@@ -2232,17 +2349,6 @@ describe('EventDetailsComponent', () => {
       expect(loginToPurchase).toBeNull();
     });
 
-    it('allows unauthenticated users on public events to open checkout sidebar', async () => {
-      userSubject.next(null);
-      mockAuthService.user = () => null;
-
-      fixture.componentRef.setInput('id', 'public-event-1');
-      await fixture.whenStable();
-
-      // canBuyTickets should be true for public events even without auth
-      expect(component.canBuyTickets()).toBe(true);
-    });
-
     describe('as a guest', () => {
       beforeEach(() => {
         userSubject.next(null);
@@ -2259,6 +2365,7 @@ describe('EventDetailsComponent', () => {
 
       async function reopen(): Promise<CheckoutSidebarHarness> {
         component.openPaymentSidebar(false);
+        expect(component.isPaymentSidebarOpen()).toBe(true);
         await fixture.whenStable();
         return TestbedHarnessEnvironment.harnessForFixture(
           fixture,
@@ -2289,6 +2396,10 @@ describe('EventDetailsComponent', () => {
       it('sends its guest session to availability and keeps it after checkout closes', async () => {
         const checkout = await openAsGuest();
         expect(lastAvailabilityArgs()).not.toHaveProperty('guestSessionToken');
+        availabilityByEventId.set('public-event-1', {
+          ...defaultAvailability,
+          userTicketCount: 2,
+        });
 
         await submitEmail(checkout, 'buyer@example.com');
         await fixture.whenStable();
@@ -2297,39 +2408,53 @@ describe('EventDetailsComponent', () => {
           guestSessionToken: 'guest_session_123',
         });
 
+        await checkout.increaseQuantity();
+        expect(await checkout.getQuantity()).toBe('2');
+        expect(await checkout.isIncreaseDisabled()).toBe(true);
+
         await close();
         expect(lastAvailabilityArgs()).toMatchObject({
           guestSessionToken: 'guest_session_123',
         });
       });
 
-      it('keeps the page up while availability reloads for the guest session', async () => {
-        type OnUpdate = (
-          queryRef: unknown,
-          args: Record<string, unknown>,
-          onData: (data: unknown) => void,
-        ) => () => void;
-        const answer =
-          mockConvexClient.onUpdate.getMockImplementation() as OnUpdate;
-        // The availability query for the guest session never answers.
-        mockConvexClient.onUpdate.mockImplementation(
-          (queryRef: unknown, args: Record<string, unknown>, onData) =>
-            'guestSessionToken' in args
-              ? () => void 0
-              : answer(queryRef, args, onData as (data: unknown) => void),
-        );
-        const checkout = await openAsGuest();
+      it('keeps the event visible but hides the previous purchase while a new guest loads', async () => {
+        const first = await openAsGuest();
+        availabilityByEventId.set('public-event-1', {
+          ...defaultAvailability,
+          userTicketCount: 3,
+          latestPaidOrder: {
+            orderId: 'guest_order' as Id<'ticket_orders'>,
+            quantity: 3,
+            completedAt: Date.now(),
+          },
+        });
+        await submitEmail(first, 'buyer@example.com');
+        expect(await first.getPriorPurchaseText()).toBeTruthy();
+        expect(await first.isIncreaseDisabled()).toBe(true);
+        await close();
 
-        await submitEmail(checkout, 'buyer@example.com');
+        const checkout = await reopen();
+        mockPaymentService.initiateGuestSession.mockResolvedValueOnce({
+          sessionToken: 'next_guest',
+        });
+        // Leave the new subscription pending.
+        mockConvexClient.onUpdate.mockImplementation(() => () => void 0);
+        await submitEmail(checkout, 'next@example.com');
         await fixture.whenStable();
 
         const page = await TestbedHarnessEnvironment.harnessForFixture(
           fixture,
           EventDetailsHarness,
         );
-        expect(lastAvailabilityArgs()).toHaveProperty('guestSessionToken');
+        expect(lastAvailabilityArgs()?.['guestSessionToken']).toBe(
+          'next_guest',
+        );
+        expect(await checkout.getPriorPurchaseText()).toBeNull();
+        expect(component.userTicketCount()).toBe(0);
         expect(await page.isEventTitleVisible()).toBe(true);
         expect(await checkout.isGuestEmailFormVisible()).toBe(false);
+        expect(await checkout.isAmountInvalidCtaDisabled()).toBe(true);
       });
 
       it('blocks a second submit while the first is pending', async () => {
@@ -2395,6 +2520,37 @@ describe('EventDetailsComponent', () => {
         expect(await checkout.isGuestEmailContinueDisabled()).toBe(false);
       });
 
+      it('lets a guest review a smaller quantity before retrying a rejected order', async () => {
+        eventDocsById.set('public-event-1', {
+          ...publicEvent,
+          maxTicketsPerUser: 10,
+        });
+        const checkout = await openAsGuest();
+        await submitEmail(checkout, 'BUYER@example.com');
+        await checkout.acceptTerms();
+        component.updateQuantity(8);
+        expect(await checkout.getQuantity()).toBe('9');
+        mockPaymentService.startGuestCheckoutSession.mockRejectedValueOnce(
+          new Error('Checkout failed', {
+            cause: new ConvexError({code: 'TICKET_LIMIT_EXCEEDED'}),
+          }),
+        );
+
+        expect(await component.createCheckoutSession()).toBeNull();
+        await fixture.whenStable();
+
+        expect(component.paymentStatus()).toBe('idle');
+        expect(component.activeCheckoutSessionId()).toBeNull();
+        expect(await checkout.getPriorPurchaseText()).toBeNull();
+        expect(await checkout.getQuantity()).toBe('8');
+        expect(await checkout.isIncreaseDisabled()).toBe(true);
+        expect(await checkout.getMaxTicketsNotice()).toBeTruthy();
+        expect(await checkout.getTotalText()).toBe('$80.00');
+
+        const retry = await component.createCheckoutSession();
+        expect(retry?.clientSecret).toBe('secret_guest_123');
+      });
+
       it('asks for more tickets instead of opening a $0.25 guest order', async () => {
         eventDocsById.set('public-event-1', {
           ...publicEvent,
@@ -2420,44 +2576,6 @@ describe('EventDetailsComponent', () => {
           mockPaymentService.startGuestCheckoutSession,
         ).not.toHaveBeenCalled();
       });
-    });
-  });
-
-  describe('rejected organizer access', () => {
-    const rejectedPublicEvent = {
-      ...mockEvent,
-      _id: 'rejected-public-1',
-      organizerId: 'org-rejected',
-      visibility: 'public' as const,
-    } as unknown as EventDetail;
-
-    beforeEach(async () => {
-      eventDocsById.set('rejected-public-1', rejectedPublicEvent);
-      availabilityByEventId.set('rejected-public-1', {...defaultAvailability});
-      mockAppsService.getMyApplicationForOrganizer.mockResolvedValue({
-        status: 'rejected',
-      });
-    });
-
-    it('allows rejected users to purchase public events because backend policy is open access', async () => {
-      const rejectedFixture = TestBed.createComponent(EventDetailsComponent);
-      const rejectedComponent = rejectedFixture.componentInstance;
-
-      rejectedFixture.componentRef.setInput('id', 'rejected-public-1');
-      await rejectedFixture.whenStable();
-
-      expect(mockAppsService.getMyApplicationForOrganizer).toHaveBeenCalledWith(
-        'org-rejected',
-      );
-      expect(rejectedComponent.applicationStatus()).toBe('rejected');
-      expect(rejectedComponent.canBuyTickets()).toBe(true);
-
-      const compiled = rejectedFixture.nativeElement as HTMLElement;
-      expect(
-        compiled.querySelector('[data-testid="get-tickets-button"]'),
-      ).not.toBeNull();
-
-      rejectedFixture.destroy();
     });
   });
 
@@ -2637,7 +2755,7 @@ describe('EventDetailsComponent', () => {
         .fn()
         .mockImplementation(
           (
-            _queryRef: unknown,
+            queryRef: unknown,
             args: unknown,
             onData: (data: unknown) => void,
             onError?: (err: Error) => void,

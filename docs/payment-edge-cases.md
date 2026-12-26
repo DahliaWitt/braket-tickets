@@ -1,11 +1,3 @@
----
-title: Payment Edge Cases
-category: Reference
-order: 2
-description: Ticketing and payment design edge cases
-access: public
----
-
 # Payment Edge Cases
 
 This reference documents the payment and ticketing edge cases that shape checkout, reservation expiry, webhook settlement, refunds, and disputes:
@@ -21,11 +13,13 @@ This reference documents the payment and ticketing edge cases that shape checkou
 ### Runtime Behavior
 
 - `ticket_orders.expiresAt` is set to 30 minutes from order creation
-- Stripe Checkout Session uses the same `expires_at`
-- local release is scheduled at `expiresAt + 2 minutes`
+- The server extends the hold if needed to meet Stripe's minimum session lifetime and uses that expiry for both.
+- unbound orders release at `expiresAt + 2 minutes`. A minute-by-minute sweep checks overdue active sessions with Stripe before releasing the hold. A 403 or 404 triggers [operator review](./runbooks/payments.md#review-an-unconfirmed-checkout). Other inconclusive checks keep the hold and retry until ten minutes past expiry, then trigger review.
 - `checkout.session.expired` should release the order early if Stripe reports expiry first
 
 ### Expected Result
+
+These releases apply only to unbound orders or confirmed unpaid expirations. A paid session goes through settlement.
 
 | Order Kind | Post-expiry result                                                        |
 | ---------- | ------------------------------------------------------------------------- |
@@ -38,7 +32,7 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Mitigation
 
-- same-owner retry path releases already-expired open orders inline before creating a fresh order
+- inline cleanup releases expired unbound orders. A bound order needs confirmation from Stripe before another checkout can replace it.
 - scheduled release is idempotent
 - Stripe expiry webhook and local expiry scheduler both converge on the same release path
 
@@ -61,7 +55,7 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Mitigation
 
-- `orders.startCheckout` reuses the bound open Checkout Session
+- `orders/core:beginCheckout` reuses the bound open Checkout Session for the same selection
 - `orders.syncCheckoutSession` lets the success page reconcile immediately
 - webhooks remain authoritative if the buyer never returns
 
@@ -69,11 +63,13 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Runtime Behavior
 
-- `orders.open` is rate-limited
-- same-owner equivalent open orders are reused
-- same-owner changed quantity/tier supersedes the previous open order atomically
-- `orders.startCheckout` uses a Stripe idempotency key derived from `orderId`
-- binding a Checkout Session to an order accepts the same session ID and rejects conflicting ones
+- `orders/core:beginCheckout` uses the existing rate-limited reservation mutations for signed-in, guest and resale orders. Equivalent selections share an open order.
+- The selector shows the latest paid purchase with active tickets for the account or guest session. If the displayed ID is stale, the server returns `already_paid` with the current purchase. The buyer can still choose to buy more.
+- Changing a selection first checks the previous bound session with Stripe. The server settles a paid session or expires an unpaid one before trying to reserve again. An inconclusive result returns `unconfirmed` without opening a new order.
+- A completed Stripe session awaiting settlement returns `pending_confirmation`. The sidebar runs one `syncCheckoutSession` request at a time and subscribes to `getCheckoutStatus`. The buyer can check status again if confirmation takes too long.
+- `orders.startCheckout` freezes Stripe Checkout Session request parameters transactionally (`beginCheckoutSessionCreation`) before calling Stripe so concurrent requests share one Stripe idempotency key, always reuses an open bound session regardless of theme (one Stripe session per order), attempts to expire unbound sessions that lost a race or belong to closed orders (logging on failure without blocking the caller), and tracks durable `stripeCheckoutSessionState` (`creating | active | closed | settled | needs_review`) independently of inventory hold state (`state`)
+- `checkout.session.completed` validates that the session matches the order's bound `stripeCheckoutSessionId` (`session_mismatch` if different), and `order_financial_events` refuses to overwrite an already-recorded `stripePaymentIntentId` or `stripeChargeId` with a different value
+- event deletion is blocked while any order for the event has an unresolved Stripe Checkout Session so late webhooks always find the order row
 
 ### Expected Result
 
@@ -115,7 +111,7 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 
 The sold-out requirement is checked only when the resale order opens (`openResaleOrderState` in `backend/convex/lib/orders/open.ts`). Settlement does not re-check it, so a primary hold that expires while the resale buyer is paying does not block delivery or trigger a refund.
 
-A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes:
+Late settlement checks the buyer limit again, including free tickets and replacement holds. A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes:
 
 - resale: no buyer ticket, the seller keeps a `valid` ticket, no seller refund is queued, and the listing is left as it was before the attempt. A listing that was `listed` stays `listed`. A listing already `pending` (for another buyer, or left on this order by an earlier failure) stays `pending`.
 - primary: no ticket is issued and `soldCount` is unchanged.

@@ -23,6 +23,7 @@ import {
   sendEmailDeliveryNow,
   type EmailAttachment,
 } from '../lib/email_delivery_wrapper';
+import {isValidTicketStatus} from '../lib/validators/ticketing';
 import {eventStartInstantMs} from '@shared/event-time';
 
 type TicketPdfEvent = Pick<Doc<'events'>, 'date' | 'title' | 'location'>;
@@ -232,12 +233,13 @@ export const getMyTicketPdf = action({
  * Workflow:
  * 1. Fetch order details.
  * 2. Fetch associated Event and Buyer (User).
- * 3. Retrieve all Tickets linked to the order.
- * 4. For each ticket:
+ * 3. Retrieve the order's tickets and keep the valid ones. If none is left
+ *    (all refunded before this action ran), no email goes out.
+ * 4. For each valid ticket:
  *    a. Generate a QR code.
  *    b. Generate a PDF using the shared template.
  * 5. Construct an email with all PDF tickets attached.
- * 6. Send through Resend manual delivery with SMTP fallback when allowed.
+ * 6. Send through Resend manual delivery (required for PDF/CID attachments).
  *
  * @param orderId - The ID of the successful order.
  */
@@ -306,9 +308,14 @@ export const sendTicketsAction = internalAction({
       throwAppError('NOT_FOUND', 'No tickets found for order');
     }
 
+    const validTickets = tickets.filter((ticket) =>
+      isValidTicketStatus(ticket.status),
+    );
+    if (validTickets.length === 0) return null;
+
     const ticketArtifacts = await buildOrderTicketPdfArtifacts({
       event,
-      tickets,
+      tickets: validTickets,
       attendeeName: buyerName,
       promoterName: organizer?.name ?? 'BRAKET',
     });
@@ -369,7 +376,6 @@ export const sendTicketsAction = internalAction({
         source: 'ticket',
         sourceId: args.orderId as string,
         recipient: buyerEmail,
-        critical: true,
       },
     );
 

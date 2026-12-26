@@ -13,26 +13,25 @@
  *
  * Performance notes:
  *
- * canWithFallback first runs the scoped authz.can() query. If that denies,
- * it falls back to a per-request-memoized `isPlatformAdmin` probe (cached on
- * the ctx via WeakMap, keyed by userId). The `root_admin` role is the only
- * source of global permission grants (see ROLES in `authz.ts`), and it holds
- * every permission, so `platform:admin` is a valid proxy for "does any global
- * grant apply to this call?" — and caching it collapses N repeat admin probes
- * per request down to 1.
+ * On read-only `QueryCtx`, `getUserPermissionSnapshot` loads all effective
+ * permissions for a user in one indexed `authz.getUserPermissions` component
+ * query (memoized per `(QueryCtx, userId)` via WeakMap, falling back to
+ * per-scope `authz.can` if the 1000-row cap is reached). Every `isPlatformAdmin`,
+ * `canWithFallback`, `canViewCommunity`, `canModifyEventForRestrictedView`, and
+ * direct `resolvePurchaseAccessForUser` check in that query resolves from that
+ * single snapshot in O(1) memory with 0 extra `authz.can` hops:
  *
- *  - non-admin, scoped grant present: 1 authz.can() call.
- *  - non-admin, scoped grant absent:  1 authz.can() + 1 platform:admin probe
- *    (cached thereafter — O(1) for every subsequent canWithFallback call
- *    in the same request with the same userId).
- *  - admin, first call:               1 scoped + 1 global. Admin cache fills.
- *  - admin, subsequent calls:         1 scoped + cached lookup (no component
- *    query). The scoped check still runs first because a cache-returning-true
- *    cannot short-circuit without breaking the negative-cache path.
+ *  - unvetted user (K = 0), any number of events/orgs: 1 component query total
+ *    (0 trust-link lookups, 0 `authz.can`).
+ *  - root_admin or direct member: 1 component query total.
+ *  - vetted member (K <= 5 orgs) checking other communities: 1 permission
+ *    snapshot + K inverted trust-link queries (`getObjectRelations`) total for
+ *    the entire query, independent of event/community count C.
+ *  - vetted member (K > 5 orgs) or truncated incoming trust query: 1 snapshot
+ *    + 1 forward `getSubjectRelations` per checked organizer, 0 `authz.can`.
  *
- * canPurchaseEvent worst case (denied after full trust traversal, N trust links):
- * (N+1) scoped authz.can() calls + 1 platform:admin probe + 1 relation query
- * + N db.get(trusted orgs). N is bounded by assertTrustLinkLimit. Typical N < 10.
+ * On `MutationCtx`, all caches are bypassed so mid-mutation role, membership,
+ * and trust-link writes take effect immediately.
  *
  * Naming convention:
  *
@@ -47,7 +46,11 @@ import type {Doc, Id} from '../_generated/dataModel';
 import {internalQuery} from '../_generated/server';
 import {v} from 'convex/values';
 import {EVENT_VISIBILITY} from '@shared/domain/event-visibility';
-import {organizerScope, authzUserId} from './authz';
+import {
+  authzUserId,
+  getEffectivePermissionsForScopeAndGlobal,
+  organizerScope,
+} from './authz';
 import {
   derivePublicationStatus,
   isPublishedCommunity,
@@ -56,6 +59,7 @@ import {throwNotFound, throwUnauthorized} from './errors';
 import {requireUser} from './auth_identity';
 import {
   type AccessCtx,
+  buildUserPermissionSnapshot,
   canWithFallback,
   isPlatformAdminCached,
 } from './access/permissions';
@@ -87,6 +91,11 @@ export {
 export type EventAnalyticsAccess =
   | {authorized: true; isDoorStaff: boolean}
   | {authorized: false; isDoorStaff: false};
+
+export type CheckInAccess = {
+  canScan: boolean;
+  isEditor: boolean;
+};
 
 type EventVisibilityOrganizer = Pick<
   Doc<'organizers'>,
@@ -310,12 +319,26 @@ export async function canManageEvent(
 }
 
 /**
- * Whether a user can scan (check in) tickets at an event.
+ * The scan rule shared by `canScanEvent` and `resolveCheckInAccess`, which
+ * differ only in how they look up a permission.
  *
  * - Event managers can scan any status (handles pre-publish dry runs and
  *   post-cancellation cleanups authorized by an admin).
  * - Scanner-scoped users can scan only published events. Draft and cancelled
  *   events are not scannable by non-admin scanners.
+ */
+async function isScanAllowed(
+  event: Doc<'events'>,
+  hasPermission: (
+    permission: 'event:manage' | 'event:scan',
+  ) => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (await hasPermission('event:manage')) return true;
+  return event.status === 'published' && (await hasPermission('event:scan'));
+}
+
+/**
+ * Whether a user can scan (check in) tickets at an event.
  *
  * Mirrors `canViewEventRoster` so the read and write boundaries for door
  * staff stay aligned on the same lifecycle gate.
@@ -325,28 +348,55 @@ export async function canScanEvent(
   userId: Id<'users'>,
   event: Doc<'events'>,
 ): Promise<boolean> {
-  if (
-    await canWithFallback(
+  return isScanAllowed(event, (permission) =>
+    canWithFallback(
       ctx,
       authzUserId(userId),
-      'event:manage',
+      permission,
       organizerScope(event.organizerId),
-    )
-  ) {
-    return true;
+    ),
+  );
+}
+
+/**
+ * Resolve scan and editor access for a door check-in or revert from one fresh
+ * parallel read of the user's `organizer:<id>` and `'global'` permissions.
+ *
+ * `canScanEvent` and `canEditEvent` would make several serialized component
+ * queries here, because mutations bypass the permission snapshot. Reading only
+ * two scopes also keeps other communities out of the mutation's OCC read set.
+ *
+ * Falls back to `canScanEvent` and `canEditEvent` at the row cap.
+ */
+export async function resolveCheckInAccess(
+  ctx: AccessCtx,
+  userId: Id<'users'>,
+  event: Doc<'events'>,
+): Promise<CheckInAccess> {
+  const scope = organizerScope(event.organizerId);
+  const rows = await getEffectivePermissionsForScopeAndGlobal(
+    ctx,
+    authzUserId(userId),
+    scope,
+  );
+  const permissions = buildUserPermissionSnapshot(rows);
+
+  if (permissions === null) {
+    const [canScan, isEditor] = await Promise.all([
+      canScanEvent(ctx, userId, event),
+      canEditEvent(ctx, userId, event),
+    ]);
+    return {canScan, isEditor};
   }
-  if (
-    (await canWithFallback(
-      ctx,
-      authzUserId(userId),
-      'event:scan',
-      organizerScope(event.organizerId),
-    )) &&
-    event.status === 'published'
-  ) {
-    return true;
-  }
-  return false;
+
+  const hasPermission = (
+    permission: 'event:manage' | 'event:scan' | 'event:edit',
+  ) => permissions.isPlatformAdmin || permissions.canInScope(permission, scope);
+
+  return {
+    canScan: await isScanAllowed(event, hasPermission),
+    isEditor: hasPermission('event:edit'),
+  };
 }
 
 /**
@@ -459,9 +509,9 @@ export async function isPlatformAdmin(
   ctx: AccessCtx,
   userId: Id<'users'>,
 ): Promise<boolean> {
-  // Route through the shared per-request cache so a handler that calls both
-  // `isPlatformAdmin(...)` directly and `canWithFallback(...)` indirectly
-  // only issues one `platform:admin` component query.
+  // Route through the per-query snapshot/cache so read-only queries share one
+  // component lookup across `isPlatformAdmin` and `canWithFallback` while
+  // mutations always read fresh authz state.
   return isPlatformAdminCached(ctx, authzUserId(userId));
 }
 

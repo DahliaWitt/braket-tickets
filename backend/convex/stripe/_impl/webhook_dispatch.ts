@@ -326,6 +326,26 @@ async function handleCheckoutSessionCompleted(
     return {orderId, nonActionable: 'order_not_found'};
   }
 
+  const existingOrder = await ctx.runQuery(internal.orders.core.getInternal, {
+    orderId,
+  });
+  if (
+    existingOrder?.stripeCheckoutSessionId &&
+    existingOrder.stripeCheckoutSessionId !== session.id
+  ) {
+    logger.error(
+      'stripe',
+      'checkout.session.completed matched order bound to a different session',
+      {
+        orderId,
+        boundSessionId: existingOrder.stripeCheckoutSessionId,
+        receivedSessionId: session.id,
+        connectedAccountId,
+      },
+    );
+    return {orderId, nonActionable: 'session_mismatch'};
+  }
+
   const paymentIntentId =
     typeof session.payment_intent === 'string'
       ? session.payment_intent
@@ -340,6 +360,7 @@ async function handleCheckoutSessionCompleted(
 
   await ctx.runAction(internal.orders.core.settlePaidOrderFromStripe, {
     orderId,
+    stripeCheckoutSessionId: session.id,
     stripePaymentIntentId: paymentIntentId,
     stripeChargeId,
     stripeEventId: event.id,

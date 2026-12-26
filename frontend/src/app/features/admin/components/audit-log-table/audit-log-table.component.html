@@ -532,7 +532,7 @@
 </div>
 
 <!-- Load More -->
-@if (!isDone() && !isLoading()) {
+@if (canLoadMore() || isLoadingMore()) {
   <div
     class="animate-in fade-in slide-in-from-bottom-4 mt-8 flex justify-center pb-8 duration-700"
   >

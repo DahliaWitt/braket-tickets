@@ -22,7 +22,6 @@ import type {Id} from '@convex/_generated/dataModel';
  * - Community admins only see their own community's data
  * - Route guards enforce role-based access
  * - Scanner management works within community scope
- * - Root admin can access all communities with override banner
  *
  * Uses convexHelper for test SETUP only (seeding data).
  * The system under test is always the UI.
@@ -175,40 +174,6 @@ test.describe('RBAC Community Admin Scoping', () => {
         timeout: 15000,
       });
     });
-
-    test('root admin override scopes the events table to the selected community', async ({
-      adminPage,
-      convexHelper,
-    }) => {
-      const suffix = `root-${Date.now()}`;
-      const {orgA, orgAName, eventATitle, eventBTitle} =
-        await seedTwoCommunities(convexHelper, suffix);
-
-      await adminPage.goto(`/community-admin/events?community=${orgA}`);
-
-      const communitySelect = adminPage.locator('#community-select');
-      await expect(communitySelect).toBeVisible({timeout: 15000});
-      await communitySelect.selectOption({label: orgAName});
-
-      // Override banner should be visible once a community is selected in root-admin override mode.
-      await expect(adminPage.getByTestId('admin-override-banner')).toBeVisible({
-        timeout: 15000,
-      });
-
-      // Verify events tab is active
-      const eventsTab = adminPage.getByRole('link', {name: /Events/i});
-      await expect(eventsTab).toBeVisible({timeout: 10000});
-
-      // Root override still scopes the events table to the selected community.
-      // .first() needed: desktop <tr> and mobile <z-card> both have data-testid="event-entry"
-      const eventsTable = adminPage.locator('[data-testid="event-entry"]');
-      await expect(
-        eventsTable.filter({hasText: eventATitle}).first(),
-      ).toBeVisible({
-        timeout: 15000,
-      });
-      await expect(eventsTable.filter({hasText: eventBTitle})).toHaveCount(0);
-    });
   });
 
   test.describe('Cross-Community Access Control', () => {
@@ -268,14 +233,11 @@ test.describe('RBAC Community Admin Scoping', () => {
       const activeOrgName = uniqueName(`Active Org ${suffix}`);
       const activeOrgSlug = `active-org-${suffix}`;
 
-      const oldOrgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName(`Old Org ${suffix}`),
-          slug: oldOrgSlug,
-          status: 'published',
-        },
-      );
+      await convexHelper.mutation(api.testing.communities.seedOrganizer, {
+        name: uniqueName(`Old Org ${suffix}`),
+        slug: oldOrgSlug,
+        status: 'published',
+      });
       const activeOrgId = await convexHelper.mutation(
         api.testing.communities.seedOrganizer,
         {
@@ -285,7 +247,7 @@ test.describe('RBAC Community Admin Scoping', () => {
         },
       );
 
-      // User's role now lives on activeOrgId only (oldOrgId is revoked/unmanaged).
+      // User's role now lives on activeOrgId only (the old org is revoked/unmanaged).
       const user = await seedCommunityAdminUser(convexHelper, {
         suffix,
         orgId: activeOrgId,
@@ -330,28 +292,6 @@ test.describe('RBAC Community Admin Scoping', () => {
         })
         .toEqual([activeOrgName]);
 
-      // 2. Repro via raw ID bookmark: /community-admin/settings?community=<old-id>
-      await page.goto(`/community-admin/settings?community=${oldOrgId}`);
-      const communityAdminById = await getHarnessWhenVisible(
-        page,
-        CommunityAdminHarness,
-        15000,
-        'attached',
-      );
-      await expect
-        .poll(() => communityAdminById.getUnresolvedCommunityError(), {
-          timeout: 15000,
-        })
-        .toContain(oldOrgId);
-      expect(
-        await env.getHarnessOrNull(CommunityAdminSettingsHarness),
-      ).toBeNull();
-      await expect
-        .poll(() => communityAdminById.getUnresolvedCommunityPickLabels(), {
-          timeout: 15000,
-        })
-        .toEqual([activeOrgName]);
-
       // Zero authz/redacted Convex errors should have fired for the revoked community.
       expect(
         consoleErrors.filter((line) =>
@@ -361,10 +301,10 @@ test.describe('RBAC Community Admin Scoping', () => {
         ),
       ).toEqual([]);
 
-      // 3. Recover by picking the active community and saving profile settings.
-      await communityAdminById.pickUnresolvedCommunity(0);
+      // 2. Recover by picking the active community and saving profile settings.
+      await communityAdmin.pickUnresolvedCommunity(0);
       await expect
-        .poll(() => communityAdminById.getUnresolvedCommunityError(), {
+        .poll(() => communityAdmin.getUnresolvedCommunityError(), {
           timeout: 15000,
         })
         .toBeNull();
@@ -424,36 +364,6 @@ test.describe('RBAC Community Admin Scoping', () => {
       await waitForAuthenticatedDashboard(authedPage);
       await expect(authedPage).not.toHaveURL(/\/admin/, {timeout: 10000});
     });
-
-    test('community admin is blocked from /admin (root-only)', async ({
-      page,
-      convexHelper,
-    }) => {
-      const suffix = `guard-${Date.now()}`;
-      const adminId = await getRootAdminId(convexHelper);
-      const orgId = await convexHelper.mutation(
-        api.testing.communities.seedOrganizer,
-        {
-          name: uniqueName(`GuardOrg ${suffix}`),
-        },
-      );
-
-      const user = await seedCommunityAdminUser(convexHelper, {
-        suffix,
-        orgId,
-        grantedBy: adminId,
-      });
-
-      await signInUser(page, user.email, user.password);
-
-      // community_admin navigating to /admin → redirected to /
-      await page.goto('/admin');
-      await waitForAuthenticatedDashboard(page);
-
-      // But /community-admin should work
-      await page.goto('/community-admin');
-      await expect(page).toHaveURL(/\/community-admin/, {timeout: 10000});
-    });
   });
 
   test.describe('Scanner Management', () => {
@@ -477,8 +387,8 @@ test.describe('RBAC Community Admin Scoping', () => {
         grantedBy: adminId,
       });
 
-      // Seed target scanner user — must be a community member for users.search
-      // to find them (non-root-admin search is post-filtered to community members)
+      // Seed target scanner user — must be a community member, because the
+      // scanner search only covers the community's member directory
       const scannerEmail = `scanner-target-${suffix}@example.com`;
       const scannerUserId = await convexHelper.mutation(
         api.testing.users.seedAppUser,

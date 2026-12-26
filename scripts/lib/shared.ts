@@ -25,7 +25,6 @@ export const PROJECT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
-export const BACKEND_ROOT = path.join(PROJECT_ROOT, 'backend');
 export const CONVEX_CLI = path.join(
   PROJECT_ROOT,
   'node_modules',
@@ -115,86 +114,6 @@ export function treeKill(pid: number): Promise<void> {
       }
     });
   });
-}
-
-// ── convexRun ──────────────────────────────────────────────────────────────────
-
-/** Parse the JSON return value out of `convex run` stdout. */
-function parseConvexRunOutput(stdout: string): unknown {
-  const trimmed = stdout.trim();
-  if (!trimmed) return undefined;
-
-  // Try parsing the whole output first (works for single-line returns)
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // Fall through to multi-line extraction
-  }
-
-  // Find the last closing brace/bracket and extract the JSON block
-  const lastClose = Math.max(
-    trimmed.lastIndexOf('}'),
-    trimmed.lastIndexOf(']'),
-  );
-  if (lastClose === -1) {
-    // Try parsing as a primitive (string, number, boolean, null)
-    try {
-      const lastLine = trimmed.split('\n').pop();
-      return lastLine ? JSON.parse(lastLine.trim()) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  const closeChar = trimmed[lastClose] as '}' | ']';
-  const openChar = closeChar === '}' ? '{' : '[';
-
-  // Scan backwards to find the matching opener
-  let depth = 0;
-  for (let i = lastClose; i >= 0; i--) {
-    if (trimmed[i] === closeChar) depth++;
-    if (trimmed[i] === openChar) depth--;
-    if (depth === 0) {
-      try {
-        return JSON.parse(trimmed.slice(i, lastClose + 1));
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
-
-export interface ConvexRunOpts {
-  url?: string;
-  adminKey?: string;
-  cwd?: string;
-}
-
-export function convexRun(
-  fnName: string,
-  args?: Record<string, unknown>,
-  opts?: ConvexRunOpts,
-): unknown {
-  const cmd: string[] = ['run', fnName];
-  if (args !== undefined) {
-    cmd.push(JSON.stringify(args));
-  }
-  if (opts?.url) {
-    cmd.push('--url', opts.url);
-  }
-  if (opts?.adminKey) {
-    cmd.push('--admin-key', opts.adminKey);
-  }
-
-  const result = execFileSync(CONVEX_CLI, cmd, {
-    cwd: opts?.cwd ?? PROJECT_ROOT,
-    encoding: 'utf-8',
-    timeout: 30000,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-
-  return parseConvexRunOutput(result);
 }
 
 // ── ensureDopplerEnv ───────────────────────────────────────────────────────────
@@ -353,11 +272,6 @@ export function buildEnv(
       IS_TEST: 'true',
       SITE_URL: `http://127.0.0.1:${ports.app}`,
       E2E_CONVEX_SITE_URL: `http://127.0.0.1:${ports.convexSite}`,
-      SMTP_HOST: process.env['SMTP_HOST'] ?? 'smtp.ethereal.email',
-      SMTP_PORT: process.env['SMTP_PORT'] ?? '587',
-      SMTP_USER: process.env['SMTP_USER'] ?? '',
-      SMTP_PASS: process.env['SMTP_PASS'] ?? '',
-      SMTP_FROM: process.env['SMTP_FROM'] ?? '',
       EMAIL_FROM: process.env['EMAIL_FROM'] ?? '',
       EMAIL_REPLY_TO: process.env['EMAIL_REPLY_TO'] ?? '',
       RESEND_API_KEY: process.env['RESEND_API_KEY'] ?? '',
@@ -401,11 +315,9 @@ export function buildEnv(
     'EMAIL_REPLY_TO',
     'RESEND_API_KEY',
     'RESEND_WEBHOOK_SECRET',
-    'SMTP_FROM',
     'SMTP_HOST',
     'SMTP_PASS',
     'SMTP_PORT',
-    'SMTP_REPLY_TO',
     'SMTP_USER',
     'STRIPE_SECRET_KEY',
     'STRIPE_WEBHOOK_SECRET',

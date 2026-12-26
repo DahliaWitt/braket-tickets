@@ -10,7 +10,8 @@ import {
   output,
   signal,
 } from '@angular/core';
-import {injectConvex, injectQueries, skipToken} from 'convex-angular';
+import {injectMutation, injectQueries, skipToken} from 'convex-angular';
+import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {toast} from 'ngx-sonner';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
@@ -22,6 +23,7 @@ import {ZardInputDirective} from '@ui/components/primitives/input/input.directiv
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {logger} from '@/utils/logger';
 import {readInputValue} from '@ui/utils/dom-event';
+import {announcementSentText} from '@/features/admin/utils/announcement-sent-text';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
 
 interface MarketingScheduleState {
@@ -196,15 +198,12 @@ function humanizeMarketingError(
                 class="font-mono text-xs text-muted-foreground"
                 data-testid="marketing-announcement-sent-at"
               >
-                Sent
                 {{
-                  status.sentAt ?? status.scheduledFor | date: ADMIN_DATETIME
+                  announcementSentText(
+                    status.sentAt ?? status.scheduledFor,
+                    status.recipientCount
+                  )
                 }}
-                @if (status.recipientCount !== undefined) {
-                  to {{ status.recipientCount }} recipient{{
-                    status.recipientCount === 1 ? '' : 's'
-                  }}
-                }
               </p>
               <div
                 class="grid gap-2 font-mono text-2xs text-muted-foreground sm:grid-cols-2"
@@ -240,6 +239,18 @@ function humanizeMarketingError(
                 data-testid="marketing-announcement-cancelled"
               >
                 The last scheduled announcement was cancelled.
+              </p>
+            }
+
+            @if (status.status !== 'sent' && status.lastSent; as sent) {
+              <p
+                class="flex items-center gap-2 pt-2 text-sm font-medium text-foreground"
+              >
+                <z-icon zType="badge-check" class="h-4 w-4" />
+                Already sent
+              </p>
+              <p class="font-mono text-xs text-muted-foreground">
+                {{ announcementSentText(sent.sentAt, sent.recipientCount) }}
               </p>
             }
           </div>
@@ -415,14 +426,20 @@ function humanizeMarketingError(
 })
 export class MarketingAnnouncementCardComponent {
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+  protected readonly announcementSentText = announcementSentText;
 
-  private readonly convex = injectConvex();
+  private readonly cancelAnnouncementMutation = injectMutation(
+    api.marketing.emails.cancelAnnouncement,
+  );
+  private readonly scheduleAnnouncementMutation = injectMutation(
+    api.marketing.emails.scheduleAnnouncement,
+  );
+  private readonly convexAuthSettled = injectConvexAuthSettled();
   private readonly alertDialog = inject(BraAlertDialogService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly eventId = input.required<string>();
   readonly organizerId = input<string | null>(null);
-  readonly reloadToken = input(0);
   readonly dataChanged = output<void>();
 
   readonly userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -433,7 +450,13 @@ export class MarketingAnnouncementCardComponent {
   readonly audienceScope = signal<'community' | 'community_and_trusted'>(
     'community',
   );
-  readonly isActionLoading = signal(false);
+  private readonly isConfirmingAudience = signal(false);
+  readonly isActionLoading = computed(
+    () =>
+      this.isConfirmingAudience() ||
+      this.cancelAnnouncementMutation.isLoading() ||
+      this.scheduleAnnouncementMutation.isLoading(),
+  );
   private readonly lastSyncedScheduleKey = signal<string | null>(null);
 
   readonly scheduledDateIso = computed(() => {
@@ -442,8 +465,9 @@ export class MarketingAnnouncementCardComponent {
   });
 
   readonly queries = injectQueries(() => {
-    const eventId = this.eventId() || null;
-    const organizerId = this.organizerId() || null;
+    const authSettled = this.convexAuthSettled();
+    const eventId = authSettled ? this.eventId() || null : null;
+    const organizerId = authSettled ? this.organizerId() || null : null;
     const audienceScope = this.audienceScope();
     return {
       recipientCount: eventId
@@ -477,10 +501,14 @@ export class MarketingAnnouncementCardComponent {
     () => this.queries.results().announcementStatus ?? null,
   );
   readonly isLoadingRecipientCount = computed(
-    () => this.queries.statuses().recipientCount === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().recipientCount === 'pending',
   );
   readonly isLoadingAnnouncementStatus = computed(
-    () => this.queries.statuses().announcementStatus === 'pending',
+    () =>
+      !this.convexAuthSettled() ||
+      this.queries.statuses().announcementStatus === 'pending',
   );
 
   readonly hasTrustLinks = computed(() => {
@@ -605,9 +633,8 @@ export class MarketingAnnouncementCardComponent {
     if (!status || status.status !== 'scheduled' || this.isActionLoading())
       return;
 
-    this.isActionLoading.set(true);
     try {
-      await this.convex.mutation(api.marketing.emails.cancelAnnouncement, {
+      await this.cancelAnnouncementMutation.mutate({
         eventMarketingEmailId: status._id,
       });
       toast.success('Scheduled marketing announcement cancelled.');
@@ -620,8 +647,6 @@ export class MarketingAnnouncementCardComponent {
           'Failed to cancel the scheduled marketing announcement.',
         ),
       );
-    } finally {
-      this.isActionLoading.set(false);
     }
   }
 
@@ -679,7 +704,6 @@ export class MarketingAnnouncementCardComponent {
 
     const audienceScope = this.audienceScope();
     const count = this.recipientCountState();
-    this.isActionLoading.set(true);
     try {
       if (
         audienceScope === 'community_and_trusted' &&
@@ -687,10 +711,16 @@ export class MarketingAnnouncementCardComponent {
         count.totalCount >= 50 &&
         count.trustLinkedCount > 0
       ) {
-        const confirmed = await this.confirmAudience(
-          scheduledFor,
-          `About ${count.totalCount} people will receive this announcement. That includes ${count.directCount} from your community and ${count.trustLinkedCount} via trusted communities.`,
-        );
+        this.isConfirmingAudience.set(true);
+        let confirmed: boolean;
+        try {
+          confirmed = await this.confirmAudience(
+            scheduledFor,
+            `About ${count.totalCount} people will receive this announcement. That includes ${count.directCount} from your community and ${count.trustLinkedCount} via trusted communities.`,
+          );
+        } finally {
+          this.isConfirmingAudience.set(false);
+        }
         if (
           !confirmed ||
           this.destroyRef.destroyed ||
@@ -699,7 +729,7 @@ export class MarketingAnnouncementCardComponent {
           return;
       }
 
-      await this.convex.mutation(api.marketing.emails.scheduleAnnouncement, {
+      await this.scheduleAnnouncementMutation.mutate({
         eventId: eventId as Id<'events'>,
         scheduledFor:
           scheduledFor === 'now' ? Date.now() + 61_000 : scheduledFor,
@@ -715,8 +745,6 @@ export class MarketingAnnouncementCardComponent {
           'Failed to schedule the marketing announcement.',
         ),
       );
-    } finally {
-      this.isActionLoading.set(false);
     }
   }
 }

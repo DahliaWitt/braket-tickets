@@ -6,7 +6,6 @@ import {
   type UrlTree,
 } from '@angular/router';
 import {authGuard, authenticatedMatch} from '@/core/guards/auth.guards';
-import {HELP_CENTER_ROUTES} from './features/help/help-center.routes.generated';
 
 /**
  * Sends a short community link to the events page for that community.
@@ -266,7 +265,6 @@ export const routes: Routes = [
         canActivate: [authGuard],
         data: {requiresAuth: true},
       },
-      ...HELP_CENTER_ROUTES,
       {
         path: 'admin',
         data: {requiresAuth: true},

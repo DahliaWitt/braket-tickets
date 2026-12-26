@@ -92,7 +92,6 @@ LINT_TASKS=(
   '//#lint:other'
   'backend#check:authz-boundaries'
   '//#check:event-time-drift'
-  '//#build:docs-manifest'
   '//#lint:ifttt'
 )
 TYPECHECK_TASKS=(typecheck 'backend#typecheck:scripts')

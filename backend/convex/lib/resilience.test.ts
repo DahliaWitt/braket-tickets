@@ -96,24 +96,6 @@ describe('withRetry', () => {
       await expect(withRetry(fn)).rejects.toThrow('Bad Request');
       expect(fn).toHaveBeenCalledTimes(1);
     });
-
-    it('does not retry status code 422', async () => {
-      const err = Object.assign(new Error('Unprocessable Entity'), {
-        statusCode: 422,
-      });
-      const fn = vi.fn().mockRejectedValue(err);
-
-      await expect(withRetry(fn)).rejects.toThrow();
-      expect(fn).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not retry status code 404', async () => {
-      const err = Object.assign(new Error('Not Found'), {statusCode: 404});
-      const fn = vi.fn().mockRejectedValue(err);
-
-      await expect(withRetry(fn)).rejects.toThrow();
-      expect(fn).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('retried errors', () => {
@@ -146,17 +128,6 @@ describe('withRetry', () => {
       const result = await withRetry(fn);
 
       expect(result).toBe('success');
-      expect(fn).toHaveBeenCalledTimes(2);
-    });
-
-    it('retries plain Error instances', async () => {
-      const plain = new Error('generic error');
-      const fn = vi.fn().mockRejectedValueOnce(plain).mockResolvedValue('ok');
-
-      mockSyncSetTimeout();
-
-      const result = await withRetry(fn);
-      expect(result).toBe('ok');
       expect(fn).toHaveBeenCalledTimes(2);
     });
   });

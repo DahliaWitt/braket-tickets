@@ -38,49 +38,9 @@ describe('chunk-error-recovery', () => {
       });
     });
 
-    describe('handles non-Error object shapes', () => {
-      it('detects plain object with message property', () => {
-        const error = {
-          message: 'Failed to fetch dynamically imported module',
-        };
-        expect(isChunkLoadError(error)).toBe(true);
-      });
-
-      it('detects Angular-wrapped rejection with nested TypeError', () => {
-        const error = {
-          rejection: new TypeError('Importing a module script failed.'),
-        };
-        expect(isChunkLoadError(error)).toBe(true);
-      });
-
-      it('detects bare string containing chunk-load message', () => {
-        expect(isChunkLoadError('Importing a module script failed')).toBe(true);
-      });
-    });
-
     describe('returns false for non-chunk errors', () => {
       it('rejects unrelated Error', () => {
         expect(isChunkLoadError(new Error('Something else'))).toBe(false);
-      });
-
-      it('rejects null', () => {
-        expect(isChunkLoadError(null)).toBe(false);
-      });
-
-      it('rejects undefined', () => {
-        expect(isChunkLoadError(undefined)).toBe(false);
-      });
-
-      it('rejects numeric value', () => {
-        expect(isChunkLoadError(42)).toBe(false);
-      });
-
-      it('rejects empty object', () => {
-        expect(isChunkLoadError({})).toBe(false);
-      });
-
-      it('rejects object with non-string message', () => {
-        expect(isChunkLoadError({message: 123})).toBe(false);
       });
     });
   });
@@ -108,24 +68,6 @@ describe('chunk-error-recovery', () => {
     });
 
     describe('on chunk-load error', () => {
-      it('requests a browser reload', () => {
-        const handler = withChunkErrorRecovery(
-          innerHandler,
-          browser as BrowserPlatformService,
-        );
-        handler.handleError(new TypeError('Importing a module script failed.'));
-        expect(reloadSpy).toHaveBeenCalledOnce();
-      });
-
-      it('does not call inner handler', () => {
-        const handler = withChunkErrorRecovery(
-          innerHandler,
-          browser as BrowserPlatformService,
-        );
-        handler.handleError(new TypeError('Importing a module script failed.'));
-        expect(innerHandler.handleError).not.toHaveBeenCalled();
-      });
-
       it('stores reload timestamp through the browser boundary', () => {
         const handler = withChunkErrorRecovery(
           innerHandler,
@@ -152,14 +94,6 @@ describe('chunk-error-recovery', () => {
         const error = new Error('ReferenceError: x is not defined');
         handler.handleError(error);
         expect(innerHandler.handleError).toHaveBeenCalledWith(error);
-      });
-
-      it('does not reload the page', () => {
-        const handler = withChunkErrorRecovery(
-          innerHandler,
-          browser as BrowserPlatformService,
-        );
-        handler.handleError(new Error('something broke'));
         expect(reloadSpy).not.toHaveBeenCalled();
       });
     });

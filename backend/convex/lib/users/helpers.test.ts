@@ -2,11 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import type {Doc, Id} from '../../_generated/dataModel';
 import type {QueryCtx} from '../../_generated/server';
 import * as batchUtils from '../../lib/batch_utils';
-import {
-  buildCommunityUserRows,
-  stripCommunityAdminFields,
-  stripSensitiveUserFields,
-} from './helpers';
+import {buildCommunityUserRows, stripSensitiveUserFields} from './helpers';
 
 vi.mock('../../lib/batch_utils', () => ({
   batchGetUsers: vi.fn(),
@@ -72,15 +68,6 @@ describe('buildCommunityUserRows', () => {
       },
     ]);
   });
-
-  it('returns an empty array for empty input and still calls batchGetUsers', async () => {
-    vi.mocked(batchUtils.batchGetUsers).mockResolvedValueOnce(new Map());
-
-    const result = await buildCommunityUserRows(mockCtx, organizerId, []);
-
-    expect(result).toEqual([]);
-    expect(batchUtils.batchGetUsers).toHaveBeenCalledWith(mockCtx, []);
-  });
 });
 
 describe('stripSensitiveUserFields', () => {
@@ -113,32 +100,5 @@ describe('stripSensitiveUserFields', () => {
     expect(result).not.toHaveProperty('authEmailVerified');
     expect(result).not.toHaveProperty('betterAuthUserId');
     expect(result).not.toHaveProperty('defaultCommunityAdminOrganizerId');
-  });
-});
-
-describe('stripCommunityAdminFields', () => {
-  it('removes community-admin-only email workflow fields', () => {
-    const userId = 'user2' as Id<'users'>;
-    const user = stripSensitiveUserFields({
-      _id: userId,
-      name: 'Bea',
-      email: 'bea@example.com',
-      pendingEmail: 'bea.pending@example.com',
-      emailVerificationTime: 789,
-      emailChangeToken: 'another-secret',
-      emailChangeTokenExpiry: 1011,
-      authEmailVerified: false,
-      betterAuthUserId: 'auth-456',
-    } as Doc<'users'>);
-
-    const result = stripCommunityAdminFields(user);
-
-    expect(result).toMatchObject({
-      _id: userId,
-      name: 'Bea',
-      email: 'bea@example.com',
-    });
-    expect(result).not.toHaveProperty('pendingEmail');
-    expect(result).not.toHaveProperty('emailVerificationTime');
   });
 });

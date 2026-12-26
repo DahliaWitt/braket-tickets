@@ -24,6 +24,7 @@ import {logger} from '@/utils/logger';
 import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {ADMIN_DATETIME} from '@/features/admin/utils/date-formats';
+import {nameInitial} from '@ui/utils/name-initial';
 
 interface VettingAnswer {
   label: string;
@@ -91,6 +92,7 @@ export class AdminApplicationsTableComponent {
 
   /** Shared admin datetime format for both desktop and mobile timestamps. */
   protected readonly ADMIN_DATETIME = ADMIN_DATETIME;
+  protected readonly nameInitial = nameInitial;
 
   /**
    * Rows with a mutation in flight, keyed by application id. Guards the
@@ -101,6 +103,9 @@ export class AdminApplicationsTableComponent {
   >(new Map());
 
   readonly emptyStateMessage = computed(() => {
+    if (this.applicationsQuery.error()) {
+      return "couldn't load applications. refresh to try again";
+    }
     const query = this.searchQuery();
     return query
       ? `no results for “${query}”`

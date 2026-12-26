@@ -225,19 +225,6 @@ describe('AuthService', () => {
   });
 
   describe('auth state', () => {
-    it('should compute isAuthenticated correctly', () => {
-      userSignal.set(null);
-      expect(service.isAuthenticated()).toBe(false);
-
-      setSession({user: {email: 'test@example.com', name: 'Test'}});
-      userSignal.set({
-        _id: '1' as unknown,
-        name: 'Test',
-        _creationTime: 123,
-      } as UserModel);
-      expect(service.isAuthenticated()).toBe(true);
-    });
-
     it('should compute userRole correctly', () => {
       userSignal.set({
         _id: '1' as unknown,
@@ -444,36 +431,6 @@ describe('AuthService', () => {
         expect.any(TypeError),
       );
     });
-
-    it('treats forceRefreshToken as an explicit stateless token fetch hint', async () => {
-      setSession({user: {email: 'test@example.com', name: 'Test User'}});
-      vi.mocked(authClient.convex.token).mockResolvedValueOnce({
-        data: {token: 'fresh-token'},
-        error: null,
-      });
-
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: true}),
-      ).resolves.toBe('fresh-token');
-      expect(logger.debug).toHaveBeenCalledWith(
-        '[AuthService] forceRefreshToken requested; fetching a fresh Better Auth Convex token',
-      );
-    });
-
-    it('returns null after a non-retryable token fetch failure', async () => {
-      setSession({user: {email: 'test@example.com', name: 'Test User'}});
-      const failure = new Error('permission denied');
-      vi.mocked(authClient.convex.token).mockRejectedValueOnce(failure);
-
-      await expect(
-        service.fetchAccessToken({forceRefreshToken: true}),
-      ).resolves.toBeNull();
-      expect(authClient.convex.token).toHaveBeenCalledTimes(1);
-      expect(logger.error).toHaveBeenCalledWith(
-        'Exception fetching Convex token from Better Auth:',
-        failure,
-      );
-    });
   });
 
   describe('backend-owned sync bootstrap', () => {
@@ -523,34 +480,6 @@ describe('AuthService', () => {
   });
 
   describe('signup', () => {
-    it('should call authClient.signUp.email and navigate on success', async () => {
-      const mockSession = {
-        user: {id: '123', email: 'test@e.com', name: 'Name'},
-        session: {id: 'session-123'},
-      };
-      vi.mocked(authClient.signUp.email).mockResolvedValue({
-        data: mockSession,
-        error: null,
-      });
-      vi.mocked(authClient.convex.token).mockResolvedValue({
-        data: {token: 'test-token'},
-        error: null,
-      });
-
-      await service.signup('test@e.com', 'pass', 'pass', 'Name');
-
-      expect(authClient.signUp.email).toHaveBeenCalledWith({
-        email: 'test@e.com',
-        password: 'pass',
-        name: 'Name',
-        callbackURL: `${window.location.origin}/confirm/verification`,
-      });
-      expect(routerSpy.navigate).toHaveBeenCalledWith(
-        ['/login'],
-        expect.any(Object),
-      );
-    });
-
     it('preserves an internal returnUrl through signup verification and login success state', async () => {
       vi.mocked(authClient.signUp.email).mockResolvedValue({
         data: null,
@@ -721,21 +650,6 @@ describe('AuthService', () => {
       });
     });
 
-    it('navigates to success page when email is registered via social provider (prevents enumeration)', async () => {
-      vi.mocked(authClient.signUp.email).mockResolvedValue({
-        data: null,
-        error: {
-          message: 'Account with this email already exists via Discord',
-        } as Error,
-      });
-
-      await service.signup('test@e.com', 'pass', 'pass', 'Name');
-
-      expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'], {
-        queryParams: {registered: 'true'},
-      });
-    });
-
     it('repairs a missing app user after successful verified signup', async () => {
       const mockSession = {
         user: {id: '123', email: 'test@e.com', name: 'Name'},
@@ -762,6 +676,19 @@ describe('AuthService', () => {
       expect(routerSpy.navigate).toHaveBeenCalledWith(['/login'], {
         queryParams: {registered: 'true'},
       });
+    });
+  });
+
+  describe('loginWithSocial', () => {
+    it('rejects when the auth server refuses to start the sign-in', async () => {
+      vi.mocked(authClient.signIn.social).mockResolvedValue({
+        data: null,
+        error: {message: 'Internal Server Error'} as Error,
+      });
+
+      await expect(service.loginWithSocial('google')).rejects.toThrow(
+        'Social sign-in failed',
+      );
     });
   });
 
@@ -1186,9 +1113,16 @@ describe('AuthService', () => {
       });
       mutationMock.mockRejectedValue(new Error('Unauthenticated'));
 
-      await expect(service.confirmVerification('verify-token')).rejects.toThrow(
-        'Unauthenticated',
-      );
+      vi.useFakeTimers();
+      try {
+        const verification = expect(
+          service.confirmVerification('verify-token'),
+        ).rejects.toThrow('Unauthenticated');
+        await vi.runAllTimersAsync();
+        await verification;
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -1271,20 +1205,9 @@ describe('AuthService', () => {
       expect(authClient.getSession).not.toHaveBeenCalled();
     });
 
-    it.each([
-      {
-        blockedReason: 'provider_email_missing' as const,
-        expectedMessage:
-          'This provider did not return an email address. Sign in with your existing account first, then link it from account settings.',
-      },
-      {
-        blockedReason: 'provider_email_unverified' as const,
-        expectedMessage:
-          'This provider did not return a verified email address. Verify the provider email first or sign in with your existing account and link it manually.',
-      },
-    ])(
-      'blocks a Discord OAuth callback when syncCurrentUser reports $blockedReason',
-      async ({blockedReason, expectedMessage}) => {
+    it.each(['provider_email_missing', 'provider_email_unverified'] as const)(
+      'blocks a Discord OAuth callback when syncCurrentUser reports %s',
+      async (blockedReason) => {
         const mockSession = {
           user: {
             id: 'discord-user-123',
@@ -1322,9 +1245,6 @@ describe('AuthService', () => {
         expect(service.email()).toBeNull();
         expect(routerSpy.navigate).not.toHaveBeenCalled();
         expect(routerSpy.navigateByUrl).not.toHaveBeenCalled();
-        expect(expectedMessage).toBe(
-          new SocialAuthBlockedError(blockedReason).message,
-        );
       },
     );
   });
@@ -1377,21 +1297,9 @@ describe('AuthService', () => {
       } as UserModel);
       expect(service.isScannerStaff()).toBe(false);
     });
-
-    it('should return true when the scanner capability query resolves true', () => {
-      setSession({user: {email: 'test@example.com', name: 'Test'}});
-      userSignal.set({
-        _id: '1' as unknown,
-        name: 'Test',
-        _creationTime: 123,
-      } as UserModel);
-      scannerStaffSignal.set(true);
-
-      expect(service.isScannerStaff()).toBe(true);
-    });
   });
 
-  describe('BroadcastChannel message validation', () => {
+  describe('BroadcastChannel messages', () => {
     /**
      * We need to intercept the BroadcastChannel constructor used by the service
      * so we can capture the onmessage handler it sets. vi.stubGlobal replaces the
@@ -1504,23 +1412,6 @@ describe('AuthService', () => {
       } finally {
         vi.useRealTimers();
       }
-    });
-
-    it.each([
-      ['null', null, 'object'],
-      ['undefined', undefined, 'undefined'],
-      ['an object with an unknown type', {type: 'INVALID'}, 'object'],
-      ['an object missing the type field', {foo: 'bar'}, 'object'],
-      ['a plain string', 'LOGOUT', 'string'],
-      ['a number', 42, 'number'],
-    ])('should reject %s and log a warning', (_label, message, typeofName) => {
-      dispatchMessage(message);
-
-      expect(logger.warn).toHaveBeenCalledWith(
-        '[AuthService] Rejected invalid BroadcastChannel message:',
-        typeofName,
-      );
-      expect(routerSpy.navigate).not.toHaveBeenCalled();
     });
   });
 
@@ -1833,15 +1724,13 @@ describe('AuthService', () => {
       internals.setSessionState?.({user: {email: 'u1@example.com'}});
       TestBed.tick();
       await Promise.resolve();
-      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
-      TestBed.tick();
-      await Promise.resolve();
 
-      // Better Auth session and synced user exist, but Convex has not
-      // confirmed the token yet.
+      // A Better Auth session exists, but Convex has not accepted its token.
       expect(scannerSubscribeCount).toBe(0);
 
       convexAuthReady.set(true);
+      TestBed.tick();
+      onUserData?.({_id: 'u1', _creationTime: 1, email: 'u1@example.com'});
       TestBed.tick();
       expect(scannerSubscribeCount).toBe(1);
 

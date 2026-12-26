@@ -12,6 +12,11 @@ async function setupDigestData(digestHour: number) {
   const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
     name: 'Test Community',
   });
+  await t.mutation(api.testing.communities.seedCommunityAdmin, {
+    userId: adminUserId,
+    organizerId: orgId,
+    grantedBy: adminUserId,
+  });
   const applicantUserId = await t.mutation(
     api.testing.users.createUserDirectly,
     {
@@ -91,6 +96,35 @@ describe('notification_digests.sendDailyDigests', () => {
     expect(dedupKeys).toHaveLength(0);
   });
 
+  it('goes to admins who still manage the community', async () => {
+    vi.setSystemTime(new Date('2026-01-15T09:00:00Z'));
+    const {t, adminUserId, orgId, applicantUserId} = await setupDigestData(9);
+    await t.mutation(api.testing.applications.seedApplication, {
+      userId: applicantUserId,
+      organizerId: orgId,
+      status: 'pending',
+    });
+    const otherUserId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Other User',
+      email: 'other@test.com',
+    });
+    await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
+      userId: otherUserId,
+      organizerId: orgId,
+      mode: 'digest',
+      digestHour: 9,
+    });
+
+    await t.mutation(internal.marketing.digests.sendDailyDigests, {});
+
+    const dedupKeys = await t.run(async (ctx) =>
+      ctx.db.query('emailDedup').collect(),
+    );
+    expect(dedupKeys.map((row) => row.key)).toEqual([
+      expect.stringContaining(adminUserId),
+    ]);
+  });
+
   it('dedup key prevents double-send on same day', async () => {
     const currentHour = 9;
     vi.setSystemTime(new Date(`2026-01-15T09:00:00Z`));
@@ -111,75 +145,6 @@ describe('notification_digests.sendDailyDigests', () => {
       ctx.db.query('emailDedup').collect(),
     );
     expect(dedupKeys).toHaveLength(1);
-  });
-
-  it('advances to later batches instead of re-reading the first page forever', async () => {
-    const currentHour = 9;
-    const pageSize = 2;
-    vi.setSystemTime(new Date(`2026-01-15T09:00:00Z`));
-
-    const t = convexTest();
-    const orgId = await t.mutation(api.testing.communities.seedOrganizer, {
-      name: 'Batch Community',
-    });
-    const applicantUserId = await t.mutation(
-      api.testing.users.createUserDirectly,
-      {
-        name: 'Applicant 0',
-        email: 'app-0@test.com',
-      },
-    );
-    await t.mutation(api.testing.applications.seedApplication, {
-      userId: applicantUserId,
-      organizerId: orgId,
-      status: 'pending',
-    });
-
-    // Seed 3 admin prefs across two pages of 2 (2/1). Only the first and last
-    // admin have email addresses so each page sends one digest, avoiding the
-    // convex-test workpool race from concurrent email scheduling within a page.
-    for (let i = 0; i < 3; i += 1) {
-      const adminWithEmail = i === 0 || i === 2;
-      const adminUserId = adminWithEmail
-        ? await t.mutation(api.testing.users.createUserDirectly, {
-            name: `Admin ${i}`,
-            email: `admin-${i}@test.com`,
-          })
-        : await t.mutation(api.testing.users.seedEmaillessUser, {
-            name: `Admin ${i}`,
-          });
-
-      await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
-        userId: adminUserId,
-        organizerId: orgId,
-        mode: 'digest',
-        digestHour: currentHour,
-      });
-    }
-
-    const secondBatchCursor = await t.run(async (ctx) => {
-      const page = await ctx.db
-        .query('adminNotificationPreferences')
-        .withIndex('by_mode_and_digestHour', (q) =>
-          q.eq('mode', 'digest').eq('digestHour', currentHour),
-        )
-        .paginate({numItems: pageSize, cursor: null});
-      return page.continueCursor;
-    });
-
-    await t.mutation(internal.marketing.digests.sendDailyDigests, {
-      paginationOpts: {numItems: pageSize, cursor: null},
-    });
-    await t.mutation(internal.marketing.digests.sendDailyDigests, {
-      paginationOpts: {numItems: pageSize, cursor: secondBatchCursor},
-    });
-
-    // Page 1 sends to admin 0 and page 2 sends to admin 2 -> 2 distinct dedup
-    // rows. Re-reading page 1 would dedup admin 0 and leave 1 row.
-    const dedupKeys = await t.run(async (ctx) =>
-      ctx.db.query('emailDedup').collect(),
-    );
-    expect(dedupKeys).toHaveLength(2);
   });
 
   it('freezes the time window across every continuation page over an hour+day boundary', async () => {
@@ -227,6 +192,11 @@ describe('notification_digests.sendDailyDigests', () => {
             name: `Admin ${i}`,
           });
 
+      await t.mutation(api.testing.communities.seedCommunityAdmin, {
+        userId: adminUserId,
+        organizerId: orgId,
+        grantedBy: adminUserId,
+      });
       await t.mutation(api.testing.admin.seedAdminNotificationPreference, {
         userId: adminUserId,
         organizerId: orgId,

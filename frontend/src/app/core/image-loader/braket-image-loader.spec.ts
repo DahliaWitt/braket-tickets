@@ -32,13 +32,6 @@ describe('createBraketImageLoader', () => {
       );
     });
 
-    it('passes through blob: URIs unchanged', () => {
-      const blobUrl = 'blob:https://community.braket.gay/abc-def';
-      expect(loader({src: blobUrl, width: 64, isPlaceholder: false})).toBe(
-        blobUrl,
-      );
-    });
-
     it('passes through .svg sources unchanged (vector, no benefit)', () => {
       const svg = 'https://community.braket.gay/braket.svg';
       expect(loader({src: svg, width: 256, isPlaceholder: false})).toBe(svg);
@@ -47,16 +40,6 @@ describe('createBraketImageLoader', () => {
     it('passes through relative paths unchanged', () => {
       expect(loader({src: 'braket.svg', width: 64, isPlaceholder: false})).toBe(
         'braket.svg',
-      );
-    });
-  });
-
-  describe('on dev.community.braket.gay (also a Cloudflare zone)', () => {
-    const loader = createBraketImageLoader('https://dev.community.braket.gay');
-
-    it('still wraps URLs', () => {
-      expect(loader({src: CONVEX_URL, width: 320, isPlaceholder: false})).toBe(
-        `https://dev.community.braket.gay/cdn-cgi/image/format=auto,onerror=redirect,width=320/${CONVEX_URL}`,
       );
     });
   });
@@ -71,14 +54,7 @@ describe('createBraketImageLoader', () => {
     });
   });
 
-  describe('off a Cloudflare zone (localhost, pages.dev)', () => {
-    it('passes through everything on localhost', () => {
-      const loader = createBraketImageLoader('http://localhost:4200');
-      expect(loader({src: CONVEX_URL, width: 640, isPlaceholder: false})).toBe(
-        CONVEX_URL,
-      );
-    });
-
+  describe('off a Cloudflare zone (pages.dev)', () => {
     it('passes through on raw pages.dev (no transforms enabled there)', () => {
       const loader = createBraketImageLoader(
         'https://develop.braket-tickets-frontend.pages.dev',

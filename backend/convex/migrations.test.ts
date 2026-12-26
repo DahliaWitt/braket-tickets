@@ -363,3 +363,199 @@ describe('ticket tier backfills', () => {
     });
   });
 });
+
+describe('email delivery migration', () => {
+  it('removes only legacy flags and preserves the delivery on dry run and rerun', async () => {
+    const t = convexTest();
+    const id = await t.mutation(api.testing.email.seedLegacyEmailDelivery, {});
+    const migration = internal.migrations.stripLegacyEmailDeliveryFlags;
+
+    await expect(
+      t.mutation(migration, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow('DRY RUN');
+
+    const legacy = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
+    expect(legacy).toMatchObject({
+      critical: true,
+      manual: true,
+      fallback: false,
+    });
+
+    await runBackfill(t, migration);
+
+    const cleaned = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
+    expect(cleaned).toStrictEqual({
+      _id: id,
+      _creationTime: legacy?._creationTime,
+      emailId: 'legacy-email',
+      resendId: 'provider-id',
+      source: 'ticket',
+      sourceId: 'legacy-order',
+      recipient: 'buyer@example.com',
+      provider: 'resend',
+      sentAt: legacy?.sentAt,
+    });
+
+    await runBackfill(t, migration);
+
+    const rerun = await t.run((ctx) => ctx.db.get('emailDeliveries', id));
+    expect(rerun).toStrictEqual(cleaned);
+  });
+});
+
+describe('checked-in counter migration', () => {
+  it('dry-runs without committing, repairs drifted counts from used tickets, and is idempotent', async () => {
+    const t = convexTest();
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {
+        name: 'Check-In Backfill Community',
+        status: 'published',
+      },
+    )) as Id<'organizers'>;
+    const buyerId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'checkin-backfill@example.com',
+      name: 'Check-In Backfill Buyer',
+    })) as Id<'users'>;
+
+    const createEvent = async (title: string) =>
+      (await t.mutation(api.testing.events.seedEvent, {
+        title,
+        date: '2030-01-01',
+        price: 2000,
+        organizerId,
+        visibility: 'public',
+        ticketSalesStatus: 'active',
+      })) as Id<'events'>;
+
+    // Event 1: inflated counter (e.g. pre-cutover force-refunded used ticket).
+    const inflatedEventId = await createEvent('Inflated Check-In Event');
+    // Event 2: missing counter on an event with a checked-in ticket.
+    const missingCounterEventId = await createEvent('Missing Counter Event');
+    // Event 3: already accurate with zero scans (should remain undefined).
+    const cleanZeroEventId = await createEvent('Clean Zero Event');
+
+    for (const [eventId, status] of [
+      [inflatedEventId, 'used'],
+      [inflatedEventId, 'valid'],
+      [inflatedEventId, 'refunded'],
+      [missingCounterEventId, 'used'],
+      [missingCounterEventId, 'used'],
+      [cleanZeroEventId, 'valid'],
+    ] as const) {
+      await t.mutation(api.testing.tickets.seedTicket, {
+        userId: buyerId,
+        eventId,
+        status,
+        tier: 'regular',
+        trustSource: 'open_access',
+      });
+    }
+
+    await t.run(async (ctx) => {
+      // Simulate pre-cutover drift: 3 recorded check-ins, 1 used ticket left.
+      await ctx.db.patch('events', inflatedEventId, {checkedInCount: 3});
+      // Simulate legacy event whose checkedInCount was never populated.
+      await ctx.db.patch('events', missingCounterEventId, {
+        checkedInCount: undefined,
+      });
+    });
+
+    await expect(
+      t.mutation(internal.migrations.backfillEventCheckedInCount, {
+        cursor: null,
+        dryRun: true,
+        batchSize: 100,
+        oneBatchOnly: true,
+      }),
+    ).rejects.toThrow(/Dry run/i);
+
+    const afterDryRun = await t.run(async (ctx) => ({
+      inflated: (await ctx.db.get('events', inflatedEventId))?.checkedInCount,
+      missing: (await ctx.db.get('events', missingCounterEventId))
+        ?.checkedInCount,
+      cleanZero: (await ctx.db.get('events', cleanZeroEventId))?.checkedInCount,
+    }));
+    expect(afterDryRun).toEqual({
+      inflated: 3,
+      missing: undefined,
+      cleanZero: undefined,
+    });
+
+    await runBackfill(t, internal.migrations.backfillEventCheckedInCount);
+
+    const afterFirstRun = await t.run(async (ctx) => ({
+      inflated: (await ctx.db.get('events', inflatedEventId))?.checkedInCount,
+      missing: (await ctx.db.get('events', missingCounterEventId))
+        ?.checkedInCount,
+      cleanZero: (await ctx.db.get('events', cleanZeroEventId))?.checkedInCount,
+    }));
+    expect(afterFirstRun).toEqual({
+      inflated: 1,
+      missing: 2,
+      cleanZero: undefined,
+    });
+
+    // Second run is a no-op.
+    await runBackfill(t, internal.migrations.backfillEventCheckedInCount);
+    const afterSecondRun = await t.run(async (ctx) => ({
+      inflated: (await ctx.db.get('events', inflatedEventId))?.checkedInCount,
+      missing: (await ctx.db.get('events', missingCounterEventId))
+        ?.checkedInCount,
+      cleanZero: (await ctx.db.get('events', cleanZeroEventId))?.checkedInCount,
+    }));
+    expect(afterSecondRun).toEqual(afterFirstRun);
+  });
+
+  it('does not count sharded check-ins twice when the backfill runs after live scans', async () => {
+    const t = convexTest();
+    const adminId = (await t.mutation(api.testing.users.createUserDirectly, {
+      email: 'live-scan-admin@example.com',
+      name: 'Live Scan Admin',
+      isRootAdmin: true,
+    })) as Id<'users'>;
+    const organizerId = (await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Live Scan Community', status: 'published'},
+    )) as Id<'organizers'>;
+    const eventId = (await t.mutation(api.testing.events.seedEvent, {
+      title: 'Live Scan Event',
+      date: '2030-01-01',
+      price: 2000,
+      organizerId,
+      status: 'published',
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+    })) as Id<'events'>;
+    const seedTicket = async (status: 'used' | 'valid') =>
+      (await t.mutation(api.testing.tickets.seedTicket, {
+        userId: adminId,
+        eventId,
+        status,
+        tier: 'regular',
+        trustSource: 'open_access',
+      })) as Id<'tickets'>;
+
+    // Two scans the counter never recorded, plus one live scan it did.
+    await seedTicket('used');
+    await seedTicket('used');
+    const liveTicketId = await seedTicket('valid');
+    const asAdmin = t.withIdentity({subject: adminId});
+    await asAdmin.mutation(api.events.check_in.checkIn, {
+      ticketId: liveTicketId,
+    });
+
+    await runBackfill(t, internal.migrations.backfillEventCheckedInCount);
+
+    const summary = await asAdmin.query(
+      api.events.analytics.getEventCheckInSummary,
+      {eventId},
+    );
+    expect(summary.checkedIn).toBe(3);
+  });
+});

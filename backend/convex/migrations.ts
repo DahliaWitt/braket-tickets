@@ -3,6 +3,7 @@ import {components, internal} from './_generated/api';
 import type {DataModel} from './_generated/dataModel';
 import {digestBearerToken, tokenPrefix} from './lib/token_digests';
 import {normalizeEmailOrNull} from './lib/validation';
+import {getEventCheckInCount} from './lib/events/check_in_counter';
 import {resolveEventTicketTiers} from './lib/events/ticket_tiers';
 import {validateTicketTiers} from '@shared/domain/ticket-tier';
 import {calculateTicketTierCounts} from './lib/orders/inventory_reconciliation';
@@ -233,6 +234,69 @@ export const backfillInventoryTierCounts = migrations.define({
     };
   },
 });
+
+// Keep the original migration name so deployments that ran it skip this step.
+export const stripLegacyEmailDeliveryFlags = migrations.define({
+  table: 'emailDeliveries',
+  migrateOne: async (ctx, delivery) => {
+    if (
+      delivery.critical === undefined &&
+      delivery.manual === undefined &&
+      delivery.fallback === undefined
+    ) {
+      return {};
+    }
+    await ctx.db.replace('emailDeliveries', delivery._id, {
+      emailId: delivery.emailId,
+      resendId: delivery.resendId,
+      source: delivery.source,
+      sourceId: delivery.sourceId,
+      recipient: delivery.recipient,
+      provider: delivery.provider,
+      sentAt: delivery.sentAt,
+    });
+  },
+});
+
+/**
+ * Rebuilds the `events.checkedInCount` baseline so that baseline plus sharded
+ * counter equals the active `used` tickets. Fixes events whose scanned tickets
+ * were force-refunded before `applyExternalRefund` maintained the count. The
+ * baseline excludes scans the sharded counter already holds. One event per
+ * transaction; returns `{}` when the baseline already matches so reruns are
+ * no-ops. Can also be re-run with `{reset: true}` as a repair task.
+ */
+export const backfillEventCheckedInCount = migrations.define({
+  table: 'events',
+  batchSize: 1,
+  migrateOne: async (ctx, event) => {
+    let usedTicketCount = 0;
+    const usedTickets = ctx.db
+      .query('tickets')
+      .withIndex('by_event_status', (q) =>
+        q.eq('eventId', event._id).eq('status', 'used'),
+      );
+    for await (const _ticket of usedTickets) {
+      usedTicketCount += 1;
+    }
+    const checkedInCount =
+      usedTicketCount - (await getEventCheckInCount(ctx, event._id));
+    if ((event.checkedInCount ?? 0) === checkedInCount) {
+      return {};
+    }
+    return {checkedInCount};
+  },
+});
+
+/**
+ * Safe, idempotent migrations run automatically after `pnpm convex deploy`
+ * in CI (`deploy.yml` and `deploy-preview.yml`). `@convex-dev/migrations`
+ * tracks completion per migration, so subsequent deploys skip finished entries.
+ */
+export const runPostDeployMigrations = migrations.runner([
+  internal.migrations.backfillEventCheckedInCount,
+  internal.migrations.stripLegacyEmailDeliveryFlags,
+]);
 
 /** Runs both custom-ticket-tier backfills in order. */
 export const runTicketTierBackfills = migrations.runner([

@@ -120,12 +120,6 @@ describe('AuthService Convex auth recovery', () => {
               data: {requiresAuth: true},
             },
             {
-              path: 'tickets',
-              component: ProtectedPage,
-              canActivate: [authGuard],
-              data: {requiresAuth: true},
-            },
-            {
               path: 'admin',
               canActivate: [authGuard],
               data: {requiresAuth: true},
@@ -183,14 +177,18 @@ describe('AuthService Convex auth recovery', () => {
     return service;
   }
 
-  function emitCurrentUser(value: unknown): void {
-    const subscription = client.querySubscriptions.findLast(
+  function currentUserSubscription() {
+    return client.querySubscriptions.findLast(
       (s) =>
         // MockConvexClient types `query` as unknown; it is the reference
         // AuthService passed to `onUpdate`.
         getFunctionName(s.query as FunctionReference<'query'>) ===
           currentUserQueryName && !s.unsubscribed,
     );
+  }
+
+  function emitCurrentUser(value: unknown): void {
+    const subscription = currentUserSubscription();
     if (!subscription) {
       throw new Error('users.profile.current is not subscribed');
     }
@@ -201,8 +199,8 @@ describe('AuthService Convex auth recovery', () => {
     const service = await startWithFailedTokenFetch();
     expect(service.isAuthenticated()).toBe(true);
 
-    // With no identity, users.profile.current returns null.
-    emitCurrentUser(null);
+    // Without an accepted token the profile query must not run anonymously.
+    expect(currentUserSubscription()).toBeUndefined();
     await settle(10_000);
 
     expect(mutation.mock.calls).toHaveLength(0);
@@ -225,6 +223,51 @@ describe('AuthService Convex auth recovery', () => {
     );
   });
 
+  it('keeps the profile query open across an account switch and closes it on sign-out', async () => {
+    const service = TestBed.inject(AuthService);
+    await settle();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
+    emitCurrentUser({_id: 'user-1'});
+    await settle();
+    expect(service.user()?._id).toBe('user-1');
+
+    authClient.getSession.mockResolvedValue({
+      data: {
+        session: {id: 'session-2'},
+        user: {id: 'user-2', email: 'b@example.com'},
+      },
+      error: null,
+    });
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    authClient.convex.token.mockResolvedValue({data: null, error: null});
+    await client
+      .requireLastAuthRegistration()
+      .fetchToken({forceRefreshToken: false});
+    await settle();
+
+    // Convex has no identity now, so it re-runs the open query and sends null.
+    emitCurrentUser(null);
+    await settle();
+    expect(service.sessionUserId()).toBe('user-2');
+    expect(service.user()).toBeNull();
+
+    authClient.getSession.mockResolvedValue({data: null, error: null});
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    expect(currentUserSubscription()).toBeUndefined();
+
+    // Signing back in waits for a newly accepted token.
+    authClient.getSession.mockResolvedValue({data: session, error: null});
+    await service.refreshSessionFromServer({syncUser: false});
+    await settle();
+    expect(currentUserSubscription()).toBeUndefined();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
+    expect(currentUserSubscription()).toBeDefined();
+  });
+
   it('re-registers Convex auth after a failed token fetch while the session is valid', async () => {
     await startWithFailedTokenFetch();
     const auth = TestBed.runInInjectionContext(() => injectAuth());
@@ -244,13 +287,14 @@ describe('AuthService Convex auth recovery', () => {
     expect(auth.status()).toBe('authenticated');
   });
 
-  it.each(['/account', '/tickets', '/admin/edit'])(
+  it.each(['/account', '/admin/edit'])(
     'unmounts %s when the session expires',
     async (url) => {
       const service = TestBed.inject(AuthService);
       await settle();
       const registration = client.requireLastAuthRegistration();
       registration.setAuthenticated(true);
+      await settle();
       emitCurrentUser({_id: 'user-1'});
       await settle();
       const harness = await RouterTestingHarness.create();
@@ -325,6 +369,8 @@ describe('AuthService Convex auth recovery', () => {
     await settle();
     pending.resolve({data: session, error: null});
     await settle();
+    client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
     emitCurrentUser({_id: 'user-1', socialSignupCompletionRequired: true});
     await settle();
     expect(service.authSettled()).toBe(true);
@@ -348,6 +394,7 @@ describe('AuthService Convex auth recovery', () => {
       await settle();
       const registration = client.requireLastAuthRegistration();
       registration.setAuthenticated(true);
+      await settle();
       emitCurrentUser({_id: 'user-1'});
       await settle();
       const harness = await RouterTestingHarness.create();
@@ -438,6 +485,7 @@ describe('AuthService Convex auth recovery', () => {
     const service = TestBed.inject(AuthService);
     await settle();
     client.requireLastAuthRegistration().setAuthenticated(true);
+    await settle();
     emitCurrentUser({_id: 'user-1'});
     await settle();
     const router = TestBed.inject(Router);
@@ -470,7 +518,6 @@ describe('AuthService Convex auth recovery', () => {
   });
 
   it.each([
-    ['user-2', 'session-2'],
     ['user-2', 'session-1'],
     ['user-1', 'session-2'],
   ])(

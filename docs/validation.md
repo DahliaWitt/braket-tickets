@@ -1,11 +1,3 @@
----
-title: Validation
-category: Development
-order: 2
-description: Layered validation — automatic and manual checks
-access: public
----
-
 # Validation Workflow
 
 This project uses layered validation: automatic checks run continuously, manual checks run before marking work complete.
@@ -89,19 +81,19 @@ which E2E scope applies: unaffected changes skip E2E, and affected runs execute
 through Turborepo (`E2E_GREP` for `@smoke`/edited specs, or full) so warm passes
 replay from the local cache.
 
-| Mode        | What it runs                                                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------------- |
-| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary, event-time drift and docs frontmatter checks |
-| `fast`      | Staged-scope realtime guard + typecheck(s)                                                              |
-| `typecheck` | Typecheck for every package                                                                             |
-| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                                    |
-| `build`     | Frontend production build                                                                               |
-| `e2e`       | Full E2E suite against an E2E build (cached)                                                            |
-| `affected`  | Affected E2E tests only                                                                                 |
-| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness                                |
-| `all`       | core + Turborepo-affected E2E                                                                           |
-| `full`      | core + full E2E suite                                                                                   |
-| `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`                         |
+| Mode        | What it runs                                                                          |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `lint`      | ESLint scopes, file coupling (ifttt-lint), authz boundary and event-time drift checks |
+| `fast`      | Staged-scope realtime guard + typecheck(s)                                            |
+| `typecheck` | Typecheck for every package                                                           |
+| `test`      | Frontend, Convex, ESLint rule and root Vitest suites                                  |
+| `build`     | Frontend production build                                                             |
+| `e2e`       | Full E2E suite against an E2E build (cached)                                          |
+| `affected`  | Affected E2E tests only                                                               |
+| `core`      | lint + typecheck + tests + build + guards, then Convex codegen freshness              |
+| `all`       | core + Turborepo-affected E2E                                                         |
+| `full`      | core + full E2E suite                                                                 |
+| `run`       | The Turborepo tasks named after it; CI uses it. Timeout from `VALIDATE_TIMEOUT`       |
 
 ## Cached checks (Turborepo)
 
@@ -136,7 +128,7 @@ with the same hash, it replays the stored log instead of running again.
     `TURBO_FORCE=true ./scripts/validate.sh e2e` to rerun it.
   - Turbo hashes `E2E_GREP` and `E2E_SHARD` separately. Filtered runs, each
     full-suite shard and unsharded runs have distinct cache entries.
-  - Secrets in its `passThroughEnv` list, such as SMTP credentials, reach the
+  - Secrets in its `passThroughEnv` list, such as `RESEND_API_KEY`, reach the
     run but do not change the hash. Changing one does not rerun the suite.
   - The cached log holds no commit SHA or branch name, but it does hold
     absolute local paths printed by the harness.
@@ -212,19 +204,6 @@ Setup, secrets and risks: [Deployment & CI runbook](runbooks/deployment-ci.md#tu
    would skip the task and still exit 0.
 4. Prove the inputs: make a breaking edit in each file the check reads and
    confirm `pnpm validate` reruns the check and fails.
-
-No app task reads the repo-root `docs/` tree while the help center is off
-(`HELP_CENTER_ENABLED` in `frontend/src/app/features/help/help-center.config.ts`).
-The help-center manifest that `scripts/build-docs-manifest.ts` writes under
-`frontend/public/docs/` never reaches the bundle, because
-`frontend/scripts/help-center-shipping.ts` leaves `docs/` out of
-`.generated-public`. So a runbook edit reruns neither `frontend#build` nor
-`frontend#test:e2e:full`. The `//#build:docs-manifest` lint task builds the
-manifest from `docs/**` and `frontend/public/docs/**`, so malformed frontmatter
-still fails validation. If the help center turns on, add
-`$TURBO_ROOT$/docs/**` and `$TURBO_ROOT$/scripts/build-docs-manifest.ts` to the
-inputs of `frontend#build`, `frontend#build:ci` and `frontend#test:e2e:full`, and
-remove `!**/*.md` from `frontend#test:e2e:full`.
 
 ## CI Structure
 

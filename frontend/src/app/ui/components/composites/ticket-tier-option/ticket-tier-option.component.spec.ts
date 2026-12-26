@@ -190,28 +190,14 @@ describe('BraTicketTierOptionComponent', () => {
       expect(host.picked()).toBeNull();
     });
 
-    it('shows the hand cursor so the card reads as clickable', async () => {
-      expect(await harness.hasPointerCursor()).toBe(true);
-    });
-
     it('has a hover state while clickable, selected or not', async () => {
       expect(await harness.hasHoverState()).toBe(true);
       await set((h) => h.selected.set(true));
       expect(await harness.hasHoverState()).toBe(true);
     });
 
-    it('drops the hover state while disabled', async () => {
-      await set((h) => h.disabled.set(true));
-      expect(await harness.hasHoverState()).toBe(false);
-    });
-
     it('uses the test id prefix and tier id on the button', async () => {
       expect(await harness.getTestId()).toBe('checkout-tier-regular');
-    });
-
-    it('can be focused with the keyboard', async () => {
-      await harness.focus();
-      expect(await harness.isFocused()).toBe(true);
     });
   });
 

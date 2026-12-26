@@ -4,7 +4,6 @@ import {RouterLink} from '@angular/router';
 import {BraToastService} from '@ui/components/composites/toast/toast.service';
 import {FeedbackService} from '@/core/services/feedback.service';
 import {logger} from '@/utils/logger';
-import {HELP_CENTER_FOOTER_LINKS} from '@/features/help/help-center.footer-link.generated';
 
 @Component({
   selector: 'app-footer',
@@ -38,13 +37,6 @@ import {HELP_CENTER_FOOTER_LINKS} from '@/features/help/help-center.footer-link.
           class="rounded-sm py-1 text-foreground hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
           >About</a
         >
-        @for (link of helpCenterFooterLinks; track link.routerLink) {
-          <a
-            [routerLink]="link.routerLink"
-            class="rounded-sm py-1 text-foreground hover:underline hover:decoration-2 hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-            >{{ link.label }}</a
-          >
-        }
         <button
           type="button"
           (click)="openFeedback()"
@@ -60,8 +52,6 @@ import {HELP_CENTER_FOOTER_LINKS} from '@/features/help/help-center.footer-link.
   `,
 })
 export class FooterComponent {
-  protected readonly helpCenterFooterLinks = HELP_CENTER_FOOTER_LINKS;
-
   private readonly feedback = inject(FeedbackService);
   private readonly toast = inject(BraToastService);
 

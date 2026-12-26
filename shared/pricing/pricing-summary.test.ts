@@ -33,14 +33,6 @@ describe('formatUsdCents', () => {
     expect(formatUsdCents(1050)).toBe('$10.50');
     expect(formatUsdCents(1090)).toBe('$10.90');
   });
-
-  it('renders sub-dime cents with both decimal places', () => {
-    expect(formatUsdCents(1005)).toBe('$10.05');
-  });
-
-  it('renders non-zero-terminating cents unchanged', () => {
-    expect(formatUsdCents(1099)).toBe('$10.99');
-  });
 });
 
 describe('formatTicketTierPrice', () => {

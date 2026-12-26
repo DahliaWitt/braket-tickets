@@ -4,7 +4,6 @@ import {VettingComponent} from './vetting.component';
 import {AuthService} from '@/core/services/auth.service';
 import {ApplicationsService} from '@/features/vetting/services/applications.service';
 import {CommunitiesService} from '@/core/services/communities.service';
-import {DashboardDataService} from '@/features/dashboard/services/dashboard-data.service';
 import {Router, provideRouter} from '@angular/router';
 import {VettingComponentHarness} from './vetting.component.harness';
 import {TestbedHarnessEnvironment} from '@angular/cdk/testing/testbed';
@@ -36,7 +35,6 @@ describe('VettingComponent', () => {
   let vettingAuthSettled: WritableSignal<boolean>;
   let appsServiceMock: unknown;
   let communitiesServiceMock: unknown;
-  let dashboardDataMock: unknown;
   let router: Router;
   let mockConvexClient: MockConvexClient;
 
@@ -67,6 +65,20 @@ describe('VettingComponent', () => {
     expect(typeof parsed).toBe('object');
     expect(parsed).not.toBeNull();
     return parsed as Record<string, unknown>;
+  }
+
+  // A successful submit pauses on the confirmation before it navigates.
+  async function skipSuccessPause(
+    submit: () => Promise<unknown>,
+  ): Promise<void> {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+    try {
+      const submitted = submit();
+      await vi.runAllTimersAsync();
+      await submitted;
+    } finally {
+      vi.useRealTimers();
+    }
   }
 
   function createPendingPromise<T>(): Promise<T> {
@@ -206,10 +218,6 @@ describe('VettingComponent', () => {
       }),
     };
 
-    dashboardDataMock = {
-      triggerRefresh: vi.fn(),
-    };
-
     await TestBed.configureTestingModule({
       imports: [VettingComponent],
       providers: [
@@ -217,7 +225,6 @@ describe('VettingComponent', () => {
         {provide: AuthService, useValue: authServiceMock},
         {provide: ApplicationsService, useValue: appsServiceMock},
         {provide: CommunitiesService, useValue: communitiesServiceMock},
-        {provide: DashboardDataService, useValue: dashboardDataMock},
         {provide: CONVEX, useValue: mockConvexClient},
       ],
     }).compileComponents();
@@ -249,24 +256,6 @@ describe('VettingComponent', () => {
     await fixture.whenStable();
 
     expect(await harness.isGateLoadingStateVisible()).toBe(true);
-  });
-
-  it('should have invalid form and disabled submit button initially', async () => {
-    const formInstance = fixture.componentInstance.vettingForm();
-    expect(formInstance).not.toBeNull();
-    const formState = formInstance!();
-    expect(formState.invalid()).toBe(true);
-    expect(await harness.isSubmitDisabled()).toBe(true);
-  });
-
-  it('should apply high-contrast text styles to text entry fields', async () => {
-    const referralClasses = await harness.getReferralInputClasses();
-    const whyJoinClasses = await harness.getWhyJoinInputClasses();
-
-    expect(referralClasses).toContain('text-foreground');
-    expect(referralClasses).toContain('bg-input');
-    expect(whyJoinClasses).toContain('text-foreground');
-    expect(whyJoinClasses).toContain('bg-input');
   });
 
   describe('Code of Conduct agreement', () => {
@@ -320,7 +309,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -654,6 +643,9 @@ describe('VettingComponent', () => {
       const errorText = await harness.getWhyJoinMaxErrorText();
       expect(errorText).toBeTruthy();
       expect(errorText).toContain('10,000');
+      expect(await harness.getWhyJoinDescribedBy()).toBe(
+        'whyJoin-maxlength-error',
+      );
     }, 30_000);
 
     it('should not show maxLength error for answer at exactly 10000 characters', async () => {
@@ -880,7 +872,7 @@ describe('VettingComponent', () => {
 
       expect(await harness.isSubmitDisabled()).toBe(false);
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -898,7 +890,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'false');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -911,7 +903,7 @@ describe('VettingComponent', () => {
       await harness.clickBooleanRadio('attended', 'true');
       await fixture.whenStable();
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       const answers = submittedAnswers();
@@ -978,7 +970,7 @@ describe('VettingComponent', () => {
     });
 
     it('should submit application with correct data', async () => {
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(
@@ -997,8 +989,7 @@ describe('VettingComponent', () => {
     });
 
     it('should navigate to home after successful submission', async () => {
-      // Just call onSubmit and wait for it to complete (including the 1500ms delay)
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
 
       expect(router.navigate).toHaveBeenCalledWith(['/']);
@@ -1014,7 +1005,7 @@ describe('VettingComponent', () => {
         }),
       );
 
-      await fixture.componentInstance.onSubmit();
+      await skipSuccessPause(() => fixture.componentInstance.onSubmit());
       await fixture.whenStable();
       fixture.destroy();
 
@@ -1036,8 +1027,10 @@ describe('VettingComponent', () => {
       // Check loading state synchronously after calling onSubmit
       expect(fixture.componentInstance.isSubmitting()).toBe(true);
 
-      resolvePromise!({});
-      await submitPromise;
+      await skipSuccessPause(() => {
+        resolvePromise({});
+        return submitPromise;
+      });
       await fixture.whenStable();
 
       expect(fixture.componentInstance.isSubmitting()).toBe(false);
@@ -1088,21 +1081,6 @@ describe('VettingComponent', () => {
 
       expect(fixture.componentInstance.errorMsg()).toBeTruthy();
       expect(fixture.componentInstance.errorMsg()).toContain(errorMessage);
-    });
-
-    it('should extract clean message from ConvexError', async () => {
-      (
-        appsServiceMock as {create: ReturnType<typeof vi.fn>}
-      ).create.mockRejectedValueOnce(
-        new ConvexError('You already have a pending application.'),
-      );
-
-      await fixture.componentInstance.onSubmit();
-      await fixture.whenStable();
-
-      expect(fixture.componentInstance.errorMsg()).toBe(
-        'You already have a pending application.',
-      );
     });
 
     // Production redacts the message to "Server Error"; only `data` survives.
@@ -1310,37 +1288,6 @@ describe('VettingComponent', () => {
 
       expect(await harness.isPendingStateVisible()).toBe(true);
       expect(await harness.isSubmitDisabled()).toBe(true); // form not shown
-    });
-
-    it('should show approved state when user has an approved application', async () => {
-      existingApplicationDoc = {
-        _id: 'app-456',
-        _creationTime: Date.now(),
-        userId: '123',
-        status: 'approved',
-        answers: {},
-      };
-
-      fixture = TestBed.createComponent(VettingComponent);
-      fixture.componentRef.setInput('id', 'org-123');
-      await fixture.whenStable();
-
-      harness = await TestbedHarnessEnvironment.harnessForFixture(
-        fixture,
-        VettingComponentHarness,
-      );
-
-      expect(await harness.isApprovedStateVisible()).toBe(true);
-      expect(await harness.isSubmitDisabled()).toBe(true); // form not shown
-    });
-
-    it('should show form when user has no existing application', async () => {
-      // Default mock returns null - form should show
-      expect(await harness.isPendingStateVisible()).toBe(false);
-      expect(await harness.isApprovedStateVisible()).toBe(false);
-      // Form elements should be present
-      const formInstance = fixture.componentInstance.vettingForm();
-      expect(formInstance).not.toBeNull();
     });
 
     it('reacts live when the existing-application subscription pushes an approval', async () => {

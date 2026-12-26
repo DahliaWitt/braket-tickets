@@ -22,10 +22,6 @@ export class CommunityDirectoryComponentHarness extends ComponentHarness {
     return this.locatorForAll('[data-testid="community-card"]')();
   }
 
-  async getCommunityList(): Promise<TestElement | null> {
-    return this.locatorForOptional('[data-testid="community-list"]')();
-  }
-
   async getEmptyState(): Promise<TestElement | null> {
     return this.locatorForOptional('[data-testid="empty-state"]')();
   }

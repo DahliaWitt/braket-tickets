@@ -1,11 +1,3 @@
----
-title: Event Change Refunds
-category: Runbooks
-order: 13
-description: Planned operations runbook — cancellation, postponement, reschedule, moved-event, and refund-request handling
-access: public
----
-
 # Event Change Refunds
 
 This runbook is for the Braket operator handling event cancellations, postponements, reschedules, venue moves, materially replaced events, and buyer refund requests. It assumes access to the admin UI, Convex Dashboard, Stripe Dashboard, and the private support inbox.

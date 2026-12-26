@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
@@ -486,5 +486,315 @@ describe("events.getAvailability counts the caller's own open orders as released
     const others = await availabilityAs(t, eventId, {userId: other});
     expect(others?.resaleAvailable).toBe(0);
     expect(others?.resaleTierIds).toEqual([]);
+  });
+});
+
+describe('events.getAvailability latestPaidOrder', () => {
+  async function seedMixedEvent(t: ReturnType<typeof convexTest>) {
+    const organizerId = await t.mutation(
+      api.testing.communities.seedOrganizer,
+      {name: 'Latest Paid Org', isPlatformOrganizer: true},
+    );
+    return await t.mutation(api.testing.events.seedEvent, {
+      title: 'Latest Paid Event',
+      date: '2030-12-15',
+      totalTickets: 10,
+      maxTicketsPerUser: 6,
+      visibility: 'public',
+      ticketSalesStatus: 'active',
+      organizerId,
+      ticketTiers: [
+        {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+        {
+          id: 'regular',
+          name: 'Regular',
+          pricing: {kind: 'fixed', priceCents: 2500},
+        },
+      ],
+    });
+  }
+
+  it('returns the newest active completed paid order for a signed-in buyer and omits it for free orders, refunded orders, or other callers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2030-06-01T10:00:00.000Z'));
+      const t = convexTest();
+      const eventId = await seedMixedEvent(t);
+      const buyer = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Paid Buyer',
+        email: 'latest-paid-buyer@example.com',
+      });
+      const other = await t.mutation(api.testing.users.createUserDirectly, {
+        name: 'Other Viewer',
+        email: 'latest-paid-other@example.com',
+      });
+      const asBuyer = t.withIdentity({subject: buyer});
+      const asOther = t.withIdentity({subject: other});
+
+      // Free orders do not populate latestPaidOrder.
+      await asBuyer.mutation(api.orders.core.claimFreeTicket, {
+        eventId,
+        quantity: 1,
+        tier: 'free',
+        idempotencyKey: 'idem-avail-free-only',
+      });
+      const afterFree = await asBuyer.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+      });
+      expect(afterFree?.latestPaidOrder).toBeUndefined();
+
+      // An open (uncompleted) paid order does not populate latestPaidOrder.
+      const order1 = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+      const whileOpen = await asBuyer.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+      });
+      expect(whileOpen?.latestPaidOrder).toBeUndefined();
+
+      // Completing the paid order populates latestPaidOrder for the buyer only.
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order1.orderId,
+        stripePaymentIntentId: 'pi_avail_1',
+        stripeChargeId: 'ch_avail_1',
+        note: 'avail_1',
+      });
+      const order1Doc = await t.run((ctx) =>
+        ctx.db.get('ticket_orders', order1.orderId),
+      );
+
+      const afterFirstPaid = await asBuyer.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      expect(afterFirstPaid?.latestPaidOrder).toEqual({
+        orderId: order1.orderId,
+        quantity: 1,
+        completedAt: order1Doc!.completedAt,
+      });
+
+      const asOtherResult = await asOther.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      const asAnonResult = await t.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+      });
+      expect(asOtherResult?.latestPaidOrder).toBeUndefined();
+      expect(asAnonResult?.latestPaidOrder).toBeUndefined();
+
+      // Second completed paid order supersedes latestPaidOrder.
+      vi.setSystemTime(new Date('2030-06-01T10:10:00.000Z'));
+      const order2 = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+        acknowledgedPaidOrderId: order1.orderId,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: order2.orderId,
+        stripePaymentIntentId: 'pi_avail_2',
+        stripeChargeId: 'ch_avail_2',
+        note: 'avail_2',
+      });
+      const order2Doc = await t.run((ctx) =>
+        ctx.db.get('ticket_orders', order2.orderId),
+      );
+
+      const afterSecondPaid = await asBuyer.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      expect(afterSecondPaid?.latestPaidOrder).toEqual({
+        orderId: order2.orderId,
+        quantity: 2,
+        completedAt: order2Doc!.completedAt,
+      });
+
+      // Refunding all tickets on order2 falls back to order1 (even when used).
+      const [order1Tickets, order2Tickets] = await Promise.all([
+        t.run((ctx) =>
+          ctx.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', order1.orderId))
+            .collect(),
+        ),
+        t.run((ctx) =>
+          ctx.db
+            .query('tickets')
+            .withIndex('by_order', (q) => q.eq('orderId', order2.orderId))
+            .collect(),
+        ),
+      ]);
+      for (const ticket of order2Tickets) {
+        await t.mutation(api.testing.tickets.setTicketStatus, {
+          ticketId: ticket._id,
+          status: 'refunded',
+        });
+      }
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: order1Tickets[0]!._id,
+        status: 'used',
+      });
+
+      const afterOrder2Refund = await asBuyer.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      expect(afterOrder2Refund?.latestPaidOrder).toEqual({
+        orderId: order1.orderId,
+        quantity: 1,
+        completedAt: order1Doc!.completedAt,
+      });
+
+      // Refunding order1 leaves no active paid orders.
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: order1Tickets[0]!._id,
+        status: 'refunded',
+      });
+      const afterAllRefunded = await asBuyer.query(
+        api.events.public.getAvailability,
+        {eventId, now: Date.now()},
+      );
+      expect(afterAllRefunded?.latestPaidOrder).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the guest ticket count and latest paid order only to the purchasing session', async () => {
+    const t = convexTest();
+    const eventId = await seedMixedEvent(t);
+    const now = Date.now();
+    const ownerToken = `guest-owner-${Math.random()}`;
+    const otherToken = `guest-other-${Math.random()}`;
+    await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+      email: 'guest-latest-paid@example.com',
+      sessionToken: ownerToken,
+      expiresAt: now + 24 * 60 * 60 * 1000,
+      lastActiveAt: now,
+    });
+    await t.mutation(api.testing.guest_sessions.seedGuestSession, {
+      email: 'guest-latest-paid@example.com',
+      sessionToken: otherToken,
+      expiresAt: now + 24 * 60 * 60 * 1000,
+      lastActiveAt: now,
+    });
+    const signedInViewer = await t.mutation(
+      api.testing.users.createUserDirectly,
+      {
+        name: 'Signed In Non-Buyer',
+        email: 'signed-in-non-buyer@example.com',
+      },
+    );
+
+    const guestOrder = await t.mutation(api.orders.core.openForGuest, {
+      sessionToken: ownerToken,
+      eventId,
+      quantity: 2,
+      tier: 'regular',
+      totalAmount: 5000,
+      termsAccepted: true,
+    });
+    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+      orderId: guestOrder.orderId,
+      stripePaymentIntentId: 'pi_guest_avail_1',
+      stripeChargeId: 'ch_guest_avail_1',
+      note: 'guest_avail_1',
+    });
+    const orderDoc = await t.run((ctx) =>
+      ctx.db.get('ticket_orders', guestOrder.orderId),
+    );
+
+    const ownerAvail = await t.query(api.events.public.getAvailability, {
+      eventId,
+      now: Date.now(),
+      guestSessionToken: ownerToken,
+    });
+    expect(ownerAvail?.userTicketCount).toBe(2);
+    expect(ownerAvail?.latestPaidOrder).toEqual({
+      orderId: guestOrder.orderId,
+      quantity: 2,
+      completedAt: orderDoc!.completedAt,
+    });
+
+    for (const query of [
+      t.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+        guestSessionToken: otherToken,
+      }),
+      t.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+        guestSessionToken: 'not-a-real-guest-token',
+      }),
+      t.query(api.events.public.getAvailability, {
+        eventId,
+        now: Date.now(),
+      }),
+      t
+        .withIdentity({subject: signedInViewer})
+        .query(api.events.public.getAvailability, {
+          eventId,
+          now: Date.now(),
+          guestSessionToken: ownerToken,
+        }),
+    ]) {
+      const availability = await query;
+      expect(availability?.userTicketCount).toBe(0);
+      expect(availability?.latestPaidOrder).toBeUndefined();
+    }
+
+    const tickets = await t.run((ctx) =>
+      ctx.db
+        .query('tickets')
+        .withIndex('by_order', (q) => q.eq('orderId', guestOrder.orderId))
+        .collect(),
+    );
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[0]!._id,
+      status: 'refunded',
+    });
+    const partlyRefunded = await t.query(api.events.public.getAvailability, {
+      eventId,
+      now: Date.now(),
+      guestSessionToken: ownerToken,
+    });
+    expect(partlyRefunded?.userTicketCount).toBe(1);
+
+    // A stale client clock cannot extend access to the session.
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(now + 25 * 60 * 60 * 1000);
+      const expired = await t.query(api.events.public.getAvailability, {
+        eventId,
+        now,
+        guestSessionToken: ownerToken,
+      });
+      expect(expired?.userTicketCount).toBe(0);
+      expect(expired?.latestPaidOrder).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await t.mutation(api.testing.tickets.setTicketStatus, {
+      ticketId: tickets[1]!._id,
+      status: 'refunded',
+    });
+    const afterRefund = await t.query(api.events.public.getAvailability, {
+      eventId,
+      now: Date.now(),
+      guestSessionToken: ownerToken,
+    });
+    expect(afterRefund?.userTicketCount).toBe(0);
+    expect(afterRefund?.latestPaidOrder).toBeUndefined();
   });
 });

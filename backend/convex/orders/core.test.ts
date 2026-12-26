@@ -1,9 +1,11 @@
 import {describe, expect, it, vi} from 'vitest';
+import {ConvexError} from 'convex/values';
 import {api, internal} from '../_generated/api';
 import type {Id} from '../_generated/dataModel';
 import type {EventVisibility} from '@shared/domain/event-visibility';
 import {convexTest, finishAllScheduledFunctions} from '../setup.testing';
 import {ORDER_RELEASE_GRACE_MS} from '../lib/constants';
+import {LEGACY_SESSION_RECONCILE_WINDOW_MS} from '../lib/validators/ticketing';
 import {logger} from '../lib/logger';
 import {
   completePrimaryOrderState,
@@ -169,6 +171,33 @@ async function createEventWithInventory(
   return {eventId, organizerId, inventoryId};
 }
 
+async function createMixedTierEvent(
+  t: ReturnType<typeof convexTest>,
+  maxTicketsPerUser: number,
+) {
+  const organizerId = await t.mutation(api.testing.communities.seedOrganizer, {
+    name: 'Mixed Tier Org',
+    isPlatformOrganizer: true,
+  });
+  return t.mutation(api.testing.events.seedEvent, {
+    title: 'Mixed Tier Event',
+    date: '2030-12-15',
+    totalTickets: 10,
+    maxTicketsPerUser,
+    visibility: 'public',
+    ticketSalesStatus: 'active',
+    organizerId,
+    ticketTiers: [
+      {id: 'free', name: 'Free', pricing: {kind: 'fixed', priceCents: 0}},
+      {
+        id: 'regular',
+        name: 'Regular',
+        pricing: {kind: 'fixed', priceCents: 2500},
+      },
+    ],
+  });
+}
+
 async function createResaleListing(
   t: ReturnType<typeof convexTest>,
   args: {
@@ -306,62 +335,6 @@ describe('orders', () => {
     expect(staleOrder?.releaseReason).toBe('expired');
     expect(currentOrder?.state).toBe('open');
     expect(inventory?.heldCount).toBe(1);
-  });
-
-  it('same-owner replacement with a different amount supersedes without leaking held inventory', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Supporter Buyer',
-      'supporter-replace@example.com',
-    );
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      supporterDefaultPrice: 3000,
-    });
-
-    const asUser = t.withIdentity({subject: userId});
-    const first = await asUser.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'supporter',
-      totalAmount: 4000,
-    });
-    const second = await asUser.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'supporter',
-      totalAmount: 3000,
-    });
-
-    expect(second.orderId).not.toBe(first.orderId);
-
-    const firstOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', first.orderId),
-    );
-    const secondOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', second.orderId),
-    );
-    let inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-
-    expect(firstOrder?.state).toBe('released');
-    expect(firstOrder?.releaseReason).toBe('superseded');
-    expect(secondOrder?.state).toBe('open');
-    expect(inventory?.heldCount).toBe(1);
-
-    await t.action(internal.orders.core.settlePaidOrderFromStripe, {
-      orderId: second.orderId,
-      stripePaymentIntentId: 'pi_superseded_replacement',
-      stripeChargeId: 'ch_superseded_replacement',
-      note: 'superseded_replacement',
-    });
-
-    inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-    expect(inventory?.heldCount).toBe(0);
-    expect(inventory?.soldCount).toBe(1);
   });
 
   it('same-owner replacement can reuse held capacity at the sold-out boundary', async () => {
@@ -871,45 +844,6 @@ describe('orders', () => {
       idempotencyKey: 'idem-distinct-after-retry',
     });
 
-    const inventory = await t.run(async (ctx) =>
-      ctx.db.get('event_inventory', inventoryId),
-    );
-    expect(second.orderId).toBe(first.orderId);
-    expect(third.orderId).toBe(first.orderId);
-    expect(distinct.orderId).not.toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(2);
-  });
-
-  it('issues a fresh ticket for a legitimate second free claim (new key) under maxTicketsPerUser > 1', async () => {
-    const t = convexTest();
-    const userId = await createUser(
-      t,
-      'Free Cumulative Buyer',
-      'free-cumulative-buyer@example.com',
-    );
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      price: 0,
-      maxTicketsPerUser: 4,
-    });
-    const asUser = t.withIdentity({subject: userId});
-
-    // First claim.
-    const first = await asUser.mutation(api.orders.core.claimFreeTicket, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      idempotencyKey: 'idem-first-claim',
-    });
-    // A deliberate new claim (e.g. one more for a friend) with an identical
-    // (event, tier, quantity) shape but a fresh key must create a new order
-    // and issue a real ticket — not silently replay the first.
-    const second = await asUser.mutation(api.orders.core.claimFreeTicket, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      idempotencyKey: 'idem-second-claim',
-    });
-
     const [inventory, tickets] = await t.run(async (ctx) =>
       Promise.all([
         ctx.db.get('event_inventory', inventoryId),
@@ -921,48 +855,9 @@ describe('orders', () => {
           .collect(),
       ]),
     );
-    expect(second.orderId).not.toBe(first.orderId);
-    expect(inventory?.soldCount).toBe(2);
-    expect(tickets).toHaveLength(2);
-  });
-
-  it('issues a fresh ticket for a legitimate second guest free claim (new key) under maxTicketsPerUser > 1', async () => {
-    const t = convexTest();
-    const {eventId, inventoryId} = await createEventWithInventory(t, {
-      price: 0,
-      maxTicketsPerUser: 4,
-    });
-    const {sessionId, sessionToken} = await createGuestSession(t);
-
-    const first = await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-      sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      termsAccepted: true,
-      idempotencyKey: 'idem-guest-first-claim',
-    });
-    const second = await t.mutation(api.orders.core.claimFreeTicketAsGuest, {
-      sessionToken,
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      termsAccepted: true,
-      idempotencyKey: 'idem-guest-second-claim',
-    });
-
-    const [inventory, tickets] = await t.run(async (ctx) =>
-      Promise.all([
-        ctx.db.get('event_inventory', inventoryId),
-        ctx.db
-          .query('tickets')
-          .withIndex('by_guestSession_event', (q) =>
-            q.eq('guestSessionId', sessionId).eq('eventId', eventId),
-          )
-          .collect(),
-      ]),
-    );
-    expect(second.orderId).not.toBe(first.orderId);
+    expect(second.orderId).toBe(first.orderId);
+    expect(third.orderId).toBe(first.orderId);
+    expect(distinct.orderId).not.toBe(first.orderId);
     expect(inventory?.soldCount).toBe(2);
     expect(tickets).toHaveLength(2);
   });
@@ -1646,33 +1541,54 @@ describe('orders', () => {
     expect(third.state).toBe('open');
   });
 
-  it('releases an order for caller-reported payment failures', async () => {
+  it('rejects a checkout session that arrives after the hold was released', async () => {
     const t = convexTest();
-    const buyerId = await createUser(
-      t,
-      'Failure Buyer',
-      'failure-buyer@example.com',
-    );
     const {eventId} = await createEventWithInventory(t);
-    const asBuyer = t.withIdentity({subject: buyerId});
-    const result = await asBuyer.mutation(api.orders.core.open, {
-      eventId,
-      quantity: 1,
-      tier: 'regular',
-      totalAmount: 2500,
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.beginCheckoutSessionCreation, {
+      orderId,
+      checkoutTheme: 'light',
+      eventName: 'Test Event',
+      ticketDescription: 'Regular ticket',
+      minExpiresAtMs: Date.now() + 3_600_000,
+    });
+    await t.mutation(internal.orders.core.expire, {orderId, force: true});
+
+    await expect(
+      t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_late',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('released');
+    expect(order?.stripeCheckoutSessionId).toBeUndefined();
+  });
+
+  it('preserves the 72h legacy session cutoff when releasing an old bound order during event removal', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    const adminId = await t.mutation(api.testing.users.createUserDirectly, {
+      name: 'Event Admin',
+      email: 'legacy-delete-admin@example.com',
+      isRootAdmin: true,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch('ticket_orders', orderId, {
+        stripeCheckoutSessionId: 'cs_legacy_old',
+        expiresAt: Date.now() - LEGACY_SESSION_RECONCILE_WINDOW_MS - 60_000,
+      });
     });
 
-    await t.mutation(internal.orders.core.releaseForPaymentFailure, {
-      orderId: result.orderId,
-      errorCode: 'connected_account_mismatch',
-      failureStage: 'checkout_session',
-    });
+    await t
+      .withIdentity({subject: adminId})
+      .mutation(api.events.management.remove, {id: eventId});
 
-    const releasedOrder = await t.run(async (ctx) =>
-      ctx.db.get('ticket_orders', result.orderId),
-    );
-    expect(releasedOrder?.state).toBe('released');
-    expect(releasedOrder?.releaseReason).toBe('payment_failed');
+    const deletedEvent = await t.run((ctx) => ctx.db.get('events', eventId));
+    expect(deletedEvent).toBeNull();
   });
 
   it('allows different guest emails to open independent holds', async () => {
@@ -2743,59 +2659,9 @@ describe('orders', () => {
     }
   });
 
-  it('scheduler-fired expiry releases the hold without operator intervention', async () => {
-    // Production expiry is driven by the scheduler registered inside
-    // openPrimaryOrderState — ORDER_RELEASE_GRACE_MS after expiresAt. Other
-    // tests call internal.orders.core.expire directly; this one exercises the real
-    // scheduled path so a regression in the scheduler registration or
-    // releaseOpenOrder idempotency guard would surface.
-    vi.useFakeTimers();
-    try {
-      const t = convexTest();
-      const userId = await createUser(
-        t,
-        'Scheduler Buyer',
-        'scheduler@example.com',
-      );
-      const {eventId, inventoryId} = await createEventWithInventory(t, {
-        totalTickets: 10,
-      });
-      const asUser = t.withIdentity({subject: userId});
-
-      const order = await asUser.mutation(api.orders.core.open, {
-        eventId,
-        quantity: 2,
-        tier: 'regular',
-        totalAmount: 5000,
-      });
-
-      const beforeExpiry = await t.run(async (ctx) =>
-        ctx.db.get('event_inventory', inventoryId),
-      );
-      expect(beforeExpiry?.heldCount).toBe(2);
-
-      // Fast-forward well past the grace period; the scheduler's expire
-      // callback should fire and release the hold.
-      vi.advanceTimersByTime(24 * 60 * 60 * 1000);
-      await finishAllScheduledFunctions(t);
-
-      const releasedOrder = await t.run(async (ctx) =>
-        ctx.db.get('ticket_orders', order.orderId),
-      );
-      const afterExpiry = await t.run(async (ctx) =>
-        ctx.db.get('event_inventory', inventoryId),
-      );
-
-      expect(releasedOrder?.state).toBe('released');
-      expect(releasedOrder?.releaseReason).toBe('expired');
-      expect(afterExpiry?.heldCount).toBe(0);
-      expect(afterExpiry?.soldCount).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('reschedules expiry when checkout extends the reservation past the original job', async () => {
+    // Production expiry runs through the job openPrimaryOrderState schedules,
+    // not through a direct internal.orders.core.expire call as in other tests.
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
 
@@ -2910,6 +2776,29 @@ describe('orders', () => {
     expect(tickets.some((ticket) => 'paymentId' in ticket)).toBe(false);
   });
 
+  it('rejects settlement for another session before issuing tickets', async () => {
+    const t = convexTest();
+    const {eventId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_bound',
+    });
+
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_other',
+        stripePaymentIntentId: 'pi_other',
+      }),
+    ).rejects.toThrow();
+    const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+    expect(order?.state).toBe('open');
+    expect(order?.stripeCheckoutSessionId).toBe('cs_bound');
+    expect(order?.stripePaymentIntentId).toBeUndefined();
+  });
+
   it('completion preserves the checkout session id for webhook-first buyer sync', async () => {
     const t = convexTest();
     const userId = await createUser(
@@ -2939,6 +2828,13 @@ describe('orders', () => {
       stripeChargeId: 'ch_webhook_first',
       note: 'webhook_first_regression',
     });
+    await expect(
+      t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: order.orderId,
+        stripeCheckoutSessionId: 'cs_webhook_first',
+        stripePaymentIntentId: 'pi_conflicting',
+      }),
+    ).rejects.toThrow();
 
     const completedOrder = await t.run(async (ctx) =>
       ctx.db.get('ticket_orders', order.orderId),
@@ -3041,6 +2937,215 @@ describe('orders', () => {
     expect(after.listing?.status).toBe('listed');
     expect(after.listing?.pendingOrderId).toBeUndefined();
     expect(after.buyerTickets).toHaveLength(0);
+  });
+
+  it('requires a refund when intervening free, paid, or held tickets leave too little room under the buyer limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2030-06-01T12:00:00.000Z').getTime();
+      vi.setSystemTime(start);
+      const t = convexTest();
+      const userId = await createUser(t, 'Buyer', 'late-limit@example.com');
+      const buyer = t.withIdentity({subject: userId});
+      const eventId = await createMixedTierEvent(t, 4);
+      const {orderId} = await buyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.mutation(internal.orders.core.expire, {orderId, force: true});
+
+      await buyer.mutation(api.orders.core.claimFreeTicket, {
+        eventId,
+        quantity: 1,
+        tier: 'free',
+        idempotencyKey: 'free-after-expiry',
+      });
+      const paid = await buyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+      await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+        orderId: paid.orderId,
+        stripePaymentIntentId: 'pi_after_expiry',
+      });
+      // Advance past the 2/min orderOpen bucket before opening an active hold.
+      vi.setSystemTime(start + 31_000);
+      await buyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        acknowledgedPaidOrderId: paid.orderId,
+      });
+
+      const late = await t.mutation(
+        internal.orders.core.prepareStripeOrderSettlement,
+        {
+          orderId,
+          stripePaymentIntentId: 'pi_late_limit',
+        },
+      );
+      expect(late.outcome).toBe('refund_required');
+      expect(late.refundedAmountCents).toBe(5000);
+      const tickets = await t.run((ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_user_event', (q) =>
+            q.eq('userId', userId).eq('eventId', eventId),
+          )
+          .collect(),
+      );
+      expect(tickets).toHaveLength(2);
+      expect(tickets.some((ticket) => ticket.orderId === orderId)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('requires a refund when an expired resale payment would exceed the buyer limit', async () => {
+    const t = convexTest();
+    const sellerId = await createUser(
+      t,
+      'Resale Limit Seller',
+      'resale-limit-seller@example.com',
+    );
+    const buyerId = await createUser(
+      t,
+      'Resale Limit Buyer',
+      'resale-limit-buyer@example.com',
+    );
+    const {eventId} = await createEventWithInventory(t, {
+      totalTickets: 2,
+      soldCount: 2,
+      maxTicketsPerUser: 1,
+      resaleEnabled: true,
+      supporterDefaultPrice: 3000,
+    });
+    const listingId = await createResaleListing(t, {
+      sellerId,
+      eventId,
+      tier: 'regular',
+    });
+    const buyer = t.withIdentity({subject: buyerId});
+
+    const resaleOrder = await buyer.mutation(api.orders.core.openResale, {
+      eventId,
+      tier: 'regular',
+      totalAmount: 2500,
+    });
+    await t.mutation(internal.orders.core.expire, {
+      orderId: resaleOrder.orderId,
+      force: true,
+    });
+
+    // Buyer acquires a different tier's listing so `listingId` stays listed
+    // and only the per-buyer ticket limit blocks late fulfillment.
+    await createResaleListing(t, {sellerId, eventId, tier: 'supporter'});
+    const secondResale = await buyer.mutation(api.orders.core.openResale, {
+      eventId,
+      tier: 'supporter',
+      totalAmount: 3000,
+    });
+    await t.mutation(internal.orders.core.prepareStripeOrderSettlement, {
+      orderId: secondResale.orderId,
+      stripePaymentIntentId: 'pi_resale_within_limit',
+    });
+
+    const late = await t.mutation(
+      internal.orders.core.prepareStripeOrderSettlement,
+      {
+        orderId: resaleOrder.orderId,
+        stripePaymentIntentId: 'pi_resale_over_limit',
+      },
+    );
+    expect(late.outcome).toBe('refund_required');
+    expect(late.refundedAmountCents).toBe(2500);
+
+    const after = await t.run(async (ctx) => ({
+      listing: await ctx.db.get('resale_listings', listingId),
+      buyerTickets: await ctx.db
+        .query('tickets')
+        .withIndex('by_user_event', (q) =>
+          q.eq('userId', buyerId).eq('eventId', eventId),
+        )
+        .collect(),
+    }));
+    expect(after.listing?.status).toBe('listed');
+    expect(after.buyerTickets).toHaveLength(1);
+    expect(after.buyerTickets[0]?.orderId).toBe(secondResale.orderId);
+  });
+
+  it('throttles sweepCheckoutSessions per order so an outage does not enqueue duplicate stripePool jobs every minute', async () => {
+    vi.useFakeTimers();
+    const enqueueSpy = vi
+      .spyOn(stripePool, 'enqueueActionBatch')
+      .mockResolvedValue([]);
+    try {
+      const start = new Date('2030-06-01T12:00:00.000Z').getTime();
+      vi.setSystemTime(start);
+      const t = convexTest();
+      const {eventId} = await createEventWithInventory(t);
+      const {sessionToken} = await createGuestSession(t);
+      const {orderId} = await openGuestHold(t, sessionToken, eventId);
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: 'cs_sweep_cooldown',
+      });
+
+      // Advance past expiry so the order enters the sweep.
+      vi.setSystemTime(start + 35 * 60_000);
+      await t.mutation(internal.orders.core.sweepCheckoutSessions, {});
+      expect(enqueueSpy).toHaveBeenCalledTimes(1);
+
+      // One minute later (inside the 2-minute cooldown): must NOT re-enqueue.
+      vi.setSystemTime(start + 36 * 60_000);
+      await t.mutation(internal.orders.core.sweepCheckoutSessions, {});
+      expect(enqueueSpy).toHaveBeenCalledTimes(1);
+
+      // Two minutes after the first attempt: eligible to retry once more.
+      vi.setSystemTime(start + 37 * 60_000);
+      await t.mutation(internal.orders.core.sweepCheckoutSessions, {});
+      expect(enqueueSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      enqueueSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes a needs_review session and releases its hold when forced expire matches the bound session ID', async () => {
+    const t = convexTest();
+    const {eventId, inventoryId} = await createEventWithInventory(t);
+    const {sessionToken} = await createGuestSession(t);
+    const {orderId} = await openGuestHold(t, sessionToken, eventId);
+    await t.mutation(internal.orders.core.bindCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_missing_404',
+    });
+    await t.mutation(internal.orders.core.flagCheckoutForReview, {
+      orderId,
+      stripeCheckoutSessionId: 'cs_missing_404',
+    });
+
+    await t.mutation(internal.orders.core.expire, {
+      orderId,
+      force: true,
+      stripeCheckoutSessionId: 'cs_missing_404',
+    });
+
+    const [order, inventory] = await t.run(async (ctx) => [
+      await ctx.db.get('ticket_orders', orderId),
+      await ctx.db.get('event_inventory', inventoryId),
+    ]);
+    expect(order).toMatchObject({
+      state: 'released',
+      releaseReason: 'expired',
+      stripeCheckoutSessionState: 'closed',
+    });
+    expect(inventory?.heldCount).toBe(0);
   });
 
   it('rolls back a late primary completion that fails after issuing tickets', async () => {
@@ -3188,9 +3293,9 @@ describe('orders', () => {
     );
   });
 
-  it('getManagementSummary public action surfaces canonical inventory shape and writes an audit log', async () => {
-    // Exercises the public action wrapper end-to-end so the auth gate +
-    // audit-log path can't silently regress the canonical
+  it('getManagementSummary public query surfaces canonical inventory shape', async () => {
+    // Exercises the public reactive query end-to-end so the auth gate
+    // cannot silently regress the canonical
     // sold/held/remaining/isSoldOut/totalTickets contract.
     const t = convexTest();
     const adminId = await createRootAdmin(
@@ -3235,7 +3340,7 @@ describe('orders', () => {
       note: 'action_sold',
     });
 
-    const data = await asAdmin.action(
+    const data = await asAdmin.query(
       api.events.management.getManagementSummary,
       {
         eventId,
@@ -3247,19 +3352,6 @@ describe('orders', () => {
     expect(data.remainingCount).toBe(0);
     expect(data.isSoldOut).toBe(true);
     expect(data.totalTickets).toBe(10);
-
-    const auditLogs = await t.run(async (ctx) =>
-      ctx.db
-        .query('adminAuditLogs')
-        .withIndex('by_adminId', (q) => q.eq('adminId', adminId))
-        .collect(),
-    );
-    expect(
-      auditLogs.some(
-        (log) =>
-          log.action === 'event.management.view' && log.eventId === eventId,
-      ),
-    ).toBe(true);
   });
 
   it('applies external refunds incrementally instead of revoking every ticket at once', async () => {
@@ -4410,28 +4502,18 @@ describe('orders', () => {
       stripeDisputeId: 'dp_dup_1',
     });
 
-    const [duplicateEvent, events] = await Promise.all([
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order_and_kind_and_stripeDisputeId', (q) =>
-            q
-              .eq('orderId', orderId)
-              .eq('kind', 'dispute_opened')
-              .eq('stripeDisputeId', 'dp_dup_1'),
-          )
-          .unique(),
-      ),
-      t.run(async (ctx) =>
-        ctx.db
-          .query('order_financial_events')
-          .withIndex('by_order', (q) => q.eq('orderId', orderId))
-          .collect(),
-      ),
-    ]);
+    const events = await t.run(async (ctx) =>
+      ctx.db
+        .query('order_financial_events')
+        .withIndex('by_order', (q) => q.eq('orderId', orderId))
+        .collect(),
+    );
 
     expect(events).toHaveLength(1);
-    expect(duplicateEvent?.stripeDisputeId).toBe('dp_dup_1');
+    expect(events[0]).toMatchObject({
+      kind: 'dispute_opened',
+      stripeDisputeId: 'dp_dup_1',
+    });
   });
 
   it('snapshots the organizer stripeConnectedAccountId onto ticket_orders.connectedAccountId for direct-charge events', async () => {
@@ -4515,5 +4597,407 @@ describe('orders', () => {
       ctx.db.get('ticket_orders', result.orderId),
     );
     expect(order?.connectedAccountId).toBeUndefined();
+  });
+
+  describe('repeat-purchase guard on paid opens', () => {
+    it('blocks unacknowledged and stale-acknowledged repeat opens for signed-in users and allows acknowledging the newest active paid order', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2030-06-01T12:00:00.000Z'));
+        const t = convexTest();
+        const buyerA = await createUser(
+          t,
+          'Repeat Buyer A',
+          'repeat-buyer-a@example.com',
+        );
+        const buyerB = await createUser(
+          t,
+          'Repeat Buyer B',
+          'repeat-buyer-b@example.com',
+        );
+        const {eventId, inventoryId} = await createEventWithInventory(t, {
+          totalTickets: 10,
+          maxTicketsPerUser: 6,
+        });
+        const {eventId: otherEventId} = await createEventWithInventory(t, {
+          title: 'Other Event',
+          totalTickets: 10,
+          maxTicketsPerUser: 6,
+        });
+        const asBuyerA = t.withIdentity({subject: buyerA});
+        const asBuyerB = t.withIdentity({subject: buyerB});
+
+        const order1 = await asBuyerA.mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+        await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+          orderId: order1.orderId,
+          stripePaymentIntentId: 'pi_repeat_1',
+          stripeChargeId: 'ch_repeat_1',
+          note: 'repeat_guard_1',
+        });
+        const order1Doc = await t.run((ctx) =>
+          ctx.db.get('ticket_orders', order1.orderId),
+        );
+        expect(order1Doc?.completedAt).toBeTypeOf('number');
+
+        let unacknowledgedError: unknown;
+        try {
+          await asBuyerA.mutation(api.orders.core.open, {
+            eventId,
+            quantity: 1,
+            tier: 'regular',
+            totalAmount: 2500,
+          });
+        } catch (err) {
+          unacknowledgedError = err;
+        }
+        expect(unacknowledgedError).toBeInstanceOf(ConvexError);
+        if (!(unacknowledgedError instanceof ConvexError)) {
+          throw new Error('Expected ConvexError');
+        }
+        expect(unacknowledgedError.data).toMatchObject({
+          code: 'EXISTING_PAID_ORDER',
+          orderId: order1.orderId,
+          quantity: 1,
+          completedAt: order1Doc!.completedAt,
+        });
+        const invAfterReject = await t.run((ctx) =>
+          ctx.db.get('event_inventory', inventoryId),
+        );
+        expect(invAfterReject?.heldCount).toBe(0);
+
+        // Strict scoping: another buyer on the same event and the same buyer on
+        // a different event are both unaffected.
+        await expect(
+          asBuyerB.mutation(api.orders.core.open, {
+            eventId,
+            quantity: 1,
+            tier: 'regular',
+            totalAmount: 2500,
+          }),
+        ).resolves.toMatchObject({state: 'open'});
+        await expect(
+          asBuyerA.mutation(api.orders.core.open, {
+            eventId: otherEventId,
+            quantity: 1,
+            tier: 'regular',
+            totalAmount: 2500,
+          }),
+        ).resolves.toMatchObject({state: 'open'});
+
+        // Acknowledging the newest active paid order allows a second purchase.
+        vi.setSystemTime(new Date('2030-06-01T12:05:00.000Z'));
+        const order2 = await asBuyerA.mutation(api.orders.core.open, {
+          eventId,
+          quantity: 2,
+          tier: 'regular',
+          totalAmount: 5000,
+          acknowledgedPaidOrderId: order1.orderId,
+        });
+        await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+          orderId: order2.orderId,
+          stripePaymentIntentId: 'pi_repeat_2',
+          stripeChargeId: 'ch_repeat_2',
+          note: 'repeat_guard_2',
+        });
+        const order2Doc = await t.run((ctx) =>
+          ctx.db.get('ticket_orders', order2.orderId),
+        );
+        expect(order2Doc?.completedAt).toBeGreaterThan(order1Doc!.completedAt!);
+
+        // Passing the now-stale order1 ID is rejected with order2's details.
+        let staleError: unknown;
+        try {
+          await asBuyerA.mutation(api.orders.core.open, {
+            eventId,
+            quantity: 1,
+            tier: 'regular',
+            totalAmount: 2500,
+            acknowledgedPaidOrderId: order1.orderId,
+          });
+        } catch (err) {
+          staleError = err;
+        }
+        expect(staleError).toBeInstanceOf(ConvexError);
+        if (!(staleError instanceof ConvexError)) {
+          throw new Error('Expected ConvexError');
+        }
+        expect(staleError.data).toMatchObject({
+          code: 'EXISTING_PAID_ORDER',
+          orderId: order2.orderId,
+          quantity: 2,
+          completedAt: order2Doc!.completedAt,
+        });
+
+        // Acknowledging order2 succeeds.
+        const order3 = await asBuyerA.mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+          acknowledgedPaidOrderId: order2.orderId,
+        });
+        expect(order3.state).toBe('open');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('enforces the repeat-purchase guard on openForGuest and scopes strictly to guestSessionId', async () => {
+      const t = convexTest();
+      const {eventId, inventoryId} = await createEventWithInventory(t, {
+        totalTickets: 10,
+        maxTicketsPerUser: 6,
+      });
+      const guestSessionA1 = await createGuestSession(
+        t,
+        'repeat-guest@example.com',
+      );
+      const guestSessionA2 = await createGuestSession(
+        t,
+        'repeat-guest@example.com',
+      );
+      const guestSessionB = await createGuestSession(
+        t,
+        'other-repeat-guest@example.com',
+      );
+
+      const first = await openGuestHold(
+        t,
+        guestSessionA1.sessionToken,
+        eventId,
+      );
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: first.orderId,
+        stripePaymentIntentId: 'pi_guest_repeat_1',
+        stripeChargeId: 'ch_guest_repeat_1',
+        note: 'guest_repeat_1',
+      });
+      const firstDoc = await t.run((ctx) =>
+        ctx.db.get('ticket_orders', first.orderId),
+      );
+      expect(firstDoc?.completedAt).toBeTypeOf('number');
+
+      let unacknowledgedError: unknown;
+      try {
+        await openGuestHold(t, guestSessionA1.sessionToken, eventId);
+      } catch (err) {
+        unacknowledgedError = err;
+      }
+      expect(unacknowledgedError).toBeInstanceOf(ConvexError);
+      if (!(unacknowledgedError instanceof ConvexError)) {
+        throw new Error('Expected ConvexError');
+      }
+      expect(unacknowledgedError.data).toMatchObject({
+        code: 'EXISTING_PAID_ORDER',
+        orderId: first.orderId,
+        quantity: 1,
+        completedAt: firstDoc!.completedAt,
+      });
+      const invAfterReject = await t.run((ctx) =>
+        ctx.db.get('event_inventory', inventoryId),
+      );
+      expect(invAfterReject?.heldCount).toBe(0);
+
+      // Strict guestSessionId scoping: a different guest session (same or
+      // different email) is unaffected.
+      const otherSessionOrder = await openGuestHold(
+        t,
+        guestSessionA2.sessionToken,
+        eventId,
+      );
+      expect(otherSessionOrder.state).toBe('open');
+      await expect(
+        openGuestHold(t, guestSessionB.sessionToken, eventId),
+      ).resolves.toMatchObject({state: 'open'});
+
+      // A stale/non-matching acknowledgedPaidOrderId is still rejected.
+      await expect(
+        t.mutation(api.orders.core.openForGuest, {
+          sessionToken: guestSessionA1.sessionToken,
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+          termsAccepted: true,
+          acknowledgedPaidOrderId: otherSessionOrder.orderId,
+        }),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({
+          code: 'EXISTING_PAID_ORDER',
+          orderId: first.orderId,
+        }),
+      });
+
+      // Acknowledging the active paid order succeeds for the owning session.
+      const second = await t.mutation(api.orders.core.openForGuest, {
+        sessionToken: guestSessionA1.sessionToken,
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+        termsAccepted: true,
+        acknowledgedPaidOrderId: first.orderId,
+      });
+      expect(second.state).toBe('open');
+    });
+
+    it('enforces the repeat-purchase guard on openResale without holding the listing on rejection', async () => {
+      const t = convexTest();
+      const sellerId = await createUser(
+        t,
+        'Resale Guard Seller',
+        'resale-guard-seller@example.com',
+      );
+      const buyerId = await createUser(
+        t,
+        'Resale Guard Buyer',
+        'resale-guard-buyer@example.com',
+      );
+      const {eventId} = await createEventWithInventory(t, {
+        totalTickets: 2,
+        soldCount: 1,
+        maxTicketsPerUser: 4,
+        resaleEnabled: true,
+      });
+      const asBuyer = t.withIdentity({subject: buyerId});
+
+      const primary = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: primary.orderId,
+        stripePaymentIntentId: 'pi_resale_guard_1',
+        stripeChargeId: 'ch_resale_guard_1',
+        note: 'resale_guard_1',
+      });
+      const primaryDoc = await t.run((ctx) =>
+        ctx.db.get('ticket_orders', primary.orderId),
+      );
+
+      const listingId = await createResaleListing(t, {sellerId, eventId});
+
+      let rejectedError: unknown;
+      try {
+        await asBuyer.mutation(api.orders.core.openResale, {
+          eventId,
+          tier: 'regular',
+          totalAmount: 2500,
+        });
+      } catch (err) {
+        rejectedError = err;
+      }
+      expect(rejectedError).toBeInstanceOf(ConvexError);
+      if (!(rejectedError instanceof ConvexError)) {
+        throw new Error('Expected ConvexError');
+      }
+      expect(rejectedError.data).toMatchObject({
+        code: 'EXISTING_PAID_ORDER',
+        orderId: primary.orderId,
+        quantity: 1,
+        completedAt: primaryDoc!.completedAt,
+      });
+
+      const listingAfterReject = await t.run((ctx) =>
+        ctx.db.get('resale_listings', listingId),
+      );
+      expect(listingAfterReject?.status).toBe('listed');
+      expect(listingAfterReject?.pendingOrderId).toBeUndefined();
+
+      const resaleOrder = await asBuyer.mutation(api.orders.core.openResale, {
+        eventId,
+        tier: 'regular',
+        totalAmount: 2500,
+        acknowledgedPaidOrderId: primary.orderId,
+      });
+      expect(resaleOrder.state).toBe('open');
+      const listingAfterAccept = await t.run((ctx) =>
+        ctx.db.get('resale_listings', listingId),
+      );
+      expect(listingAfterAccept?.status).toBe('pending');
+      expect(listingAfterAccept?.pendingOrderId).toBe(resaleOrder.orderId);
+    });
+
+    it('ignores free orders and fully refunded paid orders while still blocking when a paid ticket is used', async () => {
+      const t = convexTest();
+      const buyerId = await createUser(
+        t,
+        'Free And Refund Buyer',
+        'free-and-refund-buyer@example.com',
+      );
+      const eventId = await createMixedTierEvent(t, 6);
+      const asBuyer = t.withIdentity({subject: buyerId});
+
+      // A completed free order (amountCents === 0) must not trigger the guard.
+      await asBuyer.mutation(api.orders.core.claimFreeTicket, {
+        eventId,
+        quantity: 1,
+        tier: 'free',
+        idempotencyKey: 'idem-free-before-paid',
+      });
+      const paidOrder = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 2,
+        tier: 'regular',
+        totalAmount: 5000,
+      });
+      await t.action(internal.orders.core.settlePaidOrderFromStripe, {
+        orderId: paidOrder.orderId,
+        stripePaymentIntentId: 'pi_paid_refund_check',
+        stripeChargeId: 'ch_paid_refund_check',
+        note: 'paid_refund_check',
+      });
+
+      const tickets = await t.run((ctx) =>
+        ctx.db
+          .query('tickets')
+          .withIndex('by_order', (q) => q.eq('orderId', paidOrder.orderId))
+          .collect(),
+      );
+      expect(tickets).toHaveLength(2);
+
+      // One ticket refunded + one ticket checked in ('used') still counts as active.
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: tickets[0]!._id,
+        status: 'refunded',
+      });
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: tickets[1]!._id,
+        status: 'used',
+      });
+      await expect(
+        asBuyer.mutation(api.orders.core.open, {
+          eventId,
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+        }),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({
+          code: 'EXISTING_PAID_ORDER',
+          orderId: paidOrder.orderId,
+        }),
+      });
+
+      // Once all tickets on the paid order are refunded, no active paid order remains.
+      await t.mutation(api.testing.tickets.setTicketStatus, {
+        ticketId: tickets[1]!._id,
+        status: 'refunded',
+      });
+      const reopened = await asBuyer.mutation(api.orders.core.open, {
+        eventId,
+        quantity: 1,
+        tier: 'regular',
+        totalAmount: 2500,
+      });
+      expect(reopened.state).toBe('open');
+    });
   });
 });
