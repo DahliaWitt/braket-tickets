@@ -3,13 +3,30 @@ import {ConvexError} from 'convex/values';
 import type {CommunityPublicationStatus} from '@shared/domain/community-publication-status';
 import type {EventStatus} from '@shared/domain/event-status';
 import type {EventVisibility} from '@shared/domain/event-visibility';
-import {beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '../_generated/api';
 import type {Doc, Id} from '../_generated/dataModel';
 import {convexTest} from '../setup.testing';
-import {addMember, addTrustLink, authz, authzUserId} from './authz';
+import {
+  addMember,
+  addTrustLink,
+  AUTHZ_RELATION_QUERY_CAP,
+  authz,
+  authzUserId,
+  organizerScope,
+  removeMember,
+  removeTrustLink,
+} from './authz';
 import type {CallerIdentity} from './caller_identity';
-import {canPurchaseEvent, requireEventPurchase} from './access/purchase';
+import {canViewCommunity, isPlatformAdmin} from './access';
+import {USER_PERMISSIONS_SNAPSHOT_CAP} from './access/permissions';
+import {
+  canPurchaseEvent,
+  INVERTED_TRUST_MAX_DIRECT_ORGS,
+  requireEventPurchase,
+  resolvePurchaseAccessForUser,
+} from './access/purchase';
+import {loadBatchEventAvailability} from '../events/_impl/availability';
 
 let userCounter = 0;
 
@@ -117,6 +134,10 @@ function guestIdentity(): CallerIdentity {
 
 beforeEach(() => {
   process.env['IS_TEST'] = 'true';
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('canPurchaseEvent', () => {
@@ -306,5 +327,434 @@ describe('requireEventPurchase', () => {
     );
     expect(result.allowed).toBe(true);
     expect(result.source).toBe('direct');
+  });
+});
+
+async function runBatchAvailabilityWithCounts(
+  t: ReturnType<typeof convexTest>,
+  userId: Id<'users'>,
+  eventIds: Id<'events'>[],
+) {
+  return t.withIdentity({subject: userId}).query(async (ctx) => {
+    const runQuerySpy = vi.spyOn(ctx, 'runQuery');
+    const dbGetSpy = vi.spyOn(ctx.db, 'get');
+    const batch = await loadBatchEventAvailability(ctx, {
+      eventIds,
+      now: Date.now(),
+    });
+    const organizerGets = dbGetSpy.mock.calls.filter(
+      (call) => call[0] === 'organizers',
+    ).length;
+    return {batch, rpcCount: runQuerySpy.mock.calls.length, organizerGets};
+  });
+}
+
+describe('QueryCtx permission snapshot, inverted trust lookup, and MutationCtx freshness', () => {
+  it('resolves multi-community availability and upcoming in O(1) / O(1 + K) RPCs with preloaded organizers', async () => {
+    const t = convexTest();
+    const orgA = await createOrganizer(t, 'Host Org A', {withVetting: true});
+    const orgB = await createOrganizer(t, 'Trusted Org B', {withVetting: true});
+    const orgC = await createOrganizer(t, 'Unrelated Org C', {
+      withVetting: true,
+    });
+    await t.run(async (ctx) => {
+      await addTrustLink(ctx, orgA, orgB);
+      await addTrustLink(ctx, orgA, orgC);
+      await addTrustLink(ctx, orgB, orgC);
+    });
+
+    const orgAPublic = await createEvent(t, orgA, {visibility: 'public'});
+    const orgAViewable = await createEvent(t, orgA, {
+      visibility: 'public_viewable',
+    });
+    const orgAPrivate1 = await createEvent(t, orgA, {visibility: 'private'});
+    const orgAPrivate2 = await createEvent(t, orgA, {visibility: 'private'});
+    const orgBPrivate = await createEvent(t, orgB, {visibility: 'private'});
+    const orgCViewable = await createEvent(t, orgC, {
+      visibility: 'public_viewable',
+    });
+    const orgCPrivate = await createEvent(t, orgC, {visibility: 'private'});
+    const allEventIds = [
+      orgAPublic,
+      orgAViewable,
+      orgAPrivate1,
+      orgAPrivate2,
+      orgBPrivate,
+      orgCViewable,
+      orgCPrivate,
+    ];
+
+    const unvettedId = await createUser(t, 'Unvetted');
+    const orgBMemberId = await createUser(t, 'Org B Member');
+    const rootAdminId = await createUser(t, 'Root Admin');
+    await assignMember(t, orgBMemberId, orgB);
+    await assignRootAdmin(t, rootAdminId);
+
+    const canSpy = vi.spyOn(authz, 'can');
+    const permsSpy = vi.spyOn(authz, 'getUserPermissions');
+
+    // Unvetted (K = 0): 1 component RPC, 0 trust queries, 3 organizer reads (1 per org).
+    const unvetted = await runBatchAvailabilityWithCounts(
+      t,
+      unvettedId,
+      allEventIds,
+    );
+    expect(unvetted.rpcCount).toBe(1);
+    expect(unvetted.organizerGets).toBe(3);
+    expect(unvetted.batch[orgAPublic]?.purchaseAccess).toEqual({
+      allowed: true,
+      source: 'open_access',
+    });
+    expect(unvetted.batch[orgAViewable]?.purchaseAccess).toEqual({
+      allowed: false,
+    });
+    expect(unvetted.batch[orgCViewable]?.purchaseAccess).toEqual({
+      allowed: false,
+    });
+    expect([
+      unvetted.batch[orgAPrivate1],
+      unvetted.batch[orgAPrivate2],
+      unvetted.batch[orgBPrivate],
+      unvetted.batch[orgCPrivate],
+    ]).toEqual([null, null, null, null]);
+
+    // Vetted orgB member (K = 1): 2 RPCs (snapshot + inverted orgB).
+    const vetted = await runBatchAvailabilityWithCounts(
+      t,
+      orgBMemberId,
+      allEventIds,
+    );
+    expect(vetted.rpcCount).toBe(2);
+    expect(vetted.batch[orgBPrivate]?.purchaseAccess).toEqual({
+      allowed: true,
+      source: 'direct',
+    });
+    for (const id of [orgAViewable, orgAPrivate1, orgAPrivate2]) {
+      expect(vetted.batch[id]?.purchaseAccess).toEqual({
+        allowed: true,
+        source: 'shared',
+        viaOrganizerId: orgB,
+      });
+    }
+    expect(vetted.batch[orgCViewable]?.purchaseAccess).toEqual({
+      allowed: false,
+    });
+    expect(vetted.batch[orgCPrivate]).toBeNull();
+
+    // Root admin: 1 RPC total, direct access to every non-public event.
+    const root = await runBatchAvailabilityWithCounts(
+      t,
+      rootAdminId,
+      allEventIds,
+    );
+    expect(root.rpcCount).toBe(1);
+    for (const id of [orgAPrivate1, orgBPrivate, orgCPrivate]) {
+      expect(root.batch[id]?.purchaseAccess).toEqual({
+        allowed: true,
+        source: 'direct',
+      });
+    }
+
+    // Public `upcoming` endpoint matches visibility with 1 snapshot per call.
+    permsSpy.mockClear();
+    const upcomingUnvetted = await t
+      .withIdentity({subject: unvettedId})
+      .query(api.events.public.upcoming, {});
+    const upcomingVetted = await t
+      .withIdentity({subject: orgBMemberId})
+      .query(api.events.public.upcoming, {});
+    expect(upcomingUnvetted.map((e) => e._id).sort()).toEqual(
+      [orgAPublic, orgAViewable, orgCViewable].sort(),
+    );
+    expect(upcomingVetted.map((e) => e._id).sort()).toEqual(
+      allEventIds.filter((id) => id !== orgCPrivate).sort(),
+    );
+    expect(permsSpy).toHaveBeenCalledTimes(2);
+    expect(canSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('enforces scoped/global deny overrides and wildcard grants identically to authz.can', async () => {
+    const t = convexTest();
+    const orgA = await createOrganizer(t, 'Scoped Deny Org', {
+      withVetting: true,
+      isPublicDirectory: false,
+    });
+    const orgB = await createOrganizer(t, 'Wildcard Org', {withVetting: true});
+    const orgC = await createOrganizer(t, 'Trusting Org', {withVetting: true});
+    await t.run(async (ctx) => addTrustLink(ctx, orgC, orgB));
+
+    const scopedDenied = await createUser(t, 'Scoped Denied');
+    const globalDenied = await createUser(t, 'Global Denied');
+    const wildcardUser = await createUser(t, 'Wildcard User');
+    await assignMember(t, scopedDenied, orgA);
+    await assignMember(t, globalDenied, orgA);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(
+        ctx,
+        authzUserId(scopedDenied),
+        'event:*',
+        organizerScope(orgA),
+      );
+      await authz.denyPermission(
+        ctx,
+        authzUserId(globalDenied),
+        'event:purchase',
+      );
+      await authz.grantPermission(
+        ctx,
+        authzUserId(wildcardUser),
+        'event:*',
+        organizerScope(orgB),
+      );
+    });
+
+    const orgADoc = await t.run(async (ctx) => {
+      const org = await ctx.db.get('organizers', orgA);
+      if (!org) throw new Error('Expected orgA');
+      return org;
+    });
+
+    const results = await t.query(async (ctx) => ({
+      scopedDenyPurchase: await resolvePurchaseAccessForUser(
+        ctx,
+        scopedDenied,
+        orgA,
+      ),
+      scopedDenyViewCommunity: await canViewCommunity(
+        ctx,
+        scopedDenied,
+        orgADoc,
+      ),
+      globalDenyPurchase: await resolvePurchaseAccessForUser(
+        ctx,
+        globalDenied,
+        orgA,
+      ),
+      wildcardDirect: await resolvePurchaseAccessForUser(
+        ctx,
+        wildcardUser,
+        orgB,
+      ),
+      wildcardShared: await resolvePurchaseAccessForUser(
+        ctx,
+        wildcardUser,
+        orgC,
+      ),
+    }));
+
+    expect(results).toEqual({
+      scopedDenyPurchase: {allowed: false},
+      scopedDenyViewCommunity: true,
+      globalDenyPurchase: {allowed: false},
+      wildcardDirect: {allowed: true, source: 'direct'},
+      wildcardShared: {allowed: true, source: 'shared', viaOrganizerId: orgB},
+    });
+  });
+
+  it('excludes deleted trusted organizers and picks deterministic viaOrganizerId on both inverted and forward paths', async () => {
+    const t = convexTest();
+    const invertedUser = await createUser(t, 'Inverted Member');
+    const forwardUser = await createUser(t, 'Forward Member');
+    const targetDeletedOnly = await createOrganizer(t, 'Deleted Only Host', {
+      withVetting: true,
+    });
+    const targetLive = await createOrganizer(t, 'Live Host', {
+      withVetting: true,
+    });
+
+    const orgs: Id<'organizers'>[] = [];
+    for (let i = 0; i < INVERTED_TRUST_MAX_DIRECT_ORGS + 1; i++) {
+      const orgId = await createOrganizer(t, `Trusted Org ${i}`, {
+        withVetting: true,
+      });
+      orgs.push(orgId);
+      await assignMember(t, forwardUser, orgId);
+    }
+
+    const deletedOrg = orgs[0]!;
+    const liveOrg1 = orgs[1]!;
+    const liveOrg2 = orgs[2]!;
+    await assignMember(t, invertedUser, deletedOrg);
+    await assignMember(t, invertedUser, liveOrg1);
+    await assignMember(t, invertedUser, liveOrg2);
+
+    await t.run(async (ctx) => {
+      await addTrustLink(ctx, targetDeletedOnly, deletedOrg);
+      await addTrustLink(ctx, targetLive, deletedOrg);
+      await addTrustLink(ctx, targetLive, liveOrg1);
+      await addTrustLink(ctx, targetLive, liveOrg2);
+    });
+    await t.mutation(api.testing.communities.deleteOrganizerLeavingTrustLinks, {
+      organizerId: deletedOrg,
+    });
+
+    const expectedVia = [liveOrg1, liveOrg2].sort()[0]!;
+    const canSpy = vi.spyOn(authz, 'can');
+
+    const invertedResults = await t.query(async (ctx) => ({
+      deletedOnly: await resolvePurchaseAccessForUser(
+        ctx,
+        invertedUser,
+        targetDeletedOnly,
+      ),
+      live: await resolvePurchaseAccessForUser(ctx, invertedUser, targetLive),
+    }));
+    expect(invertedResults).toEqual({
+      deletedOnly: {allowed: false},
+      live: {allowed: true, source: 'shared', viaOrganizerId: expectedVia},
+    });
+
+    // Forward path (K > INVERTED_TRUST_MAX_DIRECT_ORGS): 1 snapshot + 1 getSubjectRelations = 2 RPCs.
+    const forwardOutcome = await t.query(async (ctx) => {
+      const runQuerySpy = vi.spyOn(ctx, 'runQuery');
+      const live = await resolvePurchaseAccessForUser(
+        ctx,
+        forwardUser,
+        targetLive,
+      );
+      const rpcCountForLive = runQuerySpy.mock.calls.length;
+      const deletedOnly = await resolvePurchaseAccessForUser(
+        ctx,
+        forwardUser,
+        targetDeletedOnly,
+      );
+      return {live, deletedOnly, rpcCountForLive};
+    });
+    expect(forwardOutcome).toEqual({
+      live: {allowed: true, source: 'shared', viaOrganizerId: expectedVia},
+      deletedOnly: {allowed: false},
+      rpcCountForLive: 2,
+    });
+    expect(canSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('falls back cleanly when getUserPermissions or getObjectRelations hits the 1000-row cap', async () => {
+    const t = convexTest();
+    const hostOrg = await createOrganizer(t, 'Host Org', {withVetting: true});
+    const trustedOrg = await createOrganizer(t, 'Trusted Org', {
+      withVetting: true,
+    });
+    await t.run(async (ctx) => addTrustLink(ctx, hostOrg, trustedOrg));
+
+    const memberId = await createUser(t, 'Cap Member');
+    const rootId = await createUser(t, 'Cap Root');
+    await assignMember(t, memberId, trustedOrg);
+    await assignRootAdmin(t, rootId);
+
+    // 1. Inverted getObjectRelations truncation falls back to forward getSubjectRelations (0 authz.can).
+    const canSpy = vi.spyOn(authz, 'can');
+    const relationCapResult = await t.query(async (ctx) => {
+      const originalRunQuery = ctx.runQuery.bind(ctx);
+      let intercepted = 0;
+      const runQuerySpy = vi.spyOn(ctx, 'runQuery').mockImplementation(((
+        funcRef,
+        args,
+      ) => {
+        if (
+          args !== null &&
+          typeof args === 'object' &&
+          'objectId' in args &&
+          'objectType' in args
+        ) {
+          intercepted += 1;
+          return Promise.resolve(
+            Array.from({length: AUTHZ_RELATION_QUERY_CAP}, (_, i) => ({
+              _id: `rel_${i}`,
+              subjectType: 'organizer',
+              subjectId: `dummy_org_${i}`,
+              relation: 'trusts',
+            })),
+          );
+        }
+        return originalRunQuery(funcRef, args);
+      }) as typeof ctx.runQuery);
+      const access = await resolvePurchaseAccessForUser(ctx, memberId, hostOrg);
+      return {access, intercepted, rpcCount: runQuerySpy.mock.calls.length};
+    });
+    expect(relationCapResult).toEqual({
+      access: {allowed: true, source: 'shared', viaOrganizerId: trustedOrg},
+      intercepted: 1,
+      rpcCount: 3,
+    });
+    expect(canSpy).toHaveBeenCalledTimes(0);
+
+    // 2. getUserPermissions truncation falls back to per-scope authz.can.
+    vi.spyOn(authz, 'getUserPermissions').mockResolvedValue(
+      Array.from({length: USER_PERMISSIONS_SNAPSHOT_CAP}, (_, i) => ({
+        permission: 'community:view',
+        effect: 'allow',
+        scopeKey: `organizer:dummy_${i}`,
+        sources: ['member'],
+      })),
+    );
+    const permCapResults = await t.query(async (ctx) => ({
+      direct: await resolvePurchaseAccessForUser(ctx, memberId, trustedOrg),
+      shared: await resolvePurchaseAccessForUser(ctx, memberId, hostOrg),
+      rootAdmin: await isPlatformAdmin(ctx, rootId),
+    }));
+    expect(permCapResults).toEqual({
+      direct: {allowed: true, source: 'direct'},
+      shared: {allowed: true, source: 'shared', viaOrganizerId: trustedOrg},
+      rootAdmin: true,
+    });
+    expect(canSpy).toHaveBeenCalled();
+  });
+
+  it('bypasses cache inside a single mutation for membership and trust-link changes without re-probing platform:admin per trust link', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Live Membership User');
+    const orgA = await createOrganizer(t, 'Live Org A', {withVetting: true});
+    const orgB = await createOrganizer(t, 'Live Org B', {withVetting: true});
+    const orgC = await createOrganizer(t, 'Live Org C', {withVetting: true});
+    await t.run(async (ctx) => addTrustLink(ctx, orgA, orgC));
+
+    const canSpy = vi.spyOn(authz, 'can');
+    const states = await t.mutation(async (ctx) => {
+      canSpy.mockClear();
+      const beforeGrant = await resolvePurchaseAccessForUser(ctx, userId, orgA);
+      const adminProbesOnDeniedWithTrustLink = canSpy.mock.calls.filter(
+        (call) => call[2] === 'platform:admin',
+      ).length;
+
+      await addMember(ctx, userId, orgA);
+      const afterGrant = await resolvePurchaseAccessForUser(ctx, userId, orgA);
+      await removeMember(ctx, userId, orgA);
+      const afterRevoke = await resolvePurchaseAccessForUser(ctx, userId, orgA);
+
+      await addMember(ctx, userId, orgB);
+      const beforeTrust = await resolvePurchaseAccessForUser(ctx, userId, orgA);
+      await addTrustLink(ctx, orgA, orgB);
+      const afterTrustAdd = await resolvePurchaseAccessForUser(
+        ctx,
+        userId,
+        orgA,
+      );
+      await removeTrustLink(ctx, orgA, orgB);
+      const afterTrustRemove = await resolvePurchaseAccessForUser(
+        ctx,
+        userId,
+        orgA,
+      );
+
+      return {
+        adminProbesOnDeniedWithTrustLink,
+        beforeGrant,
+        afterGrant,
+        afterRevoke,
+        beforeTrust,
+        afterTrustAdd,
+        afterTrustRemove,
+      };
+    });
+
+    expect(states).toEqual({
+      adminProbesOnDeniedWithTrustLink: 1,
+      beforeGrant: {allowed: false},
+      afterGrant: {allowed: true, source: 'direct'},
+      afterRevoke: {allowed: false},
+      beforeTrust: {allowed: false},
+      afterTrustAdd: {allowed: true, source: 'shared', viaOrganizerId: orgB},
+      afterTrustRemove: {allowed: false},
+    });
   });
 });
