@@ -92,8 +92,9 @@
         class="font-mono text-xs text-muted-foreground"
         data-testid="ticket-reminder-recipient-count"
       >
-        {{ reminderRecipientCount() }} eligible recipients will receive this
-        reminder.
+        {{ reminderRecipientCount() }} eligible
+        {{ reminderRecipientCount() === 1 ? 'recipient' : 'recipients' }} will
+        receive this reminder.
       </p>
     }
 
