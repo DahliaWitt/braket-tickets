@@ -125,7 +125,7 @@ test.describe('Payment Purchase Flow', () => {
 
     await fillAndSubmitPayment(page);
 
-    await waitForPaymentSuccess(page, 'guest');
+    await waitForPaymentSuccess(page, {mode: 'guest', guestEmail});
     await expect(page.getByTestId('checkout-view-tickets')).toHaveCount(0);
   });
 
@@ -185,7 +185,7 @@ test.describe('Payment Purchase Flow', () => {
       .toBe(true);
     await checkout.claimFreeTicket();
 
-    await waitForPaymentSuccess(page, 'guest');
+    await waitForPaymentSuccess(page, {mode: 'guest', guestEmail});
     await expect(page.getByTestId('checkout-view-tickets')).toHaveCount(0);
   });
 
