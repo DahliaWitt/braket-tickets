@@ -42,14 +42,6 @@ const _emailDeliverySourceValidatorMatchesType: AssertEqual<
   EmailDeliverySource
 > = true;
 
-// v0.1.18 stored these flags and passed them to recordDelivery.
-// Accept calls from sends already in progress without writing the flags again.
-export const legacyEmailDeliveryFlags = {
-  critical: v.optional(v.boolean()),
-  manual: v.optional(v.boolean()),
-  fallback: v.optional(v.boolean()),
-} as const;
-
 export const emailAttachmentValidator = v.object({
   filename: v.string(),
   content: v.string(),
@@ -82,8 +74,6 @@ const emailPayloadArgs = {
  */
 export const providerEmailDeliveryArgs = {
   ...emailPayloadArgs,
-  // Both provider queues can contain v0.1.18 jobs. Ignore their dispatch flag.
-  critical: legacyEmailDeliveryFlags.critical,
   source: emailDeliverySourceValidator,
   sourceId: v.string(),
   recipient: v.string(),

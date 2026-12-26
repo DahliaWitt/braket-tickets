@@ -25,46 +25,25 @@ Jump to:
 
 ## Upgrade email deliveries from v0.1.18
 
-Convex checks existing rows before the post-deploy runner can start. Keep
-`critical`, `manual` and `fallback` optional on `emailDeliveries` through this
-release. New writes omit them, even when an old action calls
-`email/email_delivery:recordDelivery`.
+Upgrade v0.1.18 databases through v0.1.19. For a v0.1.18 backup,
+[restore into a temporary deployment](./convex-backend.md#restore-into-a-temporary-deployment-first)
+running v0.1.19 and run its cleanup after the import.
+Convex checks existing rows before the post-deploy runner starts. The current
+schema rejects `emailDeliveries` rows with `critical`, `manual` or `fallback`,
+even when the value is `false`.
 
-1. Before deploying, confirm a recent backup, the Resend credentials, the verified
-   sender in `EMAIL_FROM` and the platform mailbox in `EMAIL_REPLY_TO`. Production
-   uses Resend without Gmail fallback. Keep the compatible release SHA for rollback.
-2. Deploy the compatible release through the normal workflow. The
-   [production job](../../.github/workflows/deploy.yml) requires a ref on
-   `main`. After the push, both deploy workflows start
-   [`migrations:runPostDeployMigrations`](../../backend/convex/migrations.ts).
-   For a manual production deploy, run `pnpm convex run --prod migrations:runPostDeployMigrations`.
-   The runner skips completed migrations, including the cleanup already run on dev.
-3. Check each deployment separately. On production, run
-   `pnpm convex run --prod --component migrations lib:getStatus --watch`.
-   On dev, check the same component query in the Convex dashboard.
-   Wait for both `migrations:backfillEventCheckedInCount` and
-   `migrations:stripLegacyEmailDeliveryFlags` to show `state: "success"` and
-   `isDone: true`. The runner can return before the second migration finishes.
-4. In the dashboard, filter `emailDeliveries` by Boolean type for each old
-   field separately. Each filter must return zero rows. A value of `false` still
-   counts. Check scheduled functions and logs for `email/resend_actions:send`
-   and `email/smtp:sendPreview`. Confirm all pre-deploy jobs and in-flight
-   sends finished without argument or missing-function errors.
-5. Only after both deployments pass these checks, remove the optional fields,
-   migration and compatibility code in a separate release. Both actions ignore
-   `critical`, and Resend also accepts `requireDelivery`. The old circuit calls
-   return without reading or writing state.
+1. Follow the [v0.1.19 upgrade and recovery steps](https://github.com/DahliaWitt/braket-tickets/blob/v0.1.19/docs/runbooks/email-delivery.md#upgrade-email-deliveries-from-v0118)
+   on each affected deployment. If the runner skips previously completed
+   work after a restore, use the cleanup reset in that guide.
+2. Confirm the cleanup succeeded and all three fields are absent from every
+   delivery. Check scheduled functions and logs for `email/resend_actions:send`
+   and `email/smtp:sendPreview`. Wait for all v0.1.18 jobs to finish and
+   resolve any argument or missing-function errors before upgrading.
+3. Deploy the current release. The [post-deploy runner](../../backend/convex/migrations.ts)
+   still runs the event check-in backfill. It no longer cleans email deliveries.
 
-**If cleanup stalls**, keep the compatible release deployed. Fix the reported
-error and rerun the post-deploy runner. If a completed cleanup missed rows,
-stop the legacy writer first. On production, restart just the cleanup with
-`pnpm convex run --prod migrations:stripLegacyEmailDeliveryFlags '{"reset":true}'`
-and repeat the checks.
-
-**Rollback** must preserve both row shapes. Revert the failing change while
-keeping this compatibility code, or redeploy the compatible SHA after a later
-release. Once any new write or cleanup omits the flags, v0.1.18 rejects those
-rows. A narrowed schema rejects any remaining legacy rows.
+For rollback, v0.1.19 at `64cb47ab522845b06e727b565c6a6ac57225a9b9`
+accepts both delivery formats. v0.1.18 rejects cleaned rows.
 
 ## Restore transactional email delivery
 
