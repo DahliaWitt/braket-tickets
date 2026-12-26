@@ -75,6 +75,8 @@ const RUNBOOKS: Record<OpsInvariantName, string> = {
     'docs/runbooks/payments.md#repair-stripe-webhook-processing',
   stripe_webhook_stuck_pending:
     'docs/runbooks/payments.md#repair-stripe-webhook-processing',
+  checkout_needs_review:
+    'docs/runbooks/payments.md#review-an-unconfirmed-checkout',
   order_stuck_open: 'docs/runbooks/payments.md#release-a-stuck-open-order',
   refund_confirmation_exhausted:
     'docs/runbooks/payments.md#buyer-refund-confirmation-email',
@@ -122,14 +124,21 @@ async function checkStuckPendingWebhooks(db: Db, now: number) {
   );
 }
 
+const STUCK_OPEN_ORDER_SCAN_CAP = INVARIANT_SCAN_CAP * 4;
+
 async function checkStuckOpenOrders(db: Db, now: number) {
   const rows = await db
     .query('ticket_orders')
     .withIndex('by_state_and_expiresAt', (q) =>
       q.eq('state', 'open').lt('expiresAt', now - OPEN_ORDER_STUCK_GRACE_MS),
     )
-    .take(INVARIANT_SCAN_CAP + 1);
-  return breach('order_stuck_open', rows.length, INVARIANT_SCAN_CAP);
+    .take(STUCK_OPEN_ORDER_SCAN_CAP);
+  // Orders already flagged `needs_review` alert under `checkout_needs_review`,
+  // which directs operators to verify Stripe before releasing the hold.
+  const stuckCount = rows.filter(
+    (order) => order.stripeCheckoutSessionState !== 'needs_review',
+  ).length;
+  return breach('order_stuck_open', stuckCount, INVARIANT_SCAN_CAP);
 }
 
 async function checkExhaustedRefundConfirmations(db: Db) {
@@ -169,6 +178,15 @@ const CHECKS: Record<
   stripe_webhook_failed: checkFailedWebhooks,
   stripe_webhook_stuck_pending: checkStuckPendingWebhooks,
   order_stuck_open: checkStuckOpenOrders,
+  async checkout_needs_review(db) {
+    const rows = await db
+      .query('ticket_orders')
+      .withIndex('by_sessionState_and_expiresAt', (q) =>
+        q.eq('stripeCheckoutSessionState', 'needs_review'),
+      )
+      .take(INVARIANT_SCAN_CAP + 1);
+    return breach('checkout_needs_review', rows.length, INVARIANT_SCAN_CAP);
+  },
   refund_confirmation_exhausted: checkExhaustedRefundConfirmations,
   email_delivery_failures: checkEmailDeliveryFailures,
 };

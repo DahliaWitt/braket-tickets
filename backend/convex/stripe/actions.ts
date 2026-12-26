@@ -18,6 +18,7 @@ import {
   ingestExternalPayoutByIdImpl,
   processScheduledPayoutsImpl,
   processStripeRefundImpl,
+  reconcileCheckoutSessionImpl,
   refreshConnectedAccountStatusImpl,
   startTicketOrderCheckoutSessionImpl,
   syncTicketOrderCheckoutSessionImpl,
@@ -42,6 +43,12 @@ export const startTicketOrderCheckoutSession = internalAction({
   handler: async (ctx, args) => {
     return await startTicketOrderCheckoutSessionImpl(ctx, args);
   },
+});
+
+export const reconcileCheckoutSession = internalAction({
+  args: {orderId: v.id('ticket_orders')},
+  returns: v.null(),
+  handler: reconcileCheckoutSessionImpl,
 });
 
 export const syncTicketOrderCheckoutSession = internalAction({
