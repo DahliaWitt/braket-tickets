@@ -1075,7 +1075,12 @@ describe('redeem mutation', () => {
       asRedeemer.mutation(api.communities.invite_links.redeem, {
         token: 'redeem-test-token',
       }),
-    ).rejects.toThrow(/maximum redemptions/i);
+    ).rejects.toMatchObject({
+      data: {
+        code: 'MAGIC_LINK_MAXED',
+        message: expect.stringMatching(/maximum redemptions/i) as string,
+      },
+    });
   });
 
   it('paused link rejected', async () => {
