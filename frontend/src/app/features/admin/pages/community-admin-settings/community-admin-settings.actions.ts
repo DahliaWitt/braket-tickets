@@ -1,7 +1,7 @@
 import type {ConvexClient} from 'convex/browser';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import {getAcceptedImageFormatsMessage} from '@/features/admin/utils/image-upload-policy';
+import {IMAGE_FORMATS_MESSAGE} from '@shared/images';
 
 import type {CommunityProfileFormValue} from './community-admin-settings.helpers';
 
@@ -35,8 +35,7 @@ export async function saveCommunityProfile(
     });
     if (!validation.valid) {
       throw new Error(
-        validation.error ??
-          `File validation failed. ${getAcceptedImageFormatsMessage()}`,
+        validation.error ?? `File validation failed. ${IMAGE_FORMATS_MESSAGE}`,
       );
     }
 

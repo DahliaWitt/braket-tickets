@@ -20,10 +20,10 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {logger} from '@/utils/logger';
 import {
-  ACCEPTED_IMAGE_FILE_INPUT,
-  getUnsupportedImageTypeMessage,
-  isAcceptedImageMimeType,
-} from '@/features/admin/utils/image-upload-policy';
+  IMAGE_MIME_TYPES,
+  isImageMimeType,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 import {buildRichTextEmailExtensions} from './rich-text-extensions';
 import {isAllowedImageUrl, isAllowedLinkUrl} from './rich-text-url-policy';
 
@@ -353,7 +353,7 @@ export class RichTextEditorComponent {
   private readonly imageFileInput =
     viewChild<ElementRef<HTMLInputElement>>('imageFileInput');
 
-  protected readonly acceptedImageFileInput = ACCEPTED_IMAGE_FILE_INPUT;
+  protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
 
   private editor: Editor | null = null;
 
@@ -588,8 +588,8 @@ export class RichTextEditorComponent {
     const upload = this.imageUpload();
     if (!upload) return;
 
-    if (!isAcceptedImageMimeType(file.type)) {
-      toast.error(getUnsupportedImageTypeMessage());
+    if (!isImageMimeType(file.type)) {
+      toast.error(UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       return;
     }
 

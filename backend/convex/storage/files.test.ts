@@ -123,7 +123,7 @@ describe('files', () => {
           fileSize: 1000,
         });
         expect(result.valid).toBe(false);
-        expect(result.error).toContain('Invalid file type');
+        expect(result.error).toContain('Unsupported file type');
         expect(result.error).toContain('JPG');
         expect(result.error).toContain('PNG');
         expect(result.error).toContain('GIF');
@@ -138,7 +138,7 @@ describe('files', () => {
           fileSize: 1000,
         });
         expect(result.valid).toBe(false);
-        expect(result.error).toContain('Invalid file type');
+        expect(result.error).toContain('Unsupported file type');
       });
     });
 
@@ -348,7 +348,7 @@ describe('files', () => {
         });
 
         expect(result.valid).toBe(false);
-        expect(result.error).toMatch(/Invalid file type/i);
+        expect(result.error).toMatch(/Unsupported file type/i);
       });
     });
 

@@ -4,7 +4,7 @@ import {api} from '@convex/_generated/api';
 import {type Id} from '@convex/_generated/dataModel';
 import {logger} from '@/utils/logger';
 import {type FunctionArgs, type FunctionReturnType} from 'convex/server';
-import {getAcceptedImageFormatsMessage} from '@/features/admin/utils/image-upload-policy';
+import {IMAGE_FORMATS_MESSAGE} from '@shared/images';
 import {isNonRetryableReadError, retryWithDelays} from '@/utils/async-control';
 import {type EditableEvent} from '@/core/models/event.types';
 
@@ -148,8 +148,7 @@ export class EventsService {
     );
     if (!validation.valid) {
       throw new Error(
-        validation.error ??
-          `File validation failed. ${getAcceptedImageFormatsMessage()}`,
+        validation.error ?? `File validation failed. ${IMAGE_FORMATS_MESSAGE}`,
       );
     }
 

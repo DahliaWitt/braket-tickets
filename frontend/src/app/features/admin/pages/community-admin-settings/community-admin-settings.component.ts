@@ -47,11 +47,11 @@ import {BraDialogService} from '@ui/components/composites/dialog/dialog.service'
 import {ZardTooltipDirective} from '@ui/components/primitives/tooltip/tooltip';
 import {logger} from '@/utils/logger';
 import {
-  ACCEPTED_IMAGE_FILE_INPUT,
-  getAcceptedImageFormatsMessage,
-  getUnsupportedImageTypeMessage,
-  isAcceptedImageMimeType,
-} from '@/features/admin/utils/image-upload-policy';
+  IMAGE_FORMATS_MESSAGE,
+  IMAGE_MIME_TYPES,
+  isImageMimeType,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 import {readInputChecked, readInputValue} from '@ui/utils/dom-event';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
 import {
@@ -122,9 +122,8 @@ const SCANNER_SEARCH_DEBOUNCE_MS = 300;
   },
 })
 export class CommunityAdminSettingsComponent {
-  protected readonly acceptedImageFileInput = ACCEPTED_IMAGE_FILE_INPUT;
-  protected readonly acceptedImageFormatsMessage =
-    getAcceptedImageFormatsMessage();
+  protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
+  protected readonly acceptedImageFormatsMessage = IMAGE_FORMATS_MESSAGE;
   protected readonly MAX_COMMUNITY_NAME_LENGTH = 200;
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
@@ -546,9 +545,9 @@ export class CommunityAdminSettingsComponent {
     const fileList = inputTarget.files;
     const file = fileList ? fileList[0] : null;
     if (!(file instanceof File)) return;
-    if (!isAcceptedImageMimeType(file.type)) {
+    if (!isImageMimeType(file.type)) {
       this.revokeLogoBlobUrl();
-      toast.error(getUnsupportedImageTypeMessage());
+      toast.error(UNSUPPORTED_IMAGE_TYPE_MESSAGE);
       this.logoFile.set(null);
       this.logoFileName.set('');
       inputTarget.value = '';

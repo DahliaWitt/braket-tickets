@@ -10,27 +10,12 @@ import {getAuthUserId, requireUser} from '../lib/auth_identity';
 import {getAppErrorMessage, throwUnauthenticated} from '../lib/errors';
 import {rateLimiter} from '../lib/rate_limits';
 import {findPublishedEmailImage} from '../lib/email/rich_text_images';
-
-// Allowed MIME types for file uploads
-const ALLOWED_MIME_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-] as const;
-type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number];
-
-const ALLOWED_FORMATS_LABEL = 'JPG, PNG, GIF, WEBP';
-
-function isAllowedMimeType(mimeType: string): mimeType is AllowedMimeType {
-  return ALLOWED_MIME_TYPES.some(
-    (allowedMimeType) => allowedMimeType === mimeType,
-  );
-}
-
-// Maximum file size: 10MB
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-const FILE_TOO_LARGE_ERROR = `File too large. Maximum size is ${MAX_FILE_SIZE_BYTES / 1024 / 1024}MB`;
+import {
+  IMAGE_TOO_LARGE_MESSAGE,
+  isImageMimeType,
+  MAX_IMAGE_BYTES,
+  UNSUPPORTED_IMAGE_TYPE_MESSAGE,
+} from '@shared/images';
 
 // Number of header bytes to read for magic byte validation.
 // 256 covers all supported types (PNG needs 8, WebP needs 12, SVG needs up to ~20 for leading whitespace).
@@ -144,18 +129,18 @@ export const validateUpload = mutation({
     }
 
     // Check file size
-    if (args.fileSize > MAX_FILE_SIZE_BYTES) {
+    if (args.fileSize > MAX_IMAGE_BYTES) {
       return {
         valid: false,
-        error: FILE_TOO_LARGE_ERROR,
+        error: IMAGE_TOO_LARGE_MESSAGE,
       };
     }
 
     // Check MIME type
-    if (!isAllowedMimeType(args.mimeType)) {
+    if (!isImageMimeType(args.mimeType)) {
       return {
         valid: false,
-        error: `Invalid file type. Accepted formats: ${ALLOWED_FORMATS_LABEL}.`,
+        error: UNSUPPORTED_IMAGE_TYPE_MESSAGE,
       };
     }
 
@@ -247,10 +232,10 @@ export const confirmUpload = action({
     await rateLimiter.limit(ctx, 'confirmUpload', {key: userId, throws: true});
 
     // MIME type must be in the allow-list before reading storage
-    if (!isAllowedMimeType(args.mimeType)) {
+    if (!isImageMimeType(args.mimeType)) {
       return {
         valid: false,
-        error: `Invalid file type. Accepted formats: ${ALLOWED_FORMATS_LABEL}.`,
+        error: UNSUPPORTED_IMAGE_TYPE_MESSAGE,
       };
     }
 
@@ -261,7 +246,7 @@ export const confirmUpload = action({
     }
 
     // Enforce size limit against the actual stored blob, not client-reported metadata.
-    if (blob.size > MAX_FILE_SIZE_BYTES) {
+    if (blob.size > MAX_IMAGE_BYTES) {
       try {
         await ctx.runMutation(internal.storage.files._deleteStoredFile, {
           storageId: args.storageId,
@@ -271,7 +256,7 @@ export const confirmUpload = action({
       }
       return {
         valid: false,
-        error: FILE_TOO_LARGE_ERROR,
+        error: IMAGE_TOO_LARGE_MESSAGE,
       };
     }
 
@@ -421,7 +406,7 @@ export const getPublishedEmailImage = internalQuery({
     const metaType = metadata.contentType ?? '';
     return {
       storageId: published.storageId,
-      contentType: isAllowedMimeType(metaType)
+      contentType: isImageMimeType(metaType)
         ? metaType
         : 'application/octet-stream',
     };
@@ -527,9 +512,3 @@ export const _cleanupOrphanedUploads = internalMutation({
     return null;
   },
 });
-
-// Export constants for frontend validation
-export const UPLOAD_LIMITS = {
-  maxFileSizeBytes: MAX_FILE_SIZE_BYTES,
-  allowedMimeTypes: ALLOWED_MIME_TYPES,
-};
