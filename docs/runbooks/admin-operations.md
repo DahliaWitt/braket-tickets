@@ -70,24 +70,24 @@ Keep these verified behaviors in mind:
 
 ## Explain a count mismatch
 
-The live summary in `events/analytics.getEventCheckInSummary` reads two denormalized event fields:
+The live summary in `events/analytics.getEventCheckInSummary` derives native ticket check-in stats without patching the `events` document:
 
-- `events.checkedInCount`
-- `events.lastCheckInAt`
+- `checkedIn`: `events.checkedInCount` (a stored baseline) plus the event's sharded counter, never below 0. `backend/convex/lib/events/check_in_counter.ts` wraps `@convex-dev/sharded-counter` with 16 shards per event.
+- `lastCheckInAt`: the newest `checkedInAt` among `used` native tickets, read from `tickets.by_event_status_checkedInAt`. It is `null` when none are checked in.
 
-`events/check_in.checkIn`, `events/check_in.revertCheckIn`, and `orders/core.applyExternalRefund` maintain those fields.
+`events/check_in.checkIn`, `events/check_in.revertCheckIn` and `orders/core.applyExternalRefund` update the sharded counter. None of them write check-in counts to `events`, so scans at a busy door don't conflict with each other or re-run public event queries.
 
 The current behavior is:
 
-- check-in increments `checkedInCount`
-- check-in updates `lastCheckInAt`
-- revert decrements `checkedInCount`
-- force-refunding a `used` ticket decrements `checkedInCount`
-- revert and refund do not roll back `lastCheckInAt`
+- check-in adds 1 to the sharded counter
+- revert subtracts 1
+- force-refunding `used` tickets subtracts 1 per ticket
+- revert and refund move `lastCheckInAt` back to the previous checked-in ticket, or `null` if none remain
+- guest and imported ticket check-ins do not affect this count
 
-`lastCheckInAt` records the latest scan even if someone later reverses it. The recent check-ins list skips refunded tickets before applying its display limit.
+The sharded counter can be negative on its own, for example after reverting a ticket that was scanned before the counter existed. Read the combined count, not either part alone.
 
-If `events.checkedInCount` drifts from the number of `used` tickets, re-run the checked-in counter backfill (`migrations:backfillEventCheckedInCount` with `{"reset":true}`; see [Convex Backend](./convex-backend.md#run-the-backfill-with-the-right-export-path)).
+If the combined count drifts from the number of `used` tickets, re-run the checked-in counter backfill (`migrations:backfillEventCheckedInCount` with `{"reset":true}`; see [Convex Backend](./convex-backend.md#run-the-backfill-with-the-right-export-path)). It sets the baseline to the `used` ticket count minus the sharded counter, so it is safe to run while scanning continues.
 
 ## Fix a roster mismatch
 

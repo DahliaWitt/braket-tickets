@@ -83,13 +83,15 @@ function matchesAnyPattern(
 }
 
 /**
- * Build an in-memory evaluator from `authz.getUserPermissions` rows.
+ * Build an in-memory evaluator from `authz.getUserPermissions` rows. The rows
+ * must include every scope the caller will ask about, plus `'global'`.
+ * Returns `null` when they may have been cut off at the row cap.
  *
  * Coupled to `authz` in `backend/convex/lib/authz.ts`: `getUserPermissionsFast`
  * omits ABAC `policyResult`/`policyName` and filters `expiresAt` after
  * `.take(1000)`, so this assumes no configured policies or expiring grants.
  */
-function buildUserPermissionSnapshot(
+export function buildUserPermissionSnapshot(
   rows: ReadonlyArray<{permission: string; effect: string; scopeKey: string}>,
 ): UserPermissionSnapshot | null {
   if (rows.length >= USER_PERMISSIONS_SNAPSHOT_CAP) {

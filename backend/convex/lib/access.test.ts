@@ -31,6 +31,7 @@ import {
   requireEditEvent,
   requireManageCommunity,
   requirePlatformAdmin,
+  resolveCheckInAccess,
 } from './access';
 
 // ---------------------------------------------------------------------------
@@ -859,6 +860,234 @@ describe('granular event permissions', () => {
     const event = await loadEvent(t, eventId);
 
     expect(await t.run((ctx) => canScanEvent(ctx, userId, event))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resolveCheckInAccess (single-hop check-in authorization)
+// ---------------------------------------------------------------------------
+
+describe('resolveCheckInAccess', () => {
+  it('grants canScan and isEditor to root_admin across published, draft, and cancelled events', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Root');
+    const orgId = await createOrganizer(t, 'Org');
+    await assignRootAdmin(t, userId);
+
+    for (const status of ['published', 'draft', 'cancelled'] as const) {
+      const eventId = await createEvent(t, orgId, {status});
+      const event = await loadEvent(t, eventId);
+      expect(
+        await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
+      ).toEqual({canScan: true, isEditor: true});
+    }
+  });
+
+  it('grants canScan and isEditor to community_admin across event statuses, scoped to their community', async () => {
+    const t = convexTest();
+    const userId = await createUser(t, 'Admin');
+    const orgId = await createOrganizer(t, 'Org');
+    const otherOrgId = await createOrganizer(t, 'Other Org');
+    await assignCommunityAdmin(t, userId, orgId);
+
+    for (const status of ['published', 'draft', 'cancelled'] as const) {
+      const eventId = await createEvent(t, orgId, {status});
+      const event = await loadEvent(t, eventId);
+      expect(
+        await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
+      ).toEqual({canScan: true, isEditor: true});
+    }
+
+    const otherEventId = await createEvent(t, otherOrgId, {
+      status: 'published',
+    });
+    const otherEvent = await loadEvent(t, otherEventId);
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, userId, otherEvent)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('enforces published-only lifecycle gate for community_scanner and denies members', async () => {
+    const t = convexTest();
+    const scannerId = await createUser(t, 'Scanner');
+    const memberId = await createUser(t, 'Member');
+    const orgId = await createOrganizer(t, 'Org');
+    await assignCommunityScanner(t, scannerId, orgId);
+    await assignMember(t, memberId, orgId);
+
+    const publishedEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const draftEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'draft'}),
+    );
+    const cancelledEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'cancelled'}),
+    );
+
+    expect(
+      await t.run((ctx) =>
+        resolveCheckInAccess(ctx, scannerId, publishedEvent),
+      ),
+    ).toEqual({canScan: true, isEditor: false});
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, scannerId, draftEvent)),
+    ).toEqual({canScan: false, isEditor: false});
+    expect(
+      await t.run((ctx) =>
+        resolveCheckInAccess(ctx, scannerId, cancelledEvent),
+      ),
+    ).toEqual({canScan: false, isEditor: false});
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, memberId, publishedEvent)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('blocks a scanner with a scoped event:scan deny', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const scannerId = await createUser(t, 'Denied Scanner');
+    await assignCommunityScanner(t, scannerId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(scannerId), 'event:scan', {
+        type: 'organizer',
+        id: orgId as string,
+      });
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, scannerId, event)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('keeps scan access but not editor access for an admin with a scoped event:edit deny', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const adminId = await createUser(t, 'No Edit Admin');
+    await assignCommunityAdmin(t, adminId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(adminId), 'event:edit', {
+        type: 'organizer',
+        id: orgId as string,
+      });
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
+    ).toEqual({canScan: true, isEditor: false});
+  });
+
+  it('lets a global event:* deny override scoped community_admin grants', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const adminId = await createUser(t, 'Globally Denied Admin');
+    await assignCommunityAdmin(t, adminId, orgId);
+    await t.run(async (ctx) => {
+      await authz.denyPermission(ctx, authzUserId(adminId), 'event:*');
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, adminId, event)),
+    ).toEqual({canScan: false, isEditor: false});
+  });
+
+  it('honors a scoped event:* grant on a draft event', async () => {
+    const t = convexTest();
+    const orgId = await createOrganizer(t, 'Org');
+    const event = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'draft'}),
+    );
+    const userId = await createUser(t, 'Wildcard User');
+    await t.run(async (ctx) => {
+      await authz.grantPermission(ctx, authzUserId(userId), 'event:*', {
+        type: 'organizer',
+        id: orgId as string,
+      });
+    });
+
+    expect(
+      await t.run((ctx) => resolveCheckInAccess(ctx, userId, event)),
+    ).toEqual({canScan: true, isEditor: true});
+  });
+
+  it('falls back to canScanEvent/canEditEvent when a permission slice hits the 1000-row cap', async () => {
+    const t = convexTest();
+    const scannerId = await createUser(t, 'Capped Scanner');
+    const orgId = await createOrganizer(t, 'Org');
+    await assignCommunityScanner(t, scannerId, orgId);
+
+    const publishedEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'published'}),
+    );
+    const draftEvent = await loadEvent(
+      t,
+      await createEvent(t, orgId, {status: 'draft'}),
+    );
+
+    const truncatedRows = Array.from({length: 1000}, (_, index) => ({
+      permission: 'community:view',
+      effect: 'allow',
+      scopeKey: `organizer:other-${index}`,
+      sources: ['role:member'],
+    }));
+
+    const withCappedPermissionSlice = (
+      ctx: Parameters<typeof resolveCheckInAccess>[0],
+    ): Parameters<typeof resolveCheckInAccess>[0] => ({
+      ...ctx,
+      runQuery: ((
+        query: Parameters<typeof ctx.runQuery>[0],
+        ...rest: unknown[]
+      ) => {
+        const firstArg = rest[0];
+        if (
+          typeof firstArg === 'object' &&
+          firstArg !== null &&
+          'scopeKey' in firstArg
+        ) {
+          return Promise.resolve(truncatedRows);
+        }
+        return (
+          ctx.runQuery as (q: unknown, ...args: unknown[]) => Promise<unknown>
+        )(query, ...rest);
+      }) as typeof ctx.runQuery,
+    });
+
+    expect(
+      await t.run((ctx) =>
+        resolveCheckInAccess(
+          withCappedPermissionSlice(ctx),
+          scannerId,
+          publishedEvent,
+        ),
+      ),
+    ).toEqual({canScan: true, isEditor: false});
+    expect(
+      await t.run((ctx) =>
+        resolveCheckInAccess(
+          withCappedPermissionSlice(ctx),
+          scannerId,
+          draftEvent,
+        ),
+      ),
+    ).toEqual({canScan: false, isEditor: false});
   });
 });
 
