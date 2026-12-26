@@ -14,7 +14,7 @@ export const resend: Resend = new Resend(components.resend, {
 });
 
 export function emailFromAddress(): string {
-  const from = process.env['EMAIL_FROM'] ?? process.env['SMTP_FROM'];
+  const from = process.env['EMAIL_FROM'];
   if (!from) {
     throw new Error('Email delivery is not configured (missing EMAIL_FROM)');
   }
@@ -28,14 +28,6 @@ export function emailFromAddress(): string {
 export function resendReplyTo(senderReplyTo?: string): string[] | undefined {
   const replyTo = resolveReplyTo(senderReplyTo);
   return replyTo ? [replyTo] : undefined;
-}
-
-/**
- * The platform Reply-To as a Resend list, for code that shows the platform
- * support address. Same value as `resendReplyTo()` with no sender address.
- */
-export function emailReplyTo(): string[] | undefined {
-  return resendReplyTo();
 }
 
 export function emailHeadersToArray(
