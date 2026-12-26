@@ -258,6 +258,7 @@ export type DataModel = {
       by_organizer_and_creation: ["organizerId", "_creationTime"];
       by_organizer_status: ["organizerId", "status", "_creationTime"];
       by_status: ["status", "_creationTime"];
+      by_user: ["userId", "_creationTime"];
       by_user_and_organizer: ["userId", "organizerId", "_creationTime"];
       by_user_and_organizer_and_status: [
         "userId",

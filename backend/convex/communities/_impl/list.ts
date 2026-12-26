@@ -18,15 +18,13 @@ export async function listCommunities(
     return mapCommunitiesWithLogoUrls(ctx, docs);
   }
 
-  const visibleDocs: typeof docs = [];
-  const visibleIds = new Set<Id<'organizers'>>();
-  for (const doc of docs) {
-    if (!(await canViewCommunity(ctx, userId, doc))) {
-      continue;
-    }
-    visibleDocs.push(doc);
-    visibleIds.add(doc._id);
-  }
+  const viewDecisions = await Promise.all(
+    docs.map((doc) => canViewCommunity(ctx, userId, doc)),
+  );
+  const visibleDocs = docs.filter((_, index) => viewDecisions[index]);
+  const visibleIds = new Set<Id<'organizers'>>(
+    visibleDocs.map((doc) => doc._id),
+  );
 
   // Directory surfaces any community the user has active interaction with:
   // include communities where the user has a non-revoked application and the

@@ -30,7 +30,7 @@ export function applicationsByOrganizerStatusQuery(
 export function applicationsByUserQuery(db: QueryDb, userId: Id<'users'>) {
   return db
     .query('applications')
-    .withIndex('by_user_status', (query) => query.eq('userId', userId));
+    .withIndex('by_user', (query) => query.eq('userId', userId));
 }
 
 export function applicationsByUserStatusQuery(

@@ -83,6 +83,9 @@ export async function replaceScheduledAnnouncement(args: {
   scheduledFor: number;
   audienceScope?: AudienceScope;
 }): Promise<Id<'eventMarketingEmails'>> {
+  // Deliberate full scan: scoped to one event's 'scheduled' rows (at most one
+  // in steady state); rescheduling must cancel and supersede every pending
+  // scheduled announcement so no stale job can fire.
   const existingRecords = await collectAllQueryUnsafe(
     args.ctx.db
       .query('eventMarketingEmails')

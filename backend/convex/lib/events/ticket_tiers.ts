@@ -288,16 +288,16 @@ async function assertTicketTiersRemovable(
   const inventory = event.inventoryId
     ? await db.get('event_inventory', event.inventoryId)
     : null;
-  const inUse: EventTicketTier[] = [];
-  for (const tier of tiers) {
-    const counts =
-      inventory?.tierCounts && Object.hasOwn(inventory.tierCounts, tier.id)
-        ? inventory.tierCounts[tier.id]
-        : undefined;
-    if (await isTicketTierInUse(db, event._id, tier.id, counts)) {
-      inUse.push(tier);
-    }
-  }
+  const inUseFlags = await Promise.all(
+    tiers.map((tier) => {
+      const counts =
+        inventory?.tierCounts && Object.hasOwn(inventory.tierCounts, tier.id)
+          ? inventory.tierCounts[tier.id]
+          : undefined;
+      return isTicketTierInUse(db, event._id, tier.id, counts);
+    }),
+  );
+  const inUse = tiers.filter((_, index) => inUseFlags[index]);
 
   const [first] = inUse;
   if (first) {

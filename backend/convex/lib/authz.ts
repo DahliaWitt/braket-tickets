@@ -599,15 +599,19 @@ export async function getCommunityMembers(
   return users.filter((user): user is Doc<'users'> => user !== null);
 }
 
-export async function getUserCommunities(
+export async function listUserOrganizerIdsByRoles(
   ctx: AuthzCtx,
   userId: Id<'users'>,
+  allowedRoles: ReadonlyArray<
+    'community_admin' | 'community_scanner' | 'member'
+  >,
 ): Promise<Id<'organizers'>[]> {
   const roles = await authz.getUserRoles(ctx, authzUserId(userId));
+  const roleSet = new Set<string>(allowedRoles);
   const organizerIds = new Set<Id<'organizers'>>();
 
   for (const role of roles) {
-    if (role.role !== 'community_admin') {
+    if (!roleSet.has(role.role)) {
       continue;
     }
 
@@ -617,6 +621,13 @@ export async function getUserCommunities(
   }
 
   return [...organizerIds];
+}
+
+export async function getUserCommunities(
+  ctx: AuthzCtx,
+  userId: Id<'users'>,
+): Promise<Id<'organizers'>[]> {
+  return listUserOrganizerIdsByRoles(ctx, userId, ['community_admin']);
 }
 
 /**

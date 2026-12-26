@@ -27,16 +27,6 @@ type ApplicationsDbContext = {
 
 type ApplicationsReadContext = ApplicationsDbContext & StorageUrlContext;
 
-export function pickLatestApplicationByCreationTime(
-  applications: ReadonlyArray<ApplicationDoc>,
-): ApplicationDoc | null {
-  if (applications.length === 0) return null;
-  return (
-    [...applications].sort((a, b) => b._creationTime - a._creationTime)[0] ??
-    null
-  );
-}
-
 export async function getLatestApplicationForOrganizer(
   ctx: ApplicationsQueryDbContext,
   args: {

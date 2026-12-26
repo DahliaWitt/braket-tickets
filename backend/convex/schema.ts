@@ -534,6 +534,10 @@ const schemaTables = {
   })
     .index('by_status', ['status'])
     .index('by_organizer_status', ['organizerId', 'status'])
+    // Required for userId + _creationTime ordering (e.g. getMyApplication's
+    // `.order('desc').first()`); `by_user_status` sorts by status before
+    // _creationTime. Valid exception per Convex best-practices.mdx#check-for-redundant-indexes.
+    .index('by_user', ['userId'])
     .index('by_user_status', ['userId', 'status'])
     .index('by_user_and_organizer', ['userId', 'organizerId'])
     .index('by_user_and_organizer_and_status', [
