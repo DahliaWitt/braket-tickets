@@ -192,7 +192,7 @@
               >
                 <span class="flex items-center gap-2">
                   <z-icon zType="calendar" class="text-primary" />
-                  {{ evt.date | eventDate: 'longDate' }},
+                  {{ evt.date | eventDate: 'fullDate' }},
                   {{ evt.date | eventDate: 'shortTime'
                   }}{{ evt.endDate | eventEndTime: evt.date }}
                 </span>
