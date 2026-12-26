@@ -26,12 +26,6 @@ const meta: Meta<ZardCardComponent> = {
     zActionAriaLabel: {control: 'text'},
     zHeaderBorder: {control: 'boolean'},
     zFooterBorder: {control: 'boolean'},
-    zVariant: {
-      control: 'select',
-      options: ['default', 'horizontal'],
-      description:
-        'Layout variant for default stacked cards or horizontal media cards.',
-    },
   },
   render: (args) => ({
     props: args,

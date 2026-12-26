@@ -53,6 +53,7 @@ Follow these rules so we do not recreate god files:
 - Prefer indexed queries with `withIndex(...)`; avoid `.filter((q) => ...)`
 - Use `v.null()` instead of relying on `undefined`
 - Keep TypeScript strict and never use `any`
+- Never edit `convex/_generated/` by hand. After changing the schema or a function's name, args, or returns, run `pnpm check:convex-generated` and commit the files it rewrites. It exits 1 if they were stale, and passes on a second run. It uses the `stg` Doppler config but does not change the code running there.
 
 ## Traps We Have Hit
 

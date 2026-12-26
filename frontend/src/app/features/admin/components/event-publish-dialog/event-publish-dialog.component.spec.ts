@@ -167,6 +167,27 @@ describe('EventPublishDialogComponent', () => {
     expect(await harness.getSelectedAnnouncementChoice()).toBe('scheduled');
   });
 
+  it('publishes the typed time even if the time field never blurs', async () => {
+    await harness.selectAnnouncementChoice('scheduled');
+    await harness.setScheduleDate('2030-06-01');
+    await harness.setScheduleTime('08:45');
+    await harness.clickConfirm();
+
+    expect(TestBed.inject(BraDialogRef).close).toHaveBeenCalledWith({
+      mode: 'scheduled',
+      scheduledFor: new Date(2030, 5, 1, 8, 45, 0, 0).getTime(),
+    });
+  });
+
+  it('blocks publish when the time field is cleared without blurring', async () => {
+    await harness.selectAnnouncementChoice('scheduled');
+    await harness.setScheduleDate('2030-06-01');
+    await harness.setScheduleTime('');
+    await harness.clickConfirm();
+
+    expect(TestBed.inject(BraDialogRef).close).not.toHaveBeenCalled();
+  });
+
   describe('buildScheduledForMs()', () => {
     it('returns null when time is empty', () => {
       component.scheduledDate.set(new Date(2030, 5, 1));

@@ -396,7 +396,7 @@ describe('DashboardComponent', () => {
       expect(fixture.componentInstance.hasMoreCommunities()).toBe(true);
     });
 
-    it('should show only one card per community after re-submission (rejected then pending)', async () => {
+    it('should go by the newest application to each community', async () => {
       // Simulate re-submission: getMyApplications returns newest first (pending before rejected)
       setup({
         approvals: [],
@@ -415,6 +415,20 @@ describe('DashboardComponent', () => {
             organizerName: 'Underground Collective',
             status: 'rejected',
             reason: 'Incomplete answers',
+          },
+          {
+            _id: applicationId('app-revoked'),
+            _creationTime: 90,
+            organizerId: ORG_ID_B,
+            organizerName: 'Shared Community',
+            status: 'revoked',
+          },
+          {
+            _id: applicationId('app-rejected-before-approval'),
+            _creationTime: 80,
+            organizerId: ORG_ID_B,
+            organizerName: 'Shared Community',
+            status: 'rejected',
           },
         ],
       });
@@ -524,9 +538,44 @@ describe('DashboardComponent', () => {
       });
       await createComponent();
 
+      const loadedFile = 'https://example.com/poster-640.jpg';
+      fixture.componentInstance.onPosterLoad(
+        posterEvent._id,
+        {
+          target: {
+            currentSrc: loadedFile,
+            naturalWidth: 800,
+            naturalHeight: 1000,
+          },
+        } as unknown as Event,
+        posterEvent.posterUrl,
+      );
+
+      expect(await harness.getPosterBackdropSources()).toEqual([loadedFile]);
       expect(await harness.getPosterCount()).toBe(1);
       expect(await harness.getPosterBackdropCount()).toBe(1);
       expect(await harness.posterBackdropsAreDecorative()).toBe(true);
+
+      // Replacing the event's posterUrl clears the previous backdrop until the new file loads
+      const updatedPosterUrl = 'https://example.com/poster-v2.jpg';
+      eventsSignal.set([{...posterEvent, posterUrl: updatedPosterUrl}]);
+      expect(await harness.getPosterBackdropCount()).toBe(0);
+
+      const updatedLoadedFile = 'https://example.com/poster-v2-640.jpg';
+      fixture.componentInstance.onPosterLoad(
+        posterEvent._id,
+        {
+          target: {
+            currentSrc: updatedLoadedFile,
+            naturalWidth: 800,
+            naturalHeight: 1000,
+          },
+        } as unknown as Event,
+        updatedPosterUrl,
+      );
+      expect(await harness.getPosterBackdropSources()).toEqual([
+        updatedLoadedFile,
+      ]);
     });
 
     it('should size the poster frame from the measured image ratio', async () => {

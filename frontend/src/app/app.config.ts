@@ -9,6 +9,7 @@ import {DOCUMENT, IMAGE_CONFIG, IMAGE_LOADER} from '@angular/common';
 import {provideHttpClient} from '@angular/common/http';
 import {braketImageLoaderFactory} from './core/image-loader/braket-image-loader';
 import {
+  isActive,
   provideRouter,
   Router,
   withComponentInputBinding,
@@ -56,9 +57,20 @@ export const appConfig: ApplicationConfig = {
           // Set once, never remove: removing re-triggers CSS animations.
           doc.documentElement.setAttribute('data-nav-transition', '');
 
+          // Same page, only the query changed (a tab, a filter): the
+          // crossfade would swallow clicks until it ends.
+          const isSamePage =
+            !!nav?.finalUrl &&
+            isActive(nav.finalUrl, router, {
+              paths: 'exact',
+              matrixParams: 'exact',
+              queryParams: 'ignored',
+              fragment: 'ignored',
+            })();
+
           // Back/forward: skip the crossfade entirely — returning to
           // a known page should feel instant.
-          if (isBack) {
+          if (isBack || isSamePage) {
             transition.skipTransition();
           }
         },

@@ -3,18 +3,7 @@ import {cva} from 'class-variance-authority';
 import {mergeClasses} from '@ui/utils/merge-classes';
 
 export const cardVariants = cva(
-  'flex min-h-0 min-w-0 gap-6 overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm',
-  {
-    variants: {
-      zVariant: {
-        default: 'flex-col py-6',
-        horizontal: 'flex-row py-0',
-      },
-    },
-    defaultVariants: {
-      zVariant: 'default',
-    },
-  },
+  'flex min-h-0 min-w-0 flex-col gap-6 overflow-hidden rounded-lg border bg-card py-6 text-card-foreground shadow-sm',
 );
 
 export const cardHeaderVariants = cva(

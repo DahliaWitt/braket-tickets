@@ -1,9 +1,11 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  type ElementRef,
   signal,
   computed,
   inject,
+  viewChild,
   DestroyRef,
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -160,10 +162,11 @@ function parseLocalDateInput(value: string): Date | null {
               data-testid="schedule-date"
             />
             <input
+              #scheduleTimeInput
               type="time"
               aria-label="Announcement time"
               [value]="scheduledTime()"
-              (input)="onScheduledTimeChange($event)"
+              (blur)="onScheduledTimeChange($event)"
               class="w-full rounded border border-border px-3 py-2 font-mono text-sm text-foreground"
               data-testid="schedule-time"
             />
@@ -249,6 +252,8 @@ export class EventPublishDialogComponent {
     if (this.announcementStatus.error()) return picked;
     return picked ?? (this.lastSent() ? 'skip' : 'now');
   });
+  private readonly scheduleTimeInput =
+    viewChild<ElementRef<HTMLInputElement>>('scheduleTimeInput');
   readonly scheduledDate = signal<Date | null>(null);
   readonly scheduledTime = signal<string>('12:00');
 
@@ -281,6 +286,10 @@ export class EventPublishDialogComponent {
     const choice = this.announcementChoice();
     if (!choice) return;
     if (choice === 'scheduled') {
+      const timeInput = this.scheduleTimeInput()?.nativeElement;
+      if (timeInput) {
+        this.scheduledTime.set(timeInput.value);
+      }
       const scheduledFor = this.buildScheduledForMs();
       if (!scheduledFor) {
         toast.error('Choose a valid send time before publishing.');
