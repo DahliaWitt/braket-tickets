@@ -154,37 +154,3 @@ export function isCheckoutAuthError(err: unknown): boolean {
     data['code'] === 'RESERVATION_EXPIRED'
   );
 }
-
-export function extractOrderPaymentConfirming(
-  err: unknown,
-): {orderId: string; stripeCheckoutSessionId: string} | null {
-  const data = extractConvexErrorRecord(err);
-  if (data?.['code'] !== 'ORDER_PAYMENT_CONFIRMING') return null;
-  const orderId = data['orderId'];
-  const stripeCheckoutSessionId = data['stripeCheckoutSessionId'];
-  if (
-    typeof orderId !== 'string' ||
-    typeof stripeCheckoutSessionId !== 'string'
-  ) {
-    return null;
-  }
-  return {orderId, stripeCheckoutSessionId};
-}
-
-export function extractExistingPaidOrder(
-  err: unknown,
-): {orderId: string; quantity: number; completedAt: number} | null {
-  const data = extractConvexErrorRecord(err);
-  if (data?.['code'] !== 'EXISTING_PAID_ORDER') return null;
-  const orderId = data['orderId'];
-  const quantity = data['quantity'];
-  const completedAt = data['completedAt'];
-  if (
-    typeof orderId !== 'string' ||
-    typeof quantity !== 'number' ||
-    typeof completedAt !== 'number'
-  ) {
-    return null;
-  }
-  return {orderId, quantity, completedAt};
-}

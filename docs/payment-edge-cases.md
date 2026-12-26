@@ -55,7 +55,7 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Mitigation
 
-- `orders.startCheckout` reuses the bound open Checkout Session
+- `orders/core:beginCheckout` reuses the bound open Checkout Session for the same selection
 - `orders.syncCheckoutSession` lets the success page reconcile immediately
 - webhooks remain authoritative if the buyer never returns
 
@@ -63,12 +63,10 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Runtime Behavior
 
-- `orders.open` is rate-limited
-- `orders.open`, `orders.openForGuest`, and `orders.openResale` require `acknowledgedPaidOrderId` to match the caller's newest completed paid order with active tickets on the event; stale retries or concurrent tabs that do not acknowledge a newly completed order fail with `EXISTING_PAID_ORDER` instead of creating a second charge
-- `orders.startCheckout` throws `ORDER_PAYMENT_CONFIRMING` when a reused open order's bound Stripe Checkout Session is already `complete`, routing the sidebar into post-payment confirmation instead of a retry prompt
-- post-payment confirmation enters `checking` immediately, runs serialized `orders.syncCheckoutSession` backoff retries alongside a reactive `orders.getCheckoutStatus` subscription, and falls back to `unconfirmed` (with `CHECK PAYMENT STATUS`, never `TRY AGAIN`) if confirmation is still pending
-- same-owner equivalent open orders are reused
-- same-owner changed quantity/tier supersedes the previous open order atomically
+- `orders/core:beginCheckout` uses the existing rate-limited reservation mutations for signed-in, guest and resale orders. Equivalent selections share an open order.
+- The selector shows the latest paid purchase with active tickets for the account or guest session. If the displayed ID is stale, the server returns `already_paid` with the current purchase. The buyer can still choose to buy more.
+- Changing a selection first checks the previous bound session with Stripe. The server settles a paid session or expires an unpaid one before trying to reserve again. An inconclusive result returns `unconfirmed` without opening a new order.
+- A completed Stripe session awaiting settlement returns `pending_confirmation`. The sidebar runs one `syncCheckoutSession` request at a time and subscribes to `getCheckoutStatus`. The buyer can check status again if confirmation takes too long.
 - `orders.startCheckout` freezes Stripe Checkout Session request parameters transactionally (`beginCheckoutSessionCreation`) before calling Stripe so concurrent requests share one Stripe idempotency key, always reuses an open bound session regardless of theme (one Stripe session per order), attempts to expire unbound sessions that lost a race or belong to closed orders (logging on failure without blocking the caller), and tracks durable `stripeCheckoutSessionState` (`creating | active | closed | settled | needs_review`) independently of inventory hold state (`state`)
 - `checkout.session.completed` validates that the session matches the order's bound `stripeCheckoutSessionId` (`session_mismatch` if different), and `order_financial_events` refuses to overwrite an already-recorded `stripePaymentIntentId` or `stripeChargeId` with a different value
 - event deletion is blocked while any order for the event has an unresolved Stripe Checkout Session so late webhooks always find the order row
