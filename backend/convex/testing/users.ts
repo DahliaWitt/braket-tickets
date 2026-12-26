@@ -337,12 +337,12 @@ export const makeUserVetted = testingMutation({
     }
 
     // Bounded to one user's applications on one organizer (seed/test code).
-    // eslint-disable-next-line @convex-dev/no-collect-in-query
     const existingApplications = await db
       .query('applications')
-      .withIndex('by_user_status', (q) => q.eq('userId', user._id))
-      .filter((q) => q.eq(q.field('organizerId'), organizerId))
-      .collect();
+      .withIndex('by_user_and_organizer', (q) =>
+        q.eq('userId', user._id).eq('organizerId', organizerId),
+      )
+      .take(100);
 
     if (existingApplications.length > 0) {
       await Promise.all(

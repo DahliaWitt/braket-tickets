@@ -2,7 +2,10 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {collectConvexSourceFiles, findCheckMatches} from './check-authz-boundaries';
+import {
+  collectConvexSourceFiles,
+  findCheckMatches,
+} from './check-authz-boundaries';
 
 describe('collectConvexSourceFiles', () => {
   it('collects non-test TypeScript files under convex recursively', () => {
@@ -24,7 +27,8 @@ describe('collectConvexSourceFiles', () => {
 
     const files = collectConvexSourceFiles(
       'convex',
-      ((directory: string) => entries.get(directory) ?? []) as typeof import('node:fs').readdirSync,
+      ((directory: string) =>
+        entries.get(directory) ?? []) as typeof import('node:fs').readdirSync,
     );
 
     expect(files).toEqual(['convex/foo.ts', 'convex/nested/bar.ts']);
@@ -77,5 +81,37 @@ describe('findCheckMatches', () => {
         readFile,
       ),
     ).toEqual('convex/a.ts:2:const canWithGlobalFallback = () => true;');
+  });
+
+  it('honors excludedPrefixes when checking direct authz client calls', () => {
+    const files = [
+      'convex/communities/_impl/scanners.ts',
+      'convex/testing/users.ts',
+      'convex/lib/access/permissions.ts',
+    ];
+    const readFile = () =>
+      [
+        'await authz.getUserRoles(ctx, userId);',
+        'await authz.denyPermission(ctx, userId, "event:manage");',
+      ].join('\n');
+
+    expect(
+      findCheckMatches(
+        {
+          description: 'direct authz client call',
+          pattern:
+            '(?<!components\\.)\\bauthz\\.[a-zA-Z_$][a-zA-Z0-9_$]*\\s*\\(',
+          excludedFiles: ['convex/lib/access/permissions.ts'],
+          excludedPrefixes: ['convex/testing/'],
+        },
+        files,
+        readFile,
+      ),
+    ).toEqual(
+      [
+        'convex/communities/_impl/scanners.ts:1:await authz.getUserRoles(ctx, userId);',
+        'convex/communities/_impl/scanners.ts:2:await authz.denyPermission(ctx, userId, "event:manage");',
+      ].join('\n'),
+    );
   });
 });
