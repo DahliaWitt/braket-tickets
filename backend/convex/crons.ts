@@ -8,6 +8,13 @@ import {
 const crons = cronJobs();
 
 crons.interval(
+  'reconcile overdue Stripe checkout sessions',
+  {minutes: 1},
+  internal.orders.core.sweepCheckoutSessions,
+  {},
+);
+
+crons.interval(
   'cleanup old admin audit logs',
   {hours: 24},
   internal.communities.management.audit.cleanupOldAuditLogs,

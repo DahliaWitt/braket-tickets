@@ -6,6 +6,7 @@ Source of truth:
 
 - `backend/convex/lib/better_auth.ts`
 - `backend/convex/lib/social_sign_in_log.ts`
+- `backend/convex/auth/password_crypto.ts`
 - `backend/convex/auth/public.ts`
 - `backend/convex/auth/sync.ts`
 - `frontend/src/app/app.routes.ts`
@@ -88,7 +89,7 @@ The current password operations are:
 - `auth.public.setPasswordV2` (action)
 - `auth.public.changePasswordV2` (action)
 
-Use `setPasswordV2` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. Both run as actions because Better Auth hashes passwords with scrypt, and in a query or mutation that hash exceeds Convex's one-second execution budget (`Function execution timed out (maximum duration: 1s)`). The legacy `auth.public.setPassword` and `auth.public.changePassword` mutations remain addressable only for stale generated clients. They fail closed with `Refresh this page before adding a password` and `Refresh this page before changing your password`, and never set, verify, or change a password. For `changePasswordV2`, the action also avoids a transactional rate-limit rollback on wrong-current-password failures.
+Use `setPasswordV2` for an authenticated account that does not already have a password. Use `changePasswordV2` for an authenticated account that must present the current password. Both run as actions because Better Auth's `emailAndPassword.password` handlers in `backend/convex/lib/better_auth.ts` call Node-runtime internal actions to hash and verify passwords (`internal.auth.password_crypto.{hashPassword,verifyPassword}`), and only an action can call another action. This keeps scrypt off the V8 workers. In a query or mutation the handlers throw `Action context required for password hashing` or `Action context required for password verification`. The legacy `auth.public.setPassword` and `auth.public.changePassword` mutations remain addressable only for stale generated clients. They fail closed with `Refresh this page before adding a password` and `Refresh this page before changing your password`, and never set, verify, or change a password. For `changePasswordV2`, the action also avoids a transactional rate-limit rollback on wrong-current-password failures.
 
 Use this checklist:
 

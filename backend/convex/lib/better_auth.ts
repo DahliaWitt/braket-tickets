@@ -675,6 +675,34 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      password: {
+        // Offload scrypt to the Node runtime action so V8 HTTP/action workers
+        // do not block on pure-JS @noble/hashes/scrypt. Route registration
+        // calls createAuth({}) without invoking these handlers; failing closed
+        // prevents a mutation from running scrypt against the 1 s budget.
+        // Convex cannot serialize lone surrogates. toWellFormed() replaces them
+        // with U+FFFD, as scrypt's UTF-8 encoding does, so hashes still match.
+        hash: async (password) => {
+          if (!('runAction' in ctx)) {
+            throw new Error('Action context required for password hashing');
+          }
+          return await ctx.runAction(
+            internal.auth.password_crypto.hashPassword,
+            {password: password.toWellFormed()},
+          );
+        },
+        verify: async ({hash, password}) => {
+          if (!('runAction' in ctx)) {
+            throw new Error(
+              'Action context required for password verification',
+            );
+          }
+          return await ctx.runAction(
+            internal.auth.password_crypto.verifyPassword,
+            {hash, password: password.toWellFormed()},
+          );
+        },
+      },
       sendResetPassword: async ({user, url}) => {
         const {subject, html} = passwordResetTemplate(url);
         await dispatchEmailSend(ctx, {
