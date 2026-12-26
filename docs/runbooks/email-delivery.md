@@ -39,7 +39,7 @@ Start with these checks:
 
 1. Check Convex Dashboard logs for failures in `email/` functions.
 2. Check the Resend dashboard for delivery failures or bounces.
-3. Confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, and sender-domain DNS are valid.
+3. For production, confirm that `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`, and sender-domain DNS are valid.
 4. For local or staging preview delivery, confirm `SMTP_HOST=smtp.ethereal.email`, `SMTP_PORT=587`, `SMTP_USER`, and `SMTP_PASS`.
 
 The table below lists the common causes in the current system:
@@ -117,7 +117,7 @@ Check these items in order:
 
 1. Confirm which email the member replied to, then find its row in the table above.
 2. For a community-voiced email, read `organizers.email` for that community in the Convex Dashboard. Fix a missing or malformed value from the community's settings page. The next email uses the new value; already-sent emails keep their old Reply-To.
-3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. `SMTP_REPLY_TO` is read only when `EMAIL_REPLY_TO` is unset or blank. With neither set, emails carry no Reply-To and replies go to the `EMAIL_FROM` address.
+3. For a platform reply, confirm `EMAIL_REPLY_TO` is set on the deployment. Without it, emails carry no Reply-To and replies go to the From address.
 4. To see the Reply-To an email actually carried, open the received message's raw headers: in Ethereal for local/staging, or in the recipient's mail client (ask the member to forward it as an attachment) for production.
 
 ## Restore daily vetting digests

@@ -35,12 +35,10 @@ const ENV_KEYS = [
   'RESEND_API_KEY',
   'EMAIL_FROM',
   'EMAIL_REPLY_TO',
-  'SMTP_REPLY_TO',
   'SMTP_HOST',
   'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
-  'SMTP_FROM',
 ] as const;
 
 const PLATFORM = 'contact@braket.example';
@@ -67,7 +65,6 @@ function useProductionEnv() {
   process.env['RESEND_API_KEY'] = 're_test_key';
   process.env['EMAIL_FROM'] = 'tickets@braket.example';
   process.env['EMAIL_REPLY_TO'] = PLATFORM;
-  delete process.env['SMTP_REPLY_TO'];
 }
 
 function usePreviewEnv() {
@@ -77,7 +74,6 @@ function usePreviewEnv() {
   process.env['SMTP_PASS'] = 'ethereal-pass';
   process.env['EMAIL_FROM'] = 'tickets@braket.example';
   process.env['EMAIL_REPLY_TO'] = PLATFORM;
-  delete process.env['SMTP_REPLY_TO'];
 }
 
 function mockResendApi() {

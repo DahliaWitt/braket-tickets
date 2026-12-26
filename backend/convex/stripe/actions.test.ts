@@ -10,11 +10,13 @@ import {logger} from '../lib/logger';
 import {startTicketOrderCheckoutSessionImpl} from './_impl/actions';
 import {
   SANDBOX_EXPIRED_CHECKOUT_SESSION_FIXTURE,
+  SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
   SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
   SANDBOX_STALE_EXPIRES_AT_ERROR_FIXTURE,
 } from './_impl/sandbox_checkout_fixtures';
 import {
   ORDER_HOLD_EXPIRATION_MS,
+  ORDER_RELEASE_GRACE_MS,
   STRIPE_CHECKOUT_EXPIRY_BUFFER_MS,
 } from '../lib/constants';
 
@@ -355,7 +357,7 @@ async function openGuestOrderForCheckout(
     totalAmount: 2500,
     termsAccepted: true,
   });
-  return {orderId, guestSessionId};
+  return {orderId, guestSessionId, eventId};
 }
 
 describe('startTicketOrderCheckoutSession — safe expiresAt (BRA-315)', () => {
@@ -947,6 +949,108 @@ describe('Stripe checkout creation and recovery', () => {
     expect(order?.releaseReason).toBe('expired');
     expect(order?.stripeCheckoutSessionId).toBe(expiredSession.id);
     expect(order?.stripeCheckoutSessionState).toBe('closed');
+  });
+
+  describe('reconcileCheckoutSession', () => {
+    async function overdueCheckout() {
+      vi.useFakeTimers();
+      const t = convexTest();
+      const {orderId, eventId} = await openGuestOrderForCheckout(t, 'overdue');
+      await t.mutation(internal.orders.core.bindCheckoutSession, {
+        orderId,
+        stripeCheckoutSessionId: SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE.id,
+      });
+      vi.setSystemTime(
+        Date.now() + ORDER_HOLD_EXPIRATION_MS + ORDER_RELEASE_GRACE_MS + 1,
+      );
+      return {t, orderId, eventId};
+    }
+
+    afterEach(() => {
+      checkoutSessionsRetrieveMock.mockReset();
+      checkoutSessionsExpireMock.mockReset();
+      chargesRetrieveMock.mockReset();
+      vi.useRealTimers();
+    });
+
+    it('keeps the hold until a payment that raced expiry settles', async () => {
+      const {t, orderId, eventId} = await overdueCheckout();
+      const inventory = () =>
+        t.run(async (ctx) => {
+          const event = await ctx.db.get('events', eventId);
+          return ctx.db.get('event_inventory', event!.inventoryId!);
+        });
+      const session = {
+        ...SANDBOX_OPEN_CHECKOUT_SESSION_FIXTURE,
+        client_reference_id: orderId,
+        metadata: {orderId, eventId, kind: 'primary'},
+      };
+      let paid = false;
+      let heldAtConfirmation: number | undefined;
+      checkoutSessionsRetrieveMock.mockImplementation(async () => {
+        if (!paid) return session;
+        heldAtConfirmation = (await inventory())?.heldCount;
+        return {
+          ...session,
+          status: 'complete',
+          payment_status: 'paid',
+          client_secret: null,
+          payment_intent: {id: 'pi_race', latest_charge: 'ch_race'},
+        };
+      });
+      checkoutSessionsExpireMock.mockImplementationOnce(async () => {
+        paid = true;
+        throw new Error('Request timed out');
+      });
+      chargesRetrieveMock.mockResolvedValueOnce({
+        id: 'ch_race',
+        balance_transaction: null,
+      });
+
+      // Neither scheduled expiry nor a buyer retry may release an overdue
+      // bound hold before Stripe confirms its outcome.
+      await t.mutation(internal.orders.core.expire, {orderId});
+      expect(await inventory()).toMatchObject({heldCount: 1, soldCount: 0});
+      await expect(
+        t.mutation(api.orders.core.openForGuest, {
+          eventId,
+          sessionToken: 'overdue',
+          quantity: 1,
+          tier: 'regular',
+          totalAmount: 2500,
+          termsAccepted: true,
+        }),
+      ).rejects.toMatchObject({
+        data: expect.objectContaining({code: 'ORDER_PAYMENT_CONFIRMING'}),
+      });
+      expect(await inventory()).toMatchObject({heldCount: 1, soldCount: 0});
+
+      await t.action(internal.stripe.actions.reconcileCheckoutSession, {
+        orderId,
+      });
+
+      expect(heldAtConfirmation).toBe(1);
+      const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+      expect(order).toMatchObject({
+        state: 'completed',
+        stripePaymentIntentId: 'pi_race',
+      });
+      expect(await inventory()).toMatchObject({heldCount: 0, soldCount: 1});
+    });
+
+    it('flags a missing bound Stripe session for review', async () => {
+      const {t, orderId} = await overdueCheckout();
+      checkoutSessionsRetrieveMock.mockRejectedValueOnce(
+        SANDBOX_MISSING_SESSION_ERROR_FIXTURE,
+      );
+
+      await t.action(internal.stripe.actions.reconcileCheckoutSession, {
+        orderId,
+      });
+
+      const order = await t.run((ctx) => ctx.db.get('ticket_orders', orderId));
+      expect(order?.stripeCheckoutSessionState).toBe('needs_review');
+    });
   });
 
   it('expires the losing session and converges on the winner when a concurrent caller binds first', async () => {

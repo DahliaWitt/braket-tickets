@@ -3085,12 +3085,6 @@ export declare const api: {
         },
         null
       >;
-      seedLegacyEmailDelivery: FunctionReference<
-        "mutation",
-        "public",
-        { emailId: string; recipient: string },
-        Id<"emailDeliveries">
-      >;
     };
     events: {
       getEvent: FunctionReference<
@@ -4036,6 +4030,20 @@ export declare const api: {
  */
 export declare const internal: {
   auth: {
+    password_crypto: {
+      hashPassword: FunctionReference<
+        "action",
+        "internal",
+        { password: string },
+        string
+      >;
+      verifyPassword: FunctionReference<
+        "action",
+        "internal",
+        { hash: string; password: string },
+        boolean
+      >;
+    };
     public: {
       applyChangePasswordRateLimit: FunctionReference<
         "mutation",
@@ -4581,7 +4589,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -4620,7 +4627,6 @@ export declare const internal: {
             encoding?: string;
             filename: string;
           }>;
-          critical?: boolean;
           headers?: Record<string, string>;
           html: string;
           recipient: string;
@@ -5380,20 +5386,6 @@ export declare const internal: {
       },
       any
     >;
-    stripLegacyEmailDeliveryFlags: FunctionReference<
-      "mutation",
-      "internal",
-      {
-        batchSize?: number;
-        cursor?: string | null;
-        dryRun?: boolean;
-        fn?: string;
-        next?: Array<string>;
-        oneBatchOnly?: boolean;
-        reset?: boolean;
-      },
-      any
-    >;
   };
   monitoring: {
     ops_health: {
@@ -5406,7 +5398,8 @@ export declare const internal: {
             | "stripe_webhook_stuck_pending"
             | "order_stuck_open"
             | "refund_confirmation_exhausted"
-            | "email_delivery_failures";
+            | "email_delivery_failures"
+            | "checkout_needs_review";
         },
         null
       >;
@@ -5527,6 +5520,12 @@ export declare const internal: {
         },
         null
       >;
+      flagCheckoutForReview: FunctionReference<
+        "mutation",
+        "internal",
+        { orderId: Id<"ticket_orders">; stripeCheckoutSessionId: string },
+        null
+      >;
       getByCheckoutSessionId: FunctionReference<
         "query",
         "internal",
@@ -5544,6 +5543,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5592,6 +5592,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5653,6 +5654,7 @@ export declare const internal: {
           guestSessionId?: Id<"guest_sessions">;
           idempotencyKey?: string;
           kind: "primary" | "resale";
+          lastCheckoutReconcileAttemptAt?: number;
           quantity: number;
           releaseReason?:
             | "expired"
@@ -5791,6 +5793,12 @@ export declare const internal: {
           releasedAt?: number;
           state: "open" | "completed" | "released";
         }
+      >;
+      sweepCheckoutSessions: FunctionReference<
+        "mutation",
+        "internal",
+        {},
+        null
       >;
     };
     refund_confirmation_retries: {
@@ -6017,6 +6025,12 @@ export declare const internal: {
           refundId: string;
           success: boolean;
         }
+      >;
+      reconcileCheckoutSession: FunctionReference<
+        "action",
+        "internal",
+        { orderId: Id<"ticket_orders"> },
+        null
       >;
       refreshConnectedAccountStatus: FunctionReference<
         "action",

@@ -17,11 +17,9 @@ import {dispatchEmailChangeConfirmation} from '../lib/better_auth';
  *
  * Every other backend test runs with IS_TEST=true, which makes the delivery
  * wrapper capture emails BEFORE the provider action's argument validator ever
- * executes. That gap shipped a production-blocking bug: the wrapper spread the
- * internal-only `requireDelivery` flag into email/smtp:sendPreview, whose
- * validator rejects unknown fields, so critical email-change confirmations
- * failed at runtime on every non-production deployment while all tests stayed
- * green.
+ * executes. That gap once let the wrapper pass a field the sendPreview
+ * validator rejects, so email-change confirmations failed on every
+ * non-production deployment while all tests stayed green.
  *
  * These tests clear IS_TEST and run the real provider actions (with only the
  * nodemailer transport mocked) so the production-shaped payload must pass the
@@ -43,7 +41,6 @@ const ENV_KEYS = [
   'SMTP_PORT',
   'SMTP_USER',
   'SMTP_PASS',
-  'SMTP_FROM',
   'EMAIL_FROM',
   'EMAIL_REPLY_TO',
 ] as const;
@@ -68,7 +65,7 @@ function usePreviewModeEnv({configured = true} = {}) {
 
 /**
  * The exact payload/metadata shape dispatchEmailSend produces for the
- * account email-change confirmation (source 'auth', requireDelivery).
+ * account email-change confirmation (source 'auth').
  */
 const emailChangePayload = {
   to: 'current-owner@example.com',
@@ -93,52 +90,6 @@ describe('Preview email delivery contract', () => {
   afterEach(() => {
     sendMailMock.mockReset();
     vi.restoreAllMocks();
-  });
-
-  it('delivers a queued critical email-change payload through the real sendPreview validator', async () => {
-    const env = snapshotEnv(ENV_KEYS);
-    vi.useFakeTimers();
-    usePreviewModeEnv();
-    sendMailMock.mockResolvedValue({messageId: 'ethereal-message-id'});
-    try {
-      const t = convexTest();
-
-      // Mutation-context dispatch, exactly as requestEmailChange schedules it.
-      await t.run(async (ctx) => {
-        await enqueueEmailDelivery(ctx, emailChangePayload, {
-          ...emailChangeMetadata,
-        });
-      });
-
-      await finishAllScheduledFunctions(t);
-
-      expect(sendMailMock).toHaveBeenCalledTimes(1);
-      expect(sendMailMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          to: emailChangePayload.to,
-          subject: emailChangePayload.subject,
-        }),
-      );
-
-      const deliveries = await t.run(async (ctx) =>
-        ctx.db.query('emailDeliveries').collect(),
-      );
-      expect(deliveries).toHaveLength(1);
-      expect(deliveries[0]).toMatchObject({
-        source: 'auth',
-        sourceId: 'dispatch',
-        recipient: emailChangePayload.to,
-        provider: 'smtp',
-      });
-
-      const failures = await t.run(async (ctx) =>
-        ctx.db.query('emailDeliveryFailures').collect(),
-      );
-      expect(failures).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-      restoreEnv(ENV_KEYS, env);
-    }
   });
 
   it('delivers the production email-change confirmation dispatch end to end', async () => {
@@ -174,44 +125,17 @@ describe('Preview email delivery contract', () => {
       expect(deliveries).toHaveLength(1);
       expect(deliveries[0]).toMatchObject({
         source: 'auth',
+        sourceId: 'dispatch',
         recipient: 'current-owner@example.com',
         provider: 'smtp',
       });
+
+      const failures = await t.run(async (ctx) =>
+        ctx.db.query('emailDeliveryFailures').collect(),
+      );
+      expect(failures).toHaveLength(0);
     } finally {
       vi.useRealTimers();
-      restoreEnv(ENV_KEYS, env);
-    }
-  });
-
-  it('fails the email-change request at dispatch when required delivery is unconfigured', async () => {
-    const env = snapshotEnv(ENV_KEYS);
-    usePreviewModeEnv({configured: false});
-    try {
-      const t = convexTest();
-
-      await expect(
-        t.run(async (ctx) => {
-          // Mirror a real mutation ctx: scheduler but no runAction, so
-          // dispatchEmailSend takes the scheduler branch and its
-          // required-delivery guard must throw BEFORE anything is enqueued.
-          const mutationCtx = {
-            scheduler: ctx.scheduler,
-            runMutation: ctx.runMutation,
-          } as unknown as Parameters<typeof dispatchEmailChangeConfirmation>[0];
-          await dispatchEmailChangeConfirmation(mutationCtx, {
-            to: 'current-owner@example.com',
-            newEmail: 'fresh-address@example.com',
-            url: 'https://example.convex.site/verify?token=abc',
-          });
-        }),
-      ).rejects.toThrow(/required but not configured/i);
-
-      expect(sendMailMock).not.toHaveBeenCalled();
-      const deliveries = await t.run(async (ctx) =>
-        ctx.db.query('emailDeliveries').collect(),
-      );
-      expect(deliveries).toHaveLength(0);
-    } finally {
       restoreEnv(ENV_KEYS, env);
     }
   });

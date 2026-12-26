@@ -737,10 +737,9 @@ describe('marketing_emails.sendAnnouncement', () => {
   );
 
   it('sends the announcement with the community Reply-To, falling back to the platform address', async () => {
-    const replyEnvKeys = ['EMAIL_REPLY_TO', 'SMTP_REPLY_TO'] as const;
+    const replyEnvKeys = ['EMAIL_REPLY_TO'] as const;
     const env = snapshotEnv(replyEnvKeys);
     process.env['EMAIL_REPLY_TO'] = 'contact@braket.example';
-    delete process.env['SMTP_REPLY_TO'];
     try {
       const cases = [
         ['events@community.example', 'events@community.example'],

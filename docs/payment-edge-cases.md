@@ -13,11 +13,13 @@ This reference documents the payment and ticketing edge cases that shape checkou
 ### Runtime Behavior
 
 - `ticket_orders.expiresAt` is set to 30 minutes from order creation
-- Stripe Checkout Session uses the same `expires_at`
-- local release is scheduled at `expiresAt + 2 minutes`
+- The server extends the hold if needed to meet Stripe's minimum session lifetime and uses that expiry for both.
+- unbound orders release at `expiresAt + 2 minutes`. A minute-by-minute sweep checks overdue active sessions with Stripe before releasing the hold. A 403 or 404 triggers [operator review](./runbooks/payments.md#review-an-unconfirmed-checkout). Other inconclusive checks keep the hold and retry until ten minutes past expiry, then trigger review.
 - `checkout.session.expired` should release the order early if Stripe reports expiry first
 
 ### Expected Result
+
+These releases apply only to unbound orders or confirmed unpaid expirations. A paid session goes through settlement.
 
 | Order Kind | Post-expiry result                                                        |
 | ---------- | ------------------------------------------------------------------------- |
@@ -30,7 +32,7 @@ The scheduled release or webhook can be delayed, temporarily leaving the order o
 
 ### Mitigation
 
-- same-owner retry path releases already-expired open orders inline before creating a fresh order
+- inline cleanup releases expired unbound orders. A bound order needs confirmation from Stripe before another checkout can replace it.
 - scheduled release is idempotent
 - Stripe expiry webhook and local expiry scheduler both converge on the same release path
 
@@ -111,7 +113,7 @@ Before any settlement logic runs, the webhook handler verifies `session.payment_
 
 The sold-out requirement is checked only when the resale order opens (`openResaleOrderState` in `backend/convex/lib/orders/open.ts`). Settlement does not re-check it, so a primary hold that expires while the resale buyer is paying does not block delivery or trigger a refund.
 
-A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes:
+Late settlement checks the buyer limit again, including free tickets and replacement holds. A late payment on an expired order, primary or resale, completes in a nested mutation (`internal.orders.core.completeReleasedOrder`). If completion throws at any step, that sub-transaction rolls back and the refund path runs with none of its writes:
 
 - resale: no buyer ticket, the seller keeps a `valid` ticket, no seller refund is queued, and the listing is left as it was before the attempt. A listing that was `listed` stays `listed`. A listing already `pending` (for another buyer, or left on this order by an earlier failure) stays `pending`.
 - primary: no ticket is issued and `soldCount` is unchanged.

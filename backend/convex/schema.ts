@@ -700,6 +700,12 @@ const schemaTables = {
     stripeCheckoutSessionRequest: v.optional(
       stripeCheckoutSessionRequestValidator,
     ),
+    /**
+     * Timestamp (ms) when `sweepCheckoutSessions` last queued reconciliation
+     * for this order. Keeps the per-minute sweep from piling up duplicate jobs
+     * on `stripePool` during transient Stripe slowness or outages.
+     */
+    lastCheckoutReconcileAttemptAt: v.optional(v.number()),
     stripePaymentIntentId: v.optional(v.string()),
     stripeChargeId: v.optional(v.string()),
     /**
@@ -1585,11 +1591,6 @@ const schemaTables = {
     source: emailDeliverySourceValidator,
     sourceId: v.string(),
     recipient: v.string(),
-    // Legacy failover/dispatch flags — retained as optional until existing rows
-    // expire via the 30-day cleanupOldDeliveries cron.
-    critical: v.optional(v.boolean()),
-    manual: v.optional(v.boolean()),
-    fallback: v.optional(v.boolean()),
     provider: v.union(v.literal('resend'), v.literal('smtp')),
     sentAt: v.number(),
   })
