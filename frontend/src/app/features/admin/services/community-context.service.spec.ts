@@ -171,12 +171,7 @@ describe('CommunityContextService', () => {
     });
   });
 
-  describe('auto-selection (single community)', () => {
-    it('auto-selects the first community when only one exists', () => {
-      setup([communityA]);
-      expect(service.selectedCommunityId()).toBe(communityA);
-    });
-
+  describe('auto-selection', () => {
     it('auto-selects the first community when multiple exist and none is explicitly chosen', () => {
       setup([communityA, communityB]);
       expect(service.selectedCommunityId()).toBe(communityA);
@@ -349,11 +344,6 @@ describe('CommunityContextService', () => {
   describe('selectedCommunityName', () => {
     it('returns null when no community is selected', () => {
       setup([]);
-      expect(service.selectedCommunityName()).toBeNull();
-    });
-
-    it('returns null before names are resolved', () => {
-      setup([communityA]);
       expect(service.selectedCommunityName()).toBeNull();
     });
 

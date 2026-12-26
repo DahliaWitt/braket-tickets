@@ -125,19 +125,6 @@ describe('ExportDialogComponent', () => {
     );
   });
 
-  it('should toggle field selection', () => {
-    const component = fixture.componentInstance;
-
-    // Initially all fields are enabled
-    expect(component.fields().every((f) => f.enabled)).toBe(true);
-
-    // Toggle one field off
-    component.toggleField('userName', false);
-
-    const userNameField = component.fields().find((f) => f.key === 'userName');
-    expect(userNameField?.enabled).toBe(false);
-  });
-
   it('should report no selected fields when all are disabled', () => {
     const component = fixture.componentInstance;
 

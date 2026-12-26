@@ -15,11 +15,6 @@ export class AdminOverrideBannerHarness extends ComponentHarness {
     return (await this.getBanner()) !== null;
   }
 
-  async getBannerClass(): Promise<string | null> {
-    const banner = await this.getBanner();
-    return banner ? banner.getAttribute('class') : null;
-  }
-
   async getCommunityNameText(): Promise<string> {
     return (await this.getCommunityName()).text();
   }

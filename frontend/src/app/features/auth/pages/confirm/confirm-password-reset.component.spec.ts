@@ -160,13 +160,8 @@ describe('ConfirmPasswordResetComponent', () => {
       await createComponent(null);
 
       expect(await harness.isError()).toBe(true);
-      expect(await harness.getErrorText()).toContain('No token provided');
-    });
-
-    it('should not show form when no token provided', async () => {
-      await createComponent(null);
-
       expect(await harness.hasSubmitButton()).toBe(false);
+      expect(await harness.getErrorText()).toContain('No token provided');
     });
 
     it('should show invalid-link state when the token is malformed', async () => {

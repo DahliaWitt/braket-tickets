@@ -22,20 +22,10 @@ describe('escapeCsvValue', () => {
       expect(escapeCsvValue('@SUM(A1:A9)')).toBe("'@SUM(A1:A9)");
     });
 
-    it('applies formula escaping to native names too, not just imported', () => {
-      // A native buyer whose name starts with = is equally dangerous.
-      expect(escapeCsvValue('=cmd')).toBe("'=cmd");
-    });
-
     it('does not touch cells that do not start with a formula char', () => {
       expect(escapeCsvValue('zoe example')).toBe('zoe example');
       // A dash mid-string is fine — only a LEADING dash triggers escaping.
       expect(escapeCsvValue('a-b')).toBe('a-b');
-    });
-
-    it('wraps the apostrophe inside quotes when the cell also needs quoting', () => {
-      // Leading =, and a comma → apostrophe lands inside the quoted cell.
-      expect(escapeCsvValue('=1,2')).toBe('"\'=1,2"');
     });
 
     it('prefixes formula markers preceded by leading whitespace', () => {

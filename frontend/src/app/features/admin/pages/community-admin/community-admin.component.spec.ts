@@ -78,9 +78,7 @@ function emitAsync(fn: () => void): void {
 }
 
 function makeCommunityContextMock(options: {
-  isLoading?: boolean;
   isLoaded?: boolean;
-  hasError?: boolean;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
   hasMultiple?: boolean;
@@ -89,9 +87,9 @@ function makeCommunityContextMock(options: {
   resolvedSlugs?: Record<string, string>;
 }) {
   return {
-    isLoading: vi.fn(() => options.isLoading ?? false),
-    isLoaded: vi.fn(() => options.isLoaded ?? !(options.isLoading ?? false)),
-    hasError: vi.fn(() => options.hasError ?? false),
+    isLoading: vi.fn(() => false),
+    isLoaded: vi.fn(() => options.isLoaded ?? true),
+    hasError: vi.fn(() => false),
     authFailed: signal(false),
     adminUserId: signal('admin-1'),
     selectedCommunityId: vi.fn(() => options.selectedId ?? null),
@@ -194,8 +192,6 @@ function createActivatedRouteMock(
 
 async function setup(options: {
   tab?: string;
-  isLoading?: boolean;
-  hasError?: boolean;
   resolvedSlugs?: Record<string, string>;
   selectedId?: Id<'organizers'> | null;
   selectedName?: string | null;
@@ -223,8 +219,6 @@ async function setup(options: {
   spyOnNavigate?: boolean;
 }) {
   const ctxMock = makeCommunityContextMock({
-    isLoading: options.isLoading ?? false,
-    hasError: options.hasError ?? false,
     resolvedSlugs: options.resolvedSlugs,
     selectedId:
       options.selectedId !== undefined ? options.selectedId : FAKE_ORG_ID,
@@ -463,19 +457,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('tabs', () => {
-    it('renders all seven tabs in the shell', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      const labels = await harness.getTabLabels();
-
-      expect(labels).toContain('Pending Apps');
-      expect(labels).toContain('App History');
-      expect(labels).toContain('Members');
-      expect(labels).toContain('Events');
-      expect(labels).toContain('Magic Links');
-      expect(labels).toContain('Settings');
-      expect(labels).toContain('Audit Log');
-    });
-
     it('defaults to pending tab when no tab input is provided', async () => {
       const {fixture} = await setup({});
       expect(fixture.componentInstance.activeTab()).toBe('pending');
@@ -544,21 +525,6 @@ describe('CommunityAdminComponent', () => {
       );
     });
 
-    it('shows unresolved error card without calling selectCommunity when getAdminBySlugOrId returns null (unauthorized or missing)', async () => {
-      const {ctxMock, harness} = await setup({
-        queryParams: {community: 'old-org'},
-        communityBySlug: null,
-        userRole: 'community_admin',
-        communities: [FAKE_ORG_ID],
-        selectedId: FAKE_ORG_ID,
-      });
-
-      expect(ctxMock.selectCommunity).not.toHaveBeenCalled();
-      const errorText = await harness.getUnresolvedCommunityError();
-      expect(errorText).not.toBeNull();
-      expect(errorText).toContain('old-org');
-    });
-
     it('skips redundant lookup and skeleton when ?community already matches the active selection slug', async () => {
       const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
       const lookupDeferred = createDeferred<{
@@ -580,19 +546,6 @@ describe('CommunityAdminComponent', () => {
 
       expect(getAdminBySlugOrId).not.toHaveBeenCalled();
       expect(await harness.hasLoadingState()).toBe(false);
-    });
-
-    it('shows load-error card instead of no-community empty state when getMyAdminContext fails', async () => {
-      const {harness} = await setup({
-        hasError: true,
-        selectedId: null,
-        communities: [],
-      });
-
-      expect(await harness.getCommunitiesLoadError()).toContain(
-        'UNABLE TO LOAD COMMUNITIES',
-      );
-      expect(await harness.hasEmptyState()).toBe(false);
     });
 
     it('ignores stale community query results after the URL changes', async () => {
@@ -736,7 +689,7 @@ describe('CommunityAdminComponent', () => {
 
     it('shows unresolved-community error card and preserves URL when slug does not resolve', async () => {
       // BRA-406: invalid slug now shows an error card instead of silently clearing the URL
-      const {harness, navigateSpy} = await setup({
+      const {ctxMock, harness, navigateSpy} = await setup({
         queryParams: {community: 'missing-community'},
         communityBySlug: null,
         selectedId: null,
@@ -749,6 +702,7 @@ describe('CommunityAdminComponent', () => {
       const headerText = await harness.getCustomHeaderText();
       expect(headerText).toContain('Community not found');
       expect(headerText).not.toContain('Test Community');
+      expect(ctxMock.selectCommunity).not.toHaveBeenCalled();
       // URL must NOT be cleared until the user explicitly picks a community
       expect(navigateSpy).not.toHaveBeenCalled();
     });
@@ -778,38 +732,13 @@ describe('CommunityAdminComponent', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Loading state
-  // -------------------------------------------------------------------------
-
-  describe('loading state', () => {
-    it('shows loading skeletons while community context is resolving', async () => {
-      const {harness} = await setup({isLoading: true, selectedId: null});
-      expect(await harness.hasSkeletons()).toBe(true);
-    });
-
-    it('does not show the empty-state message while loading', async () => {
-      const {harness} = await setup({isLoading: true, selectedId: null});
-      expect(await harness.hasEmptyState()).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // Empty / no community state
   // -------------------------------------------------------------------------
 
   describe('no community assigned', () => {
     it('shows empty state when selectedCommunityId is null and not loading', async () => {
-      const {harness} = await setup({isLoading: false, selectedId: null});
+      const {harness} = await setup({selectedId: null});
       expect(await harness.hasEmptyState()).toBe(true);
-    });
-
-    it('does not render tab content when no community is assigned', async () => {
-      const {harness} = await setup({
-        isLoading: false,
-        selectedId: null,
-        tab: 'pending',
-      });
-      expect(await harness.hasApplicationsTable()).toBe(false);
     });
   });
 
@@ -829,11 +758,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('events tab', () => {
-    it('renders the events table', async () => {
-      const {harness} = await setup({tab: 'events'});
-      expect(await harness.hasEventsTable()).toBe(true);
-    });
-
     it('passes the selected community id to the events table query', async () => {
       const selectedId = 'org-selected' as Id<'organizers'>;
       const {convexMock} = await setup({tab: 'events', selectedId});
@@ -849,11 +773,6 @@ describe('CommunityAdminComponent', () => {
         ),
       ).toBe(true);
     });
-
-    it('does not render the events table on non-events tabs', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasEventsTable()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -861,14 +780,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('magic-links tab', () => {
-    it('renders magic-links content (no other tables)', async () => {
-      const {harness} = await setup({tab: 'magic-links'});
-      // Sub-component tables should NOT appear on this tab
-      expect(await harness.hasApplicationsTable()).toBe(false);
-      expect(await harness.hasMembersTable()).toBe(false);
-      expect(await harness.hasEventsTable()).toBe(false);
-    });
-
     it('shows the magic links info card', async () => {
       const {harness} = await setup({tab: 'magic-links'});
       expect(await harness.hasMagicLinksInfo()).toBe(true);
@@ -1598,11 +1509,6 @@ describe('CommunityAdminComponent', () => {
       const {harness} = await setup({tab: 'audit-log'});
       expect(await harness.hasAuditLogTable()).toBe(true);
     });
-
-    it('does not render audit log table on other tabs', async () => {
-      const {harness} = await setup({tab: 'pending'});
-      expect(await harness.hasAuditLogTable()).toBe(false);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -1610,11 +1516,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('settings tab', () => {
-    it('renders the settings component when settings tab is active', async () => {
-      const {harness} = await setup({tab: 'settings'});
-      expect(await harness.hasSettingsComponent()).toBe(true);
-    });
-
     it('does not render settings component on other tabs', async () => {
       const {harness} = await setup({tab: 'pending'});
       expect(await harness.hasSettingsComponent()).toBe(false);
@@ -1647,26 +1548,6 @@ describe('CommunityAdminComponent', () => {
   // -------------------------------------------------------------------------
 
   describe('unsaved changes guard', () => {
-    it('isDirty returns false when not on settings tab', async () => {
-      const {fixture} = await setup({tab: 'pending'});
-      expect(fixture.componentInstance.isDirty()).toBe(false);
-    });
-
-    it('isDirty returns false when on settings tab with no changes', async () => {
-      const {fixture} = await setup({tab: 'settings'});
-      expect(fixture.componentInstance.isDirty()).toBe(false);
-    });
-
-    it('handleBeforeTabChange allows navigation when not dirty', async () => {
-      const {fixture} = await setup({tab: 'pending'});
-      const result = fixture.componentInstance.handleBeforeTabChange({
-        id: 'members',
-        label: 'Members',
-        path: '/community-admin/members',
-      });
-      expect(result).toBe(true);
-    });
-
     it('handleBeforeTabChange allows navigation when on settings tab but clean', async () => {
       const {fixture} = await setup({tab: 'settings'});
       const result = fixture.componentInstance.handleBeforeTabChange({

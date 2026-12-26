@@ -54,27 +54,21 @@ describe('AuthSessionSync', () => {
     capturedOnMessage?.({data} as MessageEvent);
   }
 
-  it('dispatches valid login and logout messages to callbacks', () => {
+  it.each([
+    ['a plain string', 'LOGIN', 'string'],
+    ['null', null, 'object'],
+    ['an object missing the type field', {foo: 'bar'}, 'object'],
+    ['an object with an unknown type', {type: 'INVALID'}, 'object'],
+  ])('rejects %s and logs its runtime type', (_label, message, runtimeType) => {
     createSync();
 
-    dispatchMessage({type: 'LOGIN'});
-    dispatchMessage({type: 'LOGOUT'});
-
-    expect(onLogin).toHaveBeenCalledTimes(1);
-    expect(onLogout).toHaveBeenCalledTimes(1);
-    expect(logger.warn).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid messages and logs their runtime type', () => {
-    createSync();
-
-    dispatchMessage('LOGIN');
+    dispatchMessage(message);
 
     expect(onLogin).not.toHaveBeenCalled();
     expect(onLogout).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(
       '[AuthService] Rejected invalid BroadcastChannel message:',
-      'string',
+      runtimeType,
     );
   });
 

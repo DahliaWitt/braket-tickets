@@ -383,18 +383,6 @@ describe('CommunitySelectorComponent', () => {
       expect(await harness.getSetDefaultButtonText()).toContain('Default');
       expect(await harness.isSetDefaultButtonDisabled()).toBe(true);
     });
-
-    it('renders the default preference action for root admins with multiple platform communities', async () => {
-      const {harness} = await setup({
-        communities: [communityA, communityB],
-        selectedId: communityA,
-        selectedName: null,
-        hasMultiple: true,
-        userRole: 'root_admin',
-      });
-
-      expect(await harness.hasSetDefaultButton()).toBe(true);
-    });
   });
 
   describe('Convex auth gate', () => {

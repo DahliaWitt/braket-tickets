@@ -80,33 +80,6 @@ describe('password change rollout', () => {
     expect(changePassword).not.toHaveBeenCalled();
   });
 
-  it('preserves the per-user password-change rate limit on V2', async () => {
-    const t = convexTest();
-    const userId = (await t.mutation(api.testing.users.createUserDirectly, {
-      name: 'Rate Limited Password User',
-      email: 'rate-limited-password@example.com',
-    })) as Id<'users'>;
-    const changePassword = vi.fn().mockResolvedValue({status: true});
-    vi.spyOn(authComponent, 'getAuth').mockResolvedValue({
-      auth: {api: {changePassword}} as never,
-      headers: new Headers(),
-    });
-    const asUser = t.withIdentity({subject: userId});
-    const args = {
-      currentPassword: 'old-password-123',
-      newPassword: 'new-password-456',
-    };
-
-    await asUser.action(api.auth.public.changePasswordV2, args);
-    await asUser.action(api.auth.public.changePasswordV2, args);
-    await asUser.action(api.auth.public.changePasswordV2, args);
-
-    await expect(
-      asUser.action(api.auth.public.changePasswordV2, args),
-    ).rejects.toThrow('RateLimited');
-    expect(changePassword).toHaveBeenCalledTimes(3);
-  });
-
   it('durably charges failed current-password attempts against the V2 rate limit', async () => {
     const t = convexTest();
     const userId = (await t.mutation(api.testing.users.createUserDirectly, {

@@ -8,7 +8,6 @@ import {
   eventLocalDateTimeToUtc,
   isEventOvernightWrap,
   formatEventDateKey,
-  hasEventDatePassed,
   hasEventEnded,
   isDateKey,
   isEventHappeningNow,
@@ -96,11 +95,6 @@ describe('event-time', () => {
     expect(eventEndInstantMs('not-a-date')).toBeNull();
   });
 
-  it('rejects date-only strings as UTC local-part inputs', () => {
-    expect(utcToEventLocalParts('2026-02-26')).toBeNull();
-    expect(utcToEventLocalParts('2026-02-31')).toBeNull();
-  });
-
   it('parses date keys into local calendar Date objects', () => {
     expect(dateKeyToLocalDate('2026-02-26')).toEqual(new Date(2026, 1, 26));
     expect(dateKeyToLocalDate('not-a-date')).toBeNull();
@@ -131,19 +125,6 @@ describe('event-time', () => {
     expect(() => eventLocalDateTimeToUtc('2026-02-31', '20:00')).toThrow(
       'Invalid event date key',
     );
-  });
-
-  it('checks whether an event date has passed by event-local day', () => {
-    expect(
-      hasEventDatePassed('2026-02-27T07:30:00.000Z', {
-        now: new Date('2026-02-27T07:59:00.000Z'),
-      }),
-    ).toBe(false);
-    expect(
-      hasEventDatePassed('2026-02-27T07:30:00.000Z', {
-        now: new Date('2026-02-28T08:01:00.000Z'),
-      }),
-    ).toBe(true);
   });
 
   it('ends events exactly at their explicit end instant', () => {

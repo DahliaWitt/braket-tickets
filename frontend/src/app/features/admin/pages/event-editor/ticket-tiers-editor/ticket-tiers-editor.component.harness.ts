@@ -169,10 +169,6 @@ export class EventTicketTierRowHarness extends ComponentHarness {
     return (await this.form()).getSoldText();
   }
 
-  async isSubtextEnabled(): Promise<boolean> {
-    return (await this.form()).isSubtextEnabled();
-  }
-
   async setSubtextEnabled(enabled: boolean): Promise<void> {
     await (await this.form()).setSubtextEnabled(enabled);
   }

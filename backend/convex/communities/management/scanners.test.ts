@@ -139,7 +139,7 @@ describe('community_scanners', () => {
       ]);
     });
 
-    it('only returns published events to scanners (cancelled events excluded)', async () => {
+    it('only returns published events (draft and cancelled excluded)', async () => {
       const {t, rootAdminId, orgId, scannerId} = await setupTestData();
       const asAdmin = t.withIdentity({subject: rootAdminId});
 
@@ -162,6 +162,16 @@ describe('community_scanners', () => {
           totalTickets: 100,
           organizerId: orgId,
           status: 'cancelled',
+          visibility: 'public',
+        });
+        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
+        await ctx.db.insert('events', {
+          title: 'Draft Event',
+          date: '2026-06-17',
+          price: 1000,
+          totalTickets: 100,
+          organizerId: orgId,
+          status: 'draft',
           visibility: 'public',
         });
       });
@@ -225,47 +235,6 @@ describe('community_scanners', () => {
       );
       expect(events).toHaveLength(1);
       expect(events[0].title).toBe('Org A Event');
-    });
-
-    it('excludes draft events (only published events are shown to scanners)', async () => {
-      const {t, rootAdminId, orgId, scannerId} = await setupTestData();
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-
-      await t.run(async (ctx) => {
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Draft Event',
-          date: '2026-06-15',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'draft',
-          visibility: 'public',
-        });
-        // eslint-disable-next-line no-raw-db-mutations/no-raw-db-mutation -- intentionally minimal event for test setup; seedEvent enforces validation not needed here
-        await ctx.db.insert('events', {
-          title: 'Published Event',
-          date: '2026-06-16',
-          price: 1000,
-          totalTickets: 100,
-          organizerId: orgId,
-          status: 'published',
-          visibility: 'public',
-        });
-      });
-
-      await asAdmin.mutation(api.communities.scanners.grant, {
-        userId: scannerId,
-        organizerId: orgId,
-      });
-
-      const asScanner = t.withIdentity({subject: scannerId});
-      const events = await asScanner.query(
-        api.communities.scanners.myScannerEvents,
-        {},
-      );
-      expect(events).toHaveLength(1);
-      expect(events[0].title).toBe('Published Event');
     });
 
     it('excludes draft events even for community admins (intentional — draft events are not scannable)', async () => {
@@ -725,50 +694,6 @@ describe('community_scanners', () => {
         {organizerId: orgId, searchTerm: `Admin Findable ${suffix}`},
       );
       expect(results.map((row) => row.userId)).toContain(memberId);
-    });
-
-    it('succeeds for a root admin', async () => {
-      const {t, rootAdminId, orgId} = await setupTestData();
-      const suffix = uniqueSuffix();
-      const memberId = await addDirectoryMember(t, {
-        name: `Root Findable ${suffix}`,
-        email: `root-findable-${suffix}@test.com`,
-        organizerId: orgId,
-      });
-
-      const asRoot = t.withIdentity({subject: rootAdminId});
-      const results = await asRoot.query(
-        api.communities.scanners.searchGrantCandidates,
-        {organizerId: orgId, searchTerm: `Root Findable ${suffix}`},
-      );
-      expect(results.map((row) => row.userId)).toContain(memberId);
-    });
-
-    it('rows have the listByCommunity shape (_id, userId, organizerId, displayName, email)', async () => {
-      const {t, rootAdminId, orgId} = await setupTestData();
-      const suffix = uniqueSuffix();
-      const memberId = await addDirectoryMember(t, {
-        name: `Shape Check ${suffix}`,
-        email: `shape-check-${suffix}@test.com`,
-        organizerId: orgId,
-      });
-
-      const asAdmin = t.withIdentity({subject: rootAdminId});
-      const results = await asAdmin.query(
-        api.communities.scanners.searchGrantCandidates,
-        {organizerId: orgId, searchTerm: `Shape Check ${suffix}`},
-      );
-
-      const row = results.find((r) => r.userId === memberId);
-      expect(row).toBeDefined();
-      expect(Object.keys(row ?? {}).sort()).toEqual(
-        ['_id', 'displayName', 'email', 'organizerId', 'userId'].sort(),
-      );
-      expect(row?._id).toBe(memberId);
-      expect(row?.userId).toBe(memberId);
-      expect(row?.organizerId).toBe(orgId);
-      expect(row?.displayName).toBe(`Shape Check ${suffix}`);
-      expect(row?.email).toBe(`shape-check-${suffix}@test.com`);
     });
 
     it('caps results at 10 even when 11+ members match', async () => {

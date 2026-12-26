@@ -52,10 +52,6 @@ export class EventManagementPurchasesPanelHarness extends ComponentHarness {
     return Promise.all(rows.map(async (r) => (await r.text()).trim()));
   }
 
-  async hasImportedRowWithText(text: string): Promise<boolean> {
-    return (await this.getImportedRowTexts()).some((t) => t.includes(text));
-  }
-
   /**
    * Whitespace-collapsed text of every imported batch container (source badge +
    * its entry rows). Lets a caller assert that the badge and a given entry live

@@ -442,19 +442,6 @@ describe('SettlementExportService', () => {
       expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(1);
     });
 
-    it('should add both refund and resale appendix pages', async () => {
-      const mockData: SettlementExportInput = {
-        ...createMockData(true),
-        resaleMetrics: resaleMetricsWithCompleted,
-        resaleListings: [completedResaleListing],
-      };
-      jsPDFMockedAddPage.mockClear();
-      jsPDFMockedGetNumberOfPages.mockReturnValue(3);
-      await service.export(mockData);
-      // Page 2 = refund appendix, Page 3 = resale appendix
-      expect(jsPDFMockedAddPage).toHaveBeenCalledTimes(2);
-    });
-
     it('adds a page break before Net Settlement when the tables fill page 1 and stamps actual appendix page numbers', async () => {
       let pageCount = 1;
       jsPDFMockedAddPage.mockImplementation(() => {

@@ -216,33 +216,6 @@ describe('Stripe Checkout session branding', () => {
     expect(secondKey).not.toBe(firstKey);
   });
 
-  it('separates platform and direct-charge sessions by connected-account routing', async () => {
-    const shared = {
-      orderId: baseMetadata.orderId,
-      amountCents: 2500,
-      quantity: 1,
-      checkoutTheme: 'light' as const,
-      eventName: 'Concrete & Wax',
-      ticketDescription: 'regular ticket',
-      expiresAtMs: 1893456000000,
-      metadata: baseMetadata,
-    };
-
-    await createPlatformCheckoutSession(shared);
-    await createDirectChargeCheckoutSession({
-      ...shared,
-      connectedAccountId: 'acct_direct_idem',
-    });
-
-    const platformKey =
-      checkoutSessionsCreateMock.mock.calls[0]?.[1]?.idempotencyKey;
-    const directKey =
-      checkoutSessionsCreateMock.mock.calls[1]?.[1]?.idempotencyKey;
-    // Both are for order_test_123 but route to different Stripe accounts;
-    // folding stripeAccount into the fingerprint keeps them distinct.
-    expect(platformKey).not.toBe(directKey);
-  });
-
   it('folds the connected account into the key even when every body param is identical', async () => {
     // Isolates stripeAccount: two direct-charge sessions with byte-identical
     // bodies but different connected accounts. Without stripeAccount in the

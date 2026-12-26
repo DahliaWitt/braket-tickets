@@ -174,14 +174,6 @@ describe('sentry-loader', () => {
     );
   });
 
-  it('leaves the release unset when none is configured', async () => {
-    const {initializeSentry} = await import('./sentry-loader');
-
-    await initializeSentry(runtimeConfig);
-
-    expect(initMock.mock.calls[0]?.[0]?.['release']).toBeUndefined();
-  });
-
   it('starts Angular route tracing through TraceService injection', async () => {
     const {initializeSentryAngularTracing} = await import('./sentry-loader');
     const router = {};

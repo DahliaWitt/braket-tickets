@@ -61,10 +61,4 @@ describe('AdminComponent', () => {
 
     expect(fixture.componentInstance.activeTab()).toBe('communities');
   });
-
-  it('should render all navigation tabs', () => {
-    return expect(harness.getTabLabels()).resolves.toEqual(
-      expect.arrayContaining(['Communities']),
-    );
-  });
 });

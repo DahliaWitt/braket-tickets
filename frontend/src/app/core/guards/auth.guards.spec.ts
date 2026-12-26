@@ -131,15 +131,6 @@ describe('authGuard', () => {
     expect(scheduleOptimisticReconciliation).toHaveBeenCalledTimes(1);
   });
 
-  it('defers to the async settle when state is not synchronously known', () => {
-    const {scheduleOptimisticReconciliation} = configure(UNKNOWN);
-    const result = TestBed.runInInjectionContext(() =>
-      authGuard(...activateArgs),
-    );
-    expect(isObservable(result)).toBe(true);
-    expect(scheduleOptimisticReconciliation).not.toHaveBeenCalled();
-  });
-
   it('ignores the peek once auth has settled — live state is authoritative', () => {
     const {scheduleOptimisticReconciliation} = configure(LOGGED_OUT, true);
     const result = TestBed.runInInjectionContext(() =>

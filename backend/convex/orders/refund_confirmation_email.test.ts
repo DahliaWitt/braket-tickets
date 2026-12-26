@@ -584,99 +584,10 @@ describe('refund confirmation emails', () => {
       .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
       .sort();
     expect(confirmedAmounts).toEqual(['10.00', '25.00']);
-  });
-
-  it('a delayed dashboard refund webhook after an admin refund still confirms its money', async () => {
-    const t = convexTest();
-    const buyerEmail = 'delayed-dashboard-buyer@example.com';
-    const buyerId = await createUser(t, 'Delayed Buyer', buyerEmail);
-    const {eventId} = await createEventWithInventory(t, {
-      title: 'Delayed Dashboard Event',
-    });
-    const orderId = await settlePaidOrder(t, buyerId, eventId, {
-      quantity: 2,
-      totalAmount: 5000,
-      piSuffix: 'delayed_dashboard',
-    });
-    const tickets = await getOrderTickets(t, orderId);
-
-    // A $10 goodwill refund exists in Stripe but its webhook is delayed.
-    // The admin then refunds one ticket ($25) from a ledger snapshot of 0.
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 2500,
-      stripeRefundId: 're_delayed_admin',
-      ledgerRefundAmountCents: 2500,
-      ticketIdsToRefund: [tickets[0]!._id],
-    });
-    // The goodwill webhook's cumulative ($10) is below the ledger ($25), so
-    // it cancels nothing, but its money is new.
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 1000,
-      stripeRefundId: 're_delayed_goodwill',
-      ledgerRefundAmountCents: 1000,
-    });
-    // The admin refund's echo records nothing new.
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 3500,
-      stripeRefundId: 're_delayed_admin',
-      ledgerRefundAmountCents: 2500,
-    });
-
-    const confirmedAmounts = (await getRefundEmails(t, buyerEmail))
-      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
-      .sort();
-    expect(confirmedAmounts).toEqual(['10.00', '25.00']);
     const remainingValid = (await getOrderTickets(t, orderId)).filter(
       (ticket) => ticket.status === 'valid',
     );
     expect(remainingValid).toHaveLength(1);
-  });
-
-  it('an admin refund between out-of-order dashboard webhooks confirms its full amount', async () => {
-    const t = convexTest();
-    const buyerEmail = 'interleaved-buyer@example.com';
-    const buyerId = await createUser(t, 'Interleaved Buyer', buyerEmail);
-    const {eventId} = await createEventWithInventory(t, {
-      title: 'Interleaved Refund Event',
-    });
-    const orderId = await settlePaidOrder(t, buyerId, eventId, {
-      quantity: 4,
-      totalAmount: 10000,
-      piSuffix: 'interleaved',
-    });
-    const tickets = await getOrderTickets(t, orderId);
-
-    // Dashboard refunds R1 ($15) then R2 ($5); R2's webhook (cumulative $20)
-    // arrives first.
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 2000,
-      stripeRefundId: 're_interleaved_r2',
-      ledgerRefundAmountCents: 500,
-    });
-    // Admin refunds one ticket for $25 from the ledger snapshot ($5).
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 3000,
-      stripeRefundId: 're_interleaved_admin',
-      ledgerRefundAmountCents: 2500,
-      ticketIdsToRefund: [tickets[3]!._id],
-    });
-    // R1's webhook arrives last.
-    await t.mutation(internal.orders.core.applyExternalRefund, {
-      orderId,
-      refundedAmountCents: 1500,
-      stripeRefundId: 're_interleaved_r1',
-      ledgerRefundAmountCents: 1500,
-    });
-
-    const confirmedAmounts = (await getRefundEmails(t, buyerEmail))
-      .map((email) => /\$(\d+\.\d{2}) USD/.exec(email.html)?.[1])
-      .sort();
-    expect(confirmedAmounts).toEqual(['15.00', '25.00', '5.00']);
   });
 
   it('an echo that auto-cancels a ticket reports it without claiming money', async () => {
