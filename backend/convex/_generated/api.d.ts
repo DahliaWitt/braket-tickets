@@ -4036,6 +4036,20 @@ export declare const api: {
  */
 export declare const internal: {
   auth: {
+    password_crypto: {
+      hashPassword: FunctionReference<
+        "action",
+        "internal",
+        { password: string },
+        string
+      >;
+      verifyPassword: FunctionReference<
+        "action",
+        "internal",
+        { hash: string; password: string },
+        boolean
+      >;
+    };
     public: {
       applyChangePasswordRateLimit: FunctionReference<
         "mutation",
