@@ -90,7 +90,7 @@ Ticketing and community vetting platform.
 - `ops/`: Docker Compose service for the scheduled Convex production backup.
 - `scripts/`: repo automation, Doppler wrappers, validation, E2E harness entrypoints.
 - `turbo.json`: task inputs and env for `scripts/validate.sh`. Update it when a check starts reading new files or env vars.
-- `docs/plans/`: implementation plans that should stay aligned with current module boundaries.
+- `docs/plans/` holds implementation plans. Git ignores this directory, so it may be absent. Keep plans aligned with current module boundaries.
 - `.claude/rules/`: Claude client-specific rules.
 - `.agents/skills/`: Codex/agent skill library.
 - `docs/runbooks/`: operational guidance.
@@ -123,7 +123,7 @@ Ticketing and community vetting platform.
   - For code or config changes, run targeted validation (`pnpm typecheck`, `pnpm test:frontend`, `pnpm test:convex`, etc.) based on what changed. Reserve `pnpm validate` for the final integration check before merging, or run it in CI.
   - When running parallel agents on the same worktree, avoid `pnpm validate` entirely — use targeted checks per agent and run full validation once at the end or in CI.
 - Context maintenance:
-  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/`. Keep reusable workflows in `.agents/skills/`.
+  - Prefer the canonical files: `AGENTS.md`, `.claude/rules/`, `.agents/skills/`, and `docs/plans/` when present. Keep reusable workflows in `.agents/skills/`.
 
 ## Test retention
 
