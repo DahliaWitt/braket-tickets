@@ -163,6 +163,9 @@ export function isActiveTicketStatus(
   return isValidTicketStatus(status) || isUsedTicketStatus(status);
 }
 
+export const ACTIVE_TICKET_STATUSES =
+  TICKET_STATUSES.filter(isActiveTicketStatus);
+
 export function isVisibleInMyTicketsStatus(
   status: SharedTicketStatus,
 ): status is 'valid' | 'used' | 'refunded' {
