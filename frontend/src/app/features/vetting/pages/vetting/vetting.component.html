@@ -21,9 +21,9 @@
     class="flex items-center justify-between border-b border-border p-6 md:p-12"
   >
     <h1
-      class="font-display text-2xl font-bold tracking-tight text-foreground uppercase sm:text-3xl lg:text-4xl"
+      class="min-w-0 font-display text-2xl font-bold tracking-tight wrap-anywhere text-foreground uppercase sm:text-3xl lg:text-4xl"
     >
-      Community Vetting
+      {{ communityName() ?? 'Community' }} Vetting
     </h1>
   </header>
 
@@ -303,6 +303,12 @@
           </a>
         </div>
       } @else {
+        <a
+          routerLink="/"
+          class="mb-8 inline-block font-mono text-sm tracking-widest text-muted-foreground uppercase transition-colors hover:text-foreground"
+        >
+          ← Back to Home
+        </a>
         <p
           class="mb-12 font-sans text-xl leading-relaxed text-muted-foreground md:text-2xl"
         >

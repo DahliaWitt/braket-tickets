@@ -249,6 +249,10 @@ describe('VettingComponent', () => {
     );
   });
 
+  it('names the community in the page heading', async () => {
+    expect(await harness.getHeadingText()).toBe('Test Community Vetting');
+  });
+
   it('shows the gate skeleton during the optimistic activation window', async () => {
     // Route admitted on a cached credential: auth not settled, user-keyed
     // resources idle. The gate skeleton must render, not an empty form.
