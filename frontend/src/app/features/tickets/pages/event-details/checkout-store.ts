@@ -177,6 +177,12 @@ export class CheckoutStore {
       return pinned ? current : Math.max(1, Math.min(current, max));
     },
   });
+  // A rejection rules out the submitted quantity and larger orders in this
+  // checkout. It says nothing about how many tickets a smaller order can get.
+  private readonly guestRetryLimit = signal<number | null>(null);
+  readonly guestQuantityReduced = computed(
+    () => this.guestRetryLimit() !== null,
+  );
   readonly guestEmail = signal<string | null>(null);
   readonly guestSessionToken = signal<string | null>(null);
   /**
@@ -525,6 +531,9 @@ export class CheckoutStore {
         ? 'Resale tickets need an amount above $0'
         : 'Free tickets are not sold on resale';
     }
+    if (this.guestRetryLimit() === 0) {
+      return "We can't accept this order. Close checkout to check your email address or contact the organizer.";
+    }
     if (!this.isResalePurchase() && this.maxTickets() <= 0) {
       return this.remainingTickets() === 0
         ? 'This event is sold out'
@@ -613,7 +622,10 @@ export class CheckoutStore {
     const remaining = this.remainingTickets();
     const limit = evt?.maxTicketsPerUser ?? 4;
     const currentOwned = sources?.userTicketCount() ?? 0;
-    const canBuyMore = Math.max(0, limit - currentOwned);
+    const canBuyMore = Math.min(
+      Math.max(0, limit - currentOwned),
+      this.guestRetryLimit() ?? limit,
+    );
 
     if (remaining === null) {
       return canBuyMore;
@@ -671,6 +683,7 @@ export class CheckoutStore {
 
   setGuestSession(email: string, sessionToken: string): void {
     if (this.holdOwnerGuestToken() !== sessionToken) {
+      this.guestRetryLimit.set(null);
       this.priorPaidOrderOverride.set(null);
     }
     this.guestEmail.set(email);
@@ -710,6 +723,16 @@ export class CheckoutStore {
       creation.guestSessionToken ===
         (this.auth.user() ? null : this.guestSessionToken())
     );
+  }
+
+  recoverGuestQuantity(attempt: SessionCreation | FreeClaim): void {
+    const current =
+      'guestSessionToken' in attempt
+        ? this.isCurrentCreation(attempt)
+        : this.isCurrentFreeClaim(attempt);
+    if (!current || !this.guestSessionToken() || !attempt.commitment) return;
+    this.guestRetryLimit.set(attempt.commitment.quantity - 1);
+    this.retryPayment();
   }
 
   recordExistingPaidOrder(
@@ -795,6 +818,7 @@ export class CheckoutStore {
 
   /** Drops whatever the current checkout has in flight or committed. */
   private endCheckoutAttempts(): void {
+    this.guestRetryLimit.set(null);
     this.commitment.set(null);
     this.inFlightCreations.set(NO_CREATIONS);
     this.guestEmailRequest.set(null);

@@ -325,7 +325,6 @@ async function resolveAvailabilityOwner(
   args: {
     userId: Id<'users'> | null;
     guestSessionToken?: string;
-    now: number;
   },
 ): Promise<OrderOwnerKey | null> {
   if (args.userId) {
@@ -337,7 +336,7 @@ async function resolveAvailabilityOwner(
   const session = await getActiveGuestSession(
     ctx,
     args.guestSessionToken,
-    args.now,
+    Date.now(),
   );
   return session ? {type: 'guest', guestSessionId: session._id} : null;
 }
@@ -685,7 +684,6 @@ export async function loadEventAvailability(
   const owner = await resolveAvailabilityOwner(ctx, {
     userId,
     guestSessionToken: args.guestSessionToken,
-    now: args.now,
   });
   const ownOpenOrders = await listOwnUnexpiredOpenOrders(
     ctx.db,
@@ -733,7 +731,8 @@ export async function loadEventAvailability(
       isSoldOut: inventory.isSoldOut,
       soldOutTierIds: inventory.soldOutTierIds,
       tierRemaining: inventory.tierRemaining,
-      userTicketCount: 0,
+      // Only the token's session can disclose its tickets. Checkout enforces the email limit.
+      userTicketCount: tickets.length,
       ticketSalesStatus,
       resaleAvailable: 0,
       resaleTierIds: [],

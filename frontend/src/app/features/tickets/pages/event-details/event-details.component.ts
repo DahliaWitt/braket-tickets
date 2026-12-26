@@ -26,7 +26,10 @@ import {
   PaymentService,
 } from '@/features/tickets/services/payment.service';
 import {extractErrorMessage} from '@/core/utils/error-message.utils';
-import {extractPaymentErrorMessage} from '@/features/tickets/services/payment-error-messages';
+import {
+  extractPaymentErrorMessage,
+  isTicketLimitError,
+} from '@/features/tickets/services/payment-error-messages';
 import {STRIPE_CONFIG, type StripeConfig} from '@/app.tokens';
 import {ZardButtonComponent} from '@ui/components/primitives/button/button.component';
 import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
@@ -268,8 +271,16 @@ export class EventDetailsComponent {
   readonly tierRemaining = computed(
     () => this.availability()?.tierRemaining ?? this.noTierRemaining,
   );
+  // injectQueries retains the last result while a new guest token loads.
+  // Keep the event visible without showing the previous session's purchases.
+  private readonly buyerAvailability = computed(() => {
+    if (!this.auth.user() && !this.guestSessionToken()) return null;
+    return this.queries.statuses().availability === 'success'
+      ? this.availability()
+      : null;
+  });
   readonly userTicketCount = computed(
-    () => this.availability()?.userTicketCount ?? 0,
+    () => this.buyerAvailability()?.userTicketCount ?? 0,
   );
   /** Listed resale tickets, counting one the buyer's own order has pending. */
   readonly resaleAvailable = computed(
@@ -291,7 +302,7 @@ export class EventDetailsComponent {
     () => this.availability()?.resaleEnabled ?? false,
   );
   private readonly liveLatestPaidOrder = computed<LatestPaidOrder | null>(
-    () => this.availability()?.latestPaidOrder ?? null,
+    () => this.buyerAvailability()?.latestPaidOrder ?? null,
   );
   readonly latestPaidOrder = this.checkoutStore.latestPaidOrder;
   private readonly subscribeResaleMutation = injectMutation(
@@ -394,7 +405,18 @@ export class EventDetailsComponent {
   readonly soldOutTierIdSet = this.checkoutStore.soldOutTierIds;
   readonly salesStoppedTierIdSet = this.checkoutStore.salesStoppedTierIds;
   readonly customAmount = this.checkoutStore.customAmount;
-  readonly amountError = this.checkoutStore.amountError;
+  readonly amountError = computed(() => {
+    if (
+      this.guestSessionToken() &&
+      !this.buyerAvailability() &&
+      !this.checkoutLocked()
+    ) {
+      return this.queries.statuses().availability === 'pending'
+        ? 'Checking ticket availability…'
+        : 'Could not check ticket availability. Refresh to try again.';
+    }
+    return this.checkoutStore.amountError();
+  });
   readonly amountUnparseable = this.checkoutStore.amountUnparseable;
   private paymentGuard = createSubmitGuard();
   readonly activeOrderId = this.checkoutStore.activeOrderId;
@@ -763,6 +785,11 @@ export class EventDetailsComponent {
         connectedAccountId: session.connectedAccountId,
         orderId: session.orderId,
       };
+    } catch (error: unknown) {
+      if (!creation.guestSessionToken || !isTicketLimitError(error))
+        throw error;
+      this.checkoutStore.recoverGuestQuantity(creation);
+      return null;
     } finally {
       this.checkoutStore.endSessionCreation(creation);
     }
@@ -836,6 +863,10 @@ export class EventDetailsComponent {
         this.paymentStatus.set('success');
       } catch (error: unknown) {
         if (!this.checkoutStore.isCurrentFreeClaim(claim)) return;
+        if (this.guestSessionToken() && isTicketLimitError(error)) {
+          this.checkoutStore.recoverGuestQuantity(claim);
+          return;
+        }
         this.paymentStatus.set('error');
         this.paymentErrorMessage.set(extractPaymentErrorMessage(error));
       }

@@ -122,6 +122,7 @@ export class CheckoutSidebarComponent {
   readonly unitAmount = input.required<number>();
   readonly totalAmount = input.required<number>();
   readonly maxTickets = input.required<number>();
+  readonly guestQuantityReduced = input(false);
   readonly isAtMaxTickets = input.required<boolean>();
   /** The selected tier when its own limit, not the per-person maximum, caps the quantity. */
   readonly maxTicketsLimitingTier = input<EventTicketTier | null>(null);
@@ -234,6 +235,9 @@ export class CheckoutSidebarComponent {
   }
 
   readonly maxTicketsNotice = computed(() => {
+    if (this.guestQuantityReduced()) {
+      return "We couldn't accept that quantity. Review the smaller order and total before continuing.";
+    }
     const remaining = this.maxTickets();
     const limitingTier = this.maxTicketsLimitingTier();
     if (remaining <= 0) {
@@ -245,6 +249,9 @@ export class CheckoutSidebarComponent {
     if (limitingTier) {
       return `Only ${remaining} left in the ${limitingTier.name} tier.`;
     }
+    if (this.isGuest()) {
+      return "We'll check the event's ticket limit when you continue.";
+    }
     return remaining === 1
       ? `You can buy 1 more ticket for this event.`
       : `You can buy up to ${remaining} more tickets for this event.`;
@@ -253,6 +260,7 @@ export class CheckoutSidebarComponent {
   /** Past the per-person maximum, friends can buy; a non-public event needs them vetted. */
   protected readonly showVettingReferral = computed(
     () =>
+      !this.guestQuantityReduced() &&
       this.maxTickets() > 0 &&
       this.maxTicketsLimitingTier() === null &&
       this.event().visibility !== EVENT_VISIBILITY.PUBLIC,
