@@ -13,6 +13,7 @@ import {ZardIconComponent} from '@ui/components/primitives/icon/icon.component';
 import {
   IMAGE_FORMATS_MESSAGE,
   IMAGE_MIME_TYPES,
+  MAX_IMAGE_MEGABYTES,
   isImageMimeType,
   UNSUPPORTED_IMAGE_TYPE_MESSAGE,
 } from '@shared/images';
@@ -176,7 +177,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
             </div>
           }
           <p class="font-mono text-2xs leading-snug text-muted-foreground">
-            Recommended: 4:5 or 1:1 ratio, max 5MB.
+            Recommended: 4:5 or 1:1 ratio, max {{ maxImageMegabytes }}MB.
             {{ acceptedImageFormatsMessage }}
           </p>
         </div>
@@ -207,7 +208,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
               }
             </div>
             <p class="font-mono text-2xs text-muted-foreground italic">
-              Recommended: 4:5 or 1:1 ratio, max 5MB
+              Recommended: 4:5 or 1:1 ratio, max {{ maxImageMegabytes }}MB
             </p>
             <p class="font-mono text-2xs text-muted-foreground">
               {{ acceptedImageFormatsMessage }}
@@ -221,6 +222,7 @@ import {BrowserPlatformService} from '@/core/services/browser-platform.service';
 export class EventPosterUploaderComponent {
   private readonly browser = inject(BrowserPlatformService);
 
+  protected readonly maxImageMegabytes = MAX_IMAGE_MEGABYTES;
   protected readonly acceptedImageFileInput = IMAGE_MIME_TYPES.join(',');
   protected readonly acceptedImageFormatsMessage = IMAGE_FORMATS_MESSAGE;
 

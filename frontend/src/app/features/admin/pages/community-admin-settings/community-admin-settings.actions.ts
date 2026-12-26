@@ -1,71 +1,19 @@
 import type {ConvexClient} from 'convex/browser';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
-import {IMAGE_FORMATS_MESSAGE} from '@shared/images';
+import type {ImageUploadService} from '@/features/admin/services/image-upload.service';
 
 import type {CommunityProfileFormValue} from './community-admin-settings.helpers';
 
-function parseStorageUploadResponse(payload: unknown): string {
-  if (typeof payload !== 'object' || payload === null) {
-    throw new Error('Logo upload response was not an object');
-  }
-
-  const storageId: unknown = Reflect.get(payload, 'storageId');
-  if (typeof storageId !== 'string' || storageId.length === 0) {
-    throw new Error('Logo upload response missing storageId');
-  }
-
-  return storageId;
-}
-
 export async function saveCommunityProfile(
   convex: ConvexClient,
+  imageUploads: ImageUploadService,
   communityId: Id<'organizers'>,
   profile: CommunityProfileFormValue,
-  file: File | null,
-  isLogoRemoved: boolean,
+  /** A new logo to upload, `null` to remove it, `undefined` to keep it. */
+  logo: File | null | undefined,
 ): Promise<void> {
-  let logoStorageId: Id<'_storage'> | null | undefined = undefined;
-
-  if (file) {
-    const validation = await convex.mutation(api.storage.files.validateUpload, {
-      fileName: file.name,
-      mimeType: file.type,
-      fileSize: file.size,
-    });
-    if (!validation.valid) {
-      throw new Error(
-        validation.error ?? `File validation failed. ${IMAGE_FORMATS_MESSAGE}`,
-      );
-    }
-
-    const uploadUrl = await convex.mutation(
-      api.storage.files.generateUploadUrl,
-      {},
-    );
-    const response = await fetch(uploadUrl, {
-      method: 'POST',
-      headers: {'Content-Type': file.type},
-      body: file,
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Logo upload failed: ${response.status} ${response.statusText}`,
-      );
-    }
-    const storageId = parseStorageUploadResponse(await response.json());
-    const typedStorageId = storageId as Id<'_storage'>;
-    const confirmation = await convex.action(api.storage.files.confirmUpload, {
-      storageId: typedStorageId,
-      mimeType: file.type,
-    });
-    if (!confirmation.valid) {
-      throw new Error(confirmation.error ?? 'File validation failed');
-    }
-    logoStorageId = typedStorageId;
-  } else if (isLogoRemoved) {
-    logoStorageId = null;
-  }
+  const logoStorageId = logo && (await imageUploads.upload(logo)).storageId;
 
   await convex.mutation(api.communities.profile.update, {
     id: communityId,

@@ -80,6 +80,7 @@ import {
   type VettingQuestionFormValue,
   vettingQuestionProblems,
 } from './community-admin-settings.helpers';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {needsVettingOptions} from '@shared/domain/vetting-question';
 import {
   grantCommunityAdmin,
@@ -128,6 +129,7 @@ export class CommunityAdminSettingsComponent {
   protected readonly MAX_COMMUNITY_DESCRIPTION_LENGTH = 2000;
 
   private convex = injectConvex();
+  private readonly imageUploads = inject(ImageUploadService);
   private readonly saveVettingMutation = injectMutation(
     api.communities.profile.update,
   );
@@ -599,10 +601,10 @@ export class CommunityAdminSettingsComponent {
     try {
       await saveCommunityProfile(
         this.convex,
+        this.imageUploads,
         communityId,
         submittedProfile,
-        this.logoFile(),
-        this.isLogoRemoved(),
+        this.logoFile() ?? (this.isLogoRemoved() ? null : undefined),
       );
 
       this.pristineProfile.set(submittedProfile);

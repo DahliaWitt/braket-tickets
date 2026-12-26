@@ -17,7 +17,7 @@ import {toast} from 'ngx-sonner';
 import {injectQuery, skipToken} from 'convex-angular';
 import {injectConvexAuthSettled} from '@/core/utils/convex-auth-ready';
 import {AdminEventsService} from '@/features/admin/services/admin-events.service';
-import {EventsService} from '@/features/admin/services/events.service';
+import {ImageUploadService} from '@/features/admin/services/image-upload.service';
 import {api} from '@convex/_generated/api';
 import type {Id} from '@convex/_generated/dataModel';
 import {
@@ -48,19 +48,11 @@ import {logger} from '@/utils/logger';
 export class TicketReminderTabComponent {
   private adminEventsService = inject(AdminEventsService);
   private dialogService = inject(BraDialogService);
-  private eventsService = inject(EventsService);
+  private readonly imageUploads = inject(ImageUploadService);
 
-  /**
-   * Inline-image uploader handed to the rich-text editor. Bound to this instance
-   * so the editor can enable its image button and stream uploads through Convex
-   * storage, resolving to the confirmed `storageId` (persisted into the email
-   * body) plus a signed preview url (display-only).
-   */
+  /** Lets the rich-text editor upload the images people add to the message. */
   readonly imageUpload: RichTextImageUploadFn = async (file, onProgress) => {
-    const {storageId, url} = await this.eventsService.uploadRichTextImage(
-      file,
-      onProgress,
-    );
+    const {storageId, url} = await this.imageUploads.upload(file, {onProgress});
     return {storageId, previewUrl: url};
   };
 

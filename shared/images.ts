@@ -9,11 +9,12 @@ export const IMAGE_MIME_TYPES = [
 
 export type ImageMimeType = (typeof IMAGE_MIME_TYPES)[number];
 
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_MEGABYTES = 10;
+export const MAX_IMAGE_BYTES = MAX_IMAGE_MEGABYTES * 1024 * 1024;
 
 export const IMAGE_FORMATS_MESSAGE = 'Accepted formats: JPG, PNG, GIF, WEBP.';
 export const UNSUPPORTED_IMAGE_TYPE_MESSAGE = `Unsupported file type. ${IMAGE_FORMATS_MESSAGE}`;
-export const IMAGE_TOO_LARGE_MESSAGE = 'File too large. Maximum size is 10MB.';
+export const IMAGE_TOO_LARGE_MESSAGE = `File too large. Maximum size is ${MAX_IMAGE_MEGABYTES}MB.`;
 
 export function isImageMimeType(mimeType: string): mimeType is ImageMimeType {
   return IMAGE_MIME_TYPES.some((allowed) => allowed === mimeType);
