@@ -2902,6 +2902,12 @@ export declare const api: {
       >;
     };
     communities: {
+      deleteOrganizerLeavingTrustLinks: FunctionReference<
+        "mutation",
+        "public",
+        { organizerId: Id<"organizers"> },
+        null
+      >;
       seedCommunityAdmin: FunctionReference<
         "mutation",
         "public",

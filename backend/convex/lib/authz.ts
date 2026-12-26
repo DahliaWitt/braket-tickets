@@ -63,6 +63,14 @@ export const ROLES = defineRoles(PERMISSIONS, {
   },
 });
 
+// Invariant: `backend/convex/lib/access/permissions.ts` (`getUserPermissionSnapshot`)
+// reads effective permissions via `authz.getUserPermissions`, which omits ABAC
+// `policyResult`/`policyName` and filters `expiresAt` after `.take(1000)`.
+// `backend/convex/lib/access/purchase.ts` (`loadInvertedTrustIndex`) relies on
+// `rebac.getObjectRelations(..., relation: 'trusts')`, which filters `relation`
+// after `.take(1000)`. Do NOT add ABAC `policies`, pass `expiresAt` to
+// role/permission writes, or add non-'trusts' relations on `objectType: 'organizer'`
+// without updating those snapshot/cap guards first.
 export const authz = new Authz(components.authz, {
   permissions: PERMISSIONS,
   roles: ROLES,
