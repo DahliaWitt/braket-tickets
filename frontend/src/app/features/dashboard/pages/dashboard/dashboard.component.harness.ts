@@ -55,6 +55,14 @@ export class DashboardComponentHarness extends ComponentHarness {
     return this.countByTestId('dashboard-poster-backdrop');
   }
 
+  /** Get the file each ambient-fill poster backdrop shows. */
+  async getPosterBackdropSources(): Promise<(string | null)[]> {
+    const els = await this.locatorForAll(
+      '[data-testid="dashboard-poster-backdrop"]',
+    )();
+    return Promise.all(els.map((el) => el.getAttribute('src')));
+  }
+
   /**
    * Check that every poster backdrop is decorative: hidden from assistive
    * tech (aria-hidden) with an empty alt. Vacuously true when no backdrops
